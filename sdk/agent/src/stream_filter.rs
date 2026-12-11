@@ -19,7 +19,6 @@
 //! closed is released minus its opening tag, and what is in it is read again,
 //! so a block that does close inside it is still hidden. The output does not
 //! depend on how the stream was cut into pieces.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::mem;
 
@@ -172,6 +171,7 @@ impl StreamFilter {
         out
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn run(&mut self, last: bool) -> String {
         let mut c = Cursor {
             text: mem::take(&mut self.work),
@@ -205,6 +205,7 @@ impl StreamFilter {
     }
 
     /// Whether the position of the cursor starts a line.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn starts_line(&self, c: &Cursor) -> bool {
         match c.at {
             0 => self.line_start,
@@ -213,6 +214,7 @@ impl StreamFilter {
     }
 
     /// Move `len` bytes at the cursor on: to the screen, or to what is held.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn sink(&mut self, c: &mut Cursor, len: usize) {
         let piece = &c.text[c.at..c.at + len];
         match &mut self.held {
@@ -223,12 +225,14 @@ impl StreamFilter {
     }
 
     /// Hide `len` bytes at the cursor.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn hide(&mut self, c: &mut Cursor, len: usize) {
         c.at += len;
         self.had_leaked = true;
     }
 
     /// Read what was held again as prose, ahead of the text still to come.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn reread(&mut self, c: &mut Cursor, held: Held) {
         let rest = c.text.split_off(c.at);
         c.text = held.text + &rest;
@@ -239,6 +243,7 @@ impl StreamFilter {
 
     /// The stream is over at the end of the text: resolve what is held.
     /// `true` when there is more to read.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn settle(&mut self, c: &mut Cursor) -> bool {
         match self.mode {
             Mode::Span { .. } if self.held.is_some() => {
@@ -254,6 +259,7 @@ impl StreamFilter {
     }
 
     /// The span was a stray backtick: what was held in it is prose.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn end_span(&mut self, c: &mut Cursor) {
         self.mode = Mode::Prose;
         c.checked = usize::MAX;
@@ -263,6 +269,7 @@ impl StreamFilter {
     }
 
     /// Give up on what is held if it has outgrown its cap.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn cap_held(&mut self, c: &mut Cursor) -> Step {
         if self
             .held
@@ -278,6 +285,7 @@ impl StreamFilter {
     }
 
     /// At the start of a line outside a fence, whether it opens one.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn opens_fence(&self, c: &mut Cursor) -> Result<Option<(usize, CodeFence)>, Step> {
         if !self.starts_line(c) || c.checked == c.at {
             return Ok(None);
@@ -290,6 +298,7 @@ impl StreamFilter {
         }
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn prose(&mut self, c: &mut Cursor) -> Step {
         match self.opens_fence(c) {
             Err(step) => return step,
@@ -356,6 +365,7 @@ impl StreamFilter {
         Step::Again
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn span(&mut self, c: &mut Cursor, ticks: usize) -> Step {
         // A fence line ends the paragraph: what is held was never code.
         match self.opens_fence(c) {
@@ -423,6 +433,7 @@ impl StreamFilter {
         self.cap_held(c)
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn fence(&mut self, c: &mut Cursor, fence: CodeFence) -> Step {
         let rest = c.rest();
         let Some(newline) = rest.find('\n') else {
@@ -457,6 +468,7 @@ impl Default for StreamFilter {
 }
 
 /// How many backticks the run at the front of `rest` has, up to [`MAX_TICKS`].
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn tick_run(rest: &str) -> usize {
     rest.bytes()
         .take(MAX_TICKS)

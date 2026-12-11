@@ -17,7 +17,6 @@
 //! ```
 //!
 //! and read the diff before committing it.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -1435,6 +1434,7 @@ fn blank_solid_cells(screen: Screen, buffer: &Buffer, colour: &Buffer) -> Buffer
 /// with colour: see [`blank_solid_cells`]), it paints only its theme's tokens (nothing
 /// under `NO_COLOR`), and the cursor is where dark left it.
 #[test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn every_screen_matches_its_golden_in_every_theme() {
     for screen in Screen::ALL {
         let golden = std::fs::read_to_string(screen.golden())
@@ -1474,6 +1474,7 @@ fn every_screen_matches_its_golden_in_every_theme() {
 /// carry the same modifiers, and the mockup's marked cells are in their
 /// tokens.
 #[test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn every_screen_draws_the_same_roles_in_dark_and_light() {
     let dark = Theme::default();
     let light = Theme::new(Mode::Light, Depth::TrueColor, DiffPalette::Standard);

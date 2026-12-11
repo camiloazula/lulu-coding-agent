@@ -8,7 +8,6 @@
 //! takes the keyboard: `esc`, `⌘W`, a press outside it or a second press on
 //! the meter closes it. What it says is `meter::Card`. `/compact` is here
 //! too: it is the meter's command.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::future::Future;
 
@@ -182,6 +181,7 @@ impl Workspace {
 }
 
 /// The card, while it is open.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
     ws: &Workspace,
     window: &Window,
@@ -248,6 +248,7 @@ pub(super) fn render(
 /// `15% of context used`, the percent strong and the words muted, and the
 /// used count of the window on the right. An unknown window has no percent:
 /// the count takes its place.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn head(card: &Card, t: &Tokens) -> impl IntoElement {
     let (figure, right) = match card.percent {
         Some(percent) => (format!("{percent}%"), card.used.clone()),
@@ -289,6 +290,7 @@ fn head(card: &Card, t: &Tokens) -> impl IntoElement {
 /// The thin bar: each part its share of the window in its colour, from the
 /// left, on the `raised` track. The Context page draws the same bar under
 /// ids of its own (`id`).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn bar(card: &Card, t: &Tokens, id: &'static str) -> impl IntoElement {
     h_flex()
         .id(id)
@@ -321,6 +323,7 @@ pub(super) fn bar(card: &Card, t: &Tokens, id: &'static str) -> impl IntoElement
 /// The footer: a rule, and `Context details…` behind the gear in `hint`,
 /// `raised` under the pointer, as the provider menu's `Providers…` is (§9.12),
 /// inset `FOOT` from the card's sides and foot as a menu item is.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn details(card: &Card, t: &Tokens, cx: &mut Context<Workspace>) -> impl IntoElement {
     let raised = t.raised;
     v_flex()
@@ -355,6 +358,7 @@ fn details(card: &Card, t: &Tokens, cx: &mut Context<Workspace>) -> impl IntoEle
 }
 
 /// A row for each part: its swatch, its name, and its count on the right.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn rows(card: &Card, t: &Tokens) -> impl IntoElement {
     v_flex()
         .id("meter-card-rows")

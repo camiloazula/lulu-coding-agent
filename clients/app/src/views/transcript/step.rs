@@ -5,7 +5,6 @@
 //! the row shows open and copy;
 //! three reads are one row that unfolds; an edit's chevron shows its diff
 //! (§9.7); a failure's reasons sit under it behind a rule.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use agent::capabilities_core::{split_job_label, ToolIdentity};
 use agent::model::LabelTarget;
@@ -29,6 +28,7 @@ use crate::theme::{Slot, Type as _};
 use crate::views::pane::StepKey;
 
 /// The icon of a step in `status`, painted in its token (§5).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn state_icon(p: &Paint, status: ToolStatus) -> AnyElement {
     let t = p.t;
     match status {
@@ -42,6 +42,7 @@ fn state_icon(p: &Paint, status: ToolStatus) -> AnyElement {
 
 /// The words on the right of a settled or running step: `+1 −1 · 12ms`,
 /// `112 lines · 12ms`, `running 14s · output in the pane`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn meta_text(p: &Paint, block: &Block, edit: Option<&EditInfo>) -> String {
     let Block::ToolCall {
         call_id,
@@ -105,6 +106,7 @@ fn verb_of(
 }
 
 /// [`meta_text`], with an edit's added and removed lines in their tokens.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn meta(p: &Paint, block: &Block, edit: Option<&EditInfo>) -> AnyElement {
     let t = p.t;
     let Some(edit) = edit else {
@@ -138,6 +140,7 @@ fn path_opens(status: ToolStatus) -> bool {
 
 /// The target, with a path as a link: it opens the file in the pane. A path
 /// of a failed call is plain code (see [`path_opens`]).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn target(p: &Paint, ix: usize, block: &Block) -> AnyElement {
     let t = p.t;
     let Block::ToolCall {
@@ -203,6 +206,7 @@ fn job_words<'a>(name: &str, label: &'a agent::ToolLabel) -> Option<(&'static st
 
 /// The small tag a `bash` step that started a background job wears after its
 /// command (§9.6).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn background_tag(p: &Paint, ix: usize) -> AnyElement {
     let t = p.t;
     div()
@@ -226,6 +230,7 @@ fn background_tag(p: &Paint, ix: usize) -> AnyElement {
 /// (the path, or a command, §15). Keys for them arrive with the keymap
 /// (#461); until then they are the pointer's.
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn hover_actions(
     p: &Paint,
     ix: usize,
@@ -269,6 +274,7 @@ fn hover_actions(
 
 /// The reasons under a failed step, or the output of your own `!cmd`: each
 /// row behind a 2 px `line` rule (§5, `└`).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn output_rows(p: &Paint, ix: usize, block: &Block) -> Option<AnyElement> {
     let t = p.t;
     let Block::ToolCall {
@@ -315,6 +321,7 @@ fn output_rows(p: &Paint, ix: usize, block: &Block) -> Option<AnyElement> {
 /// A single step's row, the call `call`, with its diff and its output under
 /// it. `nested`: it sits inside an unfolded run of reads, one level in.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn step_row(
     p: &Paint,
     ix: usize,
@@ -462,6 +469,7 @@ pub(super) fn step_row(
 
 /// Three or more reads in a row, folded into one (§9.6): `✓ Read 3 files ▸
 /// 31ms`; a click unfolds them.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn fold_row(
     p: &Paint,
     ix: usize,
@@ -539,6 +547,7 @@ pub(super) fn fold_row(
 
 /// `◇ Thought for 3s ▸` in hint; while it streams, `◇ Thinking…` and its
 /// last three rows (§9.5). A click reads all of it in the pane.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn thought_row(
     p: &Paint,
     ix: usize,

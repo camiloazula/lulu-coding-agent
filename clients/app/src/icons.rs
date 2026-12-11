@@ -9,7 +9,6 @@
 //! a test fails when another module names one.
 //! The ring that turns, the git icon of a session's row, the meter's ring and the
 //! send/stop button are here too, since they are drawn from the same rules.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use agent::turn::trace::{NodeKind, Outcome};
 use agent::worktree::Standing;
@@ -151,12 +150,14 @@ impl Glyph {
     /// The colour this meaning is painted in: what a line of words beside it
     /// takes too.
     #[must_use]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn paint(self, t: &Tokens) -> Colour {
         t.of(self.role())
     }
 
     /// The icon, 14 px, painted in its token.
     #[must_use]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn icon(self, t: &Tokens) -> Icon {
         Icon::new(self.shape())
             .with_size(px(SIZE))
@@ -165,6 +166,7 @@ impl Glyph {
 
     /// [`Self::icon`] as an element.
     #[must_use]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn element(self, t: &Tokens) -> AnyElement {
         self.icon(t).into_any_element()
     }
@@ -430,6 +432,7 @@ impl Page {
 
     /// The shape of this section's icon.
     #[must_use]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn shape(self) -> IconName {
         use sections::Section as S;
         match self {
@@ -603,6 +606,7 @@ impl Kind {
     /// The glyph or the section whose shape this kind takes, the same
     /// meaning: `None` for a shape of the kind's own.
     #[must_use]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub const fn owner(self) -> Option<Owner> {
         use sections::Section as S;
         match self {
@@ -691,6 +695,7 @@ impl Kind {
 
     /// The colour the kind is painted in.
     #[must_use]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn paint(self, t: &Tokens) -> Colour {
         t.of(self.role())
     }
@@ -698,6 +703,7 @@ impl Kind {
     /// The fill of the kind's tile: its colour at a tile's tint, and your
     /// message's neutral `raised`.
     #[must_use]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn tile(self, t: &Tokens) -> Colour {
         match self {
             Self::You => t.raised,
@@ -707,6 +713,7 @@ impl Kind {
 
     /// The icon, 14 px, painted in the kind's colour.
     #[must_use]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn icon(self, t: &Tokens) -> Icon {
         Icon::new(self.shape())
             .with_size(px(SIZE))
@@ -731,6 +738,7 @@ pub const RING_TICKS: u32 = 8;
 /// It turns with that tick, not with a frame callback of its own: that would
 /// draw the whole window at the display's rate for as long as the turn runs.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn ring(t: &Tokens, tick: u32) -> AnyElement {
     Glyph::Running
         .icon(t)
@@ -755,6 +763,7 @@ pub const fn git_role(standing: Standing) -> Role {
 /// The git icon of a session's row: the branch shape, painted by where the
 /// folder stands ([`git_role`]).
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn git(standing: Standing, t: &Tokens) -> AnyElement {
     Chrome::Branch
         .painted(t.of(git_role(standing)))
@@ -803,6 +812,7 @@ pub fn ring_arc(fraction: f32, centre: Point<Pixels>, radius: f32) -> Vec<Point<
 /// The meter's ring: a thin `hint` track, and `fraction` of it filled from
 /// the top, clockwise, `accent` or `warn` past the mark ([`meter_role`]).
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn meter(t: &Tokens, fraction: f32, near_full: bool) -> AnyElement {
     let track = t.of(Role::Hint);
     let fill = t.of(meter_role(near_full));

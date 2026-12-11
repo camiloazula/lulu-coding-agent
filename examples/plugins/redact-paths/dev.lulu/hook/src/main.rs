@@ -250,7 +250,6 @@ fn is_home_at(text: &str, at: usize, len: usize) -> bool {
 
 #[cfg(test)]
 mod tests {
-
     use super::*;
     use agent::capabilities_core::plugin_wire::{
         AfterToolReply, DescribeReply, HookMethod, HookPoint, HookRequest, HookResponse,

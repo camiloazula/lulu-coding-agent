@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use std::{future::Future, pin::Pin, sync::Arc};
 
 use serde::de::DeserializeOwned;
@@ -160,6 +159,7 @@ impl GuardedArg {
     clippy::trivially_copy_pass_by_ref,
     reason = "serde skip_serializing_if requires a fn(&T) -> bool signature"
 )]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_false(b: &bool) -> bool {
     !*b
 }
@@ -314,6 +314,7 @@ impl<D: Clone + Send + 'static> Tool<D> {
     /// Build a tool from an existing [`ToolDef`], attaching a handler. The
     /// definition is the single source of name, description, and schema —
     /// callers never re-declare that metadata.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn from_def<F, Fut>(def: ToolDef, f: F) -> Self
     where
         F: Fn(D, serde_json::Value) -> Fut + Send + Sync + 'static,
@@ -339,6 +340,7 @@ impl<D: Clone + Send + 'static> Tool<D> {
     /// A decode failure (the model sent arguments that don't fit `A`) and an
     /// encode failure (an unserializable `R`) both surface as ordinary tool
     /// errors rather than panicking the run loop.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn typed<A, R, F, Fut>(def: ToolDef, f: F) -> Self
     where
         A: DeserializeOwned + Send + 'static,
@@ -376,6 +378,7 @@ impl<D: Clone + Send + 'static> Tool<D> {
 /// Decode a call's arguments into the tool's argument type `A`, after the
 /// loose-literal coercion. The one decode of [`Tool::typed`]: its handler runs
 /// it, and so does [`Tool::check_args`].
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn decode_args<A: DeserializeOwned>(
     args: serde_json::Value,
     schema: &serde_json::Value,
@@ -415,6 +418,7 @@ pub fn with_object_properties(mut schema: serde_json::Value) -> serde_json::Valu
     schema
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn slim_node(node: &mut serde_json::Value, root: bool) {
     use serde_json::Value;
     let Some(map) = node.as_object_mut() else {
@@ -486,6 +490,7 @@ fn slim_node(node: &mut serde_json::Value, root: bool) {
 /// left as-is. Values already of the right type are unchanged, so this is a
 /// no-op on well-formed arguments.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn coerce_loose_args(
     mut args: serde_json::Value,
     schema: &serde_json::Value,
@@ -549,6 +554,7 @@ pub fn coerce_loose_args(
 /// optional field (not in `required`) with no concrete default, which is how an
 /// `Option<T>` reads once its schema is slimmed ([`slim_schema`]). A field with a
 /// concrete serde default (a `Vec`, a `bool`) does not take `null`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_nullable(field: &serde_json::Value, name: &str, required: &[&str]) -> bool {
     let types = schema_type_names(field);
     if types.iter().any(|t| t == "null") {
@@ -557,6 +563,7 @@ fn is_nullable(field: &serde_json::Value, name: &str, required: &[&str]) -> bool
     !required.contains(&name) && field.get("default").is_none_or(serde_json::Value::is_null)
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn coerce_one(val: &serde_json::Value, types: &[String]) -> Option<serde_json::Value> {
     use serde_json::Value;
     // Only string values are coercion candidates; take an owned, trimmed copy.
@@ -593,6 +600,7 @@ fn coerce_one(val: &serde_json::Value, types: &[String]) -> Option<serde_json::V
 /// Parse a loose numeric string: integer first (the documented ordering), then
 /// — only when `allow_float` — a finite `f64`. Returns `None` when neither
 /// applies, so an `integer`-only field doesn't silently floor a decimal.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn parse_loose_number(s: &str, allow_float: bool) -> Option<serde_json::Value> {
     use serde_json::Value;
     if let Ok(n) = s.parse::<i64>() {
@@ -610,6 +618,7 @@ fn parse_loose_number(s: &str, allow_float: bool) -> Option<serde_json::Value> {
 
 /// The JSON-Schema `type`(s) a field declares — `type` may be a single string
 /// or an array (e.g. `["boolean", "null"]` for an `Option<bool>`).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn schema_type_names(field: &serde_json::Value) -> Vec<String> {
     match field.get("type") {
         Some(serde_json::Value::String(s)) => vec![s.clone()],
@@ -621,10 +630,12 @@ fn schema_type_names(field: &serde_json::Value) -> Vec<String> {
     }
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_null_literal(s: &str) -> bool {
     matches!(s.to_ascii_lowercase().as_str(), "null" | "none" | "nil")
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn parse_loose_bool(s: &str) -> Option<bool> {
     match s.to_ascii_lowercase().as_str() {
         "true" | "yes" => Some(true),

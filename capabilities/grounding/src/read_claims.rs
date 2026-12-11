@@ -33,7 +33,6 @@
 //! accepted all the same, and then the coverage footer says under it, in
 //! lulu's own words, which files were read only in part (the `finish_note`
 //! hook, [`r13_stands`]).
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::ledger::ReadSpan;
 
@@ -526,6 +525,7 @@ fn restricts_to_what_was_read(tokens: &[String]) -> bool {
 /// `/` or `_` in it, or in backticks) is one [`FILE_TOKEN`], whatever it holds
 /// (`run_state.rs` is not the word "run"), so that it is one noun of a clause
 /// and one step of a verb's reach, however long its path.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn tokens(text: &str) -> Vec<String> {
     let mut found = Vec::new();
     for piece in text.split_whitespace() {
@@ -545,6 +545,7 @@ fn tokens(text: &str) -> Vec<String> {
 
 /// Whether the whitespace-separated `piece` names a file: a `.`, `/` or `_`
 /// inside letters, or backticks around anything but a verb of reading.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn names_a_file(piece: &str) -> bool {
     let core = piece.trim_matches(|c: char| !c.is_alphanumeric());
     if piece.contains('`') {
@@ -646,6 +647,7 @@ fn is_generic_noun(tokens: &[String], at: usize) -> bool {
 /// another verb ("applied", "explained"), a word that starts a clause about
 /// something else ("is", "which", "that"), or a joiner ("and", "then") that is
 /// followed by anything but a noun or another reading ("and tested it").
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn ends_clause(tokens: &[String], at: usize) -> bool {
     let word = tokens[at].as_str();
     if NOT_READING.contains(&word) {
@@ -782,6 +784,7 @@ fn claims_depth(tokens: &[String]) -> bool {
 /// clause ("read lines 270-340", "read Cargo.toml in full, lines 1-100 and
 /// 214-263"). A line cited for another reason ("the bug is at line 88") is no
 /// disclosure.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn names_lines(tokens: &[String]) -> bool {
     tokens.windows(2).enumerate().any(|(at, pair)| {
         matches!(pair[0].as_str(), "line" | "lines")
@@ -891,6 +894,7 @@ pub(super) fn sentences(text: &str) -> Vec<(String, bool)> {
 
 /// The words of lowercase `text`: runs of letters, digits and `'`, the `'`
 /// dropped (`didn't` is `didnt`).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn words(text: &str) -> Vec<String> {
     text.split(|c: char| !(c.is_alphanumeric() || c == '\''))
         .map(|word| word.replace('\'', ""))
@@ -910,6 +914,7 @@ fn mentions(sentence: &str, span: &ReadSpan) -> bool {
 }
 
 /// Whether `needle` occurs in `haystack` not inside a longer word.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn names_word(haystack: &str, needle: &str) -> bool {
     haystack.match_indices(needle).any(|(at, _)| {
         let before = haystack[..at].chars().next_back();

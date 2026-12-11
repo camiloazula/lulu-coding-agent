@@ -17,6 +17,7 @@ pub(super) struct ModifierDiff {
 }
 
 impl ModifierDiff {
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn queue<W: Write>(self, w: &mut W) -> io::Result<()> {
         use crossterm::style::Attribute as CAttribute;
         let removed = self.from - self.to;

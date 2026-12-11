@@ -18,7 +18,6 @@
 //!
 //! The pointer wakes the cell it passes over the field, and each key typed in
 //! the composer lights a cell beside it.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::time::{Duration, Instant};
 
@@ -117,6 +116,7 @@ enum Op {
 type Drift = [At; 3];
 
 /// Each depth's drift from `field`, to the nearest [`DRIFT_STEP`].
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn drift_of(field: &Field) -> Drift {
     let near = |v: f32| (v / DRIFT_STEP).round() * DRIFT_STEP;
     std::array::from_fn(|depth| {
@@ -163,6 +163,7 @@ impl Resting {
     /// What to paint in `bounds`: the ground, then each depth's cells moved
     /// by its drift. The cells are built for the size rounded up to [`STEP`],
     /// from the same field the light runs on.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn scene(&mut self, bounds: Bounds<Pixels>, look: Look) -> Vec<Op> {
         let built = (
             stepped(bounds.size.width.as_f32()),
@@ -481,6 +482,7 @@ impl Render for Neurons {
 }
 
 /// Depth `depth`'s resting cells in `look`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn layer(field: &Field, depth: usize, look: Look) -> Layer {
     let d = DEPTHS[depth];
     let strength = d.alpha * PRESENCE;
@@ -557,6 +559,7 @@ fn body(at: At, radius: f32, turn: f32, inset: f32) -> Vec<At> {
 /// Fibres as triangles and bodies as convex polygons, as one solid shape:
 /// its triangles are drawn as they are, with no tessellation, and where they
 /// overlap it does not show, since the colour is solid. Empty, no shape.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn shape(
     fibres: impl Iterator<Item = Vec<[At; 3]>>,
     bodies: impl Iterator<Item = Vec<At>>,
@@ -592,6 +595,7 @@ fn moved(path: &Path<Pixels>, by: Point<Pixels>) -> Path<Pixels> {
     path
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn at(p: At, by: Point<Pixels>) -> Point<Pixels> {
     by + point(px(p[0]), px(p[1]))
 }
@@ -617,6 +621,7 @@ fn paint_layer(ops: &mut Vec<Op>, layer: &Layer, by: Point<Pixels>) {
 /// One depth's light, moved by `by`: the fibres a signal crossed, the
 /// signals with their streaks, the flashes at dendrites' ends, and the
 /// bodies that fired.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn paint_light(ops: &mut Vec<Op>, field: &Field, depth: usize, by: Point<Pixels>, look: Look) {
     let d = DEPTHS[depth];
     let glow = glow(look, depth);

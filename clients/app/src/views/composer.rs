@@ -9,7 +9,6 @@
 //! and `↓` walk what was sent; an image or a file dropped or pasted is
 //! attached, and a long paste becomes an attachment with its size, both
 //! reaching the model as the TUI's chips do ([`crate::composer::Held`]).
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -323,6 +322,7 @@ impl Workspace {
 
     /// Put the TUI's colours on the typed text (`agent::typed`), in this
     /// theme's tokens.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn restyle(&mut self, cx: &mut Context<Self>) {
         let t = *tokens(cx);
         self.composer.dark = t.dark;
@@ -1447,6 +1447,7 @@ impl Workspace {
 
 /// How a look is drawn in the input (`agent::typed::Look`): the TUI's colours
 /// as this theme's tokens.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn look_style(look: Look, t: &Tokens) -> Option<HighlightStyle> {
     let coloured = |color| HighlightStyle {
         color: Some(color),
@@ -1503,6 +1504,7 @@ fn rows_for(text: &str, columns: usize) -> usize {
 }
 
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
     ws: &mut Workspace,
     window: &mut Window,
@@ -1731,6 +1733,7 @@ fn sync_editor(
 
 /// The row above the text: a thumbnail for each image and a card for each
 /// long paste, each with a remove (§9.1).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn attachments(
     images: &[Attached],
     pastes: &[HeldPaste],
@@ -1848,6 +1851,7 @@ fn attachments(
 
 /// The round `accent` send button with an up arrow; a square Stop while a
 /// turn runs; grey under a question (§5).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn send_button(
     t: &Tokens,
     running: bool,

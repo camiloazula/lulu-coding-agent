@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
@@ -344,6 +343,7 @@ impl Capability for GroundingCapability {
     /// judge); every other rule that finds a problem adds it to one bounce
     /// (`one_bounce`), so that a model is not sent back once per problem.
     /// Bounded by the run loop's `FINISH_RETRY_LIMIT`.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     async fn before_finish(&self, ctx: &CapabilityContext, output: &str) -> OutputVerdict {
         // R8 — the previous generation was cut off; finishing now would accept a
         // half-written answer. Send it back to complete.
@@ -560,6 +560,7 @@ async fn run_pass(input: PassInput) -> Vec<claims_pass::Issue> {
 impl GroundingCapability {
     /// What the claims pass reads for `answer`: the prose this turn wrote,
     /// the reads, what the tools showed this session, the searches.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn pass_input(&self, ctx: &CapabilityContext, answer: &str) -> PassInput {
         let l = self.lock();
         let mut counted = Vec::new();
@@ -832,6 +833,7 @@ fn one_bounce(problems: Vec<String>) -> OutputVerdict {
 /// problem at most: R6c, else R6a, else R6b, the first that applies.
 /// `failure` is the outstanding failed check and whether the code changed
 /// after it; `unchecked`, whether the code changed and nothing ran since.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn r6_feedback(
     claims: bool,
     discloses: bool,
@@ -899,6 +901,7 @@ fn r6_feedback(
 /// R10 over the lowercase answer `lower`: for each pattern of `searches`
 /// (`(pattern, hits, from_shell)`), the first sentence whose count the
 /// searches for it contradict, or whose zero rests on a cut output.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn r10_feedback(lower: &str, searches: &[(String, SearchHits, bool)]) -> Vec<String> {
     let mut problems = Vec::new();
     let mut patterns: Vec<&String> = searches.iter().map(|(p, _, _)| p).collect();
@@ -1134,6 +1137,7 @@ pub(super) fn render_reads(reads: &[String]) -> Option<String> {
 /// The call's primary subject by tool, for the ledger. PATH targets are stored
 /// in full (they feed exact identity comparisons in the read-before-edit gate);
 /// only the free-form `bash` command / search pattern is length-capped.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn extract_target(tool: Option<ToolIdentity>, args: &Value) -> Option<String> {
     match tool? {
         ToolIdentity::Read | ToolIdentity::Write | ToolIdentity::Edit | ToolIdentity::RepoMap => {

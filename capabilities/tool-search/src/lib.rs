@@ -31,7 +31,6 @@
 //! dispatchable. Deferral controls only *advertisement*; activation lives in the
 //! per-session state the bundle keys by session id, so loading tools in one
 //! conversation cannot leak into another.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::collections::HashSet;
 use std::sync::{Arc, PoisonError, RwLock};
@@ -111,6 +110,7 @@ impl Capability for ToolSearchCapability {
         vec![self.search_tools_tool()]
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     async fn before_request(&self, ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
         // `edit.tool_defs` starts as the FULL set each request. Snapshot the
         // hidden (deferred, not-yet-activated) tools BEFORE filtering so the
@@ -159,6 +159,7 @@ impl Capability for ToolSearchCapability {
     /// call also loads the tool, so the next request advertises its schema
     /// and the note stops naming it. A weak model never has to plan the
     /// two-step hop.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     async fn after_tool(
         &self,
         ctx: &CapabilityContext,
@@ -248,6 +249,7 @@ impl ToolSearchCapability {
         read_only
     )]
     #[tracing::instrument(name = "tool.search_tools", skip_all, fields(tool.query = %args.query.as_deref().unwrap_or_default()))]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     async fn search_tools(
         &self,
         ctx: CapabilityContext,
@@ -366,6 +368,7 @@ impl ToolSearchCapability {
 // ── Pure helpers (unit-tested without the globals) ────────────────────────
 
 /// Keep non-deferred tools plus any activated deferred tools; drop the rest.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn retain_advertised(defs: &mut Vec<ToolDef>, active: &HashSet<String>) {
     defs.retain(|t| !t.deferred || active.contains(&t.name));
 }
@@ -398,6 +401,7 @@ pub fn short_desc(desc: &str) -> String {
 /// when nothing is hidden. Tools of one group ([`ToolDef::group`]) share one
 /// line, `- a, b, c: what they do`, where the first of them would stand; every
 /// other tool has a line of its own, `- name: its first sentence`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn discovery_note(hidden: &[CatalogEntry]) -> Option<String> {
     let hidden: Vec<&CatalogEntry> = hidden.iter().filter(|e| e.listed).collect();
     if hidden.is_empty() {
@@ -435,6 +439,7 @@ fn discovery_note(hidden: &[CatalogEntry]) -> Option<String> {
 /// The tokens of a text: its lowercase runs of letters and digits. With `camel`
 /// a lowercase letter followed by an uppercase one also ends a run, so
 /// `takeScreenshot` is `take` and `screenshot`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn tokens(text: &str, camel: bool) -> Vec<String> {
     let mut found = Vec::new();
     let mut run = String::new();
@@ -565,6 +570,7 @@ struct Found {
 ///    name tokens only (so a server's name alone still finds its tools).
 /// 5. The tools whose score is more than half of the best load, best first, at
 ///    most [`MAX_LOADED_PER_SEARCH`]. Every other tool that scored is named.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn find(cat: &[CatalogEntry], query: &str) -> Found {
     let exact = query.trim_matches(|c: char| c.is_whitespace() || c == '`');
     if let Some(entry) = cat.iter().find(|e| e.name == exact) {

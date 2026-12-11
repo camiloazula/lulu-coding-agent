@@ -3,7 +3,6 @@
 //! tray's popovers choose for the session in front of you (`⌘S` there saves);
 //! these choose the saved default, with the choices and the words the TUI's
 //! sheets use (`agent::choices`, `agent::commands::plan`, `agent::present`).
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::time::Duration;
 
@@ -269,6 +268,7 @@ impl SettingsSheet {
     }
 
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn defaults_page(
         &mut self,
         t: &Tokens,
@@ -432,6 +432,7 @@ impl SettingsSheet {
     /// colour they fail in changed, and it shows `want` (the provider browsed)
     /// whatever it showed.
     #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn provider_select(
         &mut self,
         names: &[ProviderName],
@@ -584,6 +585,7 @@ impl SettingsSheet {
     /// left and its control on the right, as a capability's row: Thinking a
     /// switch, Effort a select of the levels. Either says `locked`, with the
     /// reason as its description, where the engine or model offers none.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn effort_page(
         &mut self,
         t: &Tokens,
@@ -744,6 +746,7 @@ impl SettingsSheet {
         }
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn permissions_page(&mut self, t: &Tokens, cx: &mut Context<Self>) -> AnyElement {
         let current = Facts::new(self.backend.saver.config(), None).mode();
         let mut body = vec![kit::note(
@@ -772,6 +775,7 @@ impl SettingsSheet {
         kit::page(&self.scroll, "permissions", "Permissions", body, t)
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn profiles_page(&mut self, t: &Tokens, cx: &mut Context<Self>) -> AnyElement {
         let current = self.backend.saver.config().profile();
         let mut body = vec![kit::note(

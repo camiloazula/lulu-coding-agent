@@ -14,7 +14,6 @@
 //! the window's corner, Expand and the pane's toggle. Apart from
 //! its buttons it is the window's handle: a press and a move drag the window
 //! and a double click zooms it, as the sidebar's row does.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use gpui_kit::component::input::{Escape, Input};
 use gpui_kit::component::{h_flex, TITLE_BAR_HEIGHT};
@@ -60,6 +59,7 @@ fn changes_words(files: usize, added: usize, removed: usize) -> String {
 
 /// The strip.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) -> impl IntoElement {
     let t = *tokens(cx);
     // No sidebar beside the session: hidden, or floating in a narrow window.
@@ -248,6 +248,7 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
 /// icon that puts the panel in the session's place, and while it is there
 /// Show session, an icon too, which puts the session back beside it; each
 /// names itself in its tooltip.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn expand_button(
     ws: &gpui_kit::Entity<super::Workspace>,
     expanded: bool,
@@ -269,6 +270,7 @@ fn expand_button(
 /// the strip's others, side by side. The one in use is on `raised` with its
 /// icon in `accent`; the other is `hint`, `text` under the pointer. Each
 /// names itself in its tooltip and its label, never its key.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn view_switch(ws: &gpui_kit::Entity<super::Workspace>, current: View, t: &Tokens) -> AnyElement {
     let part = |view: View, chrome: Chrome, id: &'static str| {
         let on = view == current;
@@ -305,6 +307,7 @@ fn view_switch(ws: &gpui_kit::Entity<super::Workspace>, current: View, t: &Token
 /// asks for what the key, the menu bar and the palette ask for. They are
 /// drawn in every state the strip is. Open workspace is the sidebar's, beside
 /// the list it adds to (its search row, and the rail).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn corner(t: &Tokens) -> impl IntoElement {
     let help = corner_button(
         "help-button",
@@ -337,6 +340,7 @@ const SETTINGS: &str = "Settings";
 const HELP: &str = "Help";
 
 /// The session's title, with a chevron: a click opens its menu, hung from it.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn title_button(
     title: &str,
     open: bool,
@@ -398,6 +402,7 @@ fn title_button(
 }
 
 /// The title as a field, with an `accent` border: `⏎` saves it, `esc` leaves it.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn rename_field(
     renaming: &super::shell::Renaming,
     t: &Tokens,
@@ -434,6 +439,7 @@ fn rename_field(
 /// The project's name, muted, with how many other folders it has (`lulu +1
 /// folder`) and a chevron: a click opens its menu, hung from it (Switch
 /// project, Edit project…, Reveal folder).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn project_chip(
     name: &str,
     extra: Option<String>,
@@ -493,6 +499,7 @@ fn project_chip(
 }
 
 /// The workspace's branch, in `hint`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn branch_label(branch: &str, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
     h_flex()
         .id("strip-branch")
@@ -513,6 +520,7 @@ fn branch_label(branch: &str, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoE
 }
 
 /// What the session's tools changed: a click opens the pane on Changes.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn changes_pill(
     files: usize,
     added: usize,

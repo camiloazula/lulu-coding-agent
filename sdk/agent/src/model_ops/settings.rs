@@ -221,8 +221,8 @@ pub fn project_settings(folder: &std::path::Path, model: &ModelRef) -> ModelSett
 /// session's folder sets for the model ([`project_settings`]): when it sets
 /// this field to something other than what is now saved, it still wins in the
 /// session's config, and on the next start ([`Saved::Overridden`]).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn save(
     model: &ModelRef,
     label: &str,

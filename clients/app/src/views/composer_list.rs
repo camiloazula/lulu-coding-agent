@@ -42,8 +42,8 @@ pub(super) struct Scroll {
 
 /// The list `id` over the composer, holding `rows`, scrolled to `focus`
 /// when it moved; none before the composer was drawn.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn over_composer(
     ws: &Workspace,
     id: &'static str,

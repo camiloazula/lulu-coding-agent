@@ -11,7 +11,6 @@
 //! turn's name brings the turn into view. Where the plane is and where the
 //! strip is are joined by [`Map`]: the rows of the plane down, the time of
 //! their nodes across.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -64,6 +63,7 @@ pub const LEAST_TURNS: usize = 2;
 
 /// A turn's block along the track: its left and its width.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub struct Block {
     pub x: f32,
     pub w: f32,
@@ -83,6 +83,7 @@ impl Block {
 /// turns ran, never narrower than [`LEAST_W`], with [`GAP`] between. A
 /// session too long for those sizes gets less of each, so it always fits.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn blocks(turns: &[(u64, bool)], width: f32) -> Vec<Block> {
     let n = turns.len();
     if n == 0 {
@@ -155,6 +156,7 @@ impl Map {
     /// wait's chip) at the time of its nodes, from the first to begin to the
     /// last to end. At Far, where no card is drawn, the frames alone.
     #[must_use]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn of(plane: &Plane, lanes: &[Rc<Lanes>], blocks: &[Block]) -> Self {
         let mut points = Vec::new();
         for frame in &plane.frames {
@@ -208,12 +210,14 @@ impl Map {
 
     /// Where `y` down the plane is along the strip.
     #[must_use]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn x_at(&self, y: f32) -> f32 {
         along(&self.points, y, |p| p.0, |p| p.1)
     }
 
     /// Where `x` along the strip is down the plane.
     #[must_use]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn y_at(&self, x: f32) -> f32 {
         along(&self.points, x, |p| p.1, |p| p.0)
     }
@@ -221,6 +225,7 @@ impl Map {
 
 /// `v`, read along `points` (ordered by `from`) as `to`: on the line between
 /// the two points either side of it, held at the ends.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn along(
     points: &[(f32, f32)],
     v: f32,
@@ -262,6 +267,7 @@ fn spans(lanes: &Lanes) -> HashMap<NodeId, (f32, f32)> {
 /// Where the window lies along the strip: from the plane's top in view (under
 /// its controls) to its foot in view, never narrower than [`WINDOW_LEAST`].
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn window(map: &Map, pan: Pan, view: geometry::View, m: &Metrics, track_w: f32) -> Block {
     let shown = geometry::visible(pan, view);
     let top = shown.y + geometry::Safe::of(m, false).top;
@@ -274,6 +280,7 @@ pub fn window(map: &Map, pan: Pan, view: geometry::View, m: &Metrics, track_w: f
 /// The pan that puts the window's left at `x`: the plane at `y_at(x)` just
 /// under its controls.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn pan_for(map: &Map, x: f32, pan: Pan, m: &Metrics) -> Pan {
     Pan {
         x: pan.x,
@@ -372,6 +379,7 @@ pub struct Totals {
 /// The totals of the span from `from` to `to` over the turns' `lanes`. A
 /// saved turn has no clock and adds nothing.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn totals(lanes: &[Rc<Lanes>], from: Point, to: Point) -> Totals {
     let mut totals = Totals::default();
     for turn in from.turn..=to.turn {
@@ -501,6 +509,7 @@ struct Laid {
     window: Block,
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn lay(ws: &mut Workspace, track_w: f32) -> Option<Laid> {
     let drawn = ws.trace.drawn.as_ref()?;
     let (pan, view) = (ws.trace.pan?, ws.trace.seen.get()?);
@@ -549,6 +558,7 @@ impl Workspace {
     /// The pointer moved to `x` (window pixels) with a press on the strip
     /// held: past [`MARK_SLOP`], the window goes with it, or the span from
     /// where it was pressed to here is marked.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn drag_strip(&mut self, x: f32, cx: &mut Context<Self>) {
         let (Some(hold), Some((left, track_w))) =
             (self.trace.strip.hold, self.trace.strip.track.get())
@@ -643,6 +653,7 @@ impl Workspace {
 
 /// The turn's name on the strip: `Turn 3 · 48s`, `Turn 4 · running`, its
 /// number alone where its block is narrow.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn name(turn: &TraceTurn, w: f32) -> String {
     if w < NAME_LEAST {
         return turn.n.to_string();
@@ -663,6 +674,7 @@ fn name(turn: &TraceTurn, w: f32) -> String {
 /// ([`crate::theme::ghost`]) with no window (the session is in view), whole again under
 /// the pointer, so the reader learns it is there before it is needed.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement> {
     let t = *crate::theme::tokens(cx);
     let drawn: &Drawn = ws.trace.drawn.as_ref()?;

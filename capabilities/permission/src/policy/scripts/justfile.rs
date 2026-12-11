@@ -13,7 +13,6 @@
 //! (`target := "dist"`); anything else (a function, a backtick, a
 //! concatenation) is a value only known when it runs. Aliases and literal
 //! `import`s are followed; a module's recipes (`mod`) are not read.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -569,6 +568,7 @@ fn interpolate(text: &str, value: &impl Fn(&str) -> Value, shell: Shell) -> Stri
 }
 
 /// The POSIX quote `text` leaves open, from `quoted`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn track(quoted: &mut Option<char>, text: &str) {
     let mut escaped = false;
     for c in text.chars() {
@@ -594,6 +594,7 @@ fn evaluate(expression: &str, value: &impl Fn(&str) -> Value) -> Value {
     Value::Unknown
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_name(text: &str) -> bool {
     !text.is_empty()
         && text
@@ -766,6 +767,7 @@ fn parse(text: &str) -> Justfile {
 }
 
 /// A `name := value` line, recorded; whether `line` was one.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn assignment(line: &str, file: &mut Justfile) -> bool {
     let name_end = line
         .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
@@ -819,6 +821,7 @@ fn read_attrs(line: &str, attrs: &mut Attrs) {
 }
 
 /// A recipe's header line: `@name param='x' +rest: dep (other "a") && after`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn header(line: &str, attrs: Attrs) -> Option<Recipe> {
     let line = line.strip_prefix('@').unwrap_or(line);
     let name_end = line
@@ -873,6 +876,7 @@ fn header(line: &str, attrs: Attrs) -> Option<Recipe> {
 
 /// `text` split at its first `:` outside quotes and parentheses that is not
 /// `:=`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn split_colon(text: &str) -> Option<(&str, &str)> {
     let mut quoted: Option<char> = None;
     let mut depth = 0_usize;
@@ -896,6 +900,7 @@ fn split_colon(text: &str) -> Option<(&str, &str)> {
 }
 
 /// `text` split at each `separator` outside quotes and parentheses.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn split_outside(text: &str, separator: char) -> Vec<&str> {
     let mut parts = Vec::new();
     let mut quoted: Option<char> = None;

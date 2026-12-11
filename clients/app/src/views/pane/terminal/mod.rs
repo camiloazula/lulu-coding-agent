@@ -16,7 +16,6 @@
 //! as the grid paints), not through `keys`: that is what makes `AltGr` and
 //! `Option` characters, dead keys and an input method's commits come out as
 //! the person typed them.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 mod frame;
 mod keys;
@@ -248,6 +247,7 @@ impl Terminal {
     /// What the shell's thread said: a program asking the terminal a
     /// question is answered, the shell ending is noted, and the grid is drawn
     /// again.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn hear(&mut self, events: Vec<Event>, cx: &mut Context<Self>) {
         for event in events {
             match event {
@@ -567,6 +567,7 @@ impl EntityInputHandler for Terminal {
 
 /// Whether `keystroke` is a paste: `⌘V` on a Mac, `Ctrl+Shift+V` and
 /// `Shift+Insert` elsewhere (`Ctrl+V` is the shell's).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_paste(keystroke: &gpui_kit::Keystroke) -> bool {
     let m = keystroke.modifiers;
     match keystroke.key.as_str() {
@@ -578,6 +579,7 @@ fn is_paste(keystroke: &gpui_kit::Keystroke) -> bool {
 }
 
 /// `Ctrl+Shift+C`, off a Mac, the key that copies in a terminal.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_copy(keystroke: &gpui_kit::Keystroke) -> bool {
     let m = keystroke.modifiers;
     !cfg!(target_os = "macos") && m.control && m.shift && !m.alt && keystroke.key == "c"
@@ -595,6 +597,7 @@ struct Painted {
 }
 
 impl Render for Terminal {
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = *tokens(cx);
         let ansi = Ansi::of(&t);
@@ -647,6 +650,7 @@ impl Render for Terminal {
 
 /// The line under the grid when the shell is gone: what happened, and a way
 /// to start another.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn ended(words: String, t: &crate::theme::Tokens, cx: &mut Context<Terminal>) -> AnyElement {
     let t = *t;
     h_flex()
@@ -677,6 +681,7 @@ fn ended(words: String, t: &crate::theme::Tokens, cx: &mut Context<Terminal>) ->
 /// The grid: measures a cell in the mono face, fits the shell's window to
 /// its box, reads the frame and paints it. The palette is read from the
 /// theme as it paints, so a change of theme is the next frame.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn grid(
     terminal: Entity<Terminal>,
     focus: FocusHandle,
@@ -724,6 +729,7 @@ fn grid(
 
 /// A row as a shaped line, its cells held to the grid; `None` for a row with
 /// nothing to draw.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn shape(
     row: &frame::Row,
     font: f32,

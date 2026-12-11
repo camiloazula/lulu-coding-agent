@@ -1736,8 +1736,8 @@ pub(super) fn render(
 /// chip; a drag on the ground or the wheel moves it, a pinch or
 /// `⌘` with the wheel zooms it. Only what meets the view is built.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn plane(
     ws: &Workspace,
     drawn: &Drawn,

@@ -16,7 +16,6 @@
 //! always, and a file in a source is listed under the source's name and
 //! written into the text by its absolute path, which the loader and the read
 //! tools resolve from anywhere.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
@@ -76,6 +75,7 @@ pub struct Scan {
 
 /// Directories sort before files; ties fall through to `tiebreak`. The
 /// dir-first rule is shared by every file-picker sort site.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn dir_then(
     a: &FileEntry,
     b: &FileEntry,
@@ -95,6 +95,7 @@ fn dir_then(
 /// hidden files, common build/cache dirs, and bails out once `MAX_FILES`
 /// entries have been collected so a giant monorepo can't stall a frontend.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn scan_files(root: &Path) -> Vec<FileEntry> {
     let options = WalkOptions {
         // Entries down to seven components below the root: the picker lists
@@ -157,6 +158,7 @@ pub fn scan_project(primary: &Path, folders: &[PathBuf]) -> Scan {
 ///   - "subdir/…"   → list entries inside `subdir`, optionally filtered by tail
 ///   - "partial"    → fuzzy-match the whole tree by substring on `rel_path`
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn query_files(all: &[FileEntry], query: &str, limit: usize) -> Vec<FileEntry> {
     if let Some(slash_at) = query.rfind('/') {
         let dir_part = &query[..slash_at];
@@ -239,6 +241,7 @@ pub fn query_files(all: &[FileEntry], query: &str, limit: usize) -> Vec<FileEntr
 /// `@` (in chars), and query is the text between `@` and the cursor, with
 /// its escapes undone.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn detect_at_mention(input: &str, cursor_pos: usize) -> Option<(usize, String)> {
     // Fast path: the overwhelmingly common keystroke has no active mention.
     // A byte scan for `@` short-circuits before collecting the whole input into
@@ -697,6 +700,7 @@ impl Picker {
 
     /// The focused row's path.
     #[must_use]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn focused(&self) -> Option<&str> {
         self.entries.get(self.focus).map(|e| e.rel_path.as_str())
     }

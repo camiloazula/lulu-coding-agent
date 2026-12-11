@@ -13,7 +13,6 @@
 //! `cut`, `awk`), context lines (`-A`), an inverted or file-name search (`-v`,
 //! `-l`), a pattern that is a regex rather than literal words. An unread line
 //! is never a contradicted one.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use capabilities_core::ShellLine;
 
@@ -69,6 +68,7 @@ pub(super) fn shell_search_counts(
     read_counts(command, output, clamped).unwrap_or_default()
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn read_counts(command: &str, output: &str, clamped: bool) -> Option<Vec<(String, SearchHits)>> {
     if command.contains("<<") {
         return None;
@@ -190,6 +190,7 @@ pub(super) const COMMON_WORDS: [&str; 24] = [
 /// it must be at least four characters and no common word: "All 14 tests
 /// passed" after `grep -rn test src | head -20` is a claim about a test run,
 /// not about that search.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn names_pattern(sentence: &str, pattern: &str) -> bool {
     let quoted = |quote: char| {
         sentence
@@ -236,6 +237,7 @@ fn holds(text: &str, word: &str, ignore_case: bool) -> bool {
 }
 
 /// The text of a match line, past the file and the line number it begins with.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn text_of(line: &str, names: bool, numbers: bool) -> &str {
     let mut rest = line;
     if names {
@@ -271,6 +273,7 @@ fn stdout_lines<'a>(output: &'a str, banners: &[String]) -> Vec<&'a str> {
 
 /// The `N` of a `head`/`tail` stage: `-n N`, `-nN`, `-N`, `--lines=N`, or 10
 /// when none is given. `None` for a form this does not read (`tail -n +5`).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn count_of(program: &str, args: &[&str]) -> Option<usize> {
     let mut found = None;
     let mut at = 0;
@@ -305,6 +308,7 @@ fn count_of(program: &str, args: &[&str]) -> Option<usize> {
 
 /// What a `grep` or `rg` command line asks for, or `None` for flags that make
 /// its output something other than matching lines or counts.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn parse_search(program: &str, args: &[&str]) -> Option<Search> {
     let mut search = Search {
         fixed: program == "fgrep",
@@ -432,6 +436,7 @@ impl Search {
 /// a regular expression (a `.`, a class, a repeat, an anchor, a group): a
 /// count of lines cannot be told apart by what they hold then. A fixed string
 /// is itself.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn literals(pattern: &str, fixed: bool, ere: bool) -> Option<Vec<String>> {
     if fixed {
         return Some(vec![pattern.to_string()]);

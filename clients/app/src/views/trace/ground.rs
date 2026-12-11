@@ -197,8 +197,8 @@ fn edges(ground: &Ground, bounds: Bounds<Pixels>, window: &mut Window) {
 /// The ports over the cards: a 6 px ring on the top edge where an edge comes
 /// in and on the bottom edge where one leaves, in the edges' colour on the
 /// window's ground; filled with its kind's colour on the node chosen.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn ports(
     plane: Rc<Plane>,
     shown: Rc<Shown>,

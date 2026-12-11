@@ -24,6 +24,7 @@ pub const BAR_FLOOR: f32 = 2.;
 /// turn's clock: its left and its width, never thinner than [`BAR_FLOOR`]
 /// and never out of the track.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn bar_span(track_w: f32, (from, to): (f32, f32)) -> (f32, f32) {
     let w = ((to - from) * track_w).max(BAR_FLOOR).min(track_w);
     let x = (from * track_w).clamp(0., (track_w - w).max(0.));

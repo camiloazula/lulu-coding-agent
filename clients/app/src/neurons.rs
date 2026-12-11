@@ -12,7 +12,6 @@
 //! far or middle cell's place and shape come from its own cell of the grid,
 //! so a window that grows keeps those cells (the five near ones sit at shares
 //! of the size).
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 /// One depth of the field: the far cells are small, faint and slow, the near
 /// ones large, with a membrane, and quick.
@@ -161,6 +160,7 @@ impl Rng {
     }
 
     /// A number in `0..1`.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn unit(&mut self) -> f32 {
         // SplitMix64.
         self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
@@ -243,6 +243,7 @@ impl Fibre {
 
     /// Where it is `distance` along.
     #[must_use]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn point_at(&self, distance: f32) -> At {
         let Some(&first) = self.points.first() else {
             return [0., 0.];
@@ -271,6 +272,7 @@ impl Fibre {
     /// same way, so overlapping outlines fill as one. Where it is thinner
     /// than twice the inset it stops; one with nothing left is empty.
     #[must_use]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn outline(&self, inset: f32) -> Vec<At> {
         let half: Vec<f32> = self
             .widths
@@ -352,6 +354,7 @@ fn ribbon(outline: &[At], cap: usize) -> Vec<[At; 3]> {
 }
 
 /// A convex polygon as triangles from its first point.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn fan(triangles: &mut Vec<[At; 3]>, polygon: &[At]) {
     for k in 1..polygon.len().saturating_sub(1) {
         triangles.push([polygon[0], polygon[k], polygon[k + 1]]);
@@ -476,6 +479,7 @@ impl Field {
 
     /// Each cell's dendrites: wide where they leave the body, then wandering,
     /// thinning and forking.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn grow_dendrites(&mut self) {
         for at in 0..self.neurons.len() {
             let (depth, centre, radius, turn) = {
@@ -563,6 +567,7 @@ impl Field {
 
     /// Each cell's axons: a thin, winding fibre to one or two of the nearest
     /// cells at its depth.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn grow_axons(&mut self) {
         for from in 0..self.neurons.len() {
             let (depth, centre, radius) = {
@@ -674,6 +679,7 @@ impl Field {
 
     /// The cell whose body is nearest `point`, if one is within `reach` of it.
     #[must_use]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn nearest(&self, point: At, reach: f32) -> Option<usize> {
         self.neurons
             .iter()
@@ -735,6 +741,7 @@ impl Field {
 
     /// How far depth `depth` has drifted from its place now.
     #[must_use]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn drift(&self, depth: usize) -> At {
         let reach = DEPTHS[depth].drift;
         let d = depth as f32;

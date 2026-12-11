@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::path::Path;
@@ -28,6 +27,7 @@ use tracing::Instrument as _;
 /// key changed since. `record` makes it the server's status too
 /// ([`ServerKeys::for_spawn`]).
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) async fn connect_client(
     id: &str,
     cfg: &ServerConfig,
@@ -281,6 +281,7 @@ fn unset(what: &str, name: &str, hint: &str) -> String {
 /// `bearer_token_env` names. A variable that is named and not set (in
 /// `lookup`) fails the connect and says which, so the server's status says so
 /// rather than a bare 401 from a server that was sent no credentials.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn http_transport_config(
     url: &str,
     bearer_token: Option<&str>,
@@ -372,6 +373,7 @@ async fn drain_child_stderr(
     }
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) async fn timeout_call<T>(
     timeout: Duration,
     fut: impl Future<Output = Result<T, impl std::fmt::Display>>,
@@ -382,6 +384,7 @@ pub(super) async fn timeout_call<T>(
         .map_err(|e| e.to_string())
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) async fn run_mcp_on_manager<F, Fut, T>(
     manager: Arc<McpManager>,
     f: F,
@@ -394,6 +397,7 @@ where
     manager.run_tracked(f).await
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) async fn refresh_inventory(
     manager: Arc<McpManager>,
     servers: BTreeMap<String, ServerConfig>,
@@ -484,6 +488,7 @@ struct ServerInventory {
 /// Discovery finishes in any order. A name two servers would share goes to the
 /// one listed first: the user's servers before a plugin's, then by id, so a
 /// plugin can never take a name a server of the user's has.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn order_for_dedupe(
     tools: &mut [DiscoveredTool],
     plugin_ids: &std::collections::HashSet<String>,

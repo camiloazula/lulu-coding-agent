@@ -1,10 +1,10 @@
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use futures::StreamExt;
 use model::{CompletionRequest, Message, ModelSettings, Part, Role, StopReason, StreamEvent};
 
 #[cfg(test)]
 mod chunk_usage_tests {
-    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
     use model::Model;
 
@@ -448,7 +448,6 @@ mod official_cloud_tests {
 
 #[cfg(test)]
 mod strict_tools_tests {
-    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
     use model::ToolDef;
 

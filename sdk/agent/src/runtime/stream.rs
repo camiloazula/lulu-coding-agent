@@ -157,8 +157,8 @@ where
     /// is [`super::iteration::ThinkingRecovery`]'s. With no `think_limit` only
     /// the watch ends a thought.
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) async fn consume_stream(
         &self,
         req: CompletionRequest,

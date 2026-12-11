@@ -25,10 +25,11 @@ pedantic = { level = "warn", priority = -1 }
 # mostly-stylistic hits like `redundant_pub_crate`/`missing_const_for_fn`).
 # We cherry-pick the one nursery lint with clear value instead.
 redundant_clone = "warn"
-# The code standard (GUIDELINES.md, "Code standard"), each rule a lint so it
-# cannot come back. Several are already in `pedantic` or clippy's defaults;
-# they are named here so the standard reads in one place. An exception is
-# `#[expect(<lint>, reason = "...")]`, which fails once it is not needed.
+# The code standard (GUIDELINES.md, "Code standard"), each rule a lint, so a
+# change that breaks it fails `just lint`. Several are already in `pedantic`
+# or clippy's defaults; they are named here so the standard reads in one
+# place. An exception is `#[expect(<lint>, reason = "...")]`, which fails once
+# it is not needed.
 # A function is at most `too-many-lines-threshold` (clippy.toml) lines.
 too_many_lines = "warn"
 # At most `too-many-arguments-threshold` (clippy.toml) parameters.
@@ -36,7 +37,7 @@ too_many_arguments = "warn"
 # Arguments carry meaning in types: no function takes more than three `bool`s.
 fn_params_excessive_bools = "warn"
 # Names say what they hold: no one-letter names beyond the
-# `allowed-idents-below-min-chars` in clippy.toml, and never a run of them.
+# `allowed-idents-below-min-chars` in clippy.toml, and at most four in a scope.
 min_ident_chars = "warn"
 many_single_char_names = "warn"
 # Imports are named; `use super::*` in a test module stays allowed.

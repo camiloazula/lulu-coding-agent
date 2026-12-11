@@ -1,7 +1,6 @@
 //! The panels, the live area and the transcript drawn into a buffer and read
 //! back as text: the rows, labels and states a user sees, at the size the
 //! panel asks for.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use agent::config::DiffPalette;
 use agent::field::Edit;
@@ -1707,6 +1706,7 @@ async fn a_slow_hooks_status_message_is_the_live_lines_word_until_it_ends() {
 /// `hint`, a chip in its own colour, and a row cut to the width ends in a
 /// `…` that is the row's, not the chip's.
 #[test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn a_queued_row_colours_its_chips() {
     let mut app = status_app();
     app.start_stream();

@@ -8,7 +8,6 @@ use model::{
 
 #[cfg(test)]
 mod settings_tests {
-    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
     use model::Model;
 

@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
@@ -517,6 +516,7 @@ impl Capability for McpCapability {
         )]
     }
 
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn default_config(&self) -> serde_json::Map<String, Value> {
         let mut m = serde_json::Map::new();
         m.insert(
@@ -1071,6 +1071,7 @@ impl McpCapability {
         read_only
     )]
     #[tracing::instrument(name = "tool.mcp_list_prompts", skip_all)]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     async fn list_prompts(
         &self,
         args: ListServerItemsArgs,
@@ -1114,6 +1115,7 @@ impl McpCapability {
         read_only
     )]
     #[tracing::instrument(name = "tool.mcp_get_prompt", skip_all, fields(mcp.server = %args.server, mcp.prompt = %args.prompt))]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     async fn get_prompt(&self, args: GetPromptArgs) -> Result<ToolResponse<PromptRender>, String> {
         let capability = self.clone();
         let Resolved {
@@ -1145,6 +1147,7 @@ impl McpCapability {
     /// The tool for one discovered proxy. It is exempt from the `ToolArgs`/`ToolResult`
     /// derives because its schema comes from the server, not from a Rust type; the
     /// tool is built from `Tool::from_def`, so `#[tool]`'s bounds do not apply.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn dynamic_tool(&self, discovered: DiscoveredTool) -> Tool<CapabilityContext> {
         let this = self.clone();
         let server = discovered.server.clone();
@@ -1349,6 +1352,7 @@ impl McpCapability {
     /// for the server given and is passed on unchanged, so that the server
     /// answers, never lulu steering the model to another one. With no
     /// `server`, the `mcp__` name says it.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn named_tool(&self, server: Option<&str>, tool: &str) -> Named {
         let names = pasted_names(tool);
         let state = self.state.read().unwrap_or_else(PoisonError::into_inner);
@@ -1460,6 +1464,7 @@ impl McpCapability {
     }
 
     /// Whether discovery published `server`'s tool called `name`.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn publishes(&self, server: &str, name: &str) -> bool {
         self.state
             .read()
@@ -1474,6 +1479,7 @@ impl McpCapability {
     /// it stands, except that an `mcp__` name of this server's published tool
     /// is that tool's own name. A published tool of the very name wins over an
     /// `mcp__` name; another server's `mcp__` name is a literal.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn called_tool(&self, server: &str, tool: &str) -> String {
         if self.publishes(server, tool) {
             return tool.to_owned();

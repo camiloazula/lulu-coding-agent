@@ -12,7 +12,6 @@
 //! Abstains where it cannot tell: a path that names no file this session
 //! showed and the workspace walk could not finish, a quote with more than one
 //! candidate file, a range too wide to say where a call is.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -76,6 +75,7 @@ pub(super) struct Citation {
 }
 
 /// The citations of `text`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn citations(text: &str) -> Vec<Citation> {
     let bytes = text.as_bytes();
     let mut found = Vec::new();
@@ -117,6 +117,7 @@ pub(super) fn citations(text: &str) -> Vec<Citation> {
 }
 
 /// The `N` or `a-b` at `at`, and where it ends.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn range_at(text: &str, at: usize) -> Option<((usize, usize), usize)> {
     let digits = |from: usize| {
         let length = text[from..].bytes().take_while(u8::is_ascii_digit).count();
@@ -285,6 +286,7 @@ impl<'a> Resolver<'a> {
     /// A file whose path has a folder or name that is the cited file's stem:
     /// `secure-storage.rs` is `sdk/secure-storage/src/lib.rs`. A file the
     /// tools showed is preferred.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn nearest(&mut self, path: &str) -> Option<String> {
         let file = path.rsplit('/').next().unwrap_or(path);
         let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
@@ -396,6 +398,7 @@ pub(super) fn file_lines(path: &str) -> Option<Vec<String>> {
 /// The calls a sentence quotes in backticks: `unwrap()`, `Foo::bar(`,
 /// `pattern.is_match(tool)`. Each is the name called last in it (`unwrap`
 /// for `ProviderName::new(...).unwrap()`).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn quoted_calls(sentence: &str) -> Vec<(String, String)> {
     sentence
         .split('`')
@@ -422,6 +425,7 @@ pub(super) fn quoted_calls(sentence: &str) -> Vec<(String, String)> {
 
 /// Whether `line` calls `name`: `name(` with no letter, digit or `_` before
 /// it.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn calls(line: &str, name: &str) -> bool {
     line.match_indices(name).any(|(at, _)| {
         line[at + name.len()..].starts_with('(')
@@ -449,6 +453,7 @@ pub(super) fn quote_windows(ranges: &[(usize, usize)], total: usize) -> Vec<(usi
 }
 
 /// The line numbers a sentence names in words: "at line 87", "lines 12-14".
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn named_lines(sentence: &str) -> Vec<(usize, usize)> {
     let mut found = Vec::new();
     for marker in ["line ", "lines "] {

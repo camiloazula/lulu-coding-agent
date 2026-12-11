@@ -680,6 +680,7 @@ pub(crate) fn served_limits(models: &Value, model: &str) -> Option<ModelLimits> 
 /// `SGLang`'s scheduler rejects a prompt over `max_req_input_len` (from
 /// `/server_info`), below the window when the KV pool is smaller: that is
 /// the prompt limit then.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn sglang_limits(limits: ModelLimits, server_info: Option<&Value>) -> ModelLimits {
     let input = server_info
         .and_then(|info| info.get("max_req_input_len"))

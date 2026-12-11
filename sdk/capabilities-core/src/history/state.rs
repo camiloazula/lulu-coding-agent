@@ -1,4 +1,3 @@
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -158,6 +157,7 @@ fn ends_a_command(event: &HistoryEvent) -> bool {
 /// [`task_state_from_events`] for a session whose workspace folders are
 /// `roots`: a command is shown without a `cd` into one of them.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn task_state_in(
     events: &[HistoryEvent],
     layout: &SessionLayout,
@@ -566,6 +566,7 @@ impl LookupQuery {
 /// Look up a query in the journal: the single most recent failed or passing
 /// command, or every event that matches a `file`/`search` term, newest first.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn lookup_result(events: &[HistoryEvent], query: &LookupQuery) -> Lookup {
     let whole = |text: String| Lookup {
         text,
@@ -632,6 +633,7 @@ fn lookup_contains(events: &[HistoryEvent], needle: &str, path_only: bool) -> Lo
     Lookup { text, capped }
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render_event(event: &HistoryEvent) -> Option<String> {
     match event.kind {
         HistoryKind::UserRequest => event.summary.as_ref().map(|s| format!("user: {s}")),
@@ -730,6 +732,7 @@ fn shown_path(path: &str) -> String {
 /// A list of paths, the newest [`MAX_RENDERED_ITEMS`], each whole
 /// ([`shown_path`]), under a heading that says how many there are when there
 /// are more than shown.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn push_paths(lines: &mut Vec<String>, label: &str, paths: &[String], total: usize) {
     let shown: Vec<String> = tail(paths.to_vec()).iter().map(|p| shown_path(p)).collect();
     let heading = capped_heading(label, shown.len(), total.max(paths.len()));
@@ -741,6 +744,7 @@ fn push_paths(lines: &mut Vec<String>, label: &str, paths: &[String], total: usi
 /// repeat moves to the newest place), each as [`shown_command_in`]. Two
 /// commands that show the same text are both listed. `total` is how many
 /// there were before the list was cut to the newest, or less.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn push_commands(
     lines: &mut Vec<String>,
     label: &str,
@@ -827,6 +831,7 @@ pub fn shown_command(command: &str) -> String {
 /// (or `pushd`, `popd`) anywhere in the command counts, not only a leading
 /// one. Read from the words, so a command that merely names `cd` counts too:
 /// the error is toward keeping more.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn changes_directory(command: &str) -> bool {
     command
         .split(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | '/' | '~')))

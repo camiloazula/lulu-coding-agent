@@ -125,7 +125,10 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
   `#[expect(clippy::expect_used, reason = "...")]`.
 - **A lint exception is `#[expect(<lint>, reason = "...")]`, never `#[allow]`**
   (`clippy::allow_attributes`, `clippy::allow_attributes_without_reason`): an
-  expectation fails once the code no longer needs it.
+  expectation fails once the code no longer needs it. An inner `#![allow]`
+  stays only for a lint that fires on some builds and not under clippy
+  (`linker_messages`), or in some of the crates that share a module and not
+  others (`dead_code` in `clients/cli/tests/common`).
 - **A function is at most 120 lines** (`clippy::too_many_lines`, limit in
   `clippy.toml`). A longer one carries
   `#[expect(clippy::too_many_lines, reason = "...")]`, which fails once the
@@ -138,8 +141,8 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
   enum.
 - **No one-letter names but `i`, `j`, `n`, `x` and `y`**
   (`clippy::min_ident_chars`, `allowed-idents-below-min-chars` in
-  `clippy.toml`, which keeps clippy's own `z` and `w`), and at most 4
-  one-letter bindings in a scope (`clippy::many_single_char_names`).
+  `clippy.toml`), and at most 4 one-letter bindings in a scope
+  (`clippy::many_single_char_names`).
 - **Imports are named, not globbed** (`clippy::wildcard_imports`);
   `use super::*` in a test module is fine.
 - **The clippy opt-outs in `Cargo.toml` are deliberate**; change one only

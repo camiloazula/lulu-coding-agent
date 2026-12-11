@@ -256,6 +256,7 @@ fn pre_wrap_with_gutter(lines: Vec<Line<'static>>, inner_w: u16) -> Vec<Line<'st
     rows
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn wrap_logical_lines(lines: Vec<Line<'static>>, inner_w: u16) -> Vec<Line<'static>> {
     if lines.is_empty() {
         return Vec::new();

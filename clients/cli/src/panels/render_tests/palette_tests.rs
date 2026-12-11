@@ -1,7 +1,6 @@
 //! The palette and the file picker (design spec §9.13,
 //! §9.14) drawn into a buffer at 120 and 50 columns, against the `palette`
 //! and `files` mockups. The welcome block is `welcome_tests`.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use crossterm::event::{KeyCode, KeyEvent};
 
@@ -276,6 +275,7 @@ pub(super) fn picker_app() -> crate::app::App {
 /// ending in `/` with `folder` on the right, the folder a path sits in in
 /// `muted`, the typed part bold, and the picker's keys.
 #[test]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn the_file_picker_is_a_sheet_titled_files() {
     for width in WIDTHS {
         let mut app = picker_app();

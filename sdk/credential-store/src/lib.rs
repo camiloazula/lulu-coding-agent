@@ -743,6 +743,10 @@ mod platform {
     /// Local persistence: the store's default (`Enterprise`) copies the entry
     /// to the user's roaming profile on other domain machines.
     #[expect(
+        clippy::allow_attributes,
+        reason = "not linted on the Mac that runs clippy"
+    )]
+    #[allow(
         clippy::unnecessary_wraps,
         reason = "the signature every platform module shares"
     )]
@@ -794,6 +798,7 @@ mod platform {
     /// The Secret Service's own errors: a dismissed prompt is the user's "no";
     /// a locked collection, no result or a session that is gone mean there is
     /// nothing to ask right now.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn refine(
         inner: &(dyn std::error::Error + Send + Sync + 'static),
         text: &str,

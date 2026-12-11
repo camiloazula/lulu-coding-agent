@@ -2,7 +2,7 @@
 //! `live_resume.rs`). A live run lets the configured model use its tools, so
 //! it runs in a temporary copy, never in this repository.
 
-#![expect(
+#![allow(
     dead_code,
     reason = "each integration test compiles this module on its own and uses only its part"
 )]

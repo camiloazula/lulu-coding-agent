@@ -11,7 +11,6 @@
 //! word (`>(…)`), a function definition. A caller that must not call a write a
 //! read treats such a line as unknown. A line it cannot read to the end (an
 //! unclosed quote) is read as far as it goes.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::path::{Path, PathBuf};
 
@@ -361,6 +360,7 @@ const SCRATCH_FOLDERS: [&str; 4] = ["/tmp", "/var/tmp", "/private/tmp", "/privat
 
 /// A descriptor number, `-` (close it) or a number and `-` (`2>&1-` moves
 /// descriptor 1 to 2): what `>&` and `<&` take besides a file.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_descriptor(word: &str) -> bool {
     let number = word.strip_suffix('-').unwrap_or(word);
     word == "-" || (!number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
@@ -368,6 +368,7 @@ fn is_descriptor(word: &str) -> bool {
 
 /// A device, which is no file to write: the null device, the standard
 /// streams, the terminal, the sources of bytes and `/dev/fd/N`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_device(target: &str) -> bool {
     matches!(
         target,
@@ -461,6 +462,7 @@ const WRAPPERS: [&str; 8] = [
 ];
 
 /// `NAME=value`, which a shell runs the command with and is not the program.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn is_assignment(word: &str) -> bool {
     word.split_once('=').is_some_and(|(name, _)| {
         !name.is_empty()
@@ -574,6 +576,7 @@ fn simple_commands(tokens: &[Token], raws: &[String], fds: &[(usize, String)]) -
 /// after a stdout that went to one. `/dev/stdout` and `/dev/stderr` are the
 /// descriptors by another name (`2>/dev/stdout` is `2>&1`). A `|&` after the
 /// command is read by the caller: it sends stderr after these redirects.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn stderr_goes_away(redirects: &[Redirect]) -> bool {
     let (mut out, mut err) = (false, false);
     for (fd, op, target) in redirects {
@@ -682,6 +685,7 @@ type Tokenized = (Vec<Token>, bool, Vec<String>, Vec<(usize, String)>);
 /// [`tokenize`], and the spelling of each word token as the line has it, quotes
 /// and escapes kept: one entry for each [`Token::Word`], in order.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn tokenize_raw(command: &str) -> Tokenized {
     let chars: Vec<char> = command.chars().collect();
     let mut tokens: Vec<Token> = Vec::new();
@@ -943,6 +947,7 @@ fn redirect_at(chars: &[char], at: usize) -> (&'static str, usize) {
 
 /// Where a heredoc's body ends, given that it starts at `from`: just after the
 /// line that is its delimiter, or the end of the text when none is.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn skip_heredoc_body(chars: &[char], from: usize, heredoc: &Heredoc) -> usize {
     let mut at = from;
     while at < chars.len() {

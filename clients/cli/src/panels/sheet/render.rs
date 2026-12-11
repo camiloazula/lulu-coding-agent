@@ -6,7 +6,6 @@
 //! when it scrolls), the detail line and the hint row, one blank row
 //! between each part and the next. A short sheet gives up its blank rows
 //! and the rule before any row of its list (§7).
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use ratatui::{
     layout::Rect,
@@ -104,6 +103,7 @@ impl Sheet {
     /// Draw with the hint row of `keymap`: the keys of the context that has
     /// the keyboard, for a sheet that shows a list the input still types
     /// into (the `/` palette, the file picker).
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) fn render_with(
         &self,
         frame: &mut Frame,
@@ -253,6 +253,7 @@ impl Sheet {
 
     /// `Title   scope` on the left, `key action` on the right; short of
     /// room the key goes, then the scope.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn title_line(&self, key: Option<Binding>, width: usize) -> Line<'static> {
         let t = theme();
         let bold = Style::default().fg(t.text).add_modifier(Modifier::BOLD);
@@ -302,6 +303,7 @@ impl Sheet {
     /// (the one underline §4 allows). Too narrow for every tab (§7), the row
     /// shows the tabs around the active one, and `…` where others are left
     /// out.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn tabs_line(&self, width: usize) -> Line<'static> {
         let t = theme();
         let (first, last) = self.shown_tabs(width);
@@ -373,6 +375,7 @@ impl Sheet {
     /// placeholder (`filter  type to narrow the list`, as the mockups).
     /// The terminal's cursor sits in the filter while the list has the
     /// keyboard, as it sits in the input box.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn draw_filter(&self, frame: &mut Frame, rect: Rect) {
         let t = theme();
         let hint = Style::default().fg(t.hint);
@@ -405,6 +408,7 @@ impl Sheet {
     /// between groups while it has `gaps`), scrolled so the focused row is
     /// on screen. A scrolled list says so (design spec §9.12): `… N above`
     /// on its first row and `… N more` on its last, in `hint`.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn draw_list(&self, frame: &mut Frame, rect: Rect, gaps: bool, has_keyboard: bool) {
         let t = theme();
         let shown = self.shown();
@@ -469,6 +473,7 @@ impl Sheet {
     /// One row: the lead, the choice mark, the label, the description, and
     /// the value on the right; the focused row on `raised`. While its value
     /// is edited, the field follows the label and holds the cursor.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn draw_row(
         &self,
         frame: &mut Frame,
@@ -594,6 +599,7 @@ impl Sheet {
 
     /// The focused row's detail (the sheet's note when it has none); while a
     /// destructive action asks, its question.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn detail_line(&self) -> Line<'static> {
         let t = theme();
         if let Step::Confirming { row, .. } = &self.step {
@@ -791,6 +797,7 @@ fn label_spans(row: &Row, width: usize, style: Style) -> Vec<Span<'static>> {
 }
 
 /// A row's value column (§9.12).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn value_spans(row: &Row) -> Vec<Span<'static>> {
     let t = theme();
     let text = Style::default().fg(t.text);

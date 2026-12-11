@@ -2,7 +2,6 @@
 //! and where it is at a position (0 to 1) in the scene's loop. A scene lists
 //! its layers in the order they are drawn, back to front: the critter, then
 //! the props, with the hands where a hand holds one.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::f32::consts::TAU;
 
@@ -15,7 +14,9 @@ use super::{Scene, Tool};
 
 const UL: Limb = Limb::UpperLeft;
 const UR: Limb = Limb::UpperRight;
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 const L: Limb = Limb::Left;
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 const R: Limb = Limb::Right;
 const LL: Limb = Limb::LowerLeft;
 const LR: Limb = Limb::LowerRight;
@@ -24,10 +25,12 @@ const LR: Limb = Limb::LowerRight;
     clippy::many_single_char_names,
     reason = "a box's x, y, w, h and radius"
 )]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 const fn rect(x: f32, y: f32, w: f32, h: f32, r: f32) -> Shape {
     Shape::Rect { x, y, w, h, r }
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 const fn disc(cx: f32, cy: f32, r: f32) -> Shape {
     Shape::Disc { cx, cy, r }
 }
@@ -42,11 +45,13 @@ const STAR: &[Seg] = &[
 ];
 const STAR_SHAPE: &[Shape] = &[Shape::Blob(STAR)];
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 const fn whole(x: f32, y: f32, r: f32) -> Whole {
     Whole { x, y, r }
 }
 
 /// The layers of `scene` at `p`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn draw(scene: Scene, p: f32) -> Vec<Layer> {
     match scene {
         Scene::Reading => reading(p),
@@ -87,6 +92,7 @@ static RULES: [Shape; 6] = [
     Shape::Poly(&[[388., 358.], [294., 375.], [294., 389.], [388., 372.]]),
 ];
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn reading(p: f32) -> Vec<Layer> {
     let lx = kf(
         p,
@@ -191,6 +197,7 @@ static RAYS: [Shape; 1] = [Shape::Stroke(
     13.,
 )];
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn thinking(p: f32) -> Vec<Layer> {
     let pop = |a: f32| {
         kf(
@@ -297,6 +304,7 @@ static PENCIL: [Shape; 1] = [Shape::Blob(&[
 ])];
 const INK_NAMES: [&str; 3] = ["ink:1", "ink:2", "ink:3"];
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn writing(p: f32) -> Vec<Layer> {
     let lines = [(0.02, 0.24), (0.30, 0.52), (0.58, 0.80)];
     let tx = kf(
@@ -485,6 +493,7 @@ fn tool_shapes(tool: Tool) -> &'static [Shape] {
 }
 
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn calling(p: f32, tool: Tool) -> Vec<Layer> {
     let lean = kf(
         p,
@@ -661,6 +670,7 @@ const SPARK_NAMES: [&str; 3] = ["spark:1", "spark:2", "spark:3"];
     reason = "the design's own names: p, n, u, v, d for the loop, the hit, the stage of it"
 )]
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn running(p: f32) -> Vec<Layer> {
     // Two hits a loop.
     let n = usize::from(p >= 0.5);
@@ -803,6 +813,7 @@ static PUFF_LEFT: [Shape; 3] = [disc(0., 0., 18.), disc(-22., 6., 13.), disc(-8.
 static PUFF_RIGHT: [Shape; 3] = [disc(0., 0., 18.), disc(22., 6., 13.), disc(8., -14., 12.)];
 
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn compacting(p: f32) -> Vec<Layer> {
     let drop = kf(p, &[k(0., -520.), ki(0.14, 0.), k(1., 0.)]);
     let land = if p < 0.3 { bump(p, 0.14, 0.26) } else { 0. };
@@ -951,6 +962,7 @@ static BOBBER: [Shape; 3] = [
     },
 ];
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn hook(p: f32) -> Vec<Layer> {
     let nib = bump(p, 0.60, 0.66) + 0.7 * bump(p, 0.68, 0.74);
     let perk = bump(p, 0.6, 0.86);
@@ -997,6 +1009,7 @@ fn hook(p: f32) -> Vec<Layer> {
 
 // --- Working -------------------------------------------------------------
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn working(p: f32) -> Vec<Layer> {
     let s = wave1(p);
     let b = s.abs();

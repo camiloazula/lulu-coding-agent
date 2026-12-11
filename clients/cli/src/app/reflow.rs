@@ -71,6 +71,7 @@ impl ReflowState {
     /// Push the debounce deadline forward. Pass `Some(width)` for
     /// width-driven rebuilds; height-only reasons pass `None` so they
     /// don't suppress a later width repair in the same draw cycle.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) fn schedule(&mut self, target_width: Option<u16>) {
         if let Some(w) = target_width {
             self.pending_width = Some(w);

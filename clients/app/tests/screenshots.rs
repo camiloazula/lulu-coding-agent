@@ -6,10 +6,16 @@
 //! parts are there. Skipped on other platforms.
 
 #![expect(
-    clippy::unwrap_used,
-    clippy::expect_used,
     clippy::print_stderr,
-    reason = "a failed step should fail the run loudly, and each PNG written is reported on stderr"
+    reason = "each PNG written, or the skip, is reported on stderr"
+)]
+#![cfg_attr(
+    target_os = "macos",
+    expect(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        reason = "a failed step should fail the run loudly"
+    )
 )]
 // As for the binary (`src/main.rs`): Apple's linker notes the size of GPUI's
 // unwind table in a debug build.

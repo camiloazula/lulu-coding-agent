@@ -37,7 +37,6 @@
 //! strip over the transcript (`views/strip.rs`) with the toggle, Back and
 //! Forward beside them and the current session's title and workspace in muted
 //! after it, so the folder is never out of sight.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use gpui_kit::base::InteractiveElementExt as _;
 use gpui_kit::component::input::{Escape, IndentInline, Input, MoveDown};
@@ -82,6 +81,7 @@ struct Ghost {
 }
 
 impl Render for Ghost {
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = *tokens(cx);
         div()
@@ -105,6 +105,7 @@ const CONTROLS_ROOM: f32 = if cfg!(target_os = "macos") { 80. } else { 12. };
 /// own window move never starts; the shell's does, only while the press is
 /// held (`Shell::moves_window`). The row runs from the window's edge to the
 /// sidebar's.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn top_row(id: &'static str, content: AnyElement, t: &Tokens, cx: &mut Context<Shell>) -> TitleBar {
     let row = h_flex()
         .id(id)
@@ -165,6 +166,7 @@ pub(super) fn floating(
 }
 
 /// The sidebar, docked beside the session or floating over the window.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
     let t = *tokens(cx);
     let width = if shell.floats() {
@@ -219,6 +221,7 @@ pub(super) fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>
 
 /// The search row: a field in the shape of the board's, with its key at the
 /// right, and the view menu's button after it.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn search_field(
     shell: &Shell,
     window: &Window,
@@ -287,6 +290,7 @@ const OPEN_WORKSPACE: &str = "Open project…";
 /// The `+` at the search row in the By time view, where no workspace header
 /// has one: a session in the workspace of the one in front (`⌘N`). A stop of
 /// the keyboard before the view button.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn new_button(
     shell: &Shell,
     window: &Window,
@@ -353,6 +357,7 @@ fn new_button(
 
 /// The view menu's button (a sliders icon) at the search row's right: `raised`
 /// while its menu is open, `accent` while the column is not the workspaces'.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn view_button(
     shell: &Shell,
     window: &Window,
@@ -426,6 +431,7 @@ fn view_button(
 }
 
 /// Needs you, then the workspaces and their sessions.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn groups(shell: &Shell, window: &Window, t: &Tokens, cx: &mut Context<Shell>) -> Vec<AnyElement> {
     let sidebar = shell.sidebar(cx);
     let mut out = Vec::new();
@@ -478,6 +484,7 @@ fn groups(shell: &Shell, window: &Window, t: &Tokens, cx: &mut Context<Shell>) -
 
 /// The heading of the Needs you section: `Needs you` in `hint`, as every
 /// heading, and how many rows it mirrors in an `accent_soft` pill.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn needs_heading(count: usize, t: &Tokens) -> impl IntoElement {
     h_flex()
         .id("needs-you")
@@ -506,6 +513,7 @@ fn needs_heading(count: usize, t: &Tokens) -> impl IntoElement {
 /// here from its workspace, so this is its own row: it names its workspace,
 /// as a row of Needs you does, and carries the `accent` bar when it is in
 /// front.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn pinned_section(
     rows: &[(usize, Entry)],
     first: bool,
@@ -538,6 +546,7 @@ fn pinned_section(
 /// on it, collapses the section to it or opens it, as a workspace's header
 /// does; it has no menu. `first` is the topmost thing in the column.
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn pinned_heading(
     count: usize,
     collapsed: bool,
@@ -635,6 +644,7 @@ fn pinned_heading(
 }
 
 /// How many rows Needs you has, in a small `accent_soft` pill.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn count_pill(count: usize, t: &Tokens) -> impl IntoElement {
     let words: SharedString = if count > 99 {
         "99+".into()
@@ -662,6 +672,7 @@ fn count_pill(count: usize, t: &Tokens) -> impl IntoElement {
 
 /// The row that lists the rest of a workspace's sessions (`▸ N more`), or
 /// folds them away again (`▾ Show fewer`).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn fold(at: usize, listing: &Listing, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
     let (raised, muted, text) = (t.raised, t.muted, t.text);
     let words: SharedString = if listing.all {
@@ -711,6 +722,7 @@ fn gap(at: usize) -> impl IntoElement {
 /// the column.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn header(
     at: usize,
     group: &crate::directory::Group,
@@ -900,6 +912,7 @@ fn header(
 /// archived sessions of the open workspaces by time under the day groups, each
 /// row with its workspace's name and the time for its tooltip. Needs you is not
 /// drawn here.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn archived_view(
     shell: &Shell,
     window: &Window,
@@ -934,6 +947,7 @@ fn archived_view(
 }
 
 /// The heading of a day group, in `hint` as every heading.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn age_heading(at: usize, age: Age, t: &Tokens) -> impl IntoElement {
     div()
         .id(("age", at))
@@ -953,6 +967,7 @@ fn age_heading(at: usize, age: Age, t: &Tokens) -> impl IntoElement {
 /// every workspace's rows together under the day groups, newest first, the
 /// workspace named in each row and no workspace header. Each group folds at six
 /// on its own.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn time_view(
     shell: &Shell,
     window: &Window,
@@ -999,6 +1014,7 @@ fn time_view(
 
 /// The row that lists the rest of a day group (`▸ N more`), or folds it away
 /// again (`▾ Show fewer`).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn day_fold(at: usize, day: &Day, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
     let (raised, muted, text) = (t.raised, t.muted, t.text);
     let words: SharedString = if day.all {
@@ -1029,6 +1045,7 @@ fn day_fold(at: usize, day: &Day, t: &Tokens, cx: &mut Context<Shell>) -> impl I
 
 /// The way back from the Archived view: `←`, `Back to sessions` and `esc`.
 /// `⏎`, space and a click go back; so does `esc`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn back_row(
     shell: &Shell,
     window: &Window,
@@ -1088,6 +1105,7 @@ fn back_row(
 /// so no icon says it), which under the pointer or with the keyboard on the row
 /// gives way to `…` (its menu holds Restore). Its tooltip is the time. A click
 /// opens it, which restores it.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn archived_row(
     number: usize,
     row: &ArchivedRow,
@@ -1221,6 +1239,7 @@ fn archived_row(
 
 /// The `…` that replaces an archived row's empty slot under the pointer or with
 /// the keyboard on it, in the same place: its menu holds Restore.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn archived_actions(
     number: usize,
     row: &ArchivedRow,
@@ -1248,6 +1267,7 @@ fn archived_actions(
 /// session's ring standing still (`Glyph::Running`) there because the rail has
 /// no title to light; a row's slot draws only the states that need you
 /// ([`slot_icon`]).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn state_icon(state: State, t: &Tokens) -> Option<AnyElement> {
     match state {
         State::Idle => None,
@@ -1262,6 +1282,7 @@ fn state_icon(state: State, t: &Tokens) -> Option<AnyElement> {
 /// stopped early, done), else the git icon of the folder the session works in
 /// (`hint`, `warn` or `ahead`), else nothing. A running or idle session has no
 /// state icon here: a running one is told by the light on its title.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn slot_icon(state: State, git: Option<&Status>, t: &Tokens) -> Option<AnyElement> {
     if state.needs_you() {
         return state_icon(state, t);
@@ -1290,6 +1311,7 @@ pub(super) fn state_slot(content: Option<AnyElement>) -> gpui_kit::Div {
 /// A row's workspace, in `hint`, between its title and its slot. The title
 /// keeps [`TITLE_FLOOR`], so the label takes what is left and no more than
 /// [`WORKSPACE_LABEL`], cut to `…` (a name that fits in that room shows whole).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn workspace_label(
     id: &'static str,
     number: usize,
@@ -1468,6 +1490,7 @@ fn select_key(
 /// it is renamed the title is a field. A mirrored row (in Needs you) is not renamed: the title is
 /// edited in the row of its workspace.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn session(
     place: Place,
     entry: Entry,
@@ -1673,6 +1696,7 @@ fn session(
 
 /// The title as a field in its row, with an `accent` border: `⏎` saves it,
 /// `esc` leaves it as it was.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn rename_field(
     number: usize,
     renaming: &super::shell::Renaming,
@@ -1711,6 +1735,7 @@ fn rename_field(
 /// The `…` that takes a row's slot's place under the pointer or with the
 /// keyboard on it, or while its menu is open: the same 22 px box, one button,
 /// the row's menu (Rename among its items, and on `F2`).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn actions(
     place: Place,
     entry: &Entry,
@@ -1743,6 +1768,7 @@ fn actions(
 /// A `…`: 22 px, in `muted` (`text` on `raised` while its menu is open or under
 /// the pointer), named `label` to a screen reader. A row's and a workspace
 /// header's are this one.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn more_button(
     id: &'static str,
     number: usize,
@@ -1770,6 +1796,7 @@ fn more_button(
 
 /// What the search found: each session with its title, when it was used and
 /// the words around the match in its transcript.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn results(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> Vec<AnyElement> {
     let hits = shell.results(cx);
     if hits.is_empty() {
@@ -1791,6 +1818,7 @@ fn results(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> Vec<AnyElement
 
 /// One match of the search; the words the memory capability matched in its
 /// quote (`TranscriptHit::matched`) carry `accent_soft`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn result(at: usize, hit: Hit, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
     let raised = t.raised;
     let folder = hit
@@ -1906,6 +1934,7 @@ pub(super) fn edge(width: f32, cx: &mut Context<Shell>) -> impl IntoElement {
 /// A 24 px toggle of a panel in the window's corner: a `hint` icon, `raised`
 /// under the pointer, a tooltip that says what it does (never its key); a
 /// press asks for what the key asks for.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn panel_toggle(
     id: &'static str,
     chrome: Chrome,
@@ -1934,6 +1963,7 @@ const CORNER_ICON: f32 = 16.;
 
 /// The button of [`panel_toggle`] with a press of its own: the sheet's close
 /// `×` is one.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn corner_button(
     id: &'static str,
     icon: Icon,
@@ -1948,6 +1978,7 @@ pub(super) fn corner_button(
 /// One of a set of corner buttons, of which one is on (the strip's view
 /// switch): the same button, and the one in use is on `raised` with its icon
 /// painted by the caller in `accent`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn corner_choice(
     id: &'static str,
     icon: Icon,
@@ -1979,6 +2010,7 @@ enum Corner {
 /// pointer cursor, no hover and no click, and keeps its tooltip and its label.
 /// Its press still never starts a drag of the window.
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn corner_control(
     id: &'static str,
     icon: Icon,
@@ -2029,6 +2061,7 @@ fn corner_control(
 
 /// The sidebar's toggle (`⌘B`): in the sidebar's top row, beside the window
 /// controls, and, once it is hidden, in the gutter where they stay.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn toggle_sidebar(id: &'static str, hidden: bool, t: &Tokens) -> impl IntoElement {
     let words = if hidden {
         "Show sidebar"
@@ -2041,6 +2074,7 @@ pub(super) fn toggle_sidebar(id: &'static str, hidden: bool, t: &Tokens) -> impl
 /// The top row's buttons after the window controls: the sidebar's toggle where
 /// this row holds it (`toggle` is its id and whether it shows the sidebar
 /// hidden), then Back and Forward.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn title_buttons(
     shell: &Shell,
     toggle: Option<(&'static str, bool)>,
@@ -2059,6 +2093,7 @@ pub(super) fn title_buttons(
 
 /// Back or Forward (`⌘[`, `⌘]`): a `hint` chevron that asks for what the key
 /// asks for, `line` and dead while there is nowhere to go.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn history_button(shell: &Shell, way: Way, t: &Tokens) -> impl IntoElement {
     let (id, chrome) = match way {
         Way::Back => ("history-back", Chrome::HistoryBack),

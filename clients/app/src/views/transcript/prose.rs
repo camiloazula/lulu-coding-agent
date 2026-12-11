@@ -2,7 +2,6 @@
 //! answer as Markdown in the app's own scale (`theme::text_view_style`),
 //! inline code on `raised`, fenced code in `surface` with syntax colours, the
 //! paths in it links; the footer; a notice; a problem.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::collections::HashSet;
 use std::fmt::Write as _;
@@ -40,6 +39,7 @@ pub(super) struct Linked {
 }
 
 /// The answer, as Markdown.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn answer(p: &Paint, ix: usize, turn: usize, at: usize, linked: &Linked) -> AnyElement {
     let view = p.view.clone();
     let paths = linked.paths.clone();
@@ -210,6 +210,7 @@ fn linkify_line(
 
 /// The file a code span names, if it names one that exists: a path, with
 /// or without the `:line` an editor shows after it.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn file_in<'a>(span: &'a str, workspace: &Path, known: &mut HashSet<String>) -> Option<&'a str> {
     if span.is_empty() || span.len() > 240 || span.chars().any(|c| c.is_whitespace() || c == ')') {
         return None;
@@ -235,6 +236,7 @@ fn file_in<'a>(span: &'a str, workspace: &Path, known: &mut HashSet<String>) -> 
 
 /// The turn's footer: `24.8s · 6.1k in · 412 out`, and for the last turn
 /// `· 2 files changed` when the session's tools wrote any.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn footer(
     p: &Paint,
     ix: usize,
@@ -278,6 +280,7 @@ pub(super) fn files_changed(count: usize) -> String {
 }
 
 /// A line in `colour` after its icon (§9.9).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn notice(glyph: Glyph, t: &Tokens, words: String, ix: usize) -> AnyElement {
     h_flex()
         .id(("notice", ix))
@@ -293,6 +296,7 @@ pub(super) fn notice(glyph: Glyph, t: &Tokens, words: String, ix: usize) -> AnyE
 
 /// A problem block (§9.10): its icon and bold title in its colour, the
 /// cause under it.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn problem(
     p: &Paint,
     ix: usize,
@@ -334,6 +338,7 @@ pub(super) fn problem(
 /// A non-text block, drawn: a notice, a problem, the footer, a stop. A
 /// problem that is the conversation's latest and nothing runs after it
 /// carries the buttons of its ways forward (`latest`).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn aside(
     p: &Paint,
     ix: usize,

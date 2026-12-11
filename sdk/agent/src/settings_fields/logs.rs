@@ -9,7 +9,6 @@
 //! endpoint and the experiment id (sent as the `x-mlflow-experiment-id`
 //! header; `MLflow`'s OTLP endpoint replies 403 without it). Unlike the
 //! logger there is no level: span export is all or nothing.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::sync::Arc;
 
@@ -71,6 +70,7 @@ pub fn level_options(cfg: &Config) -> Vec<LevelOption> {
 }
 
 /// Flip the logging switch, applying it at once.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn toggle_logging(cfg: &mut Arc<Config>, global_cfg: &mut Arc<Config>, writer: &ConfigWriter) {
     change_logger(cfg, global_cfg, writer, |c| {
         c.logger.enabled = Some(!c.logger.enabled());
@@ -78,6 +78,7 @@ pub fn toggle_logging(cfg: &mut Arc<Config>, global_cfg: &mut Arc<Config>, write
 }
 
 /// Choose `level`, applying it at once.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn set_level(
     level: &str,
     cfg: &mut Arc<Config>,
@@ -89,6 +90,7 @@ pub fn set_level(
     });
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn change_logger(
     cfg: &mut Arc<Config>,
     global_cfg: &mut Arc<Config>,
@@ -147,6 +149,7 @@ pub struct TelemetryFields {
 
 /// The telemetry rows of `cfg`.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn telemetry_fields(cfg: &Config) -> TelemetryFields {
     let text = |value: &str| Some(value.to_string()).filter(|value| !value.is_empty());
     let t = &cfg.telemetry;
@@ -159,6 +162,7 @@ pub fn telemetry_fields(cfg: &Config) -> TelemetryFields {
 }
 
 /// Flip span export, applying it at once.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn toggle_telemetry_enabled(
     cfg: &mut Arc<Config>,
     global_cfg: &mut Arc<Config>,
@@ -174,6 +178,7 @@ pub fn toggle_telemetry_enabled(
 }
 
 /// Flip capturing payloads in the spans, applying it at once.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn toggle_capture_payloads(
     cfg: &mut Arc<Config>,
     global_cfg: &mut Arc<Config>,
@@ -189,6 +194,7 @@ pub fn toggle_capture_payloads(
 }
 
 /// Save the OTLP endpoint, applying it at once.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn set_endpoint(
     text: &str,
     cfg: &mut Arc<Config>,
@@ -206,6 +212,7 @@ pub fn set_endpoint(
 }
 
 /// Save the experiment id, applying it at once.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn set_experiment_id(
     text: &str,
     cfg: &mut Arc<Config>,

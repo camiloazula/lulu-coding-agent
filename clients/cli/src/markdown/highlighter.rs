@@ -4,7 +4,6 @@
 //! recognizes common language labels/extensions and colors comments, strings,
 //! numbers, and a compact keyword set. Unknown / unlabeled fences return
 //! `None`, and callers render plain dim text.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::path::Path;
 
@@ -127,6 +126,7 @@ fn highlight_code_line(line: &str, lang: Lang) -> Vec<Span<'static>> {
     spans
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn comment_start(line: &str, lang: Lang) -> Option<usize> {
     let marker = match lang {
         Lang::Bash | Lang::Python | Lang::Yaml | Lang::Toml => "#",
@@ -161,6 +161,7 @@ fn comment_start(line: &str, lang: Lang) -> Option<usize> {
     None
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn tokenize_body(body: &str, lang: Lang) -> Vec<Span<'static>> {
     let mut spans = Vec::new();
     let mut chars = body.char_indices().peekable();
@@ -220,12 +221,14 @@ fn tokenize_body(body: &str, lang: Lang) -> Vec<Span<'static>> {
     spans
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn push_plain(spans: &mut Vec<Span<'static>>, s: &str, start: usize, end: usize) {
     if start < end {
         spans.push(Span::raw(s[start..end].to_string()));
     }
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn quoted_end(s: &str, start: usize, quote: char) -> usize {
     let mut escaped = false;
     for (idx, ch) in s[start + quote.len_utf8()..].char_indices() {
@@ -244,6 +247,7 @@ fn quoted_end(s: &str, start: usize, quote: char) -> usize {
     s.len()
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn token_end(s: &str, start: usize, keep: impl Fn(char) -> bool) -> usize {
     for (offset, ch) in s[start..].char_indices() {
         if offset > 0 && !keep(ch) {

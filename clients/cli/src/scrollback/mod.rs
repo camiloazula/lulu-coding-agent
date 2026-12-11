@@ -222,6 +222,7 @@ const EMIT_LINES_PER_BATCH: usize = 256;
 /// dodging the `usize -> u16` row-count overflow of the old single-Buffer path
 /// (`line_count as u16` truncated modulo `65_536` past `65_535` rows, silently
 /// dropping most of a long transcript from rendered scrollback on resize).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn emit_wrapped<B>(
     terminal: &mut Terminal<B>,
     lines: Vec<Line<'static>>,
@@ -252,6 +253,7 @@ where
 /// wrapping. With a bounded batch the count never approaches `u16::MAX` in
 /// practice, so the saturating clamp is a defensive floor against a single
 /// pathologically long line, not a routine truncation.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn emit_batch<B>(terminal: &mut Terminal<B>, lines: Vec<Line<'static>>, w: u16) -> Result<()>
 where
     B: Backend<Error = io::Error> + Write,
@@ -357,6 +359,7 @@ where
 /// a loaded session prints before it ([`resume::Folds`]), then its own,
 /// unless it is one that session does not print.
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn append_cell(
     cache: &mut crate::turn::RenderCache,
     folds: &resume::Folds,

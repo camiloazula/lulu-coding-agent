@@ -188,10 +188,6 @@ pub trait Model: Send + Sync + 'static {
 
     /// Base URL the provider posts requests to — recorded as the
     /// `gen_ai.request.endpoint` span attribute. Defaults to empty.
-    //
-    // The `&str` return is deliberately tied to `&self`: the default body
-    // is a literal, but real implementors return `&self.base_url`, so a
-    // `&'static str` signature (what clippy suggests) would not compile.
     #[expect(
         clippy::unnecessary_literal_bound,
         reason = "the default is a literal, but real implementors return a field, so a `&'static str` signature would not compile"

@@ -25,7 +25,6 @@
 //! Everything it places is a pure function of a few numbers ([`Layout`],
 //! [`Seen::of`], [`ink`], [`caption_at`]); the rest draws them. Nothing here
 //! animates: hover snaps, and the fade is stepped.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::cell::Cell;
 use std::ops::Range;
@@ -272,6 +271,7 @@ impl Layout {
     /// is on the rail, so the dots do not move under it). `None` for fewer
     /// than [`LEAST`] turns, or an area with no room for two.
     #[must_use]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn of(
         count: usize,
         current: usize,
@@ -360,6 +360,7 @@ impl Layout {
     /// and in a rail that shows every turn. The current turn's dot never
     /// fades, even at an end of a window held under the pointer.
     #[must_use]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn fade(&self, turn: usize) -> Option<usize> {
         if !self.shown.contains(&turn) || turn == self.current {
             return None;
@@ -414,6 +415,7 @@ impl Ink {
 
     /// Its colour.
     #[must_use]
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub const fn colour(self, t: &Tokens) -> Colour {
         match self {
             Self::Current => t.text,
@@ -443,6 +445,7 @@ pub fn caption_h(message: bool, size: TextSize) -> f32 {
 /// covers the rail or leaves the column. `None` when that room is under
 /// [`Metrics::caption_least`].
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn caption_across(ground: Rect, m: &Metrics) -> Option<f32> {
     let across = m.caption_w.min(ground.x - 2. * CAPTION_GAP);
     (across >= m.caption_least()).then_some(across)
@@ -462,6 +465,7 @@ pub enum Hold {
 /// `y` in an area of `area`: its middle level with the dot, held between the
 /// rows kept free at the area's top and foot (never over the controls there),
 /// and which edge that held it to.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn caption_top(y: f32, high: f32, area: View, m: &Metrics) -> (f32, Hold) {
     let foot = (area.h - m.reserve - high).max(m.reserve);
     let top = y + m.thick / 2. - high / 2.;
@@ -480,6 +484,7 @@ fn caption_top(y: f32, high: f32, area: View, m: &Metrics) -> (f32, Hold) {
 /// at the area's top and foot (never over the controls there), `CAPTION_GAP`
 /// clear of the ground. `None` when there is no room ([`caption_across`]).
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn caption_at(y: f32, ground: Rect, high: f32, area: View, m: &Metrics) -> Option<(Pt, f32)> {
     let across = caption_across(ground, m)?;
     let left = ground.x - CAPTION_GAP - across;
@@ -495,6 +500,7 @@ pub fn caption_at(y: f32, ground: Rect, high: f32, area: View, m: &Metrics) -> O
 
 /// How a card shorter than its box holds in it: see [`Hold`].
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn caption_hold(y: f32, high: f32, area: View, m: &Metrics) -> Hold {
     caption_top(y, high, area, m).1
 }
@@ -779,6 +785,7 @@ impl Workspace {
 /// and `recheck` says both again once the frame is laid out, so the rail is
 /// drawn once more when they changed. `None` for a session of fewer than
 /// [`LEAST`] turns.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
     ws: &mut Workspace,
     seen: Option<Seen>,
@@ -916,6 +923,7 @@ fn measure(ws: &Workspace, drawn: Seen, spot: Spot, recheck: Option<Recheck>) ->
 /// one size, each its turn's ink, faded near an open end; the one under the
 /// pointer (`under`) in `text` unless its turn has a colour of its own.
 #[expect(clippy::too_many_arguments, reason = "the rail's one drawing")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn dots(
     summaries: &[TurnSummary],
     layout: &Layout,
@@ -1012,6 +1020,7 @@ fn dots(
 /// `Turn N` (`1.2s · 19k → 140`). It takes no press and no hover; a column
 /// too narrow for it shows none.
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn caption(
     summary: &TurnSummary,
     count: usize,
@@ -1112,6 +1121,7 @@ fn caption(
 
 /// A turn's message in a caption: `text`, at most [`CAPTION_LINES`] lines,
 /// the last cut with `…` (`line_clamp` alone cuts with none).
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn message_words(message: &str, t: &Tokens) -> gpui_kit::Div {
     div()
         .slot(Slot::Ui, t)

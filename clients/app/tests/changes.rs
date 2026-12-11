@@ -4,6 +4,7 @@
 //! the window sends it.
 
 #![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};

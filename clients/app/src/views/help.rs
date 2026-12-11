@@ -10,7 +10,6 @@
 //!
 //! What it lists is `crate::help`'s, read from the keymap, the command enum
 //! and the started agent's tools; this draws it.
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::{h_flex, v_flex};
@@ -142,6 +141,7 @@ impl HelpSheet {
 }
 
 /// A group's heading: `Meta`, medium, in `hint`.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn heading(text: &str, t: &Tokens) -> impl IntoElement {
     div()
         .pt(px(10.))
@@ -154,6 +154,7 @@ fn heading(text: &str, t: &Tokens) -> impl IntoElement {
 
 /// One row: the key first (blank when it has none), the name, the
 /// description, and a value at the right.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn row(
     id: impl Into<gpui_kit::ElementId>,
     key: Option<&str>,
@@ -197,6 +198,7 @@ fn row(
         .into_any_element()
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn key_rows(query: &str, t: &Tokens) -> Vec<AnyElement> {
     let mut rows = Vec::new();
     for (context, keys) in help::key_groups(query) {
@@ -215,6 +217,7 @@ fn key_rows(query: &str, t: &Tokens) -> Vec<AnyElement> {
     rows
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn command_rows(query: &str, t: &Tokens) -> Vec<AnyElement> {
     help::command_rows(query)
         .into_iter()
@@ -236,6 +239,7 @@ fn command_rows(query: &str, t: &Tokens) -> Vec<AnyElement> {
         .collect()
 }
 
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn tool_rows(
     catalog: &Catalog,
     query: &str,
@@ -283,6 +287,7 @@ fn tool_rows(
 
 /// About: the app icon, the name and version, the tagline, and
 /// the licence line, which opens the third-party notices in the browser.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn about(t: &Tokens) -> AnyElement {
     let about = help::about();
     v_flex()
@@ -308,6 +313,7 @@ fn about(t: &Tokens) -> AnyElement {
 
 /// The licence line: what the app is under, and the notices of the crates it
 /// is built from, which the line opens in the browser.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn licence_line(t: &Tokens) -> AnyElement {
     let (muted, fg) = (t.muted, t.text);
     div()
@@ -333,6 +339,7 @@ fn open_notices() {
 }
 
 /// A section's heading over the rows a search found in it.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn found_heading(text: &str, t: &Tokens) -> AnyElement {
     div()
         .mt(px(14.))
@@ -348,6 +355,7 @@ fn found_heading(text: &str, t: &Tokens) -> AnyElement {
 /// What a search found, Keys, Commands and What each tool does together, each
 /// under its section's heading and only if it kept a row; nothing, as a line
 /// saying so. About is not searched.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn found_rows(
     catalog: &Catalog,
     query: &str,
@@ -381,6 +389,7 @@ fn found_rows(
 }
 
 impl Render for HelpSheet {
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = *tokens(cx);
         let family = mono(cx);

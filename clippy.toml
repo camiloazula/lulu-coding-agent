@@ -35,7 +35,7 @@ too-many-lines-threshold = 120
 # named struct.
 too-many-arguments-threshold = 6
 
-# The one-letter names clippy::min_ident_chars accepts: a loop index (`i`,
-# `j`), a count (`n`) and a coordinate (`x`, `y`). `..` keeps clippy's own
-# defaults, which are these plus `z` and `w`.
-allowed-idents-below-min-chars = ["..", "i", "j", "n", "x", "y"]
+# The only one-letter names clippy::min_ident_chars accepts (GUIDELINES.md,
+# Code standard): a loop index (`i`, `j`), a count (`n`) and a coordinate
+# (`x`, `y`). No `..`: clippy's own defaults (`z`, `w`) are not accepted.
+allowed-idents-below-min-chars = ["i", "j", "n", "x", "y"]

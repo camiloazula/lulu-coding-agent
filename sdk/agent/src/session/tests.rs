@@ -22,13 +22,6 @@ fn test_agent() -> Agent {
     Agent::new(bundle)
 }
 
-/// An agent whose model reports the given context window — set via the
-/// per-model `context_window` config (there's no runtime override anymore).
-#[expect(dead_code, reason = "no test calls it")]
-fn test_agent_with_window(window: usize) -> Agent {
-    test_agent_with_window_and_registry(window, None)
-}
-
 fn test_agent_with_window_and_registry(
     window: usize,
     registry: Option<Arc<capabilities_core::Registry>>,

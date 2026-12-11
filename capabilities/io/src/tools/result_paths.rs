@@ -239,6 +239,7 @@ mod tests {
 /// so a path that is only right from the search root reads the wrong file.
 #[cfg(test)]
 mod round_trip {
+    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use std::sync::Arc;
 
     use capabilities_core::ToolCode;
@@ -633,7 +634,6 @@ mod round_trip {
     /// root's top, from its `tests` folder and from a folder above both roots,
     /// and a folder named `tests` above the root marks nothing of it.
     #[test]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn a_second_roots_files_are_marked_by_their_path_from_that_root() {
         let holder = tempfile::tempdir().unwrap();
         let primary = holder.path().join("project");

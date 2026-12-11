@@ -929,6 +929,7 @@ fn strip_cd(command: &str, newline_ends: bool) -> Option<&str> {
 /// Empty for an empty command or a bare `cd`. A `cd` on a line of its own is
 /// not skipped here (see [`strip_cd`]): `cd src\nls` gives nothing.
 #[must_use]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn first_shell_command(command: &str) -> Vec<&str> {
     let Some(rest) = strip_cd(command, false) else {
         return Vec::new();
