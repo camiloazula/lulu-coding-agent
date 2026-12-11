@@ -1,4 +1,4 @@
-//! Tests of the notices: thinking cut-offs, held replies, repeats, compaction, copy and clear.
+//! Tests of the notices: thinking, held replies, repeats, compaction, learned limits, unknown settings, copy and clear.
 
 use capabilities_core::budget::WindowPlan;
 
