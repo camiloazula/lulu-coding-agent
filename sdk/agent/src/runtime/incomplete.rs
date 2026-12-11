@@ -141,8 +141,8 @@ impl IncompleteReason {
                  stream broke or went quiet, or a tool call or the thinking began to repeat \
                  itself or ran too long)"
                 .to_string(),
-            Self::ThinkingStopped => "its thinking was stopped twice in a row, for repeating \
-                 itself or running too long, and it made no call and gave no answer"
+            Self::ThinkingStopped => "its thinking was stopped repeatedly, for repeating \
+                 itself or running too long, and its last attempt made no call and gave no answer"
                 .to_string(),
         }
     }

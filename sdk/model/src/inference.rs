@@ -135,6 +135,18 @@ pub struct CompletionResponse {
 
 pub type BoxStream = Pin<Box<dyn Stream<Item = Result<StreamEvent, ModelError>> + Send>>;
 
+/// What a chosen effort level becomes on the wire for one model
+/// ([`Model::effort_step`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EffortStep {
+    /// The level the request carries: the chosen one where the model takes it,
+    /// else the nearest level it takes.
+    pub sent: &'static str,
+    /// The strongest level the model takes that ranks under `sent`, never the
+    /// level that turns thinking off; `None` where `sent` is the weakest.
+    pub below: Option<&'static str>,
+}
+
 /// Polymorphic model interface used by the agent runtime.
 ///
 /// Decorators that wrap [`Model`] (notably `providers::InstrumentedModel`) must
@@ -230,6 +242,17 @@ pub trait Model: Send + Sync + 'static {
     /// overrides with its own (e.g. `OpenAI` adds `none`/`xhigh`, Anthropic `max`).
     fn effort_levels(&self) -> &'static [&'static str] {
         &["low", "medium", "high"]
+    }
+
+    /// What a request for effort `level` really puts on the wire for this
+    /// model, and the level one step below it: `None` where no level goes out
+    /// (the engine ignores the hint, the model takes none, or nothing is known
+    /// about it), which is the default. The agent reads it to tell a request
+    /// whose effort the engine controls from one that only asks, and to step
+    /// the effort down a level without knowing any engine.
+    fn effort_step(&self, level: &str) -> Option<EffortStep> {
+        let _ = level;
+        None
     }
 
     /// The size of `req`'s prompt in tokens, counted by the server itself

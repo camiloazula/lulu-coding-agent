@@ -1368,10 +1368,10 @@ async fn a_model_whose_thinking_repeats_with_no_off_switch_is_stopped_and_told()
 }
 
 /// A model that thinks without end (#206) is stopped at its allowance and
-/// asked again without reasoning; the real call it then makes runs on the
-/// real tools, and its answer is the turn's.
+/// asked again without reasoning, for the rest of the turn; the real call it
+/// then makes runs on the real tools, and its answer is the turn's.
 #[tokio::test]
-async fn a_model_that_thinks_without_end_is_stopped_and_its_next_try_runs_the_real_call() {
+async fn a_model_that_thinks_without_end_is_stopped_and_stays_off_for_the_turn() {
     let endless: Vec<StreamEvent> = (0..400)
         .map(|_| StreamEvent::ThinkingDelta("hmm ".repeat(64)))
         .collect();
@@ -1393,12 +1393,10 @@ async fn a_model_that_thinks_without_end_is_stopped_and_its_next_try_runs_the_re
         .as_ref()
         .is_some_and(model::Reasoning::is_on));
     assert_eq!(requests[1].reasoning, Some(model::Reasoning::Off));
-    assert!(
-        requests[2]
-            .reasoning
-            .as_ref()
-            .is_some_and(model::Reasoning::is_on),
-        "a cut is per step: the next step asks to think again"
+    assert_eq!(
+        requests[2].reasoning,
+        Some(model::Reasoning::Off),
+        "a cut sticks: the next step does not ask to think again"
     );
     assert!(
         tool_results(&result.new_messages)

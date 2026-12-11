@@ -643,7 +643,7 @@ fn a_counted_request_and_a_cut_are_progress_frames() {
             "type": "thinking_cut",
             "thought": 2500,
             "limit": 2000,
-            "notice": "The model thought for 2.5k tokens, past its 2k limit; asked again without thinking"
+            "notice": "The model thought for 2.5k tokens, past its 2k limit; turned thinking off for the rest of this turn"
         })
     );
     let frame = Frame::progress(agent::RunEvent::ThinkingRepeat {

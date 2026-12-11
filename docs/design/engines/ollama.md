@@ -195,9 +195,13 @@ and still not honour `think: false`. lulu cannot tell these from `qwen35moe`
 without a model-name check, which it does not make. The cost is bounded, and
 is not a loop:
 
-- With the switch, a reasoning request on such a model is cut at the reasoning
-  allowance and asked again with thinking off, as on every engine that has an
-  off switch (#206, "The client-side thinking cut-off" in `engines.md`). A
+- With the switch, a reasoning request on such a model whose list publishes no
+  effort level is cut at the reasoning allowance and asked again with thinking
+  off, for the rest of the turn, as on every engine that has an off switch
+  (#206, "The client-side thinking cut-off" in `engines.md`). A model whose
+  list does publish levels (`thinking.values` with `low`, `medium`, ...) has
+  its level sent and is no longer cut at the allowance: the level is the
+  engine's control, and the length backstop and the repeat watch bound it. A
   model that ignores `none` costs one wasted request: the re-ask thinks again
   and goes on the told path (the stop is named to the model) and, past that,
   `max_tokens`.
@@ -266,6 +270,22 @@ result below is recorded here, and it becomes a profile fact once it is checked 
 - The thinking cap.
 - Off and toggle on any model: measured on this one only (above).
 - Open questions 1–5 and 7 below.
+
+## Measured (live, 2026-12-10): a levels model cut at the allowance
+
+From a session trace (record 87), `qwen4:latest` on Ollama, whose `/api/show`
+`thinking.values` is `false, low, medium, high, xhigh, max` (published to
+`low`..`xhigh` for the protocol), so the profile had the switch and the effort
+documented true and the cap unknown. With a window of 40,960 the plan gave a
+reply of 8,192, an allowance of 2,048 (a quarter of it) and `max_tokens` of
+10,240. Requests 2, 5, 7, 9 and 11 of one turn were stopped at 2,049 tokens
+(the allowance, not the level: after `/effort` went from `xhigh` to `medium` the
+next turn's first request was cut at 2,050 too); each was asked again with
+thinking off and answered in 147 to 203 tokens, the next step asked for the
+level again, and the turn never finished. The model's uncut thoughts ran 185 to
+1,599 tokens. The cause was the client's cut, not the model: a model whose list
+publishes levels takes its level, so the run now leaves such a request to the
+engine, and a cut elsewhere sticks for the turn (#206, `engines.md`).
 
 ## Open for the live check
 

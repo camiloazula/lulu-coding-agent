@@ -146,7 +146,8 @@ Small; best done next to any `/model` work. *From:* engines PR 11.
   measured. *Where:* the thinking effort setting (`effort`, `thinking`) and
   `WindowPlan::reasoning_allowance` (`sdk/capabilities-core/src/budget.rs`),
   which bounds a stream's thinking at a quarter of the reply (1,536 tokens
-  here) only where the engine has an off switch. *Done when:* a bench of
+  here) only where the engine has an off switch and no effort level of the
+  model goes on the wire (a person's `reasoning_budget` is held on any engine). *Done when:* a bench of
   `rename` on the 9B (`MODEL=openai:Ornith-1.5-9B-MLX-4bit`,
   `PROMPTBENCH_TASKS=rename`, at least 4 runs a side) at a lower effort, or
   with a `reasoning_budget`, finishes in under the bench's limit more often

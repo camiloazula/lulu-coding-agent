@@ -6078,7 +6078,7 @@ async fn a_thinking_cut_off_reaches_the_editor_as_its_notice() {
     assert_eq!(
         agent_messages(&client),
         [
-            "→ The model thought for 2.5k tokens, past its 2k limit; asked again without thinking",
+            "→ The model thought for 2.5k tokens, past its 2k limit; turned thinking off for the rest of this turn",
             "Answered."
         ]
     );
@@ -6174,7 +6174,7 @@ fn message_texts(updates: &[SessionUpdate]) -> Vec<String> {
 }
 
 const CUT_NOTICE: &str =
-    "\n\n→ The model thought for 2.5k tokens, past its 2k limit; asked again without thinking\n\n";
+    "\n\n→ The model thought for 2.5k tokens, past its 2k limit; turned thinking off for the rest of this turn\n\n";
 
 /// A reply cut at the length limit and continued keeps its first part when the
 /// continuation is stopped for thinking too long (#319): only the stream that

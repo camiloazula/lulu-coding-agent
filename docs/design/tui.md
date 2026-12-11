@@ -719,17 +719,20 @@ effort high for openai`. A server that read far less of a request than was sent
 (`PromptCut`, `present::prompt_cut`): `→ The server read 4k of 9.1k tokens
 and dropped the rest; old tool output was shed to fit`. A model that thinks
 past its limit is stopped (`ThinkingCut`, `present::thinking_cut`): `→ The
-model thought for 2.5k tokens, past its 2k limit; asked again without
-thinking`. A thought that begins to repeat itself is stopped the same way
+model thought for 2.5k tokens, past its 2k limit; turned thinking off for the
+rest of this turn` (or `lowered the effort to high for the rest of this turn`).
+A thought that begins to repeat itself is stopped the same way
 (`ThinkingRepeat`, `present::thinking_repeat`): `→ The model's thinking began
 to repeat itself after 1.2k tokens, about 300 of them the loop; asked again
-without thinking`. Where the engine's thinking cannot be turned off (or the
-request already had it off) the run tells the model instead of asking again
-without thinking, and either notice ends `; stopped it and told the model to act
+without thinking` (`asked again at the medium effort` where the model has a
+level below; a loop lowers only the next request). Where there is nothing to
+lower (the engine has no level below this one and no off switch, or the request
+already had it off) the run tells the model instead, and either notice ends `; stopped it and told the model to act
 or answer` (`ThinkingRecovery::Told`); the second such stop in a row ends
-`; stopped it and ended the turn` (`Ended`) and the turn with the problem `Stopped before finishing: its thinking was stopped twice
-in a row, for repeating itself or running too long, and it made no call and gave
-no answer. Send a message to try again.`. A reply that begins to repeat itself is stopped (`RepeatCut`,
+`; stopped it and ended the turn` (`Ended`; so does the third stop in a turn
+that lowered the reasoning) and the turn with the problem `Stopped before
+finishing: its thinking was stopped repeatedly, for repeating itself or running
+too long, and its last attempt made no call and gave no answer. Send a message to try again.`. A reply that begins to repeat itself is stopped (`RepeatCut`,
 `present::repeat_cut`): `→ The reply began to repeat itself; it was stopped
 and about 600 tokens of the loop dropped`; the loop that had streamed is taken
 off the screen (printed paragraphs are reprinted without it), so the notice

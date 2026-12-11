@@ -81,6 +81,16 @@ impl model::Model for OpenAIModel {
         OPENAI_EFFORTS
     }
 
+    fn effort_step(&self, level: &str) -> Option<model::EffortStep> {
+        crate::engine::effort_step(
+            BackendProtocol::OpenAi,
+            &self.base_url,
+            &self.model_name,
+            &self.declared_effort_levels,
+            level,
+        )
+    }
+
     async fn count_tokens(&self, req: &CompletionRequest) -> Option<usize> {
         // The prompt as it would be sent: messages and tools; the engine's
         // count endpoint applies its own template (`engine::count_request_tokens`).

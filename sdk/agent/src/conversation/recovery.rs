@@ -555,7 +555,7 @@ mod tests {
         assert!(note.contains("You had not read any files for it yet."));
         let cancelled = turn(&["r1"], TurnEnding::Cancelled, &[]);
         assert!(recovery_preamble(&cancelled, "q", true, None).contains("the user cancelled it"));
-        // A turn whose thinking was stopped twice is read back as such on
+        // A turn whose thinking was stopped repeatedly is read back as such on
         // resume, not as an unknown reason.
         let stopped = turn(
             &["r1"],
@@ -566,7 +566,8 @@ mod tests {
         );
         let note = recovery_preamble(&stopped, "q", true, None);
         assert!(
-            note.contains("its thinking was stopped twice in a row"),
+            note.contains("its thinking was stopped repeatedly")
+                && note.contains("its last attempt made no call and gave no answer"),
             "{note}"
         );
         let unknown = turn(

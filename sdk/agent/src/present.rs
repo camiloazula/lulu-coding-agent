@@ -1422,23 +1422,38 @@ pub fn compacted(before: usize, after: usize) -> String {
 }
 
 /// What follows a thinking stop's notice, by what the run did about it: it
-/// asked again without thinking, or (where there is no off switch to use) it
-/// stopped the thought and told the model to act or answer; the second such
-/// stop in a row ended the turn, and a stop while the model was writing its
-/// final report asked again as it was.
-fn thinking_recovery(recovery: crate::ThinkingRecovery) -> &'static str {
-    match recovery {
-        crate::ThinkingRecovery::ReasoningOff => "asked again without thinking",
-        crate::ThinkingRecovery::Told => "stopped it and told the model to act or answer",
-        crate::ThinkingRecovery::Ended => "stopped it and ended the turn",
-        crate::ThinkingRecovery::Again => "stopped it and asked again",
+/// lowered the effort a level or turned thinking off (for the rest of the turn
+/// after a thought past its limit, `lasting`; for the next request only after a
+/// repeating one), or (where there is nothing to lower) it stopped the thought
+/// and told the model to act or answer; the last such stop the turn allows
+/// ended it, and a stop while the model was writing its final report asked
+/// again as it was.
+fn thinking_recovery(recovery: crate::ThinkingRecovery, lasting: bool) -> String {
+    match (recovery, lasting) {
+        (crate::ThinkingRecovery::SteppedDown { to }, true) => {
+            format!("lowered the effort to {to} for the rest of this turn")
+        }
+        (crate::ThinkingRecovery::SteppedDown { to }, false) => {
+            format!("asked again at the {to} effort")
+        }
+        (crate::ThinkingRecovery::ReasoningOff, true) => {
+            "turned thinking off for the rest of this turn".to_string()
+        }
+        (crate::ThinkingRecovery::ReasoningOff, false) => {
+            "asked again without thinking".to_string()
+        }
+        (crate::ThinkingRecovery::Told, _) => {
+            "stopped it and told the model to act or answer".to_string()
+        }
+        (crate::ThinkingRecovery::Ended, _) => "stopped it and ended the turn".to_string(),
+        (crate::ThinkingRecovery::Again, _) => "stopped it and asked again".to_string(),
     }
 }
 
 /// A thinking cut-off's notice words (§9.9): `The model thought for 2.5k
-/// tokens, past its 2k limit; asked again without thinking`, or, where the
-/// engine's thinking cannot be turned off, `...; stopped it and told the model
-/// to act or answer`. The run stopped the stream and dropped the half-reply,
+/// tokens, past its 2k limit; lowered the effort to high for the rest of this
+/// turn` (or `turned thinking off for the rest of this turn`), or, where there
+/// is nothing to lower, `...; stopped it and told the model to act or answer`. The run stopped the stream and dropped the half-reply,
 /// so the person learns why the reasoning ended where it did and what came
 /// next.
 #[must_use]
@@ -1447,13 +1462,14 @@ pub fn thinking_cut(thought: usize, limit: usize, recovery: crate::ThinkingRecov
         "The model thought for {} tokens, past its {} limit; {}",
         tokens(thought as u64),
         tokens(limit as u64),
-        thinking_recovery(recovery)
+        thinking_recovery(recovery, true)
     )
 }
 
 /// A repeating thought's notice words (§9.9): `The model's thinking began to
 /// repeat itself after 1.2k tokens, about 300 of them the loop; asked again
-/// without thinking` (or `stopped it and told the model to act or answer`).
+/// without thinking` (or `asked again at the high effort`, or `stopped it and
+/// told the model to act or answer`).
 /// The run stopped the stream and dropped the half-reply, as for a thought
 /// past its limit, so the person learns why the thinking ended there and what
 /// came next.
@@ -1463,7 +1479,7 @@ pub fn thinking_repeat(thought: usize, looped: usize, recovery: crate::ThinkingR
         "The model's thinking began to repeat itself after {} tokens, about {} of them the loop; {}",
         tokens(thought as u64),
         tokens(looped as u64),
-        thinking_recovery(recovery)
+        thinking_recovery(recovery, false)
     )
 }
 

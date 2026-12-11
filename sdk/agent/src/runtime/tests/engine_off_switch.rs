@@ -307,13 +307,141 @@ async fn a_configured_reasoning_budget_reaches_the_engines_cap_and_max_tokens() 
         BackendProtocol::Anthropic,
         None,
         vec![MESSAGES_REASONING_ONLY, MESSAGES_ANSWER],
-        settings,
+        settings.clone(),
         "go",
     )
     .await;
     assert_eq!(bodies[0]["output_config"]["effort"], "high");
     assert!(bodies[0].get("thinking").is_none(), "{}", bodies[0]);
     assert_eq!(bodies[0]["max_tokens"], 8_192 + 1_500);
+
+    // The engine that takes the budget as its cap is not cut a second time at
+    // the budget: a reply that thought past it (1,875 tokens against 1,500),
+    // inside the run's count of half as long again, is read whole, in one
+    // request.
+    let past_the_cap = messages_thinking_then_answer(7_500);
+    let bodies = retry_bodies_with(
+        BackendProtocol::Anthropic,
+        Some(Engine::Omlx),
+        vec![past_the_cap, MESSAGES_ANSWER],
+        settings,
+        "go",
+    )
+    .await;
+    assert_eq!(bodies.len(), 1, "{bodies:?}");
+    assert_eq!(
+        bodies[0]["thinking"],
+        json!({"type": "enabled", "budget_tokens": 1_500})
+    );
+}
+
+/// `bytes` of thinking that repeats nothing, as the text of a JSON string.
+fn varied_words(bytes: usize) -> String {
+    use std::fmt::Write as _;
+    let mut thought = String::new();
+    let mut line = 0_u32;
+    while thought.len() < bytes {
+        let _ = write!(
+            thought,
+            "case {line} weighs the options: {:x}\\n",
+            line.wrapping_mul(2_654_435_761)
+        );
+        line += 1;
+    }
+    thought
+}
+
+/// A Messages reply that thinks `bytes` and then answers.
+fn messages_thinking_then_answer(bytes: usize) -> &'static str {
+    Box::leak(
+        format!(
+            concat!(
+                "data: {{\"type\":\"message_start\",\"message\":{{\"usage\":{{\"input_tokens\":1}}}}}}\n\n",
+                "data: {{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{{\"type\":\"thinking_delta\",\"thinking\":\"{}\"}}}}\n\n",
+                "data: {{\"type\":\"content_block_delta\",\"index\":1,\"delta\":{{\"type\":\"text_delta\",\"text\":\"alpha-marker\"}}}}\n\n",
+                "data: {{\"type\":\"message_delta\",\"delta\":{{\"stop_reason\":\"end_turn\"}},\"usage\":{{\"output_tokens\":1}}}}\n\n",
+                "data: {{\"type\":\"message_stop\"}}\n\n",
+            ),
+            varied_words(bytes)
+        )
+        .into_boxed_str(),
+    )
+}
+
+/// A Chat Completions reply that reasons for `bytes` and then answers.
+fn chat_reasoning_then_answer(bytes: usize) -> &'static str {
+    Box::leak(
+        format!(
+            concat!(
+                "data: {{\"choices\":[{{\"delta\":{{\"reasoning_content\":\"{}\"}},\"finish_reason\":null}}]}}\n\n",
+                "data: {{\"choices\":[{{\"delta\":{{\"content\":\"alpha-marker\"}},\"finish_reason\":null}}]}}\n\n",
+                "data: {{\"choices\":[{{\"delta\":{{}},\"finish_reason\":\"stop\"}}]}}\n\n",
+                "data: [DONE]\n\n",
+            ),
+            varied_words(bytes)
+        )
+        .into_boxed_str(),
+    )
+}
+
+/// The incident, through a real provider: Ollama's list published `low` to
+/// `xhigh` for the model, so the level goes on the wire and the run does not
+/// add a cut at its 2,048-token allowance. A reply that reasoned for 3,000
+/// tokens is read whole, in one request, at the level the session holds.
+#[tokio::test]
+async fn a_level_the_list_published_is_sent_and_the_thinking_is_not_cut() {
+    let (root, mut seen) = serve(vec![chat_reasoning_then_answer(12_000)]).await;
+    let base_url = unique(&root);
+    providers::ensure_detected(
+        BackendProtocol::OpenAi,
+        &base_url,
+        None,
+        EngineChoice::Named(Engine::Ollama),
+        false,
+    )
+    .await;
+    // What Ollama's `/api/show` answered for the incident's model.
+    providers::engine::seed_ollama_show(
+        &base_url,
+        "m",
+        &json!({"thinking": {"values": [false, "low", "medium", "high", "xhigh", "max"]}}),
+    );
+    let model = providers::OpenAIProvider::with_base_url(base_url, "k").model("m");
+    assert!(
+        model.engine_profile().thinking.has_off_switch(),
+        "the run's own cut would apply: the profile has the switch"
+    );
+    assert_eq!(
+        model.effort_step("xhigh"),
+        Some(model::EffortStep {
+            sent: "xhigh",
+            below: Some("high")
+        })
+    );
+    let agent = Arc::new(
+        Runner::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .effort(LiveSetting::new(
+                "effort",
+                vec!["low", "medium", "high", "xhigh"],
+                "xhigh",
+            ))
+            .build()
+            .expect("test agent has a model"),
+    );
+    let result = agent
+        .run(CapabilityContext::detached(), "go", &[])
+        .await
+        .expect("the run ends");
+    assert_eq!(result.end, RunEnd::Output("alpha-marker".into()));
+    let mut bodies = Vec::new();
+    while let Ok(body) = seen.try_recv() {
+        bodies.push(body);
+    }
+    assert_eq!(bodies.len(), 1, "one request, never cut");
+    assert_eq!(bodies[0]["reasoning_effort"], "xhigh", "{}", bodies[0]);
+    assert_eq!(bodies[0]["max_tokens"], 10_240);
 }
 
 /// A configured `max_tokens` is the whole reply: with no `reasoning_budget`

@@ -9,7 +9,7 @@ use super::cut_reply::{CutCall, CutKind};
 use super::final_report::{held_results, ReportFor, REPORT_REQUEST_LIMIT};
 use super::finish::{ReturnAction, TerminalAction};
 use super::incomplete::{IncompleteReason, TurnIncomplete};
-use super::iteration::{IterationOutcome, ThinkingRecovery, ThinkingStop};
+use super::iteration::{IterationOutcome, ThinkingStop};
 use super::lifecycle::append_history_event;
 use super::request::build_assistant_message;
 use super::resume::plan_resume;
@@ -267,10 +267,11 @@ where
             // The model thought past its limit, or its thinking began to
             // repeat itself, and the stream was stopped: drop the half-reply
             // (nothing of it is recorded, so the history stays as it was and
-            // no tool call is left half-made). Where the engine can turn its
-            // thinking off the next request asks again without reasoning; on
-            // any other request the same one goes again with a note, and a
-            // second stop in a row ends the turn incomplete. The text it
+            // no tool call is left half-made). Where the engine can go on
+            // with less, the next request asks for a level down or for no
+            // thinking, and a stop for the length lowers every request after
+            // it; on any other request the same one goes again with a note,
+            // and a second stop in a row ends the turn incomplete. The text it
             // streamed first is marked a draft, as a broken stream's is; a
             // call it had begun never ran.
             let thinking_stop = thinking_cut
@@ -280,11 +281,8 @@ where
                         .map(|(thought, looped)| ThinkingStop::Repeated { thought, looped })
                 });
             if let Some(stop) = thinking_stop {
-                if state.last_thinking_recovery == ThinkingRecovery::ReasoningOff {
-                    self.cut_thinking(&mut state, iteration_n, stop, &text_buf, &tx)
-                        .await;
-                } else if self
-                    .tell_thinking_stopped(
+                if self
+                    .recover_thinking_stop(
                         &mut state,
                         &mut history,
                         iteration_n,
@@ -336,7 +334,7 @@ where
                 // The refused request took its tool choice: the retry asks the
                 // same (a recovering turn's `Required`, say).
                 state.next_tool_choice = state.last_tool_choice;
-                state.answer_without_reasoning = state.last_answer_without_reasoning;
+                state.once_ceiling = state.last_once_ceiling;
                 // The stubs invite a re-run, once: the guards forget each call
                 // the first time its result is shed.
                 let shed =
@@ -534,7 +532,7 @@ where
                             }
                             // The next request is this one's again, told.
                             state.next_tool_choice = state.last_tool_choice;
-                            state.answer_without_reasoning = state.last_answer_without_reasoning;
+                            state.once_ceiling = state.last_once_ceiling;
                             super::finish::nudge(
                                 &tx,
                                 &mut history,
@@ -563,7 +561,7 @@ where
                 if state.budgets.truncated_resends < TRUNCATED_RESEND_LIMIT {
                     state.budgets.truncated_resends += 1;
                     state.next_tool_choice = state.last_tool_choice;
-                    state.answer_without_reasoning = state.last_answer_without_reasoning;
+                    state.once_ceiling = state.last_once_ceiling;
                     tracing::warn!(
                         run_id = %state.run_id,
                         step = iteration_n,

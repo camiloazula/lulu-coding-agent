@@ -458,8 +458,8 @@ As built (`capabilities_core::budget::WindowPlan`):
   turns thinking off the budget is moot, and where the engine drops it
   (gpt-oss over llama.cpp thinks at its default) the budget still bounds the
   thinking. Each engine's level and budget were measured apart (#221, #223),
-  not together. The client-side cut-off (#206, below) still bounds the
-  stream.
+  not together. The client-side cut-off (#206, below) holds the stream
+  half as long again as the cap, as a backstop.
   Anywhere else the request is today's, with the new `max_tokens`. On a
   cloud that is effort-based this asks for less than the whole cap (OpenAI's
   gpt-5 class 128,000 becomes 64,768, an Anthropic model with a 64,000 cap
@@ -525,7 +525,7 @@ words in every frontend (`present::plan_rows`, three rows):
 | Row | Value | From the plan |
 |---|---|---|
 | Reply room | `4,096 tokens` | `reply`: the `max_tokens` a request asks for when the prompt leaves room |
-| Thinking allowance | `2,048 tokens`, or `none beyond the reply room` | `reasoning_allowance`: the room a reasoning request adds to `max_tokens` for thinking, and the bound the client puts on it where the engine has an off switch (#206). `none` when the caps leave no room (for example a configured `max_tokens` with no `reasoning_budget`, or an engine output cap no larger than the reply): thinking still runs, sharing the reply room, and nothing bounds it but `max_tokens` |
+| Thinking allowance | `2,048 tokens`, or `none beyond the reply room` | `reasoning_allowance`: the room a reasoning request adds to `max_tokens` for thinking, and the bound the client puts on it only where nothing on the request controls the thinking: the engine has an off switch and no level goes on the wire, or the person set a `reasoning_budget` the engine cannot take (#206, below). `none` when the caps leave no room (for example a configured `max_tokens` with no `reasoning_budget`, or an engine output cap no larger than the reply): thinking still runs, sharing the reply room, and nothing bounds it but `max_tokens` |
 | Tool result cap | `4,000 characters each, more goes to a file` | `offload_chars`: the length past which a tool result spills to a file; it counts characters, and a `read` is never moved |
 
 They follow the limits in `/model`'s `Engine and limits`, `/status` (TUI sheet,
@@ -545,8 +545,9 @@ to do about the model's reasoning, in place of the old provider-native
 or `Capped { tokens, effort }` (a cap, with the level beside it where the
 engine honours both); `None` is no instruction (an auxiliary call). The run loop
 makes it from the session's effort (`effort::request_reasoning`): the `off`
-level and the retry after a reply that was only reasoning
-(`answer_without_reasoning`) are `Off`. The providers write today's wire from it:
+level, the retry after a reply that was only reasoning, and a turn's
+ceiling after a stop for thinking too long (`effort::Ceiling::Off`) are `Off`;
+a ceiling of one level (`Ceiling::Level`) lowers the level the request carries. The providers write today's wire from it:
 an effort level, alone or beside a cap, goes out as `reasoning_effort` (Chat
 Completions) or `output_config.effort` (Messages); `Off`, a `Capped` with no
 level and `None` write no effort field (the engine adapters of #202 write the
@@ -697,10 +698,10 @@ control for Chat Completions only, so over Messages their adapters write
 nothing, and a provider speaking Messages to `SGLang` reports no off switch
 (`providers::engine::profile_on`, which claims the switch only where the
 adapter writes `Off` on that API, so the claim and the body cannot disagree).
-`thinking off` is refused there and the cut-off of #206 is not armed. oMLX,
+`thinking off` is refused there and the cut-off of #206 has no off switch to recover with (it tells the model). oMLX,
 vLLM, Splash and llama.cpp have one on both APIs; over
 Chat Completions `mlx_lm` and `SGLang` have one too:
-`thinking off` is allowed on them and the cut-off is armed on them. The
+`thinking off` is allowed on them and the cut-off can turn thinking off there (where no level of the model goes on the wire). The
 `effort` fact is per API too where one API drops the hint the other passes on
 (`thinking::effort_on`): llama.cpp's Messages converter drops
 `output_config.effort` (measured, #221), so over Messages it reads as ignored
@@ -754,7 +755,7 @@ The profile a model reports (`Model::engine_profile`, and
 own list entry, so everything that reads the profile follows it with no new
 rule: `thinking off` is offered for a model that has the switch and refused
 with the usual reason for one that does not, the client-side cut-off of #206
-is armed for it, and a `Capped` request goes through its cap. The adapter
+can recover with it, and a `Capped` request goes through its cap. The adapter
 writes only from that fact, keeps a person's own `thinking` (Anthropic) or
 `reasoning` / `reasoning_effort` (OpenRouter) as set, and fails soft like
 every adapter (D13): a 400 that names the field costs one extra request.
@@ -864,49 +865,94 @@ ACP surfaces of these two settings are #214: `/thinking` and `/effort` are two c
 
 ### The client-side thinking cut-off (#206)
 
-D8: no engine is trusted to stop thinking, and none is left to think without
-end. While a reply streams, the run loop counts the bytes of `ThinkingDelta` at
-the prose rate (`model::estimate::PROSE_BYTES_PER_TOKEN`) and stops reading when
-they pass the request's limit, and a `RepeatWatch` reads the same thinking for a
-loop (below), on every engine. What the limit is, and how the run goes on after
-the stop, is `runtime::iteration::thinking_guard`:
+D8: no engine is left to think without end, but where the engine controls its
+own thinking lulu does not second-guess it. While a reply streams, the run loop
+counts the bytes of `ThinkingDelta` at the prose rate
+(`model::estimate::PROSE_BYTES_PER_TOKEN`) and stops reading when they pass the
+request's limit, and a `RepeatWatch` reads the same thinking for a loop
+(below), on every engine. The rule is the same on every engine, and the agent
+names none: **where the engine can control the thinking of a request, lulu adds
+no allowance cut of its own; its own cut is a fallback for a request nothing
+controls, it sticks for the rest of the turn, and repeated cuts end the turn.**
+The engine controls a request when it is `Reasoning::Capped` (built only from
+the profile's cap fact), or when the request's effort level really goes on the
+wire for this model: `Model::effort_step(level)` is `Some` (the per-model effort
+fact is not false, and the model's list or the person's declared levels name
+levels). A person's `reasoning_budget` wins over all of it: it is sent where
+the engine takes a budget (the cap), and held client-side where it cannot be.
+The two safety nets stay everywhere: the repeat watch, and the length backstop.
 
-- **An engine whose thinking can be turned off, asked to think**, is cut at
-  `thinking_limit`: the allowance of the window plan for a request that asks to
-  think, one and a half times the cap for a `Capped` request (the engine holds
-  to its cap, so only a stream that ignores it is cut; where the adapter does
-  not write the cap this count is the only bound and it waits half as long
-  again). The recovery is `ThinkingRecovery::ReasoningOff`: the same request
-  with reasoning `Off`. The engine's profile records an off switch
-  (`has_off_switch`, over the API the provider speaks: oMLX, and llama.cpp,
-  `mlx_lm` and `SGLang` over Chat Completions, and the Anthropic and OpenRouter
-  models whose list entry takes one, #323). Where the plan leaves no allowance,
-  the backstop below stands in.
-- **Any other request** (an engine with no recorded off switch, which includes
-  every engine whose profile is unknown, or a request that already has
-  reasoning `Off` or none, so a re-ask would be the same request) is cut at the
-  backstop: the request's own `max_tokens`, thinking and answer together, so
-  that only an engine that runs past its own length limit (where it would end
-  the reply with nothing said) is cut by it. It is not the thinking room
-  `max_tokens` leaves beyond the answer's (`WindowPlan::thinking_room`): late in
-  a turn `max_tokens` shrinks to little more than that, and a healthy thought
-  that fits in it, with a short call after it, would be cut, asked again with
-  still less room and cut again. A `Capped` request has one and a half times
-  its cap where that is more (the count is of bytes, not tokens). A request
-  with no `max_tokens` has no length limit, and only the repeat watch reads its
-  thinking. The recovery is `ThinkingRecovery::Told`: the same request goes
-  again, with a note.
+What the limit is, and how the run goes on after the stop, is
+`runtime::iteration::thinking_guard`, from the request's reasoning, the
+profile's off switch, the model's `effort_step` for the request's level and
+the plan (`WindowPlan::reasoning_budget_set` says whether the allowance is the
+person's budget or the default quarter of the reply):
 
-Why the stop is told, not just repeated: a request with nothing to turn off
-re-asked unchanged gets the same thinking, and its notice says so (below).
+| Request | Limit | Recovery on a stop |
+|---|---|---|
+| Off, or none | backstop | `Told` |
+| `Capped`, off switch | 1.5 x the cap, else the backstop | `ReasoningOff` |
+| `Capped`, no off switch | backstop | `Told` |
+| Effort, the person set a `reasoning_budget` | the allowance (= the budget), else the backstop | the ladder |
+| Effort, level on the wire, no budget set | backstop only | the ladder |
+| Effort, no level on the wire, a re-ask can differ (an off switch) | the allowance, else the backstop | the ladder |
+| Effort, nothing to lower | backstop | `Told` |
+
+The ladder for an effort request: `ThinkingRecovery::SteppedDown { to }` where
+`effort_step` names a level below the one sent, else `ReasoningOff` where the
+profile has the off switch, else `Told`. A `Capped` request never steps down a
+level: it goes `Off`. So a person's budget on an engine with no cap, no levels
+and no off switch is cut at the budget and told.
+
+`effort_step` is the model's own fact, from the same answer the wire level
+comes from (`providers::engine::effort_levels::step_for_wire`): `sent` is the
+chosen level, or the nearest level the model takes, and `below` the strongest
+level it takes under `sent` (never `none`, which turns thinking off). It is
+`None` where no level goes out (the engine ignores the hint, the model's list
+says it takes none, nothing is listed or declared). The decorators
+(`InstrumentedModel`, `RedactingModel`) forward it, since a missed forward reads
+as no level on the wire and quietly brings the allowance cut back.
+
+The backstop is the request's own `max_tokens`, thinking and answer together,
+so that only an engine that runs past its own length limit (where it would end
+the reply with nothing said) is cut by it. It is not the thinking room
+`max_tokens` leaves beyond the answer's (`WindowPlan::thinking_room`): late in
+a turn `max_tokens` shrinks to little more than that, and a healthy thought
+that fits in it, with a short call after it, would be cut, asked again with
+still less room and cut again. A `Capped` request has one and a half times
+its cap where that is more (the count is of bytes, not tokens). A request
+with no `max_tokens` has no length limit, and only the repeat watch reads its
+thinking.
+
+**A cut sticks.** A stop whose recovery lowers the reasoning (`SteppedDown`,
+`ReasoningOff`) sets `RunState::thinking_ceiling` (`effort::Ceiling`:
+`Unlowered`, `Level(level)` or `Off`), and every later request of the turn is
+built under it, including re-sends and the rebuild after an in-turn compaction;
+a new turn starts unlowered, and so does the run that resumes a deferred
+approval (`RunInput::Resume`): it is a fresh run, with the ceiling unlowered and
+the stop count at 0. Under a `Level` ceiling the request carries the
+weaker of the session's level and the ceiling, by position in the effort
+setting's values (also beside a cap): a `/effort` to a weaker level mid-turn is
+used, a stronger one is held at the ceiling, and `/thinking off` still gives
+`Off`. Only a stop for the length (`ThinkingCut`) sets the ceiling. A stop of
+the loop guard (`ThinkingRepeat`) lowers the next request only (the one-shot
+`RunState::once_ceiling`, which the length-limit retry also uses for `Off`), and
+the next thought starts from the session's effort again.
+
+**Repeated cuts end the turn.** `RetryBudgets::thinking_stops` counts, for the
+turn and never reset, the stops whose recovery lowers the reasoning (either
+kind), outside the final report. The third (`THINKING_STOP_LIMIT`) ends the
+turn incomplete (`ThinkingRecovery::Ended`, `IncompleteReason::ThinkingStopped`):
+lowering is not a cure for a model that thinks past the limit at every level it
+is given. The told stops keep their own rule (two in a row, below).
 
 The partial reply is thrown away before anything is recorded (no half tool call,
-no text in the transcript, no thinking block). With `ReasoningOff` the next
-request of the same step carries `Reasoning::Off` (the one-shot
-`answer_without_reasoning` flag, which the length-limit retry also uses, so it
-survives a rebuild or re-send of the request) and the same tool choice; a model
-that thinks past the limit even then is stopped at the backstop and told (below),
-so the length limit is no longer the only bound on it. Text streamed before the
+no text in the transcript, no thinking block). With a lowering recovery the next
+request of the same step carries the lowered effort or `Reasoning::Off` (the
+ceiling above, which survives a rebuild or re-send of the request) and the same
+tool choice, and nothing is said to the model; a model that thinks past the limit
+even then is stopped (at the backstop once it is `Off`, and told, below), so the
+length limit is no longer the only bound on it. Text streamed before the
 cut is marked a draft (`FinishRejected`, "the reply was stopped while the model was still
 thinking") like any rejected reply, but only the stopped stream's own text
 (`draft_bytes`): a first part of the reply cut at the length limit and continued
@@ -916,14 +962,23 @@ until the answer is accepted, while a `before_finish` veto, which judges the
 whole answer, names no part and takes it all back, the first part included
 (every frontend holds it revocably). The run names the
 cut itself (`ThinkingCut`, `present::thinking_cut`: *The model thought for 2.5k tokens,
-past its 2k limit; asked again without thinking*, with the limit that was
+past its 2k limit; lowered the effort to high for the rest of this turn*, or
+*; turned thinking off for the rest of this turn*, with the limit that was
 applied; where the run told the model instead, it ends *; stopped it and told
 the model to act or answer*, and *; stopped it and ended the turn* or *;
 stopped it and asked again* where the stop ended the turn or came during the
 final report): a notice in the TUI, an agent message in ACP, a line on stderr in
-one-shot and a `thinking_cut` frame in the HTTP host. A cut is per step, not
-per turn: the next step asks to think again, and a model that overthinks every
-step is named at each one, since each is a request that was spent.
+one-shot and a `thinking_cut` frame in the HTTP host. A cut is no longer per
+step. It was, until 2026-12-10: the next step asked to think again at full
+effort. The incident that ended that was `qwen4:latest` on Ollama (its list
+published `low`..`xhigh`), whose thinking passed the 2,048-token allowance
+(the quarter of an 8,192-token reply) on five requests in one turn, each cut,
+asked again with thinking off for 150 to 200 tokens, and then the next step
+asked for `xhigh` again: the turn never finished, and a change of `/effort`
+did not matter, because the limit was the allowance and not the level. Its
+uncut thoughts ran 185 to 1,599 tokens, and the level was a control the engine
+had. Now that request is left to the engine (its level goes on the wire),
+and where a cut is made it sticks.
 
 A thought that streams after answer text is not allowed to show that text as
 the answer (a cut always fires during thinking, so this is the cut's own
@@ -952,11 +1007,13 @@ not a block coming round, and one line of sixty characters said three times
 running is a loop in a thought as it is in an answer; a change to the rule is
 a decision about both streams), drops the stream there, and the recovery is
 the thinking cut-off's: the half-reply is thrown away, the next request of the
-step carries `Reasoning::Off` and the same tool choice (or, with no off switch,
-is told, below), text streamed first is marked a draft. It is named apart
+step goes a level down or carries `Reasoning::Off`, for that request only, and
+the same tool choice (or, where nothing can be lowered, is told, below), text
+streamed first is marked a draft. It is named apart
 (`ThinkingRepeat`, `present::thinking_repeat`: *The model's thinking began to
 repeat itself after 1.2k tokens, about 300 of them the loop; asked again
-without thinking*, or *...; stopped it and told the model to act or answer*), a
+without thinking*, or *...; asked again at the medium effort*, or *...; stopped
+it and told the model to act or answer*), a
 notice in the TUI, an agent message in ACP, a line on stderr in one-shot. The
 watch is armed on every engine and every request, whether or not a limit is:
 an Ollama model (`ornith-1.5:35b`, which then had no off switch) once looped on one
@@ -987,9 +1044,9 @@ text stands, the note says *none of that thinking was kept. What you wrote
 before it stands.* and asks to *finish your answer*. It shares the limit of
 the replies cut while a call was written (`CUT_REPLY_LIMIT`, #889): a second
 stop of this kind in a row, with no whole reply between, ends the turn incomplete
-(`IncompleteReason::ThinkingStopped`, *its thinking was stopped twice in a row,
-for repeating itself or running too long, and it made no call and gave no
-answer*; a stopped thought after a cut call, or the other way round, is the
+(`IncompleteReason::ThinkingStopped`, *its thinking was stopped repeatedly,
+for repeating itself or running too long, and its last attempt made no call
+and gave no answer*; a stopped thought after a cut call, or the other way round, is the
 mixed `cut_off`), the results of the calls that ran kept; the ending stop's own
 notice says so (`ThinkingRecovery::Ended`: *stopped it and ended the turn*, not
 *told the model*); a request that ended whole starts the count again. While the
@@ -997,10 +1054,13 @@ turn is asked for its final report (`final_report`) a stop is neither told nor
 counted (`ThinkingRecovery::Again`: *stopped it and asked again*): the note
 would speak of a tool call with the tools withdrawn, and an ending would skip
 the summary the run writes; the request goes again as it was, and the report's
-own request limit (`REPORT_REQUEST_LIMIT`) ends the turn on that summary. A stop that is `ReasoningOff` neither counts nor resets
-the count, so an engine with an off switch whose model ignores it is stopped at
-the allowance (asked again with `Off`), stopped again at the backstop (told),
-and a third time ends the turn: three requests, never more. A thought that
+own request limit (`REPORT_REQUEST_LIMIT`) ends the turn on that summary (a
+stop that lowers the reasoning during the report lowers it and is not counted
+either). A stop that lowers the reasoning neither counts here nor resets the
+count (it has its own, above), so an engine with an off switch whose model
+ignores it is stopped at the allowance (asked again with `Off`, for the rest of
+the turn), stopped again at the backstop (told), and a third time ends the turn:
+three requests, never more. A thought that
 counts up through each copy (a rising number in every line) is not a block
 coming round: the watch reads it as it comes and the backstop is what ends it
 (`runtime/tests/recorded_loop.rs` pins this).
