@@ -119,8 +119,9 @@ fn guarded_plugin(storage: &Path) {
         json!({"protocol": 1, "egress_proxy": {"server": "pages"}}).to_string(),
     )
     .unwrap();
-    // A link, not a copy: the test binary is large. The folder is beside it,
-    // so on the same volume; a copy is the fallback all the same.
+    // A link, not a copy: the test binary is large. The folder is under the
+    // same `target`, so on the same volume; a copy is the fallback all the
+    // same.
     let me = std::env::current_exe().unwrap();
     let server = dir.join("bin/server");
     if std::fs::hard_link(&me, &server).is_err() {
@@ -233,7 +234,11 @@ fn proxy_row(bridge: &Bridge, started: &Started) -> String {
 
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn rebuilding_one_session_leaves_the_others_plugin_server_and_proxy_alone() {
-    let here = tempfile::tempdir_in(std::env::current_exe().unwrap().parent().unwrap()).unwrap();
+    // Under the build's `target`, so on the test binary's volume (the
+    // plugin's server is a hard link to it), and not beside it in `deps`:
+    // on Linux the server's sandbox lists the folders beside the hidden Lulu
+    // home, and `deps` holds more entries than a sandbox lists.
+    let here = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
     let home = here.path().join("home");
     let folder = here.path().join("work");
     std::fs::create_dir_all(&home).unwrap();
