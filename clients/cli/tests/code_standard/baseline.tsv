@@ -493,7 +493,8 @@ expect-min_ident_chars	examples/sdk-agent/tests/turn.rs	1
 expect-min_ident_chars	sdk/agent/src/at_expand.rs	2
 expect-min_ident_chars	sdk/agent/src/at_expand/tests.rs	1
 expect-min_ident_chars	sdk/agent/src/boot_keys/tests.rs	1
-expect-min_ident_chars	sdk/agent/src/bundle.rs	2
+expect-min_ident_chars	sdk/agent/src/bundle.rs	1
+expect-min_ident_chars	sdk/agent/src/bundle/tests.rs	1
 expect-min_ident_chars	sdk/agent/src/capability_rows.rs	5
 expect-min_ident_chars	sdk/agent/src/capability_rows/tests.rs	1
 expect-min_ident_chars	sdk/agent/src/commands/fuzzy.rs	1
@@ -1043,7 +1044,6 @@ long-file	sdk/agent/src/conversation/tests.rs	1
 long-file	sdk/agent/src/effort.rs	1
 long-file	sdk/agent/src/mcp_config.rs	1
 long-file	sdk/agent/src/present.rs	1
-long-file	sdk/agent/src/present/tests.rs	1
 long-file	sdk/agent/src/provider_form.rs	1
 long-file	sdk/agent/src/runtime/capability_set.rs	1
 long-file	sdk/agent/src/runtime/gathering.rs	1
@@ -1065,7 +1065,6 @@ long-file	sdk/agent/src/session/tests.rs	1
 long-file	sdk/agent/src/session/tests/live_settings.rs	1
 long-file	sdk/agent/src/session/tests/turns.rs	1
 long-file	sdk/agent/src/session/turn/tests.rs	1
-long-file	sdk/agent/src/sessions.rs	1
 long-file	sdk/agent/src/turn/tests/events.rs	1
 long-file	sdk/agent/src/turn/tests/saved.rs	1
 long-file	sdk/agent/src/turn/tests/trace.rs	1
@@ -1164,7 +1163,8 @@ poison-recovery	clients/cli/src/panels/model/tests.rs	1
 poison-recovery	clients/cli/src/runtime/terminal/tests.rs	4
 poison-recovery	sdk/agent/src/aside/tests.rs	5
 poison-recovery	sdk/agent/src/builder/tests.rs	5
-poison-recovery	sdk/agent/src/bundle.rs	14
+poison-recovery	sdk/agent/src/bundle/tests/collisions.rs	2
+poison-recovery	sdk/agent/src/bundle/tests/rebuild.rs	12
 poison-recovery	sdk/agent/src/conversation/tests.rs	5
 poison-recovery	sdk/agent/src/model_ops.rs	6
 poison-recovery	sdk/agent/src/provider_ops/connection_test.rs	2
