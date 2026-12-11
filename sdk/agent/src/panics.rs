@@ -98,7 +98,9 @@ pub async fn catch_async<F: Future>(work: F) -> Result<F::Output, Payload> {
 
 /// The text a panic carried: the `&str` of `panic!("…")` with no arguments,
 /// or the `String` of a formatted `panic!`, `unwrap` or `assert!`. `None` for
-/// any other payload (`panic_any` of another type).
+/// any other payload (`panic_any` of another type). Pass the payload itself
+/// (`payload.as_ref()`), not `&payload`: a `&Box<dyn Any>` is an `Any` too,
+/// and would always give `None`.
 #[must_use]
 pub fn message(payload: &(dyn Any + Send)) -> Option<String> {
     payload
