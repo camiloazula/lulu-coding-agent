@@ -505,7 +505,8 @@ expect-min_ident_chars	sdk/agent/src/config_writer.rs	3
 expect-min_ident_chars	sdk/agent/src/conversation.rs	1
 expect-min_ident_chars	sdk/agent/src/conversation/recovery.rs	3
 expect-min_ident_chars	sdk/agent/src/conversation/tests.rs	1
-expect-min_ident_chars	sdk/agent/src/effort.rs	2
+expect-min_ident_chars	sdk/agent/src/effort.rs	1
+expect-min_ident_chars	sdk/agent/src/effort/tests.rs	1
 expect-min_ident_chars	sdk/agent/src/file_picker.rs	5
 expect-min_ident_chars	sdk/agent/src/file_picker/tests.rs	1
 expect-min_ident_chars	sdk/agent/src/mcp_config.rs	1
@@ -846,7 +847,7 @@ expect-too_many_lines	clients/cli/src/registration/tool_metadata_tests.rs	2
 expect-too_many_lines	clients/cli/src/tui/mod.rs	1
 expect-too_many_lines	clients/cli/src/tui/screenshots/mod.rs	1
 expect-too_many_lines	sdk/agent/src/bundle.rs	1
-expect-too_many_lines	sdk/agent/src/effort.rs	1
+expect-too_many_lines	sdk/agent/src/effort/tests.rs	1
 expect-too_many_lines	sdk/agent/src/mcp_config.rs	1
 expect-too_many_lines	sdk/agent/src/runtime/finish.rs	1
 expect-too_many_lines	sdk/agent/src/runtime/iteration.rs	1
@@ -1040,7 +1041,6 @@ long-file	clients/cli/tests/plugin_cli.rs	1
 long-file	sdk/agent/src/bundle.rs	1
 long-file	sdk/agent/src/config_writer.rs	1
 long-file	sdk/agent/src/conversation.rs	1
-long-file	sdk/agent/src/effort.rs	1
 long-file	sdk/agent/src/mcp_config.rs	1
 long-file	sdk/agent/src/provider_form.rs	1
 long-file	sdk/agent/src/runtime/capability_set.rs	1
