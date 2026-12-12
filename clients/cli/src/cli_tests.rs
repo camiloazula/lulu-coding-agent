@@ -4,7 +4,6 @@ use super::*;
 use agent::{AgentErrorSource, AgentEvent};
 use tokio::sync::mpsc;
 
-mod args;
 mod languages;
 mod one_shot;
 mod shutdown;
