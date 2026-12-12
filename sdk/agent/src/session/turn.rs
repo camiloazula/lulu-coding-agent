@@ -74,8 +74,6 @@ impl AgentTurn {
 /// usage, and the streamed answer. `FinalOutput` / `Done` / `Error` are not
 /// forwarded — they are consumed by `Runner::run_request`'s return value
 /// (the assembled output, the usage, and any error).
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) async fn forward_agent_events(
     mut rx: mpsc::Receiver<RunEvent<String>>,
     tx: impl EventOut,
@@ -84,257 +82,312 @@ pub(crate) async fn forward_agent_events(
     // markers as raw text; strip them from what reaches the screen.
     let mut filter = ShownText::new();
     while let Some(event) = rx.recv().await {
-        match event {
-            RunEvent::TextDelta(d) => {
-                let safe = filter.push(&d);
-                if !safe.is_empty() {
-                    let _ = tx.send(AgentEvent::TextDelta { data: safe }).await;
-                }
-            }
-            RunEvent::ThinkingDelta(d) => {
-                let _ = tx.send(AgentEvent::ThinkingDelta { data: d }).await;
-            }
-            RunEvent::ToolStart {
-                name,
-                label,
-                args,
-                call_id,
-            } => {
-                // The response that made the call is over: whatever the filter
-                // holds (a mention of a tag that never closed) is let go now, not
-                // carried into the next response.
-                flush_text(&mut filter, &tx).await;
-                let _ = tx
-                    .send(AgentEvent::ToolStart {
-                        name,
-                        label,
-                        args,
-                        call_id,
-                    })
-                    .await;
-            }
-            RunEvent::ToolArgsRewritten {
-                call_id,
-                label,
-                args,
-            } => {
-                let _ = tx
-                    .send(AgentEvent::ToolArgsRewritten {
-                        call_id,
-                        label,
-                        args,
-                    })
-                    .await;
-            }
-            // The call's text is the model's too: what the filter holds is
-            // let go first, so the answer before the call stays whole.
-            RunEvent::ToolCalling { verb } => {
-                flush_text(&mut filter, &tx).await;
-                let _ = tx.send(AgentEvent::ToolCalling { verb }).await;
-            }
-            RunEvent::StreamQuiet { quiet_ms } => {
-                let _ = tx.send(AgentEvent::StreamQuiet { quiet_ms }).await;
-            }
-            RunEvent::HookRunning { label } => {
-                let _ = tx.send(AgentEvent::HookRunning { label }).await;
-            }
-            RunEvent::ToolProgress {
-                call_id,
-                chunk,
-                spent,
-            } => {
-                let _ = tx
-                    .send(AgentEvent::ToolProgress {
-                        call_id,
-                        chunk,
-                        spent,
-                    })
-                    .await;
-            }
-            RunEvent::ToolEnd {
-                call_id,
-                result,
-                held,
-            } => {
-                let _ = tx
-                    .send(AgentEvent::ToolEnd {
-                        call_id,
-                        result,
-                        held,
-                    })
-                    .await;
-            }
-            // A request's boundaries, for the trace (`crate::turn`). The
-            // filter's held text is left as it is: the stream that follows
-            // it is the same as before these events existed.
-            RunEvent::RequestStart { n, model, sent } => {
-                let _ = tx.send(AgentEvent::RequestStart { n, model, sent }).await;
-            }
-            RunEvent::RequestEnd {
-                n,
-                ending,
-                usage,
-                cache_reported,
-                usage_reported,
-                first_token_ms,
-                stop,
-                broke,
-            } => {
-                let _ = tx
-                    .send(AgentEvent::RequestEnd {
-                        n,
-                        ending,
-                        usage,
-                        cache_reported,
-                        usage_reported,
-                        first_token_ms,
-                        stop,
-                        broke,
-                    })
-                    .await;
-            }
-            RunEvent::UsageUpdate { input, output } => {
-                let _ = tx
-                    .send(AgentEvent::UsageUpdate {
-                        input_tokens: input,
-                        output_tokens: output,
-                    })
-                    .await;
-            }
-            // The gauge follows the turn: each response's counted request.
-            RunEvent::RequestCounted {
-                tokens,
-                window,
-                split,
-            } => {
-                let _ = tx
-                    .send(AgentEvent::ContextUsage {
-                        used_tokens: tokens,
-                        window_tokens: window,
-                        split,
-                    })
-                    .await;
-            }
-            RunEvent::PromptCut { expected, reported } => {
-                let _ = tx.send(AgentEvent::PromptCut { expected, reported }).await;
-            }
-            RunEvent::ThinkingCut {
-                thought,
-                limit,
-                recovery,
-            } => {
-                let _ = tx
-                    .send(AgentEvent::ThinkingCut {
-                        thought,
-                        limit,
-                        recovery,
-                    })
-                    .await;
-            }
-            RunEvent::ThinkingRepeat {
-                thought,
-                looped,
-                recovery,
-            } => {
-                let _ = tx
-                    .send(AgentEvent::ThinkingRepeat {
-                        thought,
-                        looped,
-                        recovery,
-                    })
-                    .await;
-            }
-            // The run counts the loop in the bytes of the raw stream; the
-            // frontends hold the filtered text, so the count is translated.
-            RunEvent::RepeatCut { dropped, bytes } => {
-                let (unsent, bytes) = filter.cut(bytes);
-                if !unsent.is_empty() {
-                    let _ = tx.send(AgentEvent::TextDelta { data: unsent }).await;
-                }
-                let _ = tx.send(AgentEvent::RepeatCut { dropped, bytes }).await;
-            }
-            RunEvent::Compacting => {
-                let _ = tx.send(AgentEvent::Compacting).await;
-            }
-            // Compacted inside the turn: reported as a compaction after one
-            // is, so every frontend says it the same way.
-            RunEvent::Compacted {
-                before,
-                after,
-                summary,
-            } => {
-                let _ = tx
-                    .send(AgentEvent::Compacted {
-                        before,
-                        after,
-                        in_turn: true,
-                        summary,
-                    })
-                    .await;
-            }
-            // Lulu's own message to the model, and a request shed to fit:
-            // for the trace. The filter's held text is left as it is, as for
-            // a request's boundaries.
-            RunEvent::Nudged { kind, text, calls } => {
-                let _ = tx.send(AgentEvent::Nudged { kind, text, calls }).await;
-            }
-            RunEvent::Shed {
-                n,
-                results,
-                tokens,
-                calls,
-            } => {
-                let _ = tx
-                    .send(AgentEvent::Shed {
-                        n,
-                        results,
-                        tokens,
-                        calls,
-                    })
-                    .await;
-            }
-            RunEvent::FinishRejected {
-                capability,
-                reason,
-                draft_bytes,
-            } => {
-                // The filter may still hold the draft's tail; flush it so the
-                // draft is whole before the notice. A flush resets the
-                // filter, so the retry's text starts clean. The run counts
-                // the draft in the bytes of the raw stream; the frontends
-                // hold the filtered text, so the count is translated.
-                let draft_solid_bytes = if let Some(raw) = draft_bytes {
-                    let (remainder, solid) = filter.reject(raw);
-                    if !remainder.is_empty() {
-                        let _ = tx.send(AgentEvent::TextDelta { data: remainder }).await;
-                    }
-                    // The filter let none of the stopped stream through (it was
-                    // a leaked marker): nothing was shown that is a draft.
-                    if solid == 0 {
-                        continue;
-                    }
-                    Some(solid)
-                } else {
-                    flush_text(&mut filter, &tx).await;
-                    None
-                };
-                let _ = tx
-                    .send(AgentEvent::DraftRejected {
-                        capability,
-                        reason,
-                        draft_solid_bytes,
-                    })
-                    .await;
-            }
-            RunEvent::TurnIncomplete(ending) => {
-                // The narration is whole before the notice that replaces it.
-                flush_text(&mut filter, &tx).await;
-                let _ = tx.send(AgentEvent::TurnIncomplete { ending }).await;
-            }
-            _ => {}
-        }
+        let Some(event) = forward_text(event, &mut filter, &tx).await else {
+            continue;
+        };
+        let Some(event) = forward_tool(event, &mut filter, &tx).await else {
+            continue;
+        };
+        let Some(event) = forward_request(event, &tx).await else {
+            continue;
+        };
+        forward_notice(event, &mut filter, &tx).await;
     }
     flush_text(&mut filter, &tx).await;
+}
+
+/// The streamed text and thinking: the answer through the leak filter, the
+/// thinking as it is, a repeat cut out of the filter text, and a quiet stream.
+/// Gives back an event that is not one of these.
+async fn forward_text(
+    event: RunEvent<String>,
+    filter: &mut ShownText,
+    tx: &impl EventOut,
+) -> Option<RunEvent<String>> {
+    match event {
+        RunEvent::TextDelta(delta) => {
+            let safe = filter.push(&delta);
+            if !safe.is_empty() {
+                let _ = tx.send(AgentEvent::TextDelta { data: safe }).await;
+            }
+        }
+        RunEvent::ThinkingDelta(delta) => {
+            let _ = tx.send(AgentEvent::ThinkingDelta { data: delta }).await;
+        }
+        RunEvent::StreamQuiet { quiet_ms } => {
+            let _ = tx.send(AgentEvent::StreamQuiet { quiet_ms }).await;
+        }
+        // The run counts the loop in the bytes of the raw stream; the
+        // frontends hold the filtered text, so the count is translated.
+        RunEvent::RepeatCut { dropped, bytes } => {
+            let (unsent, bytes) = filter.cut(bytes);
+            if !unsent.is_empty() {
+                let _ = tx.send(AgentEvent::TextDelta { data: unsent }).await;
+            }
+            let _ = tx.send(AgentEvent::RepeatCut { dropped, bytes }).await;
+        }
+        other => return Some(other),
+    }
+    None
+}
+
+/// A tool call's life: its start (letting go of the text the filter holds
+/// first), its rewritten arguments, its progress and its end, and a hook that
+/// runs for it. Gives back an event that is not one of these.
+async fn forward_tool(
+    event: RunEvent<String>,
+    filter: &mut ShownText,
+    tx: &impl EventOut,
+) -> Option<RunEvent<String>> {
+    match event {
+        RunEvent::ToolStart {
+            name,
+            label,
+            args,
+            call_id,
+        } => {
+            // The response that made the call is over: whatever the filter
+            // holds (a mention of a tag that never closed) is let go now, not
+            // carried into the next response.
+            flush_text(filter, tx).await;
+            let _ = tx
+                .send(AgentEvent::ToolStart {
+                    name,
+                    label,
+                    args,
+                    call_id,
+                })
+                .await;
+        }
+        RunEvent::ToolArgsRewritten {
+            call_id,
+            label,
+            args,
+        } => {
+            let _ = tx
+                .send(AgentEvent::ToolArgsRewritten {
+                    call_id,
+                    label,
+                    args,
+                })
+                .await;
+        }
+        // The call's text is the model's too: what the filter holds is
+        // let go first, so the answer before the call stays whole.
+        RunEvent::ToolCalling { verb } => {
+            flush_text(filter, tx).await;
+            let _ = tx.send(AgentEvent::ToolCalling { verb }).await;
+        }
+        RunEvent::HookRunning { label } => {
+            let _ = tx.send(AgentEvent::HookRunning { label }).await;
+        }
+        RunEvent::ToolProgress {
+            call_id,
+            chunk,
+            spent,
+        } => {
+            let _ = tx
+                .send(AgentEvent::ToolProgress {
+                    call_id,
+                    chunk,
+                    spent,
+                })
+                .await;
+        }
+        RunEvent::ToolEnd {
+            call_id,
+            result,
+            held,
+        } => {
+            let _ = tx
+                .send(AgentEvent::ToolEnd {
+                    call_id,
+                    result,
+                    held,
+                })
+                .await;
+        }
+        other => return Some(other),
+    }
+    None
+}
+
+/// A request's boundaries, its usage, its size against the window, and the
+/// history cut or compacted to fit. Gives back an event that is not one of
+/// these.
+async fn forward_request(event: RunEvent<String>, tx: &impl EventOut) -> Option<RunEvent<String>> {
+    match event {
+        // A request's boundaries, for the trace (`crate::turn`). The
+        // filter's held text is left as it is: the stream that follows
+        // it is the same as before these events existed.
+        RunEvent::RequestStart { n, model, sent } => {
+            let _ = tx.send(AgentEvent::RequestStart { n, model, sent }).await;
+        }
+        RunEvent::RequestEnd {
+            n,
+            ending,
+            usage,
+            cache_reported,
+            usage_reported,
+            first_token_ms,
+            stop,
+            broke,
+        } => {
+            let _ = tx
+                .send(AgentEvent::RequestEnd {
+                    n,
+                    ending,
+                    usage,
+                    cache_reported,
+                    usage_reported,
+                    first_token_ms,
+                    stop,
+                    broke,
+                })
+                .await;
+        }
+        RunEvent::UsageUpdate { input, output } => {
+            let _ = tx
+                .send(AgentEvent::UsageUpdate {
+                    input_tokens: input,
+                    output_tokens: output,
+                })
+                .await;
+        }
+        // The gauge follows the turn: each response's counted request.
+        RunEvent::RequestCounted {
+            tokens,
+            window,
+            split,
+        } => {
+            let _ = tx
+                .send(AgentEvent::ContextUsage {
+                    used_tokens: tokens,
+                    window_tokens: window,
+                    split,
+                })
+                .await;
+        }
+        RunEvent::PromptCut { expected, reported } => {
+            let _ = tx.send(AgentEvent::PromptCut { expected, reported }).await;
+        }
+        RunEvent::Compacting => {
+            let _ = tx.send(AgentEvent::Compacting).await;
+        }
+        // Compacted inside the turn: reported as a compaction after one
+        // is, so every frontend says it the same way.
+        RunEvent::Compacted {
+            before,
+            after,
+            summary,
+        } => {
+            let _ = tx
+                .send(AgentEvent::Compacted {
+                    before,
+                    after,
+                    in_turn: true,
+                    summary,
+                })
+                .await;
+        }
+        // A request shed to fit: for the trace, and the filter's held text
+        // is left as it is here too.
+        RunEvent::Shed {
+            n,
+            results,
+            tokens,
+            calls,
+        } => {
+            let _ = tx
+                .send(AgentEvent::Shed {
+                    n,
+                    results,
+                    tokens,
+                    calls,
+                })
+                .await;
+        }
+        other => return Some(other),
+    }
+    None
+}
+
+/// The notices: lulu's nudges to the model, a stopped thinking, a rejected
+/// finish, and a turn that ended without its answer. Every other event is
+/// not forwarded.
+async fn forward_notice(event: RunEvent<String>, filter: &mut ShownText, tx: &impl EventOut) {
+    match event {
+        RunEvent::ThinkingCut {
+            thought,
+            limit,
+            recovery,
+        } => {
+            let _ = tx
+                .send(AgentEvent::ThinkingCut {
+                    thought,
+                    limit,
+                    recovery,
+                })
+                .await;
+        }
+        RunEvent::ThinkingRepeat {
+            thought,
+            looped,
+            recovery,
+        } => {
+            let _ = tx
+                .send(AgentEvent::ThinkingRepeat {
+                    thought,
+                    looped,
+                    recovery,
+                })
+                .await;
+        }
+        // Lulu's own message to the model: for the trace. The filter's
+        // held text is left as it is, as for a request's boundaries.
+        RunEvent::Nudged { kind, text, calls } => {
+            let _ = tx.send(AgentEvent::Nudged { kind, text, calls }).await;
+        }
+        RunEvent::FinishRejected {
+            capability,
+            reason,
+            draft_bytes,
+        } => {
+            // The filter may still hold the draft's tail; flush it so the
+            // draft is whole before the notice. A flush resets the
+            // filter, so the retry's text starts clean. The run counts
+            // the draft in the bytes of the raw stream; the frontends
+            // hold the filtered text, so the count is translated.
+            let draft_solid_bytes = if let Some(raw) = draft_bytes {
+                let (remainder, solid) = filter.reject(raw);
+                if !remainder.is_empty() {
+                    let _ = tx.send(AgentEvent::TextDelta { data: remainder }).await;
+                }
+                // The filter let none of the stopped stream through (it was
+                // a leaked marker): nothing was shown that is a draft.
+                if solid == 0 {
+                    return;
+                }
+                Some(solid)
+            } else {
+                flush_text(filter, tx).await;
+                None
+            };
+            let _ = tx
+                .send(AgentEvent::DraftRejected {
+                    capability,
+                    reason,
+                    draft_solid_bytes,
+                })
+                .await;
+        }
+        RunEvent::TurnIncomplete(ending) => {
+            // The narration is whole before the notice that replaces it.
+            flush_text(filter, tx).await;
+            let _ = tx.send(AgentEvent::TurnIncomplete { ending }).await;
+        }
+        _ => {}
+    }
 }
 
 /// The leak filter, and what is needed to translate a byte count of the raw
