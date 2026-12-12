@@ -19,6 +19,7 @@ use serde_json::Value;
 
 use super::open_run::OpenRun;
 use super::stream::StreamOutcome;
+use super::tool_dispatch::resolve_tool_name;
 use super::{AgentError, Deps, TypedOutput, TRUNCATED_RESEND_LIMIT};
 
 /// lulu's rendering of a call the server parsed, in the form the quote had
@@ -78,7 +79,7 @@ pub(super) fn names_a_real_tool<D: Deps, O: TypedOutput>(
     run: &OpenRun<'_, D, O>,
     name: &str,
 ) -> bool {
-    let name = run.runner.resolve_tool_name(name);
+    let name = resolve_tool_name(run.runner, name);
     run.state.valid_tool_names.contains(name) || run.state.advertised.offers(name)
 }
 

@@ -1,104 +1,94 @@
-use model::{Decision, Usage};
-
 use super::capability_set::GateOutcome;
-use super::event_sink::Events;
-use super::{Deps, RunEvent, Runner, TypedOutput};
+use super::open_run::OpenRun;
+use super::tool_dispatch::{tool_label, PreparedCall};
+use super::{Deps, RunEvent, TypedOutput};
 
-impl<D: Deps, O: TypedOutput> Runner<D, O> {
-    /// Authorize one tool call through the capability gate phases (see
-    /// [`super::CapabilitySet`]'s `gate`). `decision` is the caller's answer
-    /// for this call in a resumed run; it rides on the gate context as
-    /// `call_decision` so the approval gate can honour it. Without a
-    /// capability context no gate can run, so a writable call is denied
-    /// (fail-safe) and a read-only one is allowed.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "gate context is a single tool call with explicit security inputs"
-    )]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub(super) async fn authorize_tool_call(
-        &self,
-        deps: &D,
-        iteration: u32,
-        usage: &Usage,
-        call_id: &str,
-        name: &str,
-        read_only: bool,
-        args: &mut serde_json::Value,
-        run_id: &str,
-        decision: Option<&Decision>,
-        events: &Events<O>,
-    ) -> GateOutcome {
-        // A gate that rewrote the arguments: the frontend, which was shown
-        // the model's on `ToolStart`, is shown the ones that would run before
-        // anyone is asked about them. The question the gate may ask next
-        // travels apart from the run's events and can overtake this one, so
-        // it carries the label and the arguments itself
-        // (`AgentEvent::ApprovalRequest`): the card is never stale.
-        let announce = |settled: serde_json::Value| async move {
-            events
-                .send(RunEvent::ToolArgsRewritten {
-                    call_id: call_id.to_string(),
-                    label: self.tool_label(name, &settled),
-                    args: settled,
-                })
-                .await;
-        };
-        let outcome = match self.hook_ctx(deps, iteration, usage, run_id) {
-            Some(mut context) => {
-                context.tool_call_id = std::sync::Arc::from(call_id);
-                context.call_decision = decision.cloned();
-                // What the tool declared a guard reads in its arguments.
-                context.call_guarded = self
-                    .tools
-                    .iter()
-                    .find(|t| t.def.name.as_str() == name)
-                    .map(|t| t.def.guarded.clone())
-                    .unwrap_or_default();
-                // What the tool belongs to, and the name it has at home.
-                self.bind_tool(&mut context, name);
-                // Whether the arguments decode into the tool's argument type
-                // is asked of the tool itself once the pure gates have
-                // settled them: a call that can never run is not put to
-                // anyone for approval.
-                let tool = self.tools.iter().find(|t| t.def.name.as_str() == name);
-                let decodes = |settled: &serde_json::Value| {
-                    tool.map_or(Ok(()), |tool| tool.check_args(settled))
-                };
-                self.capabilities
-                    .gate_announcing(&context, name, read_only, args, announce, decodes)
-                    .await
-            }
-            None if read_only => GateOutcome::Allowed,
-            None => GateOutcome::Denied(
-                "no capability context available to authorize this writable tool \
-                 (fail-safe deny)"
-                    .to_string(),
-                Vec::new(),
-                None,
-            ),
-        };
-        tracing::Span::current().record(
-            "approval.decision",
-            match &outcome {
-                GateOutcome::Allowed => "allow",
-                GateOutcome::Denied(..) => "deny",
-                GateOutcome::Undecodable(_) => "undecodable",
-                GateOutcome::Deferred(_) => "defer",
-            },
-        );
-        if let GateOutcome::Denied(_, risks, _) = &outcome {
-            let whole = providers::trace_payloads_enabled();
-            if let Some((rules, findings)) = span_findings(risks, whole) {
-                let span = tracing::Span::current();
-                span.record("approval.rules", rules.as_str());
-                if let Some(findings) = findings {
-                    span.record("approval.findings", findings.as_str());
-                }
+/// Authorize one tool call through the capability gate phases (see
+/// [`super::CapabilitySet`]'s `gate`). `decision` is the caller's answer
+/// for this call in a resumed run; it rides on the gate context as
+/// `call_decision` so the approval gate can honour it. Without a
+/// capability context no gate can run, so a writable call is denied
+/// (fail-safe) and a read-only one is allowed.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
+pub(super) async fn authorize_tool_call<D: Deps, O: TypedOutput>(
+    run: &OpenRun<'_, D, O>,
+    call: &mut PreparedCall<'_>,
+    read_only: bool,
+) -> GateOutcome {
+    // The call's parts, under the names the body uses.
+    let runner = run.runner;
+    let call_id = call.id;
+    let name = call.name;
+    let decision = call.decision;
+    // A gate that rewrote the arguments: the frontend, which was shown
+    // the model's on `ToolStart`, is shown the ones that would run before
+    // anyone is asked about them. The question the gate may ask next
+    // travels apart from the run's events and can overtake this one, so
+    // it carries the label and the arguments itself
+    // (`AgentEvent::ApprovalRequest`): the card is never stale.
+    let announce = |settled: serde_json::Value| async move {
+        run.events
+            .send(RunEvent::ToolArgsRewritten {
+                call_id: call_id.to_string(),
+                label: tool_label(runner, name, &settled),
+                args: settled,
+            })
+            .await;
+    };
+    let outcome = match run.hook_ctx() {
+        Some(mut context) => {
+            context.tool_call_id = std::sync::Arc::from(call_id);
+            context.call_decision = decision.cloned();
+            // What the tool declared a guard reads in its arguments.
+            context.call_guarded = runner
+                .tools
+                .iter()
+                .find(|t| t.def.name.as_str() == name)
+                .map(|t| t.def.guarded.clone())
+                .unwrap_or_default();
+            // What the tool belongs to, and the name it has at home.
+            runner.bind_tool(&mut context, name);
+            // Whether the arguments decode into the tool's argument type
+            // is asked of the tool itself once the pure gates have
+            // settled them: a call that can never run is not put to
+            // anyone for approval.
+            let tool = runner.tools.iter().find(|t| t.def.name.as_str() == name);
+            let decodes =
+                |settled: &serde_json::Value| tool.map_or(Ok(()), |tool| tool.check_args(settled));
+            runner
+                .capabilities
+                .gate_announcing(&context, name, read_only, call.args, announce, decodes)
+                .await
+        }
+        None if read_only => GateOutcome::Allowed,
+        None => GateOutcome::Denied(
+            "no capability context available to authorize this writable tool \
+             (fail-safe deny)"
+                .to_string(),
+            Vec::new(),
+            None,
+        ),
+    };
+    tracing::Span::current().record(
+        "approval.decision",
+        match &outcome {
+            GateOutcome::Allowed => "allow",
+            GateOutcome::Denied(..) => "deny",
+            GateOutcome::Undecodable(_) => "undecodable",
+            GateOutcome::Deferred(_) => "defer",
+        },
+    );
+    if let GateOutcome::Denied(_, risks, _) = &outcome {
+        let whole = providers::trace_payloads_enabled();
+        if let Some((rules, findings)) = span_findings(risks, whole) {
+            let span = tracing::Span::current();
+            span.record("approval.rules", rules.as_str());
+            if let Some(findings) = findings {
+                span.record("approval.findings", findings.as_str());
             }
         }
-        outcome
     }
+    outcome
 }
 
 /// What the `tool.call` span records of the findings in a call the gate

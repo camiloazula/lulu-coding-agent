@@ -1,11 +1,12 @@
 use std::sync::Arc;
 
 use capabilities_core::{CapabilityContext, RequestEdit};
-use model::{Message, StopReason, ToolDef, Usage};
+use model::{Message, StopReason, ToolDef, ToolLabel, Usage};
 
 use super::capability_set::FinishVeto;
 use super::open_run::OpenRun;
 use super::request::{fold_system_suffix, request_messages};
+use super::tool_dispatch::tool_label;
 use super::{Deps, Runner, TypedOutput};
 
 impl<D: Deps, O: TypedOutput> Runner<D, O> {
@@ -89,6 +90,12 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         let adapter = self.capability_adapter.as_ref()?;
         let run_id = (adapter.hook_context)(deps).run_id;
         (!run_id.is_empty()).then(|| run_id.to_string())
+    }
+
+    /// What a person sees of a call of `name`: [`tool_label`], for the
+    /// callers outside the run loop.
+    pub(crate) fn tool_label(&self, name: &str, args: &serde_json::Value) -> ToolLabel {
+        tool_label(self, name, args)
     }
 
     /// What the tool of the call named `name` declared for the capabilities'

@@ -2,16 +2,14 @@
 //! the model carries (`docs/design/tool-metadata.md`, "Jobs"): that a job
 //! ended while the model looked elsewhere, that the model is about to answer
 //! with one still running, and that a one-shot run ends with one. The job is
-//! the session's ([`JobBoard`]); the run only reads it.
+//! the session's ([`JobBoard`](capabilities_core::jobs::JobBoard)); the run only reads it.
 
 use std::fmt::Write as _;
-use std::sync::Arc;
 
-use capabilities_core::jobs::{Finished, JobBoard, JobInfo};
-use model::Usage;
+use capabilities_core::jobs::{Finished, JobInfo};
 
 use super::open_run::OpenRun;
-use super::{Deps, Runner, TypedOutput};
+use super::{Deps, TypedOutput};
 
 /// How many of its last lines a job that ended unreported is shown with.
 const TAIL_LINES: usize = 20;
@@ -91,21 +89,6 @@ pub(super) fn one_shot_end_text(job: &JobInfo) -> String {
         job.command,
         job.elapsed.as_secs()
     )
-}
-
-impl<D: Deps, O: TypedOutput> Runner<D, O> {
-    /// The session's job board, once it has had a job. A run with no
-    /// capabilities has none.
-    pub(super) fn job_board(
-        &self,
-        deps: &D,
-        step: u32,
-        usage: &Usage,
-        run_id: &str,
-    ) -> Option<Arc<JobBoard>> {
-        let context = self.hook_ctx(deps, step, usage, run_id)?;
-        JobBoard::existing(&context.session_state)
-    }
 }
 
 /// Whether a job ended since the run's call memory last looked.

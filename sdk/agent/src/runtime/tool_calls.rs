@@ -19,7 +19,10 @@ use super::job_news::jobs_ended;
 use super::open_run::OpenRun;
 use super::run_state::Advertised;
 use super::stream::StreamedCall;
-use super::tool_dispatch::{error_result, CallEnd, Dispatch, Refusal};
+use super::tool_dispatch::{
+    dispatch_tool_call, emit_synthetic_error, error_result, resolve_tool_name, CallEnd, Dispatch,
+    PreparedCall, Refusal,
+};
 use super::work_ledger::canonical_json;
 use crate::Held;
 
@@ -252,7 +255,7 @@ pub(super) async fn run_tool_calls<D: Deps, O: TypedOutput>(
         // The guards below key on the tool that runs, not on the name the
         // model borrowed for it: `cat` is a `read`, and must be counted,
         // repeated and counted in the streak like one.
-        let name = run.runner.resolve_tool_name(&call.name);
+        let name = resolve_tool_name(run.runner, &call.name);
         let args_str = &call.args;
         // Empty/whitespace args are a legitimate no-arg call → `{}`.
         // Malformed non-empty JSON is handled per-tool below: the
@@ -273,16 +276,15 @@ pub(super) async fn run_tool_calls<D: Deps, O: TypedOutput>(
                 // parse error to the model (and the UI) and move on
                 // without dispatching.
                 let err_result = error_result(format!("invalid tool arguments: {e}"));
-                run.runner
-                    .emit_synthetic_error(
-                        &run.events,
-                        &mut tool_results,
-                        id,
-                        name,
-                        serde_json::Value::Object(serde_json::Map::new()),
-                        Refusal::failure(err_result),
-                    )
-                    .await;
+                emit_synthetic_error(
+                    run,
+                    &mut tool_results,
+                    id,
+                    name,
+                    serde_json::Value::Object(serde_json::Map::new()),
+                    Refusal::failure(err_result),
+                )
+                .await;
                 continue;
             }
         };
@@ -347,16 +349,15 @@ pub(super) async fn run_tool_calls<D: Deps, O: TypedOutput>(
             if let Some(Decision::Deny { reason }) = decision {
                 let err_result = error_result(format!("denied: {reason}"));
                 // A caller's deny is a permission answer, not a guard.
-                run.runner
-                    .emit_synthetic_error(
-                        &run.events,
-                        &mut tool_results,
-                        id,
-                        name,
-                        args,
-                        Refusal::failure(err_result),
-                    )
-                    .await;
+                emit_synthetic_error(
+                    run,
+                    &mut tool_results,
+                    id,
+                    name,
+                    args,
+                    Refusal::failure(err_result),
+                )
+                .await;
             } else {
                 deferred.push(DeferredCall {
                     call_id: id.clone(),
@@ -442,16 +443,15 @@ pub(super) async fn run_tool_calls<D: Deps, O: TypedOutput>(
                 refused += usize::from(run.state.gathering.stopped());
                 run.state.gathering.refused();
                 let err_result = error_result(refusal);
-                run.runner
-                    .emit_synthetic_error(
-                        &run.events,
-                        &mut tool_results,
-                        id,
-                        name,
-                        args.clone(),
-                        Refusal::held(err_result, held),
-                    )
-                    .await;
+                emit_synthetic_error(
+                    run,
+                    &mut tool_results,
+                    id,
+                    name,
+                    args.clone(),
+                    Refusal::held(err_result, held),
+                )
+                .await;
                 continue;
             }
         }
@@ -461,16 +461,15 @@ pub(super) async fn run_tool_calls<D: Deps, O: TypedOutput>(
         // repeat, a refusal the model only re-sends ends the turn.
         if let Some(refusal) = run.state.edit_streaks.refusal(identity, &args) {
             refused += 1;
-            run.runner
-                .emit_synthetic_error(
-                    &run.events,
-                    &mut tool_results,
-                    id,
-                    name,
-                    args.clone(),
-                    Refusal::held(error_result(refusal), Held::EditRetry),
-                )
-                .await;
+            emit_synthetic_error(
+                run,
+                &mut tool_results,
+                id,
+                name,
+                args.clone(),
+                Refusal::held(error_result(refusal), Held::EditRetry),
+            )
+            .await;
             continue;
         }
 
@@ -497,16 +496,15 @@ pub(super) async fn run_tool_calls<D: Deps, O: TypedOutput>(
             if let Some((job, path)) = polled {
                 refused += 1;
                 let err_result = error_result(poll_refusal(&path, job.id));
-                run.runner
-                    .emit_synthetic_error(
-                        &run.events,
-                        &mut tool_results,
-                        id,
-                        name,
-                        args.clone(),
-                        Refusal::held(err_result, Held::PollingJob),
-                    )
-                    .await;
+                emit_synthetic_error(
+                    run,
+                    &mut tool_results,
+                    id,
+                    name,
+                    args.clone(),
+                    Refusal::held(err_result, Held::PollingJob),
+                )
+                .await;
                 continue;
             }
         }
@@ -515,16 +513,15 @@ pub(super) async fn run_tool_calls<D: Deps, O: TypedOutput>(
             refused += 1;
             let err_result =
                 error_result(repeat_refusal(name, run.state.memory.summary_of(&call_sig)));
-            run.runner
-                .emit_synthetic_error(
-                    &run.events,
-                    &mut tool_results,
-                    id,
-                    name,
-                    args.clone(),
-                    Refusal::held(err_result, Held::Repeated),
-                )
-                .await;
+            emit_synthetic_error(
+                run,
+                &mut tool_results,
+                id,
+                name,
+                args.clone(),
+                Refusal::held(err_result, Held::Repeated),
+            )
+            .await;
             continue;
         }
 
@@ -549,22 +546,17 @@ pub(super) async fn run_tool_calls<D: Deps, O: TypedOutput>(
             tool_span.record("tool.arguments", arguments.as_str());
         }
 
-        let (result, result_hash, end) = match run
-            .runner
-            .dispatch_tool_call(
-                &run.deps,
-                run.state.iteration,
-                &run.state.total_usage,
+        let (result, result_hash, end) = match dispatch_tool_call(
+            run,
+            PreparedCall {
                 id,
                 name,
-                &mut args,
-                &run.events,
-                &run.state.advertised,
-                &run.state.run_id,
+                args: &mut args,
                 decision,
-            )
-            .instrument(tool_span)
-            .await
+            },
+        )
+        .instrument(tool_span)
+        .await
         {
             Dispatch::Settled { body, hash, end } => {
                 match end {
@@ -1014,7 +1006,7 @@ pub(super) async fn settle_batch<D: Deps, O: TypedOutput>(
         // on the very next request.
         let runner = run.runner;
         run.history
-            .settle_results(&|name: &str| ToolIdentity::parse(runner.resolve_tool_name(name)));
+            .settle_results(&|name: &str| ToolIdentity::parse(resolve_tool_name(runner, name)));
     }
 
     if !batch.deferred.is_empty() {
