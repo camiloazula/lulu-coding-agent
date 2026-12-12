@@ -3,6 +3,7 @@ use model::{CompletionRequest, Part, Role, ToolChoice};
 
 use crate::effort::Ceiling;
 
+use super::ending::{Ending, FailedAt, JournalLine};
 use super::open_run::OpenRun;
 use super::request::{
     append_transient_user_context, fold_system_suffix, post_hook_request_tokens,
@@ -13,13 +14,15 @@ use super::sent::{Added, Parts, Unscrubbed};
 use super::shed_report::ShedReport;
 use super::tool_dispatch::{resolve_tool_name, tool_label};
 use super::turn_history::TurnHistory;
-use super::{AgentError, Deps, RunEvent, RunnerCore, PROACTIVE_KEEP_RECENT};
+use super::{AgentError, Deps, RunnerCore, PROACTIVE_KEEP_RECENT};
 
-pub(super) struct RequestBuildAbort {
-    pub(super) history_event: Option<(history::HistoryKind, String)>,
+/// Why no request was built.
+pub(super) enum RequestBuildAbort {
     /// Refused for its size, but the saved conversation is the larger part
     /// of the request: compact it and build again before refusing.
-    pub(super) compact_first: bool,
+    CompactFirst,
+    /// The request cannot be sent, and the run ends on this.
+    Failed(Ending),
 }
 
 /// What a request means to do about reasoning for a session in `state`
@@ -195,10 +198,7 @@ pub(super) async fn build_iteration_request<D: Deps>(
                 && binding_memory_limit(window_plan, &runner.model.limits()).is_none()
             {
                 if compact_first(history) {
-                    return Err(RequestBuildAbort {
-                        history_event: None,
-                        compact_first: true,
-                    });
+                    return Err(RequestBuildAbort::CompactFirst);
                 }
                 let message = context_full(
                     needed,
@@ -206,13 +206,11 @@ pub(super) async fn build_iteration_request<D: Deps>(
                     &runner.model.limits(),
                     in_turn_pass.refusal_words(),
                 );
-                events
-                    .send(RunEvent::Error(AgentError::Budget(message)))
-                    .await;
-                return Err(RequestBuildAbort {
-                    history_event: None,
-                    compact_first: false,
-                });
+                return Err(RequestBuildAbort::Failed(Ending::Failed {
+                    error: AgentError::Budget(message),
+                    at: FailedAt::Request,
+                    journal: None,
+                }));
             }
         }
     }
@@ -289,11 +287,14 @@ pub(super) async fn build_iteration_request<D: Deps>(
                 "before_request hooks produced an invalid request: {reason}"
             ));
             let summary = err.to_string();
-            events.send(RunEvent::Error(err)).await;
-            return Err(RequestBuildAbort {
-                history_event: Some((history::HistoryKind::TurnErrored, summary)),
-                compact_first: false,
-            });
+            return Err(RequestBuildAbort::Failed(Ending::Failed {
+                error: err,
+                at: FailedAt::Request,
+                journal: Some(JournalLine {
+                    kind: history::HistoryKind::TurnErrored,
+                    summary,
+                }),
+            }));
         }
     }
 
@@ -379,10 +380,7 @@ pub(super) async fn build_iteration_request<D: Deps>(
         let needed = counted(post_hook_request_tokens(&req_messages, &req_tools));
         if needed > window_plan.hard_input {
             if compact_first(history) {
-                return Err(RequestBuildAbort {
-                    history_event: None,
-                    compact_first: true,
-                });
+                return Err(RequestBuildAbort::CompactFirst);
             }
             let message = context_full(
                 needed,
@@ -390,16 +388,14 @@ pub(super) async fn build_iteration_request<D: Deps>(
                 &runner.model.limits(),
                 in_turn_pass.refusal_words(),
             );
-            events
-                .send(RunEvent::Error(AgentError::Budget(message)))
-                .await;
-            return Err(RequestBuildAbort {
-                compact_first: false,
-                history_event: Some((
-                    history::HistoryKind::TurnErrored,
-                    "context full after request assembly".to_string(),
-                )),
-            });
+            return Err(RequestBuildAbort::Failed(Ending::Failed {
+                error: AgentError::Budget(message),
+                at: FailedAt::Request,
+                journal: Some(JournalLine {
+                    kind: history::HistoryKind::TurnErrored,
+                    summary: "context full after request assembly".to_string(),
+                }),
+            }));
         }
         needed
     };
