@@ -2,6 +2,7 @@ use capabilities_core::history;
 use capabilities_core::jobs::JobBoard;
 use model::Message;
 
+use super::context::{all_tool_defs, caller_run_id, hook_ctx, last_sent_for, request_count_for};
 use super::cut_reply::{split_whole_calls, CutKind};
 use super::event_sink::Events;
 use super::final_report::{
@@ -28,8 +29,8 @@ use super::tool_recovery::recover_tool_call;
 use super::turn_history::{backfill_placeholder, RunMessages};
 use super::turn_start::{start_turn, TurnOpening, TurnStart};
 use super::{
-    AgentError, Deps, RunEvent, Runner, TypedOutput, CUT_REPLY_LIMIT, RECOVERED_CALL_LIMIT,
-    RUN_LOOP_NAME, TRUNCATED_RESEND_LIMIT,
+    AgentError, Deps, RunEvent, RunnerCore, CUT_REPLY_LIMIT, RECOVERED_CALL_LIMIT, RUN_LOOP_NAME,
+    TRUNCATED_RESEND_LIMIT,
 };
 
 /// Whether a stream ended because it broke in the middle of a tool call: it
@@ -45,453 +46,304 @@ fn is_truncated(result: &Result<(), AgentError>) -> bool {
     )
 }
 
-impl<D: Deps, O: TypedOutput> Runner<D, O> {
-    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub(super) async fn run_loop(
-        &self,
-        deps: D,
-        input: RunInput,
-        history: Vec<Message>,
-        events: Events,
-    ) -> Result<RunMessages, AgentError> {
-        // A resume is checked against the history before anything starts: an
-        // invalid one fires no hook and appends nothing.
-        let (opening, mut resume) = match &input {
-            RunInput::Prompt {
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
+pub(super) async fn drive<D: Deps>(
+    runner: &RunnerCore<D>,
+    deps: D,
+    input: RunInput,
+    history: Vec<Message>,
+    events: Events,
+    output: OutputSpec,
+) -> Result<RunMessages, AgentError> {
+    // A resume is checked against the history before anything starts: an
+    // invalid one fires no hook and appends nothing.
+    let (opening, mut resume) = match &input {
+        RunInput::Prompt {
+            text,
+            images,
+            recovery,
+        } => (
+            TurnOpening::Prompt {
                 text,
-                images,
-                recovery,
-            } => (
-                TurnOpening::Prompt {
-                    text,
-                    images: images.clone(),
-                    recovery: recovery.as_ref(),
-                },
-                None,
-            ),
-            RunInput::Resume(decisions) => {
-                let plan = plan_resume(&history, decisions.clone())?;
-                let summary = format!(
-                    "{} decision(s) for {} deferred tool call(s)",
-                    plan.decisions.len(),
-                    plan.calls.len()
-                );
-                (TurnOpening::Resume { summary }, Some(plan))
-            }
-        };
-        // Structured runs advertise a synthetic finish tool and receive a
-        // bounded schema-repair budget. This decision is fixed for the run.
-        let output = OutputSpec::of::<O>(self.finish_tool_name);
-        let use_structured = output.finish.is_some();
-        let valid_tool_names = self
-            .tools
-            .iter()
-            .map(|tool| tool.def.name.clone())
-            .collect();
-        let mut state = RunState::new(
-            self.caller_run_id(&deps)
-                .unwrap_or_else(crate::tool_offload::new_run_id),
-            valid_tool_names,
-            use_structured,
-            self.max_repair_attempts,
-        );
-        state.request_count = self.request_count_for(&deps);
-        state.last_sent = self.last_sent_for(&deps);
-        // Jobs that ended before this run began are no change in it.
-        let board = self
-            .hook_ctx(&deps, 0, &state.total_usage, &state.run_id)
-            .and_then(|context| JobBoard::existing(&context.session_state));
-        if let Some(board) = board {
-            state.memory.jobs_ended(board.ended());
-        }
-        // A resumed turn is the second strike if it stops again. When the
-        // message continues the old turn, it owes an action too: its first
-        // request requires a call.
-        if let RunInput::Prompt {
-            recovery: Some(recovery),
-            ..
-        } = &input
-        {
-            state.recovering = true;
-            state.own_runs.extend(recovery.runs.iter().cloned());
-            if recovery.requires_call {
-                state.next_tool_choice = model::ToolChoice::Required;
-            }
-        }
-        let (history, teardown) =
-            match start_turn(self, &deps, opening, history, &state.run_id, &events).await {
-                TurnStart::Started {
-                    history,
-                    after_turn_guard,
-                } => (history, after_turn_guard),
-                TurnStart::Aborted(messages) => return Ok(messages),
-            };
-
-        let defs = self.all_tool_defs(output.finish.as_ref().map(|finish| &finish.def));
-        // Until a request is built, the tools it will advertise are the ones
-        // not deferred (a resumed run runs its calls before the first).
-        state.advertised = Advertised::before_the_first_request(&defs);
-        let tokens = model::estimate::tooldefs_tokens(&defs);
-        let mut run = OpenRun {
-            runner: self,
-            deps,
-            events,
-            state,
-            history,
-            tools: RunTools {
-                defs,
-                tokens,
-                output,
+                images: images.clone(),
+                recovery: recovery.as_ref(),
             },
-            teardown,
-        };
-        // The structured-output finish tool's name (`_return_output`). Used for
-        // terminal detection, the repair messages, and the work-ledger skip
-        // below.
-        let finish_tool = self.finish_tool_name;
-        loop {
-            // A resumed run's first pass runs the deferred calls; the model
-            // loop then continues exactly as after any tool batch.
-            if let Some(plan) = resume.take() {
-                if run_resumed_calls(&mut run, &plan).await.is_break() {
-                    break;
-                }
-                continue;
-            }
-
-            let iteration_n = run.state.begin_iteration();
-
-            // Hard ceiling: a model that keeps calling a failing tool would
-            // otherwise loop forever (C5). The turn does not just end in an
-            // error with what it found thrown away: the model is asked, once,
-            // for a report, and any call it still makes is held
-            // (`final_report`).
-            if run.state.reporting.is_none() && iteration_n > self.max_iterations {
-                begin_report(
-                    &mut run,
-                    ReportFor::IterationCap {
-                        max: self.max_iterations,
-                    },
-                )
-                .await;
-            }
-            if let Some(why) = run.state.reporting {
-                if run.state.report_requests >= REPORT_REQUEST_LIMIT {
-                    end_with_summary(&mut run, why).await;
-                    break;
-                }
-                run.state.report_requests += 1;
-            }
-
-            let (iter_span, stream) = match process_iteration(&mut run).await {
-                IterationOutcome::Aborted(history_event) => {
-                    run.state.terminal_history_event = history_event;
-                    break;
-                }
-                IterationOutcome::Completed { span, stream } => (span, *stream),
-            };
-
-            // Phase 1 — consume the model-completion stream into its
-            // accumulated buffers + usage/stop bookkeeping (see
-            // [`consume_stream`]).
-            let StreamOutcome {
-                result: mut stream_result,
-                text_buf,
-                think_blocks,
-                mut calls,
-                last_stop,
-                stop: run_stop,
-                ..
-            } = stream;
-
-            // The model thought past its limit, or its thinking began to
-            // repeat itself, and the stream was stopped: drop the half-reply
-            // (nothing of it is recorded, so the history stays as it was and
-            // no tool call is left half-made). Where the engine can go on
-            // with less, the next request asks for a level down or for no
-            // thinking, and a stop for the length lowers every request after
-            // it; on any other request the same one goes again with a note,
-            // and a second stop in a row ends the turn incomplete. The text it
-            // streamed first is marked a draft, as a broken stream's is; a
-            // call it had begun never ran.
-            let thinking_stop = match &run_stop {
-                Some(StreamStop::ThinkingTooLong { thought, limit }) => {
-                    Some(ThinkingStop::PastLimit {
-                        thought: *thought,
-                        limit: *limit,
-                    })
-                }
-                Some(StreamStop::ThinkingRepeated { thought, looped }) => {
-                    Some(ThinkingStop::Repeated {
-                        thought: *thought,
-                        looped: *looped,
-                    })
-                }
-                Some(StreamStop::TextRepeated { .. } | StreamStop::Cut(_)) | None => None,
-            };
-            if let Some(stop) = thinking_stop {
-                if recover_thinking_stop(&mut run, iteration_n, stop, &text_buf).await {
-                    break;
-                }
-                continue;
-            }
-
-            // The reply started repeating itself and the stream was stopped:
-            // the text is already cut back to where the loop began, and the
-            // reply goes on as a finished one.
-            if let Some(StreamStop::TextRepeated { dropped, bytes }) = run_stop {
-                tracing::warn!(
-                    run_id = %run.state.run_id,
-                    step = iteration_n,
-                    dropped,
-                    bytes,
-                    "the reply repeated itself; stopped it and dropped the loop"
-                );
-                run.events
-                    .send(RunEvent::RepeatCut { dropped, bytes })
-                    .await;
-            }
-
-            // Reactive overflow recovery: the server rejected the request for
-            // length (our window estimate was too high, or proactive shedding
-            // didn't fire). Shed every stale tool-result body and retry this
-            // iteration. With nothing left to shed, compact the saved
-            // conversation once, as a refusal before sending would, and retry; past
-            // that the overflow is irreducible: propagate it rather than spin.
-            // The carried conversation is weighed as it was sent: nothing
-            // shed it, so a shed copy would call a pass not worth it where
-            // the retry is the same request again.
-            // Every retry in this loop (this one, the thinking cut, the
-            // broken-stream re-send) `continue`s to the top, which begins
-            // another iteration: a retry spends one of the turn's
-            // `max_iterations`, so the cap bounds the run loop's requests
-            // (not a transport's own retries, nor the summary call). Only a
-            // request rebuilt before it is sent (the in-turn compaction of a
-            // refusal) shares its iteration.
-            if matches!(
-                &stream_result,
-                Err(AgentError::Model(model::ModelError::ContextOverflow { .. }))
-            ) {
-                // The refused request took its tool choice: the retry asks the
-                // same (a recovering turn's `Required`, say).
-                run.state.next_tool_choice = run.state.last_tool_choice;
-                run.state.once_ceiling = run.state.last_once_ceiling;
-                // The stubs invite a re-run, once: the guards forget each call
-                // the first time its result is shed.
-                let shed = run
-                    .history
-                    .shed_tail_tool_results(0, &mut |shed| run.state.memory.on_shed(shed));
-                if !shed.is_empty() {
-                    tracing::warn!(
-                        "subagent context overflow; shed stale tool results and retrying iteration"
-                    );
-                    continue;
-                }
-                if run.state.in_turn_pass.is_open()
-                    && run.history.carried_is_larger_unshed()
-                    && compact_in_turn(&mut run).await
-                {
-                    tracing::warn!(
-                        "context overflow with nothing to shed; compacted the saved conversation and retrying iteration"
-                    );
-                    continue;
-                }
-            }
-
-            // The report the turn is asked for when it is out of steps
-            // (`final_report`): its text is the turn's last message and the
-            // turn ends incomplete. A call the model makes anyway is held and
-            // answered, and it is asked once more; a request that failed, or a
-            // reply that still has no text, ends the turn on the summary the
-            // run writes itself.
-            // How the reply was cut while a call was being written, if it
-            // was (see `cut_reply`). It is read first so the report below
-            // never takes a half-written call, or the text of a silenced
-            // stream, for what the model meant.
-            let cut_kind = CutKind::of(
-                &stream_result,
-                last_stop.as_ref(),
-                run_stop.as_ref(),
-                !calls.is_empty(),
+            None,
+        ),
+        RunInput::Resume(decisions) => {
+            let plan = plan_resume(&history, decisions.clone())?;
+            let summary = format!(
+                "{} decision(s) for {} deferred tool call(s)",
+                plan.decisions.len(),
+                plan.calls.len()
             );
-            if let Some(why) = run.state.reporting {
-                // A cut reply keeps the calls that arrived whole (held, like
-                // any call after the report was asked for); the call it was
-                // writing is gone, not sent back with arguments it never
-                // finished. What it wrote of a report is not the report: a
-                // reply cut short has no end (the run writes the summary).
-                let cut_reply = stream_result.is_ok() && cut_kind.is_some();
-                if let (true, Some(kind)) = (cut_reply, &cut_kind) {
-                    let looped = match kind {
-                        CutKind::Looped { id } => Some(id.as_str()),
-                        _ => None,
-                    };
-                    let (whole, lost) = split_whole_calls(&run, &calls, looped);
-                    tracing::warn!(
-                        run_id = %run.state.run_id,
-                        step = iteration_n,
-                        kept = whole.len(),
-                        dropped = %lost.join(", "),
-                        cut = ?kind,
-                        "the report was cut while a tool call was being written"
-                    );
-                    calls.retain(|call| whole.contains(&call.id));
-                }
-                if stream_result.is_ok()
-                    && !cut_reply
-                    && calls.is_empty()
-                    && !text_buf.trim().is_empty()
-                {
-                    run.history
-                        .push(build_assistant_message(think_blocks, text_buf, &[]));
-                    let ending = TurnIncomplete {
-                        reason: why.reason(),
-                        promised: why.promised(),
-                        recovery_spent: run.state.recovering,
-                    };
-                    run.state.terminal_history_event =
-                        Some((history::HistoryKind::TurnIncomplete, ending.summary()));
-                    end_incomplete(&run, ending).await;
-                    break;
-                }
-                if stream_result.is_ok() && !calls.is_empty() {
-                    run.history
-                        .push(build_assistant_message(think_blocks, text_buf, &calls));
-                    run.history.push(held_results(&calls, why));
-                    if run.state.report_requests < REPORT_REQUEST_LIMIT {
-                        continue;
-                    }
-                } else if stream_result.is_ok() {
-                    run.history
-                        .push(build_assistant_message(think_blocks, text_buf, &[]));
-                    backfill_placeholder(&mut run.history);
-                }
+            (TurnOpening::Resume { summary }, Some(plan))
+        }
+    };
+    // Structured runs advertise a synthetic finish tool and receive a
+    // bounded schema-repair budget. This decision is fixed for the run.
+    let use_structured = output.finish.is_some();
+    let valid_tool_names = runner
+        .tools
+        .iter()
+        .map(|tool| tool.def.name.clone())
+        .collect();
+    let mut state = RunState::new(
+        caller_run_id(runner, &deps).unwrap_or_else(crate::tool_offload::new_run_id),
+        valid_tool_names,
+        use_structured,
+        runner.max_repair_attempts,
+    );
+    state.request_count = request_count_for(runner, &deps);
+    state.last_sent = last_sent_for(runner, &deps);
+    // Jobs that ended before this run began are no change in it.
+    let board = hook_ctx(runner, &deps, 0, &state.total_usage, &state.run_id)
+        .and_then(|context| JobBoard::existing(&context.session_state));
+    if let Some(board) = board {
+        state.memory.jobs_ended(board.ended());
+    }
+    // A resumed turn is the second strike if it stops again. When the
+    // message continues the old turn, it owes an action too: its first
+    // request requires a call.
+    if let RunInput::Prompt {
+        recovery: Some(recovery),
+        ..
+    } = &input
+    {
+        state.recovering = true;
+        state.own_runs.extend(recovery.runs.iter().cloned());
+        if recovery.requires_call {
+            state.next_tool_choice = model::ToolChoice::Required;
+        }
+    }
+    let (history, teardown) =
+        match start_turn(runner, &deps, opening, history, &state.run_id, &events).await {
+            TurnStart::Started {
+                history,
+                after_turn_guard,
+            } => (history, after_turn_guard),
+            TurnStart::Aborted(messages) => return Ok(messages),
+        };
+
+    let defs = all_tool_defs(runner, output.finish.as_ref().map(|finish| &finish.def));
+    // Until a request is built, the tools it will advertise are the ones
+    // not deferred (a resumed run runs its calls before the first).
+    state.advertised = Advertised::before_the_first_request(&defs);
+    let tokens = model::estimate::tooldefs_tokens(&defs);
+    let mut run = OpenRun {
+        runner,
+        deps,
+        events,
+        state,
+        history,
+        tools: RunTools {
+            defs,
+            tokens,
+            output,
+        },
+        teardown,
+    };
+    // The structured-output finish tool's name (`_return_output`). Used for
+    // terminal detection, the repair messages, and the work-ledger skip
+    // below.
+    let finish_tool = runner.finish_tool_name;
+    loop {
+        // A resumed run's first pass runs the deferred calls; the model
+        // loop then continues exactly as after any tool batch.
+        if let Some(plan) = resume.take() {
+            if run_resumed_calls(&mut run, &plan).await.is_break() {
+                break;
+            }
+            continue;
+        }
+
+        let iteration_n = run.state.begin_iteration();
+
+        // Hard ceiling: a model that keeps calling a failing tool would
+        // otherwise loop forever (C5). The turn does not just end in an
+        // error with what it found thrown away: the model is asked, once,
+        // for a report, and any call it still makes is held
+        // (`final_report`).
+        if run.state.reporting.is_none() && iteration_n > runner.max_iterations {
+            begin_report(
+                &mut run,
+                ReportFor::IterationCap {
+                    max: runner.max_iterations,
+                },
+            )
+            .await;
+        }
+        if let Some(why) = run.state.reporting {
+            if run.state.report_requests >= REPORT_REQUEST_LIMIT {
                 end_with_summary(&mut run, why).await;
                 break;
             }
+            run.state.report_requests += 1;
+        }
 
-            // The reply was cut while a call was being written (the length
-            // limit, a connection that dropped, a silent stream, a call whose
-            // arguments looped): the calls that arrived whole are kept and
-            // the rest never ran. The same request is never sent again for
-            // it, since it would be cut the same way (`cut_reply`).
-            let mut cut_ending = None;
-            match cut_kind {
-                // Only a request that ended uncut starts the count again: a
-                // broken-call error or a retry after an overflow is not one.
-                None if stream_result.is_ok() => run.state.budgets.reset_cuts(),
-                None => {}
-                Some(kind) => {
-                    let looped = match &kind {
-                        CutKind::Looped { id } => Some(id.clone()),
-                        _ => None,
-                    };
-                    let (whole, lost) = split_whole_calls(&run, &calls, looped.as_deref());
-                    // A connection that dropped with nothing whole to keep is
-                    // not the model's doing: the request is sent again, once
-                    // (just below).
-                    if kind != CutKind::Dropped || !whole.is_empty() {
-                        let reason = run.state.budgets.count_cut(kind.reason());
-                        let spent = run.state.budgets.cuts_in_a_row >= CUT_REPLY_LIMIT;
-                        let looped_tool = looped
-                            .as_ref()
-                            .and_then(|id| call_by_id(&calls, id))
-                            .map(|call| call.name.as_str());
-                        let note = kind.note(whole.len(), &lost, looped_tool);
-                        tracing::warn!(
-                            run_id = %run.state.run_id,
-                            step = iteration_n,
-                            kept = whole.len(),
-                            dropped = %lost.join(", "),
-                            cut = ?kind,
-                            "the reply was cut while a tool call was being written; going on without that call"
-                        );
-                        calls.retain(|call| whole.contains(&call.id));
-                        stream_result = Ok(());
-                        let ending = TurnIncomplete {
-                            reason,
-                            promised: lost.join(", "),
-                            recovery_spent: run.state.recovering,
-                        };
-                        if calls.is_empty() {
-                            // Nothing to run: what it wrote stays, with no
-                            // call, and it is told.
-                            run.history
-                                .push(build_assistant_message(think_blocks, text_buf, &[]));
-                            backfill_placeholder(&mut run.history);
-                            if spent {
-                                run.state.terminal_history_event =
-                                    Some((history::HistoryKind::TurnIncomplete, ending.summary()));
-                                end_incomplete(&run, ending).await;
-                                break;
-                            }
-                            // The next request is this one's again, told.
-                            run.state.next_tool_choice = run.state.last_tool_choice;
-                            run.state.once_ceiling = run.state.last_once_ceiling;
-                            super::finish::nudge(&mut run, crate::NudgeKind::CallCut, note).await;
-                            continue;
-                        }
-                        cut_ending = Some((ending, note, spent));
-                    }
-                }
+        let (iter_span, stream) = match process_iteration(&mut run).await {
+            IterationOutcome::Aborted(history_event) => {
+                run.state.terminal_history_event = history_event;
+                break;
             }
+            IterationOutcome::Completed { span, stream } => (span, *stream),
+        };
 
-            // The stream broke in the middle of a tool call, so the call's
-            // arguments never arrived whole, or the server said the model's
-            // call did not parse and kept it back. Send the same request once
-            // more; broken again, the turn ends incomplete instead of in an error.
-            // The broken reply is never recorded: its call has no result.
-            if is_truncated(&stream_result) {
-                let calling = calls
-                    .iter()
-                    .map(|call| call.name.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                if run.state.budgets.truncated_resends < TRUNCATED_RESEND_LIMIT {
-                    run.state.budgets.truncated_resends += 1;
-                    run.state.next_tool_choice = run.state.last_tool_choice;
-                    run.state.once_ceiling = run.state.last_once_ceiling;
-                    tracing::warn!(
-                        run_id = %run.state.run_id,
-                        step = iteration_n,
-                        tools = %calling,
-                        "the stream broke during a tool call; sending the request again"
-                    );
-                    // The text streamed before the call is streamed again by
-                    // the retry: mark this copy a draft.
-                    if !text_buf.trim().is_empty() {
-                        run.events
-                            .send(RunEvent::FinishRejected {
-                                capability: RUN_LOOP_NAME.to_string(),
-                                reason:
-                                    "the stream broke during a tool call; sending the request again"
-                                        .to_string(),
-                                // This stream's text only, as a thinking
-                                // cut's is.
-                                draft_bytes: Some(text_buf.len()),
-                            })
-                            .await;
-                    }
-                    // The same request goes again, nothing added: the calls
-                    // it was writing are discarded, and the trace says so.
-                    run.events
-                        .send(RunEvent::Nudged {
-                            kind: crate::NudgeKind::Resent,
-                            text: None,
-                            calls: calls.iter().map(|call| call.name.clone()).collect(),
-                        })
-                        .await;
-                    continue;
-                }
-                // Keep what it wrote, without the broken call, so the history
-                // it returns stays valid.
+        // Phase 1 — consume the model-completion stream into its
+        // accumulated buffers + usage/stop bookkeeping (see
+        // [`consume_stream`]).
+        let StreamOutcome {
+            result: mut stream_result,
+            text_buf,
+            think_blocks,
+            mut calls,
+            last_stop,
+            stop: run_stop,
+            ..
+        } = stream;
+
+        // The model thought past its limit, or its thinking began to
+        // repeat itself, and the stream was stopped: drop the half-reply
+        // (nothing of it is recorded, so the history stays as it was and
+        // no tool call is left half-made). Where the engine can go on
+        // with less, the next request asks for a level down or for no
+        // thinking, and a stop for the length lowers every request after
+        // it; on any other request the same one goes again with a note,
+        // and a second stop in a row ends the turn incomplete. The text it
+        // streamed first is marked a draft, as a broken stream's is; a
+        // call it had begun never ran.
+        let thinking_stop = match &run_stop {
+            Some(StreamStop::ThinkingTooLong { thought, limit }) => Some(ThinkingStop::PastLimit {
+                thought: *thought,
+                limit: *limit,
+            }),
+            Some(StreamStop::ThinkingRepeated { thought, looped }) => {
+                Some(ThinkingStop::Repeated {
+                    thought: *thought,
+                    looped: *looped,
+                })
+            }
+            Some(StreamStop::TextRepeated { .. } | StreamStop::Cut(_)) | None => None,
+        };
+        if let Some(stop) = thinking_stop {
+            if recover_thinking_stop(&mut run, iteration_n, stop, &text_buf).await {
+                break;
+            }
+            continue;
+        }
+
+        // The reply started repeating itself and the stream was stopped:
+        // the text is already cut back to where the loop began, and the
+        // reply goes on as a finished one.
+        if let Some(StreamStop::TextRepeated { dropped, bytes }) = run_stop {
+            tracing::warn!(
+                run_id = %run.state.run_id,
+                step = iteration_n,
+                dropped,
+                bytes,
+                "the reply repeated itself; stopped it and dropped the loop"
+            );
+            run.events
+                .send(RunEvent::RepeatCut { dropped, bytes })
+                .await;
+        }
+
+        // Reactive overflow recovery: the server rejected the request for
+        // length (our window estimate was too high, or proactive shedding
+        // didn't fire). Shed every stale tool-result body and retry this
+        // iteration. With nothing left to shed, compact the saved
+        // conversation once, as a refusal before sending would, and retry; past
+        // that the overflow is irreducible: propagate it rather than spin.
+        // The carried conversation is weighed as it was sent: nothing
+        // shed it, so a shed copy would call a pass not worth it where
+        // the retry is the same request again.
+        // Every retry in this loop (this one, the thinking cut, the
+        // broken-stream re-send) `continue`s to the top, which begins
+        // another iteration: a retry spends one of the turn's
+        // `max_iterations`, so the cap bounds the run loop's requests
+        // (not a transport's own retries, nor the summary call). Only a
+        // request rebuilt before it is sent (the in-turn compaction of a
+        // refusal) shares its iteration.
+        if matches!(
+            &stream_result,
+            Err(AgentError::Model(model::ModelError::ContextOverflow { .. }))
+        ) {
+            // The refused request took its tool choice: the retry asks the
+            // same (a recovering turn's `Required`, say).
+            run.state.next_tool_choice = run.state.last_tool_choice;
+            run.state.once_ceiling = run.state.last_once_ceiling;
+            // The stubs invite a re-run, once: the guards forget each call
+            // the first time its result is shed.
+            let shed = run
+                .history
+                .shed_tail_tool_results(0, &mut |shed| run.state.memory.on_shed(shed));
+            if !shed.is_empty() {
+                tracing::warn!(
+                    "subagent context overflow; shed stale tool results and retrying iteration"
+                );
+                continue;
+            }
+            if run.state.in_turn_pass.is_open()
+                && run.history.carried_is_larger_unshed()
+                && compact_in_turn(&mut run).await
+            {
+                tracing::warn!(
+                    "context overflow with nothing to shed; compacted the saved conversation and retrying iteration"
+                );
+                continue;
+            }
+        }
+
+        // The report the turn is asked for when it is out of steps
+        // (`final_report`): its text is the turn's last message and the
+        // turn ends incomplete. A call the model makes anyway is held and
+        // answered, and it is asked once more; a request that failed, or a
+        // reply that still has no text, ends the turn on the summary the
+        // run writes itself.
+        // How the reply was cut while a call was being written, if it
+        // was (see `cut_reply`). It is read first so the report below
+        // never takes a half-written call, or the text of a silenced
+        // stream, for what the model meant.
+        let cut_kind = CutKind::of(
+            &stream_result,
+            last_stop.as_ref(),
+            run_stop.as_ref(),
+            !calls.is_empty(),
+        );
+        if let Some(why) = run.state.reporting {
+            // A cut reply keeps the calls that arrived whole (held, like
+            // any call after the report was asked for); the call it was
+            // writing is gone, not sent back with arguments it never
+            // finished. What it wrote of a report is not the report: a
+            // reply cut short has no end (the run writes the summary).
+            let cut_reply = stream_result.is_ok() && cut_kind.is_some();
+            if let (true, Some(kind)) = (cut_reply, &cut_kind) {
+                let looped = match kind {
+                    CutKind::Looped { id } => Some(id.as_str()),
+                    _ => None,
+                };
+                let (whole, lost) = split_whole_calls(&run, &calls, looped);
+                tracing::warn!(
+                    run_id = %run.state.run_id,
+                    step = iteration_n,
+                    kept = whole.len(),
+                    dropped = %lost.join(", "),
+                    cut = ?kind,
+                    "the report was cut while a tool call was being written"
+                );
+                calls.retain(|call| whole.contains(&call.id));
+            }
+            if stream_result.is_ok()
+                && !cut_reply
+                && calls.is_empty()
+                && !text_buf.trim().is_empty()
+            {
                 run.history
                     .push(build_assistant_message(think_blocks, text_buf, &[]));
-                backfill_placeholder(&mut run.history);
                 let ending = TurnIncomplete {
-                    reason: IncompleteReason::Truncated,
-                    promised: calling,
+                    reason: why.reason(),
+                    promised: why.promised(),
                     recovery_spent: run.state.recovering,
                 };
                 run.state.terminal_history_event =
@@ -499,192 +351,330 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                 end_incomplete(&run, ending).await;
                 break;
             }
+            if stream_result.is_ok() && !calls.is_empty() {
+                run.history
+                    .push(build_assistant_message(think_blocks, text_buf, &calls));
+                run.history.push(held_results(&calls, why));
+                if run.state.report_requests < REPORT_REQUEST_LIMIT {
+                    continue;
+                }
+            } else if stream_result.is_ok() {
+                run.history
+                    .push(build_assistant_message(think_blocks, text_buf, &[]));
+                backfill_placeholder(&mut run.history);
+            }
+            end_with_summary(&mut run, why).await;
+            break;
+        }
 
-            // Await teardown before propagating: a plain `?` here would return
-            // before `after_turn_guard.run()` runs, leaving cleanup to the
-            // unawaited `Drop` path (best-effort, detached, cancellation-only
-            // by design) for what is usually a routine HTTP/rate-limit/stream
-            // error rather than a cancellation. Matches the awaited-guard
-            // pattern used at every other exit point in this loop.
-            if let Err(e) = stream_result {
-                // An overflow that ends the turn after a pass ran says what
-                // became of the pass, as a refusal before sending does.
-                let e = match (&e, run.state.in_turn_pass.refusal_words()) {
-                    (AgentError::Model(model::ModelError::ContextOverflow { .. }), Some(pass)) => {
-                        AgentError::Budget(super::request_cycle::overflow_after_pass(pass))
-                    }
-                    _ => e,
+        // The reply was cut while a call was being written (the length
+        // limit, a connection that dropped, a silent stream, a call whose
+        // arguments looped): the calls that arrived whole are kept and
+        // the rest never ran. The same request is never sent again for
+        // it, since it would be cut the same way (`cut_reply`).
+        let mut cut_ending = None;
+        match cut_kind {
+            // Only a request that ended uncut starts the count again: a
+            // broken-call error or a retry after an overflow is not one.
+            None if stream_result.is_ok() => run.state.budgets.reset_cuts(),
+            None => {}
+            Some(kind) => {
+                let looped = match &kind {
+                    CutKind::Looped { id } => Some(id.clone()),
+                    _ => None,
                 };
-                if let Some(ctx) = run.hook_ctx() {
-                    let mut event = history::HistoryEvent::new(
-                        &ctx.session_id,
-                        &ctx.run_id,
-                        ctx.step,
-                        history::HistoryKind::TurnErrored,
+                let (whole, lost) = split_whole_calls(&run, &calls, looped.as_deref());
+                // A connection that dropped with nothing whole to keep is
+                // not the model's doing: the request is sent again, once
+                // (just below).
+                if kind != CutKind::Dropped || !whole.is_empty() {
+                    let reason = run.state.budgets.count_cut(kind.reason());
+                    let spent = run.state.budgets.cuts_in_a_row >= CUT_REPLY_LIMIT;
+                    let looped_tool = looped
+                        .as_ref()
+                        .and_then(|id| call_by_id(&calls, id))
+                        .map(|call| call.name.as_str());
+                    let note = kind.note(whole.len(), &lost, looped_tool);
+                    tracing::warn!(
+                        run_id = %run.state.run_id,
+                        step = iteration_n,
+                        kept = whole.len(),
+                        dropped = %lost.join(", "),
+                        cut = ?kind,
+                        "the reply was cut while a tool call was being written; going on without that call"
                     );
-                    event.summary = Some(e.to_string());
-                    append_history_event(&ctx, event).await;
-                }
-                run.teardown.run().await;
-                return Err(e);
-            }
-
-            // Tolerant text-tool-call recovery: a weak model sometimes emits a
-            // tool call as TEXT (`<tool_call>{…}</tool_call>` or a fenced `json`
-            // block) instead of via the tool-call API, which would otherwise
-            // dead-end the turn. If this terminal turn has no real tool calls but
-            // its text carries a call to a KNOWN tool, synthesize it into the
-            // stream state so `build_assistant_message` records a proper ToolCall
-            // part (kept paired with its result) and the normal dispatch path
-            // runs. Bounded by RECOVERED_CALL_LIMIT.
-            // Not for text with a quoted call put back in it (`quoted_call`):
-            // the server took that for a call and it was not one, so it is
-            // not recovered into one either.
-            if calls.is_empty()
-                && !run.state.call_text_restored
-                && run.state.recovered_calls < RECOVERED_CALL_LIMIT
-            {
-                if let Some((name, args)) =
-                    recover_tool_call(&text_buf, &run.state.valid_tool_names)
-                {
-                    run.state.recovered_calls += 1;
-                    let id = format!("recovered-{}", run.state.recovered_calls);
-                    calls.push(StreamedCall::whole(id, name, args));
+                    calls.retain(|call| whole.contains(&call.id));
+                    stream_result = Ok(());
+                    let ending = TurnIncomplete {
+                        reason,
+                        promised: lost.join(", "),
+                        recovery_spent: run.state.recovering,
+                    };
+                    if calls.is_empty() {
+                        // Nothing to run: what it wrote stays, with no
+                        // call, and it is told.
+                        run.history
+                            .push(build_assistant_message(think_blocks, text_buf, &[]));
+                        backfill_placeholder(&mut run.history);
+                        if spent {
+                            run.state.terminal_history_event =
+                                Some((history::HistoryKind::TurnIncomplete, ending.summary()));
+                            end_incomplete(&run, ending).await;
+                            break;
+                        }
+                        // The next request is this one's again, told.
+                        run.state.next_tool_choice = run.state.last_tool_choice;
+                        run.state.once_ceiling = run.state.last_once_ceiling;
+                        super::finish::nudge(&mut run, crate::NudgeKind::CallCut, note).await;
+                        continue;
+                    }
+                    cut_ending = Some((ending, note, spent));
                 }
             }
+        }
 
-            // Assemble the assistant message for this completed turn from
-            // the accumulated thinking/text/tool-call stream state (see
-            // [`build_assistant_message`]).
+        // The stream broke in the middle of a tool call, so the call's
+        // arguments never arrived whole, or the server said the model's
+        // call did not parse and kept it back. Send the same request once
+        // more; broken again, the turn ends incomplete instead of in an error.
+        // The broken reply is never recorded: its call has no result.
+        if is_truncated(&stream_result) {
+            let calling = calls
+                .iter()
+                .map(|call| call.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            if run.state.budgets.truncated_resends < TRUNCATED_RESEND_LIMIT {
+                run.state.budgets.truncated_resends += 1;
+                run.state.next_tool_choice = run.state.last_tool_choice;
+                run.state.once_ceiling = run.state.last_once_ceiling;
+                tracing::warn!(
+                    run_id = %run.state.run_id,
+                    step = iteration_n,
+                    tools = %calling,
+                    "the stream broke during a tool call; sending the request again"
+                );
+                // The text streamed before the call is streamed again by
+                // the retry: mark this copy a draft.
+                if !text_buf.trim().is_empty() {
+                    run.events
+                        .send(RunEvent::FinishRejected {
+                            capability: RUN_LOOP_NAME.to_string(),
+                            reason:
+                                "the stream broke during a tool call; sending the request again"
+                                    .to_string(),
+                            // This stream's text only, as a thinking
+                            // cut's is.
+                            draft_bytes: Some(text_buf.len()),
+                        })
+                        .await;
+                }
+                // The same request goes again, nothing added: the calls
+                // it was writing are discarded, and the trace says so.
+                run.events
+                    .send(RunEvent::Nudged {
+                        kind: crate::NudgeKind::Resent,
+                        text: None,
+                        calls: calls.iter().map(|call| call.name.clone()).collect(),
+                    })
+                    .await;
+                continue;
+            }
+            // Keep what it wrote, without the broken call, so the history
+            // it returns stays valid.
             run.history
-                .push(build_assistant_message(think_blocks, text_buf, &calls));
+                .push(build_assistant_message(think_blocks, text_buf, &[]));
+            backfill_placeholder(&mut run.history);
+            let ending = TurnIncomplete {
+                reason: IncompleteReason::Truncated,
+                promised: calling,
+                recovery_spent: run.state.recovering,
+            };
+            run.state.terminal_history_event =
+                Some((history::HistoryKind::TurnIncomplete, ending.summary()));
+            end_incomplete(&run, ending).await;
+            break;
+        }
 
-            // No tool calls → end turn. Phase 2 — the four free-text
-            // terminal-end policies, collapsed onto a returned action enum
-            // (see [`handle_terminal_text`]).
-            if calls.is_empty() {
-                match handle_terminal_text(&mut run, last_stop.clone()).await {
-                    TerminalAction::Continue => continue,
-                    TerminalAction::Finish => {
-                        run.state.terminal_history_event = Some((
-                            history::HistoryKind::TurnCompleted,
-                            "turn completed".to_string(),
-                        ));
-                        break;
-                    }
-                    TerminalAction::Abort(err) => {
-                        run.state.terminal_history_event =
-                            Some((history::HistoryKind::TurnErrored, err.to_string()));
-                        break;
-                    }
-                    TerminalAction::Incomplete(ending) => {
-                        run.state.terminal_history_event =
-                            Some((history::HistoryKind::TurnIncomplete, ending.summary()));
-                        break;
-                    }
+        // Await teardown before propagating: a plain `?` here would return
+        // before `after_turn_guard.run()` runs, leaving cleanup to the
+        // unawaited `Drop` path (best-effort, detached, cancellation-only
+        // by design) for what is usually a routine HTTP/rate-limit/stream
+        // error rather than a cancellation. Matches the awaited-guard
+        // pattern used at every other exit point in this loop.
+        if let Err(e) = stream_result {
+            // An overflow that ends the turn after a pass ran says what
+            // became of the pass, as a refusal before sending does.
+            let e = match (&e, run.state.in_turn_pass.refusal_words()) {
+                (AgentError::Model(model::ModelError::ContextOverflow { .. }), Some(pass)) => {
+                    AgentError::Budget(super::request_cycle::overflow_after_pass(pass))
                 }
+                _ => e,
+            };
+            if let Some(ctx) = run.hook_ctx() {
+                let mut event = history::HistoryEvent::new(
+                    &ctx.session_id,
+                    &ctx.run_id,
+                    ctx.step,
+                    history::HistoryKind::TurnErrored,
+                );
+                event.summary = Some(e.to_string());
+                append_history_event(&ctx, event).await;
             }
-            // The model moved on to a tool call: text cut off at the length
-            // limit before it is no longer the start of an answer, and an
-            // answer it gives next comes after more work than a sent-back
-            // one's rewrite (`bounce`).
-            run.state.continued_text.clear();
-            run.state.sent_back.moved_on();
+            run.teardown.run().await;
+            return Err(e);
+        }
 
-            // `_return_output` is terminal: when the model calls it (possibly
-            // alongside real tools in the same assistant turn), the structured
-            // output supersedes everything else this turn. Detect it up front
-            // so we (a) honor it as terminal on success and (b) keep the
-            // transcript valid on the repair path — every just-pushed ToolCall
-            // must get a matching ToolResult before any `continue`, or the
-            // assistant turn carries orphaned tool_use parts and the next
-            // request 400s. Sibling real-tool calls are not executed; they're
-            // marked superseded so their pairing is satisfied without running
-            // side effects we'd then have to reconcile with the final output.
-            if let Some(ret) = calls.iter().position(|call| call.name == finish_tool) {
-                match handle_return_output(&mut run, last_stop.clone(), &calls, ret).await {
-                    ReturnAction::Continue => continue,
-                    ReturnAction::Finish => {
-                        if let Some(ctx) = run.hook_ctx() {
-                            let mut event = history::HistoryEvent::new(
-                                &ctx.session_id,
-                                &ctx.run_id,
-                                ctx.step,
-                                history::HistoryKind::TurnCompleted,
-                            );
-                            event.summary = Some("structured output accepted".to_string());
-                            append_history_event(&ctx, event).await;
-                        }
-                        run.teardown.run().await;
-                        return Ok(run.history.snapshot());
-                    }
-                    ReturnAction::Abort(e) => {
-                        if let Some(ctx) = run.hook_ctx() {
-                            let mut event = history::HistoryEvent::new(
-                                &ctx.session_id,
-                                &ctx.run_id,
-                                ctx.step,
-                                history::HistoryKind::TurnErrored,
-                            );
-                            event.summary = Some(e.to_string());
-                            append_history_event(&ctx, event).await;
-                        }
-                        run.teardown.run().await;
-                        return Err(e);
-                    }
-                }
+        // Tolerant text-tool-call recovery: a weak model sometimes emits a
+        // tool call as TEXT (`<tool_call>{…}</tool_call>` or a fenced `json`
+        // block) instead of via the tool-call API, which would otherwise
+        // dead-end the turn. If this terminal turn has no real tool calls but
+        // its text carries a call to a KNOWN tool, synthesize it into the
+        // stream state so `build_assistant_message` records a proper ToolCall
+        // part (kept paired with its result) and the normal dispatch path
+        // runs. Bounded by RECOVERED_CALL_LIMIT.
+        // Not for text with a quoted call put back in it (`quoted_call`):
+        // the server took that for a call and it was not one, so it is
+        // not recovered into one either.
+        if calls.is_empty()
+            && !run.state.call_text_restored
+            && run.state.recovered_calls < RECOVERED_CALL_LIMIT
+        {
+            if let Some((name, args)) = recover_tool_call(&text_buf, &run.state.valid_tool_names) {
+                run.state.recovered_calls += 1;
+                let id = format!("recovered-{}", run.state.recovered_calls);
+                calls.push(StreamedCall::whole(id, name, args));
             }
+        }
 
-            // Phase 4 — dispatch this turn's tool calls (the two dedup guards,
-            // the work-ledger record, and the gathering streak all live in
-            // [`run_tool_calls`]).
-            let batch = run_tool_calls(
-                &mut run,
-                &calls,
-                &std::collections::HashMap::new(),
-                &iter_span,
-            )
-            .await;
+        // Assemble the assistant message for this completed turn from
+        // the accumulated thinking/text/tool-call stream state (see
+        // [`build_assistant_message`]).
+        run.history
+            .push(build_assistant_message(think_blocks, text_buf, &calls));
 
-            if let Some(last) = calls.last() {
-                run.state.last_tool = resolve_tool_name(self, &last.name).to_string();
-            }
-
-            if settle_batch(&mut run, batch).await.is_break() {
-                break;
-            }
-
-            // The calls that arrived whole have run and their results are in:
-            // now the model is told what was cut, or, for the second cut in a
-            // row, the turn ends incomplete with those results kept.
-            if let Some((ending, note, spent)) = cut_ending {
-                if spent {
-                    run.state.terminal_history_event =
-                        Some((history::HistoryKind::TurnIncomplete, ending.summary()));
-                    end_incomplete(&run, ending).await;
+        // No tool calls → end turn. Phase 2 — the four free-text
+        // terminal-end policies, collapsed onto a returned action enum
+        // (see [`handle_terminal_text`]).
+        if calls.is_empty() {
+            match handle_terminal_text(&mut run, last_stop.clone()).await {
+                TerminalAction::Continue => continue,
+                TerminalAction::Finish => {
+                    run.state.terminal_history_event = Some((
+                        history::HistoryKind::TurnCompleted,
+                        "turn completed".to_string(),
+                    ));
                     break;
                 }
-                if run.state.reporting.is_none() {
-                    super::finish::nudge(&mut run, crate::NudgeKind::CallCut, note).await;
+                TerminalAction::Abort(err) => {
+                    run.state.terminal_history_event =
+                        Some((history::HistoryKind::TurnErrored, err.to_string()));
+                    break;
+                }
+                TerminalAction::Incomplete(ending) => {
+                    run.state.terminal_history_event =
+                        Some((history::HistoryKind::TurnIncomplete, ending.summary()));
+                    break;
+                }
+            }
+        }
+        // The model moved on to a tool call: text cut off at the length
+        // limit before it is no longer the start of an answer, and an
+        // answer it gives next comes after more work than a sent-back
+        // one's rewrite (`bounce`).
+        run.state.continued_text.clear();
+        run.state.sent_back.moved_on();
+
+        // `_return_output` is terminal: when the model calls it (possibly
+        // alongside real tools in the same assistant turn), the structured
+        // output supersedes everything else this turn. Detect it up front
+        // so we (a) honor it as terminal on success and (b) keep the
+        // transcript valid on the repair path — every just-pushed ToolCall
+        // must get a matching ToolResult before any `continue`, or the
+        // assistant turn carries orphaned tool_use parts and the next
+        // request 400s. Sibling real-tool calls are not executed; they're
+        // marked superseded so their pairing is satisfied without running
+        // side effects we'd then have to reconcile with the final output.
+        if let Some(ret) = calls.iter().position(|call| call.name == finish_tool) {
+            match handle_return_output(&mut run, last_stop.clone(), &calls, ret).await {
+                ReturnAction::Continue => continue,
+                ReturnAction::Finish => {
+                    if let Some(ctx) = run.hook_ctx() {
+                        let mut event = history::HistoryEvent::new(
+                            &ctx.session_id,
+                            &ctx.run_id,
+                            ctx.step,
+                            history::HistoryKind::TurnCompleted,
+                        );
+                        event.summary = Some("structured output accepted".to_string());
+                        append_history_event(&ctx, event).await;
+                    }
+                    run.teardown.run().await;
+                    return Ok(run.history.snapshot());
+                }
+                ReturnAction::Abort(e) => {
+                    if let Some(ctx) = run.hook_ctx() {
+                        let mut event = history::HistoryEvent::new(
+                            &ctx.session_id,
+                            &ctx.run_id,
+                            ctx.step,
+                            history::HistoryKind::TurnErrored,
+                        );
+                        event.summary = Some(e.to_string());
+                        append_history_event(&ctx, event).await;
+                    }
+                    run.teardown.run().await;
+                    return Err(e);
                 }
             }
         }
 
-        // A one-shot run ends the process with the turn: a job the model did
-        // not end is stopped, with a notice.
-        end_one_shot_job(&run).await;
+        // Phase 4 — dispatch this turn's tool calls (the two dedup guards,
+        // the work-ledger record, and the gathering streak all live in
+        // [`run_tool_calls`]).
+        let batch = run_tool_calls(
+            &mut run,
+            &calls,
+            &std::collections::HashMap::new(),
+            &iter_span,
+        )
+        .await;
 
-        // Normal end of turn (every `break` above falls through to here): run
-        // teardown before returning so it completes deterministically.
-        if let (Some(ctx), Some((kind, summary))) =
-            (run.hook_ctx(), run.state.terminal_history_event)
-        {
-            let mut event =
-                history::HistoryEvent::new(&ctx.session_id, &ctx.run_id, ctx.step, kind);
-            event.summary = Some(summary);
-            append_history_event(&ctx, event).await;
+        if let Some(last) = calls.last() {
+            run.state.last_tool = resolve_tool_name(runner, &last.name).to_string();
         }
-        run.teardown.run().await;
-        Ok(run.history.snapshot())
+
+        if settle_batch(&mut run, batch).await.is_break() {
+            break;
+        }
+
+        // The calls that arrived whole have run and their results are in:
+        // now the model is told what was cut, or, for the second cut in a
+        // row, the turn ends incomplete with those results kept.
+        if let Some((ending, note, spent)) = cut_ending {
+            if spent {
+                run.state.terminal_history_event =
+                    Some((history::HistoryKind::TurnIncomplete, ending.summary()));
+                end_incomplete(&run, ending).await;
+                break;
+            }
+            if run.state.reporting.is_none() {
+                super::finish::nudge(&mut run, crate::NudgeKind::CallCut, note).await;
+            }
+        }
     }
+
+    // A one-shot run ends the process with the turn: a job the model did
+    // not end is stopped, with a notice.
+    end_one_shot_job(&run).await;
+
+    // Normal end of turn (every `break` above falls through to here): run
+    // teardown before returning so it completes deterministically.
+    if let (Some(ctx), Some((kind, summary))) = (run.hook_ctx(), run.state.terminal_history_event) {
+        let mut event = history::HistoryEvent::new(&ctx.session_id, &ctx.run_id, ctx.step, kind);
+        event.summary = Some(summary);
+        append_history_event(&ctx, event).await;
+    }
+    run.teardown.run().await;
+    Ok(run.history.snapshot())
 }

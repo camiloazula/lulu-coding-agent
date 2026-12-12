@@ -12,7 +12,7 @@ use super::run_state::Advertised;
 use super::tool_gate::authorize_tool_call;
 use super::tool_recovery::tool_alias;
 use super::tool_result::finalize_tool_result;
-use super::{Deps, RunEvent, Runner, TypedOutput};
+use super::{Deps, RunEvent, RunnerCore};
 
 /// One tool call as dispatch takes it, once the batch's guards let it
 /// through: its id, the tool's name, the arguments it runs with (a gate
@@ -28,8 +28,8 @@ pub(super) struct PreparedCall<'c> {
 /// What a person sees of a call of `name` (design spec §9.6): the label
 /// its definition declares, a canonical tool's own, else its name made
 /// readable (a hallucinated tool). Every frontend shows this.
-pub(super) fn tool_label<D: Deps, O: TypedOutput>(
-    runner: &Runner<D, O>,
+pub(super) fn tool_label<D: Deps>(
+    runner: &RunnerCore<D>,
     name: &str,
     args: &serde_json::Value,
 ) -> ToolLabel {
@@ -48,11 +48,7 @@ pub(super) fn tool_label<D: Deps, O: TypedOutput>(
 /// argument says (`capabilities_core::job_label`). The board is asked as
 /// the call starts, so the row names the job from its first frame; a run
 /// with no job on its board shows the static label.
-fn start_label<D: Deps, O: TypedOutput>(
-    run: &OpenRun<'_, D, O>,
-    name: &str,
-    args: &serde_json::Value,
-) -> ToolLabel {
+fn start_label<D: Deps>(run: &OpenRun<'_, D>, name: &str, args: &serde_json::Value) -> ToolLabel {
     let label = tool_label(run.runner, name, args);
     let identity = ToolIdentity::parse(name)
         .filter(|identity| matches!(identity, ToolIdentity::Wait | ToolIdentity::Stop));
@@ -69,10 +65,7 @@ fn start_label<D: Deps, O: TypedOutput>(
 /// dispatch applies. `None` for a name that is not one of the run's own
 /// tools, and for an MCP tool, whose label needs its arguments: what is
 /// not known is not guessed.
-pub(super) fn calling_verb<D: Deps, O: TypedOutput>(
-    runner: &Runner<D, O>,
-    name: &str,
-) -> Option<String> {
+pub(super) fn calling_verb<D: Deps>(runner: &RunnerCore<D>, name: &str) -> Option<String> {
     let name = resolve_tool_name(runner, name);
     let display = runner
         .tools
@@ -92,10 +85,7 @@ pub(super) fn calling_verb<D: Deps, O: TypedOutput>(
 /// → `edit`) is used ONLY if that target tool actually exists. Unknown names
 /// pass through so the unknown-tool error still fires.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn resolve_tool_name<'a, D: Deps, O: TypedOutput>(
-    runner: &Runner<D, O>,
-    name: &'a str,
-) -> &'a str {
+pub(super) fn resolve_tool_name<'a, D: Deps>(runner: &RunnerCore<D>, name: &'a str) -> &'a str {
     if runner.tools.iter().any(|t| t.def.name == name) {
         return name;
     }
@@ -118,8 +108,8 @@ pub(super) fn resolve_tool_name<'a, D: Deps, O: TypedOutput>(
 ///
 /// Only a capability-enabled `CapabilityContext` agent installs the typed
 /// adapter; without one the handler gets a plain clone, as before.
-fn handler_deps<D: Deps, O: TypedOutput>(
-    run: &OpenRun<'_, D, O>,
+fn handler_deps<D: Deps>(
+    run: &OpenRun<'_, D>,
     id: &str,
     decision: Option<&Decision>,
     progress: ToolProgress,
@@ -140,8 +130,8 @@ fn handler_deps<D: Deps, O: TypedOutput>(
 /// event channel, and the agent would read it closed as a *clean* end
 /// of turn — no error surfaced (C6). Catching it turns the panic into
 /// an ordinary tool-error result the model (and UI) can see.
-async fn call_tool<D: Deps, O: TypedOutput>(
-    runner: &Runner<D, O>,
+async fn call_tool<D: Deps>(
+    runner: &RunnerCore<D>,
     deps: D,
     name: &str,
     args: &serde_json::Value,
@@ -192,8 +182,8 @@ async fn call_tool<D: Deps, O: TypedOutput>(
 /// recorded on whatever `tool.call` span the caller instruments this
 /// call with (see the `tool_span` at the call site).
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) async fn dispatch_tool_call<D: Deps, O: TypedOutput>(
-    run: &OpenRun<'_, D, O>,
+pub(super) async fn dispatch_tool_call<D: Deps>(
+    run: &OpenRun<'_, D>,
     mut call: PreparedCall<'_>,
 ) -> Dispatch {
     // The gates, the label and the handler all see the canonical name: a
@@ -317,8 +307,8 @@ pub(super) async fn dispatch_tool_call<D: Deps, O: TypedOutput>(
 /// before approval). Mirrors the `ToolStart`/`ToolEnd` event shape
 /// [`dispatch_tool_call`] uses so the UI still shows the call and its
 /// (error) result, then records the pairing in `tool_results`.
-pub(super) async fn emit_synthetic_error<D: Deps, O: TypedOutput>(
-    run: &OpenRun<'_, D, O>,
+pub(super) async fn emit_synthetic_error<D: Deps>(
+    run: &OpenRun<'_, D>,
     tool_results: &mut Vec<(String, String)>,
     id: &str,
     name: &str,

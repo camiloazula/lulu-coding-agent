@@ -13,7 +13,7 @@ use super::sent::{Added, Parts, Unscrubbed};
 use super::shed_report::ShedReport;
 use super::tool_dispatch::{resolve_tool_name, tool_label};
 use super::turn_history::TurnHistory;
-use super::{AgentError, Deps, RunEvent, Runner, TypedOutput, PROACTIVE_KEEP_RECENT};
+use super::{AgentError, Deps, RunEvent, RunnerCore, PROACTIVE_KEEP_RECENT};
 
 pub(super) struct RequestBuildAbort {
     pub(super) history_event: Option<(history::HistoryKind, String)>,
@@ -25,8 +25,8 @@ pub(super) struct RequestBuildAbort {
 /// What a request means to do about reasoning for a session in `state`
 /// (see [`crate::effort::request_reasoning`]): the engine's profile says
 /// whether thinking can be turned off on its own.
-fn reasoning_for<D: Deps, O: TypedOutput>(
-    runner: &Runner<D, O>,
+fn reasoning_for<D: Deps>(
+    runner: &RunnerCore<D>,
     plan: &capabilities_core::budget::WindowPlan,
     state: &capabilities_core::SessionState,
     ceiling: Ceiling,
@@ -64,8 +64,8 @@ fn reasoning_for<D: Deps, O: TypedOutput>(
 }
 
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-pub(super) async fn build_iteration_request<D: Deps, O: TypedOutput>(
-    run: &mut OpenRun<'_, D, O>,
+pub(super) async fn build_iteration_request<D: Deps>(
+    run: &mut OpenRun<'_, D>,
     ceiling: Ceiling,
     gathering_stopped: bool,
 ) -> Result<(CompletionRequest, Parts), RequestBuildAbort> {

@@ -746,6 +746,13 @@ impl CapabilityAdapter<CapabilityContext> {
 }
 
 pub struct Runner<D, O> {
+    core: RunnerCore<D>,
+    _phantom: PhantomData<(D, O)>,
+}
+
+/// Everything a run reads of its runner. No output type: the loop works on
+/// JSON, and only the caller's end of a run knows `O`.
+pub(super) struct RunnerCore<D> {
     model: Arc<dyn Model>,
     system_prompt: String,
     tools: Vec<Tool<D>>,
@@ -773,7 +780,6 @@ pub struct Runner<D, O> {
     /// Name of the synthetic structured-output finish tool (always
     /// `_return_output`). Only meaningful for a structured (`O != String`) run.
     finish_tool_name: &'static str,
-    _phantom: PhantomData<(D, O)>,
 }
 
 #[cfg(test)]

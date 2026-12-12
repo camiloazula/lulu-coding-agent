@@ -27,7 +27,7 @@ use super::work_ledger::canonical_json;
 use crate::Held;
 
 use super::{
-    is_gathering_call, Deps, RunEvent, Runner, TypedOutput, REDUNDANT_RESULT_LIMIT,
+    is_gathering_call, Deps, RunEvent, RunnerCore, REDUNDANT_RESULT_LIMIT,
     REDUNDANT_RESULT_MIN_BYTES, REFUSED_CALL_STREAK_LIMIT, REPEATED_TOOL_CALL_LIMIT,
 };
 
@@ -225,8 +225,8 @@ pub(super) fn span_payload(text: &str) -> Option<String> {
 /// therefore the ones before any pure-gate rewrite.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) async fn run_tool_calls<D: Deps, O: TypedOutput>(
-    run: &mut OpenRun<'_, D, O>,
+pub(super) async fn run_tool_calls<D: Deps>(
+    run: &mut OpenRun<'_, D>,
     calls: &[StreamedCall],
     decisions: &HashMap<String, Decision>,
     iter_span: &tracing::Span,
@@ -844,10 +844,7 @@ pub(super) async fn run_tool_calls<D: Deps, O: TypedOutput>(
 }
 
 /// The registered name of the `read` tool, when the request offered it.
-fn read_tool<'r, D: Deps, O: TypedOutput>(
-    runner: &'r Runner<D, O>,
-    advertised: &Advertised,
-) -> Option<&'r str> {
+fn read_tool<'r, D: Deps>(runner: &'r RunnerCore<D>, advertised: &Advertised) -> Option<&'r str> {
     runner
         .tools
         .iter()
@@ -869,8 +866,8 @@ fn read_tool<'r, D: Deps, O: TypedOutput>(
 /// `read` would refuse for its size (it answers with a shell line to run,
 /// which this would send back to `read`) and a file the in-process read
 /// has no business serving keep running in the sandboxed shell.
-async fn shell_read<'r, D: Deps, O: TypedOutput>(
-    run: &OpenRun<'r, D, O>,
+async fn shell_read<'r, D: Deps>(
+    run: &OpenRun<'r, D>,
     name: &str,
     args: &serde_json::Value,
 ) -> Option<ShellRead<'r>> {
@@ -925,11 +922,7 @@ async fn shell_read<'r, D: Deps, O: TypedOutput>(
 /// is never scratch, however the workspace is placed, so the roots and the
 /// shell's folder (the first root before its first command) come from the
 /// run's context.
-fn gathers<D: Deps, O: TypedOutput>(
-    run: &OpenRun<'_, D, O>,
-    name: &str,
-    args: &serde_json::Value,
-) -> bool {
+fn gathers<D: Deps>(run: &OpenRun<'_, D>, name: &str, args: &serde_json::Value) -> bool {
     if ToolIdentity::parse(name) != Some(ToolIdentity::Bash) {
         return is_gathering_call(name, args, ShellScope::NONE);
     }
@@ -955,9 +948,7 @@ fn gathers<D: Deps, O: TypedOutput>(
 /// The workspace's roots, which make an absolute path and a relative one
 /// the same file for the gathering guard, and the folder the shell's next
 /// command runs in, where a relative path of a `bash` line starts.
-fn workspace_place<D: Deps, O: TypedOutput>(
-    run: &OpenRun<'_, D, O>,
-) -> (Vec<PathBuf>, Option<PathBuf>) {
+fn workspace_place<D: Deps>(run: &OpenRun<'_, D>) -> (Vec<PathBuf>, Option<PathBuf>) {
     run.hook_ctx()
         .map(|context| {
             (
@@ -973,8 +964,8 @@ fn workspace_place<D: Deps, O: TypedOutput>(
 /// deferred a call, end it on a stuck repeat loop, or give the gathering
 /// notice. `Break` ends the run; the caller falls through to
 /// the normal end of turn, which journals `state.terminal_history_event`.
-pub(super) async fn settle_batch<D: Deps, O: TypedOutput>(
-    run: &mut OpenRun<'_, D, O>,
+pub(super) async fn settle_batch<D: Deps>(
+    run: &mut OpenRun<'_, D>,
     batch: ToolBatch,
 ) -> ControlFlow<()> {
     let batch_ran = batch.ran;

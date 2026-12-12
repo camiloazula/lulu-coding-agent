@@ -6,12 +6,13 @@ use capabilities_core::jobs::JobBoard;
 use capabilities_core::CapabilityContext;
 use model::{CallDecision, Part, ToolDef};
 
+use super::context::hook_ctx;
 use super::event_sink::Events;
 use super::lifecycle::AfterTurnGuard;
 use super::output_spec::OutputSpec;
 use super::run_state::RunState;
 use super::turn_history::TurnHistory;
-use super::{Deps, Runner, TypedOutput};
+use super::{Deps, RunnerCore};
 
 /// One run, open: what the loop and its stages share.
 ///
@@ -19,10 +20,10 @@ use super::{Deps, Runner, TypedOutput};
 /// run dropped before its end (cancelled) drops its after-turn guard while
 /// the event channel and the deps are still alive, as when they were the
 /// loop's parameters.
-pub(super) struct OpenRun<'r, D, O> {
+pub(super) struct OpenRun<'r, D> {
     /// The capabilities' `after_turn`, run once when the run ends.
     pub(super) teardown: AfterTurnGuard,
-    pub(super) runner: &'r Runner<D, O>,
+    pub(super) runner: &'r RunnerCore<D>,
     pub(super) deps: D,
     pub(super) events: Events,
     pub(super) state: RunState,
@@ -43,11 +44,12 @@ pub(super) struct RunTools {
     pub(super) output: OutputSpec,
 }
 
-impl<D: Deps, O: TypedOutput> OpenRun<'_, D, O> {
+impl<D: Deps> OpenRun<'_, D> {
     /// The hook context of this moment: the session, the run, the iteration
     /// and the usage so far.
     pub(super) fn hook_ctx(&self) -> Option<CapabilityContext> {
-        self.runner.hook_ctx(
+        hook_ctx(
+            self.runner,
             &self.deps,
             self.state.iteration,
             &self.state.total_usage,

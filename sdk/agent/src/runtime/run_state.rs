@@ -125,8 +125,8 @@ impl InTurnPass {
 }
 
 /// Mutable bookkeeping for one agent run. Keeping these counters and guards in
-/// one owner makes their run-scoped lifetime explicit and leaves `run_loop`
-/// responsible for orchestration rather than state declaration.
+/// one owner makes their run-scoped lifetime explicit and leaves the loop
+/// (`run_loop::drive`) responsible for orchestration rather than state declaration.
 pub(super) struct RunState {
     pub(super) run_id: String,
     /// The runs whose job news is this run's own: this run, and the runs of

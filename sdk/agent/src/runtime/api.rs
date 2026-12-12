@@ -6,6 +6,8 @@ use model::{CallDecision, Message, Model, Part, Usage};
 
 use super::event_sink::Events;
 use super::open_run::RunInput;
+use super::output_spec::OutputSpec;
+use super::run_loop::drive;
 use super::{
     AgentError, AgentResult, CapabilitySet, Deps, RunEnd, RunEvent, RunStream, Runner,
     RunnerBuilder, TypedOutput,
@@ -17,35 +19,35 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
     }
 
     pub fn model(&self) -> &Arc<dyn Model> {
-        &self.model
+        &self.core.model
     }
 
     pub fn system_prompt(&self) -> &str {
-        &self.system_prompt
+        &self.core.system_prompt
     }
 
     /// How many steps one turn may take before it is asked to report
     /// ([`RunnerBuilder::max_iterations`]).
     pub fn max_iterations(&self) -> u32 {
-        self.max_iterations
+        self.core.max_iterations
     }
 
     /// The reasoning-effort setting requests carry, when one was given
     /// ([`RunnerBuilder::effort`]).
     pub fn effort(&self) -> Option<&capabilities_core::LiveSetting> {
-        self.effort.as_ref()
+        self.core.effort.as_ref()
     }
 
     /// The thinking on/off setting, when one was given
     /// ([`RunnerBuilder::thinking`]).
     pub fn thinking(&self) -> Option<&capabilities_core::LiveSetting> {
-        self.thinking.as_ref()
+        self.core.thinking.as_ref()
     }
 
     /// The capability dispatcher. Hooks are fired through its methods; there
     /// is deliberately no raw slice accessor on the agent.
     pub fn capability_set(&self) -> &CapabilitySet {
-        &self.capabilities
+        &self.core.capabilities
     }
 
     /// Full streaming run. Returns a channel receiver + background task handle.
@@ -84,8 +86,8 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         let parent_span = tracing::Span::current();
         let handle = tokio::spawn(
             async move {
-                agent
-                    .run_loop(deps, input, history, Events::new(tx))
+                let output = OutputSpec::of::<O>(agent.core.finish_tool_name);
+                drive(&agent.core, deps, input, history, Events::new(tx), output)
                     .await
                     .map(|messages| messages.all)
             }
@@ -215,7 +217,15 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         // task whose abort could outlive the agent's joined turn task.
         // On the heap: the loop holds the whole open run, and a caller's
         // future that held it inline would be as large.
-        let run_loop = Box::pin(self.run_loop(deps, input, history.to_vec(), Events::new(tx)));
+        let spec = OutputSpec::of::<O>(self.core.finish_tool_name);
+        let run_loop = Box::pin(drive(
+            &self.core,
+            deps,
+            input,
+            history.to_vec(),
+            Events::new(tx),
+            spec,
+        ));
         let drain_events = async {
             while let Some(event) = rx.recv().await {
                 match event {

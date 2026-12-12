@@ -9,7 +9,7 @@ use std::fmt::Write as _;
 use capabilities_core::jobs::{Finished, JobInfo};
 
 use super::open_run::OpenRun;
-use super::{Deps, TypedOutput};
+use super::Deps;
 
 /// How many of its last lines a job that ended unreported is shown with.
 const TAIL_LINES: usize = 20;
@@ -92,7 +92,7 @@ pub(super) fn one_shot_end_text(job: &JobInfo) -> String {
 }
 
 /// Whether a job ended since the run's call memory last looked.
-pub(super) fn jobs_ended<D: Deps, O: TypedOutput>(run: &mut OpenRun<'_, D, O>) -> bool {
+pub(super) fn jobs_ended<D: Deps>(run: &mut OpenRun<'_, D>) -> bool {
     run.job_board()
         .is_some_and(|board| run.state.memory.jobs_ended(board.ended()))
 }
@@ -101,7 +101,7 @@ pub(super) fn jobs_ended<D: Deps, O: TypedOutput>(run: &mut OpenRun<'_, D, O>) -
 /// running is stopped now, with what it ran and how long, and the
 /// notice goes to the log and the trace. The model gave its answer
 /// already, and its one hold for the job (`handle_terminal_text`) too.
-pub(super) async fn end_one_shot_job<D: Deps, O: TypedOutput>(run: &OpenRun<'_, D, O>) {
+pub(super) async fn end_one_shot_job<D: Deps>(run: &OpenRun<'_, D>) {
     let Some(board) = run.job_board() else {
         return;
     };

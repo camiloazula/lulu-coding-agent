@@ -15,7 +15,7 @@ use super::request::request_floor_tokens;
 use super::request_cycle::build_iteration_request;
 use super::run_state::{Advertised, InTurnPass};
 use super::stream::{consume_stream, StreamAsk, StreamOutcome};
-use super::{Deps, RunEvent, Runner, TypedOutput, RUN_LOOP_NAME};
+use super::{Deps, RunEvent, RunnerCore, RUN_LOOP_NAME};
 
 pub(super) enum IterationOutcome {
     Aborted(Option<(history::HistoryKind, String)>),
@@ -29,9 +29,7 @@ pub(super) enum IterationOutcome {
 /// run-level usage accounting. Terminal policy and tool dispatch remain in
 /// the outer loop.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-pub(super) async fn process_iteration<D: Deps, O: TypedOutput>(
-    run: &mut OpenRun<'_, D, O>,
-) -> IterationOutcome {
+pub(super) async fn process_iteration<D: Deps>(run: &mut OpenRun<'_, D>) -> IterationOutcome {
     let runner = run.runner;
     let span = tracing::info_span!(
         "agent.iteration",
@@ -411,8 +409,8 @@ impl ThinkingStop {
 /// report the stops are not counted: the report's own request limit bounds
 /// them. A request that cannot ask for less is told instead
 /// ([`tell_thinking_stopped`]).
-pub(super) async fn recover_thinking_stop<D: Deps, O: TypedOutput>(
-    run: &mut OpenRun<'_, D, O>,
+pub(super) async fn recover_thinking_stop<D: Deps>(
+    run: &mut OpenRun<'_, D>,
     step: u32,
     stop: ThinkingStop,
     drafted: &str,
@@ -468,8 +466,8 @@ pub(super) async fn recover_thinking_stop<D: Deps, O: TypedOutput>(
 /// kept; `true` when it did. While the turn is asked for its final report
 /// nothing is counted and nothing is added: the request goes again as it
 /// was, and the report's own request limit bounds it.
-pub(super) async fn tell_thinking_stopped<D: Deps, O: TypedOutput>(
-    run: &mut OpenRun<'_, D, O>,
+pub(super) async fn tell_thinking_stopped<D: Deps>(
+    run: &mut OpenRun<'_, D>,
     step: u32,
     stop: ThinkingStop,
     drafted: &str,
@@ -503,8 +501,8 @@ pub(super) async fn tell_thinking_stopped<D: Deps, O: TypedOutput>(
 
 /// The thinking was stopped once too often: name the stop and end the
 /// turn incomplete for `reason`, the results of the calls that ran kept.
-async fn end_on_thinking_stop<D: Deps, O: TypedOutput>(
-    run: &mut OpenRun<'_, D, O>,
+async fn end_on_thinking_stop<D: Deps>(
+    run: &mut OpenRun<'_, D>,
     step: u32,
     stop: ThinkingStop,
     drafted: &str,
@@ -523,8 +521,8 @@ async fn end_on_thinking_stop<D: Deps, O: TypedOutput>(
 
 /// Log a thinking stop, mark the text the stream showed first a draft,
 /// and send the event that names it.
-async fn name_thinking_stop<D: Deps, O: TypedOutput>(
-    run: &OpenRun<'_, D, O>,
+async fn name_thinking_stop<D: Deps>(
+    run: &OpenRun<'_, D>,
     step: u32,
     stop: ThinkingStop,
     recovery: ThinkingRecovery,
@@ -583,7 +581,7 @@ async fn name_thinking_stop<D: Deps, O: TypedOutput>(
 /// `in_turn_compaction`): the notice, the pass, and its result. `true`
 /// when the conversation was compacted. Spends the turn's one pass
 /// whether or not it helped.
-pub(super) async fn compact_in_turn<D: Deps, O: TypedOutput>(run: &mut OpenRun<'_, D, O>) -> bool {
+pub(super) async fn compact_in_turn<D: Deps>(run: &mut OpenRun<'_, D>) -> bool {
     run.state.in_turn_pass = InTurnPass::Spent;
     let ctx = run.hook_ctx();
     let pass = match ctx {
@@ -619,8 +617,8 @@ pub(super) async fn compact_in_turn<D: Deps, O: TypedOutput>(run: &mut OpenRun<'
 /// run, and every stale tool-result body is shed so the next request fits
 /// what the server will really read (`docs/design/engines.md`, "Silent
 /// truncation").
-async fn count_request<D: Deps, O: TypedOutput>(
-    run: &mut OpenRun<'_, D, O>,
+async fn count_request<D: Deps>(
+    run: &mut OpenRun<'_, D>,
     split: crate::ContextSplit,
     reported: u32,
 ) -> Option<usize> {
@@ -674,11 +672,7 @@ async fn count_request<D: Deps, O: TypedOutput>(
 /// small is the server short of memory for the model, not for the
 /// conversation: nothing is learned, and a limit learned before goes,
 /// since a request under it was just refused.
-fn learn_memory_limit<D: Deps, O: TypedOutput>(
-    runner: &Runner<D, O>,
-    refused: usize,
-    floor: usize,
-) {
+fn learn_memory_limit<D: Deps>(runner: &RunnerCore<D>, refused: usize, floor: usize) {
     let learned = refused - refused / MEMORY_MARGIN_DIVISOR;
     if learned <= floor {
         tracing::warn!(
@@ -708,7 +702,7 @@ fn learn_memory_limit<D: Deps, O: TypedOutput>(
 /// refused one (the limit plus its margin) succeeds, so the machine had
 /// room after all. Compared with the server's own count, never lulu's
 /// estimate, whose correction may have changed since the refusal.
-fn forget_memory_limit_below<D: Deps, O: TypedOutput>(runner: &Runner<D, O>, tokens: usize) {
+fn forget_memory_limit_below<D: Deps>(runner: &RunnerCore<D>, tokens: usize) {
     let learned = runner
         .model
         .limits()

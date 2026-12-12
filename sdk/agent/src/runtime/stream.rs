@@ -8,7 +8,7 @@ use super::cut_reply::RunCut;
 use super::event_sink::Events;
 use super::stream_watch::{StreamBudget, StreamWatch};
 use super::tool_dispatch::{calling_verb, resolve_tool_name};
-use super::{AgentError, Deps, RunEvent, Runner, TypedOutput};
+use super::{AgentError, Deps, RunEvent, RunnerCore};
 
 /// The accumulated state of one consumed model-completion stream, returned by
 /// [`consume_stream`] so the run loop can assemble the assistant message
@@ -193,8 +193,8 @@ pub(super) struct StreamAsk<'a> {
 /// the watch ends a thought.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) async fn consume_stream<D: Deps, O: TypedOutput>(
-    runner: &Runner<D, O>,
+pub(super) async fn consume_stream<D: Deps>(
+    runner: &RunnerCore<D>,
     ask: StreamAsk<'_>,
     iter_span: &tracing::Span,
     events: &Events,
@@ -479,6 +479,7 @@ mod tests {
     use model::{CompletionRequest, Model, ModelError, StreamEvent, ToolChoice};
     use tokio::sync::mpsc;
 
+    use super::super::Runner;
     use super::*;
 
     /// A model whose one stream is the frames it holds.
@@ -525,7 +526,7 @@ mod tests {
             tool_choice: ToolChoice::Auto,
         };
         consume_stream(
-            &runner,
+            &runner.core,
             StreamAsk {
                 request,
                 think_limit: None,

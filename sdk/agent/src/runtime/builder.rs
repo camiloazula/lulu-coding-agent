@@ -4,8 +4,8 @@ use capabilities_core::{Capability, CapabilityContext, LiveSetting};
 use model::{Model, Tool};
 
 use super::{
-    CapabilityAdapter, CapabilitySet, Deps, Runner, RunnerBuildError, RunnerBuilder, TypedOutput,
-    DEFAULT_MAX_ITERATIONS,
+    CapabilityAdapter, CapabilitySet, Deps, Runner, RunnerBuildError, RunnerBuilder, RunnerCore,
+    TypedOutput, DEFAULT_MAX_ITERATIONS,
 };
 
 impl<D: Deps, O: TypedOutput> RunnerBuilder<D, O> {
@@ -84,16 +84,18 @@ impl<D: Deps, O: TypedOutput> RunnerBuilder<D, O> {
 
     pub fn build(self) -> Result<Runner<D, O>, RunnerBuildError> {
         Ok(Runner {
-            model: self.model.ok_or(RunnerBuildError::MissingModel)?,
-            system_prompt: self.system_prompt,
-            tools: self.tools,
-            capabilities: CapabilitySet::from(self.capabilities),
-            capability_adapter: self.capability_adapter,
-            effort: self.effort,
-            thinking: self.thinking,
-            max_iterations: self.max_iterations,
-            max_repair_attempts: self.max_repair_attempts,
-            finish_tool_name: self.finish_tool_name,
+            core: RunnerCore {
+                model: self.model.ok_or(RunnerBuildError::MissingModel)?,
+                system_prompt: self.system_prompt,
+                tools: self.tools,
+                capabilities: CapabilitySet::from(self.capabilities),
+                capability_adapter: self.capability_adapter,
+                effort: self.effort,
+                thinking: self.thinking,
+                max_iterations: self.max_iterations,
+                max_repair_attempts: self.max_repair_attempts,
+                finish_tool_name: self.finish_tool_name,
+            },
             _phantom: PhantomData,
         })
     }

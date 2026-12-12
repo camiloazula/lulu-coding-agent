@@ -11,7 +11,7 @@ use super::stream::StreamedCall;
 use super::tool_recovery::{announces_action, looks_like_tool_call, StallSignal};
 use super::turn_history::{backfill_placeholder, pair_superseded};
 use super::{
-    AgentError, Deps, RunEvent, TypedOutput, FINISH_RETRY_LIMIT, MALFORMED_TOOL_RETRY_LIMIT,
+    AgentError, Deps, RunEvent, FINISH_RETRY_LIMIT, MALFORMED_TOOL_RETRY_LIMIT,
     MAX_TOKENS_CONTINUE_LIMIT, RUN_LOOP_NAME, STALL_NUDGE_LIMIT, STALL_PROGRESS_CALLS,
 };
 
@@ -34,11 +34,7 @@ pub(super) const EMPTY_REPLY_NUDGE: &str =
 /// on, and say so ([`RunEvent::Nudged`]): the trace shows it, as the model is
 /// sent it (redacted). What is added, and when, is the guard's; this only
 /// tells.
-pub(super) async fn nudge<D: Deps, O: TypedOutput>(
-    run: &mut OpenRun<'_, D, O>,
-    kind: crate::NudgeKind,
-    text: String,
-) {
+pub(super) async fn nudge<D: Deps>(run: &mut OpenRun<'_, D>, kind: crate::NudgeKind, text: String) {
     let mut shown = text.clone();
     redaction::scrub_text(&mut shown);
     run.history.push_notice(kind.id(), &text);
@@ -56,8 +52,8 @@ pub(super) async fn nudge<D: Deps, O: TypedOutput>(
 /// next request is the one it would have been ([`RunEvent::Nudged`]). `text`
 /// goes to the trace, which keeps payloads only where they are asked for; the
 /// log gets `logged`, which names the jobs and holds no output of theirs.
-pub(super) async fn note<D: Deps, O: TypedOutput>(
-    run: &OpenRun<'_, D, O>,
+pub(super) async fn note<D: Deps>(
+    run: &OpenRun<'_, D>,
     kind: crate::NudgeKind,
     text: String,
     logged: &str,
@@ -120,8 +116,8 @@ pub(super) enum ReturnAction {
 /// is spent ends [`TerminalAction::Incomplete`].
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) async fn handle_terminal_text<D: Deps, O: TypedOutput>(
-    run: &mut OpenRun<'_, D, O>,
+pub(super) async fn handle_terminal_text<D: Deps>(
+    run: &mut OpenRun<'_, D>,
     last_stop: Option<StopReason>,
 ) -> TerminalAction {
     let finish_tool = run.runner.finish_tool_name;
@@ -442,8 +438,8 @@ pub(super) async fn handle_terminal_text<D: Deps, O: TypedOutput>(
 /// returns [`ReturnAction::Continue`]. `ret` is where the
 /// `_return_output` call the caller located is in `calls`.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) async fn handle_return_output<D: Deps, O: TypedOutput>(
-    run: &mut OpenRun<'_, D, O>,
+pub(super) async fn handle_return_output<D: Deps>(
+    run: &mut OpenRun<'_, D>,
     last_stop: Option<StopReason>,
     calls: &[StreamedCall],
     ret: usize,
@@ -569,8 +565,8 @@ pub(super) async fn handle_return_output<D: Deps, O: TypedOutput>(
 /// [`FINISH_RETRY_LIMIT`], and `None` for the run's own bounce of a
 /// rewrite (`bounce`), which counts against none; `path` names the
 /// terminal path (`"text"` or `"structured"`).
-async fn record_finish_veto<D: Deps, O: TypedOutput>(
-    run: &OpenRun<'_, D, O>,
+async fn record_finish_veto<D: Deps>(
+    run: &OpenRun<'_, D>,
     veto: &FinishVeto,
     retry: Option<u32>,
     path: &'static str,
@@ -623,8 +619,8 @@ async fn record_finish_veto<D: Deps, O: TypedOutput>(
 /// [`RunEvent::TurnIncomplete`] and close the output with `Done`. The run
 /// loop journals it as [`history::HistoryKind::TurnIncomplete`] when the
 /// turn ends.
-pub(super) async fn end_incomplete<D: Deps, O: TypedOutput>(
-    run: &OpenRun<'_, D, O>,
+pub(super) async fn end_incomplete<D: Deps>(
+    run: &OpenRun<'_, D>,
     ending: TurnIncomplete,
 ) -> TerminalAction {
     tracing::warn!(
@@ -647,11 +643,7 @@ pub(super) async fn end_incomplete<D: Deps, O: TypedOutput>(
 /// Make a stall nudge visible: log which signal fired, and journal it as
 /// [`history::HistoryKind::StallNudged`] with the signal and the first
 /// line of the reply.
-async fn record_stall<D: Deps, O: TypedOutput>(
-    run: &OpenRun<'_, D, O>,
-    signal: StallSignal,
-    text: &str,
-) {
+async fn record_stall<D: Deps>(run: &OpenRun<'_, D>, signal: StallSignal, text: &str) {
     let opening = first_line(text);
     tracing::info!(
         run_id = run.state.run_id.as_str(),
