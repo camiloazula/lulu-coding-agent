@@ -6,7 +6,9 @@ use super::event_sink::Events;
 use super::final_report::{held_results, ReportFor, REPORT_REQUEST_LIMIT};
 use super::finish::{ReturnAction, TerminalAction};
 use super::incomplete::{IncompleteReason, TurnIncomplete};
-use super::iteration::{IterationOutcome, ThinkingStop};
+use super::iteration::{
+    compact_in_turn, process_iteration, recover_thinking_stop, IterationOutcome, ThinkingStop,
+};
 use super::lifecycle::append_history_event;
 use super::open_run::{OpenRun, RunInput, RunTools};
 use super::output_spec::OutputSpec;
@@ -186,17 +188,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                 run.state.report_requests += 1;
             }
 
-            let (iter_span, stream) = match self
-                .process_iteration(
-                    &run.deps,
-                    &mut run.state,
-                    &mut run.history,
-                    &run.tools.defs,
-                    run.tools.tokens,
-                    &run.events,
-                )
-                .await
-            {
+            let (iter_span, stream) = match process_iteration(&mut run).await {
                 IterationOutcome::Aborted(history_event) => {
                     run.state.terminal_history_event = history_event;
                     break;
@@ -243,17 +235,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                 Some(StreamStop::TextRepeated { .. } | StreamStop::Cut(_)) | None => None,
             };
             if let Some(stop) = thinking_stop {
-                if self
-                    .recover_thinking_stop(
-                        &mut run.state,
-                        &mut run.history,
-                        iteration_n,
-                        stop,
-                        &text_buf,
-                        &run.events,
-                    )
-                    .await
-                {
+                if recover_thinking_stop(&mut run, iteration_n, stop, &text_buf).await {
                     break;
                 }
                 continue;
@@ -312,9 +294,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                 }
                 if run.state.in_turn_pass.is_open()
                     && run.history.carried_is_larger_unshed()
-                    && self
-                        .compact_in_turn(&run.deps, &mut run.state, &mut run.history, &run.events)
-                        .await
+                    && compact_in_turn(&mut run).await
                 {
                     tracing::warn!(
                         "context overflow with nothing to shed; compacted the saved conversation and retrying iteration"

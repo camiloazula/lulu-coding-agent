@@ -793,9 +793,13 @@ impl AgentBundle {
         crate::runtime::exact_count::exact_count(
             model.as_ref(),
             &count,
-            messages,
-            tools,
-            None,
+            model::CompletionRequest {
+                messages,
+                tools,
+                reasoning: None,
+                max_tokens: None,
+                tool_choice: model::ToolChoice::Auto,
+            },
             estimate.used_tokens,
             Some(&session.session_state),
         )
