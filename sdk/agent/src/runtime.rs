@@ -65,6 +65,7 @@ mod run_loop;
 mod run_state;
 mod sent;
 mod shed_report;
+mod shell_read;
 mod shutdown_boundary;
 mod stream;
 mod stream_break;
