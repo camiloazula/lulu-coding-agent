@@ -1076,7 +1076,7 @@ of `background`), the golden schema
 `tests/golden/io.json` and `golden_schemas.rs` (`background` and no `timeout`),
 and the run-loop side by `runtime/tests/bad_model/jobs.rs` (a stopped turn
 ends its job; an earlier run's job is no news, after an answer or a tool call,
-and `wait` still gives it) and `bad_model/recovery.rs` (the journal names it; stopping the resumed run
+and `wait` still gives it) and `bad_model/recovery/jobs.rs` (the journal names it; stopping the resumed run
 ends the job the failed run left, in the guard and in the late call).
 
 ## What a `wait` and a `stop` show
