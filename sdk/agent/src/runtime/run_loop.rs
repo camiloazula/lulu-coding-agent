@@ -1,5 +1,5 @@
 use capabilities_core::history;
-use model::{CallDecision, Message, Part};
+use model::Message;
 
 use super::cut_reply::CutKind;
 use super::event_sink::Events;
@@ -8,6 +8,7 @@ use super::finish::{ReturnAction, TerminalAction};
 use super::incomplete::{IncompleteReason, TurnIncomplete};
 use super::iteration::{IterationOutcome, ThinkingStop};
 use super::lifecycle::append_history_event;
+use super::open_run::{OpenRun, RunInput, RunTools};
 use super::output_spec::OutputSpec;
 use super::request::build_assistant_message;
 use super::resume::plan_resume;
@@ -34,45 +35,6 @@ fn is_truncated(result: &Result<(), AgentError>) -> bool {
     )
 }
 
-/// How a prompt run resumes the session's unfinished last turn. The
-/// conversation layer builds it from the journal; the run puts `preamble`
-/// ahead of the user's message, journals
-/// [`history::HistoryKind::TurnRecovered`], requires a tool call on its first
-/// request when `requires_call` says the message continues the old one, and
-/// marks an incomplete ending as the second strike.
-#[derive(Debug, Clone)]
-pub(crate) struct Recovery {
-    /// What the model reads before the user's message: a note on how the
-    /// unfinished turn ended, and its question restated.
-    pub(crate) preamble: String,
-    /// The question it restates, as journaled.
-    pub(crate) question: String,
-    /// The run it resumes.
-    pub(crate) resumes: String,
-    /// Every run of the unfinished turn, `resumes` last: what they started
-    /// (a job a failed turn left running) is this run's own news.
-    pub(crate) runs: Vec<String>,
-    /// The question's images, sent again with it.
-    pub(crate) images: Vec<Part>,
-    /// The new message continues the old one, so the first request requires
-    /// a tool call; any other message leaves the choice to the model.
-    pub(crate) requires_call: bool,
-}
-
-/// What a run is asked to do.
-pub(super) enum RunInput {
-    /// Answer a new user message, resuming an unfinished turn when
-    /// `recovery` says so.
-    Prompt {
-        text: String,
-        images: Vec<Part>,
-        recovery: Option<Recovery>,
-    },
-    /// Resume the deferred tool calls the history ends on, with the caller's
-    /// decisions (see [`super::resume`]).
-    Resume(Vec<CallDecision>),
-}
-
 impl<D: Deps, O: TypedOutput> Runner<D, O> {
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
@@ -85,7 +47,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
     ) -> Result<RunMessages, AgentError> {
         // A resume is checked against the history before anything starts: an
         // invalid one fires no hook and appends nothing.
-        let (opening, resume) = match &input {
+        let (opening, mut resume) = match &input {
             RunInput::Prompt {
                 text,
                 images,
@@ -144,7 +106,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                 state.next_tool_choice = model::ToolChoice::Required;
             }
         }
-        let (mut history, mut after_turn_guard) = match self
+        let (history, teardown) = match self
             .start_turn(&deps, opening, history, &state.run_id, &events)
             .await
         {
@@ -155,27 +117,40 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             TurnStart::Aborted(messages) => return Ok(messages),
         };
 
-        let tool_defs = self.all_tool_defs(output.finish.as_ref().map(|finish| &finish.def));
+        let defs = self.all_tool_defs(output.finish.as_ref().map(|finish| &finish.def));
         // Until a request is built, the tools it will advertise are the ones
         // not deferred (a resumed run runs its calls before the first).
-        state.advertised = Advertised::before_the_first_request(&tool_defs);
-        // Fixed for the whole run, so compute once: the proactive budget
-        // check below re-estimates the request on every loop iteration (and
-        // potentially several times per iteration while shedding), and
-        // re-serializing every tool's JSON schema each time was the dominant
-        // cost of that check.
-        let tool_defs_tokens = model::estimate::tooldefs_tokens(&tool_defs);
+        state.advertised = Advertised::before_the_first_request(&defs);
+        let tokens = model::estimate::tooldefs_tokens(&defs);
+        let mut run = OpenRun {
+            runner: self,
+            deps,
+            events,
+            state,
+            history,
+            tools: RunTools {
+                defs,
+                tokens,
+                output,
+            },
+            teardown,
+        };
         // The structured-output finish tool's name (`_return_output`). Used for
         // terminal detection, the repair messages, and the work-ledger skip
         // below.
         let finish_tool = self.finish_tool_name;
-        let mut resume = resume;
         loop {
             // A resumed run's first pass runs the deferred calls; the model
             // loop then continues exactly as after any tool batch.
             if let Some(plan) = resume.take() {
                 if self
-                    .run_resumed_calls(&deps, &mut state, &mut history, &plan, &events)
+                    .run_resumed_calls(
+                        &run.deps,
+                        &mut run.state,
+                        &mut run.history,
+                        &plan,
+                        &run.events,
+                    )
                     .await
                     .is_break()
                 {
@@ -184,46 +159,46 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                 continue;
             }
 
-            let iteration_n = state.begin_iteration();
+            let iteration_n = run.state.begin_iteration();
 
             // Hard ceiling: a model that keeps calling a failing tool would
             // otherwise loop forever (C5). The turn does not just end in an
             // error with what it found thrown away: the model is asked, once,
             // for a report, and any call it still makes is held
             // (`final_report`).
-            if state.reporting.is_none() && iteration_n > self.max_iterations {
+            if run.state.reporting.is_none() && iteration_n > self.max_iterations {
                 self.begin_report(
-                    &mut state,
-                    &mut history,
+                    &mut run.state,
+                    &mut run.history,
                     ReportFor::IterationCap {
                         max: self.max_iterations,
                     },
-                    &events,
+                    &run.events,
                 )
                 .await;
             }
-            if let Some(why) = state.reporting {
-                if state.report_requests >= REPORT_REQUEST_LIMIT {
-                    self.end_with_summary(&mut state, &mut history, why, &events)
+            if let Some(why) = run.state.reporting {
+                if run.state.report_requests >= REPORT_REQUEST_LIMIT {
+                    self.end_with_summary(&mut run.state, &mut run.history, why, &run.events)
                         .await;
                     break;
                 }
-                state.report_requests += 1;
+                run.state.report_requests += 1;
             }
 
             let (iter_span, stream) = match self
                 .process_iteration(
-                    &deps,
-                    &mut state,
-                    &mut history,
-                    &tool_defs,
-                    tool_defs_tokens,
-                    &events,
+                    &run.deps,
+                    &mut run.state,
+                    &mut run.history,
+                    &run.tools.defs,
+                    run.tools.tokens,
+                    &run.events,
                 )
                 .await
             {
                 IterationOutcome::Aborted(history_event) => {
-                    state.terminal_history_event = history_event;
+                    run.state.terminal_history_event = history_event;
                     break;
                 }
                 IterationOutcome::Completed { span, stream } => (span, *stream),
@@ -270,12 +245,12 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             if let Some(stop) = thinking_stop {
                 if self
                     .recover_thinking_stop(
-                        &mut state,
-                        &mut history,
+                        &mut run.state,
+                        &mut run.history,
                         iteration_n,
                         stop,
                         &text_buf,
-                        &events,
+                        &run.events,
                     )
                     .await
                 {
@@ -289,13 +264,15 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             // reply goes on as a finished one.
             if let Some(StreamStop::TextRepeated { dropped, bytes }) = run_stop {
                 tracing::warn!(
-                    run_id = %state.run_id,
+                    run_id = %run.state.run_id,
                     step = iteration_n,
                     dropped,
                     bytes,
                     "the reply repeated itself; stopped it and dropped the loop"
                 );
-                events.send(RunEvent::RepeatCut { dropped, bytes }).await;
+                run.events
+                    .send(RunEvent::RepeatCut { dropped, bytes })
+                    .await;
             }
 
             // Reactive overflow recovery: the server rejected the request for
@@ -320,22 +297,23 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             ) {
                 // The refused request took its tool choice: the retry asks the
                 // same (a recovering turn's `Required`, say).
-                state.next_tool_choice = state.last_tool_choice;
-                state.once_ceiling = state.last_once_ceiling;
+                run.state.next_tool_choice = run.state.last_tool_choice;
+                run.state.once_ceiling = run.state.last_once_ceiling;
                 // The stubs invite a re-run, once: the guards forget each call
                 // the first time its result is shed.
-                let shed =
-                    history.shed_tail_tool_results(0, &mut |shed| state.memory.on_shed(shed));
+                let shed = run
+                    .history
+                    .shed_tail_tool_results(0, &mut |shed| run.state.memory.on_shed(shed));
                 if !shed.is_empty() {
                     tracing::warn!(
                         "subagent context overflow; shed stale tool results and retrying iteration"
                     );
                     continue;
                 }
-                if state.in_turn_pass.is_open()
-                    && history.carried_is_larger_unshed()
+                if run.state.in_turn_pass.is_open()
+                    && run.history.carried_is_larger_unshed()
                     && self
-                        .compact_in_turn(&deps, &mut state, &mut history, &events)
+                        .compact_in_turn(&run.deps, &mut run.state, &mut run.history, &run.events)
                         .await
                 {
                     tracing::warn!(
@@ -361,7 +339,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                 run_stop.as_ref(),
                 !calls.is_empty(),
             );
-            if let Some(why) = state.reporting {
+            if let Some(why) = run.state.reporting {
                 // A cut reply keeps the calls that arrived whole (held, like
                 // any call after the report was asked for); the call it was
                 // writing is gone, not sent back with arguments it never
@@ -373,9 +351,9 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                         CutKind::Looped { id } => Some(id.as_str()),
                         _ => None,
                     };
-                    let (whole, lost) = self.split_whole_calls(&state, &calls, looped);
+                    let (whole, lost) = self.split_whole_calls(&run.state, &calls, looped);
                     tracing::warn!(
-                        run_id = %state.run_id,
+                        run_id = %run.state.run_id,
                         step = iteration_n,
                         kept = whole.len(),
                         dropped = %lost.join(", "),
@@ -389,29 +367,37 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                     && calls.is_empty()
                     && !text_buf.trim().is_empty()
                 {
-                    history.push(build_assistant_message(think_blocks, text_buf, &[]));
+                    run.history
+                        .push(build_assistant_message(think_blocks, text_buf, &[]));
                     let ending = TurnIncomplete {
                         reason: why.reason(),
                         promised: why.promised(),
-                        recovery_spent: state.recovering,
+                        recovery_spent: run.state.recovering,
                     };
-                    state.terminal_history_event =
+                    run.state.terminal_history_event =
                         Some((history::HistoryKind::TurnIncomplete, ending.summary()));
-                    self.end_incomplete(&events, &state.total_usage, &state.run_id, ending)
-                        .await;
+                    self.end_incomplete(
+                        &run.events,
+                        &run.state.total_usage,
+                        &run.state.run_id,
+                        ending,
+                    )
+                    .await;
                     break;
                 }
                 if stream_result.is_ok() && !calls.is_empty() {
-                    history.push(build_assistant_message(think_blocks, text_buf, &calls));
-                    history.push(held_results(&calls, why));
-                    if state.report_requests < REPORT_REQUEST_LIMIT {
+                    run.history
+                        .push(build_assistant_message(think_blocks, text_buf, &calls));
+                    run.history.push(held_results(&calls, why));
+                    if run.state.report_requests < REPORT_REQUEST_LIMIT {
                         continue;
                     }
                 } else if stream_result.is_ok() {
-                    history.push(build_assistant_message(think_blocks, text_buf, &[]));
-                    backfill_placeholder(&mut history);
+                    run.history
+                        .push(build_assistant_message(think_blocks, text_buf, &[]));
+                    backfill_placeholder(&mut run.history);
                 }
-                self.end_with_summary(&mut state, &mut history, why, &events)
+                self.end_with_summary(&mut run.state, &mut run.history, why, &run.events)
                     .await;
                 break;
             }
@@ -425,27 +411,28 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             match cut_kind {
                 // Only a request that ended uncut starts the count again: a
                 // broken-call error or a retry after an overflow is not one.
-                None if stream_result.is_ok() => state.budgets.reset_cuts(),
+                None if stream_result.is_ok() => run.state.budgets.reset_cuts(),
                 None => {}
                 Some(kind) => {
                     let looped = match &kind {
                         CutKind::Looped { id } => Some(id.clone()),
                         _ => None,
                     };
-                    let (whole, lost) = self.split_whole_calls(&state, &calls, looped.as_deref());
+                    let (whole, lost) =
+                        self.split_whole_calls(&run.state, &calls, looped.as_deref());
                     // A connection that dropped with nothing whole to keep is
                     // not the model's doing: the request is sent again, once
                     // (just below).
                     if kind != CutKind::Dropped || !whole.is_empty() {
-                        let reason = state.budgets.count_cut(kind.reason());
-                        let spent = state.budgets.cuts_in_a_row >= CUT_REPLY_LIMIT;
+                        let reason = run.state.budgets.count_cut(kind.reason());
+                        let spent = run.state.budgets.cuts_in_a_row >= CUT_REPLY_LIMIT;
                         let looped_tool = looped
                             .as_ref()
                             .and_then(|id| call_by_id(&calls, id))
                             .map(|call| call.name.as_str());
                         let note = kind.note(whole.len(), &lost, looped_tool);
                         tracing::warn!(
-                            run_id = %state.run_id,
+                            run_id = %run.state.run_id,
                             step = iteration_n,
                             kept = whole.len(),
                             dropped = %lost.join(", "),
@@ -457,31 +444,32 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                         let ending = TurnIncomplete {
                             reason,
                             promised: lost.join(", "),
-                            recovery_spent: state.recovering,
+                            recovery_spent: run.state.recovering,
                         };
                         if calls.is_empty() {
                             // Nothing to run: what it wrote stays, with no
                             // call, and it is told.
-                            history.push(build_assistant_message(think_blocks, text_buf, &[]));
-                            backfill_placeholder(&mut history);
+                            run.history
+                                .push(build_assistant_message(think_blocks, text_buf, &[]));
+                            backfill_placeholder(&mut run.history);
                             if spent {
-                                state.terminal_history_event =
+                                run.state.terminal_history_event =
                                     Some((history::HistoryKind::TurnIncomplete, ending.summary()));
                                 self.end_incomplete(
-                                    &events,
-                                    &state.total_usage,
-                                    &state.run_id,
+                                    &run.events,
+                                    &run.state.total_usage,
+                                    &run.state.run_id,
                                     ending,
                                 )
                                 .await;
                                 break;
                             }
                             // The next request is this one's again, told.
-                            state.next_tool_choice = state.last_tool_choice;
-                            state.once_ceiling = state.last_once_ceiling;
+                            run.state.next_tool_choice = run.state.last_tool_choice;
+                            run.state.once_ceiling = run.state.last_once_ceiling;
                             super::finish::nudge(
-                                &events,
-                                &mut history,
+                                &run.events,
+                                &mut run.history,
                                 crate::NudgeKind::CallCut,
                                 note,
                             )
@@ -504,12 +492,12 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                     .map(|call| call.name.as_str())
                     .collect::<Vec<_>>()
                     .join(", ");
-                if state.budgets.truncated_resends < TRUNCATED_RESEND_LIMIT {
-                    state.budgets.truncated_resends += 1;
-                    state.next_tool_choice = state.last_tool_choice;
-                    state.once_ceiling = state.last_once_ceiling;
+                if run.state.budgets.truncated_resends < TRUNCATED_RESEND_LIMIT {
+                    run.state.budgets.truncated_resends += 1;
+                    run.state.next_tool_choice = run.state.last_tool_choice;
+                    run.state.once_ceiling = run.state.last_once_ceiling;
                     tracing::warn!(
-                        run_id = %state.run_id,
+                        run_id = %run.state.run_id,
                         step = iteration_n,
                         tools = %calling,
                         "the stream broke during a tool call; sending the request again"
@@ -517,7 +505,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                     // The text streamed before the call is streamed again by
                     // the retry: mark this copy a draft.
                     if !text_buf.trim().is_empty() {
-                        events
+                        run.events
                             .send(RunEvent::FinishRejected {
                                 capability: RUN_LOOP_NAME.to_string(),
                                 reason:
@@ -531,7 +519,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                     }
                     // The same request goes again, nothing added: the calls
                     // it was writing are discarded, and the trace says so.
-                    events
+                    run.events
                         .send(RunEvent::Nudged {
                             kind: crate::NudgeKind::Resent,
                             text: None,
@@ -542,17 +530,23 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                 }
                 // Keep what it wrote, without the broken call, so the history
                 // it returns stays valid.
-                history.push(build_assistant_message(think_blocks, text_buf, &[]));
-                backfill_placeholder(&mut history);
+                run.history
+                    .push(build_assistant_message(think_blocks, text_buf, &[]));
+                backfill_placeholder(&mut run.history);
                 let ending = TurnIncomplete {
                     reason: IncompleteReason::Truncated,
                     promised: calling,
-                    recovery_spent: state.recovering,
+                    recovery_spent: run.state.recovering,
                 };
-                state.terminal_history_event =
+                run.state.terminal_history_event =
                     Some((history::HistoryKind::TurnIncomplete, ending.summary()));
-                self.end_incomplete(&events, &state.total_usage, &state.run_id, ending)
-                    .await;
+                self.end_incomplete(
+                    &run.events,
+                    &run.state.total_usage,
+                    &run.state.run_id,
+                    ending,
+                )
+                .await;
                 break;
             }
 
@@ -565,15 +559,13 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             if let Err(e) = stream_result {
                 // An overflow that ends the turn after a pass ran says what
                 // became of the pass, as a refusal before sending does.
-                let e = match (&e, state.in_turn_pass.refusal_words()) {
+                let e = match (&e, run.state.in_turn_pass.refusal_words()) {
                     (AgentError::Model(model::ModelError::ContextOverflow { .. }), Some(pass)) => {
                         AgentError::Budget(super::request_cycle::overflow_after_pass(pass))
                     }
                     _ => e,
                 };
-                if let Some(ctx) =
-                    self.hook_ctx(&deps, iteration_n, &state.total_usage, &state.run_id)
-                {
+                if let Some(ctx) = run.hook_ctx() {
                     let mut event = history::HistoryEvent::new(
                         &ctx.session_id,
                         &ctx.run_id,
@@ -583,7 +575,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                     event.summary = Some(e.to_string());
                     append_history_event(&ctx, event).await;
                 }
-                after_turn_guard.run().await;
+                run.teardown.run().await;
                 return Err(e);
             }
 
@@ -599,12 +591,14 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             // the server took that for a call and it was not one, so it is
             // not recovered into one either.
             if calls.is_empty()
-                && !state.call_text_restored
-                && state.recovered_calls < RECOVERED_CALL_LIMIT
+                && !run.state.call_text_restored
+                && run.state.recovered_calls < RECOVERED_CALL_LIMIT
             {
-                if let Some((name, args)) = recover_tool_call(&text_buf, &state.valid_tool_names) {
-                    state.recovered_calls += 1;
-                    let id = format!("recovered-{}", state.recovered_calls);
+                if let Some((name, args)) =
+                    recover_tool_call(&text_buf, &run.state.valid_tool_names)
+                {
+                    run.state.recovered_calls += 1;
+                    let id = format!("recovered-{}", run.state.recovered_calls);
                     calls.push(StreamedCall::whole(id, name, args));
                 }
             }
@@ -612,7 +606,8 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             // Assemble the assistant message for this completed turn from
             // the accumulated thinking/text/tool-call stream state (see
             // [`build_assistant_message`]).
-            history.push(build_assistant_message(think_blocks, text_buf, &calls));
+            run.history
+                .push(build_assistant_message(think_blocks, text_buf, &calls));
 
             // No tool calls → end turn. Phase 2 — the four free-text
             // terminal-end policies, collapsed onto a returned action enum
@@ -620,31 +615,31 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             if calls.is_empty() {
                 match self
                     .handle_terminal_text(
-                        &deps,
-                        &mut state,
+                        &run.deps,
+                        &mut run.state,
                         last_stop.clone(),
-                        &mut history,
-                        &events,
-                        &output,
+                        &mut run.history,
+                        &run.events,
+                        &run.tools.output,
                         finish_tool,
                     )
                     .await
                 {
                     TerminalAction::Continue => continue,
                     TerminalAction::Finish => {
-                        state.terminal_history_event = Some((
+                        run.state.terminal_history_event = Some((
                             history::HistoryKind::TurnCompleted,
                             "turn completed".to_string(),
                         ));
                         break;
                     }
                     TerminalAction::Abort(err) => {
-                        state.terminal_history_event =
+                        run.state.terminal_history_event =
                             Some((history::HistoryKind::TurnErrored, err.to_string()));
                         break;
                     }
                     TerminalAction::Incomplete(ending) => {
-                        state.terminal_history_event =
+                        run.state.terminal_history_event =
                             Some((history::HistoryKind::TurnIncomplete, ending.summary()));
                         break;
                     }
@@ -654,8 +649,8 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             // limit before it is no longer the start of an answer, and an
             // answer it gives next comes after more work than a sent-back
             // one's rewrite (`bounce`).
-            state.continued_text.clear();
-            state.sent_back.moved_on();
+            run.state.continued_text.clear();
+            run.state.sent_back.moved_on();
 
             // `_return_output` is terminal: when the model calls it (possibly
             // alongside real tools in the same assistant turn), the structured
@@ -670,26 +665,24 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             if let Some(ret) = calls.iter().position(|call| call.name == finish_tool) {
                 match self
                     .handle_return_output(
-                        &deps,
+                        &run.deps,
                         iteration_n,
-                        &state.total_usage,
+                        &run.state.total_usage,
                         last_stop.clone(),
-                        &mut history,
-                        &events,
+                        &mut run.history,
+                        &run.events,
                         finish_tool,
-                        &output,
+                        &run.tools.output,
                         &calls,
                         ret,
-                        &mut state.budgets,
-                        &state.run_id,
+                        &mut run.state.budgets,
+                        &run.state.run_id,
                     )
                     .await
                 {
                     ReturnAction::Continue => continue,
                     ReturnAction::Finish => {
-                        if let Some(ctx) =
-                            self.hook_ctx(&deps, iteration_n, &state.total_usage, &state.run_id)
-                        {
+                        if let Some(ctx) = run.hook_ctx() {
                             let mut event = history::HistoryEvent::new(
                                 &ctx.session_id,
                                 &ctx.run_id,
@@ -699,13 +692,11 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                             event.summary = Some("structured output accepted".to_string());
                             append_history_event(&ctx, event).await;
                         }
-                        after_turn_guard.run().await;
-                        return Ok(history.snapshot());
+                        run.teardown.run().await;
+                        return Ok(run.history.snapshot());
                     }
                     ReturnAction::Abort(e) => {
-                        if let Some(ctx) =
-                            self.hook_ctx(&deps, iteration_n, &state.total_usage, &state.run_id)
-                        {
+                        if let Some(ctx) = run.hook_ctx() {
                             let mut event = history::HistoryEvent::new(
                                 &ctx.session_id,
                                 &ctx.run_id,
@@ -715,7 +706,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                             event.summary = Some(e.to_string());
                             append_history_event(&ctx, event).await;
                         }
-                        after_turn_guard.run().await;
+                        run.teardown.run().await;
                         return Err(e);
                     }
                 }
@@ -726,27 +717,33 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             // [`run_tool_calls`]).
             let batch = self
                 .run_tool_calls(
-                    &deps,
+                    &run.deps,
                     iteration_n,
-                    &state.total_usage,
+                    &run.state.total_usage,
                     &iter_span,
-                    &events,
+                    &run.events,
                     &calls,
-                    &mut state.memory,
-                    &mut state.gathering,
-                    &mut state.edit_streaks,
-                    &state.advertised,
-                    &state.run_id,
+                    &mut run.state.memory,
+                    &mut run.state.gathering,
+                    &mut run.state.edit_streaks,
+                    &run.state.advertised,
+                    &run.state.run_id,
                     &std::collections::HashMap::new(),
                 )
                 .await;
 
             if let Some(last) = calls.last() {
-                state.last_tool = self.resolve_tool_name(&last.name).to_string();
+                run.state.last_tool = self.resolve_tool_name(&last.name).to_string();
             }
 
             if self
-                .settle_batch(&deps, &mut state, &mut history, batch, &events)
+                .settle_batch(
+                    &run.deps,
+                    &mut run.state,
+                    &mut run.history,
+                    batch,
+                    &run.events,
+                )
                 .await
                 .is_break()
             {
@@ -758,35 +755,45 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             // row, the turn ends incomplete with those results kept.
             if let Some((ending, note, spent)) = cut_ending {
                 if spent {
-                    state.terminal_history_event =
+                    run.state.terminal_history_event =
                         Some((history::HistoryKind::TurnIncomplete, ending.summary()));
-                    self.end_incomplete(&events, &state.total_usage, &state.run_id, ending)
-                        .await;
+                    self.end_incomplete(
+                        &run.events,
+                        &run.state.total_usage,
+                        &run.state.run_id,
+                        ending,
+                    )
+                    .await;
                     break;
                 }
-                if state.reporting.is_none() {
-                    super::finish::nudge(&events, &mut history, crate::NudgeKind::CallCut, note)
-                        .await;
+                if run.state.reporting.is_none() {
+                    super::finish::nudge(
+                        &run.events,
+                        &mut run.history,
+                        crate::NudgeKind::CallCut,
+                        note,
+                    )
+                    .await;
                 }
             }
         }
 
         // A one-shot run ends the process with the turn: a job the model did
         // not end is stopped, with a notice.
-        self.end_one_shot_job(&deps, &state, &events).await;
+        self.end_one_shot_job(&run.deps, &run.state, &run.events)
+            .await;
 
         // Normal end of turn (every `break` above falls through to here): run
         // teardown before returning so it completes deterministically.
-        if let (Some(ctx), Some((kind, summary))) = (
-            self.hook_ctx(&deps, state.iteration, &state.total_usage, &state.run_id),
-            state.terminal_history_event,
-        ) {
+        if let (Some(ctx), Some((kind, summary))) =
+            (run.hook_ctx(), run.state.terminal_history_event)
+        {
             let mut event =
                 history::HistoryEvent::new(&ctx.session_id, &ctx.run_id, ctx.step, kind);
             event.summary = Some(summary);
             append_history_event(&ctx, event).await;
         }
-        after_turn_guard.run().await;
-        Ok(history.snapshot())
+        run.teardown.run().await;
+        Ok(run.history.snapshot())
     }
 }

@@ -4,7 +4,7 @@ use model::{Message, Part, Usage};
 use super::capability_set::BeforeTurnAbort;
 use super::event_sink::Events;
 use super::lifecycle::{append_history_event, truncate_for_history, AfterTurnGuard};
-use super::run_loop::Recovery;
+use super::open_run::Recovery;
 use super::turn_history::{RunMessages, TurnHistory};
 use super::{AgentError, Deps, RunEvent, Runner, TypedOutput};
 
