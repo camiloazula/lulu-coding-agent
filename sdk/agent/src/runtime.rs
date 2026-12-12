@@ -36,6 +36,7 @@ mod call_memory;
 mod capability_set;
 mod context;
 mod cut_reply;
+mod ending;
 mod event_sink;
 pub(crate) mod exact_count;
 mod final_report;

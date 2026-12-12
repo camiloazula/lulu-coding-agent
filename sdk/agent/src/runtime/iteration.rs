@@ -8,6 +8,7 @@ use model::LimitSource;
 
 use crate::effort::Ceiling;
 
+use super::ending::Ending;
 use super::finish::end_incomplete;
 use super::open_run::OpenRun;
 use super::quoted_call::took_text_for_a_call;
@@ -414,7 +415,7 @@ pub(super) async fn recover_thinking_stop<D: Deps>(
     step: u32,
     stop: ThinkingStop,
     drafted: &str,
-) -> bool {
+) -> Option<Ending> {
     let recovery = run.state.last_thinking_recovery;
     let lowered = match recovery {
         ThinkingRecovery::SteppedDown { to } => Ceiling::Level(to),
@@ -426,15 +427,16 @@ pub(super) async fn recover_thinking_stop<D: Deps>(
         if run.state.budgets.thinking_stops >= super::THINKING_STOP_LIMIT {
             // Not a cut counted with the others: calls cut before it
             // would turn the reason into the mixed `CutOff`.
-            end_on_thinking_stop(
-                run,
-                step,
-                stop,
-                drafted,
-                super::incomplete::IncompleteReason::ThinkingStopped,
-            )
-            .await;
-            return true;
+            return Some(
+                end_on_thinking_stop(
+                    run,
+                    step,
+                    stop,
+                    drafted,
+                    super::incomplete::IncompleteReason::ThinkingStopped,
+                )
+                .await,
+            );
         }
     }
     let scale = run
@@ -452,7 +454,7 @@ pub(super) async fn recover_thinking_stop<D: Deps>(
     }
     run.state.next_tool_choice = run.state.last_tool_choice;
     name_thinking_stop(run, step, stop, recovery, drafted).await;
-    false
+    None
 }
 
 /// A stream was stopped while the model was thinking on a request that
@@ -463,7 +465,7 @@ pub(super) async fn recover_thinking_stop<D: Deps>(
 /// recorded; an assistant message that says so stands where it was, so
 /// that the note is not a second user message in a row. A second stop in
 /// a row ends the turn incomplete, with the results of the calls that ran
-/// kept; `true` when it did. While the turn is asked for its final report
+/// kept, and its ending is returned. While the turn is asked for its final report
 /// nothing is counted and nothing is added: the request goes again as it
 /// was, and the report's own request limit bounds it.
 pub(super) async fn tell_thinking_stopped<D: Deps>(
@@ -471,21 +473,20 @@ pub(super) async fn tell_thinking_stopped<D: Deps>(
     step: u32,
     stop: ThinkingStop,
     drafted: &str,
-) -> bool {
+) -> Option<Ending> {
     // The request that was stopped goes again as it was.
     run.state.next_tool_choice = run.state.last_tool_choice;
     run.state.once_ceiling = run.state.last_once_ceiling;
     if run.state.reporting.is_some() {
         name_thinking_stop(run, step, stop, ThinkingRecovery::Again, drafted).await;
-        return false;
+        return None;
     }
     let reason = run
         .state
         .budgets
         .count_cut(super::incomplete::IncompleteReason::ThinkingStopped);
     if run.state.budgets.cuts_in_a_row >= super::CUT_REPLY_LIMIT {
-        end_on_thinking_stop(run, step, stop, drafted, reason).await;
-        return true;
+        return Some(end_on_thinking_stop(run, step, stop, drafted, reason).await);
     }
     name_thinking_stop(run, step, stop, ThinkingRecovery::Told, drafted).await;
     run.history
@@ -496,7 +497,7 @@ pub(super) async fn tell_thinking_stopped<D: Deps>(
         stop.note(!run.state.continued_text.is_empty()),
     )
     .await;
-    false
+    None
 }
 
 /// The thinking was stopped once too often: name the stop and end the
@@ -507,16 +508,14 @@ async fn end_on_thinking_stop<D: Deps>(
     stop: ThinkingStop,
     drafted: &str,
     reason: super::incomplete::IncompleteReason,
-) {
+) -> Ending {
     name_thinking_stop(run, step, stop, ThinkingRecovery::Ended, drafted).await;
     let ending = super::TurnIncomplete {
         reason,
         promised: String::new(),
         recovery_spent: run.state.recovering,
     };
-    run.state.terminal_history_event =
-        Some((history::HistoryKind::TurnIncomplete, ending.summary()));
-    end_incomplete(run, ending).await;
+    Ending::Incomplete(end_incomplete(run, ending).await)
 }
 
 /// Log a thinking stop, mark the text the stream showed first a draft,
