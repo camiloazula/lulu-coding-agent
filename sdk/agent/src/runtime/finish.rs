@@ -6,6 +6,7 @@ use super::capability_set::FinishVeto;
 use super::event_sink::Events;
 use super::incomplete::{first_line, promised_action, IncompleteReason, TurnIncomplete};
 use super::lifecycle::{append_history_event, truncate_for_history};
+use super::output_spec::OutputSpec;
 use super::run_state::{RetryBudgets, RunState};
 use super::stream::StreamedCall;
 use super::tool_recovery::{announces_action, looks_like_tool_call, StallSignal};
@@ -134,7 +135,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         last_stop: Option<StopReason>,
         history: &mut TurnHistory,
         events: &Events<O>,
-        use_structured: bool,
+        output: &OutputSpec<O>,
         finish_tool: &str,
     ) -> TerminalAction {
         let iteration_n = state.iteration;
@@ -142,7 +143,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         let total_usage = &total_usage;
         let run_id = state.run_id.clone();
         let run_id = run_id.as_str();
-        if use_structured {
+        if output.finish.is_some() {
             let budgets = &mut state.budgets;
             // Structured output expected but the model didn't call
             // `_return_output`. With repair budget left, nudge it to
@@ -465,7 +466,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             events.send(RunEvent::TextDelta(note)).await;
         }
 
-        match serde_json::from_value::<O>(serde_json::Value::String(text)) {
+        match output.decode(serde_json::Value::String(text)) {
             Ok(output) => {
                 events.send(RunEvent::FinalOutput(output)).await;
                 events
@@ -510,7 +511,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         history: &mut TurnHistory,
         events: &Events<O>,
         finish_tool: &str,
-        finish_schema: Option<&serde_json::Value>,
+        output: &OutputSpec<O>,
         calls: &[StreamedCall],
         ret: usize,
         budgets: &mut RetryBudgets,
@@ -531,14 +532,19 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         // object, `"false"`, `"None"`, …) to the schema's declared types
         // before the strict decode, so a model that emits valid content
         // in a loose encoding isn't bounced into a needless repair.
-        if let Some(schema) = finish_schema {
+        // The schema is the finish tool's, as the model was offered it.
+        if let Some(schema) = output
+            .finish
+            .as_ref()
+            .and_then(|finish| finish.schema.as_ref())
+        {
             value = model::coerce_loose_args(value, schema);
         }
         // A string view of the (coerced) structured output for the
         // finish-time validators, captured before `from_value` consumes
         // `value`.
         let value_str = value.to_string();
-        match serde_json::from_value::<O>(value) {
+        match output.decode(value) {
             Ok(output) => {
                 // before_finish gates the structured terminal path too
                 // (the free-text path fires it above), so a grounding /

@@ -10,8 +10,9 @@
 //! [`Runner`] is generic over an output type `O`. Production builds only ever
 //! instantiate `Runner<CapabilityContext, String>` (free text), so the
 //! structured-output machinery — the synthetic `_return_output` finish tool
-//! (built by `return_output_tool`), the `use_structured` branch in the
-//! run loop, the terminal decode + [`model::coerce_loose_args`] coercion, and
+//! and the decode of an answer (both in `OutputSpec`, worked out once per
+//! run), the structured branch of the run loop, the
+//! [`model::coerce_loose_args`] coercion, and
 //! the repair ladder ([`RunnerBuilder::max_repair_attempts`]) — is exercised
 //! today only by this module's unit tests. It is **kept deliberately** as the
 //! runtime foundation for typed model output (the project's structured-I/O
@@ -44,6 +45,7 @@ mod incomplete;
 mod iteration;
 mod job_news;
 mod lifecycle;
+mod output_spec;
 mod poison;
 mod polling;
 mod print_only;
