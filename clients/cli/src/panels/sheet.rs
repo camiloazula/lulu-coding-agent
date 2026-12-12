@@ -967,7 +967,7 @@ impl Sheet {
     /// most [`SCREEN_SHARE_PERCENT`] of it. On a short screen, where that
     /// share cannot hold every part of the sheet and [`SHORT_LIST_ROWS`] of
     /// its list, it asks for all of its rows instead, and the live area gives
-    /// it what it has (`tui::ChromeLayout::heights_within`). `None`: no
+    /// it what it has (`tui::chrome::ChromeLayout::heights_within`). `None`: no
     /// screen is known, so no share applies.
     pub(crate) fn height_on(&self, screen_rows: Option<u16>) -> u16 {
         let whole = self.height();

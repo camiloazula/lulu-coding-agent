@@ -335,7 +335,7 @@ Heights: a sheet takes at most 60% of the screen. When 60% cannot hold its
 parts and five list rows the terminal is short for it, and it asks for all
 its rows; the live area then gives it everything but the input box and its
 status row. Short of rows the live area gives up, in order
-(`tui::ChromeLayout::shrink_order`): the live block (the reasoning's tail
+(`tui::chrome::ChromeLayout::shrink_order`): the live block (the reasoning's tail
 first, its oldest rows, then the block's top rows), a list above its least
 height, blank rows and the box's rule (which keeps no row),
 queued messages, the shell card's

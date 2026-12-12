@@ -101,9 +101,9 @@ fn no_tool_name_is_a_literal_outside_tool_identity() {
     // actions (`ctrl+e edit`, `enter run`, the key that stops a turn) and the
     // highlighter's `bash` fence language, never a tool.
     let other_senses = [
-        ("keymap.rs", "edit", "Self::Edit => \"edit\""),
-        ("keymap.rs", "run", "Self::Run => \"run\""),
-        ("keymap.rs", "stop", "Self::Stop => \"stop\""),
+        ("keymap/key.rs", "edit", "Self::Edit => \"edit\""),
+        ("keymap/key.rs", "run", "Self::Run => \"run\""),
+        ("keymap/key.rs", "stop", "Self::Stop => \"stop\""),
         ("markdown/highlighter.rs", "bash", "=> Some(Lang::Bash)"),
     ];
     let other_sense = |file: &str, literal: &str, code: &str| {
