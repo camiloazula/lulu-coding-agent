@@ -3,8 +3,10 @@ use model::Message;
 
 use super::cut_reply::CutKind;
 use super::event_sink::Events;
-use super::final_report::{held_results, ReportFor, REPORT_REQUEST_LIMIT};
-use super::finish::{ReturnAction, TerminalAction};
+use super::final_report::{end_with_summary, held_results, ReportFor, REPORT_REQUEST_LIMIT};
+use super::finish::{
+    end_incomplete, handle_return_output, handle_terminal_text, ReturnAction, TerminalAction,
+};
 use super::incomplete::{IncompleteReason, TurnIncomplete};
 use super::iteration::{
     compact_in_turn, process_iteration, recover_thinking_stop, IterationOutcome, ThinkingStop,
@@ -181,8 +183,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             }
             if let Some(why) = run.state.reporting {
                 if run.state.report_requests >= REPORT_REQUEST_LIMIT {
-                    self.end_with_summary(&mut run.state, &mut run.history, why, &run.events)
-                        .await;
+                    end_with_summary(&mut run, why).await;
                     break;
                 }
                 run.state.report_requests += 1;
@@ -356,13 +357,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                     };
                     run.state.terminal_history_event =
                         Some((history::HistoryKind::TurnIncomplete, ending.summary()));
-                    self.end_incomplete(
-                        &run.events,
-                        &run.state.total_usage,
-                        &run.state.run_id,
-                        ending,
-                    )
-                    .await;
+                    end_incomplete(&run, ending).await;
                     break;
                 }
                 if stream_result.is_ok() && !calls.is_empty() {
@@ -377,8 +372,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                         .push(build_assistant_message(think_blocks, text_buf, &[]));
                     backfill_placeholder(&mut run.history);
                 }
-                self.end_with_summary(&mut run.state, &mut run.history, why, &run.events)
-                    .await;
+                end_with_summary(&mut run, why).await;
                 break;
             }
 
@@ -435,13 +429,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                             if spent {
                                 run.state.terminal_history_event =
                                     Some((history::HistoryKind::TurnIncomplete, ending.summary()));
-                                self.end_incomplete(
-                                    &run.events,
-                                    &run.state.total_usage,
-                                    &run.state.run_id,
-                                    ending,
-                                )
-                                .await;
+                                end_incomplete(&run, ending).await;
                                 break;
                             }
                             // The next request is this one's again, told.
@@ -520,13 +508,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                 };
                 run.state.terminal_history_event =
                     Some((history::HistoryKind::TurnIncomplete, ending.summary()));
-                self.end_incomplete(
-                    &run.events,
-                    &run.state.total_usage,
-                    &run.state.run_id,
-                    ending,
-                )
-                .await;
+                end_incomplete(&run, ending).await;
                 break;
             }
 
@@ -593,18 +575,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             // terminal-end policies, collapsed onto a returned action enum
             // (see [`handle_terminal_text`]).
             if calls.is_empty() {
-                match self
-                    .handle_terminal_text(
-                        &run.deps,
-                        &mut run.state,
-                        last_stop.clone(),
-                        &mut run.history,
-                        &run.events,
-                        &run.tools.output,
-                        finish_tool,
-                    )
-                    .await
-                {
+                match handle_terminal_text(&mut run, last_stop.clone()).await {
                     TerminalAction::Continue => continue,
                     TerminalAction::Finish => {
                         run.state.terminal_history_event = Some((
@@ -643,23 +614,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             // marked superseded so their pairing is satisfied without running
             // side effects we'd then have to reconcile with the final output.
             if let Some(ret) = calls.iter().position(|call| call.name == finish_tool) {
-                match self
-                    .handle_return_output(
-                        &run.deps,
-                        iteration_n,
-                        &run.state.total_usage,
-                        last_stop.clone(),
-                        &mut run.history,
-                        &run.events,
-                        finish_tool,
-                        &run.tools.output,
-                        &calls,
-                        ret,
-                        &mut run.state.budgets,
-                        &run.state.run_id,
-                    )
-                    .await
-                {
+                match handle_return_output(&mut run, last_stop.clone(), &calls, ret).await {
                     ReturnAction::Continue => continue,
                     ReturnAction::Finish => {
                         if let Some(ctx) = run.hook_ctx() {
@@ -737,13 +692,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                 if spent {
                     run.state.terminal_history_event =
                         Some((history::HistoryKind::TurnIncomplete, ending.summary()));
-                    self.end_incomplete(
-                        &run.events,
-                        &run.state.total_usage,
-                        &run.state.run_id,
-                        ending,
-                    )
-                    .await;
+                    end_incomplete(&run, ending).await;
                     break;
                 }
                 if run.state.reporting.is_none() {
