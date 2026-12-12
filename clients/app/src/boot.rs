@@ -2,8 +2,9 @@
 //! the registry, the bundle, and the agent's op and event channels.
 //!
 //! The steps the TUI takes before it starts, through the same SDK calls: the
-//! registry from `lulu_sdk::capabilities`, the keys and their notices from
-//! `agent::boot_keys`. The home is `LULU_HOME` or `~/.lulu`, keys come from
+//! registry from `lulu_sdk::capabilities`, the logs and the capture switches
+//! the user saved from `lulu_sdk::boot::services`, the keys and their notices
+//! from `agent::boot_keys`. The home is `LULU_HOME` or `~/.lulu`, keys come from
 //! the OS keyring under the home's service, or the environment when the user's
 //! config says `key_store: env` (`LULU_KEYRING` as in the TUI), and nothing here
 //! writes a config file. The agents themselves are started by the [`Fleet`], the first one here and the
@@ -145,9 +146,9 @@ async fn boot_from(
         mcp: mcp.clone(),
     };
 
-    let logs = storage.logs();
     let folder = workspace.clone();
-    let (cfg, global, ignored, telemetry) = tokio::task::spawn_blocking(move || {
+    let start_storage = storage.clone();
+    let (cfg, global, ignored, services) = tokio::task::spawn_blocking(move || {
         let global = global.unwrap_or_else(agent::config::load_global_config);
         // The project config of the workspace itself, not of the folder the
         // process happens to run in (the Finder starts an app in `/`).
@@ -164,11 +165,15 @@ async fn boot_from(
                 .and_then(|file| file.ignored(&global, &read.config).api_keys),
         );
         let cfg = read.config;
-        let telemetry = agent::telemetry::init(&cfg, &logs);
-        (cfg, global, ignored, telemetry)
+        // The logs, then the capture switches the user saved, as the TUI's
+        // start applies them.
+        let services = lulu_sdk::boot::services(&start_storage, &cfg);
+        (cfg, global, ignored, services)
     })
     .await?;
-    let telemetry = telemetry.map_err(|error| anyhow::anyhow!("logging: {error}"))?;
+    let telemetry = services
+        .map_err(|error| anyhow::anyhow!("logging: {error}"))?
+        .telemetry;
     let (cfg, global, mut notices) =
         agent::boot_keys::prepare_off_thread(cfg, global, keys, &ignored, None)
             .await
