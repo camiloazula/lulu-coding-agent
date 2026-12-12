@@ -35,7 +35,7 @@ mod worktree;
 
 use agent::{Agent, AgentOp};
 use anyhow::{anyhow, Result};
-use args::{Cli, Command, EngineCommand, KeysCommand};
+use args::{Cli, Command};
 use modes::one_shot::{one_shot_session, run_one_shot, set_one_shot_permission_mode};
 use modes::tui::{spawn_languages_walk, welcome_languages};
 use shutdown::{
@@ -55,23 +55,8 @@ async fn main() -> Result<std::process::ExitCode> {
     // never returns from here.
     capability_io::sandbox::enter();
     let cli = Cli::parse_validated();
-    // `lulu keys forget` works out the keyring service of a home from its path
-    // alone, so it runs before the home is chosen (that creates the folder):
-    // `--home X` must not create X nor touch the home in force.
-    if let Some(Command::Keys(KeysCommand::Forget {
-        service,
-        yes,
-        providers,
-    })) = &cli.command
-    {
-        let (providers, accounts) = keys_forget::split_named(providers);
-        return Ok(keys_forget::run(&keys_forget::Forget {
-            service: service.clone(),
-            home: cli.home.clone(),
-            providers,
-            accounts,
-            yes: *yes,
-        }));
+    if let Some(code) = startup::early::before_home(&cli) {
+        return Ok(code);
     }
     // The home is chosen before anything reads a location (the config file,
     // the sessions, the logs): the flag, else `LULU_HOME`, else `~/.lulu`.
@@ -79,64 +64,20 @@ async fn main() -> Result<std::process::ExitCode> {
         eprintln!("lulu: {}", sanitize::sanitize_text(&error));
         return Ok(std::process::ExitCode::from(2));
     }
-    // `lulu keys set` keeps a server's secret under the home in force, so it
-    // runs once the home is chosen.
-    if let Some(Command::Keys(KeysCommand::Set { account })) = &cli.command {
-        return Ok(keys_set::run(account));
+    if let Some(code) = startup::early::without_agent(&cli).await {
+        return Ok(code);
     }
-    // `lulu plugin` works on plugin folders and the config alone: no session,
-    // no agent, no worktree.
-    if let Some(Command::Plugin(command)) = &cli.command {
-        return Ok(plugin_command::run(command).await);
-    }
-    // `--worktree`: the session lives in a worktree of the folder lulu started
-    // in, so the process moves there before anything reads the working
-    // directory (the project config, the tools' workspace, the saved `cwd`).
-    let mut made_worktree = None;
-    if cli.worktree {
-        match tokio::task::spawn_blocking(worktree::enter).await {
-            Ok(Ok(made)) => {
-                eprintln!(
-                    "lulu: {}",
-                    sanitize::sanitize_text(&worktree::announced(&made))
-                );
-                made_worktree = Some(made);
-            }
-            Ok(Err(refusal)) => {
-                eprintln!("lulu: {}", sanitize::sanitize_text(&refusal));
-                return Ok(std::process::ExitCode::from(2));
-            }
-            Err(error) => return Err(anyhow!("making the worktree failed unexpectedly: {error}")),
-        }
-    }
+    let made_worktree = match startup::place::enter_worktree(&cli).await? {
+        Ok(made) => made,
+        Err(code) => return Ok(code),
+    };
     // Register all terminating signals before startup can create background
     // capability resources. The stream is threaded through every frontend so
     // ACP, one-shot, pre-TUI setup, and the interactive terminal all converge
     // on awaited Agent teardown instead of taking the OS default exit path.
     let mut termination = runtime::terminal::TerminationSignals::install();
-    // `lulu engine check` needs only the config: no session, no agent.
-    if let Some(Command::Engine(EngineCommand::Check {
-        base_url,
-        record,
-        efforts,
-    })) = &cli.command
-    {
-        // Every start announces an `api_key:` line a config file still holds,
-        // this one too (it saves nothing, so no line is lost): on stderr, where
-        // the report on stdout stays clean.
-        let ignored_keys = tokio::task::spawn_blocking(agent::config::ignored_api_keys)
-            .await
-            .map_err(|error| anyhow!("reading the config files failed unexpectedly: {error}"))?;
-        for notice in agent::boot_keys::ignored_key_notices(&ignored_keys) {
-            eprintln!("{notice}");
-        }
-        return engine_check::run(
-            cli.model.clone(),
-            base_url.clone(),
-            record.clone(),
-            *efforts,
-        )
-        .await;
+    if let Some(code) = startup::early::engine_check(&cli).await? {
+        return Ok(code);
     }
 
     // Lulu asks for its own defaults: config, transcripts and logs all live

@@ -1,6 +1,9 @@
-//! The start-up helpers: the agent build thread, the io capability and the boot notices.
+//! The start-up: the exits before an agent exists, where the session runs, and its helpers.
 
 use crate::sanitize;
+
+pub(crate) mod early;
+pub(crate) mod place;
 
 pub(crate) enum StartupBuildResult {
     Finished(Result<agent::AgentBundle, agent::BuildAgentError>),
