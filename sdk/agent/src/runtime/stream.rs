@@ -7,6 +7,7 @@ use super::args_repeat::ArgsRepeatWatch;
 use super::cut_reply::RunCut;
 use super::event_sink::Events;
 use super::stream_watch::{StreamBudget, StreamWatch};
+use super::tool_dispatch::{calling_verb, resolve_tool_name};
 use super::{AgentError, Deps, RunEvent, Runner, TypedOutput};
 
 /// The accumulated state of one consumed model-completion stream, returned by
@@ -343,12 +344,12 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                         if call_by_id(&calls, &id).is_none() {
                             // Shown while its arguments stream: for an edit
                             // or a write, most of the reply.
-                            let verb = self.calling_verb(&name);
+                            let verb = calling_verb(self, &name);
                             events.send(RunEvent::ToolCalling { verb }).await;
                             // Only a call that writes no file, and whose
                             // tool the run knows by identity, is watched
                             // for a loop in its arguments.
-                            let identity = ToolIdentity::parse(self.resolve_tool_name(&name));
+                            let identity = ToolIdentity::parse(resolve_tool_name(self, &name));
                             if let Some(identity) = identity.filter(|tool| !tool.writes_file()) {
                                 args_watch.insert(
                                     id.clone(),

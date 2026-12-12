@@ -1,4 +1,5 @@
 use capabilities_core::history;
+use capabilities_core::jobs::JobBoard;
 use model::Message;
 
 use super::cut_reply::{split_whole_calls, CutKind};
@@ -22,6 +23,7 @@ use super::resume::{plan_resume, run_resumed_calls};
 use super::run_state::{Advertised, RunState};
 use super::stream::{call_by_id, StreamOutcome, StreamStop, StreamedCall};
 use super::tool_calls::{run_tool_calls, settle_batch};
+use super::tool_dispatch::resolve_tool_name;
 use super::tool_recovery::recover_tool_call;
 use super::turn_history::{backfill_placeholder, RunMessages};
 use super::turn_start::{start_turn, TurnOpening, TurnStart};
@@ -97,7 +99,10 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         state.request_count = self.request_count_for(&deps);
         state.last_sent = self.last_sent_for(&deps);
         // Jobs that ended before this run began are no change in it.
-        if let Some(board) = self.job_board(&deps, 0, &state.total_usage, &state.run_id) {
+        let board = self
+            .hook_ctx(&deps, 0, &state.total_usage, &state.run_id)
+            .and_then(|context| JobBoard::existing(&context.session_state));
+        if let Some(board) = board {
             state.memory.jobs_ended(board.ended());
         }
         // A resumed turn is the second strike if it stops again. When the
@@ -642,7 +647,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             .await;
 
             if let Some(last) = calls.last() {
-                run.state.last_tool = self.resolve_tool_name(&last.name).to_string();
+                run.state.last_tool = resolve_tool_name(self, &last.name).to_string();
             }
 
             if settle_batch(&mut run, batch).await.is_break() {

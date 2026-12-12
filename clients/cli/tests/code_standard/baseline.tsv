@@ -755,9 +755,6 @@ expect-too_many_arguments	sdk/agent/src/provider_ops/key_job/write.rs	1
 expect-too_many_arguments	sdk/agent/src/runtime/api.rs	1
 expect-too_many_arguments	sdk/agent/src/runtime/capability_set.rs	1
 expect-too_many_arguments	sdk/agent/src/runtime/stream.rs	1
-expect-too_many_arguments	sdk/agent/src/runtime/tool_dispatch.rs	4
-expect-too_many_arguments	sdk/agent/src/runtime/tool_gate.rs	1
-expect-too_many_arguments	sdk/agent/src/runtime/tool_result.rs	1
 expect-too_many_arguments	sdk/agent/src/session/shell.rs	1
 expect-too_many_arguments	sdk/agent/src/session/turn_flow.rs	1
 expect-too_many_arguments	sdk/agent/src/status_report.rs	1
@@ -889,7 +886,7 @@ foreign-impl	sdk/agent::AgentBundle	2
 foreign-impl	sdk/agent::FinishVeto	1
 foreign-impl	sdk/agent::NodeStatus	1
 foreign-impl	sdk/agent::Outcome	1
-foreign-impl	sdk/agent::Runner	8
+foreign-impl	sdk/agent::Runner	4
 foreign-impl	sdk/agent::RunnerBuilder	1
 foreign-impl	sdk/agent::StreamFilter	1
 foreign-impl	sdk/agent::Trace	1
