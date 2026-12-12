@@ -20,6 +20,7 @@ use std::ops::ControlFlow;
 
 use model::{CallDecision, Decision, Message, Part, Role};
 
+use super::ending::Ending;
 use super::open_run::OpenRun;
 use super::stream::StreamedCall;
 use super::tool_calls::{run_tool_calls, settle_batch};
@@ -113,11 +114,12 @@ pub(super) fn plan_resume(
 
 /// The resumed run's first step: run the pending calls with the caller's
 /// decisions exactly as the loop runs a model's batch, then settle it
-/// (results, guards, a further deferral). `Break` ends the run.
+/// (results, guards, a further deferral). `Break` ends the run on its
+/// ending.
 pub(super) async fn run_resumed_calls<D: Deps>(
     run: &mut OpenRun<'_, D>,
     plan: &ResumePlan,
-) -> ControlFlow<()> {
+) -> ControlFlow<Ending> {
     let iteration_n = run.state.begin_iteration();
     let span = tracing::info_span!(
         "agent.resume",

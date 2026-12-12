@@ -3,7 +3,6 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use capabilities_core::budget::RequestCount;
-use capabilities_core::history;
 use model::{ToolChoice, ToolDef, Usage};
 
 use crate::effort::Ceiling;
@@ -136,7 +135,6 @@ pub(super) struct RunState {
     pub(super) own_runs: Vec<String>,
     pub(super) total_usage: Usage,
     pub(super) iteration: u32,
-    pub(super) terminal_history_event: Option<(history::HistoryKind, String)>,
     /// What the guards remember of the calls dispatched: the repeat guard's
     /// counts, the redundant-result guard's bodies, the work ledger and a line
     /// of each result.
@@ -230,7 +228,6 @@ impl RunState {
             run_id,
             total_usage: Usage::default(),
             iteration: 0,
-            terminal_history_event: None,
             memory,
             advertised: Advertised::default(),
             next_tool_choice: ToolChoice::Auto,

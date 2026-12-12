@@ -13,9 +13,9 @@
 //! written for it from what the run recorded of the calls it made
 //! ([`CallMemory::done`]).
 
-use capabilities_core::history;
 use model::{Message, Part, Role, ToolChoice};
 
+use super::ending::Ending;
 use super::finish::end_incomplete;
 use super::incomplete::{IncompleteReason, TurnIncomplete};
 use super::open_run::OpenRun;
@@ -119,7 +119,7 @@ pub(super) async fn begin_report<D: Deps>(run: &mut OpenRun<'_, D>, why: ReportF
 /// No report came from the model (the request failed, or it kept calling
 /// tools, or wrote nothing): write one from what the run recorded, show it
 /// as the model's last words and end the turn incomplete.
-pub(super) async fn end_with_summary<D: Deps>(run: &mut OpenRun<'_, D>, why: ReportFor) {
+pub(super) async fn end_with_summary<D: Deps>(run: &mut OpenRun<'_, D>, why: ReportFor) -> Ending {
     tracing::warn!(
         run_id = %run.state.run_id,
         reason = why.reason().as_str(),
@@ -133,9 +133,7 @@ pub(super) async fn end_with_summary<D: Deps>(run: &mut OpenRun<'_, D>, why: Rep
         promised: why.promised(),
         recovery_spent: run.state.recovering,
     };
-    run.state.terminal_history_event =
-        Some((history::HistoryKind::TurnIncomplete, ending.summary()));
-    end_incomplete(run, ending).await;
+    Ending::Incomplete(end_incomplete(run, ending).await)
 }
 
 /// The report the run writes when the model gives none: why the turn stopped

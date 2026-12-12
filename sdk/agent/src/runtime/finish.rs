@@ -174,7 +174,7 @@ pub(super) async fn handle_terminal_text<D: Deps>(
                 promised: String::new(),
                 recovery_spent: run.state.recovering,
             };
-            return end_incomplete(run, ending).await;
+            return TerminalAction::Incomplete(end_incomplete(run, ending).await);
         }
         run.state.budgets.max_tokens_continues += 1;
         // Only reasoning was written: nothing to continue, and the same
@@ -262,7 +262,7 @@ pub(super) async fn handle_terminal_text<D: Deps>(
                 promised: promised_action(&text),
                 recovery_spent: run.state.recovering,
             };
-            return end_incomplete(run, ending).await;
+            return TerminalAction::Incomplete(end_incomplete(run, ending).await);
         }
         run.state.budgets.stall_nudges += 1;
         run.state.budgets.ran_since_stall_nudge = 0;
@@ -616,13 +616,13 @@ async fn record_finish_veto<D: Deps>(
 }
 
 /// End the turn incomplete: log why, tell the caller with
-/// [`RunEvent::TurnIncomplete`] and close the output with `Done`. The run
-/// loop journals it as [`history::HistoryKind::TurnIncomplete`] when the
-/// turn ends.
+/// [`RunEvent::TurnIncomplete`] and close the output with `Done`, and give
+/// `ending` back for the run to end on (`close` journals it as
+/// [`history::HistoryKind::TurnIncomplete`]).
 pub(super) async fn end_incomplete<D: Deps>(
     run: &OpenRun<'_, D>,
     ending: TurnIncomplete,
-) -> TerminalAction {
+) -> TurnIncomplete {
     tracing::warn!(
         run_id = run.state.run_id.as_str(),
         reason = ending.reason.as_str(),
@@ -637,7 +637,7 @@ pub(super) async fn end_incomplete<D: Deps>(
             usage: run.state.total_usage.clone(),
         })
         .await;
-    TerminalAction::Incomplete(ending)
+    ending
 }
 
 /// Make a stall nudge visible: log which signal fired, and journal it as

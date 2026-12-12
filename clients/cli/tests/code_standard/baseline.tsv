@@ -1152,7 +1152,7 @@ wide-struct	clients/app/src/views/trace/geometry.rs:Metrics	30
 wide-struct	clients/app/src/views/trace/mod.rs:TraceState	33
 wide-struct	clients/app/src/views/transcript.rs:Paint	22
 wide-struct	clients/cli/src/panels/sheet.rs:Row	24
-wide-struct	sdk/agent/src/runtime/run_state.rs:RunState	31
+wide-struct	sdk/agent/src/runtime/run_state.rs:RunState	30
 wide-struct	sdk/agent/src/runtime/tests.rs:ScriptedModel	26
 wide-struct	sdk/agent/src/turn/transcript.rs:Transcript	26
 wide-struct	sdk/capabilities-core/src/context.rs:CapabilityContext	25

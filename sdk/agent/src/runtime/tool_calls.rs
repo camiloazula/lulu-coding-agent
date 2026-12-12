@@ -8,11 +8,12 @@ use capabilities_core::guard_paths::{canonical, tool_home};
 use capabilities_core::sandbox::hides;
 use capabilities_core::shell_read::{plain_read, MAX_UNRANGED_READ_BYTES};
 use capabilities_core::workspace_fs::{resolve_existing, tool_path, ToolSpelling};
-use capabilities_core::{history, with_note, ShellScope, ToolIdentity};
+use capabilities_core::{with_note, ShellScope, ToolIdentity};
 use model::{Decision, DeferredCall, Message, Part, Role};
 
 use super::call_memory::{CallMemory, SameBody, Settling};
 use super::context::tool_hooks_skip;
+use super::ending::Ending;
 use super::final_report::{begin_report, ReportFor};
 use super::gathering::Call;
 use super::job_news::jobs_ended;
@@ -962,12 +963,11 @@ fn workspace_place<D: Deps>(run: &OpenRun<'_, D>) -> (Vec<PathBuf>, Option<PathB
 /// Record a dispatched batch and decide whether the run goes on: append
 /// the tool-results user message, then end the run deferred if a gate
 /// deferred a call, end it on a stuck repeat loop, or give the gathering
-/// notice. `Break` ends the run; the caller falls through to
-/// the normal end of turn, which journals `state.terminal_history_event`.
+/// notice. `Break` ends the run on its ending.
 pub(super) async fn settle_batch<D: Deps>(
     run: &mut OpenRun<'_, D>,
     batch: ToolBatch,
-) -> ControlFlow<()> {
+) -> ControlFlow<Ending> {
     let batch_ran = batch.ran;
     // A whole iteration of refused repeats, several times over, is a
     // greedy model stuck in the guard's feedback loop; end the turn
@@ -1001,24 +1001,15 @@ pub(super) async fn settle_batch<D: Deps>(
     }
 
     if !batch.deferred.is_empty() {
-        let count = batch.deferred.len();
-        let names = batch
-            .deferred
-            .iter()
-            .map(|call| call.tool_name.as_str())
-            .collect::<Vec<_>>()
-            .join(", ");
-        run.state.terminal_history_event = Some((
-            history::HistoryKind::TurnDeferred,
-            format!("{count} tool call(s) await a decision: {names}"),
-        ));
-        run.events.send(RunEvent::Deferred(batch.deferred)).await;
+        run.events
+            .send(RunEvent::Deferred(batch.deferred.clone()))
+            .await;
         run.events
             .send(RunEvent::Done {
                 usage: run.state.total_usage.clone(),
             })
             .await;
-        return ControlFlow::Break(());
+        return ControlFlow::Break(Ending::Deferred(batch.deferred));
     }
 
     if refused_out {

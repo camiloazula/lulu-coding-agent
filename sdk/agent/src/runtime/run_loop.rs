@@ -1,9 +1,12 @@
+use std::ops::ControlFlow;
+
 use capabilities_core::history;
 use capabilities_core::jobs::JobBoard;
 use model::Message;
 
 use super::context::{all_tool_defs, caller_run_id, hook_ctx, last_sent_for, request_count_for};
 use super::cut_reply::{split_whole_calls, CutKind};
+use super::ending::{close, Ending, JournalLine};
 use super::event_sink::Events;
 use super::final_report::{
     begin_report, end_with_summary, held_results, ReportFor, REPORT_REQUEST_LIMIT,
@@ -15,7 +18,6 @@ use super::incomplete::{IncompleteReason, TurnIncomplete};
 use super::iteration::{
     compact_in_turn, process_iteration, recover_thinking_stop, IterationOutcome, ThinkingStop,
 };
-use super::job_news::end_one_shot_job;
 use super::lifecycle::append_history_event;
 use super::open_run::{OpenRun, RunInput, RunTools};
 use super::output_spec::OutputSpec;
@@ -148,12 +150,12 @@ pub(super) async fn drive<D: Deps>(
     // terminal detection, the repair messages, and the work-ledger skip
     // below.
     let finish_tool = runner.finish_tool_name;
-    loop {
+    let ending = loop {
         // A resumed run's first pass runs the deferred calls; the model
         // loop then continues exactly as after any tool batch.
         if let Some(plan) = resume.take() {
-            if run_resumed_calls(&mut run, &plan).await.is_break() {
-                break;
+            if let ControlFlow::Break(ending) = run_resumed_calls(&mut run, &plan).await {
+                break ending;
             }
             continue;
         }
@@ -176,16 +178,16 @@ pub(super) async fn drive<D: Deps>(
         }
         if let Some(why) = run.state.reporting {
             if run.state.report_requests >= REPORT_REQUEST_LIMIT {
-                end_with_summary(&mut run, why).await;
-                break;
+                break end_with_summary(&mut run, why).await;
             }
             run.state.report_requests += 1;
         }
 
         let (iter_span, stream) = match process_iteration(&mut run).await {
             IterationOutcome::Aborted(history_event) => {
-                run.state.terminal_history_event = history_event;
-                break;
+                break Ending::Failed {
+                    journal: history_event.map(|(kind, summary)| JournalLine { kind, summary }),
+                };
             }
             IterationOutcome::Completed { span, stream } => (span, *stream),
         };
@@ -227,8 +229,10 @@ pub(super) async fn drive<D: Deps>(
             Some(StreamStop::TextRepeated { .. } | StreamStop::Cut(_)) | None => None,
         };
         if let Some(stop) = thinking_stop {
-            if recover_thinking_stop(&mut run, iteration_n, stop, &text_buf).await {
-                break;
+            if let Some(ending) =
+                recover_thinking_stop(&mut run, iteration_n, stop, &text_buf).await
+            {
+                break ending;
             }
             continue;
         }
@@ -346,10 +350,7 @@ pub(super) async fn drive<D: Deps>(
                     promised: why.promised(),
                     recovery_spent: run.state.recovering,
                 };
-                run.state.terminal_history_event =
-                    Some((history::HistoryKind::TurnIncomplete, ending.summary()));
-                end_incomplete(&run, ending).await;
-                break;
+                break Ending::Incomplete(end_incomplete(&run, ending).await);
             }
             if stream_result.is_ok() && !calls.is_empty() {
                 run.history
@@ -363,8 +364,7 @@ pub(super) async fn drive<D: Deps>(
                     .push(build_assistant_message(think_blocks, text_buf, &[]));
                 backfill_placeholder(&mut run.history);
             }
-            end_with_summary(&mut run, why).await;
-            break;
+            break end_with_summary(&mut run, why).await;
         }
 
         // The reply was cut while a call was being written (the length
@@ -417,10 +417,7 @@ pub(super) async fn drive<D: Deps>(
                             .push(build_assistant_message(think_blocks, text_buf, &[]));
                         backfill_placeholder(&mut run.history);
                         if spent {
-                            run.state.terminal_history_event =
-                                Some((history::HistoryKind::TurnIncomplete, ending.summary()));
-                            end_incomplete(&run, ending).await;
-                            break;
+                            break Ending::Incomplete(end_incomplete(&run, ending).await);
                         }
                         // The next request is this one's again, told.
                         run.state.next_tool_choice = run.state.last_tool_choice;
@@ -490,10 +487,7 @@ pub(super) async fn drive<D: Deps>(
                 promised: calling,
                 recovery_spent: run.state.recovering,
             };
-            run.state.terminal_history_event =
-                Some((history::HistoryKind::TurnIncomplete, ending.summary()));
-            end_incomplete(&run, ending).await;
-            break;
+            break Ending::Incomplete(end_incomplete(&run, ending).await);
         }
 
         // Await teardown before propagating: a plain `?` here would return
@@ -559,23 +553,16 @@ pub(super) async fn drive<D: Deps>(
         if calls.is_empty() {
             match handle_terminal_text(&mut run, last_stop.clone()).await {
                 TerminalAction::Continue => continue,
-                TerminalAction::Finish => {
-                    run.state.terminal_history_event = Some((
-                        history::HistoryKind::TurnCompleted,
-                        "turn completed".to_string(),
-                    ));
-                    break;
-                }
+                TerminalAction::Finish => break Ending::Answered,
                 TerminalAction::Abort(err) => {
-                    run.state.terminal_history_event =
-                        Some((history::HistoryKind::TurnErrored, err.to_string()));
-                    break;
+                    break Ending::Failed {
+                        journal: Some(JournalLine {
+                            kind: history::HistoryKind::TurnErrored,
+                            summary: err.to_string(),
+                        }),
+                    };
                 }
-                TerminalAction::Incomplete(ending) => {
-                    run.state.terminal_history_event =
-                        Some((history::HistoryKind::TurnIncomplete, ending.summary()));
-                    break;
-                }
+                TerminalAction::Incomplete(ending) => break Ending::Incomplete(ending),
             }
         }
         // The model moved on to a tool call: text cut off at the length
@@ -644,8 +631,8 @@ pub(super) async fn drive<D: Deps>(
             run.state.last_tool = resolve_tool_name(runner, &last.name).to_string();
         }
 
-        if settle_batch(&mut run, batch).await.is_break() {
-            break;
+        if let ControlFlow::Break(ending) = settle_batch(&mut run, batch).await {
+            break ending;
         }
 
         // The calls that arrived whole have run and their results are in:
@@ -653,28 +640,14 @@ pub(super) async fn drive<D: Deps>(
         // row, the turn ends incomplete with those results kept.
         if let Some((ending, note, spent)) = cut_ending {
             if spent {
-                run.state.terminal_history_event =
-                    Some((history::HistoryKind::TurnIncomplete, ending.summary()));
-                end_incomplete(&run, ending).await;
-                break;
+                break Ending::Incomplete(end_incomplete(&run, ending).await);
             }
             if run.state.reporting.is_none() {
                 super::finish::nudge(&mut run, crate::NudgeKind::CallCut, note).await;
             }
         }
-    }
+    };
 
-    // A one-shot run ends the process with the turn: a job the model did
-    // not end is stopped, with a notice.
-    end_one_shot_job(&run).await;
-
-    // Normal end of turn (every `break` above falls through to here): run
-    // teardown before returning so it completes deterministically.
-    if let (Some(ctx), Some((kind, summary))) = (run.hook_ctx(), run.state.terminal_history_event) {
-        let mut event = history::HistoryEvent::new(&ctx.session_id, &ctx.run_id, ctx.step, kind);
-        event.summary = Some(summary);
-        append_history_event(&ctx, event).await;
-    }
-    run.teardown.run().await;
-    Ok(run.history.snapshot())
+    // Every `break` above ends here.
+    close(run, ending).await
 }
