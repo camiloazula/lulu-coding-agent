@@ -131,17 +131,5 @@ fn clean_notices(notices: Vec<String>) -> Vec<String> {
         .collect()
 }
 
-/// The raw model stream sink `logger.capture_raw_streams` asks for: the
-/// telemetry crate's owner-only, retention-pruned file, or none (the default).
-fn raw_stream_sink(
-    logger: &agent::config::LoggerSettings,
-) -> Option<agent::providers::RawStreamSink> {
-    logger.capture_raw_streams().then(|| {
-        let sink: agent::providers::RawStreamSink =
-            std::sync::Arc::new(agent::telemetry::append_raw_stream);
-        sink
-    })
-}
-
 #[cfg(test)]
 mod tests;

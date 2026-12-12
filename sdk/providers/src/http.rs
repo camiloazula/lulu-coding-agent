@@ -16,7 +16,7 @@ mod test_server;
 #[cfg(test)]
 mod tests;
 
-pub use capture::{set_raw_stream_sink, RawStreamSink};
+pub use capture::{raw_stream_capture_on, set_raw_stream_sink, RawStreamSink};
 pub(crate) use client::build_client;
 #[cfg(test)]
 pub(crate) use client::{build_client_with_idle, STREAM_IDLE_TIMEOUT};

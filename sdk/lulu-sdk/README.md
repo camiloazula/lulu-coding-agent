@@ -97,6 +97,16 @@ instructions.
 - Run turns on `bundle.runner` (you keep the conversation), or put the bundle
   behind the op queue with `Agent::new` (ops in, events out).
 
+`lulu_sdk::boot` is for a client that runs on the Lulu home, as the `lulu`
+terminal does, and is the one part that writes there, in the home and the file
+the client hands in. `boot::services(&storage, &config)` starts the log file
+and span export under `storage.logs()` and applies the capture switches the
+config saved (`telemetry.capture_payloads`, `logger.capture_raw_streams`;
+`boot::apply_capture`), once per process; keep the `Services` it returns alive
+while the client runs. `boot::write_capability_defaults` fills each
+capability's declared defaults into the user's own config and saves the file
+when that added something, unless the file still holds an `api_key:` line.
+
 [`examples/sdk-agent`](../../examples/sdk-agent) is a whole agent in about 50
 lines, with a test that runs it against a loopback fake model.
 

@@ -222,7 +222,11 @@ The seam to understand first is **agent -> capabilities**.
   lulu's crates.
 - `lulu-sdk` - the one crate an agent here depends on (see
   `examples/sdk-agent`): curated `agent` re-exports, `#[tool]`, and a feature
-  per capability (local ones by default).
+  per capability (local ones by default). Its `boot` is what a client's start
+  does before it builds an agent, in the home and file the client hands in:
+  the log file and span export with the saved capture switches applied
+  (`boot::services`), and the capabilities' defaults written into the user's
+  config (`boot::write_capability_defaults`); the TUI's start calls both.
 - `config` - the config schema, `StorageDirs`, and the loader merging the
   home's `config.yaml` with a project's `.lulu/config.yaml`.
   `agent.max_iterations` (user config only) sets the turn's step limit.
@@ -316,7 +320,7 @@ guard release first, then a version bump here.
   names one.
 - **A capability owns its config defaults** (`Capability::default_config`).
   Boot materializes the **global** doc only, and writes no project-scoped key
-  back.
+  back (`lulu_sdk::boot::write_capability_defaults`).
 - **The structured-output path** (`Runner<D, O>`, `_return_output` and the
   repair ladder) has only tests using it today. It is foundation, not dead
   code.

@@ -49,31 +49,16 @@ pub(crate) async fn start(
     // here (the one-shot print, the ACP hand-off and the TUI), so this is the
     // one place that strips what a terminal would obey.
     let mut key_notices = clean_notices(key_notices);
-    // Make the GLOBAL config file explicit: fill each capability's declared
-    // defaults and write it back — but operate on the global doc IN ISOLATION
-    // (not the merged runtime `cfg`), so a project's local provider keys /
-    // capability picks never leak into `~/.lulu/config.yaml`. Persist only when
-    // materialization actually added something, so steady-state boots don't
-    // rewrite the file. (Sampling/context_window have no universal default and
-    // stay unset until set from the `/model` settings drill-in; the heuristic window is not
-    // frozen into the file.)
-    // Not when the global file holds an `api_key:` line: this save would drop it
-    // in the very start that announces it, and it may be the only copy of the
-    // key. The next save the user asks for (or a start without the line) writes
-    // the defaults.
-    let keeps_global_file = ignored_keys.iter().any(|file| file.global);
-    let materialized = agent::capabilities_core::materialize_defaults(&mut global_cfg, &registry);
-    if materialized && !keeps_global_file {
-        // The document takes what the save wrote, which also gives a first start
-        // (no file to read) the record of the file that later saves merge by.
-        if let Ok(settled) = agent::config::save_config_to_path_settling(
-            &agent::config::user_config_path(),
-            &global_cfg,
-            agent::config::Removal::NONE,
-        ) {
-            global_cfg.settle(&settled);
-        }
-    }
+    // Make the GLOBAL config file explicit with each capability's defaults,
+    // from the global doc alone (not the merged runtime `cfg`); the rules,
+    // and why a file with an `api_key:` line is not rewritten, are
+    // `write_capability_defaults`'s.
+    lulu_sdk::boot::write_capability_defaults(
+        &mut global_cfg,
+        &registry,
+        agent::config::user_config_path,
+        &ignored_keys,
+    );
     if let Some(signal) = poll_pending_termination(termination).await {
         hard_exit(signal.exit_code());
     }

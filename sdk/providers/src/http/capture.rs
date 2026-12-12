@@ -21,6 +21,13 @@ pub fn set_raw_stream_sink(sink: Option<RawStreamSink>) {
         .unwrap_or_else(PoisonError::into_inner) = sink;
 }
 
+/// Whether a raw stream sink is installed: each response's raw stream is
+/// being captured.
+#[must_use]
+pub fn raw_stream_capture_on() -> bool {
+    current_sink().is_some()
+}
+
 fn current_sink() -> Option<RawStreamSink> {
     RAW_STREAM_SINK
         .read()
@@ -59,7 +66,7 @@ impl Drop for RawCapture {
 
 #[cfg(test)]
 mod tests {
-    use super::{current_sink, set_raw_stream_sink, RawStreamSink};
+    use super::{current_sink, raw_stream_capture_on, set_raw_stream_sink, RawStreamSink};
     use futures::StreamExt;
     use std::sync::{Arc, Mutex};
 
@@ -70,6 +77,7 @@ mod tests {
     async fn capture_is_off_until_a_sink_is_installed() {
         let _lock = SINK_LOCK.lock().await;
         assert!(current_sink().is_none(), "no sink is installed by default");
+        assert!(!raw_stream_capture_on());
         assert!(super::RawCapture::start("openai", "http://x").is_none());
     }
 
@@ -90,6 +98,7 @@ mod tests {
                 .push((label.to_string(), bytes.to_vec()));
         });
         set_raw_stream_sink(Some(sink));
+        assert!(raw_stream_capture_on());
 
         let response = reqwest::get(format!("{base_url}/stream")).await.unwrap();
         let payloads: Vec<String> = crate::http::sse_data(response, "openai")
@@ -97,6 +106,7 @@ mod tests {
             .collect()
             .await;
         set_raw_stream_sink(None);
+        assert!(!raw_stream_capture_on());
 
         assert_eq!(payloads, ["{\"a\":1}", "{\"b\":2}"]);
         let seen = seen.lock().unwrap();
