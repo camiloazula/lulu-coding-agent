@@ -1040,7 +1040,6 @@ long-file	sdk/agent/src/boot_keys/tests.rs	1
 long-file	sdk/agent/src/bundle.rs	1
 long-file	sdk/agent/src/config_writer.rs	1
 long-file	sdk/agent/src/conversation.rs	1
-long-file	sdk/agent/src/conversation/tests.rs	1
 long-file	sdk/agent/src/effort.rs	1
 long-file	sdk/agent/src/mcp_config.rs	1
 long-file	sdk/agent/src/provider_form.rs	1
@@ -1150,7 +1149,8 @@ poison-recovery	sdk/agent/src/aside/tests.rs	5
 poison-recovery	sdk/agent/src/builder/tests.rs	5
 poison-recovery	sdk/agent/src/bundle/tests/collisions.rs	2
 poison-recovery	sdk/agent/src/bundle/tests/rebuild.rs	12
-poison-recovery	sdk/agent/src/conversation/tests.rs	5
+poison-recovery	sdk/agent/src/conversation/tests/markup.rs	2
+poison-recovery	sdk/agent/src/conversation/tests/stored_answer.rs	3
 poison-recovery	sdk/agent/src/model_ops.rs	6
 poison-recovery	sdk/agent/src/provider_ops/connection_test.rs	2
 poison-recovery	sdk/agent/src/revert_note.rs	3
