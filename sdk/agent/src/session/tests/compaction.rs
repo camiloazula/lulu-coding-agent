@@ -419,7 +419,7 @@ async fn cancel_leaves_history_untouched() {
 }
 
 /// A `Shutdown` arriving mid-pass drops the maintainer future, leaves history
-/// untouched, and asks the caller to end the run loop.
+/// untouched, and asks the caller to end the op loop.
 #[tokio::test]
 async fn shutdown_leaves_history_untouched() {
     let mut fixture = fixture(Some(Arc::new(BlockingCap)), true).await;

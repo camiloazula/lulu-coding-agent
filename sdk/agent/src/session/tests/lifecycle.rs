@@ -335,7 +335,7 @@ async fn out_of_band_shutdown_awaits_teardown_without_an_agent_op() {
     }));
     let (_op_tx, _event_rx, agent_task) = agent.start();
 
-    // Request immediately, before the reactor has to reach its ordinary FIFO.
+    // Request immediately, before the op loop has to reach its ordinary FIFO.
     agent_task.request_shutdown();
     tokio::time::timeout(std::time::Duration::from_secs(1), agent_task)
         .await

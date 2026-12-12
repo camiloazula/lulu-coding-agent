@@ -33,7 +33,7 @@ fn waits_for(found: crate::model_facts::EngineFound) -> bool {
 
 /// Tokio detaches a spawned task when its `JoinHandle` is dropped. Agent
 /// supervisor cancellation instead needs the active model/tool future to be
-/// cancelled with the reactor, so this guard aborts the task on every drop
+/// cancelled with the op loop, so this guard aborts the task on every drop
 /// path (including out-of-band process shutdown).
 struct AbortOnDropTask<T>(tokio::task::JoinHandle<T>);
 
@@ -148,7 +148,7 @@ impl Agent {
     }
 
     /// Run one turn task to completion while multiplexing the agent's control
-    /// ops. The turn runs on a separate task so the run loop can keep draining
+    /// ops. The turn runs on a separate task so the op loop can keep draining
     /// Cancel / Shutdown / `ApprovalResponse` while it streams; without this the
     /// loop would wedge on the `await` and `Cancel` would queue forever. The
     /// agent's tool approvals route through the approval channel on the turn's
@@ -210,7 +210,7 @@ impl Agent {
             }
             // Hard kill: abort so a wedged model doesn't keep the agent alive,
             // await the abort so its future tree has been dropped, then let the
-            // caller end the run loop and tear down capability resources.
+            // caller end the op loop and tear down capability resources.
             Err(Interrupted::Shutdown) => {
                 chat_handle.abort();
                 let _ = chat_handle.await;
