@@ -8,6 +8,7 @@ use tokio::sync::mpsc;
 use tracing::{warn, Instrument};
 
 use super::{
+    approval::approval_channel,
     events::{AgentErrorSource, AgentEvent},
     ops::AgentOp,
     turn::AgentTurn,
@@ -532,7 +533,7 @@ impl Agent {
                 images: input.images.clone(),
                 // The interactive approval channel, rebuilt per turn from the
                 // agent's stable event channel + pending map.
-                approval: self.approval_channel(event_tx),
+                approval: approval_channel(self, event_tx),
                 cleanup_tracker: capabilities_core::AsyncCleanupTracker::default(),
                 retry: input.retry,
             },
