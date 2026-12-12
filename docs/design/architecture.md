@@ -66,8 +66,8 @@ The seam to understand first is **agent -> capabilities**.
     job it is about). The one place a turn's rules live.
   - `typed` and `paste` - which characters of a line are a command, a path, an
     image chip or a held paste, what a long paste becomes when sent, and the
-    messages sent that `↑` and `↓` walk (`typed::SentHistory`, the TUI's
-    composer's);
+    messages sent that `↑` and `↓` walk (`typed::SentHistory`, both
+    composers');
     `field` - a one-line field with a caret (a sheet's filter, a field being
     edited, the detail view's search) and what each typing key does to it;
     `sheet` - the list inside a sheet (`sheet::List`): its rows, behind the

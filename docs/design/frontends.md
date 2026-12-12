@@ -215,7 +215,8 @@ down, which is the proof it moved rather than changed.
   image chip or a held paste; what a long paste is swapped for when sent; the
   messages sent that `↑` and `↓` walk, with the attachments each brings back
   (`typed::SentHistory`: a repeat of the newest is kept once, the last 2,000
-  are kept; the TUI's composer walks it, the app's keeps its own list); a
+  are kept, and an entry's attachments are found by its exact text; both
+  composers walk it); a
   one-line field edited around its caret (a sheet's filter and field editor,
   the detail view's search); the list inside a sheet, how its filter matches
   and where its focus rests and moves (`agent::sheet::List`, behind each

@@ -15,7 +15,7 @@ use agent::capabilities_core::attach::{
     try_load_image_bytes, try_read_image, ImageLoadError, LoadedImage, MAX_IMAGE_BYTES,
 };
 use agent::paste::{self, PastedText};
-use agent::typed::{self, Chip, Look, SENT_HISTORY_CAP};
+use agent::typed::{self, Chip, Look, Newer, Recalled, SentHistory};
 use agent::Part;
 use gpui_kit::{Image, ImageFormat};
 
@@ -56,14 +56,6 @@ pub struct HeldPaste {
     pub size: String,
     /// The first line of it, cut, for the card.
     pub first_line: String,
-}
-
-/// One thing sent before: the words as typed (chips and all), and the images
-/// they bring back with them.
-#[derive(Clone)]
-struct Sent {
-    text: String,
-    images: Vec<Attached>,
 }
 
 /// What a send hands over.
@@ -108,10 +100,9 @@ pub struct Held {
     /// The next chip number, shared by images and pastes so no two chips
     /// repeat.
     next_id: usize,
-    history: Vec<Sent>,
-    /// Where `↑` stands in the history: 0 is the newest; `None` is not
-    /// browsing.
-    browsing: Option<usize>,
+    /// What was sent, words as typed (chips and all), and the images each
+    /// brings back: the SDK's rules, the TUI's.
+    history: SentHistory<Attached>,
 }
 
 impl Held {
@@ -307,36 +298,14 @@ impl Held {
             .map(|attached| attached.part.clone())
             .collect();
         self.images.clear();
-        self.remember(&shown, &images);
+        self.history.record(&shown);
+        self.history.keep_attachments(&shown, images.clone());
         Some(Submission {
             text: paste::expand(&shown, &self.pastes),
             shown,
             images: parts,
             attached: images,
         })
-    }
-
-    /// Keep a send in the history, as the TUI does: a repeat of the newest
-    /// entry is kept once (the newest takes the send's images, if it has
-    /// any), and only the last [`SENT_HISTORY_CAP`] are kept.
-    fn remember(&mut self, shown: &str, images: &[Attached]) {
-        self.browsing = None;
-        if let Some(newest) = self
-            .history
-            .last_mut()
-            .filter(|newest| newest.text == shown)
-        {
-            if !images.is_empty() {
-                newest.images = images.to_vec();
-            }
-            return;
-        }
-        self.history.push(Sent {
-            text: shown.to_string(),
-            images: images.to_vec(),
-        });
-        let excess = self.history.len().saturating_sub(SENT_HISTORY_CAP);
-        self.history.drain(..excess);
     }
 
     /// `text` with each held paste's chip swapped for its text.
@@ -348,45 +317,39 @@ impl Held {
     /// `↑`: the next older thing sent, with its images back under their
     /// chips. `None` when there is none older.
     pub fn older(&mut self) -> Option<String> {
-        let at = match self.browsing {
-            None => 0,
-            Some(at) => (at + 1).min(self.history.len().saturating_sub(1)),
-        };
-        self.recall(at)
+        let recalled = self.history.older()?;
+        Some(put_back(&mut self.images, recalled))
     }
 
     /// `↓`: one newer; past the newest, an empty composer. `None` when not
     /// browsing.
     pub fn newer(&mut self) -> Option<String> {
-        match self.browsing? {
-            0 => {
-                self.browsing = None;
-                Some(String::new())
-            }
-            at => self.recall(at - 1),
+        match self.history.newer()? {
+            Newer::Entry(recalled) => Some(put_back(&mut self.images, recalled)),
+            Newer::Present => Some(String::new()),
         }
-    }
-
-    fn recall(&mut self, at: usize) -> Option<String> {
-        let entry = self.history.iter().rev().nth(at)?.clone();
-        self.browsing = Some(at);
-        for attached in entry.images {
-            if !self.images.iter().any(|held| held.id == attached.id) {
-                self.images.push(attached);
-            }
-        }
-        Some(entry.text)
     }
 
     /// The history stands at its start: the next `↑` is the newest.
     pub fn stop_browsing(&mut self) {
-        self.browsing = None;
+        self.history.stop_browsing();
     }
 
     /// Whether `↑` and `↓` are walking the history now.
     pub fn browsing(&self) -> bool {
-        self.browsing.is_some()
+        self.history.browsing().is_some()
     }
+}
+
+/// The text of a recalled entry, its images put back in `images` under their
+/// chips, each once.
+fn put_back(images: &mut Vec<Attached>, recalled: Recalled<'_, Attached>) -> String {
+    for attached in recalled.attachments {
+        if !images.iter().any(|held| held.id == attached.id) {
+            images.push(attached.clone());
+        }
+    }
+    recalled.text.to_owned()
 }
 
 /// The chars of the known `/command` `text` starts with
@@ -677,6 +640,22 @@ mod tests {
         assert_eq!(held.images_in(&recalled).len(), 1);
         let again = held.submit(&recalled).unwrap();
         assert_eq!(again.images.len(), 1);
+    }
+
+    /// Images are found by the entry's exact text, as in the TUI: a chip
+    /// typed by hand into a later send brings back the images an earlier
+    /// send with the same words had.
+    #[test]
+    fn an_entry_brings_back_the_images_sent_under_its_exact_text() {
+        let mut held = Held::default();
+        let chip = held.attach_image("a.png", PNG.to_vec()).unwrap();
+        let first = held.submit(&format!("look {chip}")).unwrap();
+        held.submit("between").unwrap();
+        let typed = held.submit(&first.shown).unwrap();
+        assert!(typed.images.is_empty(), "nothing was held to send");
+        let recalled = held.older().unwrap();
+        assert_eq!(recalled, first.shown);
+        assert_eq!(held.images_in(&recalled).len(), 1);
     }
 
     #[test]
