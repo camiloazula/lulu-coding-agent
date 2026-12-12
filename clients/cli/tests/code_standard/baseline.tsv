@@ -1047,7 +1047,6 @@ long-file	sdk/agent/src/runtime/capability_set.rs	1
 long-file	sdk/agent/src/runtime/iteration.rs	1
 long-file	sdk/agent/src/runtime/run_loop.rs	1
 long-file	sdk/agent/src/runtime/tool_calls.rs	1
-long-file	sdk/agent/src/server_keys.rs	1
 long-file	sdk/agent/src/session.rs	1
 long-file	sdk/agent/src/turn/trace/facts.rs	1
 long-file	sdk/agent/src/turn/trace/record.rs	1
