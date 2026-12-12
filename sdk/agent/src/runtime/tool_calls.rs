@@ -197,12 +197,12 @@ pub(super) fn span_payload(text: &str) -> Option<String> {
 
 /// Dispatch every tool call in a non-terminal assistant turn, returning the
 /// `(call_id, result_body)` pairs the loop appends as the tool-results user
-/// message. Owns the two dedup guards (the repeated-call signature guard and
-/// the redundant-result body guard), the work-ledger record, and the
-/// gathering accounting (the no-progress streak). The malformed-args,
-/// no-progress, and repeated-call paths emit a synthetic error and skip
-/// dispatch; everything else runs through
-/// [`dispatch_tool_call`] under a `tool.call` span parented at `iter_span`.
+/// message. Each call is prepared ([`prepare_call`]), put to the guards
+/// before dispatch ([`refusal_before_dispatch`]), dispatched under a
+/// `tool.call` span parented at `iter_span` ([`dispatch`]) and settled
+/// ([`settle_call`]: the redundant-result guard, the work-ledger record and
+/// the gathering accounting). A call with malformed arguments, or one a
+/// guard refuses, gets a synthetic error and skips dispatch.
 ///
 /// `decisions` are the caller's answers in a resumed run, keyed by call
 /// id (empty otherwise). An `ApproveWith` replaces the model's arguments
@@ -227,8 +227,6 @@ pub(super) fn span_payload(text: &str) -> Option<String> {
 /// prompt, an egress check, an Auto-mode classifier request) to calls that
 /// may run in this round. The listed arguments of a later call are
 /// therefore the ones before any pure-gate rewrite.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) async fn run_tool_calls<D: Deps>(
     run: &mut OpenRun<'_, D>,
     calls: &[StreamedCall],
@@ -300,306 +298,12 @@ pub(super) async fn run_tool_calls<D: Deps>(
             batch.refuse(run, id, name, call.args, refusal).await;
             continue;
         }
-        let CallFacts {
-            sig: call_sig,
-            identity,
-            gathers,
-            awaited,
-            roots,
-            cwd,
-        } = facts;
-
-        // Only the name and sizes are always recorded: the span closes
-        // into the JSON log at `info` and into any OTLP sink, so the
-        // payloads themselves are opt-in and redacted (`span_payload`).
-        let tool_span = tracing::info_span!(
-            parent: iter_span,
-            "tool.call",
-            tool.name = %name,
-            tool.call_id = %id,
-            tool.arg_size_bytes = call.args_text.len(),
-            tool.arguments = tracing::field::Empty,
-            tool.result_size_bytes = tracing::field::Empty,
-            tool.result = tracing::field::Empty,
-            approval.decision = tracing::field::Empty,
-            approval.rules = tracing::field::Empty,
-            approval.findings = tracing::field::Empty,
-            mlflow.spanType = "TOOL",
-        );
-        if let Some(arguments) = span_payload(&call.args_text) {
-            tool_span.record("tool.arguments", arguments.as_str());
+        let outcome = dispatch(run, &mut call, iter_span).await;
+        match settle_call(run, &mut batch, call, &facts, outcome) {
+            WorkspaceChange::Changed => world_changed = true,
+            WorkspaceChange::Printed => printed = true,
+            WorkspaceChange::Unchanged => {}
         }
-
-        // `call_ran`: the tool ran, whatever it returned; a call a gate
-        // refused or held did not.
-        let (result, result_hash, call_ran) = match dispatch_tool_call(run, &mut call)
-            .instrument(tool_span)
-            .await
-        {
-            CallOutcome::Denied { body, hash } => {
-                run.state
-                    .edit_streaks
-                    .record(identity, &call.args, &body, true);
-                run.state.memory.mark_denied(&call_sig);
-                run.state.memory.settle(&Settling {
-                    id,
-                    signature: &call_sig,
-                    name,
-                    args: &call.args_text,
-                    result_hash: None,
-                    gathered: None,
-                    body: &body,
-                    summary: CallMemory::summarise(&body),
-                });
-                (body, hash, false)
-            }
-            // A guide hold waits like a denial (the next call that
-            // runs forgives it, and gathering stays open for the
-            // read it asks for), but it is no failed edit: it
-            // does not feed the edit streak. It still counts as
-            // a call, so a model that resends it unchanged
-            // without reading is stopped as a repeat.
-            CallOutcome::GuideHeld { body, hash } => {
-                run.state.memory.mark_denied(&call_sig);
-                run.state.memory.settle(&Settling {
-                    id,
-                    signature: &call_sig,
-                    name,
-                    args: &call.args_text,
-                    result_hash: None,
-                    gathered: None,
-                    body: &body,
-                    summary: CallMemory::summarise(&body),
-                });
-                (body, hash, false)
-            }
-            CallOutcome::Ran { body, hash } => {
-                run.state
-                    .edit_streaks
-                    .record(identity, &call.args, &body, false);
-                run.state.memory.forgive_denied();
-                batch.ran += 1;
-                (body, hash, true)
-            }
-            // The call could not run, and no gate refused it: it
-            // changed nothing and answered nothing. It forgives
-            // no denial (no call ran), marks none, is no failed
-            // edit and lifts no edit guard (no read happened),
-            // finds nothing for the ledger or the redundant-result
-            // guard, and is no gathering (nothing was gathered).
-            // Its repeats are still counted above, and it does not
-            // count as a refused call for the streak.
-            CallOutcome::Undecodable { body } => {
-                run.state.memory.settle(&Settling {
-                    id,
-                    signature: &call_sig,
-                    name,
-                    args: &call.args_text,
-                    result_hash: None,
-                    gathered: None,
-                    body: &body,
-                    summary: CallMemory::summarise(&body),
-                });
-                batch.results.push((id.to_string(), body));
-                continue;
-            }
-            CallOutcome::Deferred(risks) => {
-                batch.deferred.push(DeferredCall {
-                    call_id: id.to_string(),
-                    tool_name: name.to_string(),
-                    args: call.args,
-                    risks,
-                });
-                continue;
-            }
-        };
-
-        // A writable tool that succeeded changed the world: the same
-        // `cargo test`, the same `read`, can legitimately return something
-        // new now. Every guard below assumes a static world, so they are
-        // reset once this batch is done (see the end of the loop). A
-        // `bash` line that gathers (`is_gathering_call`: `Reads`, or
-        // `Unknown`, which starts as a read and may in fact change files)
-        // is writable by its tool but is treated as changing nothing;
-        // counting it would let a model re-run the same `cat` forever.
-        // Nor does a `write` of what the file already held: the io tool
-        // answers `ok` and touches nothing, and a model writing the same
-        // file again is told it is a repeat. A `bash` line that writes a
-        // file outside the scratch folders (`WritesFile`) or starts with
-        // a program that is no inspection is a change here, like `sed -i`,
-        // `cp` and `mv`.
-        let read_only = run
-            .runner
-            .tools
-            .iter()
-            .find(|t| t.def.name.as_str() == name)
-            .is_some_and(|t| t.read_only);
-        let unchanged = identity == Some(ToolIdentity::Write)
-            && capabilities_core::is_unchanged_result(&result);
-        // This call changed the workspace, for the report's record.
-        let mut changed_here = false;
-        if !read_only
-            && !gathers
-            && !unchanged
-            && super::work_ledger::envelope_summary(&result).is_some()
-        {
-            // A line of `echo`s, a `sleep` and a read of a log only
-            // prints. It still ends the repeat guard's memory (the log it
-            // reads is not the one it read), but it undoes nothing the
-            // work ledger lists.
-            let only_prints = identity == Some(ToolIdentity::Bash) && {
-                let (roots, cwd) = workspace_place(run);
-                call.args
-                    .get("command")
-                    .and_then(serde_json::Value::as_str)
-                    .is_some_and(|command| {
-                        super::print_only::only_prints(
-                            command,
-                            ShellScope {
-                                roots: &roots,
-                                cwd: cwd.as_deref(),
-                            },
-                        )
-                    })
-            };
-            if only_prints || (identity == Some(ToolIdentity::Bash) && is_job_status(&result)) {
-                printed = true;
-            } else {
-                world_changed = true;
-                changed_here = true;
-            }
-        }
-        if matches!(identity, Some(ToolIdentity::Wait | ToolIdentity::Stop)) {
-            run.state.memory.polls.clear();
-        }
-        // What the call brought, from the result as the tool gave it
-        // (the guard below may replace it): a call a gate denied
-        // gathered nothing and is no part of a streak.
-        let mut gathered = None;
-        if gathers && call_ran {
-            let gather = Call {
-                tool: identity,
-                args: &call.args,
-                roots: &roots,
-                cwd: cwd.as_deref(),
-            };
-            gathered = Some(run.state.gathering.observe(gather, &result));
-        }
-        // What a repeat of this call is told it returned (from the result
-        // as the tool gave it, which the guard below may replace).
-        let ran_summary = call_ran.then(|| CallMemory::summarise(&result)).flatten();
-        // How the call ended, from the result as the tool gave it: the
-        // guard below may replace the body, and the report says what the
-        // call did, not what the model was told in its place.
-        let failed = capabilities_core::is_error_result(&result);
-
-        // Result-equality guard (Fix A). The signature guard above keys
-        // on (name, args); a weak model can vary args while the body is
-        // byte-identical, which this catches by keying on the body:
-        // once the same body recurs REDUNDANT_RESULT_LIMIT times, stop
-        // re-injecting it and hand back a nudge instead — shedding
-        // context and telling the model to use what it already has. The
-        // real ToolStart/ToolEnd already fired inside the dispatch
-        // block, so the UI still shows the genuine result; only the body
-        // the model sees on its next turn changes.
-        //
-        // Gated on size: a small body — notably a zero-hit text_search /
-        // ast_search envelope, which encodes its scope but NOT its query
-        // — is byte-identical across DISTINCT searches for different
-        // patterns, so deduping it would turn a real "absence" fact into
-        // a false "you already have this". Small results are cheap to
-        // re-inject anyway, so the guard only applies above the floor.
-        // The exact call returned the very body it did last time, however
-        // much ran in between: nothing it looks at has changed.
-        let same_body = if call_ran {
-            run.state.memory.same_body(&call_sig, result_hash)
-        } else {
-            SameBody {
-                count: 0,
-                after_change: false,
-            }
-        };
-        let body = if result.len() >= REDUNDANT_RESULT_MIN_BYTES && !awaited {
-            let entry = run
-                .state
-                .memory
-                .result_seen
-                .entry(result_hash)
-                .or_insert_with(|| (name.to_string(), 0));
-            entry.1 += 1;
-            if same_body.count >= REDUNDANT_RESULT_LIMIT && !same_body.after_change {
-                error_result(unchanged_result(name, identity))
-            } else if entry.1 >= REDUNDANT_RESULT_LIMIT {
-                let first = entry.0.clone();
-                error_result(format!(
-                    "redundant result: this `{name}` result is identical to your \
-                     earlier `{first}` result — you already have this information. \
-                     Stop re-gathering it; use what you have or take a different step."
-                ))
-            } else if same_body.count >= REDUNDANT_RESULT_LIMIT {
-                // The same output after a change: the result stands, with
-                // its code, and says so. Replacing it would tell the
-                // model nothing changed after it changed something.
-                with_note(result, SAME_AFTER_CHANGE)
-            } else {
-                result
-            }
-        } else {
-            result
-        };
-
-        // Said once the guards have chosen the body: a call that was run
-        // in the read's place tells the model so, whatever the guards did
-        // to what it returned.
-        let body = if call.served_by_read && call_ran {
-            with_note(body, SERVED_BY_READ)
-        } else {
-            body
-        };
-
-        // What the turn did, kept whatever changes, for the report the run
-        // writes if the model gives none (`final_report`).
-        if call_ran {
-            let how = ran_summary.clone().unwrap_or_default();
-            let outcome = if failed { "failed" } else { "ok" };
-            let digest = super::work_ledger::normalize_arg_digest(&call.args_text);
-            let call = if digest.is_empty() {
-                name.to_string()
-            } else {
-                format!("{name}({digest})")
-            };
-            run.state.memory.note_done(
-                &call_sig,
-                format!("{call}: {outcome}, {how}")
-                    .trim_end_matches([',', ' '])
-                    .to_string(),
-                failed || changed_here,
-            );
-        }
-
-        // Log this completed action so later iterations can see it was
-        // already done (Fix D). Records from the real result on the
-        // first occurrence; a deduped occurrence's `body` is an error
-        // envelope, which `record` skips. Skips errors / `_return_output`
-        // / dups internally.
-        run.state.memory.ledger.record(name, &call.args_text, &body);
-
-        // And what to forget of the call if its result is shed: the
-        // result as it entered the history names it.
-        if call_ran {
-            run.state.memory.settle(&Settling {
-                id,
-                signature: &call_sig,
-                name,
-                args: &call.args_text,
-                result_hash: Some(result_hash),
-                gathered,
-                body: &body,
-                summary: ran_summary,
-            });
-        }
-
-        batch.results.push((id.to_string(), body));
     }
 
     // A job that ended in this batch (a `wait` that saw it end) changed
@@ -615,6 +319,393 @@ pub(super) async fn run_tool_calls<D: Deps>(
     }
 
     batch
+}
+
+/// Dispatch `call` ([`dispatch_tool_call`]) under its `tool.call` span,
+/// parented at `iter_span`.
+async fn dispatch<D: Deps>(
+    run: &OpenRun<'_, D>,
+    call: &mut PreparedCall<'_>,
+    iter_span: &tracing::Span,
+) -> CallOutcome {
+    let (id, name) = (call.id, call.name);
+    // Only the name and sizes are always recorded: the span closes
+    // into the JSON log at `info` and into any OTLP sink, so the
+    // payloads themselves are opt-in and redacted (`span_payload`).
+    let tool_span = tracing::info_span!(
+        parent: iter_span,
+        "tool.call",
+        tool.name = %name,
+        tool.call_id = %id,
+        tool.arg_size_bytes = call.args_text.len(),
+        tool.arguments = tracing::field::Empty,
+        tool.result_size_bytes = tracing::field::Empty,
+        tool.result = tracing::field::Empty,
+        approval.decision = tracing::field::Empty,
+        approval.rules = tracing::field::Empty,
+        approval.findings = tracing::field::Empty,
+        mlflow.spanType = "TOOL",
+    );
+    if let Some(arguments) = span_payload(&call.args_text) {
+        tool_span.record("tool.arguments", arguments.as_str());
+    }
+    dispatch_tool_call(run, call).instrument(tool_span).await
+}
+
+/// Record what became of a dispatched call by its kind: the call memory,
+/// the edit streak and the batch's count of calls that ran. A call that
+/// could not run is answered, and one a gate deferred is listed, here: for
+/// those it gives `None`. For any other it gives what the call returned
+/// ([`CallResult`]).
+fn record_outcome<D: Deps>(
+    run: &mut OpenRun<'_, D>,
+    batch: &mut ToolBatch,
+    call: &mut PreparedCall<'_>,
+    facts: &CallFacts,
+    outcome: CallOutcome,
+) -> Option<CallResult> {
+    let (id, name) = (call.id, call.name);
+    let (call_sig, identity) = (&facts.sig, facts.identity);
+    let (result, hash, ran) = match outcome {
+        CallOutcome::Denied { body, hash } => {
+            run.state
+                .edit_streaks
+                .record(identity, &call.args, &body, true);
+            run.state.memory.mark_denied(call_sig);
+            run.state.memory.settle(&Settling {
+                id,
+                signature: call_sig,
+                name,
+                args: &call.args_text,
+                result_hash: None,
+                gathered: None,
+                body: &body,
+                summary: CallMemory::summarise(&body),
+            });
+            (body, hash, false)
+        }
+        // A guide hold waits like a denial (the next call that
+        // runs forgives it, and gathering stays open for the
+        // read it asks for), but it is no failed edit: it
+        // does not feed the edit streak. It still counts as
+        // a call, so a model that resends it unchanged
+        // without reading is stopped as a repeat.
+        CallOutcome::GuideHeld { body, hash } => {
+            run.state.memory.mark_denied(call_sig);
+            run.state.memory.settle(&Settling {
+                id,
+                signature: call_sig,
+                name,
+                args: &call.args_text,
+                result_hash: None,
+                gathered: None,
+                body: &body,
+                summary: CallMemory::summarise(&body),
+            });
+            (body, hash, false)
+        }
+        CallOutcome::Ran { body, hash } => {
+            run.state
+                .edit_streaks
+                .record(identity, &call.args, &body, false);
+            run.state.memory.forgive_denied();
+            batch.ran += 1;
+            (body, hash, true)
+        }
+        // The call could not run, and no gate refused it: it
+        // changed nothing and answered nothing. It forgives
+        // no denial (no call ran), marks none, is no failed
+        // edit and lifts no edit guard (no read happened),
+        // finds nothing for the ledger or the redundant-result
+        // guard, and is no gathering (nothing was gathered).
+        // Its repeats are still counted (`repeat_guard`, in
+        // `call_guards.rs`), and it does not count as a refused
+        // call for the streak.
+        CallOutcome::Undecodable { body } => {
+            run.state.memory.settle(&Settling {
+                id,
+                signature: call_sig,
+                name,
+                args: &call.args_text,
+                result_hash: None,
+                gathered: None,
+                body: &body,
+                summary: CallMemory::summarise(&body),
+            });
+            batch.results.push((id.to_string(), body));
+            return None;
+        }
+        CallOutcome::Deferred(risks) => {
+            batch.deferred.push(DeferredCall {
+                call_id: id.to_string(),
+                tool_name: name.to_string(),
+                // The call ends here: the list takes its arguments.
+                args: std::mem::take(&mut call.args),
+                risks,
+            });
+            return None;
+        }
+    };
+    Some(CallResult { result, hash, ran })
+}
+
+/// What a settled call returned: its result, the hash of its raw result,
+/// and whether the tool ran, whatever it returned (`false` for a call a
+/// gate refused or held).
+struct CallResult {
+    result: String,
+    hash: u64,
+    ran: bool,
+}
+
+/// What a call that settled with `result` did to the workspace.
+fn workspace_change<D: Deps>(
+    run: &OpenRun<'_, D>,
+    call: &PreparedCall<'_>,
+    facts: &CallFacts,
+    result: &str,
+) -> WorkspaceChange {
+    let (name, identity, gathers) = (call.name, facts.identity, facts.gathers);
+    // A writable tool that succeeded changed the world: the same
+    // `cargo test`, the same `read`, can legitimately return something
+    // new now. The guards assume a static world, so they are reset
+    // once this batch is done (at the end of [`run_tool_calls`]). A
+    // `bash` line that gathers (`is_gathering_call`: `Reads`, or
+    // `Unknown`, which starts as a read and may in fact change files)
+    // is writable by its tool but is treated as changing nothing;
+    // counting it would let a model re-run the same `cat` forever.
+    // Nor does a `write` of what the file already held: the io tool
+    // answers `ok` and touches nothing, and a model writing the same
+    // file again is told it is a repeat. A `bash` line that writes a
+    // file outside the scratch folders (`WritesFile`) or starts with
+    // a program that is no inspection is a change here, like `sed -i`,
+    // `cp` and `mv`.
+    let read_only = run
+        .runner
+        .tools
+        .iter()
+        .find(|tool| tool.def.name.as_str() == name)
+        .is_some_and(|tool| tool.read_only);
+    let unchanged =
+        identity == Some(ToolIdentity::Write) && capabilities_core::is_unchanged_result(result);
+    if !read_only
+        && !gathers
+        && !unchanged
+        && super::work_ledger::envelope_summary(result).is_some()
+    {
+        // A line of `echo`s, a `sleep` and a read of a log only
+        // prints. It still ends the repeat guard's memory (the log it
+        // reads is not the one it read), but it undoes nothing the
+        // work ledger lists.
+        let only_prints = identity == Some(ToolIdentity::Bash) && {
+            let (roots, cwd) = workspace_place(run);
+            call.args
+                .get("command")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|command| {
+                    super::print_only::only_prints(
+                        command,
+                        ShellScope {
+                            roots: &roots,
+                            cwd: cwd.as_deref(),
+                        },
+                    )
+                })
+        };
+        if only_prints || (identity == Some(ToolIdentity::Bash) && is_job_status(result)) {
+            return WorkspaceChange::Printed;
+        }
+        return WorkspaceChange::Changed;
+    }
+    WorkspaceChange::Unchanged
+}
+
+/// What a call did to the workspace, for what the guards remember after the
+/// batch.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WorkspaceChange {
+    /// Nothing: it read, gathered, was refused, or wrote what was there.
+    Unchanged,
+    /// It ran and only printed (a line of `echo`s, a `sleep`, a read of a
+    /// log, a job's status): the guards forget the calls, the ledger stands.
+    Printed,
+    /// It changed the workspace: the guards and the gathering start over.
+    Changed,
+}
+
+/// Settle a dispatched call: record its outcome, what it did to the
+/// workspace and what it gathered, choose the body its history gets, and
+/// keep what the report, the ledger and the call memory need of it.
+fn settle_call<D: Deps>(
+    run: &mut OpenRun<'_, D>,
+    batch: &mut ToolBatch,
+    mut call: PreparedCall<'_>,
+    facts: &CallFacts,
+    outcome: CallOutcome,
+) -> WorkspaceChange {
+    let Some(CallResult {
+        result,
+        hash: result_hash,
+        ran: call_ran,
+    }) = record_outcome(run, batch, &mut call, facts, outcome)
+    else {
+        return WorkspaceChange::Unchanged;
+    };
+    let (id, name) = (call.id, call.name);
+    let call_sig = &facts.sig;
+    let (identity, gathers) = (facts.identity, facts.gathers);
+    // A writable tool that succeeded changed the world: see
+    // [`workspace_change`].
+    let change = workspace_change(run, &call, facts, &result);
+    if matches!(identity, Some(ToolIdentity::Wait | ToolIdentity::Stop)) {
+        run.state.memory.polls.clear();
+    }
+    // What the call brought, from the result as the tool gave it
+    // ([`same_result_guard`] may replace it): a call a gate denied
+    // gathered nothing and is no part of a streak.
+    let mut gathered = None;
+    if gathers && call_ran {
+        let gather = Call {
+            tool: identity,
+            args: &call.args,
+            roots: &facts.roots,
+            cwd: facts.cwd.as_deref(),
+        };
+        gathered = Some(run.state.gathering.observe(gather, &result));
+    }
+    // What a repeat of this call is told it returned (from the result
+    // as the tool gave it, which [`same_result_guard`] may replace).
+    let ran_summary = call_ran.then(|| CallMemory::summarise(&result)).flatten();
+    // How the call ended, from the result as the tool gave it:
+    // [`same_result_guard`] may replace the body, and the report says
+    // what the call did, not what the model was told in its place.
+    let failed = capabilities_core::is_error_result(&result);
+
+    let body = same_result_guard(run, &call, facts, result, result_hash, call_ran);
+
+    // Said once the guards have chosen the body: a call that was run
+    // in the read's place tells the model so, whatever the guards did
+    // to what it returned.
+    let body = if call.served_by_read && call_ran {
+        with_note(body, SERVED_BY_READ)
+    } else {
+        body
+    };
+
+    // What the turn did, kept whatever changes, for the report the run
+    // writes if the model gives none (`final_report`).
+    if call_ran {
+        let how = ran_summary.clone().unwrap_or_default();
+        let outcome = if failed { "failed" } else { "ok" };
+        let digest = super::work_ledger::normalize_arg_digest(&call.args_text);
+        let done = if digest.is_empty() {
+            name.to_string()
+        } else {
+            format!("{name}({digest})")
+        };
+        run.state.memory.note_done(
+            call_sig,
+            format!("{done}: {outcome}, {how}")
+                .trim_end_matches([',', ' '])
+                .to_string(),
+            failed || change == WorkspaceChange::Changed,
+        );
+    }
+
+    // Log this completed action so later iterations can see it was
+    // already done (Fix D). Records from the real result on the
+    // first occurrence; a deduped occurrence's `body` is an error
+    // envelope, which `record` skips. Skips errors / `_return_output`
+    // / dups internally.
+    run.state.memory.ledger.record(name, &call.args_text, &body);
+
+    // And what to forget of the call if its result is shed: the
+    // result as it entered the history names it.
+    if call_ran {
+        run.state.memory.settle(&Settling {
+            id,
+            signature: call_sig,
+            name,
+            args: &call.args_text,
+            result_hash: Some(result_hash),
+            gathered,
+            body: &body,
+            summary: ran_summary,
+        });
+    }
+
+    batch.results.push((id.to_string(), body));
+    change
+}
+
+/// The body a settled call's history gets: `result`, or the result-equality
+/// guard's word in its place. `result_hash` is the hash of the raw result;
+/// `call_ran`, whether the tool ran.
+fn same_result_guard<D: Deps>(
+    run: &mut OpenRun<'_, D>,
+    call: &PreparedCall<'_>,
+    facts: &CallFacts,
+    result: String,
+    result_hash: u64,
+    call_ran: bool,
+) -> String {
+    let (name, identity, awaited) = (call.name, facts.identity, facts.awaited);
+    let call_sig = &facts.sig;
+    // Result-equality guard (Fix A). The signature guard
+    // (`repeat_guard`, in `call_guards.rs`) keys on (name, args); a
+    // weak model can vary args while the body is byte-identical,
+    // which this catches by keying on the body:
+    // once the same body recurs REDUNDANT_RESULT_LIMIT times, stop
+    // re-injecting it and hand back a nudge instead — shedding
+    // context and telling the model to use what it already has. The
+    // real ToolStart/ToolEnd already fired inside the dispatch
+    // block, so the UI still shows the genuine result; only the body
+    // the model sees on its next turn changes.
+    //
+    // Gated on size: a small body — notably a zero-hit text_search /
+    // ast_search envelope, which encodes its scope but NOT its query
+    // — is byte-identical across DISTINCT searches for different
+    // patterns, so deduping it would turn a real "absence" fact into
+    // a false "you already have this". Small results are cheap to
+    // re-inject anyway, so the guard only applies above the floor.
+    // The exact call returned the very body it did last time, however
+    // much ran in between: nothing it looks at has changed.
+    let same_body = if call_ran {
+        run.state.memory.same_body(call_sig, result_hash)
+    } else {
+        SameBody {
+            count: 0,
+            after_change: false,
+        }
+    };
+    if result.len() >= REDUNDANT_RESULT_MIN_BYTES && !awaited {
+        let entry = run
+            .state
+            .memory
+            .result_seen
+            .entry(result_hash)
+            .or_insert_with(|| (name.to_string(), 0));
+        entry.1 += 1;
+        if same_body.count >= REDUNDANT_RESULT_LIMIT && !same_body.after_change {
+            error_result(unchanged_result(name, identity))
+        } else if entry.1 >= REDUNDANT_RESULT_LIMIT {
+            let first = entry.0.clone();
+            error_result(format!(
+                "redundant result: this `{name}` result is identical to your \
+                 earlier `{first}` result — you already have this information. \
+                 Stop re-gathering it; use what you have or take a different step."
+            ))
+        } else if same_body.count >= REDUNDANT_RESULT_LIMIT {
+            // The same output after a change: the result stands, with
+            // its code, and says so. Replacing it would tell the
+            // model nothing changed after it changed something.
+            with_note(result, SAME_AFTER_CHANGE)
+        } else {
+            result
+        }
+    } else {
+        result
+    }
 }
 
 /// Make the reply's call `streamed` ready for the guards and dispatch: the
@@ -751,10 +842,9 @@ fn call_facts<D: Deps>(run: &OpenRun<'_, D>, call: &PreparedCall<'_>) -> CallFac
     let gathers = gathers(run, name, &call.args);
     let identity = ToolIdentity::parse(name);
     // The read the retry guard asks for runs whatever the guards
-    // ([`refusal_before_dispatch`], and the redundant-result guard in
-    // [`run_tool_calls`]) would say of it: the same read as before, a
-    // body like the last, a stopped gathering. Its lines are what the
-    // model lacks.
+    // ([`refusal_before_dispatch`], [`same_result_guard`]) would say of
+    // it: the same read as before, a body like the last, a stopped
+    // gathering. Its lines are what the model lacks.
     // Only a read that can run: one whose arguments do not decode
     // (`read {"path": "a.rs", "start_line": "x"}`) gives the model no
     // lines, and sent every turn it would run to the iteration cap
@@ -1024,8 +1114,8 @@ pub(super) async fn settle_batch<D: Deps>(
 }
 
 /// Run the reply's calls and settle the batch: dispatch this turn's tool
-/// calls (the two dedup guards, the work-ledger record, and the
-/// gathering streak all live in [`run_tool_calls`]). The calls that arrived
+/// calls ([`run_tool_calls`]: the guards, the work-ledger record and the
+/// gathering streak). The calls that arrived
 /// whole of a cut reply have then run and their results are in: now the
 /// model is told what was cut, or, for the second cut in a row, the turn
 /// ends incomplete with those results kept.
