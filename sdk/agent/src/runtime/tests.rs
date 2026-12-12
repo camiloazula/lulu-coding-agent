@@ -697,6 +697,7 @@ mod auxiliary_model;
 mod bad_model;
 mod builder;
 mod deferred_approvals;
+mod deprecated_entry_points;
 mod dispatch_order;
 mod engine_controls_thinking;
 mod engine_off_switch;
