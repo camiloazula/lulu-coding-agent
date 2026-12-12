@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 use capabilities_core::{Capability, SessionMemory};
 use model::{ModelRef, ProviderName};
 
+use super::markers::incomplete_turn_marker;
 use super::*;
 use crate::Runner;
 
