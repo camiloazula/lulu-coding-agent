@@ -1,9 +1,10 @@
-//! The words both clients say live in `agent::present` (design spec §8,
-//! §9.10, §9.11): no production code in `clients/cli` or `clients/acp`
-//! keeps its own copy of a problem title, an approval choice, the
-//! compaction notice or the turn footer's format, and ACP writes no status
-//! glyph of its own. A copy would drift, and an editor and the terminal
-//! would read a turn in different words.
+//! The words the clients say live in `agent::present` (design spec §8,
+//! §9.10, §9.11): no production code in `clients/cli`, `clients/acp` or
+//! `clients/app` keeps its own copy of a problem title, an approval choice,
+//! the compaction notice or the turn footer's format, and ACP writes no
+//! status glyph of its own. A copy would drift, and an editor, the terminal
+//! and the app would read a turn in different words. The scan reads the
+//! app's source by path; the CLI does not depend on the app.
 
 #![expect(
     clippy::expect_used,
@@ -19,13 +20,27 @@ use agent::present::{self, Problem};
 mod source_scan;
 use source_scan::{is_test_file, production_lines, rust_files};
 
+/// The literal that holds a shared word and is no copy of it, by the file
+/// it is in and its exact text: the app's help line for the `y a n` keys.
+/// It names the three approval choices in one sentence about those keys,
+/// not as a choice's label, and rewording it would change words on a help
+/// screen for the scan's sake.
+const KEY_HELP_NAMES_THE_CHOICES: (&str, &str) = (
+    "app/src/keymap.rs",
+    "Allow once, allow for this session, deny; ↑↓ and enter work too",
+);
+
 /// The clients' source folders.
 fn client_roots() -> Vec<PathBuf> {
     let clients = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("clients/")
         .to_path_buf();
-    vec![clients.join("cli/src"), clients.join("acp/src")]
+    vec![
+        clients.join("cli/src"),
+        clients.join("acp/src"),
+        clients.join("app/src"),
+    ]
 }
 
 /// The string literals on a line of code, escapes kept as written.
@@ -116,10 +131,15 @@ fn copied_glyph(literal: &str) -> Option<&'static str> {
 
 fn offenders_in(path: &Path, source: &str) -> Vec<String> {
     let acp = path.components().any(|part| part.as_os_str() == "acp");
+    let (exempt_file, exempt_literal) = KEY_HELP_NAMES_THE_CHOICES;
+    let exempt_here = path.ends_with(exempt_file);
     production_lines(source)
         .into_iter()
         .flat_map(|(at, code)| {
             literals(code).into_iter().filter_map(move |literal| {
+                if exempt_here && literal == exempt_literal {
+                    return None;
+                }
                 copied_word(&literal)
                     .or_else(|| copied_glyph(&literal).filter(|_| acp))
                     .map(|why| format!("{}:{at}: \"{literal}\" is {why}", path.display()))
@@ -141,6 +161,7 @@ fn no_client_keeps_its_own_copy_of_a_shared_word() {
         );
     }
     assert!(files.iter().any(|path| path.ends_with("acp/src/turn.rs")));
+    assert!(files.iter().any(|path| path.ends_with("app/src/keymap.rs")));
     assert!(files
         .iter()
         .any(|path| path.ends_with("turn/render/problem.rs")));
@@ -178,6 +199,13 @@ fn the_scan_sees_a_copy_in_a_longer_literal_but_not_a_comment_or_a_test() {
     let acp = offenders_in(Path::new("acp/src/turn.rs"), "let a = \"⚠ {message}\";\n");
     assert_eq!(acp.len(), 1, "{acp:?}");
     assert!(offenders_in(Path::new("cli/src/keymap.rs"), "let k = \"←→\";\n").is_empty());
+    let (exempt_file, exempt_literal) = KEY_HELP_NAMES_THE_CHOICES;
+    let help = format!("let h = \"{exempt_literal}\";\n");
+    assert!(offenders_in(Path::new(exempt_file), &help).is_empty());
+    let elsewhere = offenders_in(Path::new("app/src/views/approval.rs"), &help);
+    assert_eq!(elsewhere.len(), 1, "{elsewhere:?}");
+    let longer = format!("let h = \"{exempt_literal}.\";\n");
+    assert_eq!(offenders_in(Path::new(exempt_file), &longer).len(), 1);
     assert!(is_test_file(Path::new("src/turn/render/tests.rs")));
     assert!(is_test_file(Path::new(
         "src/panels/render_tests/screens_tests.rs"

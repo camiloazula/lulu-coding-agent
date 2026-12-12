@@ -14,8 +14,9 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 
+use capabilities_core::RecoverPoisonedLock;
 use capability_plugins::check::{CheckRecord, CheckState, HookCheck};
 use capability_plugins::ops::{self, Place, Step};
 use capability_plugins::sheet::{self, Entry, Pill, PillTone, ServerRow};
@@ -50,7 +51,7 @@ struct Fx {
 
 impl Fx {
     fn new() -> Self {
-        let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+        let turn = TURN.lock().recover_poisoned();
         for folder in ["skills", "plugins", "plugin-checks"] {
             match std::fs::remove_dir_all(lulu_home().join(folder)) {
                 Ok(()) => {}

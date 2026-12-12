@@ -1,5 +1,7 @@
 //! Session tests of what a boundary's source is, and when context usage is refreshed.
 
+use capabilities_core::RecoverPoisonedLock;
+
 use super::*;
 
 /// A capability that records the source of every boundary it is told of.
@@ -11,10 +13,7 @@ impl capabilities_core::Capability for SourceLogCap {
         "source-log"
     }
     async fn reset_session(&self, source: SessionSource) {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(source);
+        self.0.lock().recover_poisoned().push(source);
     }
 }
 
@@ -65,7 +64,7 @@ async fn only_loading_a_session_is_a_resume_boundary() {
     agent_task.await.unwrap();
 
     assert_eq!(
-        *sources.lock().unwrap_or_else(PoisonError::into_inner),
+        *sources.lock().recover_poisoned(),
         vec![
             SessionSource::New,
             SessionSource::Resume,

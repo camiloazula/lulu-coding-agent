@@ -4,6 +4,7 @@
 //! it down, as a server started after lulu is. It records the
 //! `reasoning_effort` of every chat request too (`rename_effort.rs` reuses it).
 
+use capabilities_core::RecoverPoisonedLock;
 use model::ProviderName;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::Duration;
@@ -65,7 +66,6 @@ impl FakeOllama {
         Self::start_with(up, "ollama").await
     }
 
-    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     async fn start_with(up: bool, engine: &'static str) -> Self {
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
             .await
@@ -129,13 +129,10 @@ impl FakeOllama {
                         ("POST", "/v1/chat/completions") => {
                             let request: serde_json::Value =
                                 serde_json::from_str(&body).unwrap_or_default();
-                            whole
-                                .lock()
-                                .unwrap_or_else(PoisonError::into_inner)
-                                .push(request.clone());
+                            whole.lock().recover_poisoned().push(request.clone());
                             record
                                 .lock()
-                                .unwrap_or_else(PoisonError::into_inner)
+                                .recover_poisoned()
                                 .push(request["reasoning_effort"].as_str().map(str::to_string));
                             loaded.store(!stays_empty.load(Ordering::SeqCst), Ordering::SeqCst);
                             if fails.load(Ordering::SeqCst) {
@@ -163,10 +160,7 @@ impl FakeOllama {
                         ("POST", "/v1/messages") => {
                             let request: serde_json::Value =
                                 serde_json::from_str(&body).unwrap_or_default();
-                            whole
-                                .lock()
-                                .unwrap_or_else(PoisonError::into_inner)
-                                .push(request);
+                            whole.lock().recover_poisoned().push(request);
                             (200, "text/event-stream", MESSAGES_ANSWER.to_string())
                         }
                         _ => (404, "application/json", String::new()),
@@ -193,18 +187,12 @@ impl FakeOllama {
     /// The whole body of each chat request (either protocol) the server saw,
     /// in order.
     pub(super) fn bodies(&self) -> Vec<serde_json::Value> {
-        self.bodies
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.bodies.lock().recover_poisoned().clone()
     }
 
     /// The `reasoning_effort` of each chat request the server saw, in order.
     pub(super) fn efforts(&self) -> Vec<Option<String>> {
-        self.chats
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.chats.lock().recover_poisoned().clone()
     }
 
     /// Wait until no request has come for a while, after at least one: the

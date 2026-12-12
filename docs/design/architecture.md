@@ -65,9 +65,14 @@ The seam to understand first is **agent -> capabilities**.
     behaviour (`turn::detail`, with `turn::job`, which ties a `wait` or a `stop` to the
     job it is about). The one place a turn's rules live.
   - `typed` and `paste` - which characters of a line are a command, a path, an
-    image chip or a held paste, and what a long paste becomes when sent;
+    image chip or a held paste, what a long paste becomes when sent, and the
+    messages sent that `↑` and `↓` walk (`typed::SentHistory`, the TUI's
+    composer's);
     `field` - a one-line field with a caret (a sheet's filter, a field being
     edited, the detail view's search) and what each typing key does to it;
+    `sheet` - the list inside a sheet (`sheet::List`): its rows, behind the
+    client's own row type (`ListRow`), the filter and how it matches, and
+    where the focus rests and moves;
     `file_picker` - the `@` picker's files, rows, mention and what a choice writes;
     `choices` - the effort groups and their locked rows.
   - `question`, `shell`, `aside` and `ladder` - an approval's choices and what
@@ -88,7 +93,9 @@ The seam to understand first is **agent -> capabilities**.
     and words (`Form`), the model both clients drive.
   - `model_ops` - the live model list of each provider and the sampling
     settings of the model in use.
-  - `boot_keys` - the keyring at boot and the notices about keys.
+  - `boot_keys` - the keyring at boot and the notices about keys;
+    `start_notices` - every notice a start says, in their one order and
+    through the sanitiser (`start_notices::gather`; the TUI's start).
   - `capability_rows`, `mcp_config` and `settings_fields` - the rows of the
     capabilities, MCP and logging settings, shared by the TUI's sheets
     and the app's Settings sheet.
@@ -217,7 +224,11 @@ The seam to understand first is **agent -> capabilities**.
   lulu's crates.
 - `lulu-sdk` - the one crate an agent here depends on (see
   `examples/sdk-agent`): curated `agent` re-exports, `#[tool]`, and a feature
-  per capability (local ones by default).
+  per capability (local ones by default). Its `boot` is what a client's start
+  does before it builds an agent, in the home and file the client hands in:
+  the log file and span export with the saved capture switches applied
+  (`boot::services`), and the capabilities' defaults written into the user's
+  config (`boot::write_capability_defaults`); the TUI's start calls both.
 - `config` - the config schema, `StorageDirs`, and the loader merging the
   home's `config.yaml` with a project's `.lulu/config.yaml`.
   `agent.max_iterations` (user config only) sets the turn's step limit.
@@ -311,7 +322,7 @@ guard release first, then a version bump here.
   names one.
 - **A capability owns its config defaults** (`Capability::default_config`).
   Boot materializes the **global** doc only, and writes no project-scoped key
-  back.
+  back (`lulu_sdk::boot::write_capability_defaults`).
 - **The structured-output path** (`Runner<D, O>`, `_return_output` and the
   repair ladder) has only tests using it today. It is foundation, not dead
   code.

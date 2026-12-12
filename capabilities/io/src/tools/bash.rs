@@ -587,9 +587,9 @@ mod tests {
     #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use std::collections::BTreeMap;
     use std::fmt::Debug;
-    use std::sync::{Mutex, PoisonError};
+    use std::sync::Mutex;
 
-    use capabilities_core::ToolCode;
+    use capabilities_core::{RecoverPoisonedLock, ToolCode};
     use tracing::field::{Field, Visit};
     use tracing_subscriber::layer::{Context, SubscriberExt};
     use tracing_subscriber::Layer;
@@ -1379,11 +1379,7 @@ mod tests {
             tracing_subscriber::registry().with(captured.clone()),
             f,
         );
-        let events = captured
-            .0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
+        let events = captured.0.lock().recover_poisoned().clone();
         (out, events)
     }
 
@@ -1403,10 +1399,7 @@ mod tests {
         fn on_event(&self, event: &tracing::Event<'_>, _ctx: Context<'_, S>) {
             let mut fields = BTreeMap::new();
             event.record(&mut Collect(&mut fields));
-            self.0
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .push(fields);
+            self.0.lock().recover_poisoned().push(fields);
         }
     }
 

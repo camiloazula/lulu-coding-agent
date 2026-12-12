@@ -7,10 +7,11 @@
 #![cfg(unix)]
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use capabilities_core::plugin_wire::HookPoint;
+use capabilities_core::RecoverPoisonedLock;
 use capability_plugins::hooks::{HookMode, HookSpec};
 use capability_plugins::{run_hook, AsyncProcesses, AsyncStart, HookOutcome, RunContext};
 use serde_json::{json, Value};
@@ -28,7 +29,7 @@ struct Warnings(Arc<Mutex<Vec<Fields>>>);
 
 impl Warnings {
     fn take(&self) -> Vec<Fields> {
-        std::mem::take(&mut *self.0.lock().unwrap_or_else(PoisonError::into_inner))
+        std::mem::take(&mut *self.0.lock().recover_poisoned())
     }
 }
 
@@ -54,10 +55,7 @@ impl<S: tracing::Subscriber> Layer<S> for Warnings {
         }
         let mut fields = Fields::new();
         event.record(&mut Collect(&mut fields));
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(fields);
+        self.0.lock().recover_poisoned().push(fields);
     }
 }
 

@@ -1,5 +1,6 @@
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
+use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{
     Capability, HistoryMaintainer, HistoryMaintenanceContext, HistoryMaintenanceOutcome,
     HistoryMaintenanceTrigger, SessionMemory,
@@ -137,7 +138,7 @@ impl HistoryMaintainer for CapturingMaintainer {
             .load_transcript(&ctx.session_id)
             .await
             .map_or(0, |messages| messages.len());
-        *self.captured.lock().unwrap_or_else(PoisonError::into_inner) = Some(Captured {
+        *self.captured.lock().recover_poisoned() = Some(Captured {
             trigger: ctx.trigger,
             session_id: ctx.session_id.clone(),
             model_label: ctx.model_label.clone(),
@@ -338,10 +339,7 @@ async fn without_session_memory_maintenance_fails_before_the_maintainer_runs() {
     };
     assert!(reason.contains("session memory"), "{reason}");
     assert!(
-        captured
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .is_none(),
+        captured.lock().recover_poisoned().is_none(),
         "the maintainer is never called"
     );
     assert!(!saw_compacted(&mut event_rx), "no Compacted event");
@@ -476,7 +474,7 @@ async fn agent_populates_maintenance_context() {
 
     let seen = captured
         .lock()
-        .unwrap_or_else(PoisonError::into_inner)
+        .recover_poisoned()
         .clone()
         .expect("maintain was called");
     assert_eq!(seen.trigger, HistoryMaintenanceTrigger::AutoAfterTurn);

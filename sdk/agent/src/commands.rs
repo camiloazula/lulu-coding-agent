@@ -2,8 +2,8 @@
 //! each one's canonical name, the old names it keeps as aliases, its
 //! description, what it takes, the words a palette also finds it by, which
 //! frontends offer it, and whether it waits for the turn in flight. A
-//! frontend maps a variant to what it does (the TUI to a handler and, for
-//! `/expand` and `/keys`, a key) and keeps no copy of these words, so an
+//! frontend maps a variant to what it does (the TUI to what it runs and,
+//! for `/expand` and `/keys`, a key) and keeps no copy of these words, so an
 //! editor and the terminal list the same commands. The enum is the single
 //! source of its variants: [`Builtin::ALL`] lists each once, and its tests
 //! pin every name and alias unique.

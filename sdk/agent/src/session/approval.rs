@@ -22,10 +22,11 @@
 use super::record::{EventOut as _, EventSink};
 use std::sync::{
     atomic::{AtomicU64, Ordering},
-    Arc, Mutex, PoisonError,
+    Arc, Mutex,
 };
 
 use async_trait::async_trait;
+use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::SessionRule;
 use model::{ApprovalDecision, ApprovalProvider, RiskFinding, ToolLabel};
 use serde_json::Value;
@@ -94,7 +95,7 @@ impl ApprovalProvider for InlineApprovalProvider {
         // Register the reply slot BEFORE emitting the event — otherwise a
         // very fast CLI response could race and hit an empty pending map.
         {
-            let mut guard = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut guard = self.pending.lock().recover_poisoned();
             guard.insert(id, reply_tx);
         }
 
@@ -132,10 +133,7 @@ impl ApprovalProvider for InlineApprovalProvider {
         };
         if send_result.is_err() {
             // CLI has gone away; clean up our pending slot and deny.
-            self.pending
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .remove(&id);
+            self.pending.lock().recover_poisoned().remove(&id);
             return nobody();
         }
 

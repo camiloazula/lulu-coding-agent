@@ -5,6 +5,7 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
+use capabilities_core::RecoverPoisonedLock;
 use rmcp::transport::{
     streamable_http_client::StreamableHttpClientTransportConfig, ConfigureCommandExt,
     StreamableHttpClientTransport, TokioChildProcess,
@@ -186,10 +187,7 @@ pub(super) async fn connect_client(
                             let _ = tokio::time::timeout(Duration::from_secs(1), draining).await;
                         }
                     }
-                    let refused = refusal
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .take();
+                    let refused = refusal.lock().recover_poisoned().take();
                     Err(refused.map_or_else(
                         || error.to_string(),
                         |why| {
@@ -361,9 +359,7 @@ async fn drain_child_stderr(
             .and_then(|launched| launched.failure(&line))
         {
             tracing::warn!(mcp.command = %command, "mcp server not sandboxed, not started: {why}");
-            *refusal
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(why.to_owned());
+            *refusal.lock().recover_poisoned() = Some(why.to_owned());
             continue;
         }
         // A server may print the key lulu set in its environment (a vendor's

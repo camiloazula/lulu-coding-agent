@@ -3,9 +3,10 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Debug;
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
+use capabilities_core::RecoverPoisonedLock;
 use tracing::field::{Field, Visit};
 use tracing_subscriber::layer::{Context, SubscriberExt as _};
 use tracing_subscriber::Layer;
@@ -47,10 +48,7 @@ impl<S: tracing::Subscriber> Layer<S> for Capture {
         }
         let mut fields = BTreeMap::new();
         event.record(&mut Collect(&mut fields));
-        WARNINGS
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(fields);
+        WARNINGS.lock().recover_poisoned().push(fields);
     }
 }
 
@@ -66,7 +64,7 @@ fn install_capture() {
 fn warnings_about(name: &str) -> Vec<BTreeMap<String, String>> {
     WARNINGS
         .lock()
-        .unwrap_or_else(PoisonError::into_inner)
+        .recover_poisoned()
         .iter()
         .filter(|fields| fields.get("mcp.server").map(String::as_str) == Some(name))
         .cloned()

@@ -1,6 +1,8 @@
 use std::any::{Any, TypeId};
 use std::collections::HashMap;
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, RwLock};
+
+use crate::RecoverPoisonedLock;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct StateKey {
@@ -26,10 +28,7 @@ impl SessionState {
     }
 
     pub fn clear(&self) {
-        self.inner
-            .write()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clear();
+        self.inner.write().recover_poisoned().clear();
     }
 
     pub fn get<T>(&self, owner: &'static str, name: &'static str) -> Option<Arc<T>>
@@ -41,12 +40,7 @@ impl SessionState {
             name,
             type_id: TypeId::of::<T>(),
         };
-        let value = self
-            .inner
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(&key)
-            .cloned()?;
+        let value = self.inner.read().recover_poisoned().get(&key).cloned()?;
         Arc::downcast::<T>(value).ok()
     }
 
@@ -68,10 +62,7 @@ impl SessionState {
             name,
             type_id: TypeId::of::<T>(),
         };
-        self.inner
-            .write()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(key, value);
+        self.inner.write().recover_poisoned().insert(key, value);
     }
 
     pub fn get_or_insert_with<T>(
@@ -91,7 +82,7 @@ impl SessionState {
             name,
             type_id: TypeId::of::<T>(),
         };
-        let mut guard = self.inner.write().unwrap_or_else(PoisonError::into_inner);
+        let mut guard = self.inner.write().recover_poisoned();
         if let Some(existing) = guard.get(&key).cloned() {
             if let Ok(value) = Arc::downcast::<T>(existing) {
                 return value;

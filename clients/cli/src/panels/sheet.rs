@@ -20,6 +20,7 @@ use crate::keymap::{Action, Binding, Key, Keymap, Typing};
 use crate::panels::PanelAction;
 use agent::config_writer::ConfigWriter;
 use agent::field::{Edit, Field};
+use agent::sheet::{Filtering, List, ListRow};
 
 mod render;
 pub(crate) use render::MAX_LABEL;
@@ -418,17 +419,30 @@ impl Row {
             &self.question
         }
     }
+}
 
-    /// Whether the filter `query` (already lower-cased) keeps this row.
-    fn matches(&self, query: &str) -> bool {
-        [
+/// The filter finds a row by its label, description, keywords and group;
+/// `↑` `↓` stop on a focusable row; a chosen choice is the option in use.
+impl ListRow for Row {
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn filter_words(&self) -> Vec<&str> {
+        vec![
             self.label.as_str(),
             self.description.as_str(),
             self.keywords.as_str(),
             self.group.as_deref().unwrap_or_default(),
         ]
-        .iter()
-        .any(|text| text.to_lowercase().contains(query))
+    }
+
+    fn takes_cursor(&self) -> bool {
+        self.focusable()
+    }
+
+    fn is_chosen(&self) -> bool {
+        self.kind == RowKind::Choice { chosen: true }
     }
 }
 
@@ -516,11 +530,10 @@ pub(crate) struct Sheet {
     trail: Vec<String>,
     tabs: Vec<String>,
     tab: usize,
-    /// `None` for a sheet without a filter.
-    filter: Option<Field>,
-    rows: Vec<Row>,
-    /// The focused row's id; the first focusable row shown when it is gone.
-    focus: Option<String>,
+    /// The rows, the filter (off for a sheet without one, the owner's for
+    /// one it filters) and the focused row's id; the first focusable row
+    /// shown when it is gone.
+    list: List<Row>,
     /// The detail line when the focused row has none.
     note: String,
     /// What the list says when it has no rows at all, and whether that is a
@@ -543,9 +556,6 @@ pub(crate) struct Sheet {
     back: bool,
     /// No title row (nor the gap under it): the palette (§9.13).
     untitled: bool,
-    /// The owner filters and orders the rows by the filter's text (the
-    /// palette's fuzzy match): the sheet shows every row it is given.
-    owner_filters: bool,
     step: Step,
 }
 
@@ -574,9 +584,9 @@ impl std::fmt::Debug for Sheet {
             .field("trail", &self.trail)
             .field("tabs", &self.tabs)
             .field("tab", &self.tab)
-            .field("filter", &self.filter)
-            .field("rows", &self.rows)
-            .field("focus", &self.focus)
+            .field("filter", &self.filter_field())
+            .field("rows", &self.list.rows())
+            .field("focus", &self.list.focus_name())
             .field("note", &self.note)
             .field("empty", &self.empty)
             .field("details", &self.details)
@@ -586,7 +596,10 @@ impl std::fmt::Debug for Sheet {
             .field("runs", &self.runs.action)
             .field("back", &self.back)
             .field("untitled", &self.untitled)
-            .field("owner_filters", &self.owner_filters)
+            .field(
+                "owner_filters",
+                &(self.list.filtering() == Filtering::Owner),
+            )
             .field("step", &step)
             .finish()
     }
@@ -656,11 +669,12 @@ pub(crate) fn secret_field_keymap(revealed: bool) -> Keymap {
 impl Sheet {
     /// A sheet with a filter, focused on its chosen option if it has one.
     pub(crate) fn new(title: &str, scope: Scope, rows: Vec<Row>) -> Self {
-        let focus = rows
-            .iter()
-            .find(|row| row.kind == RowKind::Choice { chosen: true })
-            .or_else(|| rows.iter().find(|row| row.focusable()))
+        let mut list = List::new(rows, Filtering::Words);
+        let focus = list
+            .chosen()
+            .or_else(|| list.cursor_rows().first().copied())
             .map(|row| row.id.clone());
+        list.name_focus(focus.as_deref());
         Self {
             title: title.to_string(),
             scope,
@@ -670,9 +684,7 @@ impl Sheet {
             trail: Vec::new(),
             tabs: Vec::new(),
             tab: 0,
-            filter: Some(Field::default()),
-            rows,
-            focus,
+            list,
             note: String::new(),
             empty: ("nothing to show".to_string(), false),
             details: false,
@@ -682,7 +694,6 @@ impl Sheet {
             runs: RUN,
             back: false,
             untitled: false,
-            owner_filters: false,
             step: Step::List,
         }
     }
@@ -696,18 +707,34 @@ impl Sheet {
     /// The owner filters the rows by [`Self::filter_text`] and hands the
     /// sheet those it keeps, in its order; the sheet filters none out.
     pub(crate) fn filtered_by_owner(mut self) -> Self {
-        self.owner_filters = true;
+        self.list.set_filtering(Filtering::Owner);
         self
     }
 
     /// What is typed in the filter; empty for a sheet without one.
     pub(crate) fn filter_text(&self) -> &str {
-        self.filter.as_deref().unwrap_or_default()
+        self.list.filter().text()
+    }
+
+    /// The filter, `None` for a sheet without one.
+    fn filter_field(&self) -> Option<&Field> {
+        self.has_filter().then_some(self.list.filter())
+    }
+
+    /// What is typed in the filter, `None` for a sheet without one.
+    #[cfg(test)]
+    fn filter(&self) -> Option<&str> {
+        self.filter_field().map(Field::text)
+    }
+
+    /// Whether the sheet has a filter: letters type into it.
+    fn has_filter(&self) -> bool {
+        self.list.filtering() != Filtering::Off
     }
 
     /// Without a filter: letters do nothing.
     pub(crate) fn without_filter(mut self) -> Self {
-        self.filter = None;
+        self.list.set_filtering(Filtering::Off);
         self
     }
 
@@ -848,19 +875,22 @@ impl Sheet {
 
     /// Whether row `id` holds a secret.
     fn is_secret(&self, id: &str) -> bool {
-        self.rows.iter().any(|row| row.id == id && row.secret)
+        self.list
+            .rows()
+            .iter()
+            .any(|row| row.id == id && row.secret)
     }
 
     /// New rows, as the owner sees them now. The focus stays on its row
     /// while that row is there.
     pub(crate) fn set_rows(&mut self, rows: Vec<Row>) {
-        self.rows = rows;
-        self.refocus();
+        self.list.set_rows(rows);
+        self.list.pin_focus();
     }
 
     /// Every row the owner handed over, filtered or not.
     pub(crate) fn rows(&self) -> &[Row] {
-        &self.rows
+        self.list.rows()
     }
 
     /// The row the open question is about, if one is being asked.
@@ -880,33 +910,19 @@ impl Sheet {
 
     /// Focus the row `id`, if the filter shows it.
     pub(crate) fn set_focus(&mut self, id: &str) {
-        self.focus = Some(id.to_string());
-        self.refocus();
+        self.list.name_focus(Some(id));
+        self.list.pin_focus();
     }
 
     /// The focused row: the one focus names while the filter shows it, else
     /// the first focusable row shown.
     pub(crate) fn focused(&self) -> Option<&Row> {
-        let shown = self.shown();
-        shown
-            .iter()
-            .find(|row| Some(&row.id) == self.focus.as_ref() && row.focusable())
-            .or_else(|| shown.iter().find(|row| row.focusable()))
-            .copied()
+        self.list.focused()
     }
 
     /// The rows the filter keeps, in order.
     fn shown(&self) -> Vec<&Row> {
-        if self.owner_filters {
-            return self.rows.iter().collect();
-        }
-        let query = self
-            .filter
-            .as_deref()
-            .unwrap_or_default()
-            .trim()
-            .to_lowercase();
-        self.rows.iter().filter(|row| row.matches(&query)).collect()
+        self.list.shown()
     }
 
     /// `rows` with a heading before each change of group and, with `gaps`,
@@ -944,17 +960,9 @@ impl Sheet {
         !self.note.is_empty()
             || self.deletes
             || matches!(self.step, Step::Confirming { .. })
-            || self.rows.iter().any(|row| {
+            || self.list.rows().iter().any(|row| {
                 !row.detail.is_empty() || row.kind == RowKind::Action { destructive: true }
             })
-    }
-
-    /// Pin the focus to the row it resolves to. With nothing shown it stays
-    /// where it was, so clearing the filter brings it back.
-    fn refocus(&mut self) {
-        if let Some(id) = self.focused().map(|row| row.id.clone()) {
-            self.focus = Some(id);
-        }
     }
 
     /// All the rows this sheet asks for below the input, whatever the
@@ -990,12 +998,12 @@ impl Sheet {
     /// list, the detail line and the hint row. Its other blank rows and the
     /// rule are the first things it gives up (§7), so they count for none.
     fn short_height(&self) -> u16 {
-        let list = Self::items(&self.rows, false)
+        let list = Self::items(self.list.rows(), false)
             .len()
             .clamp(1, SHORT_LIST_ROWS);
         let title = if self.untitled { 0 } else { 2 };
         let optional = usize::from(!self.tabs.is_empty())
-            + usize::from(self.filter.is_some())
+            + usize::from(self.has_filter())
             + usize::from(self.has_detail());
         u16::try_from(2 + title + optional + list + 1).unwrap_or(u16::MAX)
     }
@@ -1017,7 +1025,7 @@ impl Sheet {
     /// and the hint row.
     pub(crate) fn least_height(&self) -> u16 {
         let asking = matches!(self.step, Step::Confirming { .. });
-        let rows = 2 + usize::from(self.filter.is_some()) + 1 + usize::from(asking) + 1;
+        let rows = 2 + usize::from(self.has_filter()) + 1 + usize::from(asking) + 1;
         u16::try_from(rows).unwrap_or(u16::MAX)
     }
 
@@ -1027,7 +1035,9 @@ impl Sheet {
     /// (its blank rows between groups counted, at least one row) in its
     /// place.
     fn height_with_list(&self, list_rows: usize) -> u16 {
-        let list = Self::items(&self.rows, true).len().clamp(1, list_rows);
+        let list = Self::items(self.list.rows(), true)
+            .len()
+            .clamp(1, list_rows);
         let others = self.parts().len() - 1;
         u16::try_from(2 + others + list).unwrap_or(u16::MAX)
     }
@@ -1045,7 +1055,7 @@ impl Sheet {
             Step::Confirming { .. } => Keymap::sheet(vec![ASK, KEEP]),
             Step::List => {
                 let mut bindings = Vec::new();
-                if self.shown().iter().filter(|row| row.focusable()).count() > 1 {
+                if self.list.cursor_rows().len() > 1 {
                     bindings.push(MOVE);
                 }
                 if self.tabs.len() > 1 {
@@ -1078,7 +1088,7 @@ impl Sheet {
                     bindings.push(DETAILS);
                 }
                 bindings.push(if self.back { BACK } else { CLOSE });
-                let typing = if self.filter.is_some() {
+                let typing = if self.has_filter() {
                     Typing::Input
                 } else {
                     Typing::Off
@@ -1112,14 +1122,16 @@ impl Sheet {
                 // ends they switch the section (§6.1), so an empty filter
                 // switches at once.
                 let right = key.code == KeyCode::Right;
-                if let Some(filter) = &mut self.filter {
+                if self.has_filter() {
+                    let filter = self.list.filter();
                     let inside = if right {
                         !filter.at_end()
                     } else {
                         !filter.at_start()
                     };
                     if inside {
-                        filter.apply(if right { Edit::Right } else { Edit::Left });
+                        self.list
+                            .edit_filter(if right { Edit::Right } else { Edit::Left });
                         return SheetEvent::None;
                     }
                 }
@@ -1192,9 +1204,8 @@ impl Sheet {
             Step::Editing { field, .. } => field.paste(text),
             Step::List if on_secret => {}
             Step::List => {
-                if let Some(filter) = &mut self.filter {
-                    filter.paste(text);
-                    self.refocus();
+                if self.list.paste_into_filter(text) {
+                    self.list.pin_focus();
                 }
             }
             Step::Confirming { .. } => {}
@@ -1210,9 +1221,8 @@ impl Sheet {
         match &mut self.step {
             Step::Editing { field, .. } => field.apply(edit),
             Step::List => {
-                if let Some(filter) = &mut self.filter {
-                    filter.apply(edit);
-                    self.refocus();
+                if self.list.edit_filter(edit) {
+                    self.list.pin_focus();
                 }
             }
             Step::Confirming { .. } => {}
@@ -1221,25 +1231,7 @@ impl Sheet {
 
     /// Move the focus to the next focusable row shown above or below.
     fn move_focus(&mut self, up: bool) {
-        let shown: Vec<&Row> = self
-            .shown()
-            .into_iter()
-            .filter(|row| row.focusable())
-            .collect();
-        let Some(at) = self
-            .focused()
-            .and_then(|focused| shown.iter().position(|row| row.id == focused.id))
-        else {
-            return;
-        };
-        let next = if up {
-            at.checked_sub(1)
-        } else {
-            Some(at + 1).filter(|next| *next < shown.len())
-        };
-        if let Some(next) = next {
-            self.focus = Some(shown[next].id.clone());
-        }
+        self.list.move_focus(if up { -1 } else { 1 });
     }
 
     fn switch_tab(&mut self, right: bool) -> SheetEvent {

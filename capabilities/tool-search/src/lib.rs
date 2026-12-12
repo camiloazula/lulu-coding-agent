@@ -33,9 +33,10 @@
 //! conversation cannot leak into another.
 
 use std::collections::HashSet;
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, RwLock};
 
 use async_trait::async_trait;
+use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{Capability, CapabilityContext, RequestEdit, ToolResponse};
 use model::{Tool, ToolDef};
 use serde::{Deserialize, Serialize};
@@ -115,10 +116,7 @@ impl Capability for ToolSearchCapability {
         // `edit.tool_defs` starts as the FULL set each request. Snapshot the
         // hidden (deferred, not-yet-activated) tools BEFORE filtering so the
         // catalog and the discovery note see them.
-        let active = active_set(ctx)
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
+        let active = active_set(ctx).read().recover_poisoned().clone();
         let hidden: Vec<CatalogEntry> = edit
             .tool_defs
             .iter()
@@ -135,10 +133,7 @@ impl Capability for ToolSearchCapability {
         // turn). Dry-run request previews need the filtered tools and discovery
         // note, but must not replace the live catalog used by the agent.
         if !ctx.dry_run {
-            catalog(ctx)
-                .write()
-                .unwrap_or_else(PoisonError::into_inner)
-                .clone_from(&hidden);
+            catalog(ctx).write().recover_poisoned().clone_from(&hidden);
         }
 
         // Surface the hidden tools to the model (names + one-liners only).
@@ -169,13 +164,13 @@ impl Capability for ToolSearchCapability {
     ) {
         let hidden = catalog(ctx)
             .read()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .iter()
             .any(|e| e.name == name);
         if hidden {
             active_set(ctx)
                 .write()
-                .unwrap_or_else(PoisonError::into_inner)
+                .recover_poisoned()
                 .insert(name.to_string());
         }
     }
@@ -255,10 +250,7 @@ impl ToolSearchCapability {
         ctx: CapabilityContext,
         args: SearchToolsArgs,
     ) -> Result<ToolResponse<SearchToolsData>, String> {
-        let cat = catalog(&ctx)
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
+        let cat = catalog(&ctx).read().recover_poisoned().clone();
         if cat.is_empty() {
             return Ok(ToolResponse::ok(
                 NOTHING_TO_LOAD,
@@ -332,7 +324,7 @@ impl ToolSearchCapability {
         // Activate the matches so the next request advertises their schema.
         {
             let active = active_set(&ctx);
-            let mut act = active.write().unwrap_or_else(PoisonError::into_inner);
+            let mut act = active.write().recover_poisoned();
             for e in &matches {
                 act.insert(e.name.clone());
             }

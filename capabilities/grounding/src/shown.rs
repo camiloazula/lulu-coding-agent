@@ -20,9 +20,10 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use capabilities_core::history::{self, HistoryKind, Journal};
+use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{CapabilityContext, SessionState, ShellLine, ToolIdentity};
 
 use super::hooks::{program_of, written_by_shell};
@@ -72,10 +73,7 @@ fn store(session: &SessionState) -> ShownStore {
 
 /// What the tools of `session` have shown so far.
 pub(super) fn shown_in(session: &SessionState) -> Shown {
-    store(session)
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clone()
+    store(session).lock().recover_poisoned().clone()
 }
 
 /// Rebuild the record of `ctx`'s session from its journal the first time a
@@ -116,7 +114,7 @@ pub(super) async fn rebuild(ctx: &CapabilityContext) {
 /// Add what `note` notes to the record of `session`.
 pub(super) fn note_shown(session: &SessionState, note: impl FnOnce(&mut Shown)) {
     let store = store(session);
-    let mut shown = store.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut shown = store.lock().recover_poisoned();
     note(&mut shown);
 }
 

@@ -1,7 +1,8 @@
 use std::path::Path;
-use std::sync::{Arc, PoisonError};
+use std::sync::Arc;
 
 use async_trait::async_trait;
+use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{Capability, CapabilityContext, SlashOutcome};
 use model::{ApprovalDecision, ApprovalProvider, Decision, RiskFinding};
 use serde_json::Value;
@@ -87,10 +88,7 @@ fn index_renders_only_visible_skills() {
         ),
     ]);
     let key = trust_key(workspace.path(), "project");
-    *cap.state
-        .trusted_pins
-        .write()
-        .unwrap_or_else(PoisonError::into_inner) = HashMap::from([(key, "p".to_string())]);
+    *cap.state.trusted_pins.write().recover_poisoned() = HashMap::from([(key, "p".to_string())]);
 
     let instructions = index(&cap).unwrap();
     assert!(instructions.contains("- global: Global desc"));
@@ -159,10 +157,8 @@ fn edited_trusted_skill_drops_from_index_on_hash_mismatch() {
         "new-hash",
     )]);
     let key = trust_key(workspace.path(), "project");
-    *cap.state
-        .trusted_pins
-        .write()
-        .unwrap_or_else(PoisonError::into_inner) = HashMap::from([(key, "old-hash".to_string())]);
+    *cap.state.trusted_pins.write().recover_poisoned() =
+        HashMap::from([(key, "old-hash".to_string())]);
 
     // Pin no longer matches current content → not visible.
     assert!(index(&cap).is_none());
@@ -441,10 +437,7 @@ async fn the_refusals_the_model_reads_are_pinned_and_bounded() {
         &crate::switch_key(&cap.state.skills_of(config::DEFAULT_PROFILE)[0]),
         false,
     );
-    *cap.state
-        .off
-        .write()
-        .unwrap_or_else(PoisonError::into_inner) = cfg.skills_off();
+    *cap.state.off.write().recover_poisoned() = cfg.skills_off();
     let said = ask(&cap, CapabilityContext::detached(), &name).await;
     assert_eq!(
         said,
@@ -472,14 +465,8 @@ async fn the_refusals_the_model_reads_are_pinned_and_bounded() {
         "Project desc",
         "p",
     )]);
-    *cap.state
-        .off
-        .write()
-        .unwrap_or_else(PoisonError::into_inner) = std::collections::HashSet::default();
-    *cap.state
-        .trust_mode
-        .write()
-        .unwrap_or_else(PoisonError::into_inner) = TrustMode::Never;
+    *cap.state.off.write().recover_poisoned() = std::collections::HashSet::default();
+    *cap.state.trust_mode.write().recover_poisoned() = TrustMode::Never;
     let said = ask(&cap, CapabilityContext::detached(), &name).await;
     assert_eq!(
         said,
@@ -490,10 +477,7 @@ async fn the_refusals_the_model_reads_are_pinned_and_bounded() {
     bounded(&said);
 
     // A channel that can only defer.
-    *cap.state
-        .trust_mode
-        .write()
-        .unwrap_or_else(PoisonError::into_inner) = TrustMode::Prompt;
+    *cap.state.trust_mode.write().recover_poisoned() = TrustMode::Prompt;
     let ctx = ctx_with_approval(Arc::new(CountingApproval {
         calls: Arc::new(AtomicUsize::new(0)),
         decision: ApprovalDecision::Defer,
@@ -582,10 +566,7 @@ async fn project_skill_never_mode_denies() {
         "Project desc",
         "p",
     )]);
-    *cap.state
-        .trust_mode
-        .write()
-        .unwrap_or_else(PoisonError::into_inner) = TrustMode::Never;
+    *cap.state.trust_mode.write().recover_poisoned() = TrustMode::Never;
 
     let error = cap
         .use_skill(
@@ -761,10 +742,8 @@ async fn stale_pin_re_prompts_and_denies() {
         "current-hash",
     )]);
     let key = trust_key(workspace.path(), "project");
-    *cap.state
-        .trusted_pins
-        .write()
-        .unwrap_or_else(PoisonError::into_inner) = HashMap::from([(key, "stale-hash".to_string())]);
+    *cap.state.trusted_pins.write().recover_poisoned() =
+        HashMap::from([(key, "stale-hash".to_string())]);
     let calls = Arc::new(AtomicUsize::new(0));
     let ctx = ctx_with_approval(Arc::new(CountingApproval {
         calls: calls.clone(),
@@ -1165,10 +1144,7 @@ async fn an_off_skill_is_in_no_index_command_or_tool() {
         &crate::switch_key(&cap.state.skills_of(config::DEFAULT_PROFILE)[1]),
         false,
     );
-    *cap.state
-        .off
-        .write()
-        .unwrap_or_else(PoisonError::into_inner) = cfg.skills_off();
+    *cap.state.off.write().recover_poisoned() = cfg.skills_off();
 
     let instructions = index(&cap).unwrap();
     assert!(instructions.contains("- kept: Kept desc"));

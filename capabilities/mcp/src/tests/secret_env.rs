@@ -9,8 +9,9 @@
 //! thread and is never written here. No value is ever printed.
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
+use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{Capability, CapabilityContext};
 use config::credentials::{CredentialError, CredentialStore, MemoryStore, SecretString};
 use serde_json::{json, Value};
@@ -64,18 +65,13 @@ impl Env {
     fn set(&self, name: &str, value: &str) {
         self.0
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .insert(name.to_owned(), value.to_owned());
     }
 
     fn reader(&self) -> crate::secrets::Environment {
         let map = Arc::clone(&self.0);
-        Arc::new(move |name| {
-            map.lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .get(name)
-                .cloned()
-        })
+        Arc::new(move |name| map.lock().recover_poisoned().get(name).cloned())
     }
 }
 
@@ -522,10 +518,7 @@ struct Plugins(Mutex<Vec<capabilities_core::PluginMcpServer>>);
 
 impl capabilities_core::PluginMcpServers for Plugins {
     fn mcp_servers(&self, _cfg: &config::Config) -> Vec<capabilities_core::PluginMcpServer> {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.0.lock().recover_poisoned().clone()
     }
 }
 

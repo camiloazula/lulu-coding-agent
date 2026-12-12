@@ -6,12 +6,13 @@
 //! is stored on `CapabilityContext::session_state`.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use capabilities_core::jobs::{JobBoard, JobInfo, JobOrigin, Output, Phase, Run, Sink};
 use capabilities_core::process::{own_process_group, process_group_id};
 use capabilities_core::sandbox::Refusal;
+use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{CapabilityContext, ShellFlavor, ShellLine};
 
 pub(crate) use capabilities_core::jobs::{CWD_MARKER, PIPE_MARKER};
@@ -87,19 +88,19 @@ impl Inner {
 
     /// The times a `bash` call keeps to now.
     pub(crate) fn timing(&self) -> Timing {
-        *self.timing.read().unwrap_or_else(PoisonError::into_inner)
+        *self.timing.read().recover_poisoned()
     }
 
     /// Every later `bash` runs to these times.
     #[cfg(test)]
     pub(crate) fn set_timing(&self, timing: Timing) {
-        *self.timing.write().unwrap_or_else(PoisonError::into_inner) = timing;
+        *self.timing.write().recover_poisoned() = timing;
     }
 
     /// Every later `bash` stays `secs` seconds in the foreground (the
     /// `bash_foreground_secs` setting), the rest of its times as they were.
     pub(crate) fn set_foreground(&self, secs: u64) {
-        let mut timing = self.timing.write().unwrap_or_else(PoisonError::into_inner);
+        let mut timing = self.timing.write().recover_poisoned();
         timing.soft = Duration::from_secs(secs);
     }
 
@@ -114,7 +115,7 @@ impl Inner {
 
     /// The sandbox settings every later `bash` runs under.
     pub(crate) fn set_sandbox(&self, settings: crate::sandbox::Settings) {
-        *self.sandbox.write().unwrap_or_else(PoisonError::into_inner) = settings;
+        *self.sandbox.write().recover_poisoned() = settings;
     }
 
     /// Leave every later command outside the sandbox, whatever the settings.
@@ -125,11 +126,7 @@ impl Inner {
 
     /// The sandbox settings now; off when the host isolates commands itself.
     pub(crate) fn sandbox(&self) -> crate::sandbox::Settings {
-        let mut settings = self
-            .sandbox
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
+        let mut settings = self.sandbox.read().recover_poisoned().clone();
         if self
             .host_isolated
             .load(std::sync::atomic::Ordering::Relaxed)
@@ -141,10 +138,7 @@ impl Inner {
 
     /// Scrub `variables` (a config's `secret_env_vars`) from every later `bash`.
     pub(crate) fn set_secret_env(&self, variables: Vec<String>) {
-        *self
-            .secret_env
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = variables;
+        *self.secret_env.write().recover_poisoned() = variables;
     }
 
     /// Remove every credential variable from `cmd`'s environment.
@@ -152,12 +146,7 @@ impl Inner {
         for variable in config::SECRET_ENV_VARS {
             cmd.env_remove(variable);
         }
-        for variable in self
-            .secret_env
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .iter()
-        {
+        for variable in self.secret_env.read().recover_poisoned().iter() {
             cmd.env_remove(variable);
         }
     }
@@ -439,10 +428,7 @@ impl Inner {
     fn spawn_command(&self, ctx: &CapabilityContext, command: &str) -> SandboxResult<Spawned> {
         let shell = capabilities_core::shell_program();
         let bash_cwd = capabilities_core::shell_cwd(ctx, &self.workspace[0]);
-        let cwd = bash_cwd
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
+        let cwd = bash_cwd.lock().recover_poisoned().clone();
 
         let wrapped = wrap_script(command, ShellFlavor::of(&shell));
 
@@ -691,10 +677,7 @@ impl Inner {
             // stay reachable by absolute path within that one command,
             // but the shell's home cannot drift outside the roots.
             if self.contains_dir(&new_dir) {
-                *spawned
-                    .bash_cwd
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner) = new_dir;
+                *spawned.bash_cwd.lock().recover_poisoned() = new_dir;
             }
         }
         Ok(BashOutput {
@@ -848,13 +831,13 @@ pub(crate) const JOB_SANDBOX_SLOT: &str = "bash-job-sandbox";
 
 impl JobSandbox {
     fn set(&self, id: u32, words: Option<String>) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some((id, words));
+        *self.0.lock().recover_poisoned() = Some((id, words));
     }
 
     pub(crate) fn of(&self, id: u32) -> Option<String> {
         self.0
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .as_ref()
             .filter(|(kept, _)| *kept == id)
             .and_then(|(_, words)| words.clone())

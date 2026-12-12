@@ -3,6 +3,8 @@ use super::*;
 use config::Config;
 use std::sync::Arc;
 
+use crate::RecoverPoisonedLock;
+
 #[tokio::test]
 async fn cleanup_tracker_wait_remains_owned_after_waiter_cancellation() {
     let tracker = AsyncCleanupTracker::default();
@@ -541,7 +543,7 @@ fn tail_context_opens_a_user_message_after_an_assistant_turn() {
 mod slot_warnings {
     use std::fmt::Debug;
     use std::fmt::Write as _;
-    use std::sync::{Mutex, OnceLock, PoisonError};
+    use std::sync::{Mutex, OnceLock};
 
     use tracing::field::{Field, Visit};
     use tracing_subscriber::layer::{Context, SubscriberExt as _};
@@ -566,10 +568,7 @@ mod slot_warnings {
             if *event.metadata().level() == tracing::Level::WARN {
                 let mut message = Message(String::new());
                 event.record(&mut message);
-                WARNINGS
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .push(message.0);
+                WARNINGS.lock().recover_poisoned().push(message.0);
             }
         }
     }
@@ -585,7 +584,7 @@ mod slot_warnings {
     fn warnings_naming(slot: &str) -> Vec<String> {
         WARNINGS
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .iter()
             .filter(|line| line.contains(slot))
             .cloned()

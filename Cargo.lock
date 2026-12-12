@@ -5642,6 +5642,7 @@ name = "lulu-sdk"
 version = "0.1.0"
 dependencies = [
  "agent",
+ "anyhow",
  "capability-code",
  "capability-compaction",
  "capability-grounding",

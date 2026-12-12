@@ -181,7 +181,7 @@ impl Sheet {
         if !self.tabs.is_empty() {
             block(Above::Tabs, &[Part::Tabs]);
         }
-        if self.filter.is_some() {
+        if self.has_filter() {
             block(Above::Filter, &[Part::Filter, Part::Rule]);
         }
         block(Above::List, &[Part::List]);
@@ -379,7 +379,7 @@ impl Sheet {
     fn draw_filter(&self, frame: &mut Frame, rect: Rect) {
         let t = theme();
         let hint = Style::default().fg(t.hint);
-        let text = self.filter.clone().unwrap_or_default();
+        let text = self.list.filter();
         let mut spans = vec![Span::styled(FILTER, hint)];
         // The caret's column comes from the text before the line is fitted:
         // too narrow for `filter `, the fitted line keeps only `…`.
@@ -414,11 +414,11 @@ impl Sheet {
         let shown = self.shown();
         let items = Self::items(shown.iter().copied(), gaps);
         if items.is_empty() {
-            let (words, colour) = if self.filter.as_deref().is_some_and(|text| !text.is_empty()) {
-                ("nothing matches the filter", t.hint)
-            } else {
+            let (words, colour) = if self.list.filter().is_empty() {
                 let (words, failed) = &self.empty;
                 (words.as_str(), if *failed { t.err } else { t.hint })
+            } else {
+                ("nothing matches the filter", t.hint)
             };
             let line = Line::from(vec![
                 Span::raw(" ".repeat(LEAD)),
@@ -445,7 +445,7 @@ impl Sheet {
             cue(frame, y, crate::format::above(page.above));
             y += 1;
         }
-        let columns = Columns::of(&self.rows);
+        let columns = Columns::of(self.list.rows());
         for item in &items[page.first..page.first + page.count] {
             let row_rect = Rect::new(rect.x, y, rect.width, 1);
             y += 1;
@@ -603,7 +603,12 @@ impl Sheet {
     fn detail_line(&self) -> Line<'static> {
         let t = theme();
         if let Step::Confirming { row, .. } = &self.step {
-            let Some(row) = self.rows.iter().find(|candidate| candidate.id == *row) else {
+            let Some(row) = self
+                .list
+                .rows()
+                .iter()
+                .find(|candidate| candidate.id == *row)
+            else {
                 return Line::default();
             };
             // A question that is whole sentences already (`Remove skill x?

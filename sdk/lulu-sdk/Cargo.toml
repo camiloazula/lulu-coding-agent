@@ -50,6 +50,8 @@ plugins           = ["dep:capability-plugins"]
 
 [dependencies]
 agent      = { path = "../agent" }
+# What `agent::telemetry::init` returns, handed on by `boot::services`.
+anyhow     = { workspace = true }
 tool-macro = { path = "../tool-macro" }
 # What `#[tool]` expands to, handed to the caller through the prelude.
 schemars   = { workspace = true }

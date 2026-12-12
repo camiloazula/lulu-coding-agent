@@ -9,10 +9,12 @@
 //! this into `AgentEvent::HookRunning`, and `agent::turn` into the phase
 //! every frontend shows; no frontend formats the word.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tokio::sync::mpsc;
+
+use crate::RecoverPoisonedLock;
 
 /// How long a hook runs before its word is shown.
 pub const SHOW_AFTER: Duration = Duration::from_millis(300);
@@ -51,7 +53,7 @@ impl HookStatus {
                 // The word goes out under the lock the guard takes as it
                 // drops, so its end can never be sent before it: on another
                 // thread an abort does not stop a task between two lines.
-                let mut shown = shown.lock().unwrap_or_else(PoisonError::into_inner);
+                let mut shown = shown.lock().recover_poisoned();
                 if *shown == Shown::Not {
                     *shown = Shown::Up;
                     let _ = words.send(Some(word));
@@ -95,7 +97,7 @@ enum Shown {
 impl Drop for HookStatusGuard {
     fn drop(&mut self) {
         self.task.abort();
-        let mut shown = self.shown.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut shown = self.shown.lock().recover_poisoned();
         if *shown == Shown::Up {
             let _ = self.words.send(None);
         }

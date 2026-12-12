@@ -24,9 +24,10 @@
 //! model misuses (`text_search` covers the common need), so it is loaded on
 //! demand by stronger models that do reach for `search_tools`.
 
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, RwLock};
 
 use async_trait::async_trait;
+use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{
     AstSearchRequest, Capability, CapabilityContext, CapabilityResources, CodeIntelligence,
     DetectLanguagesRequest, Instruction, RawEnvelope, RepoMapRequest, WorkflowStep,
@@ -60,8 +61,7 @@ impl Capability for CodeCapability {
     }
 
     fn bind_resources(&self, resources: &CapabilityResources) {
-        *self.backend.write().unwrap_or_else(PoisonError::into_inner) =
-            resources.code_intelligence();
+        *self.backend.write().recover_poisoned() = resources.code_intelligence();
     }
 
     fn instructions(&self) -> Vec<Instruction> {
@@ -142,7 +142,7 @@ impl CodeCapability {
     fn backend(&self) -> Result<Arc<dyn CodeIntelligence>, String> {
         self.backend
             .read()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .clone()
             .ok_or_else(|| {
                 "code intelligence is unavailable: no active I/O backend provides it".into()
@@ -214,7 +214,7 @@ mod tests {
     #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
     use std::collections::BTreeSet;
-    use std::sync::{Mutex, PoisonError};
+    use std::sync::Mutex;
 
     use capabilities_core::{ToolIdentity, AST_SEARCH_DEFAULT_LIMIT};
     use capability_io::LocalIo;
@@ -288,10 +288,7 @@ mod tests {
     #[async_trait]
     impl CodeIntelligence for RecordingBackend {
         async fn repo_map(&self, request: RepoMapRequest) -> Result<serde_json::Value, String> {
-            *self
-                .repo_map_request
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner) = Some(request);
+            *self.repo_map_request.lock().recover_poisoned() = Some(request);
             Ok(serde_json::json!({"backend": "recording"}))
         }
 
@@ -341,7 +338,7 @@ mod tests {
         let request = backend
             .repo_map_request
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .take()
             .expect("request reached backend");
         assert_eq!(request.path.as_deref(), Some("src"));

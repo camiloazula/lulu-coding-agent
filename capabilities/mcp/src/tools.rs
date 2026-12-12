@@ -1,10 +1,11 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, PoisonError};
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use capabilities_core::budget::WindowPlan;
+use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{
     CanonicalTool, Capability, CapabilityContext, CapabilityResources, Instruction, StatusRow,
     ToolResponse, WorkflowStep, MAX_ERROR_BYTES,
@@ -502,7 +503,7 @@ impl Capability for McpCapability {
     }
 
     fn instructions(&self) -> Vec<Instruction> {
-        let state = self.state.read().unwrap_or_else(PoisonError::into_inner);
+        let state = self.state.read().recover_poisoned();
         if !state.has_usable_server() {
             return Vec::new();
         }
@@ -533,7 +534,7 @@ impl Capability for McpCapability {
     /// turn.
     fn tools_generation(&self) -> u64 {
         use std::hash::{Hash, Hasher};
-        let state = self.state.read().unwrap_or_else(PoisonError::into_inner);
+        let state = self.state.read().recover_poisoned();
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         state.has_usable_server().hash(&mut hasher);
         for tool in state.tools.iter().take(MAX_DYNAMIC_TOOLS) {
@@ -556,18 +557,9 @@ impl Capability for McpCapability {
     }
 
     fn tools(&self) -> Vec<Tool<CapabilityContext>> {
-        let configured = self
-            .state
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .has_usable_server();
+        let configured = self.state.read().recover_poisoned().has_usable_server();
         let mut tools = self.management_tools(configured);
-        let discovered = self
-            .state
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .tools
-            .clone();
+        let discovered = self.state.read().recover_poisoned().tools.clone();
         if discovered.len() > MAX_DYNAMIC_TOOLS {
             tracing::warn!(
                 total = discovered.len(),
@@ -580,12 +572,7 @@ impl Capability for McpCapability {
         }
         // A plugin's alias, under the canonical name, outside the cap: the
         // plugins capability gave one server each name it owns.
-        let aliases = self
-            .state
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .aliases
-            .clone();
+        let aliases = self.state.read().recover_poisoned().aliases.clone();
         let mut named = std::collections::HashSet::new();
         for published in aliases {
             if named.insert(published.alias.canonical) {
@@ -649,7 +636,7 @@ impl McpCapability {
         // The tool takes no arguments; destructure the empty payload so the
         // macro-bound parameter is consumed (no underscore-prefixed binding).
         let EmptyArgs {} = args;
-        let state = self.state.read().unwrap_or_else(PoisonError::into_inner);
+        let state = self.state.read().recover_poisoned();
         let connected = self.manager.connection_snapshot();
         let names = ServerNames::of(&state.servers);
         let servers = state
@@ -747,7 +734,7 @@ impl McpCapability {
                 let advertised: Vec<DiscoveredTool> = capability
                     .state
                     .read()
-                    .unwrap_or_else(PoisonError::into_inner)
+                    .recover_poisoned()
                     .tools
                     .iter()
                     .take(MAX_DYNAMIC_TOOLS)
@@ -1355,7 +1342,7 @@ impl McpCapability {
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn named_tool(&self, server: Option<&str>, tool: &str) -> Named {
         let names = pasted_names(tool);
-        let state = self.state.read().unwrap_or_else(PoisonError::into_inner);
+        let state = self.state.read().recover_poisoned();
         let published = || state.tools.iter().take(MAX_DYNAMIC_TOOLS);
         for name in &names {
             if let Some(given) = server {
@@ -1419,7 +1406,7 @@ impl McpCapability {
         given: &str,
         spelled_only: bool,
     ) -> Option<capabilities_core::ToolAlias> {
-        let state = self.state.read().unwrap_or_else(PoisonError::into_inner);
+        let state = self.state.read().recover_poisoned();
         reserved_in(
             &state,
             &ServerNames::of(&state.servers),
@@ -1446,7 +1433,7 @@ impl McpCapability {
     /// Whether `alias` is served by server `id` as far as is known: discovery
     /// published it, or has not finished.
     fn serves(&self, id: &str, alias: &capabilities_core::ToolAlias) -> bool {
-        let state = self.state.read().unwrap_or_else(PoisonError::into_inner);
+        let state = self.state.read().recover_poisoned();
         state.refreshing
             || state.aliases.iter().any(|published| {
                 published.server == id && published.alias.canonical == alias.canonical
@@ -1468,7 +1455,7 @@ impl McpCapability {
     pub(super) fn publishes(&self, server: &str, name: &str) -> bool {
         self.state
             .read()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .tools
             .iter()
             .take(MAX_DYNAMIC_TOOLS)
@@ -1486,7 +1473,7 @@ impl McpCapability {
         }
         self.state
             .read()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .tools
             .iter()
             .take(MAX_DYNAMIC_TOOLS)
@@ -1546,20 +1533,14 @@ impl McpCapability {
 
     /// The names of the servers now configured.
     pub(super) fn names(&self) -> ServerNames {
-        ServerNames::of(
-            &self
-                .state
-                .read()
-                .unwrap_or_else(PoisonError::into_inner)
-                .servers,
-        )
+        ServerNames::of(&self.state.read().recover_poisoned().servers)
     }
 
     /// The server `given` names: the name the model was shown, or the id. A
     /// server that is configured but not used says why; one that is not
     /// configured says which it may have meant.
     pub(super) fn resolve(&self, given: &str) -> Result<Resolved, String> {
-        let state = self.state.read().unwrap_or_else(PoisonError::into_inner);
+        let state = self.state.read().recover_poisoned();
         let names = ServerNames::of(&state.servers);
         if let Some(id) = names.resolve(given) {
             return Ok(Resolved {
@@ -1581,7 +1562,7 @@ impl McpCapability {
         server: Option<String>,
         generation: u64,
     ) -> Result<BTreeMap<String, ServerConfig>, String> {
-        let state = self.state.read().unwrap_or_else(PoisonError::into_inner);
+        let state = self.state.read().recover_poisoned();
         if state.generation != generation {
             return Err("MCP operation superseded by lifecycle change".to_string());
         }
@@ -1604,7 +1585,7 @@ impl McpCapability {
     }
 
     fn server_config(&self, server: &str, generation: u64) -> Result<ServerConfig, String> {
-        let state = self.state.read().unwrap_or_else(PoisonError::into_inner);
+        let state = self.state.read().recover_poisoned();
         if state.generation != generation {
             return Err("MCP operation superseded by lifecycle change".to_string());
         }

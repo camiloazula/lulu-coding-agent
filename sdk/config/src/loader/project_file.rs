@@ -33,6 +33,28 @@ pub struct Ignored {
     pub forbids: Option<ProjectForbids>,
 }
 
+impl Ignored {
+    /// What the project config at or above `folder` sets that lulu ignores,
+    /// nothing when there is none. `global` is the user's own config;
+    /// `merged` is the config the folder runs on.
+    ///
+    /// Each part is read as [`ProjectFile::ignored`] reads it, but from the
+    /// file as it stands, not through [`ProjectFile::find`]: a file that is
+    /// YAML but not a valid config still names the settings it ignores.
+    #[must_use]
+    pub fn in_folder(folder: &Path, global: &Config, merged: &Config) -> Self {
+        let Some(path) = find_project_config(folder) else {
+            return Self::default();
+        };
+        Self {
+            api_keys: super::api_keys_in_file(&path, false),
+            telemetry: project_telemetry::project_telemetry_in(path.clone()),
+            settings: project_overrides::project_settings_in(path.clone(), global),
+            forbids: project_overrides::project_forbids_in(merged, path),
+        }
+    }
+}
+
 impl ProjectFile {
     /// The project config at or above `folder`: `Ok(None)` when there is none
     /// (or the only one found is a user-global file, which is never a

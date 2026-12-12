@@ -1,6 +1,6 @@
 //! The services a session needs before its agent: config, telemetry, MCP and the registry.
 
-use super::{project_io, raw_stream_sink};
+use super::project_io;
 use crate::runtime;
 use crate::shutdown::{hard_exit, poll_pending_termination};
 use anyhow::Result;
@@ -35,13 +35,12 @@ pub(crate) async fn load(
     // OTLP export to MLflow. No stderr layer — the TUI owns the terminal.
     // The guard must outlive every span we want flushed; binding it to `_`
     // would drop it immediately. An exporter that cannot be built is not
-    // fatal: the run goes on without export and says so (#776).
-    let telemetry = agent::telemetry::init(&cfg, &storage.logs())
-        .map_err(|e| anyhow::anyhow!("telemetry init failed: {e}"))?;
-    // Seed the model-call prompt/completion capture flag from config.
-    agent::providers::set_trace_payloads(cfg.telemetry.capture_payloads());
-    // Opt-in raw capture of every model response (off by default).
-    agent::providers::set_raw_stream_sink(raw_stream_sink(&cfg.logger));
+    // fatal: the run goes on without export and says so (#776). The services
+    // then seed the model-call prompt/completion capture flag and the opt-in
+    // raw capture of every model response (off by default) from config.
+    let telemetry = lulu_sdk::boot::services(storage, &cfg)
+        .map_err(|e| anyhow::anyhow!("telemetry init failed: {e}"))?
+        .telemetry;
     if let Some(signal) = poll_pending_termination(termination).await {
         hard_exit(signal.exit_code());
     }

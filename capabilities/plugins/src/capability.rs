@@ -1,7 +1,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 
 use async_trait::async_trait;
 use capabilities_core::plugin_wire::{
@@ -10,6 +10,7 @@ use capabilities_core::plugin_wire::{
     EgressGateReply, HookPoint, SessionEndIn, SessionEndReason, SessionSource, SessionStartIn,
     ToolGateIn, ToolGateReply, ToolPhase, TurnCommon,
 };
+use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{
     CanonicalTool, Capability, CapabilityContext, CapabilityKind, EgressProxy, EgressProxyHost,
     OutputVerdict, PluginMcpServer, PluginMcpServers, PluginMcpTransport, PluginSkillRoot,
@@ -166,7 +167,7 @@ impl PluginsCapability {
             self.state
                 .sandbox
                 .read()
-                .unwrap_or_else(PoisonError::into_inner)
+                .recover_poisoned()
                 .clone()
                 .unwrap_or_default(),
         )
@@ -176,11 +177,7 @@ impl PluginsCapability {
     /// global before project, then by name.
     #[must_use]
     pub fn found(&self) -> Vec<Found> {
-        self.state
-            .found
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.state.found.read().recover_poisoned().clone()
     }
 
     /// The state of `found` under the config the last [`Capability::configure`]
@@ -193,16 +190,8 @@ impl PluginsCapability {
             .find(|entry| entry.dir == found.dir)
             .unwrap_or_else(|| found.clone());
         let found = &found;
-        let off = self
-            .state
-            .off
-            .read()
-            .unwrap_or_else(PoisonError::into_inner);
-        let pins = self
-            .state
-            .pins
-            .read()
-            .unwrap_or_else(PoisonError::into_inner);
+        let off = self.state.off.read().recover_poisoned();
+        let pins = self.state.pins.read().recover_poisoned();
         state_of(found, &off, &pins)
     }
 
@@ -216,11 +205,7 @@ impl PluginsCapability {
         off: &HashSet<String>,
         pins: &HashMap<String, String>,
     ) {
-        let mut processes = self
-            .state
-            .processes
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut processes = self.state.processes.lock().recover_poisoned();
         let mut kept = HashMap::new();
         let mut active = Vec::new();
         for entry in found {
@@ -240,21 +225,11 @@ impl PluginsCapability {
         }
         *processes = kept;
         drop(processes);
-        *self
-            .state
-            .active
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = Arc::new(active);
+        *self.state.active.write().recover_poisoned() = Arc::new(active);
     }
 
     fn active(&self) -> Arc<Vec<Active>> {
-        Arc::clone(
-            &self
-                .state
-                .active
-                .read()
-                .unwrap_or_else(PoisonError::into_inner),
-        )
+        Arc::clone(&self.state.active.read().recover_poisoned())
     }
 
     /// The profile `ctx`'s session uses: its own choice, else the configured one.
@@ -263,7 +238,7 @@ impl PluginsCapability {
             .state
             .default_profile
             .read()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .unwrap_or(config::DEFAULT_PROFILE);
         ctx.session_state.profile(default).as_str()
     }
@@ -280,13 +255,9 @@ impl PluginsCapability {
             dir: active.plugin.plugin_root().to_path_buf(),
             data_dir: active.plugin.plugin_data().to_path_buf(),
             session: session.to_owned(),
-            secret_env: active.plugin.secret_env(
-                &self
-                    .state
-                    .secret_env
-                    .read()
-                    .unwrap_or_else(PoisonError::into_inner),
-            ),
+            secret_env: active
+                .plugin
+                .secret_env(&self.state.secret_env.read().recover_poisoned()),
             sandbox: self.sandbox(),
         }
     }
@@ -296,7 +267,7 @@ impl PluginsCapability {
         self.state
             .workspace_dirs
             .read()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .first()
             .map(|dir| dir.to_string_lossy().into_owned())
             .unwrap_or_default()
@@ -471,21 +442,9 @@ impl PluginsCapability {
             }
         }
         self.publish_active(&found, &off, &pins);
-        *self
-            .state
-            .found
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = found;
-        *self
-            .state
-            .off
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = off;
-        *self
-            .state
-            .pins
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = pins;
+        *self.state.found.write().recover_poisoned() = found;
+        *self.state.off.write().recover_poisoned() = off;
+        *self.state.pins.write().recover_poisoned() = pins;
     }
 
     /// The plugins last scanned, a project plugin whose trust was dropped
@@ -521,12 +480,7 @@ impl PluginsCapability {
     }
 
     fn roots(&self) -> Roots {
-        let workspace = self
-            .state
-            .workspace_dirs
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
+        let workspace = self.state.workspace_dirs.read().recover_poisoned().clone();
         self.roots_in(&workspace)
     }
 
@@ -543,7 +497,7 @@ impl PluginsCapability {
             self.state
                 .resource_storage
                 .read()
-                .unwrap_or_else(PoisonError::into_inner)
+                .recover_poisoned()
                 .clone()
         });
         match self.storage.clone().or(given) {
@@ -756,16 +710,8 @@ impl Capability for PluginsCapability {
     /// guarded server that asks the proxy for its address at once.
     fn bind_resources(&self, resources: &capabilities_core::CapabilityResources) {
         self.reopen();
-        *self
-            .state
-            .workspace_dirs
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = resources.workspace_dirs();
-        *self
-            .state
-            .resource_storage
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = resources.storage().cloned();
+        *self.state.workspace_dirs.write().recover_poisoned() = resources.workspace_dirs();
+        *self.state.resource_storage.write().recover_poisoned() = resources.storage().cloned();
     }
 
     /// Scan the plugin folders again and read the switches and pins. It only
@@ -777,26 +723,10 @@ impl Capability for PluginsCapability {
     /// bound (`reopen`).
     fn configure(&self, cfg: &config::Config) {
         self.reopen();
-        *self
-            .state
-            .default_profile
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = Some(cfg.profile());
-        *self
-            .state
-            .secret_env
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = cfg.secret_env_vars();
-        *self
-            .state
-            .switched_off
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = CanonicalTool::switched_off_in(cfg);
-        *self
-            .state
-            .sandbox
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) =
+        *self.state.default_profile.write().recover_poisoned() = Some(cfg.profile());
+        *self.state.secret_env.write().recover_poisoned() = cfg.secret_env_vars();
+        *self.state.switched_off.write().recover_poisoned() = CanonicalTool::switched_off_in(cfg);
+        *self.state.sandbox.write().recover_poisoned() =
             Some(capabilities_core::sandbox::Settings::from_config(cfg));
         self.scan(cfg.plugins_off(), cfg.plugins_trusted_pins());
     }
@@ -811,16 +741,8 @@ impl Capability for PluginsCapability {
         }
         match crate::ops::parse(arg) {
             crate::ops::Command::Open(filter) => {
-                let off = self
-                    .state
-                    .off
-                    .read()
-                    .unwrap_or_else(PoisonError::into_inner);
-                let pins = self
-                    .state
-                    .pins
-                    .read()
-                    .unwrap_or_else(PoisonError::into_inner);
+                let off = self.state.off.read().recover_poisoned();
+                let pins = self.state.pins.read().recover_poisoned();
                 SlashOutcome::SysMsg(list_table(&self.found_now(), &off, &pins, &filter))
             }
             crate::ops::Command::Reload => {
@@ -828,16 +750,8 @@ impl Capability for PluginsCapability {
                 // they are now. A client that writes the config rebuilds the
                 // agent instead (`ops::run`).
                 let (off, pins) = (
-                    self.state
-                        .off
-                        .read()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .clone(),
-                    self.state
-                        .pins
-                        .read()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .clone(),
+                    self.state.off.read().recover_poisoned().clone(),
+                    self.state.pins.read().recover_poisoned().clone(),
                 );
                 self.scan(off.clone(), pins.clone());
                 let found = self.found_now();
@@ -853,22 +767,9 @@ impl Capability for PluginsCapability {
 
     fn status_rows(&self, _ctx: &CapabilityContext) -> Vec<StatusRow> {
         let found = self.found_now();
-        let off = self
-            .state
-            .off
-            .read()
-            .unwrap_or_else(PoisonError::into_inner);
-        let pins = self
-            .state
-            .pins
-            .read()
-            .unwrap_or_else(PoisonError::into_inner);
-        let switched_off = self
-            .state
-            .switched_off
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
+        let off = self.state.off.read().recover_poisoned();
+        let pins = self.state.pins.read().recover_poisoned();
+        let switched_off = self.state.switched_off.read().recover_poisoned().clone();
         let mut rows = status_rows(&found, &off, &pins, &switched_off);
         // Who serves `web_search` while a plugin does; with none, nobody does.
         for (_, claim) in crate::tool_claims::claims_of(&found, &off, &pins, &switched_off) {

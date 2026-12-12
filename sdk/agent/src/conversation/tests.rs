@@ -1,5 +1,5 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use capabilities_core::{Capability, SessionMemory};
 use model::{ModelRef, ProviderName};

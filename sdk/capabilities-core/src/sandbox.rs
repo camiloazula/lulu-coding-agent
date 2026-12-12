@@ -14,6 +14,8 @@ compile_error!(
 
 use std::path::PathBuf;
 
+use crate::RecoverPoisonedLock;
+
 /// Whether this platform runs commands in a sandbox at all. Windows does not
 /// (nono has no backend there), so the sandbox's settings change nothing and
 /// are not listed. `--cfg lulu_no_sandbox` builds this platform's path on a
@@ -551,7 +553,7 @@ pub fn grant(ctx: &crate::CapabilityContext, call_id: &str, command: &str, paths
     grants
         .0
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .recover_poisoned()
         .insert(call_id.to_string(), (command.to_string(), paths));
 }
 
@@ -564,10 +566,7 @@ pub fn take_grants(ctx: &crate::CapabilityContext, command: &str) -> Vec<PathBuf
     ctx.session_state
         .get::<Grants>(GRANTS_OWNER, GRANTS_KEY)
         .and_then(|grants| {
-            let mut all = grants
-                .0
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut all = grants.0.lock().recover_poisoned();
             let mine = all.remove(ctx.tool_call_id.as_ref());
             all.clear();
             mine

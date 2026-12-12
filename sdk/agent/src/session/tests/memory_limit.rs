@@ -5,6 +5,7 @@
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::time::Duration;
 
+use capabilities_core::RecoverPoisonedLock;
 use model::{Limit, LimitSource, Model as _};
 
 use super::*;
@@ -31,13 +32,13 @@ impl model::Model for OutOfMemory {
         limits.input = self
             .learned
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .map(|tokens| Limit::new(tokens, LimitSource::Memory));
         limits
     }
 
     fn memory_limit(&self, tokens: Option<usize>) {
-        *self.learned.lock().unwrap_or_else(PoisonError::into_inner) = tokens;
+        *self.learned.lock().recover_poisoned() = tokens;
     }
 
     async fn complete(

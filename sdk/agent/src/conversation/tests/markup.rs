@@ -1,5 +1,7 @@
 //! Conversation tests of markup and markers in what is saved, and of the context breakdown.
 
+use capabilities_core::RecoverPoisonedLock;
+
 use super::*;
 
 /// #38: the recorded answer is filtered for leaked meta-tags, and a line that
@@ -38,7 +40,7 @@ impl HistoryMaintainer for Summarises {
     async fn maintain(&self, ctx: &HistoryMaintenanceContext) -> HistoryMaintenanceOutcome {
         self.0
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .push(ctx.model_label.to_string());
         let before = ctx.memory.load_transcript(&ctx.session_id).await.unwrap();
         let summary = [Message::user("summary"), Message::assistant_text("noted")];
@@ -93,11 +95,7 @@ async fn a_turn_compacted_inside_itself_saves_the_compacted_conversation() {
     let stored = fixture.store.load_transcript(session).await.unwrap();
     let texts: Vec<String> = stored.iter().map(Message::text_content).collect();
     assert_eq!(texts, ["summary", "noted", "question", "the answer"]);
-    let labels = summarises
-        .0
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clone();
+    let labels = summarises.0.lock().recover_poisoned().clone();
     assert_eq!(labels, [fixture.bundle.model_label()]);
     assert_eq!(labels[0], "openai:text-test-model");
 }

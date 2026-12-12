@@ -5,10 +5,11 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
+use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{
     workspace_fs, MemoryError, SessionLayout, SessionMemory, SessionMeta, TraceEntry, TraceFile,
     TraceLine,
@@ -64,7 +65,7 @@ impl FileMemory {
     }
 
     fn held(&self) -> std::sync::MutexGuard<'_, HashMap<String, Held>> {
-        self.held.lock().unwrap_or_else(PoisonError::into_inner)
+        self.held.lock().recover_poisoned()
     }
 
     /// Whether this memory holds the writer lock of `session_id`.
@@ -79,7 +80,7 @@ impl FileMemory {
         Arc::clone(
             self.gates
                 .lock()
-                .unwrap_or_else(PoisonError::into_inner)
+                .recover_poisoned()
                 .entry(session_id.to_string())
                 .or_default(),
         )
@@ -90,7 +91,7 @@ impl FileMemory {
         let held: Vec<String> = self.held().keys().cloned().collect();
         self.gates
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .retain(|id, gate| held.contains(id) || Arc::strong_count(gate) > 1);
     }
 

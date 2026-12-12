@@ -27,11 +27,12 @@
 use std::collections::VecDeque;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 use std::thread::ThreadId;
 use std::time::Duration;
 
+use agent::capabilities_core::RecoverPoisonedLock;
 use futures::StreamExt as _;
 
 /// Handle to the background runtime. Cheap to clone.
@@ -146,7 +147,7 @@ struct Inbox<T> {
 type Shared<T> = Arc<Mutex<Inbox<T>>>;
 
 fn open<T>(shared: &Shared<T>) -> std::sync::MutexGuard<'_, Inbox<T>> {
-    shared.lock().unwrap_or_else(PoisonError::into_inner)
+    shared.lock().recover_poisoned()
 }
 
 /// The sending end of a [`channel`]. Cheap to clone; the channel closes when
@@ -246,10 +247,7 @@ fn ring(waiting: Option<(Waker, ThreadId)>) {
     if thread == std::thread::current().id() || !gpui_scheduler::test_scheduler_created() {
         waker.wake();
     } else {
-        MAILBOX
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push((thread, waker));
+        MAILBOX.lock().recover_poisoned().push((thread, waker));
     }
 }
 
@@ -257,7 +255,7 @@ fn ring(waiting: Option<(Waker, ThreadId)>) {
 pub fn deliver() -> usize {
     let here = std::thread::current().id();
     let mine: Vec<Waker> = {
-        let mut mailbox = MAILBOX.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut mailbox = MAILBOX.lock().recover_poisoned();
         let (mine, others) = std::mem::take(&mut *mailbox)
             .into_iter()
             .partition(|(thread, _)| *thread == here);

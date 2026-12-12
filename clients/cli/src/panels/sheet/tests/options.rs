@@ -42,13 +42,9 @@ fn letters_filter_the_list_and_a_bare_letter_is_never_an_action() {
     type_text(&mut sheet, "Tim");
     assert_eq!(labels(&sheet), ["Timeout"]);
     assert_eq!(focus(&sheet), "timeout", "the focus follows the match");
-    assert_eq!(sheet.filter.as_deref(), Some("Tim"));
+    assert_eq!(sheet.filter(), Some("Tim"));
     type_text(&mut sheet, "eout ser");
-    assert_eq!(
-        sheet.filter.as_deref(),
-        Some("Timeout ser"),
-        "space is text"
-    );
+    assert_eq!(sheet.filter(), Some("Timeout ser"), "space is text");
     assert!(labels(&sheet).is_empty());
     for _ in 0.."Timeout ser".len() {
         press(&mut sheet, KeyCode::Backspace);
@@ -89,11 +85,11 @@ fn enter_toggles_in_place_and_space_is_filter_text() {
     );
     assert_eq!(focus(&sheet), "enabled", "the focus stays on the toggle");
     assert_eq!(sheet.step, Step::List);
-    assert_eq!(sheet.filter.as_deref(), Some("en"));
+    assert_eq!(sheet.filter(), Some("en"));
     let space = KeyEvent::from(KeyCode::Char(' '));
     assert_eq!(sheet.keymap().resolve(space), None, "space on a toggle");
     assert_eq!(sheet.handle_key(space), SheetEvent::None);
-    assert_eq!(sheet.filter.as_deref(), Some("en "));
+    assert_eq!(sheet.filter(), Some("en "));
     // The filter is matched trimmed: a space between words narrows, one at
     // the end does not yet.
     assert_eq!(labels(&sheet), ["Enabled", "Token"]);
@@ -130,7 +126,7 @@ fn groups_get_a_heading_and_lose_it_when_filtered_out() {
     type_text(&mut sheet, "reload");
     assert_eq!(
         Sheet::items(sheet.shown(), true),
-        [Item::Row(&sheet.rows[7])]
+        [Item::Row(&sheet.rows()[7])]
     );
 }
 
@@ -276,5 +272,5 @@ fn the_field_editor_edits_clears_cancels_and_saves() {
     // An unset value starts empty; the filter is left alone meanwhile.
     press(&mut sheet, KeyCode::Enter);
     assert!(matches!(&sheet.step, Step::Editing { field, .. } if field.is_empty()));
-    assert_eq!(sheet.filter.as_deref(), Some(""));
+    assert_eq!(sheet.filter(), Some(""));
 }

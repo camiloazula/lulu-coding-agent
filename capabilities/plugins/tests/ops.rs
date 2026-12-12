@@ -14,10 +14,11 @@
 )]
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use agent::AgentBundle;
+use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{Capability, CapabilityContext, ToolGate};
 use capability_io::LocalIo;
 use capability_mcp::McpCapability;
@@ -100,7 +101,7 @@ struct Fx {
 
 impl Fx {
     fn new() -> Self {
-        let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+        let turn = TURN.lock().recover_poisoned();
         // Whatever an earlier test left (one that failed half-way included)
         // goes, so each test starts from an empty Lulu home.
         for folder in ["skills", "plugins"] {

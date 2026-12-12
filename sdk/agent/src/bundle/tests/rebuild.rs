@@ -1,5 +1,7 @@
 //! Tests of what a rebuild binds and configures, and who owns the capabilities.
 
+use capabilities_core::RecoverPoisonedLock;
+
 use super::*;
 
 /// The former `build_agent_propagates_model_resolution_errors` test is gone:
@@ -19,7 +21,7 @@ fn build_agent_configures_reused_capabilities_on_reload() {
         fn configure(&self, cfg: &Config) {
             self.seen
                 .lock()
-                .unwrap_or_else(PoisonError::into_inner)
+                .recover_poisoned()
                 .push(cfg.capability_config_str("configure-test-cap", "value", ""));
         }
     }
@@ -59,7 +61,7 @@ fn build_agent_configures_reused_capabilities_on_reload() {
     })
     .expect("valid rebuilt bundle");
 
-    let got = seen.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let got = seen.lock().recover_poisoned().clone();
     assert_eq!(got, ["first", "second"]);
 }
 
@@ -79,7 +81,7 @@ fn a_rebuild_binds_the_secret_store_again() {
         fn bind_resources(&self, resources: &CapabilityResources) {
             self.bound
                 .lock()
-                .unwrap_or_else(PoisonError::into_inner)
+                .recover_poisoned()
                 .push(resources.credentials().is_some());
         }
     }
@@ -109,10 +111,7 @@ fn a_rebuild_binds_the_secret_store_again() {
     ))
     .expect("valid rebuilt bundle");
 
-    assert_eq!(
-        *bound.lock().unwrap_or_else(PoisonError::into_inner),
-        [true, true]
-    );
+    assert_eq!(*bound.lock().recover_poisoned(), [true, true]);
 }
 
 #[test]
@@ -161,18 +160,12 @@ fn build_agent_binds_typed_resources_before_configuration() {
 
         fn bind_resources(&self, resources: &CapabilityResources) {
             if resources.code_intelligence().is_some() {
-                self.events
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .push("bind");
+                self.events.lock().recover_poisoned().push("bind");
             }
         }
 
         fn configure(&self, _cfg: &Config) {
-            self.events
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .push("configure");
+            self.events.lock().recover_poisoned().push("configure");
         }
     }
 
@@ -197,10 +190,7 @@ fn build_agent_binds_typed_resources_before_configuration() {
     })
     .expect("valid bundle with typed resource provider");
 
-    assert_eq!(
-        *events.lock().unwrap_or_else(PoisonError::into_inner),
-        ["bind", "configure"]
-    );
+    assert_eq!(*events.lock().recover_poisoned(), ["bind", "configure"]);
 }
 
 #[test]
@@ -214,11 +204,7 @@ fn failed_rebuild_does_not_mutate_reused_capability_bindings() {
         }
 
         fn workspace_dirs(&self) -> Option<Vec<std::path::PathBuf>> {
-            Some(vec![self
-                .root
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .clone()])
+            Some(vec![self.root.lock().recover_poisoned().clone()])
         }
     }
 
@@ -233,10 +219,7 @@ fn failed_rebuild_does_not_mutate_reused_capability_bindings() {
         fn bind_resources(&self, resources: &CapabilityResources) {
             let workspace_dirs = resources.workspace_dirs();
             if let Some(root) = workspace_dirs.first() {
-                self.bindings
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .push(root.clone());
+                self.bindings.lock().recover_poisoned().push(root.clone());
             }
         }
     }
@@ -291,12 +274,11 @@ fn failed_rebuild_does_not_mutate_reused_capability_bindings() {
     })
     .expect("initial bundle should bind the original workspace");
     assert_eq!(
-        *bindings.lock().unwrap_or_else(PoisonError::into_inner),
+        *bindings.lock().recover_poisoned(),
         [std::path::PathBuf::from("old-root")]
     );
 
-    *root.lock().unwrap_or_else(PoisonError::into_inner) =
-        std::path::PathBuf::from("candidate-root");
+    *root.lock().recover_poisoned() = std::path::PathBuf::from("candidate-root");
     invalid.store(true, Ordering::SeqCst);
     let error = build_agent(BuildAgentOptions {
         model: Some("openai:test-model".parse().unwrap()),
@@ -314,7 +296,7 @@ fn failed_rebuild_does_not_mutate_reused_capability_bindings() {
 
     assert!(matches!(error, BuildAgentError::InvalidToolMetadata(_)));
     assert_eq!(
-        *bindings.lock().unwrap_or_else(PoisonError::into_inner),
+        *bindings.lock().recover_poisoned(),
         [std::path::PathBuf::from("old-root")],
         "failed candidate assembly must not rebind the live capability Arc"
     );

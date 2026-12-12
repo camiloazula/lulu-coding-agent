@@ -1,31 +1,6 @@
-//! The start-up helpers: the raw stream sink, the boot notices and the io capability.
+//! The start-up helpers: the io capability.
 
 use super::*;
-
-#[test]
-fn raw_stream_capture_is_wired_only_when_opted_in() {
-    assert!(raw_stream_sink(&agent::config::LoggerSettings::default()).is_none());
-    let on = agent::config::LoggerSettings {
-        capture_raw_streams: Some(true),
-        ..Default::default()
-    };
-    assert!(raw_stream_sink(&on).is_some());
-}
-
-#[test]
-fn boot_notices_leave_main_without_terminal_controls() {
-    let notices = clean_notices(vec![
-        "/tmp/a\x1b]0;x\x07b/.lulu/config.yaml sets telemetry.enabled".to_string(),
-        "plain notice".to_string(),
-    ]);
-    assert_eq!(
-        notices,
-        [
-            "/tmp/a]0;xb/.lulu/config.yaml sets telemetry.enabled",
-            "plain notice"
-        ]
-    );
-}
 
 /// The io capability works in the start folder's project: the folder
 /// first, then the project's other sources; a folder no entry names

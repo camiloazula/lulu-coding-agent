@@ -30,8 +30,9 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
+use capabilities_core::RecoverPoisonedLock;
 use tokio::sync::mpsc;
 
 use capabilities_core::workspace_fs;
@@ -522,7 +523,7 @@ struct Announcer {
 impl Announcer {
     /// Whether anyone listens (a closed stream is forgotten).
     fn listening(&self) -> bool {
-        let mut watchers = self.watchers.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut watchers = self.watchers.lock().recover_poisoned();
         watchers.retain(|watcher| !watcher.is_closed());
         !watchers.is_empty()
     }
@@ -532,8 +533,7 @@ impl Announcer {
     async fn tell(self: Arc<Self>, roots: Vec<PathBuf>) {
         loop {
             tokio::time::sleep(TELL_AFTER).await;
-            let batch =
-                std::mem::take(&mut *self.waiting.lock().unwrap_or_else(PoisonError::into_inner));
+            let batch = std::mem::take(&mut *self.waiting.lock().recover_poisoned());
             for (path, (tracked, base)) in batch {
                 let roots = roots.clone();
                 let Ok(event) = tokio::task::spawn_blocking(move || {
@@ -545,16 +545,12 @@ impl Announcer {
                 };
                 self.watchers
                     .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
+                    .recover_poisoned()
                     .retain(|watcher| watcher.send(event.clone()).is_ok());
             }
             self.running.store(false, Ordering::SeqCst);
             // A path that came in as this ended is told by whoever runs.
-            let waiting = !self
-                .waiting
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .is_empty();
+            let waiting = !self.waiting.lock().recover_poisoned().is_empty();
             if !waiting || self.running.swap(true, Ordering::SeqCst) {
                 return;
             }
@@ -633,7 +629,7 @@ impl ChangeRecord {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+        self.state.lock().recover_poisoned()
     }
 
     /// A record saved in `dir` under `workspace`, for a test.
@@ -777,7 +773,7 @@ impl ChangeRecord {
         self.announcer
             .watchers
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .push(sender);
         receiver
     }
@@ -797,7 +793,7 @@ impl ChangeRecord {
         self.announcer
             .waiting
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .insert(key.to_path_buf(), (tracked, base));
         if !self.announcer.running.swap(true, Ordering::SeqCst) {
             tokio::spawn(self.announcer.clone().tell(self.roots.clone()));

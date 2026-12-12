@@ -83,6 +83,7 @@ pub use agent::{
     Usage,
 };
 
+pub mod boot;
 pub mod capabilities;
 
 /// An [`AgentBuilder`] with every capability this build enables

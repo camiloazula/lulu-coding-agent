@@ -1,4 +1,6 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
+use capabilities_core::RecoverPoisonedLock;
+
 use super::*;
 
 #[tokio::test]
@@ -91,9 +93,7 @@ async fn redundant_result_is_swapped_for_a_nudge() {
 
     // The 2nd identical RESULT was swapped for the redundancy nudge in the
     // history the model saw on a later request.
-    let reqs = requests
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let reqs = requests.lock().recover_poisoned();
     let saw_nudge = reqs.iter().flat_map(|r| r.messages.iter()).any(|m| {
         m.parts.iter().any(|p| {
             matches!(p, Part::ToolResult { content, .. } if content.contains("redundant result"))
@@ -175,9 +175,7 @@ async fn small_identical_result_is_not_deduped() {
 
     // The 2nd distinct zero-hit search must reach the model UNCHANGED — no
     // "redundant result" nudge anywhere in the history it saw.
-    let reqs = requests
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let reqs = requests.lock().recover_poisoned();
     let saw_nudge = reqs.iter().flat_map(|r| r.messages.iter()).any(|m| {
         m.parts.iter().any(|p| {
             matches!(p, Part::ToolResult { content, .. } if content.contains("redundant result"))
@@ -263,9 +261,7 @@ async fn the_gathering_notice_is_given_once_at_two_thirds_of_the_limit() {
     // proving it's injected (at two thirds) and latched (never twice; a
     // failed latch would leave a copy for each call after it), with the
     // count made and the count left.
-    let reqs = requests
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let reqs = requests.lock().recover_poisoned();
     let notices: Vec<String> = reqs.last().map_or_else(Vec::new, |r| {
         r.messages
             .iter()
@@ -350,9 +346,7 @@ async fn calls_a_gate_denied_are_no_streak_of_calls_with_nothing_new() {
     while rx.recv().await.is_some() {}
     let _ = handle.await;
 
-    let reqs = requests
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let reqs = requests.lock().recover_poisoned();
     let denied = reqs
         .last()
         .into_iter()
@@ -418,9 +412,7 @@ fn echo_bash_tool() -> Tool<Arc<std::sync::atomic::AtomicU32>> {
 }
 
 fn nudges_in_last_request(requests: &Arc<Mutex<Vec<CompletionRequest>>>) -> usize {
-    let reqs = requests
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let reqs = requests.lock().recover_poisoned();
     reqs.last().map_or(0, |r| {
         r.messages
             .iter()

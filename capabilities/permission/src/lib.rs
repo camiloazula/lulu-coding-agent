@@ -95,9 +95,10 @@ pub use config_access::PermissionConfigExt;
 pub use modes::Mode;
 pub use policy::{denied_in_bypass, facts, on_finding, Guard, OnFinding};
 
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, RwLock};
 
 use async_trait::async_trait;
+use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{Capability, CapabilityContext, CapabilityKind, LiveSetting, ToolGate};
 use model::{ApprovalDecision, Decision, RiskFinding};
 use serde_json::Value;
@@ -127,10 +128,7 @@ impl PermissionCapability {
     /// The mode a session starts in: the one the last applied config names.
     #[must_use]
     pub fn default_mode(&self) -> Mode {
-        *self
-            .default_mode
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
+        *self.default_mode.read().recover_poisoned()
     }
 
     /// The mode `ctx`'s session runs in right now. A turn reads it on every
@@ -176,10 +174,7 @@ impl Capability for PermissionCapability {
     /// Seed the default mode from config. A session that chose its own mode
     /// keeps it; the others follow the new default.
     fn configure(&self, cfg: &config::Config) {
-        *self
-            .default_mode
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = cfg.default_permission_mode();
+        *self.default_mode.write().recover_poisoned() = cfg.default_permission_mode();
     }
 
     /// Default config: the starting permission mode. Materialized into

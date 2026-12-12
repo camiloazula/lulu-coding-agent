@@ -14,8 +14,9 @@
 //! by name without knowing what the setting means.
 
 use std::collections::HashMap;
-use std::sync::{PoisonError, RwLock};
+use std::sync::RwLock;
 
+use crate::RecoverPoisonedLock;
 use crate::SessionState;
 
 /// One live setting a capability or the SDK declares.
@@ -103,7 +104,7 @@ impl SessionState {
         self.get::<LiveValues>(OWNER, KEY)?
             .0
             .read()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .get(name)
             .cloned()
     }
@@ -114,7 +115,7 @@ impl SessionState {
         self.get_or_insert_with(OWNER, KEY, LiveValues::default)
             .0
             .write()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .insert(name.to_string(), value.to_string());
     }
 
@@ -133,7 +134,7 @@ impl SessionState {
         let Some(values) = self.get::<LiveValues>(OWNER, KEY) else {
             return;
         };
-        let mut values = values.0.write().unwrap_or_else(PoisonError::into_inner);
+        let mut values = values.0.write().recover_poisoned();
         let taken: Vec<_> = moves
             .iter()
             .filter_map(|(old, new)| Some((new, values.remove(old)?)))
@@ -150,11 +151,7 @@ impl SessionState {
         let Some(values) = self.get::<LiveValues>(OWNER, KEY) else {
             return;
         };
-        values
-            .0
-            .write()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(key);
+        values.0.write().recover_poisoned().remove(key);
     }
 }
 

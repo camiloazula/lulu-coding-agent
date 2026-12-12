@@ -150,10 +150,11 @@ fn classify(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use capabilities_core::RecoverPoisonedLock;
     use std::collections::HashMap;
     use std::path::Path;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::{Arc, Mutex, PoisonError};
+    use std::sync::{Arc, Mutex};
 
     use capabilities_core::{SessionLayout, SessionMemory, SessionMeta};
     use model::{
@@ -177,7 +178,7 @@ mod tests {
             memory
                 .transcripts
                 .lock()
-                .unwrap_or_else(PoisonError::into_inner)
+                .recover_poisoned()
                 .insert(SESSION.to_string(), messages);
             Arc::new(memory)
         }
@@ -185,7 +186,7 @@ mod tests {
         fn stored(&self) -> Option<Vec<Message>> {
             self.transcripts
                 .lock()
-                .unwrap_or_else(PoisonError::into_inner)
+                .recover_poisoned()
                 .get(SESSION)
                 .cloned()
         }
@@ -214,7 +215,7 @@ mod tests {
             }
             self.transcripts
                 .lock()
-                .unwrap_or_else(PoisonError::into_inner)
+                .recover_poisoned()
                 .insert(session_id.to_string(), messages.to_vec());
             Ok(())
         }
@@ -243,7 +244,7 @@ mod tests {
             self.accesses.fetch_add(1, Ordering::SeqCst);
             self.transcripts
                 .lock()
-                .unwrap_or_else(PoisonError::into_inner)
+                .recover_poisoned()
                 .get(session_id)
                 .cloned()
                 .ok_or_else(|| MemoryError::NotFound(session_id.to_string()))
@@ -568,7 +569,7 @@ mod tests {
         memory
             .transcripts
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .insert(SESSION.to_string(), long_history());
         let out = CompactionMaintainer
             .maintain(&ctx(

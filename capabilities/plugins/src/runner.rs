@@ -24,13 +24,14 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::{Mutex, PoisonError};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use capabilities_core::plugin_wire::{DescribeReply, HookPoint, HookRequest};
 use capabilities_core::process::{
     own_process_group, process_group_id, terminate_and_reap, KillGroupOnDrop,
 };
+use capabilities_core::RecoverPoisonedLock;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value;
@@ -621,7 +622,7 @@ impl AsyncProcesses {
     /// How many processes still run.
     #[must_use]
     pub fn running(&self) -> usize {
-        let mut slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut slots = self.slots.lock().recover_poisoned();
         slots.retain(|slot| !slot.handle.is_finished());
         slots.len()
     }
@@ -651,7 +652,7 @@ impl AsyncProcesses {
         lifetime: Duration,
     ) -> AsyncStart {
         let method = point.as_str();
-        let mut slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut slots = self.slots.lock().recover_poisoned();
         slots.retain(|slot| !slot.handle.is_finished());
         if slots.len() >= MAX_ASYNC {
             tracing::warn!(
@@ -705,7 +706,7 @@ impl AsyncProcesses {
     /// Kill every process still running and wait until each is gone: at
     /// `session_end`, and when the plugin is turned off.
     pub async fn kill_all(&self) {
-        let slots = std::mem::take(&mut *self.slots.lock().unwrap_or_else(PoisonError::into_inner));
+        let slots = std::mem::take(&mut *self.slots.lock().recover_poisoned());
         for Slot { kill, handle } in slots {
             let _ = kill.send(());
             let _ = handle.await;
@@ -717,7 +718,7 @@ impl AsyncProcesses {
     /// deadline cancels this future) drops each process's kill switch, which
     /// kills it at once: nothing is left running.
     pub async fn wait_all(&self) {
-        let slots = std::mem::take(&mut *self.slots.lock().unwrap_or_else(PoisonError::into_inner));
+        let slots = std::mem::take(&mut *self.slots.lock().recover_poisoned());
         for Slot { kill, handle } in slots {
             let _ = handle.await;
             drop(kill);
@@ -728,12 +729,7 @@ impl AsyncProcesses {
 impl Drop for AsyncProcesses {
     fn drop(&mut self) {
         // A dropped task drops its child, and `kill_on_drop` ends it.
-        for slot in self
-            .slots
-            .get_mut()
-            .unwrap_or_else(PoisonError::into_inner)
-            .drain(..)
-        {
+        for slot in self.slots.get_mut().recover_poisoned().drain(..) {
             slot.handle.abort();
         }
     }

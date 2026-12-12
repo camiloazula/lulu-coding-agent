@@ -7,11 +7,12 @@
 //! result is shaped as the model's would be.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 
 use crate::CapabilityContext;
+use crate::RecoverPoisonedLock;
 
 /// The owner of the session's shell state in its `SessionState`.
 const STATE_OWNER: &str = "shell";
@@ -83,7 +84,7 @@ pub fn shell_cwd_now(ctx: &CapabilityContext) -> Option<PathBuf> {
     let cwd = ctx
         .session_state
         .get::<Mutex<PathBuf>>(STATE_OWNER, CWD_KEY)?;
-    let cwd = cwd.lock().unwrap_or_else(PoisonError::into_inner);
+    let cwd = cwd.lock().recover_poisoned();
     Some(cwd.clone())
 }
 

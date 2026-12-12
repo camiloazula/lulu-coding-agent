@@ -6,9 +6,10 @@
 //! and fail the test.
 
 use std::sync::mpsc as std_mpsc;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use agent::capabilities_core::RecoverPoisonedLock;
 use agent::credentials::{CredentialError, CredentialStore, MemoryStore, SecretString};
 
 use super::*;
@@ -61,14 +62,10 @@ impl BlockingStore {
         if self.waits != call {
             return true;
         }
-        let _ = self
-            .entered
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .send(());
+        let _ = self.entered.lock().recover_poisoned().send(());
         self.release
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .recv_timeout(WAIT)
             .is_ok()
     }

@@ -1,5 +1,7 @@
 //! Model tab tests of the engine picker, the limits sheet and a model list that loads or fails.
 
+use agent::capabilities_core::RecoverPoisonedLock;
+
 use super::*;
 
 /// The picker names only the eleven engines with an adapter, and `generic`:
@@ -380,7 +382,7 @@ async fn a_stalled_endpoint_becomes_a_timeout_error_not_a_permanent_loading_row(
     .expect("an api key is configured, so the fetch starts");
     handle.await.expect("fetch task completes");
 
-    let guard = state.lock().unwrap_or_else(PoisonError::into_inner);
+    let guard = state.lock().recover_poisoned();
     match &*guard {
         ModelListState::Error(problem) => {
             assert!(

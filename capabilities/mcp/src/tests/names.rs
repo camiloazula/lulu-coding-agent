@@ -4,8 +4,9 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::collections::{BTreeMap, HashSet};
-use std::sync::{Arc, PoisonError};
+use std::sync::Arc;
 
+use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{Capability, CapabilityContext};
 use serde_json::json;
 
@@ -398,10 +399,7 @@ async fn a_refused_server_has_a_row_with_its_reason_and_the_others_work() {
 fn the_model_resolves_a_plugins_server_by_name_or_id() {
     let capability = McpCapability::default();
     {
-        let mut state = capability
-            .state
-            .write()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut state = capability.state.write().recover_poisoned();
         let mut servers: BTreeMap<String, ServerConfig> = BTreeMap::new();
         servers.insert(
             "acme/acme".to_owned(),
@@ -449,10 +447,7 @@ fn a_config_whose_only_servers_are_refused_advertises_nothing() {
     let capability = McpCapability::default();
     let before = capability.tools_generation();
     {
-        let mut state = capability
-            .state
-            .write()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut state = capability.state.write().recover_poisoned();
         state.servers = parse_server_configs(&cfg_with(&json!({
             "notes__local": {"transport": "stdio", "command": "x"},
             "a.b": {"transport": "http", "url": "https://x.example.test"}
@@ -471,10 +466,7 @@ fn a_config_whose_only_servers_are_refused_advertises_nothing() {
 
     // One server that is used brings them back, the refused ones staying rows.
     {
-        let mut state = capability
-            .state
-            .write()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut state = capability.state.write().recover_poisoned();
         state.servers.insert(
             "fine".to_owned(),
             parse_server_configs(&fixture_config())["fixture"].clone(),

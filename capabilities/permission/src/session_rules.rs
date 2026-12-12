@@ -4,8 +4,9 @@
 //! sees them, and they are never saved.
 
 use std::collections::HashSet;
-use std::sync::{PoisonError, RwLock};
+use std::sync::RwLock;
 
+use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{CapabilityContext, SessionRule};
 use model::RiskFinding;
 use serde_json::Value;
@@ -38,7 +39,7 @@ pub(crate) fn allows(
         .is_some_and(|rules| {
             rules
                 .read()
-                .unwrap_or_else(PoisonError::into_inner)
+                .recover_poisoned()
                 .iter()
                 .any(|kept| kept.covers(&rule))
         })
@@ -53,7 +54,7 @@ pub(crate) fn keep(ctx: &CapabilityContext, tool_name: &str, args: &Value, risks
         ctx.session_state
             .get_or_insert_with(STATE_OWNER, RULES_KEY, Rules::default)
             .write()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .insert(rule);
     }
 }

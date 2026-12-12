@@ -6,6 +6,7 @@
 
 use std::sync::atomic::Ordering;
 
+use capabilities_core::RecoverPoisonedLock;
 use model::{Part, RiskFinding};
 
 use super::live_settings::{
@@ -26,7 +27,7 @@ const PERSON_SAID_NO: &str = "the user said no to this call. It did not run. Do 
 
 /// Every tool result in request `n`, in order, as the model was sent it.
 fn results_in(requests: &SeenRequests, n: usize) -> Vec<String> {
-    let requests = requests.lock().unwrap_or_else(PoisonError::into_inner);
+    let requests = requests.lock().recover_poisoned();
     requests
         .get(n)
         .unwrap_or_else(|| panic!("no request {n}: {} were sent", requests.len()))
@@ -82,10 +83,7 @@ async fn drive(
     // Each call came in its own turn, so its result is the newest in the
     // request that follows it: the one request that carries it whole (an
     // older failure is cut to its first 200 bytes, the model having read it).
-    let sent = requests
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .len();
+    let sent = requests.lock().recover_poisoned().len();
     let results = (1..sent)
         .map(|n| results_in(&requests, n).pop().expect("a result"))
         .collect();

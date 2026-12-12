@@ -23,9 +23,10 @@ use std::fs::File;
 use std::io::{Read as _, Seek as _, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, TryLockError};
+use std::sync::{Arc, Mutex, TryLockError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use capabilities_core::RecoverPoisonedLock;
 use rusqlite::{
     params, Connection, ErrorCode, OpenFlags, OptionalExtension as _, TransactionBehavior,
 };
@@ -375,7 +376,7 @@ impl Index {
     pub(super) fn hold(&self) -> Option<std::sync::MutexGuard<'_, impl Sized>> {
         self.shared
             .as_deref()
-            .map(|shared| shared.state.lock().unwrap_or_else(PoisonError::into_inner))
+            .map(|shared| shared.state.lock().recover_poisoned())
     }
 
     /// Run `op` on the open index. [`Off`] when there is no index, it is
@@ -397,7 +398,7 @@ impl Index {
             return Err(Off);
         }
         let mut state = match wait {
-            Wait::Yes => shared.state.lock().unwrap_or_else(PoisonError::into_inner),
+            Wait::Yes => shared.state.lock().recover_poisoned(),
             Wait::No => match shared.state.try_lock() {
                 Ok(state) => state,
                 Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),

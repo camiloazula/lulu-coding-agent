@@ -201,7 +201,7 @@ pub(crate) fn input_keymap(app: &App) -> Keymap {
         running: app.turn.is_streaming,
         empty: input_empty(app),
         commands_open: commands_open(app),
-        history: !app.composer.input_history.is_empty(),
+        history: !app.composer.history.is_empty(),
         aside: app.aside.is_open(),
         answered: app.aside.has_answer(),
         shell: app.shell.is_asking(),

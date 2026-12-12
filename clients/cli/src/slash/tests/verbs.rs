@@ -150,7 +150,7 @@ fn skills_is_a_catalog_command_that_never_waits() {
         .iter()
         .find(|command| command.name == "skills")
         .expect("/skills is a builtin");
-    assert!(skills.handler == catalog::BuiltinHandler::Skills);
+    assert_eq!(skills.builtin, agent::Builtin::Skills);
     let app = App::new(
         Some(agent::ModelRef::new(
             agent::ProviderName::openai(),

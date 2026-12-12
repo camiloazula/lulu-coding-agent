@@ -36,11 +36,12 @@
 use std::fmt::Write as _;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use capabilities_core::guard_paths::{describe_findings, judge_address, workspace_guard_paths};
 use capabilities_core::EgressProxyHost;
+use capabilities_core::RecoverPoisonedLock;
 use milo_guards::Paths;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
@@ -85,7 +86,7 @@ impl EgressHub {
     /// The address while the proxy runs.
     #[must_use]
     pub fn running_at(&self) -> Option<SocketAddr> {
-        *self.address.lock().unwrap_or_else(PoisonError::into_inner)
+        *self.address.lock().recover_poisoned()
     }
 
     /// Stop the proxy and its connections, and let none start again until
@@ -102,7 +103,7 @@ impl EgressHub {
                 task.abort();
             }
         }
-        *self.address.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        *self.address.lock().recover_poisoned() = None;
     }
 
     /// Let the proxy start again after `shutdown`, when the next server asks:
@@ -147,7 +148,7 @@ impl EgressProxyHost for EgressHub {
             stop,
             task,
         });
-        *self.address.lock().unwrap_or_else(PoisonError::into_inner) = Some(address);
+        *self.address.lock().recover_poisoned() = Some(address);
         Ok(address.to_string())
     }
 }

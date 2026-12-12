@@ -15,8 +15,9 @@
 //! request that follows, not to the conversation, so compaction, which
 //! rewrites the saved conversation only, leaves them alone.
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::Mutex;
 
+use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::SessionState;
 
 const OWNER: &str = "agent";
@@ -42,7 +43,7 @@ type Store = Mutex<Notes>;
 /// Write down that `path` was reverted in the session with `state`.
 pub(crate) fn note(state: &SessionState, path: &str, removed: bool) {
     let notes = state.get_or_insert_with(OWNER, KEY, Store::default);
-    let mut notes = notes.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut notes = notes.lock().recover_poisoned();
     // Reverted again before the model heard: only the last says what is so.
     if let Some(at) = notes.list.iter().position(|found| found.path == path) {
         notes.list.remove(at);
@@ -61,7 +62,7 @@ pub(crate) fn note(state: &SessionState, path: &str, removed: bool) {
 /// them again.
 pub(crate) fn pending(state: &SessionState) -> Option<String> {
     let notes = state.get::<Store>(OWNER, KEY)?;
-    let mut notes = notes.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut notes = notes.lock().recover_poisoned();
     if notes.list.is_empty() {
         return None;
     }
@@ -84,7 +85,7 @@ pub(crate) fn pending(state: &SessionState) -> Option<String> {
 /// notes in it. A revert that came in meanwhile stays for the next request.
 pub(crate) fn delivered(state: &SessionState) {
     if let Some(notes) = state.get::<Store>(OWNER, KEY) {
-        let mut notes = notes.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut notes = notes.lock().recover_poisoned();
         let sent = notes.sent.min(notes.list.len());
         notes.list.drain(..sent);
         notes.sent = 0;

@@ -14,6 +14,7 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use agent::capabilities_core::RecoverPoisonedLock;
 use agent::config::Profile;
 use agent::model_ops::ModelList;
 use agent::present::Frontend;
@@ -1006,10 +1007,7 @@ impl Workspace {
         };
         let mut loading = false;
         for list in &open.lists {
-            let state = list
-                .state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let state = list.state.lock().recover_poisoned();
             match &*state {
                 agent::model_ops::ModelListState::Loading => loading = true,
                 answered => self
@@ -1066,10 +1064,7 @@ impl Workspace {
             };
             loop {
                 let answered = {
-                    let state = list
-                        .state
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    let state = list.state.lock().recover_poisoned();
                     match &*state {
                         agent::model_ops::ModelListState::Loading => None,
                         answered => Some(answered.problem().cloned()),

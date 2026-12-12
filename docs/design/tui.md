@@ -818,6 +818,10 @@ primary an earlier entry already has; [projects.md](projects.md)) is skipped, wi
 the same shape, sanitised, in `agent::project::unusable`'s words: `→ Project "lulu" in your config is
 skipped: it has no folders.` (`Project number 2 …` for one with no name). The TUI, ACP and one-shot
 mode show it like the others.
+The start's notices come in one order, written once in `agent::start_notices::gather`: the keys'
+notices, then the working directory's project file's (telemetry, settings, a slot it switches off),
+the unusable `projects:` entries, and telemetry that cannot export; a resumed session's notice and
+then the sandbox's follow. Each goes through the sanitiser.
 
 ### 9.10 Problem states
 
@@ -857,11 +861,13 @@ Confirmations (`⊘ Delete session 3fa2c1?` with its title in muted) carry
 The one component for every setting, picker and list (`panels/sheet.rs`,
 drawn by `panels/sheet/render.rs`). A panel builds the rows and answers
 `SheetEvent`s; the sheet owns focus, filter, the field editor, scrolling
-and questions. An open sheet, a sub-screen included, has the keyboard. It
-opens inside the input box in the status row's place (§7), so the box's
-rule and bottom border stand for its own top and bottom borders; the box's
-border stays `hint` (§4 Focus), `line` while a question has it. The box
-below is drawn with its own borders for reference.
+and questions. Its rows, filter and focus are an `agent::sheet::List`,
+where the filter's matching and the focus's rules are written. An open
+sheet, a sub-screen included, has the keyboard. It opens inside the input
+box in the status row's place (§7), so the box's rule and bottom border
+stand for its own top and bottom borders; the box's border stays `hint`
+(§4 Focus), `line` while a question has it. The box below is drawn with
+its own borders for reference.
 
 ```
 ╭──────────────────────────────────────────────────────────────╮
@@ -904,9 +910,10 @@ row. A scrolled list never starts on a blank row. Short of rows, §7.
 | Action | label only; destructive ones in err | enter runs (destructive: asks) |
 | Locked | `locked` (hint, italic) | none; skipped by the cursor |
 
-- The filter matches label, description or group, any case; space is
-  filter text like a letter (`space` toggles nothing). The label column is
-  at most 32 cells; a longer label overflows it. The filter row is
+- The filter matches label, description, keywords or group, any case, its
+  text trimmed; space is filter text like a letter (`space` toggles
+  nothing). The label column is at most 32 cells; a longer label overflows
+  it. The filter row is
   `filter`, a space, the caret's cell, then the
   placeholder (`filter  type to narrow the list`), as the input is `❯ `,
   the caret's cell, its placeholder; typed text starts on the caret's cell.

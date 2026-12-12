@@ -26,8 +26,9 @@
 //! variant of it.
 
 use std::collections::HashSet;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard};
 
+use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{shell_hint_kind, ShellHintKind};
 
 /// The name of the slot in a session's `SessionState` (the owner is the io
@@ -68,7 +69,7 @@ pub(crate) struct ShellHint(Mutex<Notes>);
 impl ShellHint {
     /// The notes of the turn `run_id`: fresh when the last call was another's.
     fn notes(&self, run_id: &str) -> MutexGuard<'_, Notes> {
-        let mut notes = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut notes = self.0.lock().recover_poisoned();
         if notes.run != run_id {
             *notes = Notes {
                 run: run_id.to_string(),

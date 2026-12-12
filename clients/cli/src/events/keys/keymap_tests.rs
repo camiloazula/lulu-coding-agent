@@ -95,13 +95,13 @@ fn row(app: &App) -> String {
 /// Everything a key can change that a user would see.
 fn snapshot(app: &App) -> String {
     format!(
-        "{:?} | {:?} | {:?} {} {} {} {:?} {:?} {} | {:?} {:?} {} | {:?} | {:?} | {:?}",
+        "{:?} | {:?} | {:?} {} {} {:?} {:?} {:?} {} | {:?} {:?} {} | {:?} | {:?} | {:?}",
         app.detail,
         app.panel,
         app.composer.input_buf,
         app.composer.cursor_pos,
         app.composer.palette_idx,
-        app.composer.history_idx,
+        app.composer.history.browsing(),
         app.composer.closed_for,
         app.composer
             .picker
@@ -280,14 +280,14 @@ fn states() -> Vec<Setup> {
         ("detail view, searching", || detail_app(Some("line 1"))),
         ("input, empty", || {
             let mut app = test_app();
-            app.composer.input_history.push("earlier".to_string());
+            app.composer.history.record("earlier");
             app
         }),
         ("input, empty, no history", test_app),
         // With a step to open, the input binds and shows `ctrl+o expand`.
         ("input, empty, a step", || {
             let mut app = test_app();
-            app.composer.input_history.push("earlier".to_string());
+            app.composer.history.record("earlier");
             app.conversation
                 .transcript
                 .pending_blocks
@@ -315,7 +315,7 @@ fn states() -> Vec<Setup> {
         }),
         ("input, text", || {
             let mut app = test_app();
-            app.composer.input_history.push("earlier".to_string());
+            app.composer.history.record("earlier");
             type_text(&mut app, "draft");
             app
         }),

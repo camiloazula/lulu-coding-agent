@@ -7,9 +7,10 @@
 //! then moves between turns, never inside one. The capability thaws it in
 //! [`crate::Capability::after_turn`], which runs on every way a turn ends.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use crate::CapabilityContext;
+use crate::RecoverPoisonedLock;
 
 /// The text frozen for the turn in progress, in a session's state.
 #[derive(Default)]
@@ -35,7 +36,7 @@ impl TurnFrozen {
         let frozen = ctx
             .session_state
             .get_or_insert_with(owner, name, TurnFrozen::default);
-        let mut text = frozen.text.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut text = frozen.text.lock().recover_poisoned();
         if let Some((run, text)) = text.as_ref() {
             if *run == ctx.run_id {
                 return text.clone();
@@ -60,7 +61,7 @@ impl TurnFrozen {
             return None;
         }
         let frozen = ctx.session_state.get::<TurnFrozen>(owner, name)?;
-        let text = frozen.text.lock().unwrap_or_else(PoisonError::into_inner);
+        let text = frozen.text.lock().recover_poisoned();
         text.as_ref()
             .filter(|(run, _)| *run == ctx.run_id)
             .map(|(_, text)| text.clone())
@@ -69,7 +70,7 @@ impl TurnFrozen {
     /// The turn is over: the next request builds the text afresh.
     pub fn thaw(ctx: &CapabilityContext, owner: &'static str, name: &'static str) {
         if let Some(frozen) = ctx.session_state.get::<TurnFrozen>(owner, name) {
-            *frozen.text.lock().unwrap_or_else(PoisonError::into_inner) = None;
+            *frozen.text.lock().recover_poisoned() = None;
         }
     }
 }

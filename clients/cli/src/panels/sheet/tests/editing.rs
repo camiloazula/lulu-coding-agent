@@ -213,7 +213,7 @@ fn ctrl_e_edits_a_rows_details_only_on_that_row() {
 fn new_rows_keep_the_focus_on_its_row() {
     let mut sheet = every_kind();
     sheet.set_focus("tools");
-    let mut rows = every_kind().rows;
+    let mut rows = every_kind().rows().to_vec();
     rows.remove(0);
     sheet.set_rows(rows.clone());
     assert_eq!(focus(&sheet), "tools");
@@ -226,11 +226,11 @@ fn new_rows_keep_the_focus_on_its_row() {
 fn a_paste_goes_to_the_field_or_the_filter() {
     let mut sheet = every_kind();
     sheet.paste("Tool\ts\n");
-    assert_eq!(sheet.filter.as_deref(), Some("Tools"));
+    assert_eq!(sheet.filter(), Some("Tools"));
     assert_eq!(focus(&sheet), "tools");
     let mut sheet = every_kind().without_filter();
     sheet.paste("x");
-    assert_eq!(sheet.filter, None);
+    assert_eq!(sheet.filter(), None);
 }
 
 /// A paste on a focused secret row is dropped: it never lands in the
@@ -247,13 +247,13 @@ fn a_paste_on_a_secret_row_is_dropped() {
     );
     assert_eq!(focus(&sheet), "key");
     sheet.paste("hunter2");
-    assert_eq!(sheet.filter.as_deref(), Some(""));
+    assert_eq!(sheet.filter(), Some(""));
     assert_eq!(sheet.step, Step::List);
     assert!(!format!("{sheet:?}").contains("hunter2"));
     // Off the secret row, a paste filters as ever.
     press(&mut sheet, KeyCode::Down);
     sheet.paste("Na");
-    assert_eq!(sheet.filter.as_deref(), Some("Na"));
+    assert_eq!(sheet.filter(), Some("Na"));
 }
 
 /// The sheet asks for its rows in §9.12's rhythm: its borders; the title

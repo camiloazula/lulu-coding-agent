@@ -7,9 +7,10 @@
 //! session's state only; `NewSession` drops every session's.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use capabilities_core::jobs::EndedWithRun;
+use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{LiveSetting, SessionState};
 
 /// Shared map from session id to that session's capability state. Cheap to
@@ -25,7 +26,7 @@ impl SessionStates {
     pub fn get(&self, session_id: &str) -> SessionState {
         self.inner
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .entry(session_id.to_string())
             .or_default()
             .clone()
@@ -36,12 +37,7 @@ impl SessionStates {
     /// the call returns, and a process that outlives the kill is the
     /// system's to reap.
     pub fn end_jobs(&self) {
-        for state in self
-            .inner
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .values()
-        {
+        for state in self.inner.lock().recover_poisoned().values() {
             end_jobs_of(state);
         }
     }
@@ -51,7 +47,7 @@ impl SessionStates {
         let state = self
             .inner
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .get(session_id)
             .cloned();
         if let Some(state) = state {
@@ -67,7 +63,7 @@ impl SessionStates {
         let state = self
             .inner
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .get(session_id)
             .cloned();
         state.map_or_else(Vec::new, |state| end_run_jobs(&state, run_id))
@@ -75,29 +71,18 @@ impl SessionStates {
 
     /// Drop every session's state, so absent state means default again.
     pub fn clear(&self) {
-        self.inner
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clear();
+        self.inner.lock().recover_poisoned().clear();
     }
 
     /// Drop `session_id`'s state only; every other session keeps its own.
     pub fn remove(&self, session_id: &str) {
-        self.inner
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(session_id);
+        self.inner.lock().recover_poisoned().remove(session_id);
     }
 
     /// In every session's state, move the live settings kept under each `(old,
     /// new)` at once (see [`SessionState::move_live_settings`]).
     pub(crate) fn move_live_settings(&self, moves: &[(String, String)]) {
-        for state in self
-            .inner
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .values()
-        {
+        for state in self.inner.lock().recover_poisoned().values() {
             state.move_live_settings(moves);
         }
     }
@@ -105,12 +90,7 @@ impl SessionStates {
     /// In every session's state, forget the live setting kept under `key` (see
     /// [`SessionState::forget_live_setting`]).
     pub(crate) fn forget_live_setting(&self, key: &str) {
-        for state in self
-            .inner
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .values()
-        {
+        for state in self.inner.lock().recover_poisoned().values() {
             state.forget_live_setting(key);
         }
     }
@@ -121,12 +101,7 @@ impl SessionStates {
     /// session and setting it recorded.
     pub(crate) fn keep_unchosen(&self, settings: &[LiveSetting]) -> Vec<(String, LiveSetting)> {
         let mut kept = Vec::new();
-        for (session_id, state) in self
-            .inner
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .iter()
-        {
+        for (session_id, state) in self.inner.lock().recover_poisoned().iter() {
             for setting in settings {
                 if state.live_setting(&setting.key).is_none() {
                     state.set_live_setting(&setting.key, setting.default);
@@ -142,7 +117,7 @@ impl SessionStates {
     pub(crate) fn contains(&self, session_id: &str) -> bool {
         self.inner
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .contains_key(session_id)
     }
 }

@@ -13,6 +13,7 @@ use agent::SlashCommandSpec;
 use crate::panels::ActivePanel;
 use agent::config_writer::ConfigWriter;
 use agent::file_picker;
+use agent::typed::SentHistory;
 
 /// An image attached in the composer via drag-drop. Held as structured state
 /// (not text) so the path never has to be re-parsed out of the input: the
@@ -86,13 +87,11 @@ pub(crate) struct ComposerState {
     /// session: a chip recalled from history, queued behind a turn or sent
     /// back by a failed load still names its text.
     pub(crate) pastes: HashMap<usize, agent::paste::PastedText>,
-    pub(crate) input_history: Vec<String>,
-    /// The images a history entry brings back with it, by the entry's exact
-    /// text (see `App::keep_images_in_history`): a failed load's queued message
-    /// returned while the input held other text. `↑` to the entry puts them
-    /// back under their chips.
-    pub(crate) history_images: HashMap<String, Vec<Attachment>>,
-    pub(crate) history_idx: i32,
+    /// The messages sent, walked with `↑` and `↓`, and the images an entry
+    /// brings back with it (see `App::keep_images_in_history`): a failed
+    /// load's queued message returned while the input held other text. `↑` to
+    /// the entry puts them back under their chips.
+    pub(crate) history: SentHistory<Attachment>,
     /// The `/` palette's focus: rows moved from where it starts (`cmd_focus`).
     pub(crate) palette_idx: i32,
     /// The `@` picker's state (`agent::file_picker`): the files read, the
@@ -499,9 +498,7 @@ impl App {
                 attachments: Vec::new(),
                 next_attachment_id: 1,
                 pastes: HashMap::new(),
-                input_history: Vec::new(),
-                history_images: HashMap::new(),
-                history_idx: -1,
+                history: SentHistory::new(),
                 palette_idx: 0,
                 picker: file_picker::Picker::default(),
                 file_index_rx: Some(file_index_rx),
