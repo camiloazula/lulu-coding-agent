@@ -87,7 +87,8 @@ run waits.
 
   **A rerouted read.** A `bash` line that only reads one regular file inside
   a workspace (`cat f`, `head -n 20 f`, `tail -n +5 f`, `sed -n '1,80p' f`) is
-  run by the run loop as the `read` of it (`shell_read::plain_read`,
+  run by the run loop as the `read` of it
+  (`capabilities_core::shell_read::plain_read`,
   [weak-model guards](weak-model-guards.md)), so the gate judges a `read` of
   the path (no question in Manual, as for the `bash` line before). A line outside this set, or a file beyond the workspace, a link,
   a very large file, a file that is not text, a path the sandbox hides, or a

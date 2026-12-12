@@ -983,7 +983,7 @@ time. Each poll also fills the context with output the model reads once. What
 the model should do is call `wait`, which blocks until the job ends and returns
 its output. The run loop does four things for that (`runtime/polling.rs`,
 `runtime/job_news.rs`, `runtime/call_guards.rs`, `runtime/tool_calls.rs`,
-`runtime/finish.rs`):
+`runtime/tool_batch.rs`, `runtime/finish.rs`):
 
 - **The poll guard.** While a job runs, a `bash` call that reads a path with
   `tail`, `head`, `cat`, `less`, `more`, `wc`, `stat`, `ls` or `grep PATTERN

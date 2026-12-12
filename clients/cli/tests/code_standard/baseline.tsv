@@ -1000,7 +1000,6 @@ long-file	clients/cli/src/panels/sheet.rs	1
 long-file	clients/cli/src/panels/sheet/render.rs	1
 long-file	sdk/agent/src/bundle.rs	1
 long-file	sdk/agent/src/conversation.rs	1
-long-file	sdk/agent/src/runtime/tool_calls.rs	1
 long-file	sdk/agent/src/session.rs	1
 long-file	sdk/agent/src/turn/trace/facts.rs	1
 long-file	sdk/agent/src/turn/trace/record.rs	1
