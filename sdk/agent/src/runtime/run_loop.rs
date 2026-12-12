@@ -1,7 +1,7 @@
 use capabilities_core::history;
 use model::Message;
 
-use super::cut_reply::CutKind;
+use super::cut_reply::{split_whole_calls, CutKind};
 use super::event_sink::Events;
 use super::final_report::{end_with_summary, held_results, ReportFor, REPORT_REQUEST_LIMIT};
 use super::finish::{
@@ -11,16 +11,17 @@ use super::incomplete::{IncompleteReason, TurnIncomplete};
 use super::iteration::{
     compact_in_turn, process_iteration, recover_thinking_stop, IterationOutcome, ThinkingStop,
 };
+use super::job_news::end_one_shot_job;
 use super::lifecycle::append_history_event;
 use super::open_run::{OpenRun, RunInput, RunTools};
 use super::output_spec::OutputSpec;
 use super::request::build_assistant_message;
-use super::resume::plan_resume;
+use super::resume::{plan_resume, run_resumed_calls};
 use super::run_state::{Advertised, RunState};
 use super::stream::{call_by_id, StreamOutcome, StreamStop, StreamedCall};
 use super::tool_recovery::recover_tool_call;
 use super::turn_history::{backfill_placeholder, RunMessages};
-use super::turn_start::{TurnOpening, TurnStart};
+use super::turn_start::{start_turn, TurnOpening, TurnStart};
 use super::{
     AgentError, Deps, RunEvent, Runner, TypedOutput, CUT_REPLY_LIMIT, RECOVERED_CALL_LIMIT,
     RUN_LOOP_NAME, TRUNCATED_RESEND_LIMIT,
@@ -110,16 +111,14 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                 state.next_tool_choice = model::ToolChoice::Required;
             }
         }
-        let (history, teardown) = match self
-            .start_turn(&deps, opening, history, &state.run_id, &events)
-            .await
-        {
-            TurnStart::Started {
-                history,
-                after_turn_guard,
-            } => (history, after_turn_guard),
-            TurnStart::Aborted(messages) => return Ok(messages),
-        };
+        let (history, teardown) =
+            match start_turn(self, &deps, opening, history, &state.run_id, &events).await {
+                TurnStart::Started {
+                    history,
+                    after_turn_guard,
+                } => (history, after_turn_guard),
+                TurnStart::Aborted(messages) => return Ok(messages),
+            };
 
         let defs = self.all_tool_defs(output.finish.as_ref().map(|finish| &finish.def));
         // Until a request is built, the tools it will advertise are the ones
@@ -147,17 +146,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             // A resumed run's first pass runs the deferred calls; the model
             // loop then continues exactly as after any tool batch.
             if let Some(plan) = resume.take() {
-                if self
-                    .run_resumed_calls(
-                        &run.deps,
-                        &mut run.state,
-                        &mut run.history,
-                        &plan,
-                        &run.events,
-                    )
-                    .await
-                    .is_break()
-                {
+                if run_resumed_calls(&mut run, &plan).await.is_break() {
                     break;
                 }
                 continue;
@@ -332,7 +321,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                         CutKind::Looped { id } => Some(id.as_str()),
                         _ => None,
                     };
-                    let (whole, lost) = self.split_whole_calls(&run.state, &calls, looped);
+                    let (whole, lost) = split_whole_calls(&run, &calls, looped);
                     tracing::warn!(
                         run_id = %run.state.run_id,
                         step = iteration_n,
@@ -392,8 +381,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                         CutKind::Looped { id } => Some(id.clone()),
                         _ => None,
                     };
-                    let (whole, lost) =
-                        self.split_whole_calls(&run.state, &calls, looped.as_deref());
+                    let (whole, lost) = split_whole_calls(&run, &calls, looped.as_deref());
                     // A connection that dropped with nothing whole to keep is
                     // not the model's doing: the request is sent again, once
                     // (just below).
@@ -709,8 +697,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
 
         // A one-shot run ends the process with the turn: a job the model did
         // not end is stopped, with a notice.
-        self.end_one_shot_job(&run.deps, &run.state, &run.events)
-            .await;
+        end_one_shot_job(&run).await;
 
         // Normal end of turn (every `break` above falls through to here): run
         // teardown before returning so it completes deterministically.

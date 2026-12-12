@@ -20,11 +20,9 @@ use std::ops::ControlFlow;
 
 use model::{CallDecision, Decision, Message, Part, Role};
 
-use super::event_sink::Events;
-use super::run_state::RunState;
+use super::open_run::OpenRun;
 use super::stream::StreamedCall;
-use super::turn_history::TurnHistory;
-use super::{AgentError, Deps, Runner, TypedOutput};
+use super::{AgentError, Deps, TypedOutput};
 
 /// One unanswered tool call at the end of a history.
 #[derive(Debug, Clone, PartialEq)]
@@ -112,58 +110,61 @@ pub(super) fn plan_resume(
     })
 }
 
-impl<D: Deps, O: TypedOutput> Runner<D, O> {
-    /// The resumed run's first step: run the pending calls with the caller's
-    /// decisions exactly as the loop runs a model's batch, then settle it
-    /// (results, guards, a further deferral). `Break` ends the run.
-    pub(super) async fn run_resumed_calls(
-        &self,
-        deps: &D,
-        state: &mut RunState,
-        history: &mut TurnHistory,
-        plan: &ResumePlan,
-        events: &Events<O>,
-    ) -> ControlFlow<()> {
-        let iteration_n = state.begin_iteration();
-        let span = tracing::info_span!(
-            "agent.resume",
-            iteration.n = iteration_n,
-            resume.calls = plan.calls.len(),
-            resume.decisions = plan.decisions.len(),
-            mlflow.spanType = "AGENT",
-        );
-        // A history that holds an id twice runs each with the last call of
-        // that id, as the maps by id this was built from did.
-        let calls: Vec<StreamedCall> = plan
-            .calls
-            .iter()
-            .map(|call| {
-                let last = plan
-                    .calls
-                    .iter()
-                    .rfind(|other| other.id == call.id)
-                    .unwrap_or(call);
-                StreamedCall::whole(call.id.clone(), last.name.clone(), last.args.to_string())
-            })
-            .collect();
-        let batch = self
-            .run_tool_calls(
-                deps,
-                iteration_n,
-                &state.total_usage,
-                &span,
-                events,
-                &calls,
-                &mut state.memory,
-                &mut state.gathering,
-                &mut state.edit_streaks,
-                &state.advertised,
-                &state.run_id,
-                &plan.decisions,
-            )
-            .await;
-        self.settle_batch(deps, state, history, batch, events).await
-    }
+/// The resumed run's first step: run the pending calls with the caller's
+/// decisions exactly as the loop runs a model's batch, then settle it
+/// (results, guards, a further deferral). `Break` ends the run.
+pub(super) async fn run_resumed_calls<D: Deps, O: TypedOutput>(
+    run: &mut OpenRun<'_, D, O>,
+    plan: &ResumePlan,
+) -> ControlFlow<()> {
+    let iteration_n = run.state.begin_iteration();
+    let span = tracing::info_span!(
+        "agent.resume",
+        iteration.n = iteration_n,
+        resume.calls = plan.calls.len(),
+        resume.decisions = plan.decisions.len(),
+        mlflow.spanType = "AGENT",
+    );
+    // A history that holds an id twice runs each with the last call of
+    // that id, as the maps by id this was built from did.
+    let calls: Vec<StreamedCall> = plan
+        .calls
+        .iter()
+        .map(|call| {
+            let last = plan
+                .calls
+                .iter()
+                .rfind(|other| other.id == call.id)
+                .unwrap_or(call);
+            StreamedCall::whole(call.id.clone(), last.name.clone(), last.args.to_string())
+        })
+        .collect();
+    let batch = run
+        .runner
+        .run_tool_calls(
+            &run.deps,
+            iteration_n,
+            &run.state.total_usage,
+            &span,
+            &run.events,
+            &calls,
+            &mut run.state.memory,
+            &mut run.state.gathering,
+            &mut run.state.edit_streaks,
+            &run.state.advertised,
+            &run.state.run_id,
+            &plan.decisions,
+        )
+        .await;
+    run.runner
+        .settle_batch(
+            &run.deps,
+            &mut run.state,
+            &mut run.history,
+            batch,
+            &run.events,
+        )
+        .await
 }
 
 #[cfg(test)]

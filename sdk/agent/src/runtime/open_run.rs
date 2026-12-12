@@ -1,5 +1,8 @@
 //! One run, open: [`OpenRun`], what the run loop and its stages share from the turn's start to its end.
 
+use std::sync::Arc;
+
+use capabilities_core::jobs::JobBoard;
 use capabilities_core::CapabilityContext;
 use model::{CallDecision, Part, ToolDef};
 
@@ -50,6 +53,13 @@ impl<D: Deps, O: TypedOutput> OpenRun<'_, D, O> {
             &self.state.total_usage,
             &self.state.run_id,
         )
+    }
+
+    /// The session's job board, once it has had a job. A run with no
+    /// capabilities has none.
+    pub(super) fn job_board(&self) -> Option<Arc<JobBoard>> {
+        let context = self.hook_ctx()?;
+        JobBoard::existing(&context.session_state)
     }
 }
 

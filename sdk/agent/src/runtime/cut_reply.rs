@@ -29,10 +29,11 @@ use std::time::Duration;
 use model::StopReason;
 
 use super::incomplete::IncompleteReason;
-use super::run_state::RunState;
+use super::open_run::OpenRun;
+use super::quoted_call::names_a_real_tool;
 use super::stream::{StreamOutcome, StreamStop, StreamedCall};
 use super::stream_break::StreamBreak;
-use super::{AgentError, Deps, Runner, TypedOutput};
+use super::{AgentError, Deps, TypedOutput};
 
 /// Why the run itself stopped a stream.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -202,60 +203,57 @@ pub(super) fn held_cut(stream: &StreamOutcome) -> Option<StreamBreak> {
     Some(StreamBreak::held(Some(code), &message, &stream.calls))
 }
 
-impl<D: Deps, O: TypedOutput> Runner<D, O> {
-    /// Whether `call` arrived whole: it names a tool the run has, its
-    /// arguments are a JSON object that tool accepts (an empty argument text
-    /// is one only when the stream ended the call), and it is not the call
-    /// whose arguments looped (`looped`).
-    pub(super) fn is_whole_call(
-        &self,
-        state: &RunState,
-        call: &StreamedCall,
-        looped: Option<&str>,
-    ) -> bool {
-        if looped == Some(call.id.as_str()) {
-            return false;
-        }
-        if !self.names_a_real_tool(state, &call.name) {
-            return false;
-        }
-        let value = if call.args.trim().is_empty() {
-            if !call.ended {
-                return false;
-            }
-            serde_json::Value::Object(serde_json::Map::new())
-        } else {
-            match serde_json::from_str::<serde_json::Value>(&call.args) {
-                Ok(value) if value.is_object() => value,
-                _ => return false,
-            }
-        };
-        let name = self.resolve_tool_name(&call.name);
-        self.tools
-            .iter()
-            .find(|tool| tool.def.name == name)
-            .is_none_or(|tool| tool.check_args(&value).is_ok())
+/// Whether `call` arrived whole: it names a tool the run has, its
+/// arguments are a JSON object that tool accepts (an empty argument text
+/// is one only when the stream ended the call), and it is not the call
+/// whose arguments looped (`looped`).
+pub(super) fn is_whole_call<D: Deps, O: TypedOutput>(
+    run: &OpenRun<'_, D, O>,
+    call: &StreamedCall,
+    looped: Option<&str>,
+) -> bool {
+    if looped == Some(call.id.as_str()) {
+        return false;
     }
+    if !names_a_real_tool(run, &call.name) {
+        return false;
+    }
+    let value = if call.args.trim().is_empty() {
+        if !call.ended {
+            return false;
+        }
+        serde_json::Value::Object(serde_json::Map::new())
+    } else {
+        match serde_json::from_str::<serde_json::Value>(&call.args) {
+            Ok(value) if value.is_object() => value,
+            _ => return false,
+        }
+    };
+    let name = run.runner.resolve_tool_name(&call.name);
+    run.runner
+        .tools
+        .iter()
+        .find(|tool| tool.def.name == name)
+        .is_none_or(|tool| tool.check_args(&value).is_ok())
+}
 
-    /// Split the calls of a cut reply into the ones that arrived whole (their
-    /// ids) and the ones that did not (their tool names, in order).
-    pub(super) fn split_whole_calls(
-        &self,
-        state: &RunState,
-        calls: &[StreamedCall],
-        looped: Option<&str>,
-    ) -> (HashSet<String>, Vec<String>) {
-        let mut whole = HashSet::new();
-        let mut lost = Vec::new();
-        for call in calls {
-            if self.is_whole_call(state, call, looped) {
-                whole.insert(call.id.clone());
-            } else {
-                lost.push(call.name.clone());
-            }
+/// Split the calls of a cut reply into the ones that arrived whole (their
+/// ids) and the ones that did not (their tool names, in order).
+pub(super) fn split_whole_calls<D: Deps, O: TypedOutput>(
+    run: &OpenRun<'_, D, O>,
+    calls: &[StreamedCall],
+    looped: Option<&str>,
+) -> (HashSet<String>, Vec<String>) {
+    let mut whole = HashSet::new();
+    let mut lost = Vec::new();
+    for call in calls {
+        if is_whole_call(run, call, looped) {
+            whole.insert(call.id.clone());
+        } else {
+            lost.push(call.name.clone());
         }
-        (whole, lost)
     }
+    (whole, lost)
 }
 
 #[cfg(test)]

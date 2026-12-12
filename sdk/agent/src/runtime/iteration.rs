@@ -10,6 +10,7 @@ use crate::effort::Ceiling;
 
 use super::finish::end_incomplete;
 use super::open_run::OpenRun;
+use super::quoted_call::took_text_for_a_call;
 use super::request::request_floor_tokens;
 use super::request_cycle::build_iteration_request;
 use super::run_state::{Advertised, InTurnPass};
@@ -137,7 +138,7 @@ pub(super) async fn process_iteration<D: Deps, O: TypedOutput>(
     // The server took quoted text for a call (`quoted_call`): its text is
     // the answer, the calls it delivered put back in it, and the request
     // ended well, as the rest of this method and the run loop read it.
-    let salvaged = runner.took_text_for_a_call(&stream, &run.state);
+    let salvaged = took_text_for_a_call(run, &stream);
     // Tags in the text are a quote only where the run put a call back: a
     // reply the server delivered no call for is judged as any other.
     run.state.call_text_restored = salvaged && !stream.calls.is_empty();
