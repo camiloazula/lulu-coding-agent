@@ -3,7 +3,7 @@
 //! *schemas* from the advertised tool list (while keeping the core), and surface
 //! the hidden tools by name so the model can load them.
 //!
-//! This uses the REAL capability constructions (the same ones `main.rs`
+//! This uses the REAL capability constructions (the same ones the start-up
 //! registers) and the REAL `before_request` filter — not synthetic `ToolDef`s —
 //! so it catches a regression in the macro tag, the filter, or the wiring. The
 //! run loop clones the aggregated tool set into each request and applies exactly
@@ -49,7 +49,7 @@ fn web_tool_names_match_canonical_identities() {
 
 #[tokio::test]
 async fn deferred_tail_is_hidden_core_is_advertised_and_named() {
-    // The tool-bearing capabilities, exactly as `main.rs` registers them.
+    // The tool-bearing capabilities, exactly as the start-up registers them.
     let caps: Vec<Arc<dyn Capability>> = vec![
         Arc::new(capability_io::LocalIo::new()),
         capability_code::register(),

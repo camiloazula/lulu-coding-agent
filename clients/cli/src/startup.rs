@@ -122,7 +122,8 @@ fn project_io(
 }
 
 /// Boot notices as they are shown: each through the sanitiser (they hold paths
-/// and names read from disk). The one call in `main`, so no surface prints one raw.
+/// and names read from disk). The one call is in the start-up's build, so no surface
+/// prints one raw.
 fn clean_notices(notices: Vec<String>) -> Vec<String> {
     notices
         .into_iter()
