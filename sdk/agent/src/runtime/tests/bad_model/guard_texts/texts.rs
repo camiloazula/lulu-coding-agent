@@ -29,7 +29,7 @@ async fn an_unknown_tool_lists_the_tools_the_request_advertised() {
     let requests = model.requests.clone();
 
     let result = runner(model, &dir)
-        .run(ctx, "read everything", &[])
+        .run_request(ctx, RunRequest::prompt("read everything"))
         .await
         .expect("the run ends");
 
@@ -62,7 +62,7 @@ async fn a_tool_call_written_as_text_is_sent_back_with_the_advertised_tools() {
     let requests = model.requests.clone();
 
     let result = runner(model, &dir)
-        .run(ctx, "what is in notes.md?", &[])
+        .run_request(ctx, RunRequest::prompt("what is in notes.md?"))
         .await
         .expect("the run ends");
 
@@ -98,7 +98,7 @@ async fn the_work_ledger_says_a_repeat_returns_the_same_result() {
     let requests = model.requests.clone();
 
     runner(model, &dir)
-        .run(ctx, "read notes.md", &[])
+        .run_request(ctx, RunRequest::prompt("read notes.md"))
         .await
         .expect("the run ends");
 
@@ -137,7 +137,7 @@ async fn misses_and_empty_searches_count_toward_the_limit() {
     turns.push(text_turn("done"));
 
     let result = runner(ScriptedModel::new(turns), &dir)
-        .run(ctx, "find the thing", &[])
+        .run_request(ctx, RunRequest::prompt("find the thing"))
         .await
         .expect("the run ends");
 
@@ -164,7 +164,7 @@ async fn a_new_file_ends_the_no_progress_streak() {
     turns.push(text_turn("done"));
 
     let result = runner(ScriptedModel::new(turns), &dir)
-        .run(ctx, "find the thing", &[])
+        .run_request(ctx, RunRequest::prompt("find the thing"))
         .await
         .expect("the run ends");
 

@@ -253,7 +253,7 @@ async fn the_re_ask_after_a_cut_spends_an_iteration_of_the_cap() {
         .expect("test agent has a model");
 
     let result = Arc::new(agent)
-        .run(CapabilityContext::detached(), "go", &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("go"))
         .await
         .expect("the cap ends the turn incomplete");
 

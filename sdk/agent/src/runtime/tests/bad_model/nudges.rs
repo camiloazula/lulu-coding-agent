@@ -31,7 +31,7 @@ async fn run_said(model: ScriptedModel) -> Vec<String> {
     let effort = LiveSetting::new("effort", vec!["low", "high"], "high");
     let (tx, rx) = mpsc::channel(1024);
     runner_with_effort(model, &dir, Vec::new(), Some(effort))
-        .run_with_events(ctx, "what is in notes.md?", &[], Some(tx))
+        .run_request(ctx, RunRequest::prompt("what is in notes.md?").events(tx))
         .await
         .expect("the run ends");
     said(rx)
@@ -248,7 +248,7 @@ async fn the_gathering_notice_is_said_once() {
     turns.push(text_turn("Here is what I found."));
     let (tx, rx) = mpsc::channel(4096);
     runner(ScriptedModel::new(turns), &dir)
-        .run_with_events(ctx, "summarise the file", &[], Some(tx))
+        .run_request(ctx, RunRequest::prompt("summarise the file").events(tx))
         .await
         .expect("the run ends");
     let nudges: Vec<String> = said(rx)

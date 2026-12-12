@@ -32,7 +32,7 @@ async fn before_request_edits_apply_in_registration_order() {
     );
 
     agent
-        .run(CapabilityContext::detached(), "go", &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("go"))
         .await
         .expect("run succeeds");
     let sent = requests.lock().expect("requests lock");
@@ -58,7 +58,7 @@ async fn turn_hooks_run_forward_and_after_turn_runs_in_reverse() {
             .expect("test agent has a model"),
     );
     let result = agent
-        .run(CapabilityContext::detached(), "go", &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("go"))
         .await
         .expect("run succeeds");
 

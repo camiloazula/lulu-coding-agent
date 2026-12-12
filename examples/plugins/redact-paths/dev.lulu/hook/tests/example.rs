@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex};
 
 use agent::capabilities_core::{Capability, CapabilityContext, CapabilityResources};
 use agent::model::{CompletionRequest, Model, Part, StopReason, StreamEvent, Usage};
-use agent::{RunEnd, Runner, StorageDirs};
+use agent::{RunEnd, RunRequest, Runner, StorageDirs};
 use capability_io::LocalIo;
 use capability_plugins::check::HookCheck;
 use capability_plugins::install::{self, Installed};
@@ -340,7 +340,7 @@ async fn the_gate_denies_rm_rf_and_the_redaction_hides_the_home() {
 
     let result = fx
         .runner(model, &fx.capability())
-        .run(fx.context(), "clean up", &[])
+        .run_request(fx.context(), RunRequest::prompt("clean up"))
         .await
         .unwrap();
 
@@ -421,7 +421,7 @@ async fn the_gate_only_looks_at_bash() {
     ]);
     let requests = model.requests.clone();
     fx.runner(model, &fx.capability())
-        .run(fx.context(), "read it", &[])
+        .run_request(fx.context(), RunRequest::prompt("read it"))
         .await
         .unwrap();
 

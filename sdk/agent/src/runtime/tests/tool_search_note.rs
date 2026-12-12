@@ -63,7 +63,7 @@ async fn a_tool_loaded_mid_turn_leaves_the_system_message_before_the_note_unchan
     );
 
     agent
-        .run(CapabilityContext::detached(), "go", &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("go"))
         .await
         .expect("the turn ends");
     let sent = requests.lock().expect("requests lock");
@@ -116,7 +116,7 @@ async fn a_hidden_tool_called_directly_runs_and_is_advertised_afterwards() {
     );
 
     agent
-        .run(CapabilityContext::detached(), "go", &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("go"))
         .await
         .expect("the turn ends");
     let sent = requests.lock().expect("requests lock");

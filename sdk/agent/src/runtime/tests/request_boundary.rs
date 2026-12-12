@@ -69,7 +69,7 @@ async fn before_request_orphaned_tool_result_edit_is_repaired_before_model() {
     );
 
     let out = agent
-        .run(CapabilityContext::detached(), "go", &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("go"))
         .await
         .expect("run should succeed after repairing request copy");
     assert_eq!(*out.output().expect("the run finished"), "done");
@@ -107,7 +107,7 @@ async fn request_boundary_redacts_hook_messages_and_system_suffix() {
     );
 
     let result = agent
-        .run(CapabilityContext::detached(), "go", &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("go"))
         .await
         .expect("run should complete");
     assert_eq!(*result.output().expect("the run finished"), "ok");

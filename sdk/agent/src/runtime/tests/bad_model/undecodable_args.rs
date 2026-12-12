@@ -42,7 +42,7 @@ async fn send(
     set_session_mode(&ctx, mode);
     let model = ScriptedModel::new(vec![call_turn("c1", tool, args), text_turn("done")]);
     let result = runner(model, &dir)
-        .run(ctx, "do it", &[])
+        .run_request(ctx, RunRequest::prompt("do it"))
         .await
         .expect("the run ends");
     let results = tool_results(&result.new_messages);
@@ -171,7 +171,7 @@ async fn an_undecodable_call_does_not_forgive_a_waiting_denial() {
     ]);
 
     let result = runner(ScriptedModel::new(turns), &dir)
-        .run(ctx, "tidy the notes", &[])
+        .run_request(ctx, RunRequest::prompt("tidy the notes"))
         .await
         .expect("the run ends");
 
@@ -206,7 +206,7 @@ async fn a_call_that_ran_still_forgives_a_waiting_denial() {
     ]);
 
     let result = runner(ScriptedModel::new(turns), &dir)
-        .run(ctx, "tidy the notes", &[])
+        .run_request(ctx, RunRequest::prompt("tidy the notes"))
         .await
         .expect("the run ends");
 
@@ -235,7 +235,7 @@ async fn an_undecodable_edit_is_not_a_failed_edit() {
     ]);
 
     let result = runner(model, &dir)
-        .run(ctx, "rename alpha", &[])
+        .run_request(ctx, RunRequest::prompt("rename alpha"))
         .await
         .expect("the run ends");
 
@@ -271,7 +271,7 @@ async fn an_undecodable_read_does_not_lift_the_retry_guard() {
     let requests = model.requests.clone();
 
     let result = runner(model, &dir)
-        .run(ctx, "rename alpha", &[])
+        .run_request(ctx, RunRequest::prompt("rename alpha"))
         .await
         .expect("the run ends");
 
@@ -306,7 +306,7 @@ async fn an_undecodable_read_is_in_no_no_progress_streak() {
     ]);
 
     let result = runner(ScriptedModel::new(turns), &dir)
-        .run(ctx, "read them all", &[])
+        .run_request(ctx, RunRequest::prompt("read them all"))
         .await
         .expect("the run ends");
 
@@ -331,7 +331,7 @@ async fn undecodable_calls_are_not_a_refusal_streak() {
         .chain([text_turn("done")])
         .collect();
     let result = runner(ScriptedModel::new(turns), &dir)
-        .run(ctx, "do it", &[])
+        .run_request(ctx, RunRequest::prompt("do it"))
         .await
         .expect("the run ends");
     assert_eq!(result.end, RunEnd::Output("done".into()));
@@ -349,7 +349,7 @@ async fn the_same_undecodable_call_sent_again_is_still_a_repeat() {
         text_turn("done"),
     ]);
     let result = runner(model, &dir)
-        .run(ctx, "do it", &[])
+        .run_request(ctx, RunRequest::prompt("do it"))
         .await
         .expect("the run ends");
     assert!(result_of(&result.new_messages, "b1").contains("tool argument decode failed"));

@@ -205,10 +205,16 @@ async fn the_next_turn_asks_for_the_session_s_effort_again() {
             .expect("test agent has a model"),
     );
     let ctx = CapabilityContext::detached();
-    let first = agent.run(ctx.clone(), "go", &[]).await.expect("it ends");
+    let first = agent
+        .run_request(ctx.clone(), RunRequest::prompt("go"))
+        .await
+        .expect("it ends");
     assert_eq!(first.end, RunEnd::Output("first".into()));
     let second = agent
-        .run(ctx, "again", &first.new_messages)
+        .run_request(
+            ctx,
+            RunRequest::prompt("again").history(&first.new_messages),
+        )
         .await
         .expect("it ends");
     assert_eq!(second.end, RunEnd::Output(String::new()));
@@ -543,7 +549,10 @@ async fn a_stop_while_the_report_is_written_is_not_counted() {
     );
     let (tx, mut rx) = mpsc::channel(256);
     let result = agent
-        .run_with_events(CapabilityContext::detached(), "go", &[], Some(tx))
+        .run_request(
+            CapabilityContext::detached(),
+            RunRequest::prompt("go").events(tx),
+        )
         .await
         .expect("the run ends");
     let mut recovered = Vec::new();

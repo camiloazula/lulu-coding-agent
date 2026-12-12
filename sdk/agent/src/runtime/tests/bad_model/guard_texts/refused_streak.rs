@@ -116,7 +116,7 @@ async fn an_unknown_line_that_removes_a_file_is_still_treated_as_a_read() {
     ]);
 
     let result = runner(model, &dir)
-        .run(ctx, "list, remove, list", &[])
+        .run_request(ctx, RunRequest::prompt("list, remove, list"))
         .await
         .expect("the run ends");
 
@@ -221,7 +221,7 @@ async fn a_heredoc_to_an_absolute_path_in_a_workspace_under_the_temp_folder_is_a
     ]);
 
     let result = runner(model, &dir)
-        .run(ctx, "write, run, fix, run", &[])
+        .run_request(ctx, RunRequest::prompt("write, run, fix, run"))
         .await
         .expect("the run ends");
 
@@ -242,7 +242,7 @@ async fn the_order_of_an_arguments_keys_does_not_make_a_new_call() {
     ]);
 
     let result = runner(model, &dir)
-        .run(ctx, "read it twice", &[])
+        .run_request(ctx, RunRequest::prompt("read it twice"))
         .await
         .expect("the run ends");
 

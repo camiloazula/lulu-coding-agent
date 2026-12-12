@@ -18,7 +18,7 @@ async fn whitespace_varied_reads_run_once() {
     turns.push(text_turn("notes.md says alpha-marker."));
 
     let result = runner(ScriptedModel::new(turns), &dir)
-        .run(ctx, "what is in notes.md?", &[])
+        .run_request(ctx, RunRequest::prompt("what is in notes.md?"))
         .await
         .expect("the run ends");
 
@@ -53,7 +53,10 @@ async fn a_missing_module_file_reads_the_one_that_is_there_in_its_place() {
     let requests = model.requests.clone();
 
     let result = runner(model, &dir)
-        .run(ctx, "what is MARK in the runtime module?", &[])
+        .run_request(
+            ctx,
+            RunRequest::prompt("what is MARK in the runtime module?"),
+        )
         .await
         .expect("the run ends");
 
@@ -97,7 +100,7 @@ async fn whitespace_varied_shell_reads_run_once() {
     turns.push(text_turn("done"));
 
     let result = runner(ScriptedModel::new(turns), &dir)
-        .run(ctx, "show notes.md", &[])
+        .run_request(ctx, RunRequest::prompt("show notes.md"))
         .await
         .expect("the run ends");
 

@@ -84,7 +84,10 @@ async fn run_capped(
     );
     let (tx, mut rx) = mpsc::channel(256);
     let result = agent
-        .run_with_events(CapabilityContext::detached(), "go", &[], Some(tx))
+        .run_request(
+            CapabilityContext::detached(),
+            RunRequest::prompt("go").events(tx),
+        )
         .await
         .expect("the run ends");
     let mut events = Vec::new();

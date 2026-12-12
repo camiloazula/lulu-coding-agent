@@ -60,7 +60,7 @@ async fn a_find_that_counts_another_checkout_is_told_so_and_an_excluding_one_is_
     let requests = model.requests.clone();
 
     runner(model, &dir)
-        .run(ctx, "how many Rust files are there?", &[])
+        .run_request(ctx, RunRequest::prompt("how many Rust files are there?"))
         .await
         .expect("the run ends");
 
@@ -122,7 +122,10 @@ async fn the_note_is_said_each_time_a_line_goes_through_the_checkouts() {
     let requests = model.requests.clone();
 
     runner(model, &dir)
-        .run(ctx, "count the Rust files and the public functions", &[])
+        .run_request(
+            ctx,
+            RunRequest::prompt("count the Rust files and the public functions"),
+        )
         .await
         .expect("the run ends");
 
@@ -152,7 +155,7 @@ async fn a_pipeline_that_filters_the_checkouts_out_is_not_told_it_counted_them()
     let requests = model.requests.clone();
 
     runner(model, &dir)
-        .run(ctx, "how many Rust files are there?", &[])
+        .run_request(ctx, RunRequest::prompt("how many Rust files are there?"))
         .await
         .expect("the run ends");
 
@@ -211,7 +214,7 @@ async fn a_search_leaves_a_nested_worktree_out_and_a_search_inside_it_finds_it()
         ]);
         let requests = model.requests.clone();
         runner_with_tools(model, &dir, Vec::new(), None, code.tools())
-            .run(ctx.clone(), "where is `lib` defined?", &[])
+            .run_request(ctx.clone(), RunRequest::prompt("where is `lib` defined?"))
             .await
             .expect("the run ends");
 

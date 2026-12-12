@@ -59,7 +59,7 @@ async fn describe_image_reads_a_picture_saved_in_the_session_folder() {
     );
 
     let result = runner
-        .run(ctx, "what does the screenshot show?", &[])
+        .run_request(ctx, RunRequest::prompt("what does the screenshot show?"))
         .await
         .expect("the run ends");
 

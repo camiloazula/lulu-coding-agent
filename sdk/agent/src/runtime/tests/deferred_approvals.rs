@@ -159,7 +159,10 @@ fn assert_deferred_are_pending(result: &AgentResult<String>) {
 async fn deferred_save(saved: &Calls, peeked: &Calls, prefix: &[Message]) -> AgentResult<String> {
     let model = ScriptedModel::new(vec![call_turn("c1", "save_note", r#"{"path":"a"}"#)]);
     agent_with(model, saved, peeked)
-        .run(session_ctx("s-1"), "save it", prefix)
+        .run_request(
+            session_ctx("s-1"),
+            RunRequest::prompt("save it").history(prefix),
+        )
         .await
         .expect("a deferred run is not an error")
 }
@@ -194,15 +197,15 @@ async fn an_approval_round_trips_through_two_runs_with_no_provider() {
     let model = ScriptedModel::new(vec![text_turn("done")]);
     let requests = model.requests.clone();
     let second = agent_with(model, &saved, &peeked)
-        .resume(
+        .run_request(
             session_ctx("s-1"),
-            vec![decide(
+            RunRequest::resume(vec![decide(
                 "c1",
                 Decision::ApproveWith {
                     args: serde_json::json!({"path": "b"}),
                 },
-            )],
-            &first.messages,
+            )])
+            .history(&first.messages),
         )
         .await
         .expect("the resume succeeds");
@@ -243,15 +246,15 @@ async fn a_deny_decision_reaches_the_model_as_the_refusal() {
 
     let model = ScriptedModel::new(vec![text_turn("understood")]);
     let second = agent_with(model, &saved, &peeked)
-        .resume(
+        .run_request(
             session_ctx("s-1"),
-            vec![decide(
+            RunRequest::resume(vec![decide(
                 "c1",
                 Decision::Deny {
                     reason: "not that file".into(),
                 },
-            )],
-            &first.messages,
+            )])
+            .history(&first.messages),
         )
         .await
         .expect("the resume succeeds");
@@ -277,7 +280,10 @@ async fn a_batch_stops_at_its_first_deferred_call_and_resumes_the_rest() {
     ])]);
     let (events_tx, mut events_rx) = mpsc::channel(64);
     let first = agent_with(model, &saved, &peeked)
-        .run_with_events(session_ctx("s-1"), "go", &[], Some(events_tx))
+        .run_request(
+            session_ctx("s-1"),
+            RunRequest::prompt("go").events(events_tx),
+        )
         .await
         .expect("a deferred run is not an error");
 
@@ -317,9 +323,9 @@ async fn a_batch_stops_at_its_first_deferred_call_and_resumes_the_rest() {
 
     let model = ScriptedModel::new(vec![text_turn("done")]);
     let second = agent_with(model, &saved, &peeked)
-        .resume(
+        .run_request(
             session_ctx("s-1"),
-            vec![
+            RunRequest::resume(vec![
                 decide("c2", Decision::Approve),
                 decide(
                     "c4",
@@ -327,8 +333,8 @@ async fn a_batch_stops_at_its_first_deferred_call_and_resumes_the_rest() {
                         reason: "no".into(),
                     },
                 ),
-            ],
-            &first.messages,
+            ])
+            .history(&first.messages),
         )
         .await
         .expect("the resume succeeds");
@@ -351,7 +357,10 @@ async fn a_resume_without_a_decision_defers_again_without_asking_the_model() {
     let model = ScriptedModel::new(vec![text_turn("never sent")]);
     let model_calls = model.calls.clone();
     let second = agent_with(model, &saved, &peeked)
-        .resume(session_ctx("s-1"), Vec::new(), &first.messages)
+        .run_request(
+            session_ctx("s-1"),
+            RunRequest::resume(Vec::new()).history(&first.messages),
+        )
         .await
         .expect("the resume succeeds");
 
@@ -368,15 +377,15 @@ async fn a_deny_decision_holds_even_in_bypass_mode() {
 
     let model = ScriptedModel::new(vec![text_turn("ok")]);
     let second = agent_with(model, &saved, &peeked)
-        .resume(
+        .run_request(
             bypass_ctx("s-1"),
-            vec![decide(
+            RunRequest::resume(vec![decide(
                 "c1",
                 Decision::Deny {
                     reason: "the user said no".into(),
                 },
-            )],
-            &first.messages,
+            )])
+            .history(&first.messages),
         )
         .await;
 
@@ -395,20 +404,18 @@ async fn an_invalid_resume_fails_before_anything_runs() {
     let agent = agent_with(model, &saved, &peeked);
 
     let unknown = agent
-        .resume(
+        .run_request(
             session_ctx("s-1"),
-            vec![decide("c9", Decision::Approve)],
-            &first.messages,
+            RunRequest::resume(vec![decide("c9", Decision::Approve)]).history(&first.messages),
         )
         .await;
     assert!(matches!(unknown, Err(AgentError::Resume(_))));
 
     let finished = [Message::user("hi"), Message::assistant_text("hello")];
     let nothing_pending = agent
-        .resume(
+        .run_request(
             session_ctx("s-1"),
-            vec![decide("c1", Decision::Approve)],
-            &finished,
+            RunRequest::resume(vec![decide("c1", Decision::Approve)]).history(&finished),
         )
         .await;
     assert!(matches!(nothing_pending, Err(AgentError::Resume(_))));
@@ -424,7 +431,7 @@ async fn two_deferred_saves(saved: &Calls, peeked: &Calls) -> AgentResult<String
         ("c4", "save_note", r#"{"path":"z"}"#),
     ])]);
     let first = agent_with(model, saved, peeked)
-        .run(session_ctx("s-1"), "go", &[])
+        .run_request(session_ctx("s-1"), RunRequest::prompt("go"))
         .await
         .expect("a deferred run is not an error");
     assert_eq!(deferred_ids(&first), ["c2", "c4"]);
@@ -442,15 +449,15 @@ async fn a_deny_behind_a_deferred_call_is_answered_and_never_runs_later() {
 
     let model = ScriptedModel::new(vec![text_turn("never sent")]);
     let second = agent_with(model, &saved, &peeked)
-        .resume(
+        .run_request(
             session_ctx("s-1"),
-            vec![decide(
+            RunRequest::resume(vec![decide(
                 "c4",
                 Decision::Deny {
                     reason: "not that one".into(),
                 },
-            )],
-            &first.messages,
+            )])
+            .history(&first.messages),
         )
         .await
         .expect("the resume succeeds");
@@ -468,10 +475,9 @@ async fn a_deny_behind_a_deferred_call_is_answered_and_never_runs_later() {
     // Third run, in bypass mode: only c2 is still pending, so only c2 runs.
     let model = ScriptedModel::new(vec![text_turn("done")]);
     let third = agent_with(model, &saved, &peeked)
-        .resume(
+        .run_request(
             bypass_ctx("s-1"),
-            vec![decide("c2", Decision::Approve)],
-            &second.messages,
+            RunRequest::resume(vec![decide("c2", Decision::Approve)]).history(&second.messages),
         )
         .await
         .expect("the resume succeeds");
@@ -494,10 +500,9 @@ async fn an_approval_behind_a_deferred_call_waits_and_stays_listed() {
 
     let model = ScriptedModel::new(vec![text_turn("never sent")]);
     let second = agent_with(model, &saved, &peeked)
-        .resume(
+        .run_request(
             session_ctx("s-1"),
-            vec![decide("c4", Decision::Approve)],
-            &first.messages,
+            RunRequest::resume(vec![decide("c4", Decision::Approve)]).history(&first.messages),
         )
         .await
         .expect("the resume succeeds");
@@ -529,7 +534,7 @@ async fn a_deferred_risky_line_lists_its_findings_and_the_call_behind_it_none() 
             .expect("test agent has a model"),
     );
     let result = agent
-        .run(session_ctx("s-1"), "clean up", &[])
+        .run_request(session_ctx("s-1"), RunRequest::prompt("clean up"))
         .await
         .expect("a deferred run is not an error");
 
@@ -583,10 +588,9 @@ async fn the_handler_of_a_decided_call_sees_the_decision() {
             .expect("test agent has a model"),
     );
     agent
-        .resume(
+        .run_request(
             session_ctx("s-1"),
-            vec![decide("c1", Decision::Approve)],
-            &first.messages,
+            RunRequest::resume(vec![decide("c1", Decision::Approve)]).history(&first.messages),
         )
         .await
         .expect("the resume succeeds");
@@ -633,9 +637,9 @@ async fn a_pure_gate_sees_the_edited_arguments_of_an_approve_with() {
         &peeked,
         Some(Arc::new(ArgsSeenGate(seen.clone()))),
     )
-    .resume(
+    .run_request(
         session_ctx("s-1"),
-        vec![
+        RunRequest::resume(vec![
             decide("c2", Decision::Approve),
             decide(
                 "c4",
@@ -643,8 +647,8 @@ async fn a_pure_gate_sees_the_edited_arguments_of_an_approve_with() {
                     args: serde_json::json!({"path": "edited"}),
                 },
             ),
-        ],
-        &first.messages,
+        ])
+        .history(&first.messages),
     )
     .await
     .expect("the resume succeeds");

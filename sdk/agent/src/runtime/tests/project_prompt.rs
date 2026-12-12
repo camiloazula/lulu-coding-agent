@@ -80,7 +80,7 @@ async fn system_text(protocol: BackendProtocol, global: &str, project: &str) -> 
             .expect("test agent has a model"),
     );
     agent
-        .run(CapabilityContext::detached(), "go", &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("go"))
         .await
         .expect("the run ends");
     let body = seen.try_recv().expect("the server saw a request");

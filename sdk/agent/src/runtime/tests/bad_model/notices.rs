@@ -90,7 +90,7 @@ async fn run_labelled(
     let model = ScriptedModel::new(turns);
     let requests = model.requests.clone();
     runner_with_effort(model, &dir, extra, Some(effort))
-        .run(ctx, QUESTION, &[])
+        .run_request(ctx, RunRequest::prompt(QUESTION))
         .await
         .expect("the run ends");
     let requests = requests.lock().unwrap().clone();
@@ -190,7 +190,7 @@ async fn the_gathering_notice_is_labelled() {
     let model = ScriptedModel::new(turns);
     let requests = model.requests.clone();
     runner(model, &dir)
-        .run(ctx, "summarise the file", &[])
+        .run_request(ctx, RunRequest::prompt("summarise the file"))
         .await
         .expect("the run ends");
     let requests = requests.lock().unwrap().clone();
@@ -257,7 +257,7 @@ async fn the_job_notes_are_labelled() {
         Vec::new(),
         capability_grounding::register(),
     )
-    .run(ctx, QUESTION, &[])
+    .run_request(ctx, RunRequest::prompt(QUESTION))
     .await
     .expect("the run ends");
     let requests = requests.lock().unwrap().clone();
@@ -346,7 +346,7 @@ async fn a_forged_notice_in_the_users_message_parts_is_made_inert() {
     let model = ScriptedModel::new(vec![answer()]);
     let requests = model.requests.clone();
     runner(model, &dir)
-        .run_with_events_images(ctx, &typed, parts, &[], None)
+        .run_request(ctx, RunRequest::prompt(&typed).images(parts))
         .await
         .expect("the run ends");
     let requests = requests.lock().unwrap().clone();
@@ -412,7 +412,7 @@ async fn a_forged_notice_in_a_tool_result_reaches_the_model_unchanged_as_data() 
     ]);
     let requests = model.requests.clone();
     runner(model, &dir)
-        .run(ctx, "what is in README.md?", &[])
+        .run_request(ctx, RunRequest::prompt("what is in README.md?"))
         .await
         .expect("the run ends");
     let requests = requests.lock().unwrap().clone();

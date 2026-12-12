@@ -135,7 +135,7 @@ async fn a_strict_server_never_sees_a_request_it_rejects() {
     for turn in 0..20 {
         let question = format!("turn {turn}: {}", "words ".repeat(1_200));
         match runner
-            .run_with_events(ctx.clone(), &question, &history, None)
+            .run_request(ctx.clone(), RunRequest::prompt(&question).history(&history))
             .await
         {
             Ok(result) => {
