@@ -186,8 +186,8 @@ pub(super) struct RunState {
     /// The answers checks sent back this run, to judge the rewrite against.
     pub(super) sent_back: super::bounce::SentBack,
     pub(super) gathering: Gathering,
-    /// Consecutive iterations in which every tool call was refused by the
-    /// repeat guard (see [`super::REFUSED_CALL_STREAK_LIMIT`]).
+    /// Consecutive iterations in which every tool call was refused by a
+    /// guard of the run (see [`super::REFUSED_CALL_STREAK_LIMIT`]).
     pub(super) refused_streak: u32,
     /// The retry guard: failed edits per path since its last read.
     pub(super) edit_streaks: EditStreaks,
