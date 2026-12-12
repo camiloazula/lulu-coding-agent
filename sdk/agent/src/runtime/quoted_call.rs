@@ -156,10 +156,7 @@ mod tests {
             usage_reported: false,
             last_stop: None,
             usage_delta: model::Usage::default(),
-            thinking_cut: None,
-            thinking_repeat: None,
-            repeat_cut: None,
-            cut: None,
+            stop: None,
             first_token: None,
         };
         for (n, (at, name, args)) in calls.iter().enumerate() {

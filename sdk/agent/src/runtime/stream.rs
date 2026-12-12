@@ -42,38 +42,41 @@ pub(super) struct StreamOutcome {
     /// run stopped for thinking too long never reaches its `Done`, and its
     /// thinking is counted at the prose rate).
     pub(super) usage_delta: Usage,
-    /// The thinking tokens streamed and the limit they passed, when the
-    /// stream was stopped for passing its thinking limit (see
-    /// [`Runner::consume_stream`]). The reply is unfinished and is not to be
-    /// recorded: the run asks again without reasoning. `None` for a stream
-    /// that ended on its own.
-    pub(super) thinking_cut: Option<(usize, usize)>,
-    /// The thinking tokens streamed and the tokens of them that were the
-    /// loop, when the stream was stopped because its thinking began to
-    /// repeat itself (the `RepeatWatch` on the thinking, armed with the
-    /// thinking limit). As a thinking cut, the reply is unfinished and is not
-    /// to be recorded: the run asks again without reasoning. `None` for a
-    /// stream whose thinking did not loop.
-    pub(super) thinking_repeat: Option<(usize, usize)>,
-    /// The tokens (at the prose rate) and the bytes of the reply that were
-    /// dropped when the stream was stopped for repeating itself (see
-    /// `RepeatWatch`). The reply is whole as it stands: `text_buf` ends where the loop began and
-    /// the stop is a natural one. `None` for a stream that did not loop. A
-    /// loop that began in the text a length-limit continuation carries cuts
-    /// only the continuation: all of it is dropped and the carried text stays
-    /// as it was (it holds the copies the rule allows before a third).
-    pub(super) repeat_cut: Option<(usize, usize)>,
-    /// Why the run stopped this stream while a call may have been under way:
-    /// it was silent past its budget, or a call's arguments looped
-    /// ([`RunCut`]). A transport that timed out waiting for bytes reads as the
-    /// first. The reply is unfinished: the calls that arrived whole are kept
-    /// and the rest dropped ([`super::cut_reply`]). `None` for a stream that
-    /// ended on its own.
-    pub(super) cut: Option<RunCut>,
+    /// Why the run stopped this stream itself, rather than reading it to its
+    /// end; `None` for a stream that ended on its own. At most one reason:
+    /// each stops the stream where it is found.
+    pub(super) stop: Option<StreamStop>,
     /// How long the model took to begin answering (its first text, thought
     /// or tool call), as the `gen_ai.call` span measures it; `None` when it
     /// never did.
     pub(super) first_token: Option<std::time::Duration>,
+}
+
+/// Why the run stopped a stream itself (see [`Runner::consume_stream`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum StreamStop {
+    /// The thinking passed its limit: `thought` tokens streamed against
+    /// `limit`. The reply is unfinished and is not to be recorded: the run
+    /// asks again as [`super::iteration::ThinkingRecovery`] says.
+    ThinkingTooLong { thought: usize, limit: usize },
+    /// The thinking began to repeat itself (the `RepeatWatch` on the
+    /// thinking) after `thought` tokens, `looped` of them the loop. As a
+    /// thinking cut, the reply is unfinished and is not to be recorded.
+    ThinkingRepeated { thought: usize, looped: usize },
+    /// The reply began to repeat itself (`RepeatWatch`): `dropped` tokens (at
+    /// the prose rate) and `bytes` bytes of it were dropped. The reply is
+    /// whole as it stands: `text_buf` ends where the loop began and the stop
+    /// is a natural one. A loop that began in the text a length-limit
+    /// continuation carries cuts only the continuation: all of it is dropped
+    /// and the carried text stays as it was (it holds the copies the rule
+    /// allows before a third).
+    TextRepeated { dropped: usize, bytes: usize },
+    /// The stream was silent past its budget, or a call's arguments looped,
+    /// while a call may have been under way ([`RunCut`]). A transport that
+    /// timed out waiting for bytes reads as the first. The reply is
+    /// unfinished: the calls that arrived whole are kept and the rest
+    /// dropped ([`super::cut_reply`]).
+    Cut(RunCut),
 }
 
 /// One tool call as the stream wrote it.
@@ -133,10 +136,7 @@ impl StreamOutcome {
     /// Whether the run stopped this stream itself, for any of its reasons,
     /// rather than reading it to its end.
     pub(super) fn stopped(&self) -> bool {
-        self.thinking_cut.is_some()
-            || self.thinking_repeat.is_some()
-            || self.repeat_cut.is_some()
-            || self.cut.is_some()
+        self.stop.is_some()
     }
 }
 
@@ -153,13 +153,13 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
     /// A reply that starts repeating itself is stopped too: once the text has
     /// said a block of prose a third time, back to back (`RepeatWatch`), the
     /// stream is dropped and the text is cut back to where the loop began
-    /// ([`StreamOutcome::repeat_cut`]). It is not watched once a tool call has
+    /// ([`StreamStop::TextRepeated`]). It is not watched once a tool call has
     /// begun. The arguments of a call that does not write a file are watched
     /// instead ([`ArgsRepeatWatch`]).
     ///
     /// The stream is also timed (`budget`, [`StreamWatch`]): one that delivers
     /// no output ([`StreamEvent::is_output`]) for longer than its budget is
-    /// dropped on the spot ([`StreamOutcome::cut`]), and after
+    /// dropped on the spot ([`StreamStop::Cut`]), and after
     /// [`super::QUIET_NOTICE_AFTER`] of silence once output has begun the run
     /// says so ([`RunEvent::StreamQuiet`]).
     ///
@@ -170,14 +170,14 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
     /// With a `think_limit` (tokens), the thinking that streams is counted
     /// (at the prose rate, as it arrives); past the limit the stream is
     /// dropped on the spot and the outcome says so
-    /// ([`StreamOutcome::thinking_cut`]). Whatever the half-reply held (its
+    /// ([`StreamStop::ThinkingTooLong`]). Whatever the half-reply held (its
     /// text, a tool call it had begun) is the caller's to discard; nothing
     /// here records anything. A `RepeatWatch` reads the thinking whatever the
     /// limit is: a thought that says a block a third time, back to back, is
     /// a loop the limit would otherwise be the only end of (the 2026-11-06
     /// session spent its whole allowance on three sentences coming round, and
     /// a thought with no limit would never end), so the stream is dropped
-    /// there instead ([`StreamOutcome::thinking_repeat`]). How the run goes on
+    /// there instead ([`StreamStop::ThinkingRepeated`]). How the run goes on
     /// is [`super::iteration::ThinkingRecovery`]'s. With no `think_limit` only
     /// the watch ends a thought.
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
@@ -211,7 +211,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         let mut ended_early: Vec<String> = Vec::new();
         let mut args_watch: std::collections::HashMap<String, ArgsRepeatWatch> =
             std::collections::HashMap::new();
-        let mut cut: Option<RunCut> = None;
+        let mut stop: Option<StreamStop> = None;
 
         // Usage bookkeeping for this iteration. Built-in providers emit a
         // terminal `Done`; the fallback below covers custom/out-of-tree
@@ -229,13 +229,10 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         let mut last_stop: Option<StopReason> = None;
         let mut usage_delta = Usage::default();
         let mut thought_bytes = 0_usize;
-        let mut thinking_cut: Option<(usize, usize)> = None;
         let mut repeat = super::repetition::RepeatWatch::after(prior);
-        let mut repeat_cut: Option<(usize, usize)> = None;
         // The thinking is a stream of its own: its watch starts empty and
         // reads none of the text, as the text's reads none of the thinking.
         let mut repeat_think = super::repetition::RepeatWatch::default();
-        let mut thinking_repeat: Option<(usize, usize)> = None;
         let mut streamed_text = 0_usize;
         let mut first_token: Option<std::time::Duration> = None;
 
@@ -251,7 +248,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                         () = tokio::time::sleep_until(wake) => {
                             let now = tokio::time::Instant::now();
                             if let Some(silent) = watch.expired(now) {
-                                cut = Some(silent);
+                                stop = Some(StreamStop::Cut(silent));
                                 break;
                             }
                             if let Some(quiet_ms) = watch.quiet_due(now) {
@@ -270,10 +267,10 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                         kind: model::StreamErrorKind::Timeout,
                         ..
                     }) if watch.is_on() => {
-                        cut = Some(RunCut::Silent {
+                        stop = Some(StreamStop::Cut(RunCut::Silent {
                             waited: watch.silent_for(tokio::time::Instant::now()),
                             output_started: watch.output_started(),
-                        });
+                        }));
                         break;
                     }
                     event => event.map_err(AgentError::Model)?,
@@ -300,8 +297,10 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                                 // when a thought came between).
                                 let keep = keep.saturating_sub(prior.len());
                                 let bytes = streamed_text - keep;
-                                repeat_cut =
-                                    Some((bytes / model::estimate::PROSE_BYTES_PER_TOKEN, bytes));
+                                stop = Some(StreamStop::TextRepeated {
+                                    dropped: bytes / model::estimate::PROSE_BYTES_PER_TOKEN,
+                                    bytes,
+                                });
                                 text_buf.truncate(keep);
                                 break;
                             }
@@ -322,14 +321,14 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                         thought_bytes += d.len();
                         let thought = thought_bytes / model::estimate::PROSE_BYTES_PER_TOKEN;
                         if let Some(limit) = think_limit.filter(|limit| thought > *limit) {
-                            thinking_cut = Some((thought, limit));
+                            stop = Some(StreamStop::ThinkingTooLong { thought, limit });
                             break;
                         }
                         if calls.is_empty() {
                             if let Some(keep) = repeat_think.feed(&d) {
                                 let looped = (thought_bytes - keep.min(thought_bytes))
                                     / model::estimate::PROSE_BYTES_PER_TOKEN;
-                                thinking_repeat = Some((thought, looped));
+                                stop = Some(StreamStop::ThinkingRepeated { thought, looped });
                                 break;
                             }
                         }
@@ -374,16 +373,16 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                             .get_mut(&id)
                             .and_then(|watch| watch.feed(&fragment));
                         if let Some((copies, bytes)) = looped {
-                            cut = Some(RunCut::ArgsLoop {
+                            stop = Some(StreamStop::Cut(RunCut::ArgsLoop {
                                 id: id.clone(),
                                 copies,
                                 bytes,
-                            });
+                            }));
                         }
                         if let Some(call) = call_by_id_mut(&mut calls, &id) {
                             call.args.push_str(&fragment);
                         }
-                        if cut.is_some() {
+                        if stop.is_some() {
                             break;
                         }
                     }
@@ -396,13 +395,13 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                         usage_reported |= input > 0 || output > 0;
                         let _ = tx.send(RunEvent::UsageUpdate { input, output }).await;
                     }
-                    StreamEvent::Done { usage, stop } => {
+                    StreamEvent::Done { usage, stop: reason } => {
                         usage_delta.input_tokens += usage.input_tokens;
                         usage_delta.output_tokens += usage.output_tokens;
                         usage_delta.cache_read_tokens += usage.cache_read_tokens;
                         usage_delta.cache_creation_tokens += usage.cache_creation_tokens;
                         usage_reported |= usage.input_tokens > 0 || usage.output_tokens > 0;
-                        last_stop = stop;
+                        last_stop = reason;
                         saw_done = true;
                     }
                 }
@@ -431,12 +430,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         // when it reported it before the cut, as a Messages `message_start`
         // does; a Chat Completions stream reports usage at the end, so the
         // caller adds the estimate: [`StreamOutcome::cut_without_input`].)
-        if (thinking_cut.is_some()
-            || thinking_repeat.is_some()
-            || repeat_cut.is_some()
-            || cut.is_some())
-            && !saw_done
-        {
+        if stop.is_some() && !saw_done {
             let written: usize = calls.iter().map(|call| call.args.len()).sum();
             let spent =
                 (thought_bytes + streamed_text + written) / model::estimate::PROSE_BYTES_PER_TOKEN;
@@ -459,10 +453,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             usage_reported,
             last_stop,
             usage_delta,
-            thinking_cut,
-            thinking_repeat,
-            repeat_cut,
-            cut,
+            stop,
             first_token,
         }
     }

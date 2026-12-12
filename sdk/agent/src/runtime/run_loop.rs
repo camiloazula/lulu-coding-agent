@@ -12,7 +12,7 @@ use super::lifecycle::append_history_event;
 use super::request::build_assistant_message;
 use super::resume::plan_resume;
 use super::run_state::{Advertised, RunState};
-use super::stream::{call_by_id, StreamOutcome, StreamedCall};
+use super::stream::{call_by_id, StreamOutcome, StreamStop, StreamedCall};
 use super::tool_recovery::recover_tool_call;
 use super::turn_history::{backfill_placeholder, RunMessages};
 use super::turn_start::{TurnOpening, TurnStart};
@@ -249,10 +249,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                 usage_reported: _usage_reported,
                 last_stop,
                 usage_delta: _usage_delta,
-                thinking_cut,
-                thinking_repeat,
-                repeat_cut,
-                cut: run_cut,
+                stop: run_stop,
                 first_token: _first_token,
             } = stream;
 
@@ -266,12 +263,21 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             // and a second stop in a row ends the turn incomplete. The text it
             // streamed first is marked a draft, as a broken stream's is; a
             // call it had begun never ran.
-            let thinking_stop = thinking_cut
-                .map(|(thought, limit)| ThinkingStop::PastLimit { thought, limit })
-                .or_else(|| {
-                    thinking_repeat
-                        .map(|(thought, looped)| ThinkingStop::Repeated { thought, looped })
-                });
+            let thinking_stop = match &run_stop {
+                Some(StreamStop::ThinkingTooLong { thought, limit }) => {
+                    Some(ThinkingStop::PastLimit {
+                        thought: *thought,
+                        limit: *limit,
+                    })
+                }
+                Some(StreamStop::ThinkingRepeated { thought, looped }) => {
+                    Some(ThinkingStop::Repeated {
+                        thought: *thought,
+                        looped: *looped,
+                    })
+                }
+                Some(StreamStop::TextRepeated { .. } | StreamStop::Cut(_)) | None => None,
+            };
             if let Some(stop) = thinking_stop {
                 if self
                     .recover_thinking_stop(
@@ -292,7 +298,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             // The reply started repeating itself and the stream was stopped:
             // the text is already cut back to where the loop began, and the
             // reply goes on as a finished one.
-            if let Some((dropped, bytes)) = repeat_cut {
+            if let Some(StreamStop::TextRepeated { dropped, bytes }) = run_stop {
                 tracing::warn!(
                     run_id = %state.run_id,
                     step = iteration_n,
@@ -363,7 +369,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             let cut_kind = CutKind::of(
                 &stream_result,
                 last_stop.as_ref(),
-                run_cut.as_ref(),
+                run_stop.as_ref(),
                 !calls.is_empty(),
             );
             if let Some(why) = state.reporting {
