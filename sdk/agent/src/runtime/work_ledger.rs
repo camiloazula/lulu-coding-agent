@@ -14,9 +14,9 @@ pub(super) const HEADER: &str = "Already done this run (a repeat returns the sam
 /// Bounded by construction: at most [`WORK_LEDGER_MAX_ENTRIES`] lines, each at
 /// most [`WORK_LEDGER_MAX_LINE`] chars, deduplicated on the canonical
 /// (tool, arguments) key so trivially-varied arguments that returned the same
-/// summary collapse to one line. Lives only for the duration of one
-/// [`Runner::run_loop`]; it is injected into each request's transient tail
-/// context and is never stored in `history`.
+/// summary collapse to one line. Lives only for the duration of one run
+/// ([`super::run_loop::drive`]); it is injected into each request's
+/// transient tail context and is never stored in `history`.
 #[derive(Default)]
 pub(super) struct WorkLedger {
     /// Insertion-ordered (key, line) pairs. `key` is the dedup signature

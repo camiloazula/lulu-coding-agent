@@ -34,7 +34,7 @@ use super::quoted_call::names_a_real_tool;
 use super::stream::{StreamOutcome, StreamStop, StreamedCall};
 use super::stream_break::StreamBreak;
 use super::tool_dispatch::resolve_tool_name;
-use super::{AgentError, Deps, TypedOutput};
+use super::{AgentError, Deps};
 
 /// Why the run itself stopped a stream.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -208,8 +208,8 @@ pub(super) fn held_cut(stream: &StreamOutcome) -> Option<StreamBreak> {
 /// arguments are a JSON object that tool accepts (an empty argument text
 /// is one only when the stream ended the call), and it is not the call
 /// whose arguments looped (`looped`).
-pub(super) fn is_whole_call<D: Deps, O: TypedOutput>(
-    run: &OpenRun<'_, D, O>,
+pub(super) fn is_whole_call<D: Deps>(
+    run: &OpenRun<'_, D>,
     call: &StreamedCall,
     looped: Option<&str>,
 ) -> bool {
@@ -240,8 +240,8 @@ pub(super) fn is_whole_call<D: Deps, O: TypedOutput>(
 
 /// Split the calls of a cut reply into the ones that arrived whole (their
 /// ids) and the ones that did not (their tool names, in order).
-pub(super) fn split_whole_calls<D: Deps, O: TypedOutput>(
-    run: &OpenRun<'_, D, O>,
+pub(super) fn split_whole_calls<D: Deps>(
+    run: &OpenRun<'_, D>,
     calls: &[StreamedCall],
     looped: Option<&str>,
 ) -> (HashSet<String>, Vec<String>) {

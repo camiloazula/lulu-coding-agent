@@ -2,11 +2,12 @@ use capabilities_core::history;
 use model::{Message, Part, Usage};
 
 use super::capability_set::BeforeTurnAbort;
+use super::context::hook_ctx;
 use super::event_sink::Events;
 use super::lifecycle::{append_history_event, truncate_for_history, AfterTurnGuard};
 use super::open_run::Recovery;
 use super::turn_history::{RunMessages, TurnHistory};
-use super::{AgentError, Deps, RunEvent, Runner, TypedOutput};
+use super::{AgentError, Deps, RunEvent, RunnerCore};
 
 /// What opens a run's tail.
 pub(super) enum TurnOpening<'a> {
@@ -31,8 +32,8 @@ pub(super) enum TurnStart {
     Aborted(RunMessages),
 }
 
-pub(super) async fn start_turn<D: Deps, O: TypedOutput>(
-    runner: &Runner<D, O>,
+pub(super) async fn start_turn<D: Deps>(
+    runner: &RunnerCore<D>,
     deps: &D,
     opening: TurnOpening<'_>,
     history: Vec<Message>,
@@ -41,8 +42,7 @@ pub(super) async fn start_turn<D: Deps, O: TypedOutput>(
 ) -> TurnStart {
     // The conversation this run belongs to is the session on the hook
     // context; a generic agent without capability deps has none.
-    let conversation_id = runner
-        .hook_ctx(deps, 0, &Usage::default(), run_id)
+    let conversation_id = hook_ctx(runner, deps, 0, &Usage::default(), run_id)
         .map(|ctx| ctx.session_id)
         .filter(|id| !id.is_empty());
     let mut history = TurnHistory::new(history, run_id, conversation_id.as_deref());
@@ -85,7 +85,7 @@ pub(super) async fn start_turn<D: Deps, O: TypedOutput>(
         }
         TurnOpening::Resume { summary } => (history::HistoryKind::TurnResumed, summary),
     };
-    if let Some(ctx) = runner.hook_ctx(deps, 0, &Usage::default(), run_id) {
+    if let Some(ctx) = hook_ctx(runner, deps, 0, &Usage::default(), run_id) {
         let mut event = history::HistoryEvent::new(&ctx.session_id, &ctx.run_id, 0, kind);
         event.summary = Some(summary);
         append_history_event(&ctx, event).await;
@@ -107,7 +107,7 @@ pub(super) async fn start_turn<D: Deps, O: TypedOutput>(
     // resources — after_turn runs exactly once and must tolerate running
     // without its before_turn. Disarmed when no typed capability adapter
     // is installed.
-    let mut after_turn_guard = match runner.hook_ctx(deps, 0, &Usage::default(), run_id) {
+    let mut after_turn_guard = match hook_ctx(runner, deps, 0, &Usage::default(), run_id) {
         Some(ctx) => AfterTurnGuard::new(runner.capabilities.clone(), ctx),
         None => AfterTurnGuard::disarmed(),
     };
@@ -115,7 +115,7 @@ pub(super) async fn start_turn<D: Deps, O: TypedOutput>(
     // Capability before_turn: open per-turn resources. An Err — or a panic
     // (treated as a failed start, fail-safe) — aborts the turn cleanly (the
     // Error event makes the caller surface it).
-    if let Some(ctx) = runner.hook_ctx(deps, 0, &Usage::default(), run_id) {
+    if let Some(ctx) = hook_ctx(runner, deps, 0, &Usage::default(), run_id) {
         if let Err(BeforeTurnAbort { capability, reason }) =
             runner.capabilities.before_turn(&ctx).await
         {
@@ -123,7 +123,7 @@ pub(super) async fn start_turn<D: Deps, O: TypedOutput>(
                 "capability '{capability}' could not start the turn: {reason}"
             ));
             events.send(RunEvent::Error(err)).await;
-            if let Some(ctx) = runner.hook_ctx(deps, 0, &Usage::default(), run_id) {
+            if let Some(ctx) = hook_ctx(runner, deps, 0, &Usage::default(), run_id) {
                 let mut event = history::HistoryEvent::new(
                     &ctx.session_id,
                     &ctx.run_id,

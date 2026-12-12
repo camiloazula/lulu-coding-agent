@@ -23,7 +23,7 @@ use model::{CallDecision, Decision, Message, Part, Role};
 use super::open_run::OpenRun;
 use super::stream::StreamedCall;
 use super::tool_calls::{run_tool_calls, settle_batch};
-use super::{AgentError, Deps, TypedOutput};
+use super::{AgentError, Deps};
 
 /// One unanswered tool call at the end of a history.
 #[derive(Debug, Clone, PartialEq)]
@@ -114,8 +114,8 @@ pub(super) fn plan_resume(
 /// The resumed run's first step: run the pending calls with the caller's
 /// decisions exactly as the loop runs a model's batch, then settle it
 /// (results, guards, a further deferral). `Break` ends the run.
-pub(super) async fn run_resumed_calls<D: Deps, O: TypedOutput>(
-    run: &mut OpenRun<'_, D, O>,
+pub(super) async fn run_resumed_calls<D: Deps>(
+    run: &mut OpenRun<'_, D>,
     plan: &ResumePlan,
 ) -> ControlFlow<()> {
     let iteration_n = run.state.begin_iteration();
