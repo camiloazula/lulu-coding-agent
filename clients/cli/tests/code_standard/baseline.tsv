@@ -1022,7 +1022,6 @@ long-file	clients/cli/src/panels/sheet.rs	1
 long-file	clients/cli/src/panels/sheet/render.rs	1
 long-file	clients/cli/src/tui/mod.rs	1
 long-file	clients/cli/src/tui/status.rs	1
-long-file	clients/cli/tests/acp_stdio.rs	1
 long-file	clients/cli/tests/doc_links.rs	1
 long-file	clients/cli/tests/named_providers.rs	1
 long-file	clients/cli/tests/plugin_cli.rs	1
