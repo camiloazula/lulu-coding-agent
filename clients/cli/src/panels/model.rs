@@ -16,12 +16,13 @@
 //! shows one `Provider` row saying why (loading, none, or its error in
 //! `err`), which opens its details.
 
-use std::sync::{Arc, PoisonError};
+use std::sync::Arc;
 
 use super::providers::form::{self, ProviderForm};
 use super::providers::Settled;
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
 use super::PanelAction;
+use agent::capabilities_core::RecoverPoisonedLock;
 use agent::config::{Config, ModelRef, ProviderName};
 use agent::config_writer::ConfigWriter;
 use agent::model_ops::{problem_of, provider_note, sync_lists, ModelList, ModelListState};
@@ -137,7 +138,7 @@ impl ModelSheet {
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) fn arrive(&self, provider: &ProviderName, models: &[&str]) {
         if let Some(entry) = self.providers.iter().find(|e| e.provider == *provider) {
-            *entry.state.lock().unwrap_or_else(PoisonError::into_inner) =
+            *entry.state.lock().recover_poisoned() =
                 ModelListState::Loaded(models.iter().map(ToString::to_string).collect());
         }
     }
@@ -147,8 +148,7 @@ impl ModelSheet {
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) fn fail(&mut self, provider: &ProviderName, message: &str, cfg: &Config) {
         if let Some(entry) = self.providers.iter().find(|e| e.provider == *provider) {
-            *entry.state.lock().unwrap_or_else(PoisonError::into_inner) =
-                ModelListState::Error(message.into());
+            *entry.state.lock().recover_poisoned() = ModelListState::Error(message.into());
         }
         self.refresh_list(cfg);
     }
@@ -177,7 +177,7 @@ impl ModelSheet {
             let provider = &entry.provider;
             let group = provider.as_str();
             let note = provider_note(provider, cfg);
-            let state = entry.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let state = entry.state.lock().recover_poisoned();
             // What the config says is wrong comes before what a list that failed,
             // or came back empty, says. A list still loading is left to its fetch
             // (one with nothing to ask with fails at once), and models that were

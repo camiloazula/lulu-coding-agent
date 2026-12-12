@@ -6,8 +6,7 @@
 //! `agent::present` for the engine facts. Nothing here draws or touches a
 //! window.
 
-use std::sync::PoisonError;
-
+use agent::capabilities_core::RecoverPoisonedLock;
 use agent::config::{Config, Profile};
 use agent::model_facts::ModelFacts;
 use agent::model_ops::{provider_note, ModelList, ModelListState};
@@ -111,7 +110,7 @@ pub fn model(
             .with_empty("no providers yet: add one in Providers");
     };
     let state = lists.iter().find(|list| &list.provider == provider);
-    let state = state.map(|list| list.state.lock().unwrap_or_else(PoisonError::into_inner));
+    let state = state.map(|list| list.state.lock().recover_poisoned());
     let reason = |words: &str| {
         Row::link(&provider_id(provider), "Provider")
             .describe(words)

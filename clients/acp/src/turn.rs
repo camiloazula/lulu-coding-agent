@@ -3,9 +3,10 @@ use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, MutexGuard, PoisonError};
+use std::sync::{Arc, MutexGuard};
 use std::time::{Duration, Instant};
 
+use agent::capabilities_core::RecoverPoisonedLock;
 use tokio::sync::futures::Notified;
 use tokio::sync::Notify;
 
@@ -65,7 +66,7 @@ struct Queued {
 /// The prompts' record, locked. A poisoned lock is taken as it is: a panic
 /// elsewhere must not change which prompts run, so poison is never an answer.
 fn locked(prompts: &StdMutex<Prompts>) -> MutexGuard<'_, Prompts> {
-    prompts.lock().unwrap_or_else(PoisonError::into_inner)
+    prompts.lock().recover_poisoned()
 }
 
 /// A prompt's place in the queue for the prompt lock, from

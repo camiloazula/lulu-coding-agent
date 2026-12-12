@@ -16,6 +16,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex as StdMutex;
 
+use agent::capabilities_core::RecoverPoisonedLock;
 use agent_client_protocol::schema::v1::MessageId;
 
 use super::{SessionId, SessionUpdate};
@@ -39,10 +40,7 @@ impl Messages {
     /// the thought streaming there, or a new one when nothing streams, or
     /// when the piece `starts` a thinking block of its own.
     pub(super) fn streamed_thought(&self, sid: &SessionId, starts: bool) -> MessageId {
-        let mut streaming = self
-            .streaming
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut streaming = self.streaming.lock().recover_poisoned();
         match &*streaming {
             Some((thread, id)) if !starts && thread == sid => id.clone(),
             _ => {
@@ -65,10 +63,7 @@ impl Messages {
             // The thread's settings and commands: no part of what it shows.
             _ => return update,
         };
-        let mut streaming = self
-            .streaming
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut streaming = self.streaming.lock().recover_poisoned();
         let continues = matches!(
             (&*streaming, chunk.as_ref().and_then(|chunk| chunk.message_id.as_ref())),
             (Some((thread, open)), Some(id)) if thread == sid && open == id

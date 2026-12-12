@@ -1,5 +1,7 @@
 //! Terminal tests of what a terminal puts back: the progress bar, and the panic hook's restore.
 
+use agent::capabilities_core::RecoverPoisonedLock;
+
 use super::*;
 
 const BAR_OFF: &str = "\x1b]9;4;0;\x1b\\";
@@ -181,9 +183,7 @@ static HOOK_IN_USE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// Run `body` with [`lifecycle::panic_hook`] installed (recording the threads it
 /// restored the terminal for, forwarding every panic to the hook in place).
 fn with_the_panic_hook(body: impl FnOnce()) {
-    let _held = HOOK_IN_USE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _held = HOOK_IN_USE.lock().recover_poisoned();
     hooked(body);
 }
 
@@ -196,7 +196,7 @@ fn hooked(body: impl FnOnce()) {
         || {
             RESTORED_FOR
                 .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .recover_poisoned()
                 .push(std::thread::current().id());
         },
         Box::new(move |info| forward(info)),
@@ -215,7 +215,7 @@ fn restores_here() -> usize {
     let me = std::thread::current().id();
     RESTORED_FOR
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .recover_poisoned()
         .iter()
         .filter(|id| **id == me)
         .count()
@@ -269,9 +269,7 @@ fn a_second_panic_in_the_unwind_of_a_handled_one_restores_the_terminal() {
 /// does not run under this one's.
 #[test]
 fn the_panic_hook_is_put_back_when_the_body_fails() {
-    let _held = HOOK_IN_USE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _held = HOOK_IN_USE.lock().recover_poisoned();
     let failed = std::panic::catch_unwind(|| hooked(|| panic!("a failing assertion")));
     assert!(failed.is_err(), "the failure goes on");
     let before = restores_here();

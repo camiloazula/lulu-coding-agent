@@ -23,8 +23,9 @@ mod scenes;
 mod shape;
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock};
 
+use agent::capabilities_core::RecoverPoisonedLock;
 use agent::turn::Phase;
 
 pub use motion::Affine;
@@ -218,7 +219,7 @@ pub fn polygons(layer: &Layer) -> Arc<[Poly]> {
     WORKED
         .get_or_init(Mutex::default)
         .lock()
-        .unwrap_or_else(PoisonError::into_inner)
+        .recover_poisoned()
         .entry(key)
         .or_insert_with(|| layer.shapes.iter().flat_map(Shape::polygons).collect())
         .clone()

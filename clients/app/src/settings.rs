@@ -6,8 +6,9 @@
 //! `persist_config` does. The client picks the file (`agent::config`), the
 //! SDK picks no location.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
+use agent::capabilities_core::RecoverPoisonedLock;
 use agent::config::ProjectFile;
 use agent::config_writer::{apply_config_change, ConfigWriter};
 use agent::credentials::{CredentialError, CredentialStore};
@@ -158,7 +159,7 @@ impl Saver {
 
     /// The folder whose project config the merged document holds.
     pub fn set_project_folder(&self, folder: std::path::PathBuf) {
-        *self.project.lock().unwrap_or_else(PoisonError::into_inner) = Some(folder);
+        *self.project.lock().recover_poisoned() = Some(folder);
     }
 
     /// The config an agent working in `folder` (resolved) runs on: the merged
@@ -167,14 +168,14 @@ impl Saver {
     /// ([`Self::set_project`]).
     pub fn config_in(&self, folder: &std::path::Path) -> Config {
         let first = {
-            let project = self.project.lock().unwrap_or_else(PoisonError::into_inner);
+            let project = self.project.lock().recover_poisoned();
             project.as_deref().is_none_or(|first| first == folder)
         };
         if first {
             return self.config();
         }
         let global = self.global();
-        let projects = self.projects.lock().unwrap_or_else(PoisonError::into_inner);
+        let projects = self.projects.lock().recover_poisoned();
         projects
             .iter()
             .find(|(known, _)| known == folder)
@@ -193,7 +194,7 @@ impl Saver {
     /// The project config of `folder` (resolved) as it was read now: `None`
     /// when it has none, or the file could not be read.
     pub fn set_project(&self, folder: std::path::PathBuf, file: Option<ProjectFile>) {
-        let mut projects = self.projects.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut projects = self.projects.lock().recover_poisoned();
         projects.retain(|(known, _)| *known != folder);
         if let Some(file) = file {
             projects.push((folder, file));
@@ -210,7 +211,7 @@ impl Saver {
     pub fn remove_agent(&self, op_tx: &tokio::sync::mpsc::Sender<agent::AgentOp>) {
         self.agents
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .retain(|known| !known.op_tx.same_channel(op_tx));
     }
 
@@ -220,7 +221,7 @@ impl Saver {
         op_tx: tokio::sync::mpsc::Sender<agent::AgentOp>,
         folder: std::path::PathBuf,
     ) {
-        let mut agents = self.agents.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut agents = self.agents.lock().recover_poisoned();
         agents.retain(|known| !known.op_tx.is_closed());
         if !agents.iter().any(|known| known.op_tx.same_channel(&op_tx)) {
             agents.push(AgentEntry {
@@ -233,7 +234,7 @@ impl Saver {
 
     /// The agent on `op_tx` is on the session `id` now.
     pub fn set_agent_session(&self, op_tx: &tokio::sync::mpsc::Sender<agent::AgentOp>, id: &str) {
-        let mut agents = self.agents.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut agents = self.agents.lock().recover_poisoned();
         if let Some(entry) = agents
             .iter_mut()
             .find(|known| known.op_tx.same_channel(op_tx))
@@ -246,7 +247,7 @@ impl Saver {
     pub fn agent(&self, op_tx: &tokio::sync::mpsc::Sender<agent::AgentOp>) -> Option<AgentEntry> {
         self.agents
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .iter()
             .find(|known| known.op_tx.same_channel(op_tx))
             .cloned()
@@ -259,7 +260,7 @@ impl Saver {
     ) -> Vec<AgentEntry> {
         self.agents
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .iter()
             .filter(|known| !known.op_tx.is_closed() && !known.op_tx.same_channel(op_tx))
             .cloned()
@@ -268,12 +269,12 @@ impl Saver {
 
     /// Send what the background agents answer to `to`.
     pub fn landed_to(&self, to: crate::bridge::Sender<Landed>) {
-        *self.landed.lock().unwrap_or_else(PoisonError::into_inner) = Some(to);
+        *self.landed.lock().recover_poisoned() = Some(to);
     }
 
     /// A background agent answered a reload.
     pub fn land(&self, landed: Landed) {
-        if let Some(to) = &*self.landed.lock().unwrap_or_else(PoisonError::into_inner) {
+        if let Some(to) = &*self.landed.lock().recover_poisoned() {
             let _ = to.send(landed);
         }
     }
@@ -281,7 +282,7 @@ impl Saver {
     /// Claim the keyring for `provider`'s key write: false when another write
     /// holds it (nothing else changes until the keyring answers, §9.12).
     pub fn begin_key(&self, provider: &ProviderName) -> bool {
-        let mut keying = self.keying.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut keying = self.keying.lock().recover_poisoned();
         if keying.is_some() {
             return false;
         }
@@ -291,19 +292,16 @@ impl Saver {
 
     /// The key write ended, whole.
     pub fn end_key(&self) {
-        *self.keying.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        *self.keying.lock().recover_poisoned() = None;
     }
 
     /// The provider whose key is being written, if one is.
     pub fn key_busy(&self) -> Option<ProviderName> {
-        self.keying
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.keying.lock().recover_poisoned().clone()
     }
 
     fn docs(&self) -> std::sync::MutexGuard<'_, Docs> {
-        self.docs.lock().unwrap_or_else(PoisonError::into_inner)
+        self.docs.lock().recover_poisoned()
     }
 
     /// The config the agent runs on, as it stands now.

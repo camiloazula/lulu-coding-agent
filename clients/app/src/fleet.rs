@@ -53,9 +53,10 @@
 
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use agent::capabilities_core::RecoverPoisonedLock;
 use agent::capabilities_core::{Capability, SessionEndReason, SessionMemory};
 use agent::{Agent, AgentEvent, AgentOp, AgentTask, Config, StorageDirs};
 use lulu_sdk::capabilities::plugins::PluginsCapability;
@@ -162,7 +163,7 @@ struct Starting {
 
 impl Drop for Starting {
     fn drop(&mut self) {
-        let mut registry = self.registry.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut registry = self.registry.lock().recover_poisoned();
         if let Some(at) = registry.starting.iter().position(|key| *key == self.key) {
             registry.starting.remove(at);
         }
@@ -243,7 +244,7 @@ impl Fleet {
     /// What `pick` takes from the folder `key`'s shared capabilities, made
     /// the first time the folder is asked for.
     fn shared_for<T>(&self, key: &std::path::Path, pick: impl FnOnce(&Shared) -> T) -> T {
-        let mut folders = self.folders.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut folders = self.folders.lock().recover_poisoned();
         if let Some(shared) = folders.iter().find(|shared| shared.key == key) {
             return pick(shared);
         }
@@ -264,11 +265,7 @@ impl Fleet {
         key: &std::path::Path,
         workspace: &std::path::Path,
     ) -> anyhow::Result<(Config, Vec<String>)> {
-        let told = self
-            .told
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .contains(key);
+        let told = self.told.lock().recover_poisoned().contains(key);
         let first = key == self.first;
         if first && told {
             return Ok((self.saver.config_in(key), Vec::new()));
@@ -288,7 +285,7 @@ impl Fleet {
     fn begin(&self, key: &std::path::Path) -> Starting {
         self.registry
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .starting
             .push(key.to_path_buf());
         Starting {
@@ -364,13 +361,10 @@ impl Fleet {
         let (op_tx, events, task) = Agent::new(bundle).start();
         self.saver.add_agent(op_tx.clone(), key.clone());
         // Told only now that it started: a start that fails says it again.
-        self.told
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(key.clone());
+        self.told.lock().recover_poisoned().insert(key.clone());
         self.registry
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .agents
             .push(Running {
                 op_tx: op_tx.clone(),
@@ -402,7 +396,7 @@ impl Fleet {
         // Quitting waits for this to end (`shutdown`).
         let _closing = self.closes.read().await;
         let running = {
-            let mut registry = self.registry.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut registry = self.registry.lock().recover_poisoned();
             registry
                 .agents
                 .iter()
@@ -455,21 +449,18 @@ impl Fleet {
     /// folder's (the Settings sheet drives that one).
     pub async fn forget_folder(&self, key: &std::path::Path) {
         let shared = {
-            let registry = self.registry.lock().unwrap_or_else(PoisonError::into_inner);
+            let registry = self.registry.lock().recover_poisoned();
             if registry.agents.iter().any(|running| running.key == key)
                 || registry.starting.iter().any(|starting| starting == key)
             {
                 return;
             }
             self.saver.forget_folder(key);
-            self.told
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .remove(key);
+            self.told.lock().recover_poisoned().remove(key);
             if key == self.first {
                 return;
             }
-            let mut folders = self.folders.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut folders = self.folders.lock().recover_poisoned();
             folders
                 .iter()
                 .position(|shared| shared.key == key)
@@ -488,11 +479,7 @@ impl Fleet {
     /// How many agents are running: started and not closed.
     #[must_use]
     pub fn running(&self) -> usize {
-        self.registry
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .agents
-            .len()
+        self.registry.lock().recover_poisoned().agents.len()
     }
 
     /// The memory capability's sessions.
@@ -508,13 +495,8 @@ impl Fleet {
         // A close in progress saves its cancelled turn and releases its claims
         // first (it is bounded: a turn settles in five seconds at most).
         let _ = tokio::time::timeout(SETTLE_LIMIT + SHUTDOWN_LIMIT, self.closes.write()).await;
-        let agents: Vec<Running> = std::mem::take(
-            &mut self
-                .registry
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .agents,
-        );
+        let agents: Vec<Running> =
+            std::mem::take(&mut self.registry.lock().recover_poisoned().agents);
         for running in &agents {
             running.task.request_shutdown();
         }
@@ -531,11 +513,7 @@ impl Fleet {
         // included, or its egress proxy: the fleet holds them, so it ends them,
         // as quitting does. A capability an agent already ended is ended again
         // for nothing.
-        let folders: Vec<Shared> = self
-            .folders
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
+        let folders: Vec<Shared> = self.folders.lock().recover_poisoned().clone();
         let ending = futures::future::join_all(folders.iter().map(Shared::shutdown));
         if tokio::time::timeout(SHUTDOWN_LIMIT, ending).await.is_err() {
             tracing::warn!("the MCP servers and plugins did not stop in time");

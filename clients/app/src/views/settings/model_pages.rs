@@ -6,6 +6,7 @@
 
 use std::time::Duration;
 
+use agent::capabilities_core::RecoverPoisonedLock;
 use agent::choices::{self, EFFORT_GROUP, THINKING_GROUP, THINKING_ID};
 use agent::config::Profile;
 use agent::model_ops::{problem_in, ModelList, ModelListState};
@@ -181,10 +182,7 @@ impl SettingsSheet {
                         cx.notify();
                         settings.models.lists.iter().any(|list| {
                             matches!(
-                                *list
-                                    .state
-                                    .lock()
-                                    .unwrap_or_else(std::sync::PoisonError::into_inner),
+                                *list.state.lock().recover_poisoned(),
                                 ModelListState::Loading
                             )
                         })
@@ -254,10 +252,7 @@ impl SettingsSheet {
         let Some(list) = list else {
             return (Listing::Loading, None);
         };
-        let state = list
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let state = list.state.lock().recover_poisoned();
         match &*state {
             ModelListState::Loading => (Listing::Loading, None),
             ModelListState::Loaded(models) if models.is_empty() => (Listing::Empty, None),

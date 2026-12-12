@@ -30,8 +30,9 @@
 //! event it sent before the boundary, drops it again.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
+use agent::capabilities_core::RecoverPoisonedLock;
 use agent::config::Profile;
 use agent::ProviderName;
 use capability_permission::Mode;
@@ -91,7 +92,7 @@ pub(crate) struct SessionSettings {
 impl SessionSettings {
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn with<R>(&self, conversation: &str, f: impl FnOnce(&mut Entry) -> R) -> R {
-        let mut map = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut map = self.inner.lock().recover_poisoned();
         f(map.entry(conversation.to_string()).or_default())
     }
 
@@ -99,7 +100,7 @@ impl SessionSettings {
     pub(crate) fn get(&self, conversation: &str) -> Option<Mode> {
         self.inner
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .get(conversation)
             .and_then(|entry| entry.mode.or(entry.kept.mode))
     }
@@ -131,7 +132,7 @@ impl SessionSettings {
     pub(crate) fn effort(&self, conversation: &str, provider: &ProviderName) -> Option<String> {
         self.inner
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .get(conversation)
             .and_then(|entry| {
                 entry
@@ -155,7 +156,7 @@ impl SessionSettings {
     pub(crate) fn thinking(&self, conversation: &str, provider: &ProviderName) -> Option<String> {
         self.inner
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .get(conversation)
             .and_then(|entry| {
                 entry
@@ -184,7 +185,7 @@ impl SessionSettings {
     pub(crate) fn profile(&self, conversation: &str) -> Option<Profile> {
         self.inner
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .get(conversation)
             .and_then(|entry| entry.profile.or(entry.kept.profile))
     }
