@@ -286,15 +286,10 @@ pub(super) async fn build_iteration_request<D: Deps>(
             let err = AgentError::Capability(format!(
                 "before_request hooks produced an invalid request: {reason}"
             ));
-            let summary = err.to_string();
-            return Err(RequestBuildAbort::Failed(Ending::Failed {
-                error: err,
-                at: FailedAt::Request,
-                journal: Some(JournalLine {
-                    kind: history::HistoryKind::TurnErrored,
-                    summary,
-                }),
-            }));
+            return Err(RequestBuildAbort::Failed(Ending::failed(
+                err,
+                FailedAt::Request,
+            )));
         }
     }
 

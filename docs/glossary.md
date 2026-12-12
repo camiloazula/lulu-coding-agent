@@ -195,7 +195,9 @@ session (`Slot`, `clients/app/src/views/shell.rs`); the TUI's hint
 folded, `Block::Steps` (`sdk/agent/src/turn/block.rs`).
 Also used for: an iteration ("the turn's step limit", `config` in
 `docs/design/architecture.md` "The crates"); a form's next action, `Step`
-(`capabilities/skills/src/ops.rs`); `EffortStep`, a level of effort.
+(`capabilities/skills/src/ops.rs`); `EffortStep`, a level of effort;
+`LoopStep`, how one iteration of the run loop leaves it, going round again or
+ending the run (`sdk/agent/src/runtime/ending.rs`).
 
 **tool**: a function the model can call: `ToolDef` declares it
 and `Tool<D>` adds a handler (`sdk/model/src/tool.rs`);
