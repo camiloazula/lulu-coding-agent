@@ -417,7 +417,7 @@ expect-min_ident_chars	clients/cli/src/app/state/input.rs	3
 expect-min_ident_chars	clients/cli/src/app/state/tests.rs	1
 expect-min_ident_chars	clients/cli/src/engine_check.rs	1
 expect-min_ident_chars	clients/cli/src/events/config_reload.rs	1
-expect-min_ident_chars	clients/cli/src/events/key_action.rs	1
+expect-min_ident_chars	clients/cli/src/events/key_action/tests.rs	1
 expect-min_ident_chars	clients/cli/src/events/mod.rs	2
 expect-min_ident_chars	clients/cli/src/events/tests.rs	1
 expect-min_ident_chars	clients/cli/src/events/viewport.rs	1
@@ -470,7 +470,8 @@ expect-min_ident_chars	clients/cli/src/tui/question.rs	3
 expect-min_ident_chars	clients/cli/src/tui/screenshots/mod.rs	5
 expect-min_ident_chars	clients/cli/src/tui/screenshots/raster.rs	13
 expect-min_ident_chars	clients/cli/src/tui/shell.rs	3
-expect-min_ident_chars	clients/cli/src/tui/status.rs	2
+expect-min_ident_chars	clients/cli/src/tui/status.rs	1
+expect-min_ident_chars	clients/cli/src/tui/status/tests.rs	1
 expect-min_ident_chars	clients/cli/src/tui/tests.rs	1
 expect-min_ident_chars	clients/cli/src/tui/typed.rs	2
 expect-min_ident_chars	clients/cli/src/turn/diff_render.rs	1
@@ -1011,15 +1012,12 @@ long-file	clients/app/tests/screenshots/sidebar.rs	1
 long-file	clients/app/tests/screenshots/trace.rs	1
 long-file	clients/app/tests/screenshots/welcome.rs	1
 long-file	clients/app/tests/screenshots/worktrees.rs	1
-long-file	clients/cli/src/events/key_action.rs	1
-long-file	clients/cli/src/events/submit.rs	1
 long-file	clients/cli/src/keymap.rs	1
 long-file	clients/cli/src/panels/render_tests.rs	1
 long-file	clients/cli/src/panels/render_tests/screens_tests.rs	1
 long-file	clients/cli/src/panels/sheet.rs	1
 long-file	clients/cli/src/panels/sheet/render.rs	1
 long-file	clients/cli/src/tui/mod.rs	1
-long-file	clients/cli/src/tui/status.rs	1
 long-file	sdk/agent/src/bundle.rs	1
 long-file	sdk/agent/src/conversation.rs	1
 long-file	sdk/agent/src/runtime/capability_set.rs	1
