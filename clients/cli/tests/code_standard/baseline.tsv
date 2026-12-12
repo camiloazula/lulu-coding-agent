@@ -1051,7 +1051,6 @@ long-file	sdk/agent/src/server_keys.rs	1
 long-file	sdk/agent/src/session.rs	1
 long-file	sdk/agent/src/turn/tests/events.rs	1
 long-file	sdk/agent/src/turn/tests/saved.rs	1
-long-file	sdk/agent/src/turn/tests/trace.rs	1
 long-file	sdk/agent/src/turn/tests/turns.rs	1
 long-file	sdk/agent/src/turn/trace.rs	1
 long-file	sdk/agent/src/turn/trace/facts.rs	1
