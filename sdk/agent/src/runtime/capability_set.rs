@@ -61,16 +61,30 @@ pub(crate) struct FinishVeto {
     pub(crate) feedback: String,
 }
 
+/// The call the gates judge: the tool's name, whether it only reads, and the
+/// arguments, which a pure gate may rewrite.
+pub(crate) struct GateCall<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) read_only: bool,
+    pub(crate) args: &'a mut serde_json::Value,
+}
+
 /// The combined verdict of the three tool-gate phases.
 #[derive(Debug)]
 pub(crate) enum GateOutcome {
     Allowed,
-    /// A gate refused the call: the reason the model reads, and what a guard
-    /// found in the call where the refusal came with findings
-    /// ([`ToolGate::Deny`]'s `risks`); empty for every other refusal. Last,
-    /// the guard of lulu's own that refused, when one did ([`ToolGate::hold`]):
-    /// the call ends held, not failed.
-    Denied(String, Vec<model::RiskFinding>, Option<crate::Held>),
+    /// A gate refused the call.
+    Denied {
+        /// The reason the model reads.
+        reason: String,
+        /// What a guard found in the call where the refusal came with
+        /// findings ([`ToolGate::Deny`]'s `risks`); empty for every other
+        /// refusal.
+        risks: Vec<model::RiskFinding>,
+        /// The guard of lulu's own that refused, when one did
+        /// ([`ToolGate::hold`]): the call ends held, not failed.
+        held: Option<crate::Held>,
+    },
     /// The call's arguments do not decode into the tool's argument type, so
     /// the call cannot run: the decode error, which the model reads as the
     /// tool's own result. No approval question was asked about it. It is not
@@ -199,9 +213,11 @@ impl CapabilitySet {
     ) -> GateOutcome {
         self.gate_announcing(
             ctx,
-            name,
-            read_only,
-            args,
+            GateCall {
+                name,
+                read_only,
+                args,
+            },
             |_| std::future::ready(()),
             |_| Ok(()),
         )
@@ -221,13 +237,10 @@ impl CapabilitySet {
     /// gates (a plugin's among them, which may rewrite the arguments) have
     /// already judged the call, and the call does not run on this outcome. A
     /// caller's own `Deny` for the call keeps its reason.
-    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     pub(crate) async fn gate_announcing<F, Fut, C>(
         &self,
         ctx: &CapabilityContext,
-        name: &str,
-        read_only: bool,
-        args: &mut serde_json::Value,
+        call: GateCall<'_>,
         rewritten: F,
         decodes: C,
     ) -> GateOutcome
@@ -236,6 +249,11 @@ impl CapabilitySet {
         Fut: Future<Output = ()>,
         C: FnOnce(&serde_json::Value) -> Result<(), String>,
     {
+        let GateCall {
+            name,
+            read_only,
+            args,
+        } = call;
         let mut authorized = false;
 
         // The pure phase. A gate may rewrite the arguments, and a gate that
@@ -262,14 +280,15 @@ impl CapabilitySet {
                 return stop;
             }
             if *args != settled {
-                return GateOutcome::Denied(
-                    "a before_tool gate changed this call's arguments again after they were \
-                     rewritten, so no gate has judged the arguments that would run; \
-                     the call was not run"
-                        .to_string(),
-                    Vec::new(),
-                    None,
-                );
+                return GateOutcome::Denied {
+                    reason:
+                        "a before_tool gate changed this call's arguments again after they were \
+                         rewritten, so no gate has judged the arguments that would run; \
+                         the call was not run"
+                            .to_string(),
+                    risks: Vec::new(),
+                    held: None,
+                };
             }
             // The caller decided this call on the arguments it was shown (a
             // resumed run), and a gate changed them: what was decided is not
@@ -278,14 +297,15 @@ impl CapabilitySet {
                 ctx.call_decision,
                 Some(model::Decision::Approve | model::Decision::ApproveWith { .. })
             ) {
-                return GateOutcome::Denied(
-                    "a before_tool gate rewrote the arguments of a call the caller approved, \
-                     so the approval does not cover what would run; the call was not run. \
-                     Approve it with the arguments to run instead"
-                        .to_string(),
-                    Vec::new(),
-                    None,
-                );
+                return GateOutcome::Denied {
+                    reason:
+                        "a before_tool gate rewrote the arguments of a call the caller approved, \
+                         so the approval does not cover what would run; the call was not run. \
+                         Approve it with the arguments to run instead"
+                            .to_string(),
+                    risks: Vec::new(),
+                    held: None,
+                };
             }
             rewritten(args.clone()).await;
         }
@@ -327,11 +347,12 @@ impl CapabilitySet {
         if authorized || read_only {
             GateOutcome::Allowed
         } else {
-            GateOutcome::Denied(
-                "no approval gate authorized this writable tool (fail-safe deny)".to_string(),
-                Vec::new(),
-                None,
-            )
+            GateOutcome::Denied {
+                reason: "no approval gate authorized this writable tool (fail-safe deny)"
+                    .to_string(),
+                risks: Vec::new(),
+                held: None,
+            }
         }
     }
 
@@ -399,7 +420,11 @@ impl CapabilitySet {
                 }
             }
         }
-        owed.map(|(reason, risks, held)| GateOutcome::Denied(reason, risks, Some(held)))
+        owed.map(|(reason, risks, held)| GateOutcome::Denied {
+            reason,
+            risks,
+            held: Some(held),
+        })
     }
 
     /// [`Capability::after_tool`] in registration order; each capability sees
@@ -861,7 +886,11 @@ fn apply_verdict(gate: ToolGate, authorized: &mut bool) -> Option<GateOutcome> {
             reason,
             risks,
             held,
-        } => Some(GateOutcome::Denied(reason, risks, held)),
+        } => Some(GateOutcome::Denied {
+            reason,
+            risks,
+            held,
+        }),
         ToolGate::Defer(risks) => Some(GateOutcome::Deferred(risks)),
         ToolGate::Allow => {
             *authorized = true;

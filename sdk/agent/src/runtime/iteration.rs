@@ -14,7 +14,7 @@ use super::quoted_call::took_text_for_a_call;
 use super::request::request_floor_tokens;
 use super::request_cycle::build_iteration_request;
 use super::run_state::{Advertised, InTurnPass};
-use super::stream::StreamOutcome;
+use super::stream::{consume_stream, StreamAsk, StreamOutcome};
 use super::{Deps, RunEvent, Runner, TypedOutput, RUN_LOOP_NAME};
 
 pub(super) enum IterationOutcome {
@@ -120,16 +120,18 @@ pub(super) async fn process_iteration<D: Deps, O: TypedOutput>(
         &runner.model.settings(),
         run.state.request_count.count(runner.model.name(), sent),
     );
-    let mut stream = runner
-        .consume_stream(
+    let mut stream = consume_stream(
+        runner,
+        StreamAsk {
             request,
             think_limit,
             budget,
-            &run.state.continued_text,
-            &span,
-            &run.events,
-        )
-        .await;
+            prior: &run.state.continued_text,
+        },
+        &span,
+        &run.events,
+    )
+    .await;
     // What a broken stream held is read before anything is restored: the
     // trace keeps the evidence of a stream the run goes on to read as an
     // answer.
