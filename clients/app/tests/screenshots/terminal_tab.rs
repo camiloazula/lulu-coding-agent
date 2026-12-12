@@ -15,8 +15,7 @@ use gpui_kit::HeadlessAppContext;
 use lulu_app::views::Tab;
 
 use super::boards::{
-    answer_beats, capture, changed, has, repo, session_at, third_turn_to_the_run,
-    wait_out_scrollbars,
+    answer_beats, capture, changed, has, repo, session_at, settle_scrollbars, third_turn_to_the_run,
 };
 
 /// The colours' names, in the order of SGR 30 to 37.
@@ -124,7 +123,7 @@ pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         cx.update(|cx| ws.read(cx).terminal_running(cx)),
         "the fed terminal is a terminal that runs"
     );
-    wait_out_scrollbars(&mut cx, handle);
+    settle_scrollbars(&mut cx, handle);
     capture(
         &mut cx,
         handle,

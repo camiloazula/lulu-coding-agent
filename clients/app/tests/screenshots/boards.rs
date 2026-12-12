@@ -852,7 +852,7 @@ fn done_scene(
         rows_of(cx, handle, "diff", count).len(),
         usize::from(diff_inline)
     );
-    wait_out_scrollbars(cx, handle);
+    settle_scrollbars(cx, handle);
     capture(cx, handle, out, &super::golden::named(board, dark));
     // The earlier turns keep their message and answer, so they reach above
     // the window: read their rows over the whole list. The work row of every
@@ -1158,12 +1158,13 @@ fn press(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, key: &str) {
     .unwrap();
 }
 
-/// A list that scrolled to its end as the session played shows its scrollbar
-/// until it has been idle for 2 s by the wall clock (gpui-component's
-/// `SCROLLBAR_IDLE`), which the held clock does not hold: a board captured
-/// soon after caught it shown on a fast machine and fading in on a slower
-/// one. Wait it out and draw again, so the board never shows it.
-pub(crate) fn wait_out_scrollbars(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
+/// A list that scrolled to its end as the session played shows its scrollbar,
+/// fading in on the wall clock (gpui-component's `SCROLLBAR_ENTER`, 300 ms),
+/// not the board's held one, which also holds it from fading out: a board
+/// captured soon after caught it part of the way in, further on a slower
+/// machine. Wait the fade-in out and draw again, so the board always shows
+/// it whole.
+pub(crate) fn settle_scrollbars(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
     std::thread::sleep(Duration::from_millis(2_600));
     render_twice(cx, handle);
 }
