@@ -312,10 +312,7 @@ pub(super) async fn handle_terminal_text<D: Deps, O: TypedOutput>(
     // A job ended that the model never waited on, or still runs and it
     // never waited on it: the answer goes back once, with what it needs
     // to know. The news is said once; the running job is held for once.
-    if let Some(board) = run
-        .runner
-        .job_board(&run.deps, iteration_n, total_usage, run_id)
-    {
+    if let Some(board) = run.job_board() {
         let news = board.take_news(&run.state.own_runs);
         // A job an earlier run started is that run's news: this run is
         // not told, and is not reopened for it.
