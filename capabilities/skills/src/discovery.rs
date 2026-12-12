@@ -1082,8 +1082,9 @@ mod tests {
     /// lines that name its own folders.
     mod logged {
         use std::fmt::Debug;
-        use std::sync::{Mutex, OnceLock, PoisonError};
+        use std::sync::{Mutex, OnceLock};
 
+        use capabilities_core::RecoverPoisonedLock;
         use tracing::field::{Field, Visit};
         use tracing_subscriber::layer::{Context, SubscriberExt as _};
         use tracing_subscriber::Layer;
@@ -1117,7 +1118,7 @@ mod tests {
                 if fields.skill_dir.is_empty() {
                     return;
                 }
-                LINES.lock().unwrap_or_else(PoisonError::into_inner).push((
+                LINES.lock().recover_poisoned().push((
                     *event.metadata().level(),
                     fields.skill_dir,
                     fields.message,
@@ -1140,7 +1141,7 @@ mod tests {
             let root = root.display().to_string();
             LINES
                 .lock()
-                .unwrap_or_else(PoisonError::into_inner)
+                .recover_poisoned()
                 .iter()
                 .filter(|(_, dir, _)| dir.contains(&root))
                 .cloned()

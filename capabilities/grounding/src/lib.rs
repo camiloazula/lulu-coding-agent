@@ -144,9 +144,10 @@
 //! `Open` capability (default-on, toggle at runtime via `/capabilities`).
 
 use std::path::Path;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use capabilities_core::history::shown_command;
+use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{
     shell_cwd_now, Capability, CapabilityContext, Held, ToolGate, ToolIdentity,
 };
@@ -254,7 +255,7 @@ impl GroundingCapability {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Ledger> {
-        self.ledger.lock().unwrap_or_else(PoisonError::into_inner)
+        self.ledger.lock().recover_poisoned()
     }
 
     /// R4 + read-only-test ACL for `edit`/`write` (sync; consults the ledger).

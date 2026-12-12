@@ -3,6 +3,7 @@ use super::prose::Before;
 use super::r11::norm_at;
 use super::r12::Listed;
 use capabilities_core::history::ReadCoverage;
+use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{workspace_fs, SessionState, ToolIdentity};
 use std::path::Path;
 use std::time::SystemTime;
@@ -195,10 +196,7 @@ fn carried_store(session: &SessionState) -> CarriedStore {
 /// the ledger resets each turn, and a question about the last turn's work
 /// ("did you look file by file?") is a turn with no reads of its own.
 pub(super) fn carried_spans(session: &SessionState) -> Vec<ReadSpan> {
-    carried_store(session)
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .clone()
+    carried_store(session).lock().recover_poisoned().clone()
 }
 
 /// Which lines of one file the reads returned: what R13 holds a claim of
@@ -478,9 +476,7 @@ impl Ledger {
             .carry_to
             .filter(|_| !previous.read_spans.is_empty())
         {
-            *owner
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = previous.read_spans;
+            *owner.lock().recover_poisoned() = previous.read_spans;
         }
         self.carry_to = Some(carried_store(session));
     }

@@ -1,8 +1,9 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, RwLock};
 
 use async_trait::async_trait;
+use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{
     Capability, CapabilityContext, CapabilityKind, CapabilityResources, CapabilitySetting,
     Instruction, RequestEdit, SessionMemory, WorkflowStep,
@@ -33,10 +34,7 @@ pub(crate) struct MemoryInner {
 impl MemoryInner {
     pub(crate) fn workspace_dirs_for(&self, ctx: &CapabilityContext) -> Arc<[PathBuf]> {
         if ctx.workspace_dirs.is_empty() {
-            self.workspace_dirs
-                .read()
-                .unwrap_or_else(PoisonError::into_inner)
-                .clone()
+            self.workspace_dirs.read().recover_poisoned().clone()
         } else {
             ctx.workspace_dirs.clone()
         }
@@ -177,11 +175,7 @@ impl Capability for MemoryCapability {
     }
 
     fn bind_resources(&self, resources: &CapabilityResources) {
-        *self
-            .inner
-            .workspace_dirs
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = resources.workspace_dirs();
+        *self.inner.workspace_dirs.write().recover_poisoned() = resources.workspace_dirs();
         self.inner.handle.follow(resources.storage());
     }
 
@@ -201,12 +195,7 @@ impl Capability for MemoryCapability {
     async fn reset_session(&self, _source: capabilities_core::SessionSource) {
         let backend = self.inner.handle.backend();
         if !self.inner.swept.swap(true, Ordering::SeqCst) {
-            let workspaces = self
-                .inner
-                .workspace_dirs
-                .read()
-                .unwrap_or_else(PoisonError::into_inner)
-                .to_vec();
+            let workspaces = self.inner.workspace_dirs.read().recover_poisoned().to_vec();
             if !workspaces.is_empty() {
                 tokio::spawn(backend.sweep_orphans(workspaces, WORKSPACE_ORPHAN_MIN_AGE));
             }

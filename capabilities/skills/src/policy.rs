@@ -1,6 +1,6 @@
 use std::collections::HashSet;
-use std::sync::PoisonError;
 
+use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{CapabilityContext, PluginSkillRoot, ToolIdentity};
 use config::Profile;
 use model::{ApprovalDecision, Decision};
@@ -48,37 +48,17 @@ impl SkillsCapability {
     pub(crate) fn configure_state(&self, cfg: &config::Config) {
         // The plugins are asked under the config being applied, not what
         // they last configured: they configure after this capability does.
-        *self
-            .state
-            .config
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = cfg.clone();
+        *self.state.config.write().recover_poisoned() = cfg.clone();
         self.state.replace_skills(discovery::discover_every_profile(
             cfg,
             &self.workspace_dirs(),
             &self.plugin_roots(),
         ));
-        *self
-            .state
-            .default_profile
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = cfg.profile();
-        *self
-            .state
-            .trust_mode
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) =
+        *self.state.default_profile.write().recover_poisoned() = cfg.profile();
+        *self.state.trust_mode.write().recover_poisoned() =
             TrustMode::from_config(cfg.skills_trust_mode().as_deref());
-        *self
-            .state
-            .trusted_pins
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = cfg.skills_trusted_pins();
-        *self
-            .state
-            .off
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = cfg.skills_off();
+        *self.state.trusted_pins.write().recover_poisoned() = cfg.skills_trusted_pins();
+        *self.state.off.write().recover_poisoned() = cfg.skills_off();
     }
 
     /// Whether `skill` is on: not in the config's off list. An off skill is
@@ -88,7 +68,7 @@ impl SkillsCapability {
             .state
             .off
             .read()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .contains(&switch_key(skill))
     }
 
@@ -103,40 +83,27 @@ impl SkillsCapability {
         self.state
             .trusted_pins
             .read()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .get(&key)
             .is_some_and(|hash| hash == &skill.content_hash)
     }
 
     fn workspace_dirs(&self) -> std::sync::Arc<[std::path::PathBuf]> {
-        self.state
-            .workspace_dirs
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.state.workspace_dirs.read().recover_poisoned().clone()
     }
 
     /// The plugins whose skills are read: the ones the plugins capability
     /// says are on and trusted under the config last applied. None when it is
     /// not loaded.
     fn plugin_roots(&self) -> Vec<PluginSkillRoot> {
-        let provider = self
-            .state
-            .plugin_roots
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
+        let provider = self.state.plugin_roots.read().recover_poisoned().clone();
         provider.map_or_else(Vec::new, |roots| roots.skill_roots(&self.config()))
     }
 
     /// The config last applied: the folders and the plugins a reload reads
     /// are the ones it says.
     fn config(&self) -> config::Config {
-        self.state
-            .config
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.state.config.read().recover_poisoned().clone()
     }
 
     /// The profile the session in `ctx` uses: its own choice, else the
@@ -188,11 +155,7 @@ impl SkillsCapability {
         let Some(key) = session_grant_key(skill) else {
             return SkillTrustState::Untrusted;
         };
-        if session_grants(ctx)
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .contains(&key)
-        {
+        if session_grants(ctx).read().recover_poisoned().contains(&key) {
             SkillTrustState::Session
         } else {
             SkillTrustState::Untrusted
@@ -200,11 +163,7 @@ impl SkillsCapability {
     }
 
     fn trust_mode(&self) -> TrustMode {
-        *self
-            .state
-            .trust_mode
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
+        *self.state.trust_mode.read().recover_poisoned()
     }
 
     pub(crate) async fn ensure_skill_trusted(
@@ -225,7 +184,7 @@ impl SkillsCapability {
         });
         if session_grants(ctx)
             .read()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .contains(&grant_key)
         {
             return Ok(());
@@ -273,7 +232,7 @@ impl SkillsCapability {
             ApprovalDecision::AllowForSession => {
                 session_grants(ctx)
                     .write()
-                    .unwrap_or_else(PoisonError::into_inner)
+                    .recover_poisoned()
                     .insert(grant_key);
                 Ok(())
             }
@@ -299,7 +258,7 @@ impl SkillsCapability {
         self.state
             .skills
             .write()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .insert(profile, skills);
     }
 }

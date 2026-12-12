@@ -10,6 +10,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
+use capabilities_core::RecoverPoisonedLock;
 use sha2::{Digest, Sha256};
 
 use crate::plugin::{Found, Outcome, Scope};
@@ -303,10 +304,7 @@ impl PinWatch {
     /// is the pin (touched, not changed: the look is taken again).
     fn look(&self) -> bool {
         let now = fingerprint(&self.dir);
-        let mut seen = self
-            .seen
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut seen = self.seen.lock().recover_poisoned();
         if now.is_some() && *seen == now {
             return true;
         }

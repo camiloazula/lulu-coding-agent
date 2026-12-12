@@ -1,10 +1,11 @@
 //! Selectable storage backends behind the one [`SessionMemory`] handle.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{
     MemoryError, SessionLayout, SessionMemory, SessionMeta, TraceFile, TraceLine,
 };
@@ -116,27 +117,17 @@ impl MemoryHandle {
     }
 
     pub(crate) fn backend(&self) -> Arc<dyn MemoryBackend> {
-        self.selected
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .backend
-            .clone()
+        self.selected.read().recover_poisoned().backend.clone()
     }
 
     pub(crate) fn kind(&self) -> BackendKind {
-        self.selected
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .kind
+        self.selected.read().recover_poisoned().kind
     }
 
     /// Switch to `kind`, building a fresh backend only when it differs from
     /// the selected one. The writer locks the old backend held are let go.
     pub(crate) fn select(&self, kind: BackendKind) {
-        let mut selected = self
-            .selected
-            .write()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut selected = self.selected.write().recover_poisoned();
         if selected.kind == kind {
             return;
         }
@@ -150,10 +141,7 @@ impl MemoryHandle {
     /// stays where it is. The backend is rebuilt only when the directory
     /// changes, letting go of the writer locks the old one held.
     pub(crate) fn follow(&self, storage: Option<&config::StorageDirs>) {
-        let mut selected = self
-            .selected
-            .write()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut selected = self.selected.write().recover_poisoned();
         let placement = Placement::Agent(storage.map(config::StorageDirs::sessions));
         if matches!(selected.placement, Placement::Fixed(_)) || selected.placement == placement {
             return;

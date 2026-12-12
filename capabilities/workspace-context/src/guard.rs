@@ -25,11 +25,12 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::Mutex;
 
 use capabilities_core::guard_paths::tool_home;
 use capabilities_core::history::{self, HistoryKind};
 use capabilities_core::workspace_fs::tool_path;
+use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{
     is_error_result, CapabilityContext, GuideFiles, Held, ToolGate, ToolIdentity,
 };
@@ -53,17 +54,11 @@ pub(crate) struct GuidesRead(Mutex<HashSet<PathBuf>>);
 
 impl GuidesRead {
     fn has(&self, path: &Path) -> bool {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .contains(path)
+        self.0.lock().recover_poisoned().contains(path)
     }
 
     fn note(&self, path: PathBuf) {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(path);
+        self.0.lock().recover_poisoned().insert(path);
     }
 }
 

@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, RwLock};
 
+use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{CapabilityContext, CapabilityResources};
 use config::{GuideScope, Profile};
 
@@ -48,18 +49,12 @@ pub(crate) struct WorkspaceContextState {
 
 impl WorkspaceContextState {
     pub(crate) fn bind_resources(&self, resources: &CapabilityResources) {
-        *self
-            .workspace_dirs
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = resources.workspace_dirs();
-        *self.scope.write().unwrap_or_else(PoisonError::into_inner) = resources.guide_scope();
+        *self.workspace_dirs.write().recover_poisoned() = resources.workspace_dirs();
+        *self.scope.write().recover_poisoned() = resources.guide_scope();
     }
 
     pub(crate) fn bound_workspace_dirs(&self) -> Arc<[PathBuf]> {
-        self.workspace_dirs
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.workspace_dirs.read().recover_poisoned().clone()
     }
 
     pub(crate) fn workspace_dirs_for(&self, ctx: &CapabilityContext) -> Arc<[PathBuf]> {
@@ -71,24 +66,18 @@ impl WorkspaceContextState {
     }
 
     pub(crate) fn scope(&self) -> GuideScope {
-        *self.scope.read().unwrap_or_else(PoisonError::into_inner)
+        *self.scope.read().recover_poisoned()
     }
 
     /// Keep `fallback` (the config's `guide_fallback`).
     pub(crate) fn set_fallback(&self, fallback: bool) {
-        *self
-            .fallback
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = Some(fallback);
+        *self.fallback.write().recover_poisoned() = Some(fallback);
     }
 
     /// Whether the other convention's guide is the fallback: on unless the
     /// config turned it off.
     pub(crate) fn fallback(&self) -> bool {
-        self.fallback
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .unwrap_or(true)
+        self.fallback.read().recover_poisoned().unwrap_or(true)
     }
 
     /// Keep every profile's `projects`, and `default_profile` for a session
@@ -98,22 +87,13 @@ impl WorkspaceContextState {
         projects: HashMap<Profile, ProjectContext>,
         default_profile: Profile,
     ) {
-        *self
-            .projects
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = projects;
-        *self
-            .default_profile
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = default_profile;
+        *self.projects.write().recover_poisoned() = projects;
+        *self.default_profile.write().recover_poisoned() = default_profile;
     }
 
     /// The profile of the session in `ctx`: its own choice, or the default.
     pub(crate) fn profile_for(&self, ctx: &CapabilityContext) -> Profile {
-        let default = *self
-            .default_profile
-            .read()
-            .unwrap_or_else(PoisonError::into_inner);
+        let default = *self.default_profile.read().recover_poisoned();
         ctx.session_state.profile(default)
     }
 
@@ -133,7 +113,7 @@ impl WorkspaceContextState {
     pub(crate) fn project(&self, profile: Profile) -> ProjectContext {
         self.projects
             .read()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .get(&profile)
             .cloned()
             .unwrap_or_default()

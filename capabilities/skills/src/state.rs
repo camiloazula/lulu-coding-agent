@@ -1,9 +1,10 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::{PoisonError, RwLock};
+use std::sync::RwLock;
 
 use capabilities_core::PluginSkillRoots;
+use capabilities_core::RecoverPoisonedLock;
 use config::Profile;
 
 use crate::policy::TrustMode;
@@ -47,23 +48,20 @@ impl Default for SkillsState {
 
 impl SkillsState {
     pub(crate) fn replace_skills(&self, skills: HashMap<Profile, Vec<Skill>>) {
-        *self.skills.write().unwrap_or_else(PoisonError::into_inner) = skills;
+        *self.skills.write().recover_poisoned() = skills;
     }
 
     /// `profile`'s skills.
     pub(crate) fn skills_of(&self, profile: Profile) -> Vec<Skill> {
         self.skills
             .read()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .get(&profile)
             .cloned()
             .unwrap_or_default()
     }
 
     pub(crate) fn default_profile(&self) -> Profile {
-        *self
-            .default_profile
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
+        *self.default_profile.read().recover_poisoned()
     }
 }

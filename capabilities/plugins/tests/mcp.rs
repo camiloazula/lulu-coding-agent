@@ -19,10 +19,11 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use agent::AgentBundle;
+use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{Capability, CapabilityContext};
 use capability_io::LocalIo;
 use capability_mcp::McpCapability;
@@ -97,7 +98,7 @@ struct Fx {
 
 impl Fx {
     fn new() -> Self {
-        let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+        let turn = TURN.lock().recover_poisoned();
         let _ = lulu_home();
         let home = TempDir::new().unwrap();
         let workspace = TempDir::new().unwrap();

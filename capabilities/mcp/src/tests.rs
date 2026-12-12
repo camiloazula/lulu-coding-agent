@@ -2,9 +2,10 @@
 use std::collections::{BTreeMap, HashSet};
 use std::future::Future;
 use std::path::Path;
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
+use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{Capability, CapabilityContext};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
@@ -237,11 +238,7 @@ fn enable_empty(capability: &McpCapability) {
 async fn wait_for_refresh(state: &RwLock<McpState>) {
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            if !state
-                .read()
-                .unwrap_or_else(PoisonError::into_inner)
-                .refreshing
-            {
+            if !state.read().recover_poisoned().refreshing {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -715,7 +712,7 @@ async fn startup_discovery_is_non_blocking_and_initial_generic_tools_remain_live
     assert!(capability
         .state
         .read()
-        .unwrap_or_else(PoisonError::into_inner)
+        .recover_poisoned()
         .tools
         .iter()
         .any(|tool| tool.original_name == FIXTURE_TOOL));
@@ -945,7 +942,7 @@ capabilities:
         Err("stale failure".to_string())
     ));
     {
-        let current = state.read().unwrap_or_else(PoisonError::into_inner);
+        let current = state.read().recover_poisoned();
         assert!(current.servers.contains_key("second"));
         assert!(!current.errors.contains_key("*"));
         assert!(current.refreshing);
@@ -955,12 +952,7 @@ capabilities:
         &current_job,
         Ok(crate::Inventory::default())
     ));
-    assert!(
-        !state
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .refreshing
-    );
+    assert!(!state.read().recover_poisoned().refreshing);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1011,7 +1003,7 @@ capabilities:
     assert!(capability
         .state
         .read()
-        .unwrap_or_else(PoisonError::into_inner)
+        .recover_poisoned()
         .servers
         .is_empty());
     assert!(capability.manager.connection_snapshot().is_empty());
@@ -1028,13 +1020,7 @@ async fn shutdown_cancels_in_flight_discovery_and_is_idempotent() {
         capability.state.clone(),
         false,
     );
-    assert!(
-        capability
-            .state
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .refreshing
-    );
+    assert!(capability.state.read().recover_poisoned().refreshing);
 
     capability
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
@@ -1046,10 +1032,7 @@ async fn shutdown_cancels_in_flight_discovery_and_is_idempotent() {
     assert!(!capability.manager.has_background_refresh());
     assert!(capability.manager.connection_snapshot().is_empty());
     {
-        let state = capability
-            .state
-            .read()
-            .unwrap_or_else(PoisonError::into_inner);
+        let state = capability.state.read().recover_poisoned();
         assert!(!state.refreshing);
         assert!(state.servers.is_empty());
         assert!(state.tools.is_empty());
@@ -1075,13 +1058,7 @@ async fn shutdown_cancels_in_flight_discovery_and_is_idempotent() {
         capability.state.clone(),
         false,
     );
-    assert!(
-        capability
-            .state
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .refreshing
-    );
+    assert!(capability.state.read().recover_poisoned().refreshing);
     capability
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
         .await;
@@ -1128,7 +1105,7 @@ async fn reload_epoch_cannot_cross_shutdown_and_reenable() {
     assert!(capability
         .state
         .read()
-        .unwrap_or_else(PoisonError::into_inner)
+        .recover_poisoned()
         .servers
         .is_empty());
 
@@ -1153,11 +1130,7 @@ async fn configure_empty_mcp_state_inside_tokio_runtime_does_not_panic() {
 
     wait_for_refresh(&state).await;
 
-    assert!(state
-        .read()
-        .unwrap_or_else(PoisonError::into_inner)
-        .servers
-        .is_empty());
+    assert!(state.read().recover_poisoned().servers.is_empty());
     assert!(!manager.has_background_refresh());
 }
 
@@ -1183,10 +1156,7 @@ async fn tool_server_snapshot_must_match_its_reserved_generation() {
         // generation 0 while a newer state snapshot is already visible. Tool
         // selection must reject the mismatch before connecting to that newer
         // endpoint under the older ticket.
-        let mut state = capability
-            .state
-            .write()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut state = capability.state.write().recover_poisoned();
         state.servers = parse_server_configs(&fixture_config());
         state.generation = 1;
     }
@@ -1283,21 +1253,11 @@ async fn disconnect_does_not_close_a_client_adopted_by_the_new_generation() {
     // Keep disconnect waiting after it publishes the next generation. This
     // creates a deterministic window for a new operation to reconnect.
     let release_disconnect = capability.manager.hold_retired_completion();
-    let prior_generation = capability
-        .state
-        .read()
-        .unwrap_or_else(PoisonError::into_inner)
-        .generation;
+    let prior_generation = capability.state.read().recover_poisoned().generation;
     let disconnect_capability = capability.clone();
     let disconnect = tokio::spawn(async move { disconnect_capability.disconnect_all().await });
     tokio::time::timeout(Duration::from_secs(2), async {
-        while capability
-            .state
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .generation
-            == prior_generation
-        {
+        while capability.state.read().recover_poisoned().generation == prior_generation {
             tokio::task::yield_now().await;
         }
     })
@@ -1769,11 +1729,8 @@ fn a_servers_status_and_row_say_the_name_the_model_is_shown() {
                 plugin_http("acme", "other"),
             ]))));
         let cfg: config::Config = serde_yaml::from_str(user).unwrap();
-        capability
-            .state
-            .write()
-            .unwrap_or_else(PoisonError::into_inner)
-            .servers = capability.manager.server_configs(&cfg, &cfg);
+        capability.state.write().recover_poisoned().servers =
+            capability.manager.server_configs(&cfg, &cfg);
         let pairs: Vec<(String, String)> = capability
             .server_statuses()
             .into_iter()
@@ -2719,11 +2676,7 @@ fn published(server: &str, original: &str, exposed: &str) -> DiscoveredTool {
 
 fn capability_publishing(tools: Vec<DiscoveredTool>) -> McpCapability {
     let capability = McpCapability::default();
-    capability
-        .state
-        .write()
-        .unwrap_or_else(PoisonError::into_inner)
-        .tools = tools;
+    capability.state.write().recover_poisoned().tools = tools;
     capability
 }
 

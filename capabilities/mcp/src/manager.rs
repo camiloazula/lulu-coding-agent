@@ -2,9 +2,10 @@ use std::collections::BTreeMap;
 use std::future::Future;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock, Weak};
+use std::sync::{Arc, Mutex, OnceLock, RwLock, Weak};
 use std::time::Duration;
 
+use capabilities_core::RecoverPoisonedLock;
 use rmcp::model::{
     ClientCapabilities, ClientInfo, Implementation, ListRootsResult, Root, RootsCapabilities,
     ServerPeerInfo,
@@ -185,17 +186,11 @@ impl McpManager {
     }
 
     pub(super) fn set_workspace_dirs(&self, workspace_dirs: Arc<[PathBuf]>) {
-        *self
-            .workspace_dirs
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = workspace_dirs;
+        *self.workspace_dirs.write().recover_poisoned() = workspace_dirs;
     }
 
     pub(super) fn set_plugin_servers(&self, servers: Option<Arc<dyn PluginMcpServers>>) {
-        *self
-            .plugin_servers
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = servers;
+        *self.plugin_servers.write().recover_poisoned() = servers;
     }
 
     /// Every server to run: the ones in `user`, the config the user wrote, and
@@ -218,11 +213,7 @@ impl McpManager {
         }
         // Read from the user's own config, which a project never reaches.
         let secret_env = capabilities_core::SecretEnv::of_config(user);
-        let provider = self
-            .plugin_servers
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
+        let provider = self.plugin_servers.read().recover_poisoned().clone();
         for server in provider
             .iter()
             .flat_map(|plugins| plugins.mcp_servers(applied))
@@ -303,13 +294,9 @@ impl McpManager {
         // Publication and generation advancement share this lock. That makes
         // concurrent configure/reload calls linearizable: an older caller can
         // never publish its config after a newer generation has started.
-        let mut refresh = self.refresh.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut refresh = self.refresh.lock().recover_poisoned();
         refresh.accepting_work = enabled;
-        let unchanged = state_store
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .servers
-            == servers;
+        let unchanged = state_store.read().recover_poisoned().servers == servers;
         if !force && unchanged {
             return None;
         }
@@ -326,7 +313,7 @@ impl McpManager {
         servers: BTreeMap<String, ServerConfig>,
         lifecycle_epoch: u64,
     ) -> Option<RefreshJob> {
-        let mut refresh = self.refresh.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut refresh = self.refresh.lock().recover_poisoned();
         if !refresh.accepting_work || refresh.generation != lifecycle_epoch {
             return None;
         }
@@ -338,7 +325,7 @@ impl McpManager {
     }
 
     fn work_ticket(&self) -> Option<u64> {
-        let refresh = self.refresh.lock().unwrap_or_else(PoisonError::into_inner);
+        let refresh = self.refresh.lock().recover_poisoned();
         refresh.accepting_work.then_some(refresh.generation)
     }
 
@@ -353,7 +340,7 @@ impl McpManager {
         Self::retire_operations(refresh);
         refresh.generation = refresh.generation.wrapping_add(1).max(1);
         let generation = refresh.generation;
-        *state_store.write().unwrap_or_else(PoisonError::into_inner) = McpState {
+        *state_store.write().recover_poisoned() = McpState {
             refreshing: true,
             servers: servers.clone(),
             tools: Vec::new(),
@@ -374,7 +361,7 @@ impl McpManager {
         cancel: tokio::sync::oneshot::Sender<()>,
         done: tokio::sync::oneshot::Receiver<()>,
     ) -> bool {
-        let mut refresh = self.refresh.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut refresh = self.refresh.lock().recover_poisoned();
         if refresh.generation == generation {
             let background = BackgroundRefresh { cancel, done };
             if let Some(previous) = refresh.background.replace(background) {
@@ -414,7 +401,7 @@ impl McpManager {
     }
 
     fn reserve_operation(&self) -> Result<(u64, u64), String> {
-        let mut refresh = self.refresh.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut refresh = self.refresh.lock().recover_poisoned();
         if !refresh.accepting_work {
             return Err("MCP capability is shut down".to_string());
         }
@@ -428,7 +415,7 @@ impl McpManager {
         operation_id: u64,
         operation: ActiveOperation,
     ) -> bool {
-        let mut refresh = self.refresh.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut refresh = self.refresh.lock().recover_poisoned();
         if refresh.accepting_work && refresh.generation == generation {
             refresh.operations.insert(operation_id, operation);
             true
@@ -444,7 +431,7 @@ impl McpManager {
     }
 
     fn finish_operation(&self, operation_id: u64) {
-        let mut refresh = self.refresh.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut refresh = self.refresh.lock().recover_poisoned();
         refresh.operations.remove(&operation_id);
         Self::reap_retired(&mut refresh);
     }
@@ -501,7 +488,7 @@ impl McpManager {
     }
 
     fn finish_background(&self, generation: u64) {
-        let mut refresh = self.refresh.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut refresh = self.refresh.lock().recover_poisoned();
         if refresh.generation == generation {
             refresh.background = None;
         }
@@ -512,7 +499,7 @@ impl McpManager {
         state_store: &RwLock<McpState>,
         clear_state: bool,
     ) -> (Vec<tokio::sync::oneshot::Receiver<()>>, Vec<ClientEntry>) {
-        let mut refresh = self.refresh.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut refresh = self.refresh.lock().recover_poisoned();
         Self::retire_operations(&mut refresh);
         Self::reap_retired(&mut refresh);
         let mut completions = std::mem::take(&mut refresh.retired);
@@ -529,11 +516,10 @@ impl McpManager {
         // non-shutdown disconnect reopens immediately at the new generation;
         // those successor connections must not be swept up after we await old
         // operation completion below.
-        let clients =
-            std::mem::take(&mut *self.clients.lock().unwrap_or_else(PoisonError::into_inner))
-                .into_values()
-                .collect();
-        let mut state = state_store.write().unwrap_or_else(PoisonError::into_inner);
+        let clients = std::mem::take(&mut *self.clients.lock().recover_poisoned())
+            .into_values()
+            .collect();
+        let mut state = state_store.write().recover_poisoned();
         if clear_state {
             *state = McpState {
                 generation: refresh.generation,
@@ -548,19 +534,14 @@ impl McpManager {
 
     #[cfg(test)]
     pub(super) fn has_background_refresh(&self) -> bool {
-        let mut refresh = self.refresh.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut refresh = self.refresh.lock().recover_poisoned();
         Self::reap_retired(&mut refresh);
         refresh.background.is_some() || !refresh.retired.is_empty()
     }
 
     #[cfg(test)]
     pub(super) fn has_active_operations(&self) -> bool {
-        !self
-            .refresh
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .operations
-            .is_empty()
+        !self.refresh.lock().recover_poisoned().operations.is_empty()
     }
 
     #[cfg(test)]
@@ -568,7 +549,7 @@ impl McpManager {
         let (release, completion) = tokio::sync::oneshot::channel();
         self.refresh
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .retired
             .push(completion);
         release
@@ -626,7 +607,7 @@ impl McpManager {
         let dropped = self
             .clients
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .get(server)
             .is_some_and(|entry| entry.config == *cfg && entry.client.is_closed());
         if dropped {
@@ -645,7 +626,7 @@ impl McpManager {
         Arc::clone(
             self.connecting
                 .lock()
-                .unwrap_or_else(PoisonError::into_inner)
+                .recover_poisoned()
                 .entry(server.to_owned())
                 .or_default(),
         )
@@ -678,9 +659,9 @@ impl McpManager {
         // teardown removes it, or the lifecycle epoch advances first and this
         // stale pending service is closed below without ever entering cache.
         {
-            let refresh = self.refresh.lock().unwrap_or_else(PoisonError::into_inner);
+            let refresh = self.refresh.lock().recover_poisoned();
             if refresh.accepting_work && refresh.generation == generation {
-                let mut clients = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
+                let mut clients = self.clients.lock().recover_poisoned();
                 if let Some(entry) = clients
                     .get(server)
                     .filter(|entry| entry.config == *cfg && !entry.client.is_closed())
@@ -793,7 +774,7 @@ impl McpManager {
     pub(super) fn running_serial(&self, server: &str) -> Option<u64> {
         self.clients
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .get(server)
             .map(|entry| entry.serial)
     }
@@ -803,11 +784,7 @@ impl McpManager {
     /// it so and connects again.
     #[cfg(test)]
     pub(super) async fn close_and_keep(&self, server: &str) {
-        let removed = self
-            .clients
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(server);
+        let removed = self.clients.lock().recover_poisoned().remove(server);
         let Some(mut entry) = removed else {
             return;
         };
@@ -817,7 +794,7 @@ impl McpManager {
             .await;
         self.clients
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .insert(server.to_string(), entry);
     }
 
@@ -826,7 +803,7 @@ impl McpManager {
     /// concurrent request made since is left alone.
     async fn evict(&self, server: &str, serial: u64) {
         let entry = {
-            let mut clients = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut clients = self.clients.lock().recover_poisoned();
             if clients
                 .get(server)
                 .is_some_and(|entry| entry.serial == serial)
@@ -847,11 +824,11 @@ impl McpManager {
         cfg: &ServerConfig,
         generation: u64,
     ) -> Result<Option<Connection>, String> {
-        let refresh = self.refresh.lock().unwrap_or_else(PoisonError::into_inner);
+        let refresh = self.refresh.lock().recover_poisoned();
         if !refresh.accepting_work || refresh.generation != generation {
             return Err("MCP operation superseded by lifecycle change".to_string());
         }
-        let clients = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
+        let clients = self.clients.lock().recover_poisoned();
         let Some(entry) = clients.get(server) else {
             return Ok(None);
         };
@@ -870,11 +847,11 @@ impl McpManager {
             // Protect cache mutation with the same generation lock as client
             // adoption. A cancelled old refresh must not remove connections
             // established for a newer configuration.
-            let refresh = self.refresh.lock().unwrap_or_else(PoisonError::into_inner);
+            let refresh = self.refresh.lock().recover_poisoned();
             if refresh.generation != generation {
                 return false;
             }
-            let mut clients = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut clients = self.clients.lock().recover_poisoned();
             let stale_ids: Vec<String> = clients
                 .iter()
                 .filter(|(id, entry)| {
@@ -894,7 +871,7 @@ impl McpManager {
     pub(super) fn connection_snapshot(&self) -> BTreeMap<String, ConnectedServer> {
         self.clients
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .iter()
             .filter(|(_, entry)| !entry.client.is_closed())
             .map(|(id, entry)| {
@@ -987,7 +964,7 @@ impl McpCapability {
 
     #[must_use]
     pub fn server_statuses(&self) -> Vec<McpServerStatus> {
-        let state = self.state.read().unwrap_or_else(PoisonError::into_inner);
+        let state = self.state.read().recover_poisoned();
         let connected = self.manager.connection_snapshot();
         let names = super::names::ServerNames::of(&state.servers);
         state
@@ -1222,7 +1199,7 @@ pub(super) fn publish_refresh_result(
     job: &RefreshJob,
     result: Result<Inventory, String>,
 ) -> bool {
-    let mut state = state_store.write().unwrap_or_else(PoisonError::into_inner);
+    let mut state = state_store.write().recover_poisoned();
     if state.generation != job.generation || state.servers != job.servers {
         tracing::debug!(
             mcp.generation = job.generation,
@@ -1295,7 +1272,7 @@ impl LuluClientHandler {
     pub(super) fn workspace_folder(&self) -> Option<PathBuf> {
         self.workspace_dirs
             .read()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .first()
             .cloned()
     }
@@ -1303,7 +1280,7 @@ impl LuluClientHandler {
     pub(super) fn roots(&self) -> Vec<Root> {
         self.workspace_dirs
             .read()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .iter()
             .map(|path| {
                 let name = path

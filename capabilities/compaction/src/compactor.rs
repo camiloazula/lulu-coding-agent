@@ -293,8 +293,9 @@ mod tests {
     #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
     use crate::compact::render_transcript;
+    use capabilities_core::RecoverPoisonedLock;
     use model::{CompletionResponse, ModelError, Part, Role, StopReason, Usage};
-    use std::sync::{Mutex, PoisonError};
+    use std::sync::Mutex;
 
     fn fake_anthropic_key() -> String {
         [
@@ -354,10 +355,7 @@ mod tests {
         }
 
         async fn complete(&self, req: CompletionRequest) -> Result<CompletionResponse, ModelError> {
-            self.requests
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .push(req);
+            self.requests.lock().recover_poisoned().push(req);
             Ok(CompletionResponse {
                 message: Message::assistant_text("Short safe summary."),
                 usage: Usage::default(),
@@ -502,10 +500,7 @@ mod tests {
         assert!(called.is_some(), "the summary call is said");
         assert!(compacted[1].text_content().contains("Short safe summary"));
 
-        let requests = model
-            .requests
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let requests = model.requests.lock().recover_poisoned();
         assert_eq!(requests.len(), 1);
         let wire_text = requests[0]
             .messages

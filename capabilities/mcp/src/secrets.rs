@@ -38,9 +38,10 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
+use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{EnvSource, SecretFromStore, ServerEnv};
 use config::credentials::{CredentialStore, ExposeSecret as _, SecretString};
 use sha2::{Digest as _, Sha256};
@@ -166,25 +167,18 @@ impl ServerKeys {
     /// The store to read from: the client's, handed over with the other
     /// resources. With none, every declared secret is missing.
     pub(super) fn set_store(&self, store: Option<Arc<dyn CredentialStore>>) {
-        *self.store.write().unwrap_or_else(PoisonError::into_inner) = store;
+        *self.store.write().recover_poisoned() = store;
     }
 
     /// The environment variables are read from, in place of the process's own.
     #[cfg(test)]
     pub(super) fn set_environment(&self, environment: Environment) {
-        *self
-            .environment
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = Some(environment);
+        *self.environment.write().recover_poisoned() = Some(environment);
     }
 
     /// The value of the variable `name` of lulu's environment, if it is set.
     pub(super) fn environment_var(&self, name: &str) -> Option<String> {
-        let environment = self
-            .environment
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
+        let environment = self.environment.read().recover_poisoned().clone();
         match environment {
             Some(environment) => environment(name),
             None => std::env::var(name).ok(),
@@ -215,10 +209,7 @@ impl ServerKeys {
     }
 
     fn store(&self) -> Option<Arc<dyn CredentialStore>> {
-        self.store
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.store.read().recover_poisoned().clone()
     }
 
     /// Read the value kept under each of `accounts`, on a thread meant to wait
@@ -351,7 +342,7 @@ impl ServerKeys {
     /// at each spawn, and again when a connection is adopted, so the row is
     /// the running connection's when two spawns raced.
     pub(super) fn record(&self, id: &str, keyed: &Keyed) {
-        let mut kept = self.found.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut kept = self.found.lock().recover_poisoned();
         if keyed.found.is_empty() {
             kept.remove(id);
         } else {
@@ -404,10 +395,7 @@ impl ServerKeys {
         let deadline = tokio::time::Instant::now() + RECHECK_TIMEOUT;
         let done = loop {
             let (until, mut ended) = {
-                let mut running = self
-                    .rechecking
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner);
+                let mut running = self.rechecking.lock().recover_poisoned();
                 if let Some(reading) = running.get(id) {
                     (reading.deadline.min(deadline), reading.ended.clone())
                 } else {
@@ -499,7 +487,7 @@ impl ServerKeys {
     pub(super) fn notes(&self, id: &str) -> Vec<String> {
         self.found
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .get(id)
             .map(|(found, sources)| {
                 found
@@ -534,10 +522,7 @@ struct Rechecking {
 
 impl Drop for Rechecking {
     fn drop(&mut self) {
-        self.running
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(&self.id);
+        self.running.lock().recover_poisoned().remove(&self.id);
     }
 }
 

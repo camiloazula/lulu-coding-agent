@@ -1,6 +1,7 @@
-use std::sync::{Arc, PoisonError};
+use std::sync::Arc;
 
 use async_trait::async_trait;
+use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{
     Capability, CapabilityContext, CapabilityKind, RequestEdit, SlashCmd, SlashCommandSpec,
     SlashOutcome, TurnFrozen,
@@ -48,16 +49,8 @@ impl Capability for SkillsCapability {
     }
 
     fn bind_resources(&self, resources: &capabilities_core::CapabilityResources) {
-        *self
-            .state
-            .workspace_dirs
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = resources.workspace_dirs();
-        *self
-            .state
-            .plugin_roots
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = resources.plugin_skill_roots();
+        *self.state.workspace_dirs.write().recover_poisoned() = resources.workspace_dirs();
+        *self.state.plugin_roots.write().recover_poisoned() = resources.plugin_skill_roots();
     }
 
     fn configure(&self, cfg: &config::Config) {
