@@ -1042,7 +1042,6 @@ long-file	clients/cli/tests/named_providers.rs	1
 long-file	clients/cli/tests/plugin_cli.rs	1
 long-file	sdk/agent/src/bundle.rs	1
 long-file	sdk/agent/src/conversation.rs	1
-long-file	sdk/agent/src/provider_form.rs	1
 long-file	sdk/agent/src/runtime/capability_set.rs	1
 long-file	sdk/agent/src/runtime/iteration.rs	1
 long-file	sdk/agent/src/runtime/run_loop.rs	1
