@@ -1,7 +1,7 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::test_keys::{press, universe};
 use super::*;
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent, KeyEventState, KeyModifiers};
 
 fn text(line: &Line<'_>) -> String {
     line.spans
