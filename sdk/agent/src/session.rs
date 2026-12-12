@@ -9,6 +9,7 @@
 //! conversation names it, and session memory is the only store.
 
 use std::collections::{HashMap, VecDeque};
+use std::ops::ControlFlow;
 use std::sync::{atomic::AtomicU64, Arc, Mutex};
 
 use capabilities_core::plugin_wire::SessionSource;
@@ -40,7 +41,7 @@ mod turn_flow;
 pub use events::{AgentErrorSource, AgentEvent};
 pub use ops::{AgentOp, ApprovalAnswer};
 
-use support::build_main_agent_options;
+use support::{build_main_agent_options, Shutdown};
 
 /// Awaitable agent task with an out-of-band shutdown lane.
 ///
@@ -545,7 +546,7 @@ impl Agent {
         // `self` is used for bounded teardown below.
         {
             // Every event passes the sink that keeps what each turn did.
-            let reactor = self.run_reactor(op_rx, EventSink::recording(event_tx));
+            let reactor = self.serve(op_rx, EventSink::recording(event_tx));
             tokio::pin!(reactor);
             tokio::select! {
                 biased;
@@ -562,8 +563,9 @@ impl Agent {
         self.bundle.shutdown(ShutdownBoundary::AgentShutdown).await;
     }
 
-    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-    async fn run_reactor(&mut self, mut op_rx: mpsc::Receiver<AgentOp>, event_tx: EventSink) {
+    /// Serve ops until a `Shutdown` arrives or the op channel closes with
+    /// nothing deferred.
+    async fn serve(&mut self, mut op_rx: mpsc::Receiver<AgentOp>, event_tx: EventSink) {
         // Establish the initial boundary here: every public `start` and direct
         // run path must reset stable externally-held capability instances
         // before the first op.
@@ -576,176 +578,134 @@ impl Agent {
         // queues a generation-keyed second refresh through
         // `ModelMetadataReady`.
         self.emit_context_usage("", &event_tx).await;
-        'agent: loop {
-            // Drain any op deferred from a mid-turn / mid-compaction
-            // boundary before taking a fresh one off the channel, so a
-            // `/clear` typed during a turn is applied (in order) once the
-            // agent is idle rather than dropped (M1). A channel close
-            // (`None`) ends the loop only when nothing is deferred.
-            let op = match self.deferred.pop_front() {
-                Some(op) => op,
-                None => match op_rx.recv().await {
-                    Some(op) => op,
-                    None => break,
-                },
-            };
-            match op {
-                AgentOp::Chat {
-                    session_id,
-                    text,
-                    images,
-                } => {
-                    // The whole turn (expand → drive → record/persist → maybe
-                    // auto-compact) lives in `run_chat_turn`, mirroring how every
-                    // other arm delegates to a named helper. It signals back only
-                    // whether a `Shutdown` arrived mid-flight, which ends the loop.
-                    if self
-                        .run_chat_turn(&session_id, text, images, &mut op_rx, &event_tx)
-                        .await
-                        .is_break()
-                    {
-                        break 'agent;
-                    }
-                }
-
-                AgentOp::Retry { session_id } => {
-                    if self
-                        .run_retry_turn(&session_id, &mut op_rx, &event_tx)
-                        .await
-                        .is_break()
-                    {
-                        break 'agent;
-                    }
-                }
-
-                AgentOp::NewSession => self.new_session(&event_tx).await,
-
-                AgentOp::ReserveSessionId { cwd, reply } => {
-                    self.reserve_session_id(&cwd, reply).await;
-                }
-
-                AgentOp::LoadSession { session_id, reply } => {
-                    self.load_session(&session_id, reply, &event_tx).await;
-                }
-
-                AgentOp::ResetSession { session_id, reply } => {
-                    self.reset_session_op(&session_id, reply, &event_tx).await;
-                }
-
-                AgentOp::Cancel | AgentOp::CancelDenied => {
-                    // No turn is running between turns, so there's nothing to
-                    // abort — a stray Cancel (e.g. Esc after a turn already
-                    // finished) is a no-op.
-                }
-
-                AgentOp::SetModel {
-                    model,
-                    cfg,
-                    session_id,
-                    reply,
-                } => {
-                    self.set_model(model, cfg, &session_id, reply, &event_tx)
-                        .await;
-                }
-
-                AgentOp::ReloadConfig {
-                    cfg,
-                    renames,
-                    session_id,
-                    reply,
-                } => {
-                    self.reload_config(cfg, &renames, &session_id, reply, &event_tx)
-                        .await;
-                }
-
-                AgentOp::RefreshConfig { cfg, session_id } => {
-                    self.refresh_config(cfg, &session_id, &event_tx).await;
-                }
-
-                op @ AgentOp::Compact { .. } => {
-                    if self.compact_op(op, &mut op_rx, &event_tx).await.is_break() {
-                        break 'agent;
-                    }
-                }
-
-                AgentOp::ContextReport { session_id, reply } => {
-                    let _ = reply.send(self.bundle.context_breakdown(&session_id).await);
-                }
-
-                AgentOp::StatusSnapshot { session_id, reply } => {
-                    let _ = reply.send(self.bundle.status_report(&session_id).await);
-                }
-
-                AgentOp::WorkingSet { session_id, reply } => {
-                    let _ = reply.send(self.bundle.working_set_changes(&session_id).await);
-                }
-
-                AgentOp::FileSides {
-                    session_id,
-                    path,
-                    reply,
-                } => {
-                    let _ = reply.send(self.bundle.file_sides(&session_id, &path).await);
-                }
-
-                AgentOp::WatchChanges { session_id } => {
-                    self.watch_changes(&session_id, &event_tx).await;
-                }
-
-                AgentOp::OneShot { session_id } => {
-                    self.bundle.mark_one_shot(&session_id);
-                }
-
-                op @ AgentOp::RevertChange { .. } => {
-                    if self.revert_op(op, &mut op_rx, &event_tx).await.is_break() {
-                        break 'agent;
-                    }
-                }
-
-                op @ AgentOp::RunShell { .. } => {
-                    if self
-                        .run_shell_op(op, &mut op_rx, &event_tx)
-                        .await
-                        .is_break()
-                    {
-                        break 'agent;
-                    }
-                }
-
-                AgentOp::SlashCommands { session_id, reply } => {
-                    let _ = reply.send(self.slash_command_list(&session_id));
-                }
-
-                op @ AgentOp::Slash { .. } => self.slash_op(op, &mut op_rx, &event_tx).await,
-
-                AgentOp::ApprovalResponse {
-                    approval_id,
-                    answer,
-                } => {
-                    self.route_approval(approval_id, answer);
-                }
-
-                AgentOp::SetSessionSetting {
-                    session_id,
-                    name,
-                    value,
-                    reply,
-                } => {
-                    self.set_session_setting(&session_id, &name, &value, reply, &event_tx)
-                        .await;
-                }
-
-                AgentOp::ModelMetadataReady {
-                    generation,
-                    session_id,
-                } => {
-                    self.model_metadata_ready(generation, &session_id, &event_tx)
-                        .await;
-                }
-
-                AgentOp::Shutdown => break,
+        while let Some(op) = self.next_op(&mut op_rx).await {
+            if self.handle_op(op, &mut op_rx, &event_tx).await.is_break() {
+                break;
             }
         }
+    }
+
+    /// The op to serve next, or `None` once the channel is closed.
+    async fn next_op(&mut self, op_rx: &mut mpsc::Receiver<AgentOp>) -> Option<AgentOp> {
+        // Drain any op deferred from a mid-turn / mid-compaction
+        // boundary before taking a fresh one off the channel, so a
+        // `/clear` typed during a turn is applied (in order) once the
+        // agent is idle rather than dropped. A channel close
+        // (`None`) ends the loop only when nothing is deferred.
+        match self.deferred.pop_front() {
+            Some(op) => Some(op),
+            None => op_rx.recv().await,
+        }
+    }
+
+    /// Serve one op. `Break` ends the run loop: a `Shutdown`, as the op or
+    /// arriving while a turn, a compaction, a revert or a shell run waited.
+    async fn handle_op(
+        &mut self,
+        op: AgentOp,
+        op_rx: &mut mpsc::Receiver<AgentOp>,
+        event_tx: &EventSink,
+    ) -> ControlFlow<Shutdown> {
+        match op {
+            // The whole turn (expand → drive → record/persist → maybe
+            // auto-compact) lives in `run_chat_turn`, mirroring how every
+            // other arm delegates to a named helper. It signals back only
+            // whether a `Shutdown` arrived mid-flight, which ends the loop.
+            AgentOp::Chat {
+                session_id,
+                text,
+                images,
+            } => {
+                return self
+                    .run_chat_turn(&session_id, text, images, op_rx, event_tx)
+                    .await;
+            }
+            AgentOp::Retry { session_id } => {
+                return self.run_retry_turn(&session_id, op_rx, event_tx).await;
+            }
+            AgentOp::NewSession => self.new_session(event_tx).await,
+            AgentOp::ReserveSessionId { cwd, reply } => self.reserve_session_id(&cwd, reply).await,
+            AgentOp::LoadSession { session_id, reply } => {
+                self.load_session(&session_id, reply, event_tx).await;
+            }
+            AgentOp::ResetSession { session_id, reply } => {
+                self.reset_session_op(&session_id, reply, event_tx).await;
+            }
+            // No turn is running between turns, so there's nothing to
+            // abort — a stray Cancel (e.g. Esc after a turn already
+            // finished) is a no-op.
+            AgentOp::Cancel | AgentOp::CancelDenied => {}
+            AgentOp::SetModel {
+                model,
+                cfg,
+                session_id,
+                reply,
+            } => {
+                self.set_model(model, cfg, &session_id, reply, event_tx)
+                    .await;
+            }
+            AgentOp::ReloadConfig {
+                cfg,
+                renames,
+                session_id,
+                reply,
+            } => {
+                self.reload_config(cfg, &renames, &session_id, reply, event_tx)
+                    .await;
+            }
+            AgentOp::RefreshConfig { cfg, session_id } => {
+                self.refresh_config(cfg, &session_id, event_tx).await;
+            }
+            op @ AgentOp::Compact { .. } => return self.compact_op(op, op_rx, event_tx).await,
+            AgentOp::ContextReport { session_id, reply } => {
+                let _ = reply.send(self.bundle.context_breakdown(&session_id).await);
+            }
+            AgentOp::StatusSnapshot { session_id, reply } => {
+                let _ = reply.send(self.bundle.status_report(&session_id).await);
+            }
+            AgentOp::WorkingSet { session_id, reply } => {
+                let _ = reply.send(self.bundle.working_set_changes(&session_id).await);
+            }
+            AgentOp::FileSides {
+                session_id,
+                path,
+                reply,
+            } => {
+                let _ = reply.send(self.bundle.file_sides(&session_id, &path).await);
+            }
+            AgentOp::WatchChanges { session_id } => {
+                self.watch_changes(&session_id, event_tx).await;
+            }
+            AgentOp::OneShot { session_id } => self.bundle.mark_one_shot(&session_id),
+            op @ AgentOp::RevertChange { .. } => return self.revert_op(op, op_rx, event_tx).await,
+            op @ AgentOp::RunShell { .. } => return self.run_shell_op(op, op_rx, event_tx).await,
+            AgentOp::SlashCommands { session_id, reply } => {
+                let _ = reply.send(self.slash_command_list(&session_id));
+            }
+            op @ AgentOp::Slash { .. } => self.slash_op(op, op_rx, event_tx).await,
+            AgentOp::ApprovalResponse {
+                approval_id,
+                answer,
+            } => self.route_approval(approval_id, answer),
+            AgentOp::SetSessionSetting {
+                session_id,
+                name,
+                value,
+                reply,
+            } => {
+                self.set_session_setting(&session_id, &name, &value, reply, event_tx)
+                    .await;
+            }
+            AgentOp::ModelMetadataReady {
+                generation,
+                session_id,
+            } => {
+                self.model_metadata_ready(generation, &session_id, event_tx)
+                    .await;
+            }
+            AgentOp::Shutdown => return ControlFlow::Break(Shutdown),
+        }
+        ControlFlow::Continue(())
     }
 
     /// `AgentOp::NewSession`: the session boundary with no session after it.
