@@ -1,11 +1,18 @@
-# One job that runs the gate the way it runs locally: `just verify` (format,
-# clippy, every test with coverage, the dependency gates and the notices),
-# over the whole workspace, the desktop app included. The app is built on
-# GPUI and its screenshot test is macOS only, so the job runs on macOS.
+# Every pull request and every push to main is checked on the three
+# platforms lulu runs on, so nothing needs a local machine to merge:
+#
+# - `verify` runs the gate exactly as it runs locally, `just verify` (format,
+#   clippy, every test with coverage, the no-sandbox path, the dependency
+#   gates and the notices), on macOS: the desktop app's screenshot test and
+#   bundle test only run there.
+# - `linux` and `windows` build the whole workspace, the desktop app
+#   included, on their own platform: clippy with warnings denied (`just
+#   lint`) and every test (`just test`), which Windows builds but does not
+#   run yet. Coverage is measured once, on macOS.
+#
 # Installation is `cargo install` on the user's own machine, so nothing here
-# builds for a platform or produces an artefact. Advisories also run as their
-# own job, because they change without a commit and must not be confused with
-# a code failure.
+# produces an artefact. Advisories also run as their own job, because they
+# change without a commit and must not be confused with a code failure.
 name: CI
 
 on:
@@ -18,9 +25,11 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-# Least privilege: no job writes to the repo.
+# Least privilege: no job writes to the repo. `actions: write` only lets a
+# failing job cancel the rest of its own run (the last step of each job).
 permissions:
   contents: read
+  actions: write
 
 env:
   CARGO_TERM_COLOR: always
@@ -35,8 +44,10 @@ env:
 
 jobs:
   verify:
-    name: verify
-    runs-on: macos-latest
+    name: verify (macOS)
+    # Pinned: the screenshot references are this image's renders, and another
+    # macOS smooths glyphs its own way (docs/design/app/screens.md).
+    runs-on: macos-26
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -65,6 +76,92 @@ jobs:
 
       - run: just verify
         timeout-minutes: 140
+
+      # A board that differs leaves the render and a diff that marks each
+      # changed pixel in red: kept for a week, to read without a Mac, and to
+      # bless a meant change from (`just bless-from-ci <run>`).
+      - name: Keep the screenshot boards
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: target/screenshots/
+          retention-days: 7
+
+      # The first job to fail stops the others: a red run is not waited on.
+      - name: Cancel the rest of the run
+        if: failure()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel ${{ github.run_id }} --repo ${{ github.repository }}
+
+  # The same two commands as `just lint` and `just test`, written out so the
+  # job needs no `just` (and on Windows no POSIX shell to run its recipes).
+  build-and-test:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - name: linux
+            os: ubuntu-latest
+            tests: run
+          # lulu's commands (the bash tool, `!cmd`, jobs) have no shell on
+          # Windows yet, so there the tests are built, not run, until lulu
+          # is ported.
+          - name: windows
+            os: windows-latest
+            tests: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      # A build of every test binary fills most of the Linux runner's disk;
+      # the preinstalled SDKs lulu does not use give it room.
+      - name: Free disk space
+        if: runner.os == 'Linux'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+
+      # The libraries the desktop app's GPUI links on Linux (X11 keyboard,
+      # xcb, fonts, Wayland).
+      - name: Install GPUI's system libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfreetype-dev libfontconfig-dev libwayland-dev libvulkan1
+
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+
+      - name: Install Rust 1.99.1
+        uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88 # master
+        with:
+          toolchain: "1.99.1"
+          components: clippy
+
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+        with:
+          key: "epoch-${{ vars.RUST_CACHE_EPOCH || '1' }}"
+          cache-on-failure: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Clippy (just lint)
+        run: cargo clippy --keep-going --workspace --all-targets --all-features --locked -- -D warnings
+
+      - name: Tests (just test)
+        if: matrix.tests == 'run'
+        run: cargo test --workspace --all-features --locked
+
+      - name: Build the tests
+        if: matrix.tests == 'build'
+        run: cargo test --no-run --workspace --all-features --locked
+
+      # The first job to fail stops the others: a red run is not waited on.
+      - name: Cancel the rest of the run
+        if: failure()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel ${{ github.run_id }} --repo ${{ github.repository }}
 
   advisories:
     name: advisories

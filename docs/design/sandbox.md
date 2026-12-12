@@ -282,10 +282,10 @@ wins). Landlock grants and never denies, so on Linux the reads are the disk
 listed without the hidden paths (`sandbox::reads_without`): every folder and
 file beside them, the folders that hold one split into their entries, a link
 listed as what it lands on (`/bin -> usr/bin`). A folder made beside a hidden
-path while the command runs is not readable to it, the split folders
-themselves cannot be listed (`ls /`, `ls ~` fail), and a home with more than
-1,000 entries beside its credentials is refused with a reason (turn
-credential hiding off there). A writable folder that holds a hidden path (a
+path while the command runs is not readable to it, one removed before it
+starts is left out of the reads, the split folders themselves cannot be
+listed (`ls /`, `ls ~` fail), and a home with more than 1,000 entries beside
+its credentials is refused with a reason (turn credential hiding off there). A writable folder that holds a hidden path (a
 dotfiles repository as the workspace, `sandbox_writable: ~/.config`) is
 refused on Linux, since Landlock's write includes read. **Not covered:** the
 same home reached through another mount (a bind mount, `/run/host/home` in

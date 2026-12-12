@@ -199,6 +199,7 @@ pub(crate) fn ask_background(_timeout: Duration) -> Option<String> {
 }
 
 /// Whether `reply` ends with the terminal's DA1 answer, `ESC [ ? … c`.
+#[cfg(unix)]
 fn answered_device_attributes(reply: &[u8]) -> bool {
     reply
         .windows(3)
@@ -355,6 +356,7 @@ mod tests {
         assert_eq!(background_luminance("\x1b[?62c"), None);
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_da1_answer_ends_the_read() {
         assert!(answered_device_attributes(

@@ -56,6 +56,13 @@ pub(super) fn lock_file_id(name: &str) -> Option<&str> {
 /// Whether the file `held` is still the one at `path`: a lock file removed
 /// (its session deleted) under a process that was opening it is never
 /// trusted. Where the platform does not say which file a path is, it is.
+#[cfg_attr(
+    not(unix),
+    expect(
+        clippy::unnecessary_wraps,
+        reason = "only Unix can fail to read which file a path is"
+    )
+)]
 pub(super) fn still_at(held: &File, path: &Path) -> std::io::Result<bool> {
     #[cfg(unix)]
     {

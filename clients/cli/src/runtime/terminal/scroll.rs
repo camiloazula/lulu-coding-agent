@@ -53,11 +53,11 @@ impl Command for SetScrollRegion {
         write!(f, "\x1b[{};{}r", self.0.start, self.0.end)
     }
     #[cfg(windows)]
-    fn execute_winapi(&self) -> std::io::Result<()> {
+    fn execute_winapi(&self) -> io::Result<()> {
         // Never called: `is_ansi_code_supported` says the ANSI form works.
-        Err(std::io::Error::new(
-            std::io::ErrorKind::Unsupported,
-            "SetScrollRegion is ANSI-only; lulu does not run on Windows consoles",
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "SetScrollRegion is ANSI-only",
         ))
     }
     #[cfg(windows)]
@@ -79,11 +79,11 @@ impl Command for ScrollUp {
         write!(f, "\x1b[{}S", self.0)
     }
     #[cfg(windows)]
-    fn execute_winapi(&self) -> std::io::Result<()> {
+    fn execute_winapi(&self) -> io::Result<()> {
         // Never called: `is_ansi_code_supported` says the ANSI form works.
-        Err(std::io::Error::new(
-            std::io::ErrorKind::Unsupported,
-            "ScrollUp is ANSI-only; lulu does not run on Windows consoles",
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "ScrollUp is ANSI-only",
         ))
     }
     #[cfg(windows)]
@@ -101,11 +101,11 @@ impl Command for ResetScrollRegion {
         write!(f, "\x1b[r")
     }
     #[cfg(windows)]
-    fn execute_winapi(&self) -> std::io::Result<()> {
+    fn execute_winapi(&self) -> io::Result<()> {
         // Never called: `is_ansi_code_supported` says the ANSI form works.
-        Err(std::io::Error::new(
-            std::io::ErrorKind::Unsupported,
-            "ResetScrollRegion is ANSI-only; lulu does not run on Windows consoles",
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "ResetScrollRegion is ANSI-only",
         ))
     }
     #[cfg(windows)]

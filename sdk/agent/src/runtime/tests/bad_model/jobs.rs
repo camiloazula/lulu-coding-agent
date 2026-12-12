@@ -662,6 +662,7 @@ fn workspace_with_a_slow_cargo(exit: i32) -> (tempfile::TempDir, CapabilityConte
     (dir, ctx)
 }
 
+#[cfg(unix)]
 fn edit_args(path: &str, old: &str, new: &str) -> String {
     serde_json::json!({ "path": path, "old_str": old, "new_str": new }).to_string()
 }

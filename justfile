@@ -53,6 +53,16 @@ coverage:
     cargo llvm-cov clean --profraw-only
     cargo llvm-cov --no-clean --workspace --all-features --locked --ignore-filename-regex 'clients/app/' --fail-under-lines 70
 
+# The references are CI's renders (its macOS runner), so a change to what the
+# app draws is blessed from the boards a failed `verify` run keeps: `run` is
+# the run's id (`gh run list`). Needs `gh`. Read the PNG diff before committing.
+# Bless the app's screenshot boards from a CI run's artifact.
+bless-from-ci run:
+    rm -rf target/ci-screenshots
+    gh run download {{run}} -n screenshots -D target/ci-screenshots
+    for board in docs/design/app-screens/*.png; do cp "target/ci-screenshots/$(basename "$board")" "$board"; done
+    git status --short docs/design/app-screens
+
 # Metadata only, no build.
 # Dependency gates (deny.toml): licences, bans, sources, RustSec advisories.
 deny:

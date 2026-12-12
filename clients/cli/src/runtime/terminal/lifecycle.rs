@@ -221,6 +221,13 @@ pub(super) fn panic_hook(
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(
+    all(not(unix), not(test)),
+    expect(
+        dead_code,
+        reason = "off Unix there are no termination signals: the receiver never yields one"
+    )
+)]
 pub(crate) enum TerminationSignal {
     Hangup,
     Interrupt,

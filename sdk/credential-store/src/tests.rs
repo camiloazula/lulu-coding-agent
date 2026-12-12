@@ -897,7 +897,7 @@ fn a_home_not_created_yet_has_the_service_it_will_have() {
         link
     };
     #[cfg(not(unix))]
-    let spelled_parent = real_parent.clone();
+    let spelled_parent = real_parent;
     let home = spelled_parent.join("a").join(".lulu");
     assert!(!home.exists());
     let before = service_for_home(&home);

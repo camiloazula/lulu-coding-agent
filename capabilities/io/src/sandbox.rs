@@ -28,13 +28,6 @@ use serde::{Deserialize, Serialize};
 
 /// The environment variable that carries the [`Plan`] to the launcher. The
 /// launcher removes it before it `exec`s the shell, so no command sees it.
-#[cfg_attr(
-    any(not(unix), lulu_no_sandbox),
-    allow(
-        dead_code,
-        reason = "only the launcher, which this platform has not, reads it"
-    )
-)]
 pub(crate) const PLAN_VAR: &str = "LULU_SANDBOX_PLAN";
 
 /// Set in a sandboxed command's environment to the sandbox's mechanism
@@ -736,7 +729,7 @@ impl Plan {
     }
 
     /// Whether `path` is one this plan lets the command write.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn writes(&self, path: &std::path::Path) -> bool {
         let lulu_below = self.no_lulu_below.iter().any(|source| {
             path.strip_prefix(source)
@@ -751,7 +744,7 @@ impl Plan {
     }
 
     /// Whether `path` is one this plan lets the command read.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn reads(&self, path: &std::path::Path) -> bool {
         let reopened = self
             .reopen_read
@@ -1019,7 +1012,7 @@ pub(crate) fn launcher_failure(exit_code: i32, stderr: &str, nonce: &str) -> Opt
 /// Why a command did not run when its launcher could not read the plan.
 #[cfg_attr(
     any(not(unix), lulu_no_sandbox),
-    allow(
+    expect(
         dead_code,
         reason = "only the launcher, which this platform has not, reads it"
     )
@@ -1269,5 +1262,9 @@ mod platform {
     }
 }
 
+// The plan is what the macOS and Linux launchers apply; Windows has none.
+// Two attributes, not `all(test, unix)`: clippy finds a test module by a
+// `cfg(test)` of its own, and lets its tests unwrap.
 #[cfg(test)]
+#[cfg(unix)]
 mod tests;

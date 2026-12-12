@@ -507,6 +507,7 @@ async fn deleting_a_session_plans_its_worktree_unless_the_caller_works_in_it() {
 
 /// A folder the caller reaches the worktree through a symbolic link by is in
 /// the worktree.
+#[cfg(unix)]
 #[tokio::test]
 async fn a_folder_reached_through_a_symbolic_link_keeps_the_worktree() {
     let home = tempfile::tempdir().unwrap();
@@ -523,6 +524,7 @@ async fn a_folder_reached_through_a_symbolic_link_keeps_the_worktree() {
 
 /// A worktree whose `.lulu` is a link to another folder is still the folder
 /// as it is spelled: the caller's open thread there keeps it.
+#[cfg(unix)]
 #[tokio::test]
 async fn a_folder_spelled_through_a_linked_lulu_folder_keeps_the_worktree() {
     let home = tempfile::tempdir().unwrap();
@@ -568,6 +570,7 @@ fn a_session_in_a_worktree_belongs_to_the_workspace_it_was_made_in() {
     ));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_symbolic_link_to_the_workspace_is_the_workspace() {
     let repo = repository();

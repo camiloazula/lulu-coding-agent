@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 #[cfg(unix)]
 use std::os::unix::fs::symlink;
 
+#[cfg(unix)]
 #[test]
 fn ensure_dir_rejects_symlinked_component() {
     let workspace = tempfile::tempdir().unwrap();
@@ -15,6 +16,7 @@ fn ensure_dir_rejects_symlinked_component() {
     assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
 }
 
+#[cfg(unix)]
 #[test]
 fn open_file_rejects_symlinked_target() {
     let workspace = tempfile::tempdir().unwrap();

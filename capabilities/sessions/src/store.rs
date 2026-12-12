@@ -646,6 +646,10 @@ fn compact_log(
 
 /// Best-effort tighten of Unix permissions; a no-op on other platforms and
 /// silently ignored on error (a failed `chmod` must never fail a write).
+#[cfg_attr(
+    not(unix),
+    expect(clippy::unused_async, reason = "only Unix has a mode to set")
+)]
 async fn set_mode(path: &Path, mode: u32) {
     #[cfg(unix)]
     {

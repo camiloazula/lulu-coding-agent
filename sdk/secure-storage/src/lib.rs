@@ -246,9 +246,11 @@ fn unique_temporary_path(path: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use super::{ensure_private_dir, open_private_append};
     use super::{
-        ensure_private_dir, open_private_append, publish_stamped, read_stamped, read_stamped_with,
-        write_private_atomic, FileStamp, UNIX_EPOCH,
+        publish_stamped, read_stamped, read_stamped_with, write_private_atomic, FileStamp,
+        UNIX_EPOCH,
     };
 
     #[test]

@@ -2,7 +2,9 @@
 
 use std::io::Write as _;
 use std::os::unix::process::CommandExt as _;
-use std::path::{Path, PathBuf};
+#[cfg(target_os = "macos")]
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use nono::{AccessMode, CapabilitySet, ProcessInfoMode, Sandbox, SignalMode};
@@ -215,12 +217,16 @@ const LAUNCHING_SERVICES: &[&str] = &[
 pub(super) fn capability_set(plan: &Plan) -> Result<CapabilitySet, String> {
     let fail = |error: nono::NonoError| error.to_string();
     let mut caps = CapabilitySet::new();
+    // A folder or file gone since the plan was made (or a link to nothing)
+    // is not read; nono grants only existing paths. On Linux the reads list
+    // every entry beside a hidden path, and one removed meanwhile (a build's
+    // scratch folder in the home) would otherwise refuse the command.
     for dir in &plan.read_dirs {
-        caps = caps.allow_path(dir, AccessMode::Read).map_err(fail)?;
+        if dir.exists() {
+            caps = caps.allow_path(dir, AccessMode::Read).map_err(fail)?;
+        }
     }
     for file in &plan.read_files {
-        // A file gone since the plan was made (or a link to nothing) is not
-        // read; nono grants only existing paths.
         if file.exists() {
             caps = caps.allow_file(file, AccessMode::Read).map_err(fail)?;
         }
