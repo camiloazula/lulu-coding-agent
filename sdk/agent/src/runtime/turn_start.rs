@@ -37,7 +37,7 @@ pub(super) async fn start_turn<D: Deps, O: TypedOutput>(
     opening: TurnOpening<'_>,
     history: Vec<Message>,
     run_id: &str,
-    events: &Events<O>,
+    events: &Events,
 ) -> TurnStart {
     // The conversation this run belongs to is the session on the hook
     // context; a generic agent without capability deps has none.

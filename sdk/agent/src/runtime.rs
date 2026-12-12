@@ -10,8 +10,9 @@
 //! [`Runner`] is generic over an output type `O`. Production builds only ever
 //! instantiate `Runner<CapabilityContext, String>` (free text), so the
 //! structured-output machinery — the synthetic `_return_output` finish tool
-//! and the decode of an answer (both in `OutputSpec`, worked out once per
-//! run), the structured branch of the run loop, the
+//! and the check of an answer (both in `OutputSpec`, worked out once per
+//! run), its decode where the events leave the loop (`Events`), the
+//! structured branch of the run loop, the
 //! [`model::coerce_loose_args`] coercion, and
 //! the repair ladder ([`RunnerBuilder::max_repair_attempts`]) — is exercised
 //! today only by this module's unit tests. It is **kept deliberately** as the
@@ -350,6 +351,60 @@ pub enum RunEvent<O> {
         usage: Usage,
     },
     Error(AgentError),
+}
+
+impl<O> RunEvent<O> {
+    /// This event with its final output, if it carries one, replaced by what
+    /// `decode` makes of it: the run loop's events carry the output as JSON,
+    /// and the caller's sink decodes it. Every other event is the same.
+    /// One arm per variant, so a new variant cannot be passed over.
+    #[rustfmt::skip]
+    fn with_output<P>(self, decode: impl FnOnce(O) -> RunEvent<P>) -> RunEvent<P> {
+        match self {
+            Self::TextDelta(value) => RunEvent::TextDelta(value),
+            Self::ThinkingDelta(value) => RunEvent::ThinkingDelta(value),
+            Self::ToolStart { name, label, args, call_id } =>
+                RunEvent::ToolStart { name, label, args, call_id },
+            Self::ToolArgsRewritten { call_id, label, args } =>
+                RunEvent::ToolArgsRewritten { call_id, label, args },
+            Self::ToolCalling { verb } => RunEvent::ToolCalling { verb },
+            Self::StreamQuiet { quiet_ms } => RunEvent::StreamQuiet { quiet_ms },
+            Self::HookRunning { label } => RunEvent::HookRunning { label },
+            Self::ToolProgress { call_id, chunk, spent } =>
+                RunEvent::ToolProgress { call_id, chunk, spent },
+            Self::ToolEnd { call_id, result, held } => RunEvent::ToolEnd { call_id, result, held },
+            Self::FinalOutput(value) => decode(value),
+            Self::FinishRejected { capability, reason, draft_bytes } =>
+                RunEvent::FinishRejected { capability, reason, draft_bytes },
+            Self::TurnIncomplete(value) => RunEvent::TurnIncomplete(value),
+            Self::Deferred(value) => RunEvent::Deferred(value),
+            Self::RequestStart { n, model, sent } => RunEvent::RequestStart { n, model, sent },
+            Self::RequestEnd {
+                n, ending, usage, cache_reported,
+                usage_reported, first_token_ms, stop, broke,
+            } => RunEvent::RequestEnd {
+                n, ending, usage, cache_reported,
+                usage_reported, first_token_ms, stop, broke,
+            },
+            Self::UsageUpdate { input, output } => RunEvent::UsageUpdate { input, output },
+            Self::RequestCounted { tokens, window, split } =>
+                RunEvent::RequestCounted { tokens, window, split },
+            Self::PromptCut { expected, reported } => RunEvent::PromptCut { expected, reported },
+            Self::ThinkingCut { thought, limit, recovery } =>
+                RunEvent::ThinkingCut { thought, limit, recovery },
+            Self::ThinkingRepeat { thought, looped, recovery } =>
+                RunEvent::ThinkingRepeat { thought, looped, recovery },
+            Self::RepeatCut { dropped, bytes } => RunEvent::RepeatCut { dropped, bytes },
+            Self::Compacting => RunEvent::Compacting,
+            Self::Compacted { before, after, summary } =>
+                RunEvent::Compacted { before, after, summary },
+            Self::Nudged { kind, text, calls } => RunEvent::Nudged { kind, text, calls },
+            Self::Shed { n, results, tokens, calls } =>
+                RunEvent::Shed { n, results, tokens, calls },
+            Self::Done { usage } => RunEvent::Done { usage },
+            Self::Error(value) => RunEvent::Error(value),
+        }
+    }
 }
 
 /// How a request's stream ended ([`RunEvent::RequestEnd`]).

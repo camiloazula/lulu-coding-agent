@@ -53,7 +53,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         deps: D,
         input: RunInput,
         history: Vec<Message>,
-        events: Events<O>,
+        events: Events,
     ) -> Result<RunMessages, AgentError> {
         // A resume is checked against the history before anything starts: an
         // invalid one fires no hook and appends nothing.
@@ -82,7 +82,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         };
         // Structured runs advertise a synthetic finish tool and receive a
         // bounded schema-repair budget. This decision is fixed for the run.
-        let output = OutputSpec::<O>::of(self.finish_tool_name);
+        let output = OutputSpec::of::<O>(self.finish_tool_name);
         let use_structured = output.finish.is_some();
         let valid_tool_names = self
             .tools

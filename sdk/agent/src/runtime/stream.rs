@@ -197,7 +197,7 @@ pub(super) async fn consume_stream<D: Deps, O: TypedOutput>(
     runner: &Runner<D, O>,
     ask: StreamAsk<'_>,
     iter_span: &tracing::Span,
-    events: &Events<O>,
+    events: &Events,
 ) -> StreamOutcome {
     use futures::StreamExt;
 
@@ -515,7 +515,7 @@ mod tests {
             .model_arc(Arc::new(Frames(Mutex::new(frames))))
             .build()
             .expect("a model");
-        let (tx, _rx) = mpsc::channel(64);
+        let (tx, _rx) = mpsc::channel::<RunEvent<String>>(64);
         let events = Events::new(tx);
         let request = CompletionRequest {
             messages: Vec::new(),
