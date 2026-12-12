@@ -8,6 +8,7 @@ use super::finish::{ReturnAction, TerminalAction};
 use super::incomplete::{IncompleteReason, TurnIncomplete};
 use super::iteration::{IterationOutcome, ThinkingStop};
 use super::lifecycle::append_history_event;
+use super::output_spec::OutputSpec;
 use super::request::build_assistant_message;
 use super::resume::plan_resume;
 use super::run_state::{Advertised, RunState};
@@ -109,7 +110,8 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         };
         // Structured runs advertise a synthetic finish tool and receive a
         // bounded schema-repair budget. This decision is fixed for the run.
-        let use_structured = std::any::TypeId::of::<O>() != std::any::TypeId::of::<String>();
+        let output = OutputSpec::<O>::of(self.finish_tool_name);
+        let use_structured = output.finish.is_some();
         let valid_tool_names = self
             .tools
             .iter()
@@ -153,7 +155,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             TurnStart::Aborted(messages) => return Ok(messages),
         };
 
-        let tool_defs = self.all_tool_defs(use_structured);
+        let tool_defs = self.all_tool_defs(output.finish.as_ref().map(|finish| &finish.def));
         // Until a request is built, the tools it will advertise are the ones
         // not deferred (a resumed run runs its calls before the first).
         state.advertised = Advertised::before_the_first_request(&tool_defs);
@@ -167,14 +169,6 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         // terminal detection, the repair messages, and the work-ledger skip
         // below.
         let finish_tool = self.finish_tool_name;
-        // The finish tool's JSON schema (same one advertised to the model), used
-        // to coerce a weak model's loose finish-call args — e.g. a JSON-encoded
-        // STRING `"[{...}]"` for a declared array field — to the declared types
-        // before the strict decode, instead of forcing a wasted repair. Only
-        // meaningful for a structured run.
-        let finish_schema: Option<serde_json::Value> = use_structured
-            .then(|| serde_json::to_value(schemars::schema_for!(O)).ok())
-            .flatten();
         let mut resume = resume;
         loop {
             // A resumed run's first pass runs the deferred calls; the model
@@ -631,7 +625,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                         last_stop.clone(),
                         &mut history,
                         &events,
-                        use_structured,
+                        &output,
                         finish_tool,
                     )
                     .await
@@ -683,7 +677,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                         &mut history,
                         &events,
                         finish_tool,
-                        finish_schema.as_ref(),
+                        &output,
                         &calls,
                         ret,
                         &mut state.budgets,

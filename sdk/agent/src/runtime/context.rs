@@ -8,21 +8,13 @@ use super::request::{fold_system_suffix, request_messages};
 use super::{Deps, Runner, TypedOutput};
 
 impl<D: Deps, O: TypedOutput> Runner<D, O> {
-    fn return_output_tool(&self) -> ToolDef {
-        let schema = schemars::schema_for!(O);
-        let params = serde_json::to_value(schema).unwrap_or(serde_json::json!({"type":"object"}));
-        ToolDef::new(
-            self.finish_tool_name,
-            "Return your final structured output. Call this tool to finish the task.",
-            params,
-        )
-    }
-
+    /// The registered tools' definitions, and `finish` (a structured run's
+    /// finish tool) after them.
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub(crate) fn all_tool_defs(&self, include_return: bool) -> Vec<ToolDef> {
+    pub(crate) fn all_tool_defs(&self, finish: Option<&ToolDef>) -> Vec<ToolDef> {
         let mut defs: Vec<ToolDef> = self.tools.iter().map(|t| t.def.clone()).collect();
-        if include_return {
-            defs.push(self.return_output_tool());
+        if let Some(finish) = finish {
+            defs.push(finish.clone());
         }
         defs
     }
@@ -32,7 +24,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
     /// structured-output runs. Used by the `/context` report to account for the
     /// per-request tool-schema overhead.
     pub fn tool_defs(&self) -> Vec<ToolDef> {
-        self.all_tool_defs(false)
+        self.all_tool_defs(None)
     }
 
     /// Dry-run request assembly for `history`, returning the `(messages, tools)`
