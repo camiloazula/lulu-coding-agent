@@ -818,6 +818,10 @@ primary an earlier entry already has; [projects.md](projects.md)) is skipped, wi
 the same shape, sanitised, in `agent::project::unusable`'s words: `→ Project "lulu" in your config is
 skipped: it has no folders.` (`Project number 2 …` for one with no name). The TUI, ACP and one-shot
 mode show it like the others.
+The start's notices come in one order, written once in `agent::start_notices::gather`: the keys'
+notices, then the working directory's project file's (telemetry, settings, a slot it switches off),
+the unusable `projects:` entries, and telemetry that cannot export; a resumed session's notice and
+then the sandbox's follow. Each goes through the sanitiser.
 
 ### 9.10 Problem states
 

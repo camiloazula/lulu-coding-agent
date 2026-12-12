@@ -141,6 +141,7 @@ pub mod sessions;
 pub mod settings_fields;
 pub mod sheet;
 pub mod shell;
+pub mod start_notices;
 pub mod status_report;
 pub mod stream_filter;
 pub mod system_prompt;

@@ -1,7 +1,7 @@
 //! The agent's build: the global config's defaults, the bundle, and the agent started.
 
 use super::provider_keys::ProviderKeys;
-use super::{clean_notices, spawn_startup_build, Started, StartupBuildResult};
+use super::{spawn_startup_build, Started, StartupBuildResult};
 use crate::args::Cli;
 use crate::runtime;
 use crate::shutdown::{
@@ -40,15 +40,11 @@ pub(crate) async fn start(
     let ProviderKeys {
         cfg,
         mut global_cfg,
-        key_notices,
+        mut key_notices,
         ignored_keys,
         credentials,
         secret_store,
     } = keys;
-    // Every notice holds a path or a name read from disk. They all leave from
-    // here (the one-shot print, the ACP hand-off and the TUI), so this is the
-    // one place that strips what a terminal would obey.
-    let mut key_notices = clean_notices(key_notices);
     // Make the GLOBAL config file explicit with each capability's defaults,
     // from the global doc alone (not the merged runtime `cfg`); the rules,
     // and why a file with an `api_key:` line is not rewritten, are
@@ -99,10 +95,11 @@ pub(crate) async fn start(
     let workspace_dirs = bundle.workspace_dirs();
     // A sandbox that is on but refuses every command (lulu run from inside its
     // own workspace): say so now, in the one place all three outputs read.
-    key_notices.extend(clean_notices(
-        agent::commands::sandbox::start_notice(&cfg, &workspace_dirs)
-            .into_iter()
-            .collect(),
+    // Every notice holds a path or a name read from disk. They all leave from
+    // here (the one-shot print, the ACP hand-off and the TUI), each stripped of
+    // what a terminal would obey (`agent::start_notices::clean`).
+    key_notices.extend(agent::start_notices::clean(
+        agent::commands::sandbox::start_notice(&cfg, &workspace_dirs),
     ));
     // Frontends list, load, and delete sessions through the bundle's session
     // memory (the registered memory capability's handle).

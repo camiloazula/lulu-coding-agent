@@ -2,11 +2,11 @@
 
 use crate::args::{Cli, Command};
 use crate::shutdown::{hard_exit, run_headless_until_termination};
-use crate::{key_source, runtime, sanitize};
+use crate::{key_source, runtime};
 use anyhow::{anyhow, Result};
 
-/// What [`boot`] makes: the configs with their keys, the start's notices (not
-/// yet cleaned), the config files' ignored `api_key:` lines and the key stores.
+/// What [`boot`] makes: the configs with their keys, the start's notices
+/// (cleaned), the config files' ignored `api_key:` lines and the key stores.
 pub(crate) struct ProviderKeys {
     pub(crate) cfg: agent::Config,
     pub(crate) global_cfg: agent::Config,
@@ -59,41 +59,28 @@ pub(crate) async fn boot(
         Ok(booted) => booted,
         Err(signal) => hard_exit(signal.exit_code()),
     };
-    let (cfg, global_cfg, mut key_notices) = booted.map_err(|error| anyhow!(error))?;
-    // A project file cannot configure telemetry (the merge drops it): say so.
-    let ignored_telemetry = tokio::task::spawn_blocking(agent::config::project_telemetry)
+    let (cfg, global_cfg, key_notices) = booted.map_err(|error| anyhow!(error))?;
+    // What the start says once, in the one order every client says it, each
+    // through the sanitiser: the keys' notices; what the working directory's
+    // project config sets that lulu ignores (a project file cannot configure
+    // telemetry, name a program, an address, a credential or a permission for
+    // a capability, or switch one on that the user turned off; it may switch a
+    // whole slot such as web search off for itself, which is kept and said
+    // once); each entry of the user's `projects:` the SDK cannot use; and
+    // telemetry that was configured but cannot export this run.
+    let facts = agent::start_notices::StartFacts {
+        folder: std::env::current_dir().unwrap_or_default(),
+        global: global_cfg.clone(),
+        merged: cfg.clone(),
+        key_notices,
+        export_notice: telemetry.export_notice().map(str::to_string),
+    };
+    let mut key_notices = tokio::task::spawn_blocking(move || agent::start_notices::gather(facts))
         .await
         .map_err(|error| anyhow!("reading the project config failed unexpectedly: {error}"))?;
-    key_notices.extend(
-        ignored_telemetry.map(|ignored| ignored.notice_naming(&sanitize::path_text(&ignored.path))),
-    );
-    // Nor can it name a program, an address, a credential or a permission for a
-    // capability, or switch one on that the user turned off: say so too.
-    let global_for_notice = global_cfg.clone();
-    let merged_for_notice = cfg.clone();
-    let (ignored_settings, forbids) = tokio::task::spawn_blocking(move || {
-        (
-            agent::config::project_settings(&global_for_notice),
-            agent::config::project_forbids(&merged_for_notice),
-        )
-    })
-    .await
-    .map_err(|error| anyhow!("reading the project config failed unexpectedly: {error}"))?;
-    key_notices.extend(
-        ignored_settings.map(|ignored| ignored.notice_naming(&sanitize::path_text(&ignored.path))),
-    );
-    // A project may switch a whole slot (web search) off for itself; that is kept,
-    // and said once.
-    key_notices
-        .extend(forbids.map(|forbids| forbids.notice_naming(&sanitize::path_text(&forbids.path))));
-    // An entry of the user's `projects:` the SDK cannot use is skipped: say
-    // which, and why.
-    key_notices.extend(agent::project::unusable(&global_cfg));
-    // Telemetry was configured but cannot export this run: say so.
-    key_notices.extend(telemetry.export_notice().map(str::to_string));
     // `--session` runs in the folder the session was saved in: say so when that
     // is not the folder lulu was started in, or when it recorded none.
-    key_notices.extend(resumed_notice);
+    key_notices.extend(agent::start_notices::clean(resumed_notice));
     Ok(ProviderKeys {
         cfg,
         global_cfg,

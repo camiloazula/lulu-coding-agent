@@ -1,7 +1,7 @@
 //! The start-up: `start`, from the saved session to the started agent, and its helpers.
 
 use crate::args::Cli;
-use crate::{runtime, sanitize};
+use crate::runtime;
 use anyhow::Result;
 
 mod build;
@@ -119,16 +119,6 @@ fn project_io(
     let sources = agent::project::Project::find(global, cwd).sources(cwd);
     let io = capability_io::LocalIo::with_workspace(sources).ok()?;
     Some(std::sync::Arc::new(io))
-}
-
-/// Boot notices as they are shown: each through the sanitiser (they hold paths
-/// and names read from disk). Its calls are all in the start-up's build
-/// (`startup/build.rs`), so no surface prints one raw.
-fn clean_notices(notices: Vec<String>) -> Vec<String> {
-    notices
-        .into_iter()
-        .map(|notice| sanitize::sanitize_text(&notice).into_owned())
-        .collect()
 }
 
 #[cfg(test)]
