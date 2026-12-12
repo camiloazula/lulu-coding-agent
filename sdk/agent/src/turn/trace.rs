@@ -66,6 +66,7 @@ mod changes;
 mod facts;
 mod lanes;
 mod layout;
+mod log;
 mod nodes;
 mod record;
 mod record_body;
