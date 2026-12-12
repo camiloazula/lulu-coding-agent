@@ -16,7 +16,7 @@
 use model::{Message, Part, Role, ToolChoice};
 
 use super::ending::Ending;
-use super::finish::end_incomplete;
+use super::finish::log_incomplete;
 use super::incomplete::{IncompleteReason, TurnIncomplete};
 use super::open_run::OpenRun;
 use super::stream::StreamedCall;
@@ -133,7 +133,7 @@ pub(super) async fn end_with_summary<D: Deps>(run: &mut OpenRun<'_, D>, why: Rep
         promised: why.promised(),
         recovery_spent: run.state.recovering,
     };
-    Ending::Incomplete(end_incomplete(run, ending).await)
+    Ending::Incomplete(log_incomplete(run, ending))
 }
 
 /// The report the run writes when the model gives none: why the turn stopped
