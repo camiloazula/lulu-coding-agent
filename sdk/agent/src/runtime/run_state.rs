@@ -151,7 +151,7 @@ pub(super) struct RunState {
     pub(super) last_once_ceiling: Ceiling,
     /// What the run does if the request just sent has its thinking stopped
     /// (`thinking_guard`): ask again without reasoning, or tell the model.
-    pub(super) last_thinking_recovery: super::iteration::ThinkingRecovery,
+    pub(super) last_thinking_recovery: super::thinking_stop::ThinkingRecovery,
     /// How far the next request alone lowers its reasoning: `Off` after a
     /// reply was cut off at the length limit with nothing but reasoning in it
     /// (asking again at the same effort spends the same budget on the same
@@ -233,7 +233,7 @@ impl RunState {
             next_tool_choice: ToolChoice::Auto,
             last_tool_choice: ToolChoice::Auto,
             last_once_ceiling: Ceiling::Unlowered,
-            last_thinking_recovery: super::iteration::ThinkingRecovery::ReasoningOff,
+            last_thinking_recovery: super::thinking_stop::ThinkingRecovery::ReasoningOff,
             once_ceiling: Ceiling::Unlowered,
             thinking_ceiling: Ceiling::Unlowered,
             continued_text: String::new(),
