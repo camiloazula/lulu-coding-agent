@@ -51,7 +51,8 @@ let bundle = lulu_sdk::builder() // every enabled capability, in Lulu's order
     .model("openai:local-model".parse()?)
     .tool(Megaphone.shout_tool())
     .build()?;
-let run = bundle.runner.run(bundle.stateless_context(), "shout hello", &[]).await?;
+let request = lulu_sdk::RunRequest::prompt("shout hello");
+let run = bundle.runner.run_request(bundle.stateless_context(), request).await?;
 ```
 
 The model-facing text of a tool's arguments and result is written as

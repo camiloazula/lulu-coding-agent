@@ -80,7 +80,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Building runs the capabilities' setup: keep it off the async workers.
     let bundle = tokio::task::spawn_blocking(move || agent.build()).await??;
     let context = bundle.stateless_context();
-    let run = bundle.runner.run(context, &prompt.join(" "), &[]).await?;
+    let request = RunRequest::prompt(&prompt.join(" "));
+    let run = bundle.runner.run_request(context, request).await?;
     match run.end {
         RunEnd::Output(answer) => println!("{answer}"),
         RunEnd::Deferred(calls) => println!("{} tool call(s) need approval", calls.len()),
