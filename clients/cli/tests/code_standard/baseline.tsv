@@ -836,7 +836,6 @@ expect-too_many_lines	clients/cli/src/events/keys/keymap_tests.rs	1
 expect-too_many_lines	clients/cli/src/events/mod.rs	1
 expect-too_many_lines	clients/cli/src/events/pending_reply/complete.rs	1
 expect-too_many_lines	clients/cli/src/keys_forget.rs	1
-expect-too_many_lines	clients/cli/src/main.rs	1
 expect-too_many_lines	clients/cli/src/markdown/highlighter.rs	1
 expect-too_many_lines	clients/cli/src/modes/one_shot.rs	1
 expect-too_many_lines	clients/cli/src/modes/one_shot/tests/events.rs	1

@@ -1,16 +1,87 @@
 //! The one-shot run: a single prompt, its answer on stdout and its notices on stderr.
 
-use crate::{app, glyph, sanitize};
+use crate::shutdown::{
+    await_application_shutdown, hard_exit, log_cleanup_error, run_headless_until_termination,
+};
+use crate::startup::Started;
+use crate::{app, glyph, runtime, sanitize, worktree};
 use agent::present::Problem;
 use agent::AgentOp;
 use anyhow::{anyhow, Result};
 use std::io::Write;
 
+/// Run the one-shot prompt `text` in the started agent, in `permission_mode`
+/// when given, then shut the agent down and leave `made_worktree` if the run
+/// left it empty: the exit code, or the error that ended the run.
+pub(crate) async fn run(
+    started: Started,
+    text: String,
+    permission_mode: Option<capability_permission::Mode>,
+    made_worktree: Option<agent::worktree::Worktree>,
+    mut termination: runtime::terminal::TerminationSignals,
+) -> Result<std::process::ExitCode> {
+    let Started {
+        op_tx,
+        mut event_rx,
+        agent_task,
+        key_notices,
+        workspace_dirs,
+        session_memory,
+        loaded_session,
+        ..
+    } = started;
+    // One-time key notices go to stderr, never into the answer on stdout.
+    for notice in &key_notices {
+        eprintln!("{notice}");
+    }
+    let outcome = run_headless_until_termination(
+        async {
+            let session_id = one_shot_session(loaded_session, &op_tx, &workspace_dirs).await;
+            // The process ends with this prompt: a background job the
+            // model leaves running is stopped with the turn.
+            op_tx
+                .send(AgentOp::OneShot {
+                    session_id: session_id.clone(),
+                })
+                .await
+                .map_err(|_| anyhow!("the agent stopped before the prompt was sent"))?;
+            if let Some(mode) = permission_mode {
+                set_one_shot_permission_mode(&op_tx, &session_id, mode).await?;
+            }
+            run_one_shot(&op_tx, &mut event_rx, session_id, text).await
+        },
+        termination.recv(),
+    )
+    .await;
+    let initial_signal = outcome.as_ref().err().copied();
+    let (cleanup_outcome, cleanup_signal) =
+        await_application_shutdown(agent_task, None, &mut termination, initial_signal).await;
+    worktree::leave_if_empty(made_worktree.as_ref(), session_memory.as_ref()).await;
+    match outcome {
+        Ok(outcome) => {
+            if let Err(error) = outcome {
+                log_cleanup_error(cleanup_outcome);
+                return Err(error);
+            }
+            if let Some(signal) = cleanup_signal {
+                log_cleanup_error(cleanup_outcome);
+                hard_exit(signal.exit_code());
+            }
+            cleanup_outcome?;
+            Ok(std::process::ExitCode::SUCCESS)
+        }
+        Err(signal) => {
+            log_cleanup_error(cleanup_outcome);
+            hard_exit(signal.exit_code())
+        }
+    }
+}
+
 /// The session a one-shot prompt runs in: the resumed one, else an id the
 /// agent reserves (`AgentOp::ReserveSessionId`, as the TUI and ACP do) so
 /// the exchange is saved like any other. When none can be reserved, the
 /// prompt still runs, unsaved.
-pub(crate) async fn one_shot_session(
+async fn one_shot_session(
     resumed: Option<String>,
     op_tx: &tokio::sync::mpsc::Sender<AgentOp>,
     workspace_dirs: &[std::path::PathBuf],
@@ -33,7 +104,7 @@ pub(crate) async fn one_shot_session(
 /// Put the one-shot session in `mode` for this run only, and wait until the
 /// agent has accepted it, so the turn's first tool call is already gated by
 /// it. Like any live setting, it is never written to the config.
-pub(crate) async fn set_one_shot_permission_mode(
+async fn set_one_shot_permission_mode(
     op_tx: &tokio::sync::mpsc::Sender<AgentOp>,
     session_id: &str,
     mode: capability_permission::Mode,
@@ -59,7 +130,7 @@ pub(crate) async fn set_one_shot_permission_mode(
     }
 }
 
-pub(crate) async fn run_one_shot(
+async fn run_one_shot(
     op_tx: &tokio::sync::mpsc::Sender<AgentOp>,
     event_rx: &mut tokio::sync::mpsc::Receiver<agent::AgentEvent>,
     session_id: String,
