@@ -30,7 +30,7 @@ use model::StopReason;
 
 use super::incomplete::IncompleteReason;
 use super::run_state::RunState;
-use super::stream::{StreamOutcome, StreamedCall};
+use super::stream::{StreamOutcome, StreamStop, StreamedCall};
 use super::stream_break::StreamBreak;
 use super::{AgentError, Deps, Runner, TypedOutput};
 
@@ -67,22 +67,29 @@ pub(super) enum CutKind {
 }
 
 impl CutKind {
-    /// How the reply that ended with `result`, `stop` and `run_cut` was cut,
-    /// if it was. `has_calls`: the reply had begun at least one call (a reply
+    /// How the reply that ended with `result`, `stop` and the run's own
+    /// `run_stop` was cut, if it was. `has_calls`: the reply had begun at least one call (a reply
     /// cut at the length limit with only text is a continuation, not this).
     /// The server's broken-call error is not a cut here.
     pub(super) fn of(
         result: &Result<(), AgentError>,
         stop: Option<&StopReason>,
-        run_cut: Option<&RunCut>,
+        run_stop: Option<&StreamStop>,
         has_calls: bool,
     ) -> Option<Self> {
-        match run_cut {
-            Some(RunCut::Silent { waited, .. }) => {
+        match run_stop {
+            Some(StreamStop::Cut(RunCut::Silent { waited, .. })) => {
                 return Some(Self::Silent { waited: *waited });
             }
-            Some(RunCut::ArgsLoop { id, .. }) => return Some(Self::Looped { id: id.clone() }),
-            None => {}
+            Some(StreamStop::Cut(RunCut::ArgsLoop { id, .. })) => {
+                return Some(Self::Looped { id: id.clone() })
+            }
+            Some(
+                StreamStop::ThinkingTooLong { .. }
+                | StreamStop::ThinkingRepeated { .. }
+                | StreamStop::TextRepeated { .. },
+            )
+            | None => {}
         }
         match result {
             Err(AgentError::Model(model::ModelError::Stream {
@@ -158,8 +165,8 @@ impl CutKind {
 /// for a stream that ended any other way (a broken one is held by
 /// [`StreamBreak::of`]).
 pub(super) fn held_cut(stream: &StreamOutcome) -> Option<StreamBreak> {
-    let (code, message) = match (&stream.cut, &stream.result) {
-        (Some(RunCut::Silent { waited, output_started }), _) => (
+    let (code, message) = match (&stream.stop, &stream.result) {
+        (Some(StreamStop::Cut(RunCut::Silent { waited, output_started })), _) => (
             "silent",
             format!(
                 "no output from the stream for {} s{}; the run stopped waiting",
@@ -171,12 +178,19 @@ pub(super) fn held_cut(stream: &StreamOutcome) -> Option<StreamBreak> {
                 }
             ),
         ),
-        (Some(RunCut::ArgsLoop { copies, bytes, .. }), _) => (
+        (Some(StreamStop::Cut(RunCut::ArgsLoop { copies, bytes, .. })), _) => (
             "args_loop",
             format!("a call's arguments repeated one unit {copies} times over {bytes} bytes; the run stopped it"),
         ),
-        (None, Ok(()))
-            if stream.last_stop == Some(StopReason::MaxTokens) && !stream.calls.is_empty() =>
+        (
+            None
+            | Some(
+                StreamStop::ThinkingTooLong { .. }
+                | StreamStop::ThinkingRepeated { .. }
+                | StreamStop::TextRepeated { .. },
+            ),
+            Ok(()),
+        ) if stream.last_stop == Some(StopReason::MaxTokens) && !stream.calls.is_empty() =>
         {
             (
                 "length",
@@ -258,15 +272,15 @@ mod tests {
 
     #[test]
     fn each_way_a_reply_is_cut_has_its_kind() {
-        let silent = RunCut::Silent {
+        let silent = StreamStop::Cut(RunCut::Silent {
             waited: Duration::from_secs(180),
             output_started: true,
-        };
-        let looped = RunCut::ArgsLoop {
+        });
+        let looped = StreamStop::Cut(RunCut::ArgsLoop {
             id: "c1".into(),
             copies: 9,
             bytes: 600,
-        };
+        });
         let of = |result: &Result<(), AgentError>, stop, cut, calls| {
             CutKind::of(result, stop, cut, calls)
         };
