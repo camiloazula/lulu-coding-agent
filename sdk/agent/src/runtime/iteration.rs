@@ -98,10 +98,10 @@ async fn build_request<D: Deps>(
     // loop-guard stop one level down: the ceiling is taken once, so a
     // build repeated after an in-turn compaction keeps it. What the turn
     // has lowered for good (`thinking_ceiling`) holds beside it.
-    let once = std::mem::take(&mut run.state.once_ceiling);
-    run.state.last_once_ceiling = once;
+    let once = std::mem::take(&mut run.state.request.once_ceiling);
+    run.state.request.last_once_ceiling = once;
     let ceiling = once.lower_of(
-        run.state.thinking_ceiling,
+        run.state.request.thinking_ceiling,
         runner
             .effort
             .as_ref()
@@ -122,7 +122,7 @@ async fn build_request<D: Deps>(
             }
         }
     };
-    run.state.last_tool_choice = request.tool_choice;
+    run.state.request.last_tool_choice = request.tool_choice;
     // What the model is answering can call these, and no others: a list
     // of tools in a message to it names them.
     run.state.advertised = Advertised::of_request(&request.tools, &run.tools.defs);
@@ -158,12 +158,13 @@ async fn read_reply<D: Deps>(
         &capabilities_core::budget::effective_plan(runner.model.as_ref()),
         request.max_tokens,
     );
-    run.state.last_thinking_recovery = recovery;
+    run.state.request.last_thinking_recovery = recovery;
     // What it was sent, against what the session sent last: the request
     // built after an in-turn compaction is the one sent, so the build it
     // replaced is never recorded.
     let what_sent = run
         .state
+        .sent
         .last_sent
         .lock()
         .recover_poisoned()
@@ -181,7 +182,10 @@ async fn read_reply<D: Deps>(
     // output's allowance growing with what the engine has to read.
     let budget = super::stream_watch::StreamBudget::of(
         &runner.model.settings(),
-        run.state.request_count.count(runner.model.name(), sent),
+        run.state
+            .sent
+            .request_count
+            .count(runner.model.name(), sent),
     );
     let mut stream = consume_stream(
         runner,
@@ -189,7 +193,7 @@ async fn read_reply<D: Deps>(
             request,
             think_limit,
             budget,
-            prior: &run.state.continued_text,
+            prior: &run.state.carried.continued_text,
         },
         span,
         &run.events,
@@ -206,7 +210,7 @@ async fn read_reply<D: Deps>(
     let salvaged = took_text_for_a_call(run, &stream);
     // Tags in the text are a quote only where the run put a call back: a
     // reply the server delivered no call for is judged as any other.
-    run.state.call_text_restored = salvaged && !stream.calls.is_empty();
+    run.state.carried.call_text_restored = salvaged && !stream.calls.is_empty();
     if salvaged {
         tracing::warn!(
             run_id = %run.state.run_id,
@@ -249,7 +253,12 @@ async fn account_reply<D: Deps>(
             model::ModelError::ServerOutOfMemory { .. }
         ))
     ) {
-        let count = |estimate| run.state.request_count.count(runner.model.name(), estimate);
+        let count = |estimate| {
+            run.state
+                .sent
+                .request_count
+                .count(runner.model.name(), estimate)
+        };
         learn_memory_limit(runner, count(sent), count(size.floor));
     } else {
         let held = count_request(run, size.split, reported).await;
@@ -262,7 +271,11 @@ async fn account_reply<D: Deps>(
     // usage takes the corrected estimate of what was sent.
     let mut usage = stream.usage_delta.clone();
     if stream.cut_without_input() {
-        let estimate = run.state.request_count.count(runner.model.name(), sent);
+        let estimate = run
+            .state
+            .sent
+            .request_count
+            .count(runner.model.name(), sent);
         let input_tokens = u32::try_from(estimate).unwrap_or(u32::MAX);
         usage.input_tokens = input_tokens;
         run.state.record_usage(&model::Usage {
@@ -311,16 +324,16 @@ async fn count_request<D: Deps>(
     let model = run.runner.model.name();
     let window = capabilities_core::budget::effective_window(run.runner.model.as_ref());
     let state = &mut run.state;
-    let (tokens, held) = match state.request_count.observe(model, sent, reported) {
+    let (tokens, held) = match state.sent.request_count.observe(model, sent, reported) {
         Observed::Counted { tokens } => {
             // The server serves more than lulu thought: the session
             // reads the limits again after the turn.
             if window > 0 && tokens > window {
-                state.request_count.note_beyond_window(model);
+                state.sent.request_count.note_beyond_window(model);
             }
             (tokens, Some(tokens))
         }
-        Observed::Unreported => (state.request_count.count(model, sent), None),
+        Observed::Unreported => (state.sent.request_count.count(model, sent), None),
         Observed::Cut { expected, reported } => {
             tracing::warn!(
                 expected,
@@ -331,8 +344,8 @@ async fn count_request<D: Deps>(
             // the first time its result is shed.
             run.history
                 .shed_tail_tool_results(0, &mut |shed| state.memory.on_shed(shed));
-            if !state.prompt_cut_named {
-                state.prompt_cut_named = true;
+            if !state.sent.prompt_cut_named {
+                state.sent.prompt_cut_named = true;
                 run.events
                     .send(RunEvent::PromptCut { expected, reported })
                     .await;

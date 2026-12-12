@@ -59,7 +59,7 @@ async fn text_policies<D: Deps>(
     // later retry (a veto's rewrite, a nudge's answer) starting clean.
     let text = format!(
         "{}{reply_text}",
-        std::mem::take(&mut run.state.continued_text)
+        std::mem::take(&mut run.state.carried.continued_text)
     );
     retry_malformed_call(run, &text).await?;
     nudge_stall(run, last_stop.clone(), &text).await?;
@@ -134,12 +134,12 @@ async fn continue_after_max_tokens<D: Deps>(
         // Only reasoning was written: nothing to continue, and the same
         // effort would spend the same budget the same way.
         let reasoning_only = reply_text.trim().is_empty();
-        run.state.once_ceiling = if reasoning_only {
+        run.state.request.once_ceiling = if reasoning_only {
             crate::effort::Ceiling::Off
         } else {
             crate::effort::Ceiling::Unlowered
         };
-        run.state.continued_text.push_str(reply_text);
+        run.state.carried.continued_text.push_str(reply_text);
         tracing::info!(
             run_id,
             step = iteration_n,
@@ -174,11 +174,11 @@ async fn retry_malformed_call<D: Deps>(
     // put back (`quoted_call`): that is a quote the server took for a
     // call, which is how the answer reads whole.
     if run.state.budgets.malformed_tool_retries < MALFORMED_TOOL_RETRY_LIMIT
-        && !run.state.call_text_restored
+        && !run.state.carried.call_text_restored
         && looks_like_tool_call(text)
     {
         run.state.budgets.malformed_tool_retries += 1;
-        run.state.next_tool_choice = ToolChoice::Required;
+        run.state.request.tool_choice = ToolChoice::Required;
         // The tools the request it answers advertised: it is told to call
         // only what it can see, not every tool the run has registered.
         let available = run.state.advertised.list();
@@ -236,7 +236,7 @@ async fn nudge_stall<D: Deps>(
         }
         run.state.budgets.stall_nudges += 1;
         run.state.budgets.ran_since_stall_nudge = 0;
-        run.state.next_tool_choice = ToolChoice::Required;
+        run.state.request.tool_choice = ToolChoice::Required;
         record_stall(run, signal, text).await;
         // A `ToolUse` stop can carry no text at all.
         backfill_placeholder(&mut run.history);

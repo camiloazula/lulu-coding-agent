@@ -94,7 +94,7 @@ pub(super) fn record_reply<D: Deps>(run: &mut OpenRun<'_, D>, reply: &mut Reply)
     run.history
         .push(build_assistant_message(thinking, text, &reply.calls));
     if !reply.calls.is_empty() {
-        run.state.continued_text.clear();
+        run.state.carried.continued_text.clear();
         run.state.sent_back.moved_on();
     }
 }
