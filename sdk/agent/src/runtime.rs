@@ -74,6 +74,7 @@ mod tool_dispatch;
 mod tool_gate;
 mod tool_recovery;
 mod tool_result;
+mod truncated;
 mod turn_history;
 mod turn_start;
 mod work_ledger;

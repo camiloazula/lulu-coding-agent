@@ -46,6 +46,7 @@ pub(super) async fn request_reply<D: Deps>(
         calls,
         last_stop,
         stop,
+        cut_ending: None,
     })
 }
 

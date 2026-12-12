@@ -530,7 +530,6 @@ expect-min_ident_chars	sdk/agent/src/runtime/polling.rs	1
 expect-min_ident_chars	sdk/agent/src/runtime/progress_scrub.rs	1
 expect-min_ident_chars	sdk/agent/src/runtime/repetition.rs	1
 expect-min_ident_chars	sdk/agent/src/runtime/request.rs	1
-expect-min_ident_chars	sdk/agent/src/runtime/run_loop.rs	1
 expect-min_ident_chars	sdk/agent/src/runtime/sent.rs	1
 expect-min_ident_chars	sdk/agent/src/runtime/stream.rs	1
 expect-min_ident_chars	sdk/agent/src/runtime/stream_break.rs	1
@@ -842,7 +841,6 @@ expect-too_many_lines	sdk/agent/src/mcp_config/form.rs	1
 expect-too_many_lines	sdk/agent/src/runtime/finish.rs	1
 expect-too_many_lines	sdk/agent/src/runtime/iteration.rs	1
 expect-too_many_lines	sdk/agent/src/runtime/request_cycle.rs	1
-expect-too_many_lines	sdk/agent/src/runtime/run_loop.rs	1
 expect-too_many_lines	sdk/agent/src/runtime/stream.rs	1
 expect-too_many_lines	sdk/agent/src/runtime/tests.rs	1
 expect-too_many_lines	sdk/agent/src/runtime/tests/thinking_cutoff/limits.rs	1

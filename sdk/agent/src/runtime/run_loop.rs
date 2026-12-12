@@ -1,41 +1,23 @@
 use std::ops::ControlFlow;
 
-use super::cut_reply::{split_whole_calls, CutKind};
-use super::ending::{close, Ending, FailedAt, LoopStep};
-use super::final_report::{
-    check_iteration_budget, end_with_summary, held_results, REPORT_REQUEST_LIMIT,
-};
+use super::cut_reply::{settle_cut, CutEnding};
+use super::ending::{close, Ending, LoopStep};
+use super::final_report::{check_iteration_budget, take_report};
 use super::finish::{end_incomplete, handle_return_output, handle_terminal_text};
 use super::in_turn_compaction::recover_overflow;
-use super::incomplete::{IncompleteReason, TurnIncomplete};
 use super::iteration::request_reply;
 use super::open_run::{open, OpenRun, Opened, RunStart};
 use super::reply::Reply;
 use super::request::build_assistant_message;
 use super::resume::run_resumed_calls;
-use super::stream::{call_by_id, StreamedCall};
+use super::stream::StreamedCall;
 use super::thinking_stop::recover_thinking;
 use super::tool_calls::{run_tool_calls, settle_batch};
 use super::tool_dispatch::resolve_tool_name;
 use super::tool_recovery::recover_tool_call;
-use super::turn_history::{backfill_placeholder, RunMessages};
-use super::{
-    AgentError, Deps, RunEvent, RunnerCore, CUT_REPLY_LIMIT, RECOVERED_CALL_LIMIT, RUN_LOOP_NAME,
-    TRUNCATED_RESEND_LIMIT,
-};
-
-/// Whether a stream ended because it broke in the middle of a tool call: it
-/// stopped before the call's arguments were whole, or the server said the
-/// call did not parse.
-fn is_truncated(result: &Result<(), AgentError>) -> bool {
-    matches!(
-        result,
-        Err(AgentError::Model(model::ModelError::Stream {
-            kind: model::StreamErrorKind::Truncated | model::StreamErrorKind::BrokenCall,
-            ..
-        }))
-    )
-}
+use super::truncated::{settle_error, settle_truncated};
+use super::turn_history::RunMessages;
+use super::{AgentError, Deps, RunnerCore, RECOVERED_CALL_LIMIT};
 
 /// Drive one run from its start to its end: open it, go round the loop
 /// (a resumed run's deferred calls first, then one iteration a pass) until
@@ -76,8 +58,6 @@ async fn iterate<D: Deps>(run: &mut OpenRun<'_, D>) -> LoopStep {
 
 /// The stages of an iteration, in order. Each goes on to the next or breaks
 /// with the loop's next step.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn iteration_stages<D: Deps>(run: &mut OpenRun<'_, D>) -> ControlFlow<LoopStep> {
     let runner = run.runner;
     // The structured-output finish tool's name (`_return_output`). Used for
@@ -85,230 +65,25 @@ async fn iteration_stages<D: Deps>(run: &mut OpenRun<'_, D>) -> ControlFlow<Loop
     // below.
     let finish_tool = runner.finish_tool_name;
     check_iteration_budget(run).await?;
-    let iteration_n = run.state.iteration;
     // Phase 1 — the request and its reply, read off the stream (see
     // [`request_reply`]).
     let reply = request_reply(run).await?;
     let reply = recover_thinking(run, reply).await?;
     let reply = recover_overflow(run, reply).await?;
+    if let Some(why) = run.state.reporting {
+        return ControlFlow::Break(take_report(run, why, reply).await);
+    }
+    let reply = settle_cut(run, reply).await?;
+    let reply = settle_truncated(run, reply).await?;
     let Reply {
         span: iter_span,
-        result: mut stream_result,
         text: text_buf,
         thinking: think_blocks,
         mut calls,
         last_stop,
-        stop: run_stop,
-    } = reply;
-
-    // The report the turn is asked for when it is out of steps
-    // (`final_report`): its text is the turn's last message and the
-    // turn ends incomplete. A call the model makes anyway is held and
-    // answered, and it is asked once more; a request that failed, or a
-    // reply that still has no text, ends the turn on the summary the
-    // run writes itself.
-    // How the reply was cut while a call was being written, if it
-    // was (see `cut_reply`). It is read first so the report below
-    // never takes a half-written call, or the text of a silenced
-    // stream, for what the model meant.
-    let cut_kind = CutKind::of(
-        &stream_result,
-        last_stop.as_ref(),
-        run_stop.as_ref(),
-        !calls.is_empty(),
-    );
-    if let Some(why) = run.state.reporting {
-        // A cut reply keeps the calls that arrived whole (held, like
-        // any call after the report was asked for); the call it was
-        // writing is gone, not sent back with arguments it never
-        // finished. What it wrote of a report is not the report: a
-        // reply cut short has no end (the run writes the summary).
-        let cut_reply = stream_result.is_ok() && cut_kind.is_some();
-        if let (true, Some(kind)) = (cut_reply, &cut_kind) {
-            let looped = match kind {
-                CutKind::Looped { id } => Some(id.as_str()),
-                _ => None,
-            };
-            let (whole, lost) = split_whole_calls(run, &calls, looped);
-            tracing::warn!(
-                run_id = %run.state.run_id,
-                step = iteration_n,
-                kept = whole.len(),
-                dropped = %lost.join(", "),
-                cut = ?kind,
-                "the report was cut while a tool call was being written"
-            );
-            calls.retain(|call| whole.contains(&call.id));
-        }
-        if stream_result.is_ok() && !cut_reply && calls.is_empty() && !text_buf.trim().is_empty() {
-            run.history
-                .push(build_assistant_message(think_blocks, text_buf, &[]));
-            let ending = TurnIncomplete {
-                reason: why.reason(),
-                promised: why.promised(),
-                recovery_spent: run.state.recovering,
-            };
-            return ControlFlow::Break(LoopStep::End(Ending::Incomplete(
-                end_incomplete(run, ending).await,
-            )));
-        }
-        if stream_result.is_ok() && !calls.is_empty() {
-            run.history
-                .push(build_assistant_message(think_blocks, text_buf, &calls));
-            run.history.push(held_results(&calls, why));
-            if run.state.report_requests < REPORT_REQUEST_LIMIT {
-                return ControlFlow::Break(LoopStep::Again);
-            }
-        } else if stream_result.is_ok() {
-            run.history
-                .push(build_assistant_message(think_blocks, text_buf, &[]));
-            backfill_placeholder(&mut run.history);
-        }
-        return ControlFlow::Break(LoopStep::End(end_with_summary(run, why).await));
-    }
-
-    // The reply was cut while a call was being written (the length
-    // limit, a connection that dropped, a silent stream, a call whose
-    // arguments looped): the calls that arrived whole are kept and
-    // the rest never ran. The same request is never sent again for
-    // it, since it would be cut the same way (`cut_reply`).
-    let mut cut_ending = None;
-    match cut_kind {
-        // Only a request that ended uncut starts the count again: a
-        // broken-call error or a retry after an overflow is not one.
-        None if stream_result.is_ok() => run.state.budgets.reset_cuts(),
-        None => {}
-        Some(kind) => {
-            let looped = match &kind {
-                CutKind::Looped { id } => Some(id.clone()),
-                _ => None,
-            };
-            let (whole, lost) = split_whole_calls(run, &calls, looped.as_deref());
-            // A connection that dropped with nothing whole to keep is
-            // not the model's doing: the request is sent again, once
-            // (just below).
-            if kind != CutKind::Dropped || !whole.is_empty() {
-                let reason = run.state.budgets.count_cut(kind.reason());
-                let spent = run.state.budgets.cuts_in_a_row >= CUT_REPLY_LIMIT;
-                let looped_tool = looped
-                    .as_ref()
-                    .and_then(|id| call_by_id(&calls, id))
-                    .map(|call| call.name.as_str());
-                let note = kind.note(whole.len(), &lost, looped_tool);
-                tracing::warn!(
-                    run_id = %run.state.run_id,
-                    step = iteration_n,
-                    kept = whole.len(),
-                    dropped = %lost.join(", "),
-                    cut = ?kind,
-                    "the reply was cut while a tool call was being written; going on without that call"
-                );
-                calls.retain(|call| whole.contains(&call.id));
-                stream_result = Ok(());
-                let ending = TurnIncomplete {
-                    reason,
-                    promised: lost.join(", "),
-                    recovery_spent: run.state.recovering,
-                };
-                if calls.is_empty() {
-                    // Nothing to run: what it wrote stays, with no
-                    // call, and it is told.
-                    run.history
-                        .push(build_assistant_message(think_blocks, text_buf, &[]));
-                    backfill_placeholder(&mut run.history);
-                    if spent {
-                        return ControlFlow::Break(LoopStep::End(Ending::Incomplete(
-                            end_incomplete(run, ending).await,
-                        )));
-                    }
-                    // The next request is this one's again, told.
-                    run.state.next_tool_choice = run.state.last_tool_choice;
-                    run.state.once_ceiling = run.state.last_once_ceiling;
-                    super::finish::nudge(run, crate::NudgeKind::CallCut, note).await;
-                    return ControlFlow::Break(LoopStep::Again);
-                }
-                cut_ending = Some((ending, note, spent));
-            }
-        }
-    }
-
-    // The stream broke in the middle of a tool call, so the call's
-    // arguments never arrived whole, or the server said the model's
-    // call did not parse and kept it back. Send the same request once
-    // more; broken again, the turn ends incomplete instead of in an error.
-    // The broken reply is never recorded: its call has no result.
-    if is_truncated(&stream_result) {
-        let calling = calls
-            .iter()
-            .map(|call| call.name.as_str())
-            .collect::<Vec<_>>()
-            .join(", ");
-        if run.state.budgets.truncated_resends < TRUNCATED_RESEND_LIMIT {
-            run.state.budgets.truncated_resends += 1;
-            run.state.next_tool_choice = run.state.last_tool_choice;
-            run.state.once_ceiling = run.state.last_once_ceiling;
-            tracing::warn!(
-                run_id = %run.state.run_id,
-                step = iteration_n,
-                tools = %calling,
-                "the stream broke during a tool call; sending the request again"
-            );
-            // The text streamed before the call is streamed again by
-            // the retry: mark this copy a draft.
-            if !text_buf.trim().is_empty() {
-                run.events
-                    .send(RunEvent::FinishRejected {
-                        capability: RUN_LOOP_NAME.to_string(),
-                        reason: "the stream broke during a tool call; sending the request again"
-                            .to_string(),
-                        // This stream's text only, as a thinking
-                        // cut's is.
-                        draft_bytes: Some(text_buf.len()),
-                    })
-                    .await;
-            }
-            // The same request goes again, nothing added: the calls
-            // it was writing are discarded, and the trace says so.
-            run.events
-                .send(RunEvent::Nudged {
-                    kind: crate::NudgeKind::Resent,
-                    text: None,
-                    calls: calls.iter().map(|call| call.name.clone()).collect(),
-                })
-                .await;
-            return ControlFlow::Break(LoopStep::Again);
-        }
-        // Keep what it wrote, without the broken call, so the history
-        // it returns stays valid.
-        run.history
-            .push(build_assistant_message(think_blocks, text_buf, &[]));
-        backfill_placeholder(&mut run.history);
-        let ending = TurnIncomplete {
-            reason: IncompleteReason::Truncated,
-            promised: calling,
-            recovery_spent: run.state.recovering,
-        };
-        return ControlFlow::Break(LoopStep::End(Ending::Incomplete(
-            end_incomplete(run, ending).await,
-        )));
-    }
-
-    // The run ends on the stream's error through `close`, which awaits
-    // the teardown before it returns the error: a plain `?` here would
-    // leave cleanup to the unawaited `Drop` path (best-effort, detached,
-    // cancellation-only by design) for what is usually a routine
-    // HTTP/rate-limit/stream error rather than a cancellation.
-    if let Err(e) = stream_result {
-        // An overflow that ends the turn after a pass ran says what
-        // became of the pass, as a refusal before sending does.
-        let e = match (&e, run.state.in_turn_pass.refusal_words()) {
-            (AgentError::Model(model::ModelError::ContextOverflow { .. }), Some(pass)) => {
-                AgentError::Budget(super::request_cycle::overflow_after_pass(pass))
-            }
-            _ => e,
-        };
-        return ControlFlow::Break(LoopStep::End(Ending::failed(e, FailedAt::Stream)));
-    }
+        cut_ending,
+        ..
+    } = settle_error(run, reply)?;
 
     // Tolerant text-tool-call recovery: a weak model sometimes emits a
     // tool call as TEXT (`<tool_call>{…}</tool_call>` or a fenced `json`
@@ -379,7 +154,12 @@ async fn iteration_stages<D: Deps>(run: &mut OpenRun<'_, D>) -> ControlFlow<Loop
     // The calls that arrived whole have run and their results are in:
     // now the model is told what was cut, or, for the second cut in a
     // row, the turn ends incomplete with those results kept.
-    if let Some((ending, note, spent)) = cut_ending {
+    if let Some(CutEnding {
+        ending,
+        note,
+        spent,
+    }) = cut_ending
+    {
         if spent {
             return ControlFlow::Break(LoopStep::End(Ending::Incomplete(
                 end_incomplete(run, ending).await,

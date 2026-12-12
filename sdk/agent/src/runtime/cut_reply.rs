@@ -24,17 +24,23 @@
 //! incomplete, with the results of the calls that ran kept.
 
 use std::collections::HashSet;
+use std::ops::ControlFlow;
 use std::time::Duration;
 
 use model::StopReason;
 
-use super::incomplete::IncompleteReason;
+use super::ending::{Ending, LoopStep};
+use super::finish::end_incomplete;
+use super::incomplete::{IncompleteReason, TurnIncomplete};
 use super::open_run::OpenRun;
 use super::quoted_call::names_a_real_tool;
-use super::stream::{StreamOutcome, StreamStop, StreamedCall};
+use super::reply::Reply;
+use super::request::build_assistant_message;
+use super::stream::{call_by_id, StreamOutcome, StreamStop, StreamedCall};
 use super::stream_break::StreamBreak;
 use super::tool_dispatch::resolve_tool_name;
-use super::{AgentError, Deps};
+use super::turn_history::backfill_placeholder;
+use super::{AgentError, Deps, CUT_REPLY_LIMIT};
 
 /// Why the run itself stopped a stream.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -255,6 +261,89 @@ pub(super) fn split_whole_calls<D: Deps>(
         }
     }
     (whole, lost)
+}
+
+/// What a cut with whole calls to run comes to once they have run: the turn
+/// ends incomplete on `ending` when the cuts are `spent`, or the model is
+/// told `note`.
+pub(super) struct CutEnding {
+    pub(super) ending: TurnIncomplete,
+    pub(super) note: String,
+    pub(super) spent: bool,
+}
+
+/// The reply was cut while a call was being written (the length
+/// limit, a connection that dropped, a silent stream, a call whose
+/// arguments looped): the calls that arrived whole are kept and
+/// the rest never ran. The same request is never sent again for
+/// it, since it would be cut the same way (`cut_reply`).
+pub(super) async fn settle_cut<D: Deps>(
+    run: &mut OpenRun<'_, D>,
+    mut reply: Reply,
+) -> ControlFlow<LoopStep, Reply> {
+    match reply.cut_kind() {
+        // Only a request that ended uncut starts the count again: a
+        // broken-call error or a retry after an overflow is not one.
+        None if reply.result.is_ok() => run.state.budgets.reset_cuts(),
+        None => {}
+        Some(kind) => {
+            let looped = match &kind {
+                CutKind::Looped { id } => Some(id.clone()),
+                _ => None,
+            };
+            let (whole, lost) = split_whole_calls(run, &reply.calls, looped.as_deref());
+            // A connection that dropped with nothing whole to keep is
+            // not the model's doing: the request is sent again, once
+            // (`settle_truncated`, the next stage).
+            if kind != CutKind::Dropped || !whole.is_empty() {
+                let reason = run.state.budgets.count_cut(kind.reason());
+                let spent = run.state.budgets.cuts_in_a_row >= CUT_REPLY_LIMIT;
+                let looped_tool = looped
+                    .as_ref()
+                    .and_then(|id| call_by_id(&reply.calls, id))
+                    .map(|call| call.name.as_str());
+                let note = kind.note(whole.len(), &lost, looped_tool);
+                tracing::warn!(
+                    run_id = %run.state.run_id,
+                    step = run.state.iteration,
+                    kept = whole.len(),
+                    dropped = %lost.join(", "),
+                    cut = ?kind,
+                    "the reply was cut while a tool call was being written; going on without that call"
+                );
+                reply.calls.retain(|call| whole.contains(&call.id));
+                reply.result = Ok(());
+                let ending = TurnIncomplete {
+                    reason,
+                    promised: lost.join(", "),
+                    recovery_spent: run.state.recovering,
+                };
+                if reply.calls.is_empty() {
+                    // Nothing to run: what it wrote stays, with no
+                    // call, and it is told.
+                    run.history
+                        .push(build_assistant_message(reply.thinking, reply.text, &[]));
+                    backfill_placeholder(&mut run.history);
+                    if spent {
+                        return ControlFlow::Break(LoopStep::End(Ending::Incomplete(
+                            end_incomplete(run, ending).await,
+                        )));
+                    }
+                    // The next request is this one's again, told.
+                    run.state.next_tool_choice = run.state.last_tool_choice;
+                    run.state.once_ceiling = run.state.last_once_ceiling;
+                    super::finish::nudge(run, crate::NudgeKind::CallCut, note).await;
+                    return ControlFlow::Break(LoopStep::Again);
+                }
+                reply.cut_ending = Some(CutEnding {
+                    ending,
+                    note,
+                    spent,
+                });
+            }
+        }
+    }
+    ControlFlow::Continue(reply)
 }
 
 #[cfg(test)]

@@ -17,11 +17,15 @@ use std::ops::ControlFlow;
 
 use model::{Message, Part, Role, ToolChoice};
 
+use super::cut_reply::{split_whole_calls, CutKind};
 use super::ending::{Ending, LoopStep};
 use super::finish::end_incomplete;
 use super::incomplete::{IncompleteReason, TurnIncomplete};
 use super::open_run::OpenRun;
+use super::reply::Reply;
+use super::request::build_assistant_message;
 use super::stream::StreamedCall;
+use super::turn_history::backfill_placeholder;
 use super::{Deps, RunEvent};
 
 /// How many requests the report may take: the one, and one more after a call
@@ -190,6 +194,72 @@ fn fallback_report(why: ReportFor, done: &[String]) -> String {
         "What is left is not known: the request is still open. Send a message to go on from here.",
     );
     text
+}
+
+/// The report the turn is asked for when it is out of steps: its text is
+/// the turn's last message and the turn ends incomplete. A call the model
+/// makes anyway is held and answered, and it is asked once more; a request
+/// that failed, or a reply that still has no text, ends the turn on the
+/// summary the run writes itself.
+pub(super) async fn take_report<D: Deps>(
+    run: &mut OpenRun<'_, D>,
+    why: ReportFor,
+    mut reply: Reply,
+) -> LoopStep {
+    // How the reply was cut while a call was being written, if it
+    // was (see `cut_reply`). It is read first so the report
+    // never takes a half-written call, or the text of a silenced
+    // stream, for what the model meant.
+    let cut_kind = reply.cut_kind();
+    // A cut reply keeps the calls that arrived whole (held, like
+    // any call after the report was asked for); the call it was
+    // writing is gone, not sent back with arguments it never
+    // finished. What it wrote of a report is not the report: a
+    // reply cut short has no end (the run writes the summary).
+    let cut_reply = reply.result.is_ok() && cut_kind.is_some();
+    if let (true, Some(kind)) = (cut_reply, &cut_kind) {
+        let looped = match kind {
+            CutKind::Looped { id } => Some(id.as_str()),
+            _ => None,
+        };
+        let (whole, lost) = split_whole_calls(run, &reply.calls, looped);
+        tracing::warn!(
+            run_id = %run.state.run_id,
+            step = run.state.iteration,
+            kept = whole.len(),
+            dropped = %lost.join(", "),
+            cut = ?kind,
+            "the report was cut while a tool call was being written"
+        );
+        reply.calls.retain(|call| whole.contains(&call.id));
+    }
+    if reply.result.is_ok() && !cut_reply && reply.calls.is_empty() && !reply.text.trim().is_empty()
+    {
+        run.history
+            .push(build_assistant_message(reply.thinking, reply.text, &[]));
+        let ending = TurnIncomplete {
+            reason: why.reason(),
+            promised: why.promised(),
+            recovery_spent: run.state.recovering,
+        };
+        return LoopStep::End(Ending::Incomplete(end_incomplete(run, ending).await));
+    }
+    if reply.result.is_ok() && !reply.calls.is_empty() {
+        run.history.push(build_assistant_message(
+            reply.thinking,
+            reply.text,
+            &reply.calls,
+        ));
+        run.history.push(held_results(&reply.calls, why));
+        if run.state.report_requests < REPORT_REQUEST_LIMIT {
+            return LoopStep::Again;
+        }
+    } else if reply.result.is_ok() {
+        run.history
+            .push(build_assistant_message(reply.thinking, reply.text, &[]));
+        backfill_placeholder(&mut run.history);
+    }
+    LoopStep::End(end_with_summary(run, why).await)
 }
 
 #[cfg(test)]
