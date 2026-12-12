@@ -20,7 +20,7 @@ use super::finish::end_incomplete;
 use super::incomplete::{IncompleteReason, TurnIncomplete};
 use super::open_run::OpenRun;
 use super::stream::StreamedCall;
-use super::{Deps, RunEvent, TypedOutput};
+use super::{Deps, RunEvent};
 
 /// How many requests the report may take: the one, and one more after a call
 /// it made anyway was held (or a retry the loop makes on its own, a thought
@@ -100,10 +100,7 @@ pub(super) fn held_results(calls: &[StreamedCall], why: ReportFor) -> Message {
 /// the end of the conversation. The history ends on a user message (the
 /// tool results), which the instruction follows as the gathering notice
 /// does.
-pub(super) async fn begin_report<D: Deps, O: TypedOutput>(
-    run: &mut OpenRun<'_, D, O>,
-    why: ReportFor,
-) {
+pub(super) async fn begin_report<D: Deps>(run: &mut OpenRun<'_, D>, why: ReportFor) {
     let state = &mut run.state;
     tracing::warn!(
         run_id = %state.run_id,
@@ -122,10 +119,7 @@ pub(super) async fn begin_report<D: Deps, O: TypedOutput>(
 /// No report came from the model (the request failed, or it kept calling
 /// tools, or wrote nothing): write one from what the run recorded, show it
 /// as the model's last words and end the turn incomplete.
-pub(super) async fn end_with_summary<D: Deps, O: TypedOutput>(
-    run: &mut OpenRun<'_, D, O>,
-    why: ReportFor,
-) {
+pub(super) async fn end_with_summary<D: Deps>(run: &mut OpenRun<'_, D>, why: ReportFor) {
     tracing::warn!(
         run_id = %run.state.run_id,
         reason = why.reason().as_str(),

@@ -2,16 +2,17 @@ use std::hash::{Hash, Hasher};
 
 use capabilities_core::{history, ToolIdentity};
 
+use super::context::bind_tool;
 use super::lifecycle::append_history_event;
 use super::open_run::OpenRun;
 use super::tool_dispatch::PreparedCall;
-use super::{Deps, RunEvent, Runner, TypedOutput};
+use super::{Deps, RunEvent, RunnerCore};
 
 /// Apply post-tool hooks, journal and emit the display envelope, then
 /// enforce the history offload policy. The returned hash always describes
 /// the raw pre-offload result.
-pub(super) async fn finalize_tool_result<D: Deps, O: TypedOutput>(
-    run: &OpenRun<'_, D, O>,
+pub(super) async fn finalize_tool_result<D: Deps>(
+    run: &OpenRun<'_, D>,
     call: &PreparedCall<'_>,
     mut result: String,
     freshness_basis: capabilities_core::spill::FreshnessBasis,
@@ -27,7 +28,7 @@ pub(super) async fn finalize_tool_result<D: Deps, O: TypedOutput>(
     // `after_tool` hook can match a result to the call it came from.
     let context = run.hook_ctx().map(|mut context| {
         context.tool_call_id = std::sync::Arc::from(call_id);
-        runner.bind_tool(&mut context, name);
+        bind_tool(runner, &mut context, name);
         context
     });
     // Web text is evidence, never instructions (#388): marked after every
@@ -133,7 +134,7 @@ pub(super) async fn finalize_tool_result<D: Deps, O: TypedOutput>(
 /// Whether `name`'s results are text written outside the session: the
 /// tool declares it (`Tool::external_content`), or it has a canonical web
 /// identity, the floor that covers a host's own `web_search`.
-fn carries_external_content<D: Deps, O: TypedOutput>(runner: &Runner<D, O>, name: &str) -> bool {
+fn carries_external_content<D: Deps>(runner: &RunnerCore<D>, name: &str) -> bool {
     runner
         .tools
         .iter()
@@ -144,10 +145,7 @@ fn carries_external_content<D: Deps, O: TypedOutput>(runner: &Runner<D, O>, name
 
 /// The keys of `name`'s result `data` that only a frontend shows
 /// ([`model::ToolDef::display_only`]); none for a tool not registered.
-fn display_only_keys<D: Deps, O: TypedOutput>(
-    runner: &Runner<D, O>,
-    name: &str,
-) -> Vec<&'static str> {
+fn display_only_keys<D: Deps>(runner: &RunnerCore<D>, name: &str) -> Vec<&'static str> {
     runner
         .tools
         .iter()
@@ -161,8 +159,8 @@ fn display_only_keys<D: Deps, O: TypedOutput>(
 /// Matched by file name, unique per run and call, so an absolute and a
 /// workspace-relative path find the same entry; a path outside the
 /// session's tool cache is never looked up.
-fn reads_external_spill<D: Deps, O: TypedOutput>(
-    runner: &Runner<D, O>,
+fn reads_external_spill<D: Deps>(
+    runner: &RunnerCore<D>,
     context: &capabilities_core::CapabilityContext,
     name: &str,
     args: &serde_json::Value,

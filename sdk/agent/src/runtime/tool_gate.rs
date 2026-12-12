@@ -1,7 +1,8 @@
 use super::capability_set::{GateCall, GateOutcome};
+use super::context::bind_tool;
 use super::open_run::OpenRun;
 use super::tool_dispatch::{tool_label, PreparedCall};
-use super::{Deps, RunEvent, TypedOutput};
+use super::{Deps, RunEvent};
 
 /// Authorize one tool call through the capability gate phases (see
 /// [`super::CapabilitySet`]'s `gate`). `decision` is the caller's answer
@@ -10,8 +11,8 @@ use super::{Deps, RunEvent, TypedOutput};
 /// capability context no gate can run, so a writable call is denied
 /// (fail-safe) and a read-only one is allowed.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) async fn authorize_tool_call<D: Deps, O: TypedOutput>(
-    run: &OpenRun<'_, D, O>,
+pub(super) async fn authorize_tool_call<D: Deps>(
+    run: &OpenRun<'_, D>,
     call: &mut PreparedCall<'_>,
     read_only: bool,
 ) -> GateOutcome {
@@ -47,7 +48,7 @@ pub(super) async fn authorize_tool_call<D: Deps, O: TypedOutput>(
                 .map(|t| t.def.guarded.clone())
                 .unwrap_or_default();
             // What the tool belongs to, and the name it has at home.
-            runner.bind_tool(&mut context, name);
+            bind_tool(runner, &mut context, name);
             // Whether the arguments decode into the tool's argument type
             // is asked of the tool itself once the pure gates have
             // settled them: a call that can never run is not put to

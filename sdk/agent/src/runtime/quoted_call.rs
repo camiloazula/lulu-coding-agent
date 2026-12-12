@@ -20,7 +20,7 @@ use serde_json::Value;
 use super::open_run::OpenRun;
 use super::stream::StreamOutcome;
 use super::tool_dispatch::resolve_tool_name;
-use super::{AgentError, Deps, TypedOutput, TRUNCATED_RESEND_LIMIT};
+use super::{AgentError, Deps, TRUNCATED_RESEND_LIMIT};
 
 /// lulu's rendering of a call the server parsed, in the form the quote had
 /// (`<function=NAME><parameter=KEY>VALUE</parameter></function>`, not
@@ -75,10 +75,7 @@ pub(super) fn restore_quoted_calls(stream: &mut StreamOutcome) {
 /// Whether a call to `name` is a real one: it names a tool the run has
 /// (one dispatch would run, loaded or not), after the alias resolution
 /// dispatch applies.
-pub(super) fn names_a_real_tool<D: Deps, O: TypedOutput>(
-    run: &OpenRun<'_, D, O>,
-    name: &str,
-) -> bool {
+pub(super) fn names_a_real_tool<D: Deps>(run: &OpenRun<'_, D>, name: &str) -> bool {
     let name = resolve_tool_name(run.runner, name);
     run.state.valid_tool_names.contains(name) || run.state.advertised.offers(name)
 }
@@ -92,10 +89,7 @@ pub(super) fn names_a_real_tool<D: Deps, O: TypedOutput>(
 /// again. So is a reply with no call delivered, the first time: the server
 /// keeps a broken real call's text back, and a preamble with nothing after
 /// it looks the same. Once the resend is spent, the text is the answer.
-pub(super) fn took_text_for_a_call<D: Deps, O: TypedOutput>(
-    run: &OpenRun<'_, D, O>,
-    stream: &StreamOutcome,
-) -> bool {
+pub(super) fn took_text_for_a_call<D: Deps>(run: &OpenRun<'_, D>, stream: &StreamOutcome) -> bool {
     let real = |name: &str| names_a_real_tool(run, name);
     matches!(
         &stream.result,
