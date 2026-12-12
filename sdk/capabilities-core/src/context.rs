@@ -144,7 +144,7 @@ pub struct CapabilityContext {
     pub tool_call_id: Arc<str>,
     /// The caller's decision for the call named by [`Self::tool_call_id`],
     /// set by the run loop for the `before_tool*` phases of a resumed run
-    /// (see `agent::Runner::resume`) and for the tool handler that runs the
+    /// (see `agent::RunRequest::resume`) and for the tool handler that runs the
     /// call. `None` for every call the caller has not answered, and outside
     /// a tool call. The approval gate honours it before any mode logic; a
     /// handler that asks its own approval (a skill's trust check) takes it

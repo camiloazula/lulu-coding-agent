@@ -647,9 +647,9 @@ pub enum RunEnd<O> {
     /// The model finished with this output.
     Output(O),
     /// The run stopped on tool calls that need the caller's decision. Answer
-    /// them with [`Runner::resume`], passing this run's
-    /// [`AgentResult::messages`] as the history: the unanswered tool calls at
-    /// its end are exactly these.
+    /// them with a [`RunRequest::resume`] over this run's
+    /// [`AgentResult::messages`], given to [`Runner::run_request`]: the
+    /// unanswered tool calls at the end of that history are exactly these.
     Deferred(Vec<DeferredCall>),
     /// The model stopped before finishing, after the loop's one retry for
     /// that cause: it announced an action and made no call, its reply was

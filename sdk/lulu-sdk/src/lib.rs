@@ -46,7 +46,7 @@
 //!     .build()?;
 //! let run = bundle
 //!     .runner
-//!     .run(bundle.stateless_context(), "shout hello", &[])
+//!     .run_request(bundle.stateless_context(), RunRequest::prompt("shout hello"))
 //!     .await?;
 //! if let RunEnd::Output(answer) = run.end {
 //!     println!("{answer}");
@@ -79,8 +79,8 @@ pub use tool_macro::{tool, ToolArgs, ToolResult};
 // through the op queue (`Agent`, `AgentOp` in, `AgentEvent` out).
 pub use agent::{
     AgentError, AgentEvent, AgentOp, AgentResult, ApprovalAnswer, CallDecision, Decision,
-    DeferredCall, IncompleteReason, Message, Part, Role, RunEnd, RunEvent, Runner, TurnIncomplete,
-    Usage,
+    DeferredCall, IncompleteReason, Message, Part, Role, RunEnd, RunEvent, RunRequest, Runner,
+    TurnIncomplete, Usage,
 };
 
 pub mod boot;
@@ -103,8 +103,8 @@ pub fn builder() -> AgentBuilder {
 pub mod prelude {
     pub use crate::{
         tool, Agent, AgentBuilder, AgentBundle, BackendProtocol, CapabilityContext, JsonSchema,
-        Message, ModelRef, ProviderConfig, ProviderName, RunEnd, RunEvent, StorageDirs, Tool,
-        ToolArgs, ToolDef, ToolResult,
+        Message, ModelRef, ProviderConfig, ProviderName, RunEnd, RunEvent, RunRequest, StorageDirs,
+        Tool, ToolArgs, ToolDef, ToolResult,
     };
 
     #[doc(hidden)]
