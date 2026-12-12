@@ -1,6 +1,7 @@
 //! Tests of cutting a saved turn's texts to their two ends, and of a shrink's last stage.
 
-#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
+use capabilities_core::TraceLine;
+
 use super::*;
 
 fn lines(range: std::ops::Range<usize>) -> String {
@@ -89,7 +90,7 @@ fn the_last_lines_are_cut_by_bytes_as_the_first_are() {
         .expect("a tail")
         .text
         .chars()
-        .all(|c| c == 'é' || c == '\n'));
+        .all(|ch| ch == 'é' || ch == '\n'));
 }
 
 #[test]
