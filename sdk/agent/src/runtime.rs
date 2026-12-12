@@ -32,6 +32,7 @@ mod args_repeat;
 mod bounce;
 mod bounds;
 mod builder;
+mod call_guards;
 mod call_memory;
 mod capability_set;
 mod context;
