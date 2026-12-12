@@ -11,6 +11,7 @@ use capabilities_core::workspace_fs::{resolve_existing, tool_path, ToolSpelling}
 use capabilities_core::{with_note, ShellScope, ToolIdentity};
 use model::{Decision, DeferredCall, Message, Part, Role};
 
+use super::call_guards::refusal_before_dispatch;
 use super::call_memory::{CallMemory, SameBody, Settling};
 use super::context::tool_hooks_skip;
 use super::cut_reply::CutEnding;
@@ -28,17 +29,16 @@ use super::tool_dispatch::{
     dispatch_tool_call, error_result, resolve_tool_name, CallOutcome, PreparedCall,
 };
 use super::work_ledger::canonical_json;
-use crate::Held;
 
 use super::{
     is_gathering_call, Deps, RunnerCore, REDUNDANT_RESULT_LIMIT, REDUNDANT_RESULT_MIN_BYTES,
-    REFUSED_CALL_STREAK_LIMIT, REPEATED_TOOL_CALL_LIMIT,
+    REFUSED_CALL_STREAK_LIMIT,
 };
 
 /// What the model reads when it repeats a call that has not changed, and
 /// what the earlier call returned when that is known (`summary`, one line).
 /// The call was not run again.
-fn repeat_refusal(name: &str, summary: Option<&str>) -> String {
+pub(super) fn repeat_refusal(name: &str, summary: Option<&str>) -> String {
     let said = format!(
         "repeated call: you already made this exact `{name}` call and nothing has changed \
          since, so it was not run again."
@@ -123,7 +123,7 @@ struct ShellRead<'a> {
 
 /// What the model reads when it reads the same file of a running job again:
 /// the call was not run.
-fn poll_refusal(path: &str, job: u32) -> String {
+pub(super) fn poll_refusal(path: &str, job: u32) -> String {
     format!(
         "you keep reading `{path}` while job {job} runs, so this was not run. Call `wait`: it \
          returns when the job ends, with its output. Or `stop` the job."
@@ -150,7 +150,7 @@ fn is_job_status(result: &str) -> bool {
 /// What the model reads when a gathering call that would only return what it
 /// has comes after `made` calls in a row that found nothing new. The call was
 /// not run.
-fn no_progress_refusal(made: u32) -> String {
+pub(super) fn no_progress_refusal(made: u32) -> String {
     format!(
         "you already have this, so it was not run: your last {made} read and search calls \
          found nothing new. Read something you have not seen yet, or answer with what you have."
@@ -159,7 +159,7 @@ fn no_progress_refusal(made: u32) -> String {
 
 /// What the model reads when `made` calls in a row found nothing new and
 /// gathering is over for now (the tools are no longer offered).
-fn gathering_stopped_refusal(made: u32) -> String {
+pub(super) fn gathering_stopped_refusal(made: u32) -> String {
     format!(
         "read and search calls are off for now: your last {made} found nothing new. Answer \
          with what you have, or make a change."
@@ -295,6 +295,11 @@ pub(super) async fn run_tool_calls<D: Deps>(
             continue;
         }
 
+        let facts = call_facts(run, &call);
+        if let Some(refusal) = refusal_before_dispatch(run, &call, &facts) {
+            batch.refuse(run, id, name, call.args, refusal).await;
+            continue;
+        }
         let CallFacts {
             sig: call_sig,
             identity,
@@ -302,114 +307,7 @@ pub(super) async fn run_tool_calls<D: Deps>(
             awaited,
             roots,
             cwd,
-        } = call_facts(run, &call);
-
-        // Gathering that brings nothing: after a streak of calls with
-        // nothing new, a call known beforehand to bring nothing (lines
-        // already returned) is not run, and a streak that reaches the
-        // stop ends gathering until the workspace changes. A call that
-        // goes on past the stop is a refused call for the loop below.
-        if gathers && !awaited && !run.state.memory.gate_is_waiting() {
-            let gather = Call {
-                tool: identity,
-                args: &call.args,
-                roots: &roots,
-                cwd: cwd.as_deref(),
-            };
-            let made = run.state.gathering.streak();
-            let refusal = if run.state.gathering.stopped() {
-                Some((Held::GatheringStopped, gathering_stopped_refusal(made)))
-            } else {
-                run.state
-                    .gathering
-                    .refuses(gather)
-                    .then(|| (Held::NoProgress, no_progress_refusal(made)))
-            };
-            if let Some((held, refusal)) = refusal {
-                // A call past the stop is told gathering is off and
-                // tools are no longer offered: like a repeat, one the
-                // model only re-sends ends the turn before the iteration
-                // cap. A call refused short of the stop is not counted,
-                // or the third would end the turn before the stop that
-                // takes the tools away and leaves the model to answer.
-                let counts = run.state.gathering.stopped();
-                run.state.gathering.refused();
-                let refusal = CallRefusal {
-                    counts,
-                    ..CallRefusal::held(error_result(refusal), held)
-                };
-                batch
-                    .refuse(run, id, name, call.args.clone(), refusal)
-                    .await;
-                continue;
-            }
-        }
-
-        // The retry guard: an edit of a path whose last edits failed,
-        // with no read of it since, is refused before it runs. Like a
-        // repeat, a refusal the model only re-sends ends the turn.
-        if let Some(refusal) = run.state.edit_streaks.refusal(identity, &call.args) {
-            batch
-                .refuse(
-                    run,
-                    id,
-                    name,
-                    call.args.clone(),
-                    CallRefusal::held(error_result(refusal), Held::EditRetry),
-                )
-                .await;
-            continue;
-        }
-
-        // The poll guard: the same log or status read again and again
-        // while a job runs, through the shell or `read`, is sent to
-        // `wait`.
-        if matches!(identity, Some(ToolIdentity::Bash | ToolIdentity::Read)) {
-            let polled = run
-                .job_board()
-                .and_then(|board| board.running())
-                .and_then(|job| {
-                    let call = Call {
-                        tool: identity,
-                        args: &call.args,
-                        roots: &roots,
-                        cwd: cwd.as_deref(),
-                    };
-                    run.state
-                        .memory
-                        .polls
-                        .note(job.id, &job.command, call)
-                        .map(|path| (job, path))
-                });
-            if let Some((job, path)) = polled {
-                let err_result = error_result(poll_refusal(&path, job.id));
-                batch
-                    .refuse(
-                        run,
-                        id,
-                        name,
-                        call.args.clone(),
-                        CallRefusal::held(err_result, Held::PollingJob),
-                    )
-                    .await;
-                continue;
-            }
-        }
-
-        if run.state.memory.count(&call_sig) >= REPEATED_TOOL_CALL_LIMIT && !awaited {
-            let err_result =
-                error_result(repeat_refusal(name, run.state.memory.summary_of(&call_sig)));
-            batch
-                .refuse(
-                    run,
-                    id,
-                    name,
-                    call.args.clone(),
-                    CallRefusal::held(err_result, Held::Repeated),
-                )
-                .await;
-            continue;
-        }
+        } = facts;
 
         // Only the name and sizes are always recorded: the span closes
         // into the JSON log at `info` and into any OTLP sink, so the
@@ -730,10 +628,10 @@ async fn prepare_call<'c, D: Deps>(
     streamed: &'c StreamedCall,
     decision: Option<&'c Decision>,
 ) -> Result<PreparedCall<'c>, CallRefusal> {
-    // The guards before dispatch (in [`run_tool_calls`]) key on the
-    // tool that runs, not on the name the model borrowed for it: `cat`
-    // is a `read`, and must be counted, repeated and counted in the
-    // streak like one.
+    // The guards before dispatch ([`refusal_before_dispatch`]) key on
+    // the tool that runs, not on the name the model borrowed for it:
+    // `cat` is a `read`, and must be counted, repeated and counted in
+    // the streak like one.
     let name = resolve_tool_name(run.runner, &streamed.name);
     let args_str = &streamed.args;
     // Empty/whitespace args are a legitimate no-arg call → `{}`.
@@ -822,31 +720,27 @@ async fn prepare_call<'c, D: Deps>(
 /// key a call on. Worked out only for a call that is up for dispatch (none
 /// behind a deferred call): asking the job board whether a job runs retires
 /// one that ended.
-struct CallFacts {
+pub(super) struct CallFacts {
     /// The call's signature for the repeat guard and the call memory: its
     /// tool and its canonical arguments.
-    sig: String,
-    identity: Option<ToolIdentity>,
+    pub(super) sig: String,
+    pub(super) identity: Option<ToolIdentity>,
     /// Whether the call gathers ([`gathers`]).
-    gathers: bool,
+    pub(super) gathers: bool,
     /// Whether the call is one the run waits on (a `wait` while a job runs,
     /// the read the retry guard asks for): no repeat and no redundant
     /// result.
-    awaited: bool,
+    pub(super) awaited: bool,
     /// The workspace's roots and the shell's folder, for a gathering `read`
     /// or `bash` call (empty for any other).
-    roots: Vec<PathBuf>,
-    cwd: Option<PathBuf>,
+    pub(super) roots: Vec<PathBuf>,
+    pub(super) cwd: Option<PathBuf>,
 }
 
 /// The [`CallFacts`] of `call`.
 fn call_facts<D: Deps>(run: &OpenRun<'_, D>, call: &PreparedCall<'_>) -> CallFacts {
     let name = call.name;
-    // No-op guard: an identical call (same tool, same args)
-    // yields an identical result, so re-running it can't make
-    // progress. Once it's been issued too many times, skip the
-    // approval + dispatch and feed back an error telling the
-    // model to stop repeating and try something else.
+    // The repeat guard's key ([`super::call_guards`]).
     // Keyed on the PARSED arguments re-serialized, not on the raw
     // text: `{"command": "ls"}` and `{"command":"ls"}` are the same
     // call, and a weak model varies whitespace freely between them.
@@ -856,8 +750,9 @@ fn call_facts<D: Deps>(run: &OpenRun<'_, D>, call: &PreparedCall<'_>) -> CallFac
     // `&mut` and may edit it), and applied after the dispatch.
     let gathers = gathers(run, name, &call.args);
     let identity = ToolIdentity::parse(name);
-    // The read the retry guard asks for runs whatever the guards of
-    // [`run_tool_calls`] would say of it: the same read as before, a
+    // The read the retry guard asks for runs whatever the guards
+    // ([`refusal_before_dispatch`], and the redundant-result guard in
+    // [`run_tool_calls`]) would say of it: the same read as before, a
     // body like the last, a stopped gathering. Its lines are what the
     // model lacks.
     // Only a read that can run: one whose arguments do not decode
