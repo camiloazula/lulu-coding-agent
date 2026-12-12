@@ -32,7 +32,7 @@ char-boundary	sdk/agent/src/runtime/sent.rs	2
 char-boundary	sdk/agent/src/runtime/stream_break.rs	1
 char-boundary	sdk/agent/src/session/turn.rs	1
 char-boundary	sdk/agent/src/turn/trace/record.rs	1
-char-boundary	sdk/agent/src/turn/trace/saved.rs	2
+char-boundary	sdk/agent/src/turn/trace/record_body.rs	2
 char-boundary	sdk/agent/src/turn/transcript.rs	1
 char-boundary	sdk/capabilities-core/src/held.rs	1
 char-boundary	sdk/capabilities-core/src/tool_response.rs	2
@@ -599,7 +599,6 @@ expect-min_ident_chars	sdk/agent/src/turn/tests/saved.rs	1
 expect-min_ident_chars	sdk/agent/src/turn/tests/support.rs	1
 expect-min_ident_chars	sdk/agent/src/turn/trace/record.rs	4
 expect-min_ident_chars	sdk/agent/src/turn/trace/saved.rs	3
-expect-min_ident_chars	sdk/agent/src/turn/trace/saved/tests.rs	1
 expect-min_ident_chars	sdk/agent/src/turn/trace/sent.rs	1
 expect-min_ident_chars	sdk/agent/src/turn/transcript.rs	3
 expect-min_ident_chars	sdk/agent/src/turn/turns.rs	2
