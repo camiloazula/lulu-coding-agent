@@ -12,72 +12,14 @@
 )]
 
 mod common;
+#[path = "named_providers/harness.rs"]
+mod harness;
 
 use std::path::Path;
 use std::time::Duration;
 
 use common::fake_openai::{home_with, FakeOpenAi};
-
-/// Longest one run may take before it counts as hung.
-const DEADLINE: Duration = Duration::from_mins(1);
-
-/// Run `lulu` one-shot in `workspace` with `home`'s config, adding `args`
-/// before the prompt and the environment variables `env`.
-async fn one_shot(
-    home: &Path,
-    workspace: &Path,
-    args: &[&str],
-    env: &[(&str, &str)],
-) -> std::process::Output {
-    one_shot_prompt(home, workspace, args, env, "say hi").await
-}
-
-async fn one_shot_prompt(
-    home: &Path,
-    workspace: &Path,
-    args: &[&str],
-    env: &[(&str, &str)],
-    prompt: &str,
-) -> std::process::Output {
-    let run = tokio::process::Command::new(env!("CARGO_BIN_EXE_lulu"))
-        .args(args)
-        .args(["-1", prompt])
-        .env("HOME", home)
-        .env("LULU_KEYRING", "memory")
-        .env_remove("OPENAI_API_KEY")
-        .env_remove("ANTHROPIC_API_KEY")
-        .envs(env.iter().copied())
-        .current_dir(workspace)
-        .kill_on_drop(true)
-        .output();
-    tokio::time::timeout(DEADLINE, run)
-        .await
-        .expect("lulu finished before the deadline")
-        .expect("run lulu")
-}
-
-fn text(output: &std::process::Output) -> String {
-    format!(
-        "stdout: {}\nstderr: {}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    )
-}
-
-/// The config of [`two_providers`]. Both runs of a test share one home: lulu
-/// rewrites the file at boot (defaults are filled in).
-fn two_providers_config(one: &str, two: &str) -> String {
-    format!(
-        "providers:\n\
-         \x20 Fast One:\n    protocol: openai-compatible\n    base_url: {one}\n\
-         \x20 Fast Two:\n    protocol: openai-compatible\n    base_url: {two}\n\
-         capabilities: {{permission: {{enabled: true, configurations: {{mode: default}}}}}}\n"
-    )
-}
-
-fn two_providers(one: &str, two: &str) -> tempfile::TempDir {
-    home_with(&two_providers_config(one, two))
-}
+use harness::{one_shot, one_shot_prompt, text, two_providers};
 
 /// `--model "Fast Two:m"` reaches server two and never touches server one; the
 /// other way round likewise. A spawned `lulu` has no key source for a custom
