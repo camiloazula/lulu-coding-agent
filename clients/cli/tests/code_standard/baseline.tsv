@@ -144,7 +144,7 @@ duplicate-type-name	sdk/agent::Mark	2
 duplicate-type-name	sdk/agent::Mode	2
 duplicate-type-name	sdk/agent::Outcome	6
 duplicate-type-name	sdk/agent::Problem	2
-duplicate-type-name	sdk/agent::Refusal	5
+duplicate-type-name	sdk/agent::Refusal	4
 duplicate-type-name	sdk/agent::Request	2
 duplicate-type-name	sdk/agent::Rewrite	2
 duplicate-type-name	sdk/agent::Row	4
