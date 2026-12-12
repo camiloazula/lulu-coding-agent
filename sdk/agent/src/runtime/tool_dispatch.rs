@@ -162,12 +162,12 @@ async fn call_tool<D: Deps>(
     Err(advertised.unknown_tool(name))
 }
 
-/// Dispatch one tool call end-to-end and return the body that enters
-/// history paired with the hash of the RAW (pre-offload,
-/// whitespace-normalized) result used by the result-equality guard, or
-/// [`Dispatch::Deferred`] when a gate deferred the call: nothing ran and
-/// no `ToolEnd` is emitted, because the run ends listing the call (with
-/// `args` as the gates left them) for the caller to decide.
+/// Dispatch one tool call end-to-end and return what became of it: how it
+/// ended, with the body that enters history and the hash of the RAW
+/// (pre-offload, whitespace-normalized) result used by the result-equality
+/// guard, or [`CallOutcome::Deferred`] when a gate deferred the call:
+/// nothing ran and no `ToolEnd` is emitted, because the run ends listing
+/// the call (with `args` as the gates left them) for the caller to decide.
 ///
 /// `decision` is the caller's answer for this call in a resumed run; it
 /// reaches the gates on the context (see [`authorize_tool_call`]).
@@ -185,7 +185,7 @@ async fn call_tool<D: Deps>(
 pub(super) async fn dispatch_tool_call<D: Deps>(
     run: &OpenRun<'_, D>,
     mut call: PreparedCall<'_>,
-) -> Dispatch {
+) -> CallOutcome {
     // The gates, the label and the handler all see the canonical name: a
     // gate keyed on `write` must also catch `create_file`.
     call.name = resolve_tool_name(run.runner, call.name);
@@ -222,20 +222,21 @@ pub(super) async fn dispatch_tool_call<D: Deps>(
     // Exhaustive on purpose: an outcome that is not `Allowed` must never
     // reach the execute arm (fail-safe, never fail-open). A deferred call
     // leaves here, listed for the caller: it has no end and no result.
-    // `found` is what a guard found in a call the gate refused: the
-    // call's journal line carries it. `held` is the guard of lulu's own
-    // that refused it, when one did.
-    let (end, result, freshness_basis, found, held) = match gate {
-        GateOutcome::Deferred(risks) => return Dispatch::Deferred(risks),
+    // `kind` is the outcome the call ends as, made of its body and hash once
+    // the result is final. `found` is what a guard found in a call the gate
+    // refused: the call's journal line carries it. `held` is the guard of
+    // lulu's own that refused it, when one did.
+    let (kind, result, freshness_basis, found, held) = match gate {
+        GateOutcome::Deferred(risks) => return CallOutcome::Deferred(risks),
         GateOutcome::Denied {
             reason,
             risks,
             held,
         } => (
             if matches!(held, Some(crate::Held::GuideFirst(_))) {
-                CallEnd::GuideHeld
+                OutcomeKind::GuideHeld
             } else {
-                CallEnd::Denied
+                OutcomeKind::Denied
             },
             error_result(format!("denied: {reason}")),
             capabilities_core::spill::FreshnessBasis::Historical,
@@ -246,7 +247,7 @@ pub(super) async fn dispatch_tool_call<D: Deps>(
         // decode error, as the model got it when the handler decoded
         // after the approval.
         GateOutcome::Undecodable(why) => (
-            CallEnd::Undecodable,
+            OutcomeKind::Undecodable,
             error_result(why),
             capabilities_core::spill::FreshnessBasis::Historical,
             Vec::new(),
@@ -294,12 +295,12 @@ pub(super) async fn dispatch_tool_call<D: Deps>(
                     error_result(e)
                 }
             };
-            (CallEnd::Ran, result, freshness_basis, Vec::new(), None)
+            (OutcomeKind::Ran, result, freshness_basis, Vec::new(), None)
         }
     };
 
     let (body, hash) = finalize_tool_result(run, &call, result, freshness_basis, found, held).await;
-    Dispatch::Settled { body, hash, end }
+    kind.outcome(body, hash)
 }
 
 /// Emit a synthetic tool-result error for a call that never reached
@@ -313,9 +314,9 @@ pub(super) async fn emit_synthetic_error<D: Deps>(
     id: &str,
     name: &str,
     args: serde_json::Value,
-    refusal: Refusal,
+    refusal: CallRefusal,
 ) {
-    let Refusal {
+    let CallRefusal {
         result: err_result,
         held,
     } = refusal;
@@ -357,53 +358,64 @@ async fn send_progress(
         .await;
 }
 
-/// How a settled call ended, which the guards that follow it key on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum CallEnd {
+/// What became of one dispatched call, which the guards that follow it key
+/// on. A settled call carries the body that enters history; every kind but
+/// `Undecodable` also carries the hash of its raw result, for the
+/// result-equality guard.
+pub(super) enum CallOutcome {
     /// The tool ran (and may have failed).
-    Ran,
+    Ran { body: String, hash: u64 },
     /// A gate refused the call, so the tool did not run. A call another call
     /// can follow and forgive: what the gate wanted may have happened since.
-    Denied,
+    Denied { body: String, hash: u64 },
     /// The guide guard held the call until the model reads the guide files
     /// that cover it ([`crate::Held::GuideFirst`]). A denial that waits for the
     /// model to read, like any other, but one the retry guard does not take for
     /// a failed edit and the repeat guard does not count: the model was told
     /// what to read first, not that its call was wrong.
-    GuideHeld,
+    GuideHeld { body: String, hash: u64 },
     /// The call's arguments do not decode into the tool's argument type, so
     /// it could not run, and no gate refused it. It is neither a call that
     /// ran (it forgives no denial and is no result to guard) nor a denial (it
     /// leaves a denial's mark alone); the model's next call faces the same
     /// gates it faced before.
-    Undecodable,
-}
-
-/// How one dispatched tool call ended.
-pub(super) enum Dispatch {
-    /// The call settled (ran, failed, or was denied): the body that enters
-    /// history and the hash of the raw result for the result-equality guard.
-    Settled {
-        body: String,
-        hash: u64,
-        /// How the call ended: it ran, a gate refused it, or it could not
-        /// run at all.
-        end: CallEnd,
-    },
+    Undecodable { body: String },
     /// A gate deferred the call; it did not run. Carries what made the gate
     /// ask, for the deferred list.
     Deferred(Vec<model::RiskFinding>),
 }
 
+/// Which [`CallOutcome`] a call that has a result ends as, before its body
+/// and the hash of its raw result are final.
+#[derive(Clone, Copy)]
+enum OutcomeKind {
+    Ran,
+    Denied,
+    GuideHeld,
+    Undecodable,
+}
+
+impl OutcomeKind {
+    /// The outcome of this kind, of the call's final body and hash.
+    fn outcome(self, body: String, hash: u64) -> CallOutcome {
+        match self {
+            Self::Ran => CallOutcome::Ran { body, hash },
+            Self::Denied => CallOutcome::Denied { body, hash },
+            Self::GuideHeld => CallOutcome::GuideHeld { body, hash },
+            Self::Undecodable => CallOutcome::Undecodable { body },
+        }
+    }
+}
+
 /// What a call that never reached dispatch ends with: the result the model
 /// reads and, when one of the run's own guards refused the call, which: the
 /// frontends show that, not the failure the model reads.
-pub(super) struct Refusal {
+pub(super) struct CallRefusal {
     pub(super) result: String,
     pub(super) held: Option<crate::Held>,
 }
 
-impl Refusal {
+impl CallRefusal {
     /// A call that failed before it ran (its arguments could not be read, a
     /// deferred call's denial): the model's failure, not a guard's.
     pub(super) const fn failure(result: String) -> Self {

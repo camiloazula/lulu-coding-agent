@@ -24,8 +24,8 @@ use super::reply::Reply;
 use super::run_state::Advertised;
 use super::stream::StreamedCall;
 use super::tool_dispatch::{
-    dispatch_tool_call, emit_synthetic_error, error_result, resolve_tool_name, CallEnd, Dispatch,
-    PreparedCall, Refusal,
+    dispatch_tool_call, emit_synthetic_error, error_result, resolve_tool_name, CallOutcome,
+    CallRefusal, PreparedCall,
 };
 use super::work_ledger::canonical_json;
 use crate::Held;
@@ -286,7 +286,7 @@ pub(super) async fn run_tool_calls<D: Deps>(
                     id,
                     name,
                     serde_json::Value::Object(serde_json::Map::new()),
-                    Refusal::failure(err_result),
+                    CallRefusal::failure(err_result),
                 )
                 .await;
                 continue;
@@ -359,7 +359,7 @@ pub(super) async fn run_tool_calls<D: Deps>(
                     id,
                     name,
                     args,
-                    Refusal::failure(err_result),
+                    CallRefusal::failure(err_result),
                 )
                 .await;
             } else {
@@ -453,7 +453,7 @@ pub(super) async fn run_tool_calls<D: Deps>(
                     id,
                     name,
                     args.clone(),
-                    Refusal::held(err_result, held),
+                    CallRefusal::held(err_result, held),
                 )
                 .await;
                 continue;
@@ -471,7 +471,7 @@ pub(super) async fn run_tool_calls<D: Deps>(
                 id,
                 name,
                 args.clone(),
-                Refusal::held(error_result(refusal), Held::EditRetry),
+                CallRefusal::held(error_result(refusal), Held::EditRetry),
             )
             .await;
             continue;
@@ -506,7 +506,7 @@ pub(super) async fn run_tool_calls<D: Deps>(
                     id,
                     name,
                     args.clone(),
-                    Refusal::held(err_result, Held::PollingJob),
+                    CallRefusal::held(err_result, Held::PollingJob),
                 )
                 .await;
                 continue;
@@ -523,7 +523,7 @@ pub(super) async fn run_tool_calls<D: Deps>(
                 id,
                 name,
                 args.clone(),
-                Refusal::held(err_result, Held::Repeated),
+                CallRefusal::held(err_result, Held::Repeated),
             )
             .await;
             continue;
@@ -550,7 +550,9 @@ pub(super) async fn run_tool_calls<D: Deps>(
             tool_span.record("tool.arguments", arguments.as_str());
         }
 
-        let (result, result_hash, end) = match dispatch_tool_call(
+        // `call_ran`: the tool ran, whatever it returned; a call a gate
+        // refused or held did not.
+        let (result, result_hash, call_ran) = match dispatch_tool_call(
             run,
             PreparedCall {
                 id,
@@ -562,72 +564,70 @@ pub(super) async fn run_tool_calls<D: Deps>(
         .instrument(tool_span)
         .await
         {
-            Dispatch::Settled { body, hash, end } => {
-                match end {
-                    CallEnd::Denied => {
-                        run.state.edit_streaks.record(identity, &args, &body, true);
-                        run.state.memory.mark_denied(&call_sig);
-                        run.state.memory.settle(&Settling {
-                            id,
-                            signature: &call_sig,
-                            name,
-                            args: args_str,
-                            result_hash: None,
-                            gathered: None,
-                            body: &body,
-                            summary: CallMemory::summarise(&body),
-                        });
-                    }
-                    // A guide hold waits like a denial (the next call that
-                    // runs forgives it, and gathering stays open for the
-                    // read it asks for), but it is no failed edit: it
-                    // does not feed the edit streak. It still counts as
-                    // a call, so a model that resends it unchanged
-                    // without reading is stopped as a repeat.
-                    CallEnd::GuideHeld => {
-                        run.state.memory.mark_denied(&call_sig);
-                        run.state.memory.settle(&Settling {
-                            id,
-                            signature: &call_sig,
-                            name,
-                            args: args_str,
-                            result_hash: None,
-                            gathered: None,
-                            body: &body,
-                            summary: CallMemory::summarise(&body),
-                        });
-                    }
-                    CallEnd::Ran => {
-                        run.state.edit_streaks.record(identity, &args, &body, false);
-                        run.state.memory.forgive_denied();
-                        ran += 1;
-                    }
-                    // The call could not run, and no gate refused it: it
-                    // changed nothing and answered nothing. It forgives
-                    // no denial (no call ran), marks none, is no failed
-                    // edit and lifts no edit guard (no read happened),
-                    // finds nothing for the ledger or the redundant-result
-                    // guard, and is no gathering (nothing was gathered).
-                    // Its repeats are still counted above, and it does not
-                    // count as a refused call for the streak.
-                    CallEnd::Undecodable => {
-                        run.state.memory.settle(&Settling {
-                            id,
-                            signature: &call_sig,
-                            name,
-                            args: args_str,
-                            result_hash: None,
-                            gathered: None,
-                            body: &body,
-                            summary: CallMemory::summarise(&body),
-                        });
-                        tool_results.push((id.clone(), body));
-                        continue;
-                    }
-                }
-                (body, hash, end)
+            CallOutcome::Denied { body, hash } => {
+                run.state.edit_streaks.record(identity, &args, &body, true);
+                run.state.memory.mark_denied(&call_sig);
+                run.state.memory.settle(&Settling {
+                    id,
+                    signature: &call_sig,
+                    name,
+                    args: args_str,
+                    result_hash: None,
+                    gathered: None,
+                    body: &body,
+                    summary: CallMemory::summarise(&body),
+                });
+                (body, hash, false)
             }
-            Dispatch::Deferred(risks) => {
+            // A guide hold waits like a denial (the next call that
+            // runs forgives it, and gathering stays open for the
+            // read it asks for), but it is no failed edit: it
+            // does not feed the edit streak. It still counts as
+            // a call, so a model that resends it unchanged
+            // without reading is stopped as a repeat.
+            CallOutcome::GuideHeld { body, hash } => {
+                run.state.memory.mark_denied(&call_sig);
+                run.state.memory.settle(&Settling {
+                    id,
+                    signature: &call_sig,
+                    name,
+                    args: args_str,
+                    result_hash: None,
+                    gathered: None,
+                    body: &body,
+                    summary: CallMemory::summarise(&body),
+                });
+                (body, hash, false)
+            }
+            CallOutcome::Ran { body, hash } => {
+                run.state.edit_streaks.record(identity, &args, &body, false);
+                run.state.memory.forgive_denied();
+                ran += 1;
+                (body, hash, true)
+            }
+            // The call could not run, and no gate refused it: it
+            // changed nothing and answered nothing. It forgives
+            // no denial (no call ran), marks none, is no failed
+            // edit and lifts no edit guard (no read happened),
+            // finds nothing for the ledger or the redundant-result
+            // guard, and is no gathering (nothing was gathered).
+            // Its repeats are still counted above, and it does not
+            // count as a refused call for the streak.
+            CallOutcome::Undecodable { body } => {
+                run.state.memory.settle(&Settling {
+                    id,
+                    signature: &call_sig,
+                    name,
+                    args: args_str,
+                    result_hash: None,
+                    gathered: None,
+                    body: &body,
+                    summary: CallMemory::summarise(&body),
+                });
+                tool_results.push((id.clone(), body));
+                continue;
+            }
+            CallOutcome::Deferred(risks) => {
                 deferred.push(DeferredCall {
                     call_id: id.clone(),
                     tool_name: name.to_string(),
@@ -699,7 +699,7 @@ pub(super) async fn run_tool_calls<D: Deps>(
         // (the guard below may replace it): a call a gate denied
         // gathered nothing and is no part of a streak.
         let mut gathered = None;
-        if gathers && end == CallEnd::Ran {
+        if gathers && call_ran {
             let gather = Call {
                 tool: identity,
                 args: &args,
@@ -710,9 +710,7 @@ pub(super) async fn run_tool_calls<D: Deps>(
         }
         // What a repeat of this call is told it returned (from the result
         // as the tool gave it, which the guard below may replace).
-        let ran_summary = (end == CallEnd::Ran)
-            .then(|| CallMemory::summarise(&result))
-            .flatten();
+        let ran_summary = call_ran.then(|| CallMemory::summarise(&result)).flatten();
         // How the call ended, from the result as the tool gave it: the
         // guard below may replace the body, and the report says what the
         // call did, not what the model was told in its place.
@@ -736,7 +734,7 @@ pub(super) async fn run_tool_calls<D: Deps>(
         // re-inject anyway, so the guard only applies above the floor.
         // The exact call returned the very body it did last time, however
         // much ran in between: nothing it looks at has changed.
-        let same_body = if end == CallEnd::Ran {
+        let same_body = if call_ran {
             run.state.memory.same_body(&call_sig, result_hash)
         } else {
             SameBody {
@@ -776,7 +774,7 @@ pub(super) async fn run_tool_calls<D: Deps>(
         // Said once the guards have chosen the body: a call that was run
         // in the read's place tells the model so, whatever the guards did
         // to what it returned.
-        let body = if served_by_read && end == CallEnd::Ran {
+        let body = if served_by_read && call_ran {
             with_note(body, SERVED_BY_READ)
         } else {
             body
@@ -784,7 +782,7 @@ pub(super) async fn run_tool_calls<D: Deps>(
 
         // What the turn did, kept whatever changes, for the report the run
         // writes if the model gives none (`final_report`).
-        if end == CallEnd::Ran {
+        if call_ran {
             let how = ran_summary.clone().unwrap_or_default();
             let outcome = if failed { "failed" } else { "ok" };
             let digest = super::work_ledger::normalize_arg_digest(args_str);
@@ -811,7 +809,7 @@ pub(super) async fn run_tool_calls<D: Deps>(
 
         // And what to forget of the call if its result is shed: the
         // result as it entered the history names it.
-        if end == CallEnd::Ran {
+        if call_ran {
             run.state.memory.settle(&Settling {
                 id,
                 signature: &call_sig,
