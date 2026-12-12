@@ -17,7 +17,9 @@ use capabilities_core::history;
 use model::{Message, Part, Role, ToolChoice};
 
 use super::event_sink::Events;
+use super::finish::end_incomplete;
 use super::incomplete::{IncompleteReason, TurnIncomplete};
+use super::open_run::OpenRun;
 use super::run_state::RunState;
 use super::stream::StreamedCall;
 use super::turn_history::TurnHistory;
@@ -128,35 +130,31 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         )
         .await;
     }
+}
 
-    /// No report came from the model (the request failed, or it kept calling
-    /// tools, or wrote nothing): write one from what the run recorded, show it
-    /// as the model's last words and end the turn incomplete.
-    pub(super) async fn end_with_summary(
-        &self,
-        state: &mut RunState,
-        history: &mut TurnHistory,
-        why: ReportFor,
-        events: &Events<O>,
-    ) {
-        tracing::warn!(
-            run_id = %state.run_id,
-            reason = why.reason().as_str(),
-            "no report came from the model; writing one from the calls it made"
-        );
-        let text = fallback_report(why, &state.memory.done());
-        events.send(RunEvent::TextDelta(text.clone())).await;
-        history.push(Message::assistant_text(text));
-        let ending = TurnIncomplete {
-            reason: why.reason(),
-            promised: why.promised(),
-            recovery_spent: state.recovering,
-        };
-        state.terminal_history_event =
-            Some((history::HistoryKind::TurnIncomplete, ending.summary()));
-        self.end_incomplete(events, &state.total_usage, &state.run_id, ending)
-            .await;
-    }
+/// No report came from the model (the request failed, or it kept calling
+/// tools, or wrote nothing): write one from what the run recorded, show it
+/// as the model's last words and end the turn incomplete.
+pub(super) async fn end_with_summary<D: Deps, O: TypedOutput>(
+    run: &mut OpenRun<'_, D, O>,
+    why: ReportFor,
+) {
+    tracing::warn!(
+        run_id = %run.state.run_id,
+        reason = why.reason().as_str(),
+        "no report came from the model; writing one from the calls it made"
+    );
+    let text = fallback_report(why, &run.state.memory.done());
+    run.events.send(RunEvent::TextDelta(text.clone())).await;
+    run.history.push(Message::assistant_text(text));
+    let ending = TurnIncomplete {
+        reason: why.reason(),
+        promised: why.promised(),
+        recovery_spent: run.state.recovering,
+    };
+    run.state.terminal_history_event =
+        Some((history::HistoryKind::TurnIncomplete, ending.summary()));
+    end_incomplete(run, ending).await;
 }
 
 /// The report the run writes when the model gives none: why the turn stopped

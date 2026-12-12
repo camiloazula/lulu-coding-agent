@@ -8,6 +8,7 @@ use model::LimitSource;
 
 use crate::effort::Ceiling;
 
+use super::finish::end_incomplete;
 use super::open_run::OpenRun;
 use super::request::request_floor_tokens;
 use super::request_cycle::build_iteration_request;
@@ -515,14 +516,7 @@ async fn end_on_thinking_stop<D: Deps, O: TypedOutput>(
     };
     run.state.terminal_history_event =
         Some((history::HistoryKind::TurnIncomplete, ending.summary()));
-    run.runner
-        .end_incomplete(
-            &run.events,
-            &run.state.total_usage,
-            &run.state.run_id,
-            ending,
-        )
-        .await;
+    end_incomplete(run, ending).await;
 }
 
 /// Log a thinking stop, mark the text the stream showed first a draft,
