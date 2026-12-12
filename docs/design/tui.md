@@ -1581,7 +1581,7 @@ Canonical names, with aliases. The table is one enum in
 aliases, keywords, scope, and whether it waits for the turn).
 `slash/catalog.rs` maps each to its handler; the keys sheet and the
 palette read it there. A command is a place or an action, never a provider: web
-search has one command and one section, its plugins listed from the registry's claims (`slash/tests.rs` fails on a
+search has one command and one section, its plugins listed from the registry's claims (`slash/tests/verbs.rs` fails on a
 command naming one). An entry may name the key that does the same
 (`shortcut`, the keymap's binding) and its scope: a terminal-only one
 (`CommandScope::Tui`) is left out of what ACP advertises by that marker.
