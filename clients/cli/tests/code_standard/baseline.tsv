@@ -1031,7 +1031,6 @@ long-file	clients/cli/src/panels/sheet/render.rs	1
 long-file	clients/cli/src/panels/sheet/tests.rs	1
 long-file	clients/cli/src/runtime/terminal/tests.rs	1
 long-file	clients/cli/src/runtime/welcome/tests.rs	1
-long-file	clients/cli/src/slash/tests.rs	1
 long-file	clients/cli/src/tui/mod.rs	1
 long-file	clients/cli/src/tui/status.rs	1
 long-file	clients/cli/src/turn/render/tests.rs	1
