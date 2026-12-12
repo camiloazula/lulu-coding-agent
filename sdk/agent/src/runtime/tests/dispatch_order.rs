@@ -4,7 +4,7 @@
 //! that a contract rather than an accident.
 
 use super::*;
-use crate::runtime::capability_set::{GateOutcome, ShutdownBoundary};
+use crate::runtime::capability_set::{GateCall, GateOutcome, ShutdownBoundary};
 use capabilities_core::{SessionSource, SlashCmd, SlashCommandSpec, SlashOutcome, StatusRow};
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::time::Duration;
