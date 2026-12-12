@@ -22,19 +22,8 @@ pub(super) struct StreamOutcome {
     pub(super) text_buf: String,
     /// Completed `(content, signature)` thinking blocks, in order.
     pub(super) think_blocks: Vec<(String, String)>,
-    /// Tool-call accumulators: id→name, id→args, and insertion order.
-    pub(super) tc_starts: std::collections::HashMap<String, String>,
-    pub(super) tc_args: std::collections::HashMap<String, String>,
-    pub(super) tc_order: Vec<String>,
-    /// How many bytes of `text_buf` had arrived when each call in `tc_order`
-    /// began (the same order): where the call sat in the text. A server that
-    /// took quoted text for a call delivers it in the middle of the answer
-    /// ([`Runner::took_text_for_a_call`]).
-    pub(super) tc_text_at: Vec<usize>,
-    /// The calls the stream ended with a `ToolCallEnd`: a call with no
-    /// arguments at all is whole only if it was ended (the stream cut short
-    /// is silent about it).
-    pub(super) tc_ended: std::collections::HashSet<String>,
+    /// The calls the reply began, in the order they began.
+    pub(super) calls: Vec<StreamedCall>,
     /// Whether a terminal `Done` frame arrived; if not, the loop folds
     /// `last_stream_usage` into the turn total instead (M2).
     pub(super) saw_done: bool,
@@ -85,6 +74,47 @@ pub(super) struct StreamOutcome {
     /// or tool call), as the `gen_ai.call` span measures it; `None` when it
     /// never did.
     pub(super) first_token: Option<std::time::Duration>,
+}
+
+/// One tool call as the stream wrote it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct StreamedCall {
+    pub(super) id: String,
+    pub(super) name: String,
+    /// The arguments as they arrived: JSON text, perhaps cut.
+    pub(super) args: String,
+    /// Its end frame arrived: a call with no arguments at all is whole only
+    /// if it was ended (the stream cut short is silent about it).
+    pub(super) ended: bool,
+    /// How many bytes of the reply's text had arrived when it began: where
+    /// the call sat in the text. A server that took quoted text for a call
+    /// delivers it in the middle of the answer
+    /// ([`Runner::took_text_for_a_call`]).
+    pub(super) text_at: usize,
+}
+
+impl StreamedCall {
+    /// A call that arrived whole from somewhere other than a stream (the
+    /// text of a reply, a resumed history): ended, at the start of the text.
+    pub(super) fn whole(id: String, name: String, args: String) -> Self {
+        Self {
+            id,
+            name,
+            args,
+            ended: true,
+            text_at: 0,
+        }
+    }
+}
+
+/// The call `id` of `calls`, if the reply began one.
+pub(super) fn call_by_id<'a>(calls: &'a [StreamedCall], id: &str) -> Option<&'a StreamedCall> {
+    calls.iter().find(|call| call.id == id)
+}
+
+/// [`call_by_id`], to add to.
+fn call_by_id_mut<'a>(calls: &'a mut [StreamedCall], id: &str) -> Option<&'a mut StreamedCall> {
+    calls.iter_mut().find(|call| call.id == id)
 }
 
 impl StreamOutcome {
@@ -175,13 +205,10 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         let mut think_blocks: Vec<(String, String)> = Vec::new();
         let mut cur_think = String::new();
         let mut cur_sig = String::new();
-        let mut tc_starts: std::collections::HashMap<String, String> =
-            std::collections::HashMap::new(); // id→name
-        let mut tc_args: std::collections::HashMap<String, String> =
-            std::collections::HashMap::new(); // id→args
-        let mut tc_order: Vec<String> = Vec::new(); // insertion order
-        let mut tc_text_at: Vec<usize> = Vec::new(); // where each began in the text
-        let mut tc_ended: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut calls: Vec<StreamedCall> = Vec::new();
+        // The calls whose end arrived before their start: one that starts
+        // later is ended.
+        let mut ended_early: Vec<String> = Vec::new();
         let mut args_watch: std::collections::HashMap<String, ArgsRepeatWatch> =
             std::collections::HashMap::new();
         let mut cut: Option<RunCut> = None;
@@ -264,7 +291,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                         let _ = tx.send(RunEvent::TextDelta(d.clone())).await;
                         text_buf.push_str(&d);
                         streamed_text += d.len();
-                        if tc_starts.is_empty() {
+                        if calls.is_empty() {
                             if let Some(keep) = repeat.feed(&d) {
                                 // `keep` counts from the start of the reply,
                                 // the text a continuation carries included;
@@ -298,7 +325,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                             thinking_cut = Some((thought, limit));
                             break;
                         }
-                        if tc_starts.is_empty() {
+                        if calls.is_empty() {
                             if let Some(keep) = repeat_think.feed(&d) {
                                 let looped = (thought_bytes - keep.min(thought_bytes))
                                     / model::estimate::PROSE_BYTES_PER_TOKEN;
@@ -313,11 +340,11 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                     StreamEvent::ToolCallStart { id, name } => {
                         // A provider may repeat `ToolCallStart` for the
                         // same id (e.g. the function name lands in more
-                        // than one chunk). Record each id once: re-inserting
-                        // would clear the args accumulated so far and push a
-                        // duplicate into `tc_order`, emitting two
-                        // `ToolStart`s and dispatching the call twice (M4).
-                        if !tc_starts.contains_key(&id) {
+                        // than one chunk). Record each id once: a second
+                        // entry would clear the args accumulated so far and
+                        // emit two `ToolStart`s, dispatching the call twice
+                        // (M4).
+                        if call_by_id(&calls, &id).is_none() {
                             // Shown while its arguments stream: for an edit
                             // or a write, most of the reply.
                             let verb = self.calling_verb(&name);
@@ -332,10 +359,14 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                                     ArgsRepeatWatch::new(identity == ToolIdentity::Bash),
                                 );
                             }
-                            tc_starts.insert(id.clone(), name);
-                            tc_args.insert(id.clone(), String::new());
-                            tc_order.push(id);
-                            tc_text_at.push(text_buf.len());
+                            let ended = ended_early.contains(&id);
+                            calls.push(StreamedCall {
+                                id,
+                                name,
+                                args: String::new(),
+                                ended,
+                                text_at: text_buf.len(),
+                            });
                         }
                     }
                     StreamEvent::ToolCallArgsDelta { id, fragment } => {
@@ -349,14 +380,17 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                                 bytes,
                             });
                         }
-                        tc_args.entry(id).and_modify(|s| s.push_str(&fragment));
+                        if let Some(call) = call_by_id_mut(&mut calls, &id) {
+                            call.args.push_str(&fragment);
+                        }
                         if cut.is_some() {
                             break;
                         }
                     }
-                    StreamEvent::ToolCallEnd { id } => {
-                        tc_ended.insert(id);
-                    }
+                    StreamEvent::ToolCallEnd { id } => match call_by_id_mut(&mut calls, &id) {
+                        Some(call) => call.ended = true,
+                        None => ended_early.push(id),
+                    },
                     StreamEvent::UsageUpdate { input, output } => {
                         last_stream_usage = Some((input, output));
                         usage_reported |= input > 0 || output > 0;
@@ -403,7 +437,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             || cut.is_some())
             && !saw_done
         {
-            let written: usize = tc_args.values().map(String::len).sum();
+            let written: usize = calls.iter().map(|call| call.args.len()).sum();
             let spent =
                 (thought_bytes + streamed_text + written) / model::estimate::PROSE_BYTES_PER_TOKEN;
             let spent = u32::try_from(spent).unwrap_or(u32::MAX);
@@ -419,11 +453,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             result,
             text_buf,
             think_blocks,
-            tc_starts,
-            tc_args,
-            tc_order,
-            tc_text_at,
-            tc_ended,
+            calls,
             saw_done,
             last_stream_usage,
             usage_reported,
@@ -435,5 +465,127 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             cut,
             first_token,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use model::{CompletionRequest, Model, ModelError, StreamEvent, ToolChoice};
+
+    use super::*;
+
+    /// A model whose one stream is the frames it holds.
+    struct Frames(Mutex<Vec<StreamEvent>>);
+
+    #[async_trait::async_trait]
+    impl Model for Frames {
+        #[expect(
+            clippy::unnecessary_literal_bound,
+            reason = "the trait method returns &str, and this type's name is a fixed literal"
+        )]
+        fn name(&self) -> &str {
+            "frames"
+        }
+        async fn complete(
+            &self,
+            _req: CompletionRequest,
+        ) -> Result<model::CompletionResponse, ModelError> {
+            Err(ModelError::stream(
+                model::StreamErrorKind::Provider,
+                "unused",
+                false,
+            ))
+        }
+        fn stream(&self, _req: CompletionRequest) -> model::BoxStream {
+            let frames = std::mem::take(&mut *self.0.lock().expect("frames lock"));
+            Box::pin(futures::stream::iter(frames.into_iter().map(Ok)))
+        }
+    }
+
+    /// What the reader makes of `frames`.
+    async fn read(frames: Vec<StreamEvent>) -> StreamOutcome {
+        let runner = Runner::<(), String>::builder()
+            .model_arc(Arc::new(Frames(Mutex::new(frames))))
+            .build()
+            .expect("a model");
+        let (tx, _rx) = mpsc::channel(64);
+        let request = CompletionRequest {
+            messages: Vec::new(),
+            tools: Vec::new(),
+            reasoning: None,
+            max_tokens: None,
+            tool_choice: ToolChoice::Auto,
+        };
+        runner
+            .consume_stream(
+                request,
+                None,
+                StreamBudget::OFF,
+                "",
+                &tracing::Span::none(),
+                &tx,
+            )
+            .await
+    }
+
+    fn start(id: &str, name: &str) -> StreamEvent {
+        StreamEvent::ToolCallStart {
+            id: id.into(),
+            name: name.into(),
+        }
+    }
+
+    fn delta(id: &str, fragment: &str) -> StreamEvent {
+        StreamEvent::ToolCallArgsDelta {
+            id: id.into(),
+            fragment: fragment.into(),
+        }
+    }
+
+    fn end(id: &str) -> StreamEvent {
+        StreamEvent::ToolCallEnd { id: id.into() }
+    }
+
+    /// The reader's three rules for frames out of place: a second start of a
+    /// call is ignored, arguments for a call that never started are dropped,
+    /// and an end that came before its call's start counts once it starts.
+    #[tokio::test]
+    async fn frames_out_of_place_are_read_by_the_three_rules() {
+        let stream = read(vec![
+            StreamEvent::TextDelta("Here.".into()),
+            start("a", "read"),
+            delta("a", "{}"),
+            start("a", "write"),
+            delta("b", r#"{"lost": true}"#),
+            end("c"),
+            start("c", "bash"),
+            StreamEvent::Done {
+                usage: Usage::default(),
+                stop: None,
+            },
+        ])
+        .await;
+        assert!(stream.result.is_ok());
+        assert_eq!(
+            stream.calls,
+            [
+                StreamedCall {
+                    id: "a".into(),
+                    name: "read".into(),
+                    args: "{}".into(),
+                    ended: false,
+                    text_at: 5,
+                },
+                StreamedCall {
+                    id: "c".into(),
+                    name: "bash".into(),
+                    args: String::new(),
+                    ended: true,
+                    text_at: 5,
+                },
+            ]
+        );
     }
 }

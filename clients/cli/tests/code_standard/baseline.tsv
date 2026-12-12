@@ -898,7 +898,6 @@ foreign-impl	sdk/agent::Outcome	1
 foreign-impl	sdk/agent::Runner	17
 foreign-impl	sdk/agent::RunnerBuilder	1
 foreign-impl	sdk/agent::StreamFilter	1
-foreign-impl	sdk/agent::StreamOutcome	2
 foreign-impl	sdk/agent::Trace	1
 foreign-impl	sdk/agent::TraceTurn	3
 foreign-impl	sdk/agent::Transcript	11
@@ -1020,7 +1019,6 @@ long-file	sdk/agent/src/bundle.rs	1
 long-file	sdk/agent/src/conversation.rs	1
 long-file	sdk/agent/src/runtime/capability_set.rs	1
 long-file	sdk/agent/src/runtime/iteration.rs	1
-long-file	sdk/agent/src/runtime/run_loop.rs	1
 long-file	sdk/agent/src/runtime/tool_calls.rs	1
 long-file	sdk/agent/src/session.rs	1
 long-file	sdk/agent/src/turn/trace/facts.rs	1

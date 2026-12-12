@@ -17,6 +17,7 @@ use super::final_report::ReportFor;
 use super::gathering::{Call, Gathering};
 use super::poison::EditStreaks;
 use super::run_state::{Advertised, RunState};
+use super::stream::StreamedCall;
 use super::tool_dispatch::{error_result, CallEnd, Dispatch, Refusal};
 use super::turn_history::TurnHistory;
 use super::work_ledger::canonical_json;
@@ -233,9 +234,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         total_usage: &Usage,
         iter_span: &tracing::Span,
         tx: &mpsc::Sender<RunEvent<O>>,
-        tc_order: &[String],
-        tc_starts: &HashMap<String, String>,
-        tc_args: &HashMap<String, String>,
+        calls: &[StreamedCall],
         memory: &mut CallMemory,
         gathering: &mut Gathering,
         edit_streaks: &mut EditStreaks,
@@ -262,12 +261,13 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             memory.clear();
         }
 
-        for id in tc_order {
+        for call in calls {
+            let id = &call.id;
             // The guards below key on the tool that runs, not on the name the
             // model borrowed for it: `cat` is a `read`, and must be counted,
             // repeated and counted in the streak like one.
-            let name = self.resolve_tool_name(&tc_starts[id]);
-            let args_str = &tc_args[id];
+            let name = self.resolve_tool_name(&call.name);
+            let args_str = &call.args;
             // Empty/whitespace args are a legitimate no-arg call → `{}`.
             // Malformed non-empty JSON is handled per-tool below: the
             // model gets an error result and can retry, rather than us

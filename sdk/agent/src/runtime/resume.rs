@@ -23,6 +23,7 @@ use tokio::sync::mpsc;
 use model::{CallDecision, Decision, Message, Part, Role};
 
 use super::run_state::RunState;
+use super::stream::StreamedCall;
 use super::turn_history::TurnHistory;
 use super::{AgentError, Deps, RunEvent, Runner, TypedOutput};
 
@@ -132,16 +133,19 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             resume.decisions = plan.decisions.len(),
             mlflow.spanType = "AGENT",
         );
-        let order: Vec<String> = plan.calls.iter().map(|call| call.id.clone()).collect();
-        let names: HashMap<String, String> = plan
+        // A history that holds an id twice runs each with the last call of
+        // that id, as the maps by id this was built from did.
+        let calls: Vec<StreamedCall> = plan
             .calls
             .iter()
-            .map(|call| (call.id.clone(), call.name.clone()))
-            .collect();
-        let args: HashMap<String, String> = plan
-            .calls
-            .iter()
-            .map(|call| (call.id.clone(), call.args.to_string()))
+            .map(|call| {
+                let last = plan
+                    .calls
+                    .iter()
+                    .rfind(|other| other.id == call.id)
+                    .unwrap_or(call);
+                StreamedCall::whole(call.id.clone(), last.name.clone(), last.args.to_string())
+            })
             .collect();
         let batch = self
             .run_tool_calls(
@@ -150,9 +154,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                 &state.total_usage,
                 &span,
                 tx,
-                &order,
-                &names,
-                &args,
+                &calls,
                 &mut state.memory,
                 &mut state.gathering,
                 &mut state.edit_streaks,

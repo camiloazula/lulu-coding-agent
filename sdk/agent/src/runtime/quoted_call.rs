@@ -49,33 +49,26 @@ fn call_text(name: &str, arguments: &str) -> String {
     text
 }
 
-impl StreamOutcome {
-    /// Put each delivered call back into the text, where it arrived, in
-    /// [`call_text`]'s form, and read the stream as one that ended well: the
-    /// calls are gone and the reply is text alone. A call that began at the same
-    /// place as another keeps its order.
-    pub(super) fn restore_quoted_calls(&mut self) {
-        let mut restored = String::with_capacity(self.text_buf.len());
-        let mut taken = 0;
-        for (id, at) in self.tc_order.iter().zip(&self.tc_text_at) {
-            let mut at = (*at).clamp(taken, self.text_buf.len());
-            while !self.text_buf.is_char_boundary(at) {
-                at -= 1;
-            }
-            restored.push_str(self.text_buf.get(taken..at).unwrap_or_default());
-            let name = self.tc_starts.get(id).map_or("", String::as_str);
-            let arguments = self.tc_args.get(id).map_or("", String::as_str);
-            restored.push_str(&call_text(name, arguments));
-            taken = at;
+/// Put each call `stream` delivered back into its text, where it arrived,
+/// in [`call_text`]'s form, and read the stream as one that ended well: the
+/// calls are gone and the reply is text alone. A call that began at the same
+/// place as another keeps its order.
+pub(super) fn restore_quoted_calls(stream: &mut StreamOutcome) {
+    let mut restored = String::with_capacity(stream.text_buf.len());
+    let mut taken = 0;
+    for call in &stream.calls {
+        let mut at = call.text_at.clamp(taken, stream.text_buf.len());
+        while !stream.text_buf.is_char_boundary(at) {
+            at -= 1;
         }
-        restored.push_str(self.text_buf.get(taken..).unwrap_or_default());
-        self.text_buf = restored;
-        self.tc_order.clear();
-        self.tc_starts.clear();
-        self.tc_args.clear();
-        self.tc_text_at.clear();
-        self.result = Ok(());
+        restored.push_str(stream.text_buf.get(taken..at).unwrap_or_default());
+        restored.push_str(&call_text(&call.name, &call.args));
+        taken = at;
     }
+    restored.push_str(stream.text_buf.get(taken..).unwrap_or_default());
+    stream.text_buf = restored;
+    stream.calls.clear();
+    stream.result = Ok(());
 }
 
 impl<D: Deps, O: TypedOutput> Runner<D, O> {
@@ -105,19 +98,15 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                 ..
             }))
         ) && !stream.text_buf.trim().is_empty()
-            && stream
-                .tc_order
-                .iter()
-                .all(|id| stream.tc_starts.get(id).is_none_or(|name| !real(name)))
-            && (!stream.tc_order.is_empty()
+            && stream.calls.iter().all(|call| !real(&call.name))
+            && (!stream.calls.is_empty()
                 || state.budgets.truncated_resends >= TRUNCATED_RESEND_LIMIT)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
-
+    use super::super::stream::StreamedCall;
     use super::*;
 
     #[test]
@@ -161,10 +150,7 @@ mod tests {
             ))),
             text_buf: text.to_string(),
             think_blocks: Vec::new(),
-            tc_starts: HashMap::default(),
-            tc_args: HashMap::default(),
-            tc_order: Vec::new(),
-            tc_text_at: Vec::new(),
+            calls: Vec::new(),
             saw_done: false,
             last_stream_usage: None,
             usage_reported: false,
@@ -174,15 +160,13 @@ mod tests {
             thinking_repeat: None,
             repeat_cut: None,
             cut: None,
-            tc_ended: std::collections::HashSet::new(),
             first_token: None,
         };
         for (n, (at, name, args)) in calls.iter().enumerate() {
-            let id = format!("c{n}");
-            stream.tc_starts.insert(id.clone(), (*name).to_string());
-            stream.tc_args.insert(id.clone(), (*args).to_string());
-            stream.tc_order.push(id);
-            stream.tc_text_at.push(*at);
+            stream.calls.push(StreamedCall {
+                text_at: *at,
+                ..StreamedCall::whole(format!("c{n}"), (*name).to_string(), (*args).to_string())
+            });
         }
         stream
     }
@@ -197,20 +181,20 @@ mod tests {
                 (14, "C", r#"{"é": "ü"}"#),
             ],
         );
-        stream.restore_quoted_calls();
+        restore_quoted_calls(&mut stream);
         assert_eq!(
             stream.text_buf,
             "Quote `<function=A><parameter=k>v</parameter></function><function=B></function>` \
              and `<function=C><parameter=é>ü</parameter></function>` here, then é."
         );
-        assert!(stream.tc_order.is_empty() && stream.tc_starts.is_empty());
+        assert!(stream.calls.is_empty());
         assert!(stream.result.is_ok());
     }
 
     #[test]
     fn a_position_that_is_not_a_place_in_the_text_puts_the_call_at_the_end() {
         let mut stream = outcome("é", &[(99, "A", "")]);
-        stream.restore_quoted_calls();
+        restore_quoted_calls(&mut stream);
         assert_eq!(stream.text_buf, "é<function=A></function>");
     }
 }
