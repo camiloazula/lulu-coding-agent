@@ -1015,7 +1015,6 @@ long-file	clients/cli/src/events/agent_events.rs	1
 long-file	clients/cli/src/events/key_action.rs	1
 long-file	clients/cli/src/events/keys/keymap_tests.rs	1
 long-file	clients/cli/src/events/pending_reply.rs	1
-long-file	clients/cli/src/events/pending_reply/key_write/tests.rs	1
 long-file	clients/cli/src/events/submit.rs	1
 long-file	clients/cli/src/keymap.rs	1
 long-file	clients/cli/src/keymap/tests.rs	1
