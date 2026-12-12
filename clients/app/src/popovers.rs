@@ -12,13 +12,14 @@ use agent::model_facts::ModelFacts;
 use agent::model_ops::{provider_note, ModelList, ModelListState};
 use agent::provider_ops::Problem;
 use agent::providers::resolver::host_of;
+use agent::sheet::Filtering;
 use agent::{choices, ModelRef, ProviderName, StatusReport};
 use capability_permission::Mode;
 use capability_skills::sheet::Entry as SkillEntry;
 use lulu_sdk::capabilities::plugins::sheet::Entry as PluginEntry;
 
 use crate::facts::Facts;
-use crate::popover::{Filter, Row, Scope, Sheet};
+use crate::popover::{Row, Scope, Sheet};
 
 /// What a model row's id starts with, then the model (`openai:gpt-4o`).
 pub const MODEL: &str = "model:";
@@ -37,7 +38,7 @@ pub fn mode(current: Mode) -> Sheet {
             Row::choice(mode.as_str(), mode.title(), *mode == current).describe(mode.blurb())
         })
         .collect();
-    Sheet::new("Mode", Scope::Saved, Filter::None, rows)
+    Sheet::new("Mode", Scope::Saved, Filtering::Off, rows)
 }
 
 /// `/profile`: the profiles, the one in use chosen, each saying what it reads.
@@ -50,7 +51,7 @@ pub fn profile(current: Profile) -> Sheet {
                 .detail(&choices::profile_reads(*profile))
         })
         .collect();
-    Sheet::new("Profile", Scope::Saved, Filter::None, rows)
+    Sheet::new("Profile", Scope::Saved, Filtering::Off, rows)
 }
 
 /// `/effort` and `/thinking`: the Effort tab's two groups for the model in
@@ -85,7 +86,7 @@ pub fn effort(facts: &Facts) -> Sheet {
             }
         })
         .collect();
-    Sheet::new("Effort", Scope::Saved, Filter::None, rows)
+    Sheet::new("Effort", Scope::Saved, Filtering::Off, rows)
         .with_note(choices::REASONING_NOTE)
         .with_empty("no model yet: choose one on the Model popover")
 }
@@ -106,7 +107,7 @@ pub fn model(
     remembered: Option<&Problem>,
 ) -> Sheet {
     let Some(provider) = browsing else {
-        return Sheet::new("Model", Scope::Saved, Filter::Open, Vec::new())
+        return Sheet::new("Model", Scope::Saved, Filtering::Words, Vec::new())
             .with_empty("no providers yet: add one in Providers");
     };
     let state = lists.iter().find(|list| &list.provider == provider);
@@ -145,7 +146,7 @@ pub fn model(
             vec![reason("loading models…")]
         }
     };
-    Sheet::new("Model", Scope::Saved, Filter::Open, rows)
+    Sheet::new("Model", Scope::Saved, Filtering::Words, rows)
         .with_corner("Providers…", PROVIDERS_LINK)
         .with_empty("no models")
 }
@@ -171,7 +172,7 @@ pub fn provider(
         })
         .collect();
     rows.push(Row::link(PROVIDERS_LINK, "Providers…").in_group(PROVIDERS_LINK));
-    Sheet::new("Provider", Scope::Saved, Filter::None, rows)
+    Sheet::new("Provider", Scope::Saved, Filtering::Off, rows)
 }
 
 /// The model a row names, if it is a model row.
@@ -235,7 +236,7 @@ pub fn clear_ask() -> Sheet {
         Row::choice(CLEAR, "Clear the conversation", false)
             .describe("Stops the turn and starts a new conversation"),
     ];
-    let mut sheet = Sheet::new("Clear", Scope::Asks, Filter::None, rows);
+    let mut sheet = Sheet::new("Clear", Scope::Asks, Filtering::Off, rows);
     sheet.focus_on(KEEP);
     sheet
 }
@@ -287,7 +288,7 @@ pub fn workspaces(rows: &[(String, String, Option<String>)], at: Option<usize>) 
             .value(&key)
             .in_group(OPEN_FOLDER),
     );
-    Sheet::new("Project", Scope::Saved, Filter::None, list)
+    Sheet::new("Project", Scope::Saved, Filtering::Off, list)
 }
 
 /// The composer's Add menu: files or photos (with their key), a folder, the
@@ -303,7 +304,7 @@ pub fn add() -> Sheet {
         Row::choice(ADD_SKILLS, "Skills", false),
         Row::choice(ADD_PLUGINS, "Plugins", false),
     ];
-    Sheet::new("Add", Scope::Saved, Filter::None, rows).quiet()
+    Sheet::new("Add", Scope::Saved, Filtering::Off, rows).quiet()
 }
 
 /// The Add menu's Plugins submenu: a switch for each plugin the session
@@ -325,7 +326,7 @@ pub fn plugins(entries: &[PluginEntry]) -> Sheet {
         rows.push(Row::locked(NO_PLUGINS, "No plugins"));
     }
     rows.push(Row::link(PLUGINS_LINK, "Manage plugins…").in_group(PLUGINS_LINK));
-    Sheet::new("Plugins", Scope::Saved, Filter::None, rows).quiet()
+    Sheet::new("Plugins", Scope::Saved, Filtering::Off, rows).quiet()
 }
 
 /// A plugin row's id: its folder, which no two plugins share.
@@ -355,7 +356,7 @@ pub fn skills(entries: &[SkillEntry]) -> Sheet {
         rows.push(Row::locked(NO_SKILLS, "No skills"));
     }
     rows.push(Row::link(SKILLS_LINK, "Manage skills…").in_group(SKILLS_LINK));
-    Sheet::new("Skills", Scope::Saved, Filter::None, rows).quiet()
+    Sheet::new("Skills", Scope::Saved, Filtering::Off, rows).quiet()
 }
 
 /// A skill row's id: its root and its name, which no two skills share.
@@ -365,13 +366,13 @@ pub fn skill_id(entry: &SkillEntry) -> String {
 
 /// `/status` before the agent has answered.
 pub fn status_loading() -> Sheet {
-    Sheet::new("Status", Scope::ReadOnly, Filter::None, Vec::new())
+    Sheet::new("Status", Scope::ReadOnly, Filtering::Off, Vec::new())
         .with_empty("reading the status…")
 }
 
 /// `/status` with no report: `why` says so, in the SDK's words.
 pub fn status_unavailable(why: &str) -> Sheet {
-    Sheet::new("Status", Scope::ReadOnly, Filter::None, Vec::new()).with_empty(why)
+    Sheet::new("Status", Scope::ReadOnly, Filtering::Off, Vec::new()).with_empty(why)
 }
 
 /// `/status`: the report's groups, each fact a labelled row, then the
@@ -394,7 +395,7 @@ pub fn status(report: &StatusReport) -> Sheet {
             .in_group("Warnings")
     }));
     let mut sheet =
-        Sheet::new("Status", Scope::ReadOnly, Filter::None, rows).with_note(report.note());
+        Sheet::new("Status", Scope::ReadOnly, Filtering::Off, rows).with_note(report.note());
     sheet.focus_on("warning/0");
     sheet
 }

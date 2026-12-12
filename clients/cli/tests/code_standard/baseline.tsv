@@ -88,7 +88,6 @@ duplicate-type-name	clients/app::Chosen	2
 duplicate-type-name	clients/app::Drawn	6
 duplicate-type-name	clients/app::Entry	5
 duplicate-type-name	clients/app::Field	2
-duplicate-type-name	clients/app::Filter	2
 duplicate-type-name	clients/app::Found	2
 duplicate-type-name	clients/app::Frame	2
 duplicate-type-name	clients/app::Front	2
