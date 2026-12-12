@@ -1049,7 +1049,6 @@ long-file	sdk/agent/src/runtime/run_loop.rs	1
 long-file	sdk/agent/src/runtime/tool_calls.rs	1
 long-file	sdk/agent/src/server_keys.rs	1
 long-file	sdk/agent/src/session.rs	1
-long-file	sdk/agent/src/turn/tests/events.rs	1
 long-file	sdk/agent/src/turn/tests/saved.rs	1
 long-file	sdk/agent/src/turn/tests/turns.rs	1
 long-file	sdk/agent/src/turn/trace.rs	1
