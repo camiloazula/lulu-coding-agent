@@ -19,7 +19,8 @@
 //!   4. The provider's `.approve` wakes from the oneshot await with the
 //!      answer and returns an `ApprovalDecision`.
 
-use super::record::{EventOut as _, EventSink};
+use super::record::{EventOut, EventSink};
+use super::Agent;
 use std::sync::{
     atomic::{AtomicU64, Ordering},
     Arc, Mutex,
@@ -164,6 +165,40 @@ impl ApprovalProvider for InlineApprovalProvider {
             Ok(ApprovalAnswer::Unattended) | Err(_) => nobody(),
         }
     }
+}
+
+/// Build the interactive approval channel for a turn: an
+/// [`InlineApprovalProvider`] that turns a gate's Ask into
+/// `AgentEvent::ApprovalRequest` and waits for the matching op response.
+/// Injected onto each turn's [`CapabilityContext`] (the permission
+/// capability calls it), so a bundle rebuild needs no re-install — the
+/// channel is rebuilt fresh per turn from the agent's stable `event_tx`
+/// and pending map.
+pub(super) fn approval_channel(
+    agent: &Agent,
+    event_tx: &impl EventOut,
+) -> Arc<dyn ApprovalProvider> {
+    Arc::new(inline_approval(agent, event_tx))
+}
+
+/// [`approval_channel`] for a frontend's own gated action (its
+/// shell run, a revert), where a denial is shown to the person who
+/// started it and not read by the model.
+pub(super) fn frontend_approval_channel(
+    agent: &Agent,
+    event_tx: &impl EventOut,
+) -> Arc<dyn ApprovalProvider> {
+    Arc::new(inline_approval(agent, event_tx).for_frontend())
+}
+
+fn inline_approval(agent: &Agent, event_tx: &impl EventOut) -> InlineApprovalProvider {
+    let runner = Arc::clone(&agent.bundle.runner);
+    InlineApprovalProvider::new(
+        event_tx.sink(),
+        agent.approval_pending.clone(),
+        agent.approval_next_id.clone(),
+        Arc::new(move |name, args| runner.tool_label(name, args)),
+    )
 }
 
 #[cfg(test)]
