@@ -153,7 +153,8 @@ How they are built:
   from the lines and the width (one to eight rows), not measured.
 - **`↑` and `↓`** walk the history only from the first row going up and the
   last going down, or while already walking; the end of the walk is an empty
-  composer, as in the TUI.
+  composer, as in the TUI. As there too, a message sent twice in a row is one
+  entry, and the last 2,000 are kept.
 - **Attachments** are chips in the text as in the TUI (`[Image #N]`, `[Pasted
   text #N · …]`, coloured only while held) and cards on a row above it, each
   with a remove that takes the chip and one adjacent blank out of the text and

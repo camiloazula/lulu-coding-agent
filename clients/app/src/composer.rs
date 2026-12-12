@@ -15,7 +15,7 @@ use agent::capabilities_core::attach::{
     try_load_image_bytes, try_read_image, ImageLoadError, LoadedImage, MAX_IMAGE_BYTES,
 };
 use agent::paste::{self, PastedText};
-use agent::typed::{self, Chip, Look};
+use agent::typed::{self, Chip, Look, SENT_HISTORY_CAP};
 use agent::Part;
 use gpui_kit::{Image, ImageFormat};
 
@@ -307,17 +307,36 @@ impl Held {
             .map(|attached| attached.part.clone())
             .collect();
         self.images.clear();
-        self.history.push(Sent {
-            text: shown.clone(),
-            images: images.clone(),
-        });
-        self.browsing = None;
+        self.remember(&shown, &images);
         Some(Submission {
             text: paste::expand(&shown, &self.pastes),
             shown,
             images: parts,
             attached: images,
         })
+    }
+
+    /// Keep a send in the history, as the TUI does: a repeat of the newest
+    /// entry is kept once (the newest takes the send's images, if it has
+    /// any), and only the last [`SENT_HISTORY_CAP`] are kept.
+    fn remember(&mut self, shown: &str, images: &[Attached]) {
+        self.browsing = None;
+        if let Some(newest) = self
+            .history
+            .last_mut()
+            .filter(|newest| newest.text == shown)
+        {
+            if !images.is_empty() {
+                newest.images = images.to_vec();
+            }
+            return;
+        }
+        self.history.push(Sent {
+            text: shown.to_string(),
+            images: images.to_vec(),
+        });
+        let excess = self.history.len().saturating_sub(SENT_HISTORY_CAP);
+        self.history.drain(..excess);
     }
 
     /// `text` with each held paste's chip swapped for its text.
@@ -612,6 +631,40 @@ mod tests {
         assert_eq!(held.newer().as_deref(), Some("second"));
         assert_eq!(held.newer().as_deref(), Some(""), "past the newest, empty");
         assert!(!held.browsing());
+    }
+
+    #[test]
+    fn a_message_sent_twice_in_a_row_is_kept_once() {
+        let mut held = Held::default();
+        held.submit("first").unwrap();
+        held.submit("again").unwrap();
+        held.submit("again").unwrap();
+        assert_eq!(held.older().as_deref(), Some("again"));
+        assert_eq!(
+            held.older().as_deref(),
+            Some("first"),
+            "the second `↑` goes to the message before the repeat"
+        );
+    }
+
+    #[test]
+    fn the_history_keeps_the_last_2000() {
+        let mut held = Held::default();
+        for sent in 0..2_001 {
+            held.submit(&format!("message {sent}")).unwrap();
+        }
+        let mut oldest = None;
+        while let Some(text) = held.older() {
+            if oldest.as_ref() == Some(&text) {
+                break;
+            }
+            oldest = Some(text);
+        }
+        assert_eq!(
+            oldest.as_deref(),
+            Some("message 1"),
+            "the very first message is dropped"
+        );
     }
 
     #[test]
