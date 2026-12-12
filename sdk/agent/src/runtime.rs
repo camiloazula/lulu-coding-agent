@@ -45,6 +45,7 @@ mod incomplete;
 mod iteration;
 mod job_news;
 mod lifecycle;
+mod open_run;
 mod output_spec;
 mod poison;
 mod polling;
@@ -649,7 +650,7 @@ pub use incomplete::{first_line, IncompleteReason, TurnIncomplete};
 pub(crate) use incomplete::{TITLE as INCOMPLETE_TITLE, TITLE_AGAIN as INCOMPLETE_TITLE_AGAIN};
 pub use iteration::ThinkingRecovery;
 pub(crate) use lifecycle::truncate_job_command;
-pub(crate) use run_loop::Recovery;
+pub(crate) use open_run::Recovery;
 pub use stream_break::{BrokenCall, StreamBreak};
 
 /// Typed bridge between the generic run loop and production capability deps.

@@ -175,7 +175,7 @@ pub(super) struct RunState {
     /// Where the turn's one in-turn compaction stands: a turn asks at most
     /// once.
     pub(super) in_turn_pass: InTurnPass,
-    /// The run resumes an unfinished turn (see [`super::run_loop::Recovery`]):
+    /// The run resumes an unfinished turn (see [`super::open_run::Recovery`]):
     /// ending incomplete again is the second strike.
     pub(super) recovering: bool,
     pub(super) recovered_calls: u32,
