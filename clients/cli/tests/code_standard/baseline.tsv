@@ -232,12 +232,13 @@ expect-min_ident_chars	capabilities/memory/src/identity.rs	1
 expect-min_ident_chars	capabilities/memory/src/lookup.rs	1
 expect-min_ident_chars	capabilities/memory/src/tests.rs	1
 expect-min_ident_chars	capabilities/permission/src/auto.rs	1
-expect-min_ident_chars	capabilities/permission/src/lib.rs	2
+expect-min_ident_chars	capabilities/permission/src/lib.rs	1
 expect-min_ident_chars	capabilities/permission/src/modes.rs	4
 expect-min_ident_chars	capabilities/permission/src/policy/reach.rs	4
 expect-min_ident_chars	capabilities/permission/src/policy/reach/tests.rs	1
 expect-min_ident_chars	capabilities/permission/src/policy/scripts.rs	1
 expect-min_ident_chars	capabilities/permission/src/policy/scripts/justfile.rs	6
+expect-min_ident_chars	capabilities/permission/src/tests.rs	1
 expect-min_ident_chars	capabilities/permission/src/tests/addresses.rs	1
 expect-min_ident_chars	capabilities/permission/src/tests/files.rs	1
 expect-min_ident_chars	capabilities/plugins/src/capability.rs	2
@@ -924,7 +925,6 @@ long-file	capabilities/mcp/src/tests/names.rs	1
 long-file	capabilities/mcp/src/tests/secrets.rs	1
 long-file	capabilities/mcp/src/tools.rs	1
 long-file	capabilities/memory/src/tests.rs	1
-long-file	capabilities/permission/src/lib.rs	1
 long-file	capabilities/permission/src/policy.rs	1
 long-file	capabilities/permission/src/policy/reach/tests.rs	1
 long-file	capabilities/permission/src/policy/scripts/justfile.rs	1
