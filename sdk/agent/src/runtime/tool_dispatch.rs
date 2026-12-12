@@ -348,8 +348,8 @@ pub(super) async fn emit_synthetic_error<D: Deps, O: TypedOutput>(
 }
 
 /// Send what a running call reported, scrubbed; nothing when it says nothing.
-async fn send_progress<O>(
-    events: &Events<O>,
+async fn send_progress(
+    events: &Events,
     call_id: &str,
     scrub: &mut super::progress_scrub::ProgressScrub,
     chunk: capabilities_core::ProgressChunk,

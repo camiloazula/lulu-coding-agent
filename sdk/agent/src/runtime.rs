@@ -10,8 +10,9 @@
 //! [`Runner`] is generic over an output type `O`. Production builds only ever
 //! instantiate `Runner<CapabilityContext, String>` (free text), so the
 //! structured-output machinery — the synthetic `_return_output` finish tool
-//! and the decode of an answer (both in `OutputSpec`, worked out once per
-//! run), the structured branch of the run loop, the
+//! and the check of an answer (both in `OutputSpec`, worked out once per
+//! run), its decode where the events leave the loop (`Events`), the
+//! structured branch of the run loop, the
 //! [`model::coerce_loose_args`] coercion, and
 //! the repair ladder ([`RunnerBuilder::max_repair_attempts`]) — is exercised
 //! today only by this module's unit tests. It is **kept deliberately** as the
@@ -350,6 +351,61 @@ pub enum RunEvent<O> {
         usage: Usage,
     },
     Error(AgentError),
+}
+
+impl<O> RunEvent<O> {
+    /// This event with its final output, if it carries one, replaced by what
+    /// `decode` makes of it: the run loop's events carry the output as JSON,
+    /// and the caller's sink decodes it. Every other event is the same.
+    fn with_output<P>(self, decode: impl FnOnce(O) -> RunEvent<P>) -> RunEvent<P> {
+        /// Matches `$event` with one arm per variant and no wildcard, so the
+        /// compiler still rejects a variant left out: `FinalOutput` goes to
+        /// `$decode`, and each variant listed is rebuilt as it is, field for
+        /// field.
+        macro_rules! rebuild {
+            (
+                $event:expr, $decode:expr;
+                $($variant:ident $(($value:ident))? $({ $($field:ident),* })?),* $(,)?
+            ) => {
+                match $event {
+                    Self::FinalOutput(output) => $decode(output),
+                    $(Self::$variant $(($value))? $({ $($field),* })? => {
+                        RunEvent::$variant $(($value))? $({ $($field),* })?
+                    })*
+                }
+            };
+        }
+        rebuild!(self, decode;
+            TextDelta(value),
+            ThinkingDelta(value),
+            ToolStart { name, label, args, call_id },
+            ToolArgsRewritten { call_id, label, args },
+            ToolCalling { verb },
+            StreamQuiet { quiet_ms },
+            HookRunning { label },
+            ToolProgress { call_id, chunk, spent },
+            ToolEnd { call_id, result, held },
+            FinishRejected { capability, reason, draft_bytes },
+            TurnIncomplete(value),
+            Deferred(value),
+            RequestStart { n, model, sent },
+            RequestEnd {
+                n, ending, usage, cache_reported, usage_reported, first_token_ms, stop, broke
+            },
+            UsageUpdate { input, output },
+            RequestCounted { tokens, window, split },
+            PromptCut { expected, reported },
+            ThinkingCut { thought, limit, recovery },
+            ThinkingRepeat { thought, looped, recovery },
+            RepeatCut { dropped, bytes },
+            Compacting,
+            Compacted { before, after, summary },
+            Nudged { kind, text, calls },
+            Shed { n, results, tokens, calls },
+            Done { usage },
+            Error(value),
+        )
+    }
 }
 
 /// How a request's stream ended ([`RunEvent::RequestEnd`]).
