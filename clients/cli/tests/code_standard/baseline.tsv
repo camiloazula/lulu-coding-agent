@@ -1020,8 +1020,6 @@ long-file	clients/cli/src/panels/render_tests.rs	1
 long-file	clients/cli/src/panels/render_tests/screens_tests.rs	1
 long-file	clients/cli/src/panels/sheet.rs	1
 long-file	clients/cli/src/panels/sheet/render.rs	1
-long-file	clients/cli/src/runtime/terminal/tests.rs	1
-long-file	clients/cli/src/runtime/welcome/tests.rs	1
 long-file	clients/cli/src/tui/mod.rs	1
 long-file	clients/cli/src/tui/status.rs	1
 long-file	clients/cli/tests/acp_stdio.rs	1
@@ -1125,7 +1123,7 @@ poison-recovery	clients/app/src/views/settings/model_pages.rs	2
 poison-recovery	clients/cli/src/events/pending_reply/off_loop/tests.rs	2
 poison-recovery	clients/cli/src/panels/model.rs	3
 poison-recovery	clients/cli/src/panels/model/tests/engine.rs	1
-poison-recovery	clients/cli/src/runtime/terminal/tests.rs	4
+poison-recovery	clients/cli/src/runtime/terminal/tests/restore.rs	4
 poison-recovery	sdk/agent/src/aside/tests.rs	5
 poison-recovery	sdk/agent/src/builder/tests.rs	5
 poison-recovery	sdk/agent/src/bundle/tests/collisions.rs	2
