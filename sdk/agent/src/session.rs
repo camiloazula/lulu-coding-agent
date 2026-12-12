@@ -16,9 +16,7 @@ use model::{ApprovalProvider, ModelRef};
 use tokio::sync::{mpsc, watch};
 use tracing::{debug, warn};
 
-use crate::{
-    build_agent, AgentBundle, BuildAgentOptions, RevertError, ShellError, ShutdownBoundary,
-};
+use crate::{build_agent, AgentBundle, BuildAgentOptions, ShutdownBoundary};
 use approval::{ApprovalSenders, InlineApprovalProvider};
 use record::{EventOut, EventSink};
 
@@ -42,7 +40,7 @@ mod turn_flow;
 pub use events::{AgentErrorSource, AgentEvent};
 pub use ops::{AgentOp, ApprovalAnswer};
 
-use support::{build_main_agent_options, CompactionEnd, Interrupted};
+use support::build_main_agent_options;
 
 /// Awaitable agent task with an out-of-band shutdown lane.
 ///
@@ -620,62 +618,18 @@ impl Agent {
                     }
                 }
 
-                AgentOp::NewSession => {
-                    self.bundle.reset_session().await;
-                    // No session now: every writer lock is let go.
-                    self.bundle.let_go_sessions(None);
-                    debug!("session cleared");
-                    let _ = event_tx.send(AgentEvent::SessionCleared).await;
-                }
+                AgentOp::NewSession => self.new_session(&event_tx).await,
 
                 AgentOp::ReserveSessionId { cwd, reply } => {
-                    // Minting and the writer lock belong to session memory; the
-                    // caller names the id on every later op.
-                    let result = self
-                        .bundle
-                        .reserve_session_id(std::path::Path::new(&cwd))
-                        .await;
-                    let _ = reply.send(result);
+                    self.reserve_session_id(&cwd, reply).await;
                 }
 
                 AgentOp::LoadSession { session_id, reply } => {
-                    // Loading validates that the session exists and reads,
-                    // then runs the session boundary; turns reload the
-                    // transcript by the id they carry.
-                    match self.bundle.open_session(&session_id).await {
-                        Ok(restored) => {
-                            self.bundle
-                                .reset_session_of(&session_id, SessionSource::Resume)
-                                .await;
-                            // What happens from here on is this session's.
-                            event_tx.follow(&session_id, &self.bundle);
-                            let _ = event_tx
-                                .send(AgentEvent::SessionReset {
-                                    session_id: session_id.clone(),
-                                })
-                                .await;
-                            self.emit_context_usage(&session_id, &event_tx).await;
-                            let _ = reply.send(Ok(restored));
-                        }
-                        Err(error) => {
-                            let _ = reply.send(Err(error));
-                        }
-                    }
+                    self.load_session(&session_id, reply, &event_tx).await;
                 }
 
                 AgentOp::ResetSession { session_id, reply } => {
-                    // A boundary takes no writer lock and lets go of none:
-                    // the TUI sends one for the session it left.
-                    self.bundle
-                        .reset_session_of(&session_id, SessionSource::New)
-                        .await;
-                    event_tx.follow(&session_id, &self.bundle);
-                    let _ = event_tx
-                        .send(AgentEvent::SessionReset {
-                            session_id: session_id.clone(),
-                        })
-                        .await;
-                    let _ = reply.send(());
+                    self.reset_session_op(&session_id, reply, &event_tx).await;
                 }
 
                 AgentOp::Cancel | AgentOp::CancelDenied => {
@@ -690,50 +644,8 @@ impl Agent {
                     session_id,
                     reply,
                 } => {
-                    // `ModelRef` is only the SHAPE of a selection: any valid name
-                    // parses. A name that no configured provider answers to is
-                    // refused here, naming the ones that are, before anything is
-                    // rebuilt or saved.
-                    // Build a fresh bundle with the new model selection.
-                    // Prefer the caller's `cfg` so any api_key / base_url
-                    // edits the CLI just persisted land in the rebuilt
-                    // provider client — without it the bundle would inherit
-                    // the agent's stale `bundle.config` and a model swap
-                    // after an api_key change would still 401. The old
-                    // bundle drops when self.bundle is replaced; nothing in
-                    // flight references it because SetModel is only
-                    // delivered between turns.
-                    let mut cfg = cfg.unwrap_or_else(|| (*self.bundle.config).clone());
-                    if let Err(error) = providers::resolver::protocol_for(&model.provider, &cfg) {
-                        let _ = reply.send(Err(error));
-                        continue;
-                    }
-                    cfg.model = Some(model.clone());
-                    // The caller's config is the newest one: a provider it no
-                    // longer has is gone here as in a reload.
-                    let gone = crate::effort::removed_providers(&self.bundle.config, &cfg, &[]);
-                    let opts = build_main_agent_options(Some(model), cfg, Some(&self.bundle));
-                    let result = self
-                        .rebuild_and_adopt(
-                            opts,
-                            "failed to build agent for that model",
-                            &session_id,
-                        )
+                    self.set_model(model, cfg, &session_id, reply, &event_tx)
                         .await;
-                    self.emit_after_rebuild(&event_tx).await;
-                    if result.is_ok() {
-                        crate::effort::forget_session_reasoning(
-                            &self.bundle.session_states(),
-                            &gone,
-                        );
-                        // The model's discovered/configured window may differ
-                        // from the previous one. Publish the complete new
-                        // request breakdown now so the status meter cannot keep
-                        // showing the old model's usage until the next turn.
-                        self.emit_context_usage(&session_id, &event_tx).await;
-                        self.emit_slash_commands(&session_id, &event_tx).await;
-                    }
-                    let _ = reply.send(result);
                 }
 
                 AgentOp::ReloadConfig {
@@ -742,69 +654,17 @@ impl Agent {
                     session_id,
                     reply,
                 } => {
-                    // Pick up a freshly-edited config (api_key, base_url,
-                    // capability slots, per-model context_window, …) without a
-                    // restart.
-                    let result = self.reload_from_config(cfg, &renames, &session_id).await;
-                    self.emit_after_rebuild(&event_tx).await;
-                    // Re-emit usage so the gauge re-renders against the new
-                    // window immediately (e.g. after a /model settings
-                    // context_window edit), not at the next turn.
-                    self.emit_context_usage(&session_id, &event_tx).await;
-                    if result.is_ok() {
-                        self.emit_slash_commands(&session_id, &event_tx).await;
-                    }
-                    let _ = reply.send(result);
+                    self.reload_config(cfg, &renames, &session_id, reply, &event_tx)
+                        .await;
                 }
 
                 AgentOp::RefreshConfig { cfg, session_id } => {
-                    // Fire-and-forget sibling of ReloadConfig (capability
-                    // toggles). Only reached at an idle boundary — when busy
-                    // it's deferred (see `handle_busy_op`), so the rebuilt
-                    // tool set always lands before the next turn, never during
-                    // the current one.
-                    let result = self.reload_from_config(cfg, &[], &session_id).await;
-                    self.emit_after_rebuild(&event_tx).await;
-                    self.emit_context_usage(&session_id, &event_tx).await;
-                    if result.is_ok() {
-                        self.emit_slash_commands(&session_id, &event_tx).await;
-                    }
+                    self.refresh_config(cfg, &session_id, &event_tx).await;
                 }
 
-                AgentOp::Compact { session_id, reply } => {
-                    match self
-                        .run_history_maintenance(
-                            &session_id,
-                            capabilities_core::HistoryMaintenanceTrigger::Manual,
-                            &mut op_rx,
-                            &event_tx,
-                        )
-                        .await
-                    {
-                        Ok(CompactionEnd::Applied { before, after }) => {
-                            let _ = reply.send(Ok((before, after)));
-                        }
-                        Ok(CompactionEnd::Unchanged) => {
-                            // Nothing to compact — the conversation is already
-                            // compact. Report the unchanged size rather than an
-                            // error (the maintainer declined; that's not a
-                            // failure).
-                            let n = self.bundle.saved_message_count(&session_id).await;
-                            let _ = reply.send(Ok((n, n)));
-                        }
-                        Err(Interrupted::Cancelled) => {
-                            let _ = reply.send(Err("compaction cancelled".into()));
-                        }
-                        Ok(CompactionEnd::Unavailable) => {
-                            let _ = reply.send(Err(
-                                "compaction is unavailable: no compaction capability is loaded"
-                                    .into(),
-                            ));
-                        }
-                        Ok(CompactionEnd::Failed { reason }) => {
-                            let _ = reply.send(Err(reason));
-                        }
-                        Err(Interrupted::Shutdown) => break 'agent,
+                op @ AgentOp::Compact { .. } => {
+                    if self.compact_op(op, &mut op_rx, &event_tx).await.is_break() {
+                        break 'agent;
                     }
                 }
 
@@ -836,65 +696,27 @@ impl Agent {
                     self.bundle.mark_one_shot(&session_id);
                 }
 
-                AgentOp::RevertChange {
-                    session_id,
-                    path,
-                    call_id,
-                    reply,
-                } => match self
-                    .run_revert(&session_id, &path, &call_id, &mut op_rx, &event_tx)
-                    .await
-                {
-                    Ok(result) => {
-                        let _ = reply.send(result);
+                op @ AgentOp::RevertChange { .. } => {
+                    if self.revert_op(op, &mut op_rx, &event_tx).await.is_break() {
+                        break 'agent;
                     }
-                    Err(Interrupted::Cancelled) => {
-                        let _ = reply.send(Err(RevertError::Denied("cancelled".into())));
-                    }
-                    Err(Interrupted::Shutdown) => break 'agent,
-                },
+                }
 
-                AgentOp::RunShell {
-                    session_id,
-                    command,
-                    timeout_secs,
-                    call_id,
-                    reply,
-                } => match self
-                    .run_shell(
-                        &session_id,
-                        &command,
-                        timeout_secs,
-                        &call_id,
-                        &mut op_rx,
-                        &event_tx,
-                    )
-                    .await
-                {
-                    Ok(result) => {
-                        let _ = reply.send(result);
+                op @ AgentOp::RunShell { .. } => {
+                    if self
+                        .run_shell_op(op, &mut op_rx, &event_tx)
+                        .await
+                        .is_break()
+                    {
+                        break 'agent;
                     }
-                    Err(Interrupted::Cancelled) => {
-                        let _ = reply.send(Err(ShellError::Denied("cancelled".into())));
-                    }
-                    Err(Interrupted::Shutdown) => break 'agent,
-                },
+                }
 
                 AgentOp::SlashCommands { session_id, reply } => {
                     let _ = reply.send(self.slash_command_list(&session_id));
                 }
 
-                AgentOp::Slash {
-                    session_id,
-                    verb,
-                    arg,
-                    reply,
-                } => {
-                    let result = self
-                        .run_slash(&session_id, &verb, &arg, &mut op_rx, &event_tx)
-                        .await;
-                    let _ = reply.send(result);
-                }
+                op @ AgentOp::Slash { .. } => self.slash_op(op, &mut op_rx, &event_tx).await,
 
                 AgentOp::ApprovalResponse {
                     approval_id,
@@ -917,13 +739,193 @@ impl Agent {
                     generation,
                     session_id,
                 } => {
-                    if generation == self.metadata_generation {
-                        self.emit_context_usage(&session_id, &event_tx).await;
-                    }
+                    self.model_metadata_ready(generation, &session_id, &event_tx)
+                        .await;
                 }
 
                 AgentOp::Shutdown => break,
             }
+        }
+    }
+
+    /// `AgentOp::NewSession`: the session boundary with no session after it.
+    async fn new_session(&mut self, event_tx: &EventSink) {
+        self.bundle.reset_session().await;
+        // No session now: every writer lock is let go.
+        self.bundle.let_go_sessions(None);
+        debug!("session cleared");
+        let _ = event_tx.send(AgentEvent::SessionCleared).await;
+    }
+
+    /// `AgentOp::ReserveSessionId`: a new id for a conversation in `cwd`.
+    async fn reserve_session_id(
+        &mut self,
+        cwd: &str,
+        reply: tokio::sync::oneshot::Sender<Result<String, String>>,
+    ) {
+        // Minting and the writer lock belong to session memory; the
+        // caller names the id on every later op.
+        let result = self
+            .bundle
+            .reserve_session_id(std::path::Path::new(cwd))
+            .await;
+        let _ = reply.send(result);
+    }
+
+    /// `AgentOp::LoadSession`: resume `session_id`.
+    async fn load_session(
+        &mut self,
+        session_id: &str,
+        reply: tokio::sync::oneshot::Sender<Result<Option<String>, String>>,
+        event_tx: &EventSink,
+    ) {
+        // Loading validates that the session exists and reads,
+        // then runs the session boundary; turns reload the
+        // transcript by the id they carry.
+        match self.bundle.open_session(session_id).await {
+            Ok(restored) => {
+                self.bundle
+                    .reset_session_of(session_id, SessionSource::Resume)
+                    .await;
+                // What happens from here on is this session's.
+                event_tx.follow(session_id, &self.bundle);
+                let _ = event_tx
+                    .send(AgentEvent::SessionReset {
+                        session_id: session_id.to_owned(),
+                    })
+                    .await;
+                self.emit_context_usage(session_id, event_tx).await;
+                let _ = reply.send(Ok(restored));
+            }
+            Err(error) => {
+                let _ = reply.send(Err(error));
+            }
+        }
+    }
+
+    /// `AgentOp::ResetSession`: the session boundary for `session_id`.
+    async fn reset_session_op(
+        &mut self,
+        session_id: &str,
+        reply: tokio::sync::oneshot::Sender<()>,
+        event_tx: &EventSink,
+    ) {
+        // A boundary takes no writer lock and lets go of none:
+        // the TUI sends one for the session it left.
+        self.bundle
+            .reset_session_of(session_id, SessionSource::New)
+            .await;
+        event_tx.follow(session_id, &self.bundle);
+        let _ = event_tx
+            .send(AgentEvent::SessionReset {
+                session_id: session_id.to_owned(),
+            })
+            .await;
+        let _ = reply.send(());
+    }
+
+    /// `AgentOp::SetModel`: rebuild the bundle on `model`.
+    async fn set_model(
+        &mut self,
+        model: ModelRef,
+        cfg: Option<config::Config>,
+        session_id: &str,
+        reply: tokio::sync::oneshot::Sender<Result<Option<ModelRef>, String>>,
+        event_tx: &EventSink,
+    ) {
+        // `ModelRef` is only the SHAPE of a selection: any valid name
+        // parses. A name that no configured provider answers to is
+        // refused here, naming the ones that are, before anything is
+        // rebuilt or saved.
+        // Build a fresh bundle with the new model selection.
+        // Prefer the caller's `cfg` so any api_key / base_url
+        // edits the CLI just persisted land in the rebuilt
+        // provider client — without it the bundle would inherit
+        // the agent's stale `bundle.config` and a model swap
+        // after an api_key change would still 401. The old
+        // bundle drops when self.bundle is replaced; nothing in
+        // flight references it because SetModel is only
+        // delivered between turns.
+        let mut cfg = cfg.unwrap_or_else(|| (*self.bundle.config).clone());
+        if let Err(error) = providers::resolver::protocol_for(&model.provider, &cfg) {
+            let _ = reply.send(Err(error));
+            return;
+        }
+        cfg.model = Some(model.clone());
+        // The caller's config is the newest one: a provider it no
+        // longer has is gone here as in a reload.
+        let gone = crate::effort::removed_providers(&self.bundle.config, &cfg, &[]);
+        let opts = build_main_agent_options(Some(model), cfg, Some(&self.bundle));
+        let result = self
+            .rebuild_and_adopt(opts, "failed to build agent for that model", session_id)
+            .await;
+        self.emit_after_rebuild(event_tx).await;
+        if result.is_ok() {
+            crate::effort::forget_session_reasoning(&self.bundle.session_states(), &gone);
+            // The model's discovered/configured window may differ
+            // from the previous one. Publish the complete new
+            // request breakdown now so the status meter cannot keep
+            // showing the old model's usage until the next turn.
+            self.emit_context_usage(session_id, event_tx).await;
+            self.emit_slash_commands(session_id, event_tx).await;
+        }
+        let _ = reply.send(result);
+    }
+
+    /// `AgentOp::ReloadConfig`: rebuild the bundle on `cfg`, answering `reply`.
+    async fn reload_config(
+        &mut self,
+        cfg: config::Config,
+        renames: &[(model::ProviderName, model::ProviderName)],
+        session_id: &str,
+        reply: tokio::sync::oneshot::Sender<Result<Option<ModelRef>, String>>,
+        event_tx: &EventSink,
+    ) {
+        // Pick up a freshly-edited config (api_key, base_url,
+        // capability slots, per-model context_window, …) without a
+        // restart.
+        let result = self.reload_from_config(cfg, renames, session_id).await;
+        self.emit_after_rebuild(event_tx).await;
+        // Re-emit usage so the gauge re-renders against the new
+        // window immediately (e.g. after a /model settings
+        // context_window edit), not at the next turn.
+        self.emit_context_usage(session_id, event_tx).await;
+        if result.is_ok() {
+            self.emit_slash_commands(session_id, event_tx).await;
+        }
+        let _ = reply.send(result);
+    }
+
+    /// `AgentOp::RefreshConfig`: rebuild the bundle on `cfg`, answering no one.
+    async fn refresh_config(
+        &mut self,
+        cfg: config::Config,
+        session_id: &str,
+        event_tx: &EventSink,
+    ) {
+        // Fire-and-forget sibling of ReloadConfig (capability
+        // toggles). Only reached at an idle boundary — when busy
+        // it's deferred (see `handle_busy_op`), so the rebuilt
+        // tool set always lands before the next turn, never during
+        // the current one.
+        let result = self.reload_from_config(cfg, &[], session_id).await;
+        self.emit_after_rebuild(event_tx).await;
+        self.emit_context_usage(session_id, event_tx).await;
+        if result.is_ok() {
+            self.emit_slash_commands(session_id, event_tx).await;
+        }
+    }
+
+    /// `AgentOp::ModelMetadataReady`: the gauge again, if the reading is still
+    /// the current one.
+    async fn model_metadata_ready(
+        &mut self,
+        generation: u64,
+        session_id: &str,
+        event_tx: &EventSink,
+    ) {
+        if generation == self.metadata_generation {
+            self.emit_context_usage(session_id, event_tx).await;
         }
     }
 }

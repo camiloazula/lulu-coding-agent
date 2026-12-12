@@ -2,9 +2,15 @@
 //! is ordered against turns like any other write.
 
 use super::record::EventOut;
+use std::ops::ControlFlow;
+
 use tokio::sync::mpsc;
 
-use super::{ops::AgentOp, support::Interrupted, Agent};
+use super::{
+    ops::AgentOp,
+    support::{Interrupted, Shutdown},
+    Agent,
+};
 use crate::ShellError;
 
 impl Agent {
@@ -32,5 +38,46 @@ impl Agent {
                 .await
         });
         self.multiplex_busy(op_rx, run, event_tx).await
+    }
+
+    /// `AgentOp::RunShell`: `run_shell`, answering the op's `reply`.
+    pub(super) async fn run_shell_op(
+        &mut self,
+        op: AgentOp,
+        op_rx: &mut mpsc::Receiver<AgentOp>,
+        event_tx: &impl EventOut,
+    ) -> ControlFlow<Shutdown> {
+        // The op loop sends only a `RunShell` here.
+        let AgentOp::RunShell {
+            session_id,
+            command,
+            timeout_secs,
+            call_id,
+            reply,
+        } = op
+        else {
+            debug_assert!(false, "run_shell_op takes only a `RunShell` op");
+            return ControlFlow::Continue(());
+        };
+        match self
+            .run_shell(
+                &session_id,
+                &command,
+                timeout_secs,
+                &call_id,
+                op_rx,
+                event_tx,
+            )
+            .await
+        {
+            Ok(result) => {
+                let _ = reply.send(result);
+            }
+            Err(Interrupted::Cancelled) => {
+                let _ = reply.send(Err(ShellError::Denied("cancelled".into())));
+            }
+            Err(Interrupted::Shutdown) => return ControlFlow::Break(Shutdown),
+        }
+        ControlFlow::Continue(())
     }
 }
