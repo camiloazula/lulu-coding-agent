@@ -8,7 +8,8 @@
 //! The rules are the TUI's sheet (`tui.md` §9.12), except for the filter: only
 //! a sheet that is `filterable` has one (the model list and the skills, whose
 //! length is the user's data), where letters filter (space is a letter,
-//! matching label, description or group in any case). On any other sheet a
+//! matching label, description or group in any case; the filter is matched
+//! trimmed, so a space at its end narrows nothing). On any other sheet a
 //! letter jumps to the next row whose label starts with it, as a macOS menu
 //! does, and never filters. `↑↓` move over the rows that can be chosen (a
 //! locked row is skipped), `enter` chooses (a setting's choice is saved as the
@@ -274,12 +275,11 @@ impl Sheet {
         &self.rows
     }
 
-    /// The rows the filter keeps, in order.
+    /// The rows the filter keeps, in order. The filter is matched trimmed,
+    /// as the TUI's is: a space narrows only once a word follows it.
     pub fn visible(&self) -> Vec<&Row> {
-        self.rows
-            .iter()
-            .filter(|row| row.matches(&self.filter))
-            .collect()
+        let filter = self.filter.trim();
+        self.rows.iter().filter(|row| row.matches(filter)).collect()
     }
 
     /// The filter as typed.
@@ -500,6 +500,17 @@ mod tests {
         assert!(spaced.visible().is_empty(), "a space is filter text");
         spaced.type_char('\u{7}');
         assert_eq!(spaced.filter(), "3 c", "a control char is not text");
+    }
+
+    #[test]
+    fn a_space_at_the_end_of_the_filter_keeps_the_rows() {
+        let mut sheet = sheet();
+        for ch in "gpt ".chars() {
+            sheet.type_char(ch);
+        }
+        let ids: Vec<_> = sheet.visible().iter().map(|row| row.id.clone()).collect();
+        assert_eq!(ids, ["e"], "the filter is matched trimmed");
+        assert_eq!(sheet.filter(), "gpt ", "and shown as typed");
     }
 
     #[test]
