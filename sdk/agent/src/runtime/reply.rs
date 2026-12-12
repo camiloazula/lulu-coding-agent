@@ -38,7 +38,7 @@ pub(super) struct Reply {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ReplyKind {
     /// No tool calls: the turn ends on the text, or goes again, by the
-    /// free-text end policies ([`super::finish::finish_text`]).
+    /// free-text end policies ([`super::text_finish::finish_text`]).
     Text,
     /// A call to the structured-output finish tool (`_return_output`), at
     /// this index of the calls. It is terminal: when the model calls it
