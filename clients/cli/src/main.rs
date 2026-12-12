@@ -21,9 +21,11 @@ mod registration;
 mod runtime;
 mod sanitize;
 mod scrollback;
+mod shutdown;
 mod slash;
 #[cfg(test)]
 mod source_scan;
+mod startup;
 mod theme;
 mod tui;
 mod turn;
@@ -31,35 +33,17 @@ mod ui_text;
 mod worktree;
 
 use agent::present::Problem;
-use agent::{Agent, AgentOp, AgentTask};
+use agent::{Agent, AgentOp};
 use anyhow::{anyhow, Result};
 use args::{Cli, Command, EngineCommand, KeysCommand};
+use shutdown::{
+    await_application_shutdown, await_startup_build_cleanup, hard_exit, log_cleanup_error,
+    poll_pending_termination, run_headless_until_termination,
+};
+use startup::{
+    clean_notices, project_io, raw_stream_sink, spawn_startup_build, StartupBuildResult,
+};
 use std::io::Write;
-
-enum StartupBuildResult {
-    Finished(Result<agent::AgentBundle, agent::BuildAgentError>),
-    Panicked(String),
-}
-
-fn spawn_startup_build(
-    options: agent::BuildAgentOptions,
-) -> std::io::Result<tokio::sync::oneshot::Receiver<StartupBuildResult>> {
-    let (result_tx, result_rx) = tokio::sync::oneshot::channel();
-    std::thread::Builder::new()
-        .name("lulu-startup-build".to_string())
-        .spawn(move || {
-            let result = agent::panics::catch(|| agent::build_agent(options));
-            let result = match result {
-                Ok(result) => StartupBuildResult::Finished(result),
-                Err(payload) => StartupBuildResult::Panicked(
-                    agent::panics::message(payload.as_ref())
-                        .unwrap_or_else(|| "unknown panic payload".to_string()),
-                ),
-            };
-            let _ = result_tx.send(result);
-        })?;
-    Ok(result_rx)
-}
 
 #[tokio::main]
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
@@ -684,61 +668,6 @@ async fn welcome_languages(
         .unwrap_or_default()
 }
 
-const APPLICATION_SHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(25);
-
-async fn await_application_shutdown(
-    agent_task: AgentTask,
-    frontend_capabilities: Option<&std::sync::Arc<capability_mcp::McpCapability>>,
-    termination: &mut runtime::terminal::TerminationSignals,
-    initial_signal: Option<runtime::terminal::TerminationSignal>,
-) -> (Result<()>, Option<runtime::terminal::TerminationSignal>) {
-    // Process teardown has its own unbounded watch lane inside AgentTask, so
-    // it cannot queue behind a saturated ordinary operation channel.
-    agent_task.request_shutdown();
-    let abort_handle = agent_task.abort_handle();
-    let cleanup = async move {
-        let agent_cleanup = async {
-            agent_task
-                .await
-                .map_err(|error| anyhow!("agent task failed during shutdown: {error}"))
-        };
-        let frontend_cleanup = async {
-            if let Some(mcp) = frontend_capabilities {
-                await_frontend_capability_shutdown(mcp).await;
-            }
-        };
-        let (agent_result, ()) = tokio::join!(agent_cleanup, frontend_cleanup);
-        agent_result
-    };
-    tokio::pin!(cleanup);
-
-    tokio::select! {
-        biased;
-        result = &mut cleanup => (result, None),
-        signal = termination.recv() => {
-            // A repeated signal is an explicit escalation: stop waiting for
-            // graceful hooks. The OS signal streams stay installed throughout
-            // startup and cleanup, so this path remains available after the
-            // first signal was consumed by a frontend.
-            abort_handle.abort();
-            hard_exit(signal.exit_code())
-        }
-        () = tokio::time::sleep(APPLICATION_SHUTDOWN_TIMEOUT) => {
-            abort_handle.abort();
-            hard_exit(application_shutdown_timeout_exit_code(initial_signal))
-        }
-    }
-}
-
-const fn application_shutdown_timeout_exit_code(
-    initial_signal: Option<runtime::terminal::TerminationSignal>,
-) -> u8 {
-    match initial_signal {
-        Some(signal) => signal.exit_code(),
-        None => 1,
-    }
-}
-
 /// Move the process into the folder the saved session `id` was saved in
 /// (`agent::session_folder::start`), and say what to print once at start: that
 /// it runs there and not in the folder `lulu` was started in, or that it
@@ -756,132 +685,6 @@ fn enter_saved_folder(
             .map_err(|error| format!("cannot enter {}: {error}", start.folder.display()))?;
     }
     Ok(start.notice)
-}
-
-/// The io capability for a session that runs in `cwd`: its project's sources
-/// (`global`'s record), `cwd` first, as the desktop app builds it. A folder
-/// with no project gets `cwd` alone, which is what the registry's own entry
-/// builds. `None` only for a list with no folder, which a project never gives.
-fn project_io(
-    global: &agent::Config,
-    cwd: &std::path::Path,
-) -> Option<std::sync::Arc<dyn agent::Capability>> {
-    let sources = agent::project::Project::find(global, cwd).sources(cwd);
-    let io = capability_io::LocalIo::with_workspace(sources).ok()?;
-    Some(std::sync::Arc::new(io))
-}
-
-/// Boot notices as they are shown: each through the sanitiser (they hold paths
-/// and names read from disk). The one call in `main`, so no surface prints one raw.
-fn clean_notices(notices: Vec<String>) -> Vec<String> {
-    notices
-        .into_iter()
-        .map(|notice| sanitize::sanitize_text(&notice).into_owned())
-        .collect()
-}
-
-#[expect(
-    clippy::exit,
-    reason = "a repeated signal or expired hard shutdown deadline must bypass Tokio runtime Drop"
-)]
-fn hard_exit(code: u8) -> ! {
-    std::process::exit(i32::from(code));
-}
-
-async fn await_startup_build_cleanup(
-    build_result: tokio::sync::oneshot::Receiver<StartupBuildResult>,
-    mcp: &std::sync::Arc<capability_mcp::McpCapability>,
-    termination: &mut runtime::terminal::TerminationSignals,
-    initial_signal: runtime::terminal::TerminationSignal,
-) {
-    let cleanup = async {
-        let candidate = match build_result.await {
-            Ok(StartupBuildResult::Finished(Ok(bundle))) => Some(bundle),
-            Ok(StartupBuildResult::Finished(Err(error))) => {
-                tracing::debug!(%error, "cancelled startup build settled with an expected error");
-                None
-            }
-            Ok(StartupBuildResult::Panicked(error)) => {
-                tracing::warn!(%error, "cancelled startup build panicked while settling");
-                None
-            }
-            Err(error) => {
-                tracing::warn!(%error, "cancelled startup build channel closed unexpectedly");
-                None
-            }
-        };
-        let candidate_cleanup = async {
-            if let Some(bundle) = candidate {
-                bundle
-                    .shutdown(agent::ShutdownBoundary::StartupCleanup)
-                    .await;
-            }
-        };
-        tokio::join!(candidate_cleanup, await_frontend_capability_shutdown(mcp),);
-    };
-    tokio::pin!(cleanup);
-    tokio::select! {
-        biased;
-        () = &mut cleanup => {}
-        _ = termination.recv() => hard_exit(initial_signal.exit_code()),
-        () = tokio::time::sleep(APPLICATION_SHUTDOWN_TIMEOUT) => {
-            hard_exit(initial_signal.exit_code())
-        }
-    }
-}
-
-fn log_cleanup_error(result: Result<()>) {
-    if let Err(error) = result {
-        tracing::warn!(%error, "application cleanup did not finish cleanly");
-    }
-}
-
-async fn poll_pending_termination(
-    termination: &mut runtime::terminal::TerminationSignals,
-) -> Option<runtime::terminal::TerminationSignal> {
-    // Poll the installed OS streams at synchronous startup boundaries. A
-    // biased select lets an already-buffered signal win; otherwise one yield
-    // keeps ordinary startup moving without adding a timer.
-    tokio::select! {
-        biased;
-        signal = termination.recv() => Some(signal),
-        () = tokio::task::yield_now() => None,
-    }
-}
-
-async fn run_headless_until_termination<T>(
-    run: impl std::future::Future<Output = T>,
-    termination: impl std::future::Future<Output = runtime::terminal::TerminationSignal>,
-) -> std::result::Result<T, runtime::terminal::TerminationSignal> {
-    tokio::select! {
-        biased;
-        result = run => Ok(result),
-        signal = termination => Err(signal),
-    }
-}
-
-async fn await_frontend_capability_shutdown(mcp: &std::sync::Arc<capability_mcp::McpCapability>) {
-    // These stable handles also power local panels when their capabilities are
-    // disabled and therefore absent from the agent bundle. Always tear them
-    // down so a panel-started MCP operation cannot outlive the TUI.
-    // The agent's dispatcher owns the timeout and panic policy; hooks are
-    // idempotent when the agent already shut the same Arc.
-    let handles: Vec<std::sync::Arc<dyn agent::Capability>> = vec![mcp.clone()];
-    agent::CapabilitySet::from(handles)
-        .shutdown(agent::ShutdownBoundary::FrontendCleanup)
-        .await;
-}
-
-/// The raw model stream sink `logger.capture_raw_streams` asks for: the
-/// telemetry crate's owner-only, retention-pruned file, or none (the default).
-fn raw_stream_sink(
-    logger: &agent::config::LoggerSettings,
-) -> Option<agent::providers::RawStreamSink> {
-    logger.capture_raw_streams().then(|| {
-        let sink: agent::providers::RawStreamSink =
-            std::sync::Arc::new(agent::telemetry::append_raw_stream);
-        sink
-    })
 }
 
 /// The session a one-shot prompt runs in: the resumed one, else an id the
