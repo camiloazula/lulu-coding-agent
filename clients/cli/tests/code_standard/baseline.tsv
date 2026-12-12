@@ -831,14 +831,15 @@ expect-too_many_lines	clients/app/tests/screenshots/sidebar.rs	12
 expect-too_many_lines	clients/app/tests/screenshots/trace.rs	6
 expect-too_many_lines	clients/app/tests/screenshots/viewer.rs	1
 expect-too_many_lines	clients/app/tests/screenshots/worktrees.rs	2
-expect-too_many_lines	clients/cli/src/cli_tests/one_shot/events.rs	1
 expect-too_many_lines	clients/cli/src/events/key_action.rs	1
 expect-too_many_lines	clients/cli/src/events/keys/keymap_tests.rs	1
 expect-too_many_lines	clients/cli/src/events/mod.rs	1
 expect-too_many_lines	clients/cli/src/events/pending_reply/complete.rs	1
 expect-too_many_lines	clients/cli/src/keys_forget.rs	1
-expect-too_many_lines	clients/cli/src/main.rs	2
+expect-too_many_lines	clients/cli/src/main.rs	1
 expect-too_many_lines	clients/cli/src/markdown/highlighter.rs	1
+expect-too_many_lines	clients/cli/src/modes/one_shot.rs	1
+expect-too_many_lines	clients/cli/src/modes/one_shot/tests/events.rs	1
 expect-too_many_lines	clients/cli/src/panels/render_tests.rs	1
 expect-too_many_lines	clients/cli/src/panels/render_tests/screens_tests.rs	2
 expect-too_many_lines	clients/cli/src/registration/tool_metadata_tests.rs	2
@@ -1015,7 +1016,6 @@ long-file	clients/cli/src/events/pending_reply/key_write/tests.rs	1
 long-file	clients/cli/src/events/submit.rs	1
 long-file	clients/cli/src/keymap.rs	1
 long-file	clients/cli/src/keymap/tests.rs	1
-long-file	clients/cli/src/main.rs	1
 long-file	clients/cli/src/panels/model/tests.rs	1
 long-file	clients/cli/src/panels/plugins/tests.rs	1
 long-file	clients/cli/src/panels/providers/tests.rs	1
