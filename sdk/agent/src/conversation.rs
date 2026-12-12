@@ -29,7 +29,7 @@ use tokio::sync::mpsc;
 use tracing::warn;
 
 use crate::context_report::{build_breakdown_from_request, ContextBreakdown};
-use crate::runtime::{AgentError, RunEnd, RunEvent, TurnIncomplete};
+use crate::runtime::{AgentError, RunEnd, RunEvent, RunRequest, TurnIncomplete};
 use crate::stream_filter::StreamFilter;
 use crate::text::trim_blank_lines;
 use crate::{AgentBundle, CapabilityContext};
@@ -427,14 +427,14 @@ impl AgentBundle {
             words
         });
         let result = {
-            let run = self.runner.run_prompt_with_events(
-                ctx,
-                &text,
-                images.clone(),
-                plan.recovery,
-                plan.view.as_deref().unwrap_or(&history),
-                events.clone(),
-            );
+            let mut request = RunRequest::prompt(&text)
+                .images(images.clone())
+                .history(plan.view.as_deref().unwrap_or(&history))
+                .events_opt(events.clone());
+            if let Some(recovery) = plan.recovery {
+                request = request.recovery(recovery);
+            }
+            let run = self.runner.run_request(ctx, request);
             tokio::pin!(run);
             loop {
                 tokio::select! {

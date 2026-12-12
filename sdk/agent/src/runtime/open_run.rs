@@ -231,6 +231,7 @@ pub(crate) struct Recovery {
 }
 
 /// What a run is asked to do.
+#[derive(Debug)]
 pub(super) enum RunInput {
     /// Answer a new user message, resuming an unfinished turn when
     /// `recovery` says so.
