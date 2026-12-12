@@ -1,23 +1,18 @@
 use std::ops::ControlFlow;
 
-use capabilities_core::history;
 use capabilities_core::jobs::JobBoard;
 use model::Message;
 
 use super::context::{all_tool_defs, caller_run_id, hook_ctx, last_sent_for, request_count_for};
 use super::cut_reply::{split_whole_calls, CutKind};
-use super::ending::{close, AnsweredBy, Ending, FailedAt, JournalLine};
+use super::ending::{close, Ending, FailedAt, LoopStep};
 use super::event_sink::Events;
 use super::final_report::{
     begin_report, end_with_summary, held_results, ReportFor, REPORT_REQUEST_LIMIT,
 };
-use super::finish::{
-    end_incomplete, handle_return_output, handle_terminal_text, ReturnAction, TerminalAction,
-};
+use super::finish::{end_incomplete, handle_return_output, handle_terminal_text};
 use super::incomplete::{IncompleteReason, TurnIncomplete};
-use super::iteration::{
-    compact_in_turn, process_iteration, recover_thinking_stop, IterationOutcome, ThinkingStop,
-};
+use super::iteration::{compact_in_turn, process_iteration, recover_thinking_stop, ThinkingStop};
 use super::open_run::{OpenRun, RunInput, RunTools};
 use super::output_spec::OutputSpec;
 use super::request::build_assistant_message;
@@ -162,10 +157,10 @@ pub(super) async fn drive<D: Deps>(
         // A resumed run's first pass runs the deferred calls; the model
         // loop then continues exactly as after any tool batch.
         if let Some(plan) = resume.take() {
-            if let ControlFlow::Break(ending) = run_resumed_calls(&mut run, &plan).await {
-                break ending;
+            match run_resumed_calls(&mut run, &plan).await {
+                LoopStep::Again => continue,
+                LoopStep::End(ending) => break ending,
             }
-            continue;
         }
 
         let iteration_n = run.state.begin_iteration();
@@ -192,8 +187,9 @@ pub(super) async fn drive<D: Deps>(
         }
 
         let (iter_span, stream) = match process_iteration(&mut run).await {
-            IterationOutcome::Aborted(ending) => break ending,
-            IterationOutcome::Completed { span, stream } => (span, *stream),
+            ControlFlow::Continue((span, stream)) => (span, *stream),
+            ControlFlow::Break(LoopStep::Again) => continue,
+            ControlFlow::Break(LoopStep::End(ending)) => break ending,
         };
 
         // Phase 1 — consume the model-completion stream into its
@@ -233,12 +229,10 @@ pub(super) async fn drive<D: Deps>(
             Some(StreamStop::TextRepeated { .. } | StreamStop::Cut(_)) | None => None,
         };
         if let Some(stop) = thinking_stop {
-            if let Some(ending) =
-                recover_thinking_stop(&mut run, iteration_n, stop, &text_buf).await
-            {
-                break ending;
+            match recover_thinking_stop(&mut run, iteration_n, stop, &text_buf).await {
+                LoopStep::Again => continue,
+                LoopStep::End(ending) => break ending,
             }
-            continue;
         }
 
         // The reply started repeating itself and the stream was stopped:
@@ -508,14 +502,7 @@ pub(super) async fn drive<D: Deps>(
                 }
                 _ => e,
             };
-            break Ending::Failed {
-                journal: Some(JournalLine {
-                    kind: history::HistoryKind::TurnErrored,
-                    summary: e.to_string(),
-                }),
-                error: e,
-                at: FailedAt::Stream,
-            };
+            break Ending::failed(e, FailedAt::Stream);
         }
 
         // Tolerant text-tool-call recovery: a weak model sometimes emits a
@@ -547,28 +534,12 @@ pub(super) async fn drive<D: Deps>(
             .push(build_assistant_message(think_blocks, text_buf, &calls));
 
         // No tool calls → end turn. Phase 2 — the four free-text
-        // terminal-end policies, collapsed onto a returned action enum
+        // terminal-end policies, each going round again or ending the run
         // (see [`handle_terminal_text`]).
         if calls.is_empty() {
             match handle_terminal_text(&mut run, last_stop.clone()).await {
-                TerminalAction::Continue => continue,
-                TerminalAction::Finish(output) => {
-                    break Ending::Answered {
-                        output,
-                        by: AnsweredBy::Text,
-                    };
-                }
-                TerminalAction::Abort(err) => {
-                    break Ending::Failed {
-                        journal: Some(JournalLine {
-                            kind: history::HistoryKind::TurnErrored,
-                            summary: err.to_string(),
-                        }),
-                        error: err,
-                        at: FailedAt::TextReply,
-                    };
-                }
-                TerminalAction::Incomplete(ending) => break Ending::Incomplete(ending),
+                LoopStep::Again => continue,
+                LoopStep::End(ending) => break ending,
             }
         }
         // The model moved on to a tool call: text cut off at the length
@@ -590,23 +561,8 @@ pub(super) async fn drive<D: Deps>(
         // side effects we'd then have to reconcile with the final output.
         if let Some(ret) = calls.iter().position(|call| call.name == finish_tool) {
             match handle_return_output(&mut run, last_stop.clone(), &calls, ret).await {
-                ReturnAction::Continue => continue,
-                ReturnAction::Finish(output) => {
-                    break Ending::Answered {
-                        output,
-                        by: AnsweredBy::FinishCall,
-                    };
-                }
-                ReturnAction::Abort(e) => {
-                    break Ending::Failed {
-                        journal: Some(JournalLine {
-                            kind: history::HistoryKind::TurnErrored,
-                            summary: e.to_string(),
-                        }),
-                        error: e,
-                        at: FailedAt::FinishCall,
-                    };
-                }
+                LoopStep::Again => continue,
+                LoopStep::End(ending) => break ending,
             }
         }
 
@@ -625,8 +581,10 @@ pub(super) async fn drive<D: Deps>(
             run.state.last_tool = resolve_tool_name(runner, &last.name).to_string();
         }
 
-        if let ControlFlow::Break(ending) = settle_batch(&mut run, batch).await {
-            break ending;
+        match settle_batch(&mut run, batch).await {
+            ControlFlow::Continue(()) => {}
+            ControlFlow::Break(LoopStep::Again) => continue,
+            ControlFlow::Break(LoopStep::End(ending)) => break ending,
         }
 
         // The calls that arrived whole have run and their results are in:

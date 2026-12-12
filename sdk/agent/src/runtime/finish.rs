@@ -4,6 +4,7 @@ use model::{Message, StopReason, ToolChoice};
 use super::bounce;
 use super::capability_set::FinishVeto;
 use super::context::{run_after_finish, run_before_finish, run_finish_notes};
+use super::ending::{AnsweredBy, Ending, FailedAt, LoopStep};
 use super::incomplete::{first_line, promised_action, IncompleteReason, TurnIncomplete};
 use super::lifecycle::{append_history_event, truncate_for_history};
 use super::open_run::OpenRun;
@@ -72,51 +73,21 @@ pub(super) async fn note<D: Deps>(
         .await;
 }
 
-/// What [`handle_terminal_text`] decided for a turn that ended with no
-/// tool calls. The loop dispatches on this small enum: `Continue` re-enters the
-/// loop (a repair/nudge/veto already pushed its messages), `Finish` breaks out
-/// after a final answer, and `Abort` breaks out after surfacing an error.
-pub(super) enum TerminalAction {
-    /// Re-enter the loop: a repair message / nudge / veto was pushed.
-    Continue,
-    /// End the turn on this output.
-    Finish(serde_json::Value),
-    /// End the turn on this error.
-    Abort(AgentError),
-    /// End the turn without an answer.
-    Incomplete(TurnIncomplete),
-}
-
-/// What [`handle_return_output`] decided for an assistant turn that
-/// called the terminal `_return_output` tool. The loop dispatches on it:
-/// `Continue` re-enters the loop (a repair/veto pairing was pushed), `Finish`
-/// ends the run on its output, `Abort` ends it with an `OutputParse` error;
-/// `close` sends the terminal events of both.
-pub(super) enum ReturnAction {
-    /// Re-enter the loop: a repair/veto message pair was pushed.
-    Continue,
-    /// Success terminal: the run's output.
-    Finish(serde_json::Value),
-    /// Error terminal: the run fails with this error.
-    Abort(AgentError),
-}
-
 /// Handle a terminal turn that ended with NO tool calls — the free-text
 /// terminal-end policies, in order, collapsed onto a small returned enum:
 /// structured-no-call repair, length-limit continuation, malformed-tool
 /// retry, stall nudge, empty-turn nudge, `before_finish` veto, then the
 /// final decode. Each spends its own counter in `state.budgets`. A retry
 /// path pushes its nudge (after a placeholder where the reply may be
-/// empty) and signals [`TerminalAction::Continue`]; the accept/error paths
-/// emit their events and return [`TerminalAction::Finish`] or
-/// [`TerminalAction::Abort`]; a cut-off reply or a stall whose one retry
-/// is spent ends [`TerminalAction::Incomplete`].
+/// empty) and goes round [`LoopStep::Again`]; the accept and error paths
+/// end the run on its output or its error, and a cut-off reply or a stall
+/// whose one retry is spent ends it incomplete.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) async fn handle_terminal_text<D: Deps>(
     run: &mut OpenRun<'_, D>,
     last_stop: Option<StopReason>,
-) -> TerminalAction {
+) -> LoopStep {
     let finish_tool = run.runner.finish_tool_name;
     let iteration_n = run.state.iteration;
     let run_id = run.state.run_id.clone();
@@ -142,11 +113,12 @@ pub(super) async fn handle_terminal_text<D: Deps>(
                 ),
             )
             .await;
-            return TerminalAction::Continue;
+            return LoopStep::Again;
         }
-        return TerminalAction::Abort(AgentError::OutputParse(format!(
-            "model did not call {finish_tool}"
-        )));
+        return LoopStep::End(Ending::failed(
+            AgentError::OutputParse(format!("model did not call {finish_tool}")),
+            FailedAt::TextReply,
+        ));
     }
     // O = String: wrap accumulated text as a JSON string value. After a
     // length-limit continuation, the answer is the cut-off text followed
@@ -167,7 +139,7 @@ pub(super) async fn handle_terminal_text<D: Deps>(
                 promised: String::new(),
                 recovery_spent: run.state.recovering,
             };
-            return TerminalAction::Incomplete(end_incomplete(run, ending).await);
+            return LoopStep::End(Ending::Incomplete(end_incomplete(run, ending).await));
         }
         run.state.budgets.max_tokens_continues += 1;
         // Only reasoning was written: nothing to continue, and the same
@@ -192,7 +164,7 @@ pub(super) async fn handle_terminal_text<D: Deps>(
             (crate::NudgeKind::LengthContinue, MAX_TOKENS_CONTINUE_NUDGE)
         };
         nudge(run, kind, text.to_string()).await;
-        return TerminalAction::Continue;
+        return LoopStep::Again;
     }
     // The cut-off prefix belongs to this reply only: taking it leaves every
     // later retry (a veto's rewrite, a nudge's answer) starting clean.
@@ -229,7 +201,7 @@ pub(super) async fn handle_terminal_text<D: Deps>(
             ),
         )
         .await;
-        return TerminalAction::Continue;
+        return LoopStep::Again;
     }
 
     // The reply announced an action ("Let me read …:") but made no tool
@@ -255,7 +227,7 @@ pub(super) async fn handle_terminal_text<D: Deps>(
                 promised: promised_action(&text),
                 recovery_spent: run.state.recovering,
             };
-            return TerminalAction::Incomplete(end_incomplete(run, ending).await);
+            return LoopStep::End(Ending::Incomplete(end_incomplete(run, ending).await));
         }
         run.state.budgets.stall_nudges += 1;
         run.state.budgets.ran_since_stall_nudge = 0;
@@ -264,7 +236,7 @@ pub(super) async fn handle_terminal_text<D: Deps>(
         // A `ToolUse` stop can carry no text at all.
         backfill_placeholder(&mut run.history);
         nudge(run, signal.nudge_kind(), signal.nudge().to_string()).await;
-        return TerminalAction::Continue;
+        return LoopStep::Again;
     }
 
     // Terminal turn with nothing in it: nudge once for a tool call or a
@@ -284,7 +256,7 @@ pub(super) async fn handle_terminal_text<D: Deps>(
             EMPTY_REPLY_NUDGE.to_string(),
         )
         .await;
-        return TerminalAction::Continue;
+        return LoopStep::Again;
     }
 
     // A job ended that the model never waited on, or still runs and it
@@ -311,7 +283,7 @@ pub(super) async fn handle_terminal_text<D: Deps>(
                 super::job_news::ended_text(&news.own),
             )
             .await;
-            return TerminalAction::Continue;
+            return LoopStep::Again;
         }
         if !run.state.job_answer_held {
             if let Some(job) = board
@@ -326,7 +298,7 @@ pub(super) async fn handle_terminal_text<D: Deps>(
                     super::job_news::running_text(&job),
                 )
                 .await;
-                return TerminalAction::Continue;
+                return LoopStep::Again;
             }
         }
     }
@@ -348,7 +320,7 @@ pub(super) async fn handle_terminal_text<D: Deps>(
             record_finish_veto(run, &veto, None, "text").await;
             backfill_placeholder(&mut run.history);
             veto.send_back(&mut run.history, bounce::Rewrite::Text);
-            return TerminalAction::Continue;
+            return LoopStep::Again;
         }
     }
     let left_out = matches!(shortfall, Some(bounce::Shortfall::RepliesToNote { .. }));
@@ -371,7 +343,7 @@ pub(super) async fn handle_terminal_text<D: Deps>(
             // no-op there.)
             backfill_placeholder(&mut run.history);
             veto.send_back(&mut run.history, bounce::Rewrite::Text);
-            return TerminalAction::Continue;
+            return LoopStep::Again;
         }
     } else {
         warn_finish_budget_spent(run_id, iteration_n, "text");
@@ -400,19 +372,25 @@ pub(super) async fn handle_terminal_text<D: Deps>(
 
     let output = serde_json::Value::String(text);
     match run.tools.output.check(&output) {
-        Ok(()) => TerminalAction::Finish(output),
-        Err(e) => TerminalAction::Abort(AgentError::OutputParse(format!("output parse: {e}"))),
+        Ok(()) => LoopStep::End(Ending::Answered {
+            output,
+            by: AnsweredBy::Text,
+        }),
+        Err(e) => LoopStep::End(Ending::failed(
+            AgentError::OutputParse(format!("output parse: {e}")),
+            FailedAt::TextReply,
+        )),
     }
 }
 
 /// Handle an assistant turn that called the terminal `_return_output` tool
 /// (possibly alongside real tools): the decode + repair ladder. Coerces the
 /// finish args to the schema, decodes to `O`, fires the shared
-/// `before_finish` veto, and on success emits `FinalOutput`/`Done`. On an
+/// `before_finish` veto, and on success ends the run on the output. On an
 /// invalid output (or a veto) with repair budget left, it pairs EVERY
 /// just-pushed `ToolCall` (the finish call carries the reason; siblings are
 /// superseded) so the transcript stays valid, pushes the retry nudge, and
-/// returns [`ReturnAction::Continue`]. `ret` is where the
+/// goes round [`LoopStep::Again`]. `ret` is where the
 /// `_return_output` call the caller located is in `calls`.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) async fn handle_return_output<D: Deps>(
@@ -420,7 +398,7 @@ pub(super) async fn handle_return_output<D: Deps>(
     last_stop: Option<StopReason>,
     calls: &[StreamedCall],
     ret: usize,
-) -> ReturnAction {
+) -> LoopStep {
     let finish_tool = run.runner.finish_tool_name;
     let ret_id = calls[ret].id.as_str();
     let args_str = &calls[ret].args;
@@ -476,14 +454,17 @@ pub(super) async fn handle_return_output<D: Deps>(
                         finish_tool,
                     ));
                     veto.send_back(&mut run.history, bounce::Rewrite::Call(finish_tool));
-                    return ReturnAction::Continue;
+                    return LoopStep::Again;
                 }
             } else {
                 warn_finish_budget_spent(&run.state.run_id, run.state.iteration, "structured");
             }
             // SUCCESS is terminal — we return and end the run, so
             // sibling tool_use parts left unpaired are harmless.
-            ReturnAction::Finish(value)
+            LoopStep::End(Ending::Answered {
+                output: value,
+                by: AnsweredBy::FinishCall,
+            })
         }
         Err(e) => {
             // Invalid final output. With repair budget left, feed
@@ -513,11 +494,14 @@ pub(super) async fn handle_return_output<D: Deps>(
                     ),
                 )
                 .await;
-                return ReturnAction::Continue;
+                return LoopStep::Again;
             }
             // No budget → legacy behavior: surface the parse error
             // and abort with OutputParse, no retry.
-            ReturnAction::Abort(AgentError::OutputParse(format!("output parse: {e}")))
+            LoopStep::End(Ending::failed(
+                AgentError::OutputParse(format!("output parse: {e}")),
+                FailedAt::FinishCall,
+            ))
         }
     }
 }

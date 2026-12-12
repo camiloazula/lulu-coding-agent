@@ -1,3 +1,5 @@
+use std::ops::ControlFlow;
+
 use capabilities_core::RecoverPoisonedLock;
 use opentelemetry::trace::Status;
 use tracing_opentelemetry::OpenTelemetrySpanExt;
@@ -7,7 +9,7 @@ use model::LimitSource;
 
 use crate::effort::Ceiling;
 
-use super::ending::Ending;
+use super::ending::{Ending, LoopStep};
 use super::finish::end_incomplete;
 use super::open_run::OpenRun;
 use super::quoted_call::took_text_for_a_call;
@@ -17,19 +19,14 @@ use super::run_state::{Advertised, InTurnPass};
 use super::stream::{consume_stream, StreamAsk, StreamOutcome};
 use super::{Deps, RunEvent, RunnerCore, RUN_LOOP_NAME};
 
-pub(super) enum IterationOutcome {
-    Aborted(Ending),
-    Completed {
-        span: tracing::Span,
-        stream: Box<StreamOutcome>,
-    },
-}
-
 /// Build and consume one model iteration, including its telemetry span and
-/// run-level usage accounting. Terminal policy and tool dispatch remain in
-/// the outer loop.
+/// run-level usage accounting: the iteration's span and what its stream
+/// held, or the end of the run when no request could be built. Terminal
+/// policy and tool dispatch remain in the outer loop.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-pub(super) async fn process_iteration<D: Deps>(run: &mut OpenRun<'_, D>) -> IterationOutcome {
+pub(super) async fn process_iteration<D: Deps>(
+    run: &mut OpenRun<'_, D>,
+) -> ControlFlow<LoopStep, (tracing::Span, Box<StreamOutcome>)> {
     let runner = run.runner;
     let span = tracing::info_span!(
         "agent.iteration",
@@ -61,7 +58,9 @@ pub(super) async fn process_iteration<D: Deps>(run: &mut OpenRun<'_, D>) -> Iter
             Err(RequestBuildAbort::CompactFirst) => {
                 compact_in_turn(run).await;
             }
-            Err(RequestBuildAbort::Failed(ending)) => return IterationOutcome::Aborted(ending),
+            Err(RequestBuildAbort::Failed(ending)) => {
+                return ControlFlow::Break(LoopStep::End(ending));
+            }
         }
     };
     run.state.last_tool_choice = request.tool_choice;
@@ -217,10 +216,7 @@ pub(super) async fn process_iteration<D: Deps>(run: &mut OpenRun<'_, D>) -> Iter
     if let Err(error) = &stream.result {
         span.set_status(Status::error(error.to_string()));
     }
-    IterationOutcome::Completed {
-        span,
-        stream: Box::new(stream),
-    }
+    ControlFlow::Continue((span, Box::new(stream)))
 }
 
 /// What the run did when it stopped a stream for its thinking, as the stop's
@@ -395,7 +391,7 @@ impl ThinkingStop {
 
 /// A stream was stopped while the model was thinking (`stop` says why):
 /// go on as `thinking_guard` said for the request that was stopped
-/// (`last_thinking_recovery`). `true` when the turn ended.
+/// (`last_thinking_recovery`): go round again, or end the turn.
 ///
 /// Where the request can ask for less (a level down, or no reasoning) the
 /// next request of this step does; a stop for the length of the thinking
@@ -414,7 +410,7 @@ pub(super) async fn recover_thinking_stop<D: Deps>(
     step: u32,
     stop: ThinkingStop,
     drafted: &str,
-) -> Option<Ending> {
+) -> LoopStep {
     let recovery = run.state.last_thinking_recovery;
     let lowered = match recovery {
         ThinkingRecovery::SteppedDown { to } => Ceiling::Level(to),
@@ -426,7 +422,7 @@ pub(super) async fn recover_thinking_stop<D: Deps>(
         if run.state.budgets.thinking_stops >= super::THINKING_STOP_LIMIT {
             // Not a cut counted with the others: calls cut before it
             // would turn the reason into the mixed `CutOff`.
-            return Some(
+            return LoopStep::End(
                 end_on_thinking_stop(
                     run,
                     step,
@@ -453,7 +449,7 @@ pub(super) async fn recover_thinking_stop<D: Deps>(
     }
     run.state.next_tool_choice = run.state.last_tool_choice;
     name_thinking_stop(run, step, stop, recovery, drafted).await;
-    None
+    LoopStep::Again
 }
 
 /// A stream was stopped while the model was thinking on a request that
@@ -464,28 +460,28 @@ pub(super) async fn recover_thinking_stop<D: Deps>(
 /// recorded; an assistant message that says so stands where it was, so
 /// that the note is not a second user message in a row. A second stop in
 /// a row ends the turn incomplete, with the results of the calls that ran
-/// kept, and its ending is returned. While the turn is asked for its final report
-/// nothing is counted and nothing is added: the request goes again as it
-/// was, and the report's own request limit bounds it.
+/// kept. While the turn is asked for its final report nothing is counted
+/// and nothing is added: the request goes again as it was, and the
+/// report's own request limit bounds it.
 pub(super) async fn tell_thinking_stopped<D: Deps>(
     run: &mut OpenRun<'_, D>,
     step: u32,
     stop: ThinkingStop,
     drafted: &str,
-) -> Option<Ending> {
+) -> LoopStep {
     // The request that was stopped goes again as it was.
     run.state.next_tool_choice = run.state.last_tool_choice;
     run.state.once_ceiling = run.state.last_once_ceiling;
     if run.state.reporting.is_some() {
         name_thinking_stop(run, step, stop, ThinkingRecovery::Again, drafted).await;
-        return None;
+        return LoopStep::Again;
     }
     let reason = run
         .state
         .budgets
         .count_cut(super::incomplete::IncompleteReason::ThinkingStopped);
     if run.state.budgets.cuts_in_a_row >= super::CUT_REPLY_LIMIT {
-        return Some(end_on_thinking_stop(run, step, stop, drafted, reason).await);
+        return LoopStep::End(end_on_thinking_stop(run, step, stop, drafted, reason).await);
     }
     name_thinking_stop(run, step, stop, ThinkingRecovery::Told, drafted).await;
     run.history
@@ -496,7 +492,7 @@ pub(super) async fn tell_thinking_stopped<D: Deps>(
         stop.note(!run.state.continued_text.is_empty()),
     )
     .await;
-    None
+    LoopStep::Again
 }
 
 /// The thinking was stopped once too often: name the stop and end the

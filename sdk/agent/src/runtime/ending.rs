@@ -31,6 +31,16 @@ pub(super) enum Ending {
     },
 }
 
+/// How one pass of the loop leaves it. The only exit type in `runtime/`:
+/// a stage that either leaves the loop or hands a value to the next stage
+/// returns `ControlFlow<LoopStep, T>`.
+pub(super) enum LoopStep {
+    /// Go round again: the stage left what the next request needs.
+    Again,
+    /// The run ends on this.
+    End(Ending),
+}
+
 /// What gave a run its output.
 #[derive(Clone, Copy)]
 pub(super) enum AnsweredBy {
@@ -64,6 +74,20 @@ pub(super) struct JournalLine {
 }
 
 impl Ending {
+    /// The run failed `at` some point with `error`, which is its journal
+    /// line too.
+    pub(super) fn failed(error: AgentError, at: FailedAt) -> Self {
+        let journal = JournalLine {
+            kind: history::HistoryKind::TurnErrored,
+            summary: error.to_string(),
+        };
+        Self::Failed {
+            error,
+            at,
+            journal: Some(journal),
+        }
+    }
+
     /// The line this ending journals, if it journals one.
     fn journal_line(&self) -> Option<JournalLine> {
         match self {

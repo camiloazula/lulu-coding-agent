@@ -13,7 +13,7 @@ use model::{Decision, DeferredCall, Message, Part, Role};
 
 use super::call_memory::{CallMemory, SameBody, Settling};
 use super::context::tool_hooks_skip;
-use super::ending::Ending;
+use super::ending::{Ending, LoopStep};
 use super::final_report::{begin_report, ReportFor};
 use super::gathering::Call;
 use super::job_news::jobs_ended;
@@ -967,7 +967,7 @@ fn workspace_place<D: Deps>(run: &OpenRun<'_, D>) -> (Vec<PathBuf>, Option<PathB
 pub(super) async fn settle_batch<D: Deps>(
     run: &mut OpenRun<'_, D>,
     batch: ToolBatch,
-) -> ControlFlow<Ending> {
+) -> ControlFlow<LoopStep> {
     let batch_ran = batch.ran;
     // A whole iteration of refused repeats, several times over, is a
     // greedy model stuck in the guard's feedback loop; end the turn
@@ -1001,7 +1001,7 @@ pub(super) async fn settle_batch<D: Deps>(
     }
 
     if !batch.deferred.is_empty() {
-        return ControlFlow::Break(Ending::Deferred(batch.deferred));
+        return ControlFlow::Break(LoopStep::End(Ending::Deferred(batch.deferred)));
     }
 
     if refused_out {
