@@ -4,7 +4,6 @@ audit-tag	capabilities/web-fetch/src/fetch.rs	2
 audit-tag	capabilities/web-fetch/src/tests.rs	1
 audit-tag	clients/cli/src/events/key_action.rs	1
 audit-tag	sdk/agent/src/runtime.rs	1
-audit-tag	sdk/agent/src/runtime/run_loop.rs	1
 audit-tag	sdk/agent/src/runtime/stream.rs	5
 audit-tag	sdk/agent/src/runtime/tests/tool_progress.rs	1
 audit-tag	sdk/agent/src/runtime/tool_dispatch.rs	1
