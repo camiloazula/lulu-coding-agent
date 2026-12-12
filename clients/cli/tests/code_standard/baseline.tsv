@@ -423,7 +423,6 @@ expect-min_ident_chars	clients/cli/src/events/tests.rs	1
 expect-min_ident_chars	clients/cli/src/events/viewport.rs	1
 expect-min_ident_chars	clients/cli/src/keymap/tests.rs	1
 expect-min_ident_chars	clients/cli/src/keys_set.rs	1
-expect-min_ident_chars	clients/cli/src/main.rs	1
 expect-min_ident_chars	clients/cli/src/markdown/code_block.rs	2
 expect-min_ident_chars	clients/cli/src/markdown/highlighter.rs	5
 expect-min_ident_chars	clients/cli/src/markdown/renderer.rs	7
@@ -460,6 +459,7 @@ expect-min_ident_chars	clients/cli/src/scrollback/resume/tests.rs	1
 expect-min_ident_chars	clients/cli/src/slash/project/tests.rs	1
 expect-min_ident_chars	clients/cli/src/slash/session.rs	2
 expect-min_ident_chars	clients/cli/src/slash/tests.rs	1
+expect-min_ident_chars	clients/cli/src/startup/services.rs	1
 expect-min_ident_chars	clients/cli/src/theme/detect.rs	1
 expect-min_ident_chars	clients/cli/src/theme/palette.rs	2
 expect-min_ident_chars	clients/cli/src/theme/tests.rs	1

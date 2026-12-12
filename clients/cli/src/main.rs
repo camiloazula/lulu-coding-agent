@@ -42,13 +42,10 @@ use shutdown::{
     await_application_shutdown, await_startup_build_cleanup, hard_exit, log_cleanup_error,
     poll_pending_termination, run_headless_until_termination,
 };
-use startup::{
-    clean_notices, project_io, raw_stream_sink, spawn_startup_build, StartupBuildResult,
-};
+use startup::{clean_notices, spawn_startup_build, StartupBuildResult};
 
 #[tokio::main]
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn main() -> Result<std::process::ExitCode> {
     // First, before anything reads an argument or a file: in launcher mode
     // this process is a sandboxed command's (`capability_io::sandbox`) and
@@ -90,103 +87,19 @@ async fn main() -> Result<std::process::ExitCode> {
     // session cannot be resumed.
     let memory_capability =
         std::sync::Arc::new(capability_memory::MemoryCapability::in_storage(&storage));
-    // What `--session` has to say at start: that the session runs in the folder
-    // it was saved in, or that it recorded none.
-    let mut resumed_notice = None;
-    let loaded_session = if let Some(session_id) = cli.session.as_deref() {
-        let memory = memory_capability.handle();
-        // Its writer lock first: a session open in another lulu window is not
-        // resumed here. The bundle shares this memory, so the agent's own
-        // open finds the lock held.
-        let opened = async {
-            memory.hold_session(session_id).await?;
-            memory.load_transcript(session_id).await?;
-            Ok::<_, agent::capabilities_core::MemoryError>(memory.session_meta(session_id).await)
+    let (loaded_session, resumed_notice) =
+        match startup::saved_session::open(&cli, &memory_capability, &mut termination).await? {
+            Ok(opened) => opened,
+            Err(code) => return Ok(code),
         };
-        let loaded = run_headless_until_termination(opened, termination.recv()).await;
-        // The load only validates the session: the agent keeps the id and
-        // each turn reads the transcript from session memory.
-        match loaded {
-            Ok(result) => {
-                let meta = result.map_err(|error| {
-                    anyhow!(
-                        "cannot resume session `{session_id}`: {}",
-                        agent::present::memory_failure(&error)
-                    )
-                })?;
-                // A saved session runs in the folder it was saved in, so the
-                // process moves there before anything reads the working
-                // directory (the project and its config, the tools' workspace
-                // and sandbox, the guide files, the welcome), as `--worktree`
-                // moves into its worktree.
-                match enter_saved_folder(session_id, meta.as_ref()) {
-                    Ok(notice) => resumed_notice = notice,
-                    Err(refusal) => {
-                        eprintln!("lulu: {}", sanitize::sanitize_text(&refusal));
-                        return Ok(std::process::ExitCode::from(2));
-                    }
-                }
-                Some(session_id.to_string())
-            }
-            Err(signal) => {
-                hard_exit(signal.exit_code());
-            }
-        }
-    } else {
-        None
-    };
 
-    // Load config first — telemetry, capability registration, and the agent
-    // bundle all read from it. No env vars: the config file is the single
-    // source of truth for logger + telemetry settings.
-    let cfg = agent::config::load_config();
-    if let Some(signal) = poll_pending_termination(&mut termination).await {
-        hard_exit(signal.exit_code());
-    }
-
-    // Two-layer tracing: daily-rolling file at ~/.lulu/logs/lulu.log plus
-    // OTLP export to MLflow. No stderr layer — the TUI owns the terminal.
-    // The guard must outlive every span we want flushed; binding it to `_`
-    // would drop it immediately. An exporter that cannot be built is not
-    // fatal: the run goes on without export and says so (#776).
-    let telemetry = agent::telemetry::init(&cfg, &storage.logs())
-        .map_err(|e| anyhow::anyhow!("telemetry init failed: {e}"))?;
-    // Seed the model-call prompt/completion capture flag from config.
-    agent::providers::set_trace_payloads(cfg.telemetry.capture_payloads());
-    // Opt-in raw capture of every model response (off by default).
-    agent::providers::set_raw_stream_sink(raw_stream_sink(&cfg.logger));
-    if let Some(signal) = poll_pending_termination(&mut termination).await {
-        hard_exit(signal.exit_code());
-    }
-
-    let mcp_capability = capability_mcp::register();
-
-    // Build lulu's capability registry before the agent: there is no
-    // process-global one, so this registry goes to the agent and to the
-    // frontend that lists its capabilities. Each entry stores a factory;
-    // nothing is constructed until discovery runs with a config. Order
-    // defines slot fallbacks and peer hook order, and three dependencies on
-    // it are pinned by `lulu_sdk::capabilities`'s docs and `registration`'s tests: the sanitizer cleans a tool
-    // result, then redaction masks it, before grounding records it as
-    // evidence (all in `after_tool`).
-    // Mandatory redaction also runs as a final request-boundary pass,
-    // independent of this list.
-    //
-    // The io capability works in the sources of the folder lulu starts in
-    // (after `--worktree` or `--session` moved it there): that folder's
-    // project, found in the user's own config (`docs/design/projects.md`).
-    // The TUI, one-shot and ACP all build on this registry.
-    let global_cfg = agent::config::load_global_config();
-    let project_io = std::env::current_dir()
-        .ok()
-        .and_then(|cwd| project_io(&global_cfg, &cwd));
-    let held: [std::sync::Arc<dyn agent::Capability>; 2] =
-        [memory_capability.clone(), mcp_capability.clone()];
-    let shared = held.into_iter().chain(project_io);
-    let registry = std::sync::Arc::new(lulu_sdk::capabilities::registry(shared));
-    if let Some(signal) = poll_pending_termination(&mut termination).await {
-        hard_exit(signal.exit_code());
-    }
+    let startup::services::Services {
+        cfg,
+        telemetry,
+        mcp_capability,
+        global_cfg,
+        registry,
+    } = startup::services::load(&storage, &memory_capability, &mut termination).await?;
 
     // Provider keys live in the OS keyring, never in the config file. On a
     // blocking thread (a Keychain prompt may wait on the user), before anything
@@ -571,23 +484,4 @@ async fn main() -> Result<std::process::ExitCode> {
             Ok(std::process::ExitCode::SUCCESS)
         }
     }
-}
-
-/// Move the process into the folder the saved session `id` was saved in
-/// (`agent::session_folder::start`), and say what to print once at start: that
-/// it runs there and not in the folder `lulu` was started in, or that it
-/// recorded no folder and runs here. A folder that is gone is refused, in
-/// words that name it.
-fn enter_saved_folder(
-    id: &str,
-    meta: Option<&agent::capabilities_core::SessionMeta>,
-) -> Result<Option<String>, String> {
-    let here = std::env::current_dir().unwrap_or_default();
-    let cwd = meta.map_or("", |meta| meta.cwd.as_str());
-    let start = agent::session_folder::start(id, cwd, &here)?;
-    if start.folder != here {
-        std::env::set_current_dir(&start.folder)
-            .map_err(|error| format!("cannot enter {}: {error}", start.folder.display()))?;
-    }
-    Ok(start.notice)
 }
