@@ -5,7 +5,7 @@ use tracing::Instrument;
 use model::{CallDecision, Message, Model, Part, Usage};
 
 use super::event_sink::Events;
-use super::open_run::RunInput;
+use super::open_run::{RunInput, RunStart};
 use super::output_spec::OutputSpec;
 use super::run_loop::drive;
 use super::{
@@ -86,10 +86,14 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         let parent_span = tracing::Span::current();
         let handle = tokio::spawn(
             async move {
-                let output = OutputSpec::of::<O>(agent.core.finish_tool_name);
-                drive(&agent.core, deps, input, history, Events::new(tx), output)
-                    .await
-                    .map(|messages| messages.all)
+                let start = RunStart {
+                    deps,
+                    input,
+                    history,
+                    events: Events::new(tx),
+                    output: OutputSpec::of::<O>(agent.core.finish_tool_name),
+                };
+                drive(&agent.core, start).await.map(|messages| messages.all)
             }
             .instrument(parent_span),
         );
@@ -217,15 +221,14 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         // task whose abort could outlive the agent's joined turn task.
         // On the heap: the loop holds the whole open run, and a caller's
         // future that held it inline would be as large.
-        let spec = OutputSpec::of::<O>(self.core.finish_tool_name);
-        let run_loop = Box::pin(drive(
-            &self.core,
+        let start = RunStart {
             deps,
             input,
-            history.to_vec(),
-            Events::new(tx),
-            spec,
-        ));
+            history: history.to_vec(),
+            events: Events::new(tx),
+            output: OutputSpec::of::<O>(self.core.finish_tool_name),
+        };
+        let run_loop = Box::pin(drive(&self.core, start));
         let drain_events = async {
             while let Some(event) = rx.recv().await {
                 match event {
