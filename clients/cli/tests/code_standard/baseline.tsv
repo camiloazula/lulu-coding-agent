@@ -1045,7 +1045,6 @@ long-file	sdk/agent/src/effort.rs	1
 long-file	sdk/agent/src/mcp_config.rs	1
 long-file	sdk/agent/src/provider_form.rs	1
 long-file	sdk/agent/src/runtime/capability_set.rs	1
-long-file	sdk/agent/src/runtime/gathering.rs	1
 long-file	sdk/agent/src/runtime/iteration.rs	1
 long-file	sdk/agent/src/runtime/repetition.rs	1
 long-file	sdk/agent/src/runtime/run_loop.rs	1
