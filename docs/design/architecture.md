@@ -70,6 +70,9 @@ The seam to understand first is **agent -> capabilities**.
     composer's);
     `field` - a one-line field with a caret (a sheet's filter, a field being
     edited, the detail view's search) and what each typing key does to it;
+    `sheet` - the list inside a sheet (`sheet::List`): its rows, behind the
+    client's own row type (`ListRow`), the filter and how it matches, and
+    where the focus rests and moves;
     `file_picker` - the `@` picker's files, rows, mention and what a choice writes;
     `choices` - the effort groups and their locked rows.
   - `question`, `shell`, `aside` and `ladder` - an approval's choices and what

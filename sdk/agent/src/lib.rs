@@ -139,6 +139,7 @@ pub mod session_folder;
 pub mod session_states;
 pub mod sessions;
 pub mod settings_fields;
+pub mod sheet;
 pub mod shell;
 pub mod status_report;
 pub mod stream_filter;

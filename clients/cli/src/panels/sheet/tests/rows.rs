@@ -325,20 +325,20 @@ fn the_filter_edits_around_its_caret_and_switches_sections_from_its_ends() {
         assert_eq!(press(&mut sheet, KeyCode::Left), SheetEvent::None);
     }
     type_text(&mut sheet, "i");
-    assert_eq!(sheet.filter.as_deref(), Some("Timeout"));
+    assert_eq!(sheet.filter(), Some("Timeout"));
     assert_eq!(labels(&sheet), ["Timeout"], "the list follows the text");
     assert_eq!(focus(&sheet), "timeout");
     press(&mut sheet, KeyCode::Delete);
-    assert_eq!(sheet.filter.as_deref(), Some("Tieout"));
+    assert_eq!(sheet.filter(), Some("Tieout"));
     assert!(labels(&sheet).is_empty());
     press(&mut sheet, KeyCode::Backspace);
     ctrl(&mut sheet, 'e');
     sheet.paste("\tmer");
-    assert_eq!(sheet.filter.as_deref(), Some("Teoutmer"));
+    assert_eq!(sheet.filter(), Some("Teoutmer"));
     ctrl(&mut sheet, 'a');
     press(&mut sheet, KeyCode::Right);
     sheet.paste("im");
-    assert_eq!(sheet.filter.as_deref(), Some("Timeoutmer"));
+    assert_eq!(sheet.filter(), Some("Timeoutmer"));
 
     // With sections: inside the text the arrows move the caret; from its
     // ends they switch the section, so an empty filter switches at once.
@@ -364,7 +364,7 @@ fn the_filter_edits_around_its_caret_and_switches_sections_from_its_ends() {
     );
     assert_eq!(sheet.tab, 1);
     type_text(&mut sheet, "op");
-    assert_eq!(sheet.filter.as_deref(), Some("open"));
+    assert_eq!(sheet.filter(), Some("open"));
     assert_eq!(
         press(&mut sheet, KeyCode::Right),
         SheetEvent::None,

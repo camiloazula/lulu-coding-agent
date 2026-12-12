@@ -217,7 +217,10 @@ down, which is the proof it moved rather than changed.
   (`typed::SentHistory`: a repeat of the newest is kept once, the last 2,000
   are kept; the TUI's composer walks it, the app's keeps its own list); a
   one-line field edited around its caret (a sheet's filter and field editor,
-  the detail view's search); the effort groups and their
+  the detail view's search); the list inside a sheet, how its filter matches
+  and where its focus rests and moves (`agent::sheet::List`, behind each
+  client's own row type; the TUI's sheet holds one, the app's popovers keep
+  their own); the effort groups and their
   locked rows; `agent::commands::fuzzy`, the palette's matching;
   `agent::file_picker`, the `@` picker's files, rows, mention and the state that opens, narrows and closes it.
 - **Providers, keys and settings** (`agent::provider_ops`, `provider_form`,
