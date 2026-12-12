@@ -928,7 +928,6 @@ long-file	capabilities/memory/src/tests.rs	1
 long-file	capabilities/permission/src/policy.rs	1
 long-file	capabilities/permission/src/policy/reach/tests.rs	1
 long-file	capabilities/permission/src/policy/scripts/justfile.rs	1
-long-file	capabilities/permission/src/tests/secrets.rs	1
 long-file	capabilities/plugins/src/capability.rs	1
 long-file	capabilities/plugins/src/egress.rs	1
 long-file	capabilities/plugins/src/hooks.rs	1

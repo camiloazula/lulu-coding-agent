@@ -12,6 +12,7 @@ mod fetches;
 mod files;
 mod gate;
 mod modes;
+mod secret_answers;
 mod secrets;
 mod session_rules;
 use std::sync::atomic::{AtomicUsize, Ordering};
