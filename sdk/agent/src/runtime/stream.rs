@@ -59,7 +59,7 @@ pub(super) struct StreamOutcome {
 pub(super) enum StreamStop {
     /// The thinking passed its limit: `thought` tokens streamed against
     /// `limit`. The reply is unfinished and is not to be recorded: the run
-    /// asks again as [`super::iteration::ThinkingRecovery`] says.
+    /// asks again as [`super::thinking_stop::ThinkingRecovery`] says.
     ThinkingTooLong { thought: usize, limit: usize },
     /// The thinking began to repeat itself (the `RepeatWatch` on the
     /// thinking) after `thought` tokens, `looped` of them the loop. As a
@@ -193,7 +193,7 @@ pub(super) struct StreamAsk<'a> {
 /// session spent its whole allowance on three sentences coming round, and
 /// a thought with no limit would never end), so the stream is dropped
 /// there instead ([`StreamStop::ThinkingRepeated`]). How the run goes on
-/// is [`super::iteration::ThinkingRecovery`]'s. With no `think_limit` only
+/// is [`super::thinking_stop::ThinkingRecovery`]'s. With no `think_limit` only
 /// the watch ends a thought.
 pub(super) async fn consume_stream<D: Deps>(
     runner: &RunnerCore<D>,

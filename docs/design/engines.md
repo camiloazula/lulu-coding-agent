@@ -864,7 +864,7 @@ the engine takes a budget (the cap), and held client-side where it cannot be.
 The two safety nets stay everywhere: the repeat watch, and the length backstop.
 
 What the limit is, and how the run goes on after the stop, is
-`runtime::iteration::thinking_guard`, from the request's reasoning, the
+`runtime::thinking_stop::thinking_guard`, from the request's reasoning, the
 profile's off switch, the model's `effort_step` for the request's level and
 the plan (`WindowPlan::reasoning_budget_set` says whether the allowance is the
 person's budget or the default quarter of the reply):
