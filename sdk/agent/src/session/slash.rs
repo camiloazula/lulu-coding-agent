@@ -154,6 +154,29 @@ impl Agent {
         };
         Ok(SlashOutcome::SysMsg(message))
     }
+
+    /// `AgentOp::Slash`: `run_slash`, answering the op's `reply`.
+    pub(super) async fn slash_op(
+        &mut self,
+        op: AgentOp,
+        op_rx: &mut mpsc::Receiver<AgentOp>,
+        event_tx: &impl EventOut,
+    ) {
+        // The op loop sends only a `Slash` here.
+        let AgentOp::Slash {
+            session_id,
+            verb,
+            arg,
+            reply,
+        } = op
+        else {
+            return;
+        };
+        let result = self
+            .run_slash(&session_id, &verb, &arg, op_rx, event_tx)
+            .await;
+        let _ = reply.send(result);
+    }
 }
 
 fn push_command(

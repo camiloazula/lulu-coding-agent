@@ -1,11 +1,13 @@
 use super::record::EventOut;
 use capabilities_core::{HistoryMaintenanceOutcome, HistoryMaintenanceTrigger};
+use std::ops::ControlFlow;
+
 use tokio::sync::mpsc;
 
 use super::{events::AgentEvent, ops::AgentOp};
 
 use super::{
-    support::{Compacted, Interrupted},
+    support::{Compacted, Interrupted, Shutdown},
     Agent,
 };
 
@@ -73,5 +75,53 @@ impl Agent {
                 Compacted::Applied { before, after }
             }
         })
+    }
+
+    /// `AgentOp::Compact`: a manual `/compact` of `session_id`, answering
+    /// `reply` with the transcript's size before and after.
+    pub(super) async fn compact_op(
+        &mut self,
+        op: AgentOp,
+        op_rx: &mut mpsc::Receiver<AgentOp>,
+        event_tx: &impl EventOut,
+    ) -> ControlFlow<Shutdown> {
+        // The op loop sends only a `Compact` here.
+        let AgentOp::Compact { session_id, reply } = op else {
+            return ControlFlow::Continue(());
+        };
+        match self
+            .run_history_maintenance(
+                &session_id,
+                HistoryMaintenanceTrigger::Manual,
+                op_rx,
+                event_tx,
+            )
+            .await
+        {
+            Ok(Compacted::Applied { before, after }) => {
+                let _ = reply.send(Ok((before, after)));
+            }
+            Ok(Compacted::Unchanged) => {
+                // Nothing to compact — the conversation is already
+                // compact. Report the unchanged size rather than an
+                // error (the maintainer declined; that's not a
+                // failure).
+                let n = self.bundle.saved_message_count(&session_id).await;
+                let _ = reply.send(Ok((n, n)));
+            }
+            Err(Interrupted::Cancelled) => {
+                let _ = reply.send(Err("compaction cancelled".into()));
+            }
+            Ok(Compacted::Unavailable) => {
+                let _ = reply.send(Err(
+                    "compaction is unavailable: no compaction capability is loaded".into(),
+                ));
+            }
+            Ok(Compacted::Failed { reason }) => {
+                let _ = reply.send(Err(reason));
+            }
+            Err(Interrupted::Shutdown) => return ControlFlow::Break(Shutdown),
+        }
+        ControlFlow::Continue(())
     }
 }

@@ -2,9 +2,15 @@
 //! the permission gate and is ordered against turns like any other write.
 
 use super::record::EventOut;
+use std::ops::ControlFlow;
+
 use tokio::sync::mpsc;
 
-use super::{ops::AgentOp, support::Interrupted, Agent};
+use super::{
+    ops::AgentOp,
+    support::{Interrupted, Shutdown},
+    Agent,
+};
 use crate::RevertError;
 
 impl Agent {
@@ -30,5 +36,37 @@ impl Agent {
                 .await
         });
         self.multiplex_busy(op_rx, revert, event_tx).await
+    }
+
+    /// `AgentOp::RevertChange`: `run_revert`, answering the op's `reply`.
+    pub(super) async fn revert_op(
+        &mut self,
+        op: AgentOp,
+        op_rx: &mut mpsc::Receiver<AgentOp>,
+        event_tx: &impl EventOut,
+    ) -> ControlFlow<Shutdown> {
+        // The op loop sends only a `RevertChange` here.
+        let AgentOp::RevertChange {
+            session_id,
+            path,
+            call_id,
+            reply,
+        } = op
+        else {
+            return ControlFlow::Continue(());
+        };
+        match self
+            .run_revert(&session_id, &path, &call_id, op_rx, event_tx)
+            .await
+        {
+            Ok(result) => {
+                let _ = reply.send(result);
+            }
+            Err(Interrupted::Cancelled) => {
+                let _ = reply.send(Err(RevertError::Denied("cancelled".into())));
+            }
+            Err(Interrupted::Shutdown) => return ControlFlow::Break(Shutdown),
+        }
+        ControlFlow::Continue(())
     }
 }
