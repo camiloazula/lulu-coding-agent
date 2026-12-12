@@ -4,6 +4,7 @@ use capabilities_core::{CapabilityContext, RequestEdit};
 use model::{Message, StopReason, ToolDef, Usage};
 
 use super::capability_set::FinishVeto;
+use super::open_run::OpenRun;
 use super::request::{fold_system_suffix, request_messages};
 use super::{Deps, Runner, TypedOutput};
 
@@ -177,48 +178,6 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             })
     }
 
-    /// Fire `before_finish` over every capability for a terminal answer and
-    /// return the first [`OutputVerdict::Retry`] as a [`FinishVeto`] (or `None`
-    /// to accept).
-    /// Threads the generation's `stop` reason onto the context so a
-    /// grounding/abstention validator can tell a `MaxTokens`-truncated answer
-    /// from a natural stop before trusting it. Shared by BOTH terminal paths —
-    /// the free-text path and the structured `_return_output` ladder — so a
-    /// capability's finish-time verdict can't silently vanish depending on
-    /// whether the run emits free text or a typed output. A panicking validator
-    /// falls back to Accept (the turn completes).
-    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-    pub(super) async fn run_before_finish(
-        &self,
-        deps: &D,
-        step: u32,
-        usage: &Usage,
-        stop: Option<StopReason>,
-        output: &str,
-        run_id: &str,
-    ) -> Option<FinishVeto> {
-        let mut ctx = self.hook_ctx(deps, step, usage, run_id)?;
-        ctx.stop_reason = stop;
-        self.capabilities.before_finish(&ctx, output).await
-    }
-
-    /// Fire `after_finish` over every capability on an accepted text answer,
-    /// letting each tidy it in place. Runs only once the stall checks and
-    /// every `before_finish` have seen the raw reply. Without capabilities
-    /// the answer is left as it is.
-    pub(super) async fn run_after_finish(
-        &self,
-        deps: &D,
-        step: u32,
-        usage: &Usage,
-        answer: &mut String,
-        run_id: &str,
-    ) {
-        if let Some(ctx) = self.hook_ctx(deps, step, usage, run_id) {
-            self.capabilities.after_finish(&ctx, answer).await;
-        }
-    }
-
     /// Ask every capability whether a call sent to the tool `to` in place of
     /// the tool `from` would miss a tool hook the call as made would meet
     /// ([`Capability::tool_hooks_skip`](capabilities_core::Capability::tool_hooks_skip)).
@@ -238,21 +197,50 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             None => false,
         }
     }
+}
 
-    /// Fire `finish_note` over every capability on an accepted text answer
-    /// (after [`Self::run_after_finish`] has tidied it): the notes to add
-    /// under it, in registration order.
-    pub(super) async fn run_finish_notes(
-        &self,
-        deps: &D,
-        step: u32,
-        usage: &Usage,
-        answer: &str,
-        run_id: &str,
-    ) -> Vec<String> {
-        match self.hook_ctx(deps, step, usage, run_id) {
-            Some(ctx) => self.capabilities.finish_notes(&ctx, answer).await,
-            None => Vec::new(),
-        }
+/// Fire `before_finish` over every capability for a terminal answer and
+/// return the first [`OutputVerdict::Retry`] as a [`FinishVeto`] (or `None`
+/// to accept).
+/// Threads the generation's `stop` reason onto the context so a
+/// grounding/abstention validator can tell a `MaxTokens`-truncated answer
+/// from a natural stop before trusting it. Shared by BOTH terminal paths —
+/// the free-text path and the structured `_return_output` ladder — so a
+/// capability's finish-time verdict can't silently vanish depending on
+/// whether the run emits free text or a typed output. A panicking validator
+/// falls back to Accept (the turn completes).
+pub(super) async fn run_before_finish<D: Deps, O: TypedOutput>(
+    run: &OpenRun<'_, D, O>,
+    stop: Option<StopReason>,
+    output: &str,
+) -> Option<FinishVeto> {
+    let mut ctx = run.hook_ctx()?;
+    ctx.stop_reason = stop;
+    run.runner.capabilities.before_finish(&ctx, output).await
+}
+
+/// Fire `after_finish` over every capability on an accepted text answer,
+/// letting each tidy it in place. Runs only once the stall checks and
+/// every `before_finish` have seen the raw reply. Without capabilities
+/// the answer is left as it is.
+pub(super) async fn run_after_finish<D: Deps, O: TypedOutput>(
+    run: &OpenRun<'_, D, O>,
+    answer: &mut String,
+) {
+    if let Some(ctx) = run.hook_ctx() {
+        run.runner.capabilities.after_finish(&ctx, answer).await;
+    }
+}
+
+/// Fire `finish_note` over every capability on an accepted text answer
+/// (after [`run_after_finish`] has tidied it): the notes to add
+/// under it, in registration order.
+pub(super) async fn run_finish_notes<D: Deps, O: TypedOutput>(
+    run: &OpenRun<'_, D, O>,
+    answer: &str,
+) -> Vec<String> {
+    match run.hook_ctx() {
+        Some(ctx) => run.runner.capabilities.finish_notes(&ctx, answer).await,
+        None => Vec::new(),
     }
 }
