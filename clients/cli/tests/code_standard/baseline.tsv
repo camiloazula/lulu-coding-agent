@@ -986,7 +986,6 @@ long-file	clients/cli/src/panels/render_tests.rs	1
 long-file	clients/cli/src/panels/render_tests/screens_tests.rs	1
 long-file	clients/cli/src/panels/sheet.rs	1
 long-file	clients/cli/src/panels/sheet/render.rs	1
-long-file	sdk/agent/src/bundle.rs	1
 long-file	sdk/agent/src/conversation.rs	1
 long-file	sdk/agent/src/turn/trace/facts.rs	1
 long-file	sdk/agent/src/turn/trace/record.rs	1

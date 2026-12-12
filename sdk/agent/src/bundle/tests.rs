@@ -3,10 +3,15 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
-use capabilities_core::{
-    AstSearchRequest, Capability, CodeIntelligence, DetectLanguagesRequest,
-    HistoryMaintenanceContext, HistoryMaintenanceOutcome, RepoMapRequest,
+use super::build::{
+    ensure_tool_metadata, ensure_unique_tool_names, find_tool_name_collision, withheld_by_ownership,
 };
+use capabilities_core::{
+    AstSearchRequest, CanonicalTool, Capability, CapabilityResources, CodeIntelligence,
+    DetectLanguagesRequest, HistoryMaintenanceContext, HistoryMaintenanceOutcome, RepoMapRequest,
+};
+use providers::resolve_model;
+use std::collections::BTreeSet;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Mutex,
