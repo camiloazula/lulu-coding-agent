@@ -1,3 +1,6 @@
+use std::collections::HashMap;
+use std::ops::ControlFlow;
+
 use tracing::Instrument;
 
 use capabilities_core::ToolIdentity;
@@ -6,6 +9,7 @@ use model::{CompletionRequest, StopReason, StreamEvent, Usage};
 use super::args_repeat::ArgsRepeatWatch;
 use super::cut_reply::RunCut;
 use super::event_sink::Events;
+use super::repetition::RepeatWatch;
 use super::stream_watch::{StreamBudget, StreamWatch};
 use super::tool_dispatch::{calling_verb, resolve_tool_name};
 use super::{AgentError, Deps, RunEvent, RunnerCore};
@@ -26,7 +30,7 @@ pub(super) struct StreamOutcome {
     /// The calls the reply began, in the order they began.
     pub(super) calls: Vec<StreamedCall>,
     /// Whether a terminal `Done` frame arrived; if not, the reader folded
-    /// the last cumulative `UsageUpdate` into `usage_delta` instead (M2).
+    /// the last cumulative `UsageUpdate` into `usage_delta` instead.
     pub(super) saw_done: bool,
     /// The server sent a count of the request's tokens (its closing frame or
     /// a mid-stream update held some). A closing frame with none, or no
@@ -191,8 +195,6 @@ pub(super) struct StreamAsk<'a> {
 /// there instead ([`StreamStop::ThinkingRepeated`]). How the run goes on
 /// is [`super::iteration::ThinkingRecovery`]'s. With no `think_limit` only
 /// the watch ends a thought.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) async fn consume_stream<D: Deps>(
     runner: &RunnerCore<D>,
     ask: StreamAsk<'_>,
@@ -207,47 +209,7 @@ pub(super) async fn consume_stream<D: Deps>(
         budget,
         prior,
     } = ask;
-
-    let mut text_buf = String::new();
-    // Extended thinking arrives as one or more blocks, each ending
-    // with its own signature. Concatenating every delta into one
-    // buffer and joining the signatures yields a block whose signature
-    // fails to validate when replayed next turn — keep each block's
-    // content paired with its signature instead (M7). `cur_*` holds the
-    // block in progress; a thinking delta that arrives after the
-    // current block's signature closed begins a new block.
-    let mut think_blocks: Vec<(String, String)> = Vec::new();
-    let mut cur_think = String::new();
-    let mut cur_sig = String::new();
-    let mut calls: Vec<StreamedCall> = Vec::new();
-    // The calls whose end arrived before their start: one that starts
-    // later is ended.
-    let mut ended_early: Vec<String> = Vec::new();
-    let mut args_watch: std::collections::HashMap<String, ArgsRepeatWatch> =
-        std::collections::HashMap::new();
-    let mut stop: Option<StreamStop> = None;
-
-    // Usage bookkeeping for this iteration. Built-in providers emit a
-    // terminal `Done`; the fallback below covers custom/out-of-tree
-    // streams, and a stream the run stopped for thinking too long,
-    // so the turn total doesn't silently lose this iteration's
-    // tokens (M2).
-    let mut saw_done = false;
-    let mut usage_reported = false;
-    let mut last_stream_usage: Option<(u32, u32)> = None;
-    // Why this iteration's generation stopped. The terminal text path
-    // continues a MaxTokens reply itself (and ends the turn incomplete
-    // when it is cut off again); both terminal paths thread it to
-    // before_finish so a validator can tell a truncated answer from a
-    // natural stop.
-    let mut last_stop: Option<StopReason> = None;
-    let mut usage_delta = Usage::default();
-    let mut thought_bytes = 0_usize;
-    let mut repeat = super::repetition::RepeatWatch::after(prior);
-    // The thinking is a stream of its own: its watch starts empty and
-    // reads none of the text, as the text's reads none of the thinking.
-    let mut repeat_think = super::repetition::RepeatWatch::default();
-    let mut streamed_text = 0_usize;
+    let mut read = StreamReader::new(think_limit, prior);
     let mut first_token: Option<std::time::Duration> = None;
 
     let result: Result<(), AgentError> = async {
@@ -262,7 +224,7 @@ pub(super) async fn consume_stream<D: Deps>(
                     () = tokio::time::sleep_until(wake) => {
                         let now = tokio::time::Instant::now();
                         if let Some(silent) = watch.expired(now) {
-                            stop = Some(StreamStop::Cut(silent));
+                            read.stop = Some(StreamStop::Cut(silent));
                             break;
                         }
                         if let Some(quiet_ms) = watch.quiet_due(now) {
@@ -281,7 +243,7 @@ pub(super) async fn consume_stream<D: Deps>(
                     kind: model::StreamErrorKind::Timeout,
                     ..
                 }) if watch.is_on() => {
-                    stop = Some(StreamStop::Cut(RunCut::Silent {
+                    read.stop = Some(StreamStop::Cut(RunCut::Silent {
                         waited: watch.silent_for(tokio::time::Instant::now()),
                         output_started: watch.output_started(),
                     }));
@@ -297,128 +259,36 @@ pub(super) async fn consume_stream<D: Deps>(
                     events.send(RunEvent::StreamQuiet { quiet_ms: None }).await;
                 }
             }
-            match event {
-                StreamEvent::TextDelta(d) => {
-                    events.send(RunEvent::TextDelta(d.clone())).await;
-                    text_buf.push_str(&d);
-                    streamed_text += d.len();
-                    if calls.is_empty() {
-                        if let Some(keep) = repeat.feed(&d) {
-                            // `keep` counts from the start of the reply,
-                            // the text a continuation carries included;
-                            // only this stream's own text is cut (a
-                            // frontend holds it as a block of its own
-                            // when a thought came between).
-                            let keep = keep.saturating_sub(prior.len());
-                            let bytes = streamed_text - keep;
-                            stop = Some(StreamStop::TextRepeated {
-                                dropped: bytes / model::estimate::PROSE_BYTES_PER_TOKEN,
-                                bytes,
-                            });
-                            text_buf.truncate(keep);
-                            break;
-                        }
-                    }
-                }
-                StreamEvent::ThinkingDelta(d) => {
-                    // A delta after the current block's signature
-                    // closed signals the next thinking block — flush
-                    // the completed one first so signatures stay paired.
-                    if !cur_sig.is_empty() {
-                        think_blocks
-                            .push((std::mem::take(&mut cur_think), std::mem::take(&mut cur_sig)));
-                    }
-                    events.send(RunEvent::ThinkingDelta(d.clone())).await;
-                    cur_think.push_str(&d);
-                    thought_bytes += d.len();
-                    let thought = thought_bytes / model::estimate::PROSE_BYTES_PER_TOKEN;
-                    if let Some(limit) = think_limit.filter(|limit| thought > *limit) {
-                        stop = Some(StreamStop::ThinkingTooLong { thought, limit });
-                        break;
-                    }
-                    if calls.is_empty() {
-                        if let Some(keep) = repeat_think.feed(&d) {
-                            let looped = (thought_bytes - keep.min(thought_bytes))
-                                / model::estimate::PROSE_BYTES_PER_TOKEN;
-                            stop = Some(StreamStop::ThinkingRepeated { thought, looped });
-                            break;
-                        }
-                    }
-                }
-                StreamEvent::SignatureDelta(d) => {
-                    cur_sig.push_str(&d);
+            let read_on = match event {
+                StreamEvent::TextDelta(delta) => read.text(events, delta).await,
+                StreamEvent::ThinkingDelta(delta) => read.thinking(events, delta).await,
+                StreamEvent::SignatureDelta(delta) => {
+                    read.cur_sig.push_str(&delta);
+                    ControlFlow::Continue(())
                 }
                 StreamEvent::ToolCallStart { id, name } => {
-                    // A provider may repeat `ToolCallStart` for the
-                    // same id (e.g. the function name lands in more
-                    // than one chunk). Record each id once: a second
-                    // entry would clear the args accumulated so far and
-                    // emit two `ToolStart`s, dispatching the call twice
-                    // (M4).
-                    if call_by_id(&calls, &id).is_none() {
-                        // Shown while its arguments stream: for an edit
-                        // or a write, most of the reply.
-                        let verb = calling_verb(runner, &name);
-                        events.send(RunEvent::ToolCalling { verb }).await;
-                        // Only a call that writes no file, and whose
-                        // tool the run knows by identity, is watched
-                        // for a loop in its arguments.
-                        let identity = ToolIdentity::parse(resolve_tool_name(runner, &name));
-                        if let Some(identity) = identity.filter(|tool| !tool.writes_file()) {
-                            args_watch.insert(
-                                id.clone(),
-                                ArgsRepeatWatch::new(identity == ToolIdentity::Bash),
-                            );
-                        }
-                        let ended = ended_early.contains(&id);
-                        calls.push(StreamedCall {
-                            id,
-                            name,
-                            args: String::new(),
-                            ended,
-                            text_at: text_buf.len(),
-                        });
-                    }
+                    read.call_start(runner, events, id, name).await;
+                    ControlFlow::Continue(())
                 }
-                StreamEvent::ToolCallArgsDelta { id, fragment } => {
-                    let looped = args_watch
-                        .get_mut(&id)
-                        .and_then(|watch| watch.feed(&fragment));
-                    if let Some((copies, bytes)) = looped {
-                        stop = Some(StreamStop::Cut(RunCut::ArgsLoop {
-                            id: id.clone(),
-                            copies,
-                            bytes,
-                        }));
-                    }
-                    if let Some(call) = call_by_id_mut(&mut calls, &id) {
-                        call.args.push_str(&fragment);
-                    }
-                    if stop.is_some() {
-                        break;
-                    }
+                StreamEvent::ToolCallArgsDelta { id, fragment } => read.call_delta(&id, &fragment),
+                StreamEvent::ToolCallEnd { id } => {
+                    read.call_end(id);
+                    ControlFlow::Continue(())
                 }
-                StreamEvent::ToolCallEnd { id } => match call_by_id_mut(&mut calls, &id) {
-                    Some(call) => call.ended = true,
-                    None => ended_early.push(id),
-                },
                 StreamEvent::UsageUpdate { input, output } => {
-                    last_stream_usage = Some((input, output));
-                    usage_reported |= input > 0 || output > 0;
-                    events.send(RunEvent::UsageUpdate { input, output }).await;
+                    read.usage(events, input, output).await;
+                    ControlFlow::Continue(())
                 }
                 StreamEvent::Done {
                     usage,
                     stop: reason,
                 } => {
-                    usage_delta.input_tokens += usage.input_tokens;
-                    usage_delta.output_tokens += usage.output_tokens;
-                    usage_delta.cache_read_tokens += usage.cache_read_tokens;
-                    usage_delta.cache_creation_tokens += usage.cache_creation_tokens;
-                    usage_reported |= usage.input_tokens > 0 || usage.output_tokens > 0;
-                    last_stop = reason;
-                    saw_done = true;
+                    read.done(&usage, reason);
+                    ControlFlow::Continue(())
                 }
+            };
+            if read_on.is_break() {
+                break;
             }
         }
         Ok(())
@@ -426,49 +296,278 @@ pub(super) async fn consume_stream<D: Deps>(
     .instrument(iter_span.clone())
     .await;
 
-    // Fallback for a stream that ends without a terminal `Done` (a custom
-    // stream that closes cleanly, or one the run stopped for thinking too
-    // long): fold the last cumulative `UsageUpdate` so this iteration's
-    // tokens still land in the turn total (M2). The cut's input rests on it
-    // when the stream reported one; otherwise the caller adds the estimate
-    // ([`StreamOutcome::cut_without_input`]).
-    if !saw_done {
-        if let Some((input, output)) = last_stream_usage {
-            usage_delta.input_tokens += input;
-            usage_delta.output_tokens += output;
+    read.finish(result, first_token)
+}
+
+/// What [`consume_stream`] has read of a stream so far, with one method per
+/// kind of frame. A method that stops the stream sets `stop` and breaks.
+struct StreamReader<'a> {
+    /// The thinking allowance in tokens, when the run sets one.
+    think_limit: Option<usize>,
+    /// The text of the reply cut off at the length limit that this stream
+    /// continues; empty otherwise.
+    prior: &'a str,
+    text_buf: String,
+    /// Extended thinking arrives as one or more blocks, each ending
+    /// with its own signature. Concatenating every delta into one
+    /// buffer and joining the signatures yields a block whose signature
+    /// fails to validate when replayed next turn — keep each block's
+    /// content paired with its signature instead. `cur_*` holds the
+    /// block in progress; a thinking delta that arrives after the
+    /// current block's signature closed begins a new block.
+    think_blocks: Vec<(String, String)>,
+    cur_think: String,
+    cur_sig: String,
+    calls: Vec<StreamedCall>,
+    /// The calls whose end arrived before their start: one that starts
+    /// later is ended.
+    ended_early: Vec<String>,
+    args_watch: HashMap<String, ArgsRepeatWatch>,
+    stop: Option<StreamStop>,
+    /// Usage bookkeeping for this iteration. Built-in providers emit a
+    /// terminal `Done`; the fallback in `finish` covers custom/out-of-tree
+    /// streams, and a stream the run stopped for thinking too long,
+    /// so the turn total doesn't silently lose this iteration's
+    /// tokens.
+    saw_done: bool,
+    usage_reported: bool,
+    last_stream_usage: Option<(u32, u32)>,
+    /// Why this iteration's generation stopped. The terminal text path
+    /// continues a `MaxTokens` reply itself (and ends the turn incomplete
+    /// when it is cut off again); both terminal paths thread it to
+    /// `before_finish` so a validator can tell a truncated answer from a
+    /// natural stop.
+    last_stop: Option<StopReason>,
+    usage_delta: Usage,
+    thought_bytes: usize,
+    repeat: RepeatWatch,
+    /// The thinking is a stream of its own: its watch starts empty and
+    /// reads none of the text, as the text's reads none of the thinking.
+    repeat_think: RepeatWatch,
+    streamed_text: usize,
+}
+
+impl<'a> StreamReader<'a> {
+    fn new(think_limit: Option<usize>, prior: &'a str) -> Self {
+        Self {
+            think_limit,
+            prior,
+            text_buf: String::new(),
+            think_blocks: Vec::new(),
+            cur_think: String::new(),
+            cur_sig: String::new(),
+            calls: Vec::new(),
+            ended_early: Vec::new(),
+            args_watch: HashMap::new(),
+            stop: None,
+            saw_done: false,
+            usage_reported: false,
+            last_stream_usage: None,
+            last_stop: None,
+            usage_delta: Usage::default(),
+            thought_bytes: 0,
+            repeat: RepeatWatch::after(prior),
+            repeat_think: RepeatWatch::default(),
+            streamed_text: 0,
         }
     }
 
-    // A stream stopped here never reached its `Done`, and what it spent
-    // is real output: count the thinking and the text at the prose rate
-    // when the engine reported less. (Its input is the stream's own only
-    // when it reported it before the cut, as a Messages `message_start`
-    // does; a Chat Completions stream reports usage at the end, so the
-    // caller adds the estimate: [`StreamOutcome::cut_without_input`].)
-    if stop.is_some() && !saw_done {
-        let written: usize = calls.iter().map(|call| call.args.len()).sum();
-        let spent =
-            (thought_bytes + streamed_text + written) / model::estimate::PROSE_BYTES_PER_TOKEN;
-        let spent = u32::try_from(spent).unwrap_or(u32::MAX);
-        usage_delta.output_tokens = usage_delta.output_tokens.max(spent);
+    /// A delta of the reply's text: shown, kept, and watched for a loop
+    /// until a call begins.
+    async fn text(&mut self, events: &Events, delta: String) -> ControlFlow<()> {
+        events.send(RunEvent::TextDelta(delta.clone())).await;
+        self.text_buf.push_str(&delta);
+        self.streamed_text += delta.len();
+        if self.calls.is_empty() {
+            if let Some(keep) = self.repeat.feed(&delta) {
+                // `keep` counts from the start of the reply,
+                // the text a continuation carries included;
+                // only this stream's own text is cut (a
+                // frontend holds it as a block of its own
+                // when a thought came between).
+                let keep = keep.saturating_sub(self.prior.len());
+                let bytes = self.streamed_text - keep;
+                self.stop = Some(StreamStop::TextRepeated {
+                    dropped: bytes / model::estimate::PROSE_BYTES_PER_TOKEN,
+                    bytes,
+                });
+                self.text_buf.truncate(keep);
+                return ControlFlow::Break(());
+            }
+        }
+        ControlFlow::Continue(())
     }
 
-    // Close out the final (or only) thinking block.
-    if !cur_think.is_empty() || !cur_sig.is_empty() {
-        think_blocks.push((cur_think, cur_sig));
+    /// A delta of the thinking: shown, kept in its block, counted against
+    /// the allowance and watched for a loop until a call begins.
+    async fn thinking(&mut self, events: &Events, delta: String) -> ControlFlow<()> {
+        // A delta after the current block's signature
+        // closed signals the next thinking block — flush
+        // the completed one first so signatures stay paired.
+        if !self.cur_sig.is_empty() {
+            self.think_blocks.push((
+                std::mem::take(&mut self.cur_think),
+                std::mem::take(&mut self.cur_sig),
+            ));
+        }
+        events.send(RunEvent::ThinkingDelta(delta.clone())).await;
+        self.cur_think.push_str(&delta);
+        self.thought_bytes += delta.len();
+        let thought = self.thought_bytes / model::estimate::PROSE_BYTES_PER_TOKEN;
+        if let Some(limit) = self.think_limit.filter(|limit| thought > *limit) {
+            self.stop = Some(StreamStop::ThinkingTooLong { thought, limit });
+            return ControlFlow::Break(());
+        }
+        if self.calls.is_empty() {
+            if let Some(keep) = self.repeat_think.feed(&delta) {
+                let looped = (self.thought_bytes - keep.min(self.thought_bytes))
+                    / model::estimate::PROSE_BYTES_PER_TOKEN;
+                self.stop = Some(StreamStop::ThinkingRepeated { thought, looped });
+                return ControlFlow::Break(());
+            }
+        }
+        ControlFlow::Continue(())
     }
 
-    StreamOutcome {
-        result,
-        text_buf,
-        think_blocks,
-        calls,
-        saw_done,
-        usage_reported,
-        last_stop,
-        usage_delta,
-        stop,
-        first_token,
+    /// The start of a call `id` to `name`.
+    async fn call_start<D: Deps>(
+        &mut self,
+        runner: &RunnerCore<D>,
+        events: &Events,
+        id: String,
+        name: String,
+    ) {
+        // A provider may repeat `ToolCallStart` for the
+        // same id (e.g. the function name lands in more
+        // than one chunk). Record each id once: a second
+        // entry would clear the args accumulated so far and
+        // emit two `ToolStart`s, dispatching the call twice.
+        if call_by_id(&self.calls, &id).is_some() {
+            return;
+        }
+        // Shown while its arguments stream: for an edit
+        // or a write, most of the reply.
+        let verb = calling_verb(runner, &name);
+        events.send(RunEvent::ToolCalling { verb }).await;
+        // Only a call that writes no file, and whose
+        // tool the run knows by identity, is watched
+        // for a loop in its arguments.
+        let identity = ToolIdentity::parse(resolve_tool_name(runner, &name));
+        if let Some(identity) = identity.filter(|tool| !tool.writes_file()) {
+            self.args_watch.insert(
+                id.clone(),
+                ArgsRepeatWatch::new(identity == ToolIdentity::Bash),
+            );
+        }
+        let ended = self.ended_early.contains(&id);
+        self.calls.push(StreamedCall {
+            id,
+            name,
+            args: String::new(),
+            ended,
+            text_at: self.text_buf.len(),
+        });
+    }
+
+    /// A fragment of the arguments of call `id`, watched for a loop.
+    fn call_delta(&mut self, id: &str, fragment: &str) -> ControlFlow<()> {
+        let looped = self
+            .args_watch
+            .get_mut(id)
+            .and_then(|watch| watch.feed(fragment));
+        if let Some((copies, bytes)) = looped {
+            self.stop = Some(StreamStop::Cut(RunCut::ArgsLoop {
+                id: id.to_string(),
+                copies,
+                bytes,
+            }));
+        }
+        if let Some(call) = call_by_id_mut(&mut self.calls, id) {
+            call.args.push_str(fragment);
+        }
+        if self.stop.is_some() {
+            return ControlFlow::Break(());
+        }
+        ControlFlow::Continue(())
+    }
+
+    /// The end of call `id`, which may come before its start.
+    fn call_end(&mut self, id: String) {
+        match call_by_id_mut(&mut self.calls, &id) {
+            Some(call) => call.ended = true,
+            None => self.ended_early.push(id),
+        }
+    }
+
+    /// A cumulative count of the request's tokens so far, shown.
+    async fn usage(&mut self, events: &Events, input: u32, output: u32) {
+        self.last_stream_usage = Some((input, output));
+        self.usage_reported |= input > 0 || output > 0;
+        events.send(RunEvent::UsageUpdate { input, output }).await;
+    }
+
+    /// The closing frame: its usage and why the model stopped.
+    fn done(&mut self, usage: &Usage, reason: Option<StopReason>) {
+        self.usage_delta.input_tokens += usage.input_tokens;
+        self.usage_delta.output_tokens += usage.output_tokens;
+        self.usage_delta.cache_read_tokens += usage.cache_read_tokens;
+        self.usage_delta.cache_creation_tokens += usage.cache_creation_tokens;
+        self.usage_reported |= usage.input_tokens > 0 || usage.output_tokens > 0;
+        self.last_stop = reason;
+        self.saw_done = true;
+    }
+
+    /// What was read, once the stream ended with `result` (`first_token`:
+    /// how long the model took to begin answering).
+    fn finish(
+        mut self,
+        result: Result<(), AgentError>,
+        first_token: Option<std::time::Duration>,
+    ) -> StreamOutcome {
+        // Fallback for a stream that ends without a terminal `Done` (a custom
+        // stream that closes cleanly, or one the run stopped for thinking too
+        // long): fold the last cumulative `UsageUpdate` so this iteration's
+        // tokens still land in the turn total. The cut's input rests on it
+        // when the stream reported one; otherwise the caller adds the estimate
+        // ([`StreamOutcome::cut_without_input`]).
+        if !self.saw_done {
+            if let Some((input, output)) = self.last_stream_usage {
+                self.usage_delta.input_tokens += input;
+                self.usage_delta.output_tokens += output;
+            }
+        }
+
+        // A stream stopped here never reached its `Done`, and what it spent
+        // is real output: count the thinking and the text at the prose rate
+        // when the engine reported less. (Its input is the stream's own only
+        // when it reported it before the cut, as a Messages `message_start`
+        // does; a Chat Completions stream reports usage at the end, so the
+        // caller adds the estimate: [`StreamOutcome::cut_without_input`].)
+        if self.stop.is_some() && !self.saw_done {
+            let written: usize = self.calls.iter().map(|call| call.args.len()).sum();
+            let spent = (self.thought_bytes + self.streamed_text + written)
+                / model::estimate::PROSE_BYTES_PER_TOKEN;
+            let spent = u32::try_from(spent).unwrap_or(u32::MAX);
+            self.usage_delta.output_tokens = self.usage_delta.output_tokens.max(spent);
+        }
+
+        // Close out the final (or only) thinking block.
+        if !self.cur_think.is_empty() || !self.cur_sig.is_empty() {
+            self.think_blocks.push((self.cur_think, self.cur_sig));
+        }
+
+        StreamOutcome {
+            result,
+            text_buf: self.text_buf,
+            think_blocks: self.think_blocks,
+            calls: self.calls,
+            saw_done: self.saw_done,
+            usage_reported: self.usage_reported,
+            last_stop: self.last_stop,
+            usage_delta: self.usage_delta,
+            stop: self.stop,
+            first_token,
+        }
     }
 }
 
