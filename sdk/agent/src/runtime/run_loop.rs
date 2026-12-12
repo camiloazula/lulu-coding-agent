@@ -1,5 +1,3 @@
-use schemars::JsonSchema;
-use serde::de::DeserializeOwned;
 use tokio::sync::mpsc;
 
 use capabilities_core::history;
@@ -19,8 +17,8 @@ use super::tool_recovery::recover_tool_call;
 use super::turn_history::{backfill_placeholder, RunMessages};
 use super::turn_start::{TurnOpening, TurnStart};
 use super::{
-    AgentError, RunEvent, Runner, CUT_REPLY_LIMIT, RECOVERED_CALL_LIMIT, RUN_LOOP_NAME,
-    TRUNCATED_RESEND_LIMIT,
+    AgentError, Deps, RunEvent, Runner, TypedOutput, CUT_REPLY_LIMIT, RECOVERED_CALL_LIMIT,
+    RUN_LOOP_NAME, TRUNCATED_RESEND_LIMIT,
 };
 
 /// Whether a stream ended because it broke in the middle of a tool call: it
@@ -75,11 +73,7 @@ pub(super) enum RunInput {
     Resume(Vec<CallDecision>),
 }
 
-impl<D, O> Runner<D, O>
-where
-    D: Clone + Send + Sync + 'static,
-    O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
-{
+impl<D: Deps, O: TypedOutput> Runner<D, O> {
     #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) async fn run_loop(

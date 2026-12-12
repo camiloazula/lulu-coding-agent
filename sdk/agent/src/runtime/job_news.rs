@@ -9,10 +9,8 @@ use std::sync::Arc;
 
 use capabilities_core::jobs::{Finished, JobBoard, JobInfo};
 use model::Usage;
-use schemars::JsonSchema;
-use serde::de::DeserializeOwned;
 
-use super::Runner;
+use super::{Deps, Runner, TypedOutput};
 
 /// How many of its last lines a job that ended unreported is shown with.
 const TAIL_LINES: usize = 20;
@@ -94,11 +92,7 @@ pub(super) fn one_shot_end_text(job: &JobInfo) -> String {
     )
 }
 
-impl<D, O> Runner<D, O>
-where
-    D: Clone + Send + Sync + 'static,
-    O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
-{
+impl<D: Deps, O: TypedOutput> Runner<D, O> {
     /// The session's job board, once it has had a job. A run with no
     /// capabilities has none.
     pub(super) fn job_board(

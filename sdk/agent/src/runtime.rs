@@ -28,6 +28,7 @@ use thiserror::Error;
 mod api;
 mod args_repeat;
 mod bounce;
+mod bounds;
 mod builder;
 mod call_memory;
 mod capability_set;
@@ -638,6 +639,7 @@ pub type RunStream<O> = (
     tokio::task::JoinHandle<Result<Vec<Message>, AgentError>>,
 );
 
+pub use bounds::{Deps, TypedOutput};
 pub(crate) use capability_set::{tools_generation_of, GateOutcome};
 pub use capability_set::{CapabilitySet, ShutdownBoundary, CAPABILITY_LIFECYCLE_TIMEOUT};
 pub use incomplete::{first_line, IncompleteReason, TurnIncomplete};

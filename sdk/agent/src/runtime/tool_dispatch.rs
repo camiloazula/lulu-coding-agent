@@ -1,6 +1,4 @@
 use opentelemetry::trace::Status;
-use schemars::JsonSchema;
-use serde::de::DeserializeOwned;
 use tokio::sync::mpsc;
 use tracing_opentelemetry::OpenTelemetrySpanExt;
 
@@ -10,13 +8,9 @@ use model::{Decision, ToolLabel, ToolTarget, Usage};
 use super::capability_set::{panic_message, GateOutcome};
 use super::run_state::Advertised;
 use super::tool_recovery::tool_alias;
-use super::{RunEvent, Runner};
+use super::{Deps, RunEvent, Runner, TypedOutput};
 
-impl<D, O> Runner<D, O>
-where
-    D: Clone + Send + Sync + 'static,
-    O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
-{
+impl<D: Deps, O: TypedOutput> Runner<D, O> {
     /// Find and run a tool by name. Returns `Ok(result_string)` or `Err(error_string)`.
     ///
     /// The handler runs inside `catch_unwind`: a panic in one tool would

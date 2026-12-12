@@ -1,5 +1,3 @@
-use schemars::JsonSchema;
-use serde::de::DeserializeOwned;
 use tokio::sync::mpsc;
 
 use capabilities_core::history;
@@ -13,8 +11,9 @@ use super::run_state::{RetryBudgets, RunState};
 use super::tool_recovery::{announces_action, looks_like_tool_call, StallSignal};
 use super::turn_history::{backfill_placeholder, pair_superseded, TurnHistory};
 use super::{
-    AgentError, RunEvent, Runner, FINISH_RETRY_LIMIT, MALFORMED_TOOL_RETRY_LIMIT,
-    MAX_TOKENS_CONTINUE_LIMIT, RUN_LOOP_NAME, STALL_NUDGE_LIMIT, STALL_PROGRESS_CALLS,
+    AgentError, Deps, RunEvent, Runner, TypedOutput, FINISH_RETRY_LIMIT,
+    MALFORMED_TOOL_RETRY_LIMIT, MAX_TOKENS_CONTINUE_LIMIT, RUN_LOOP_NAME, STALL_NUDGE_LIMIT,
+    STALL_PROGRESS_CALLS,
 };
 
 /// What the model is told when its reply stopped at the length limit.
@@ -111,11 +110,7 @@ pub(super) enum ReturnAction {
     Abort(AgentError),
 }
 
-impl<D, O> Runner<D, O>
-where
-    D: Clone + Send + Sync + 'static,
-    O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
-{
+impl<D: Deps, O: TypedOutput> Runner<D, O> {
     /// Handle a terminal turn that ended with NO tool calls — the free-text
     /// terminal-end policies, in order, collapsed onto a small returned enum:
     /// structured-no-call repair, length-limit continuation, malformed-tool
@@ -700,11 +695,7 @@ where
     }
 }
 
-impl<D, O> Runner<D, O>
-where
-    D: Clone + Send + Sync + 'static,
-    O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
-{
+impl<D: Deps, O: TypedOutput> Runner<D, O> {
     /// End the turn incomplete: log why, tell the caller with
     /// [`RunEvent::TurnIncomplete`] and close the output with `Done`. The run
     /// loop journals it as [`history::HistoryKind::TurnIncomplete`] when the

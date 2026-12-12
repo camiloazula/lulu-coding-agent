@@ -18,15 +18,13 @@
 use std::collections::{HashMap, HashSet};
 use std::ops::ControlFlow;
 
-use schemars::JsonSchema;
-use serde::de::DeserializeOwned;
 use tokio::sync::mpsc;
 
 use model::{CallDecision, Decision, Message, Part, Role};
 
 use super::run_state::RunState;
 use super::turn_history::TurnHistory;
-use super::{AgentError, RunEvent, Runner};
+use super::{AgentError, Deps, RunEvent, Runner, TypedOutput};
 
 /// One unanswered tool call at the end of a history.
 #[derive(Debug, Clone, PartialEq)]
@@ -114,11 +112,7 @@ pub(super) fn plan_resume(
     })
 }
 
-impl<D, O> Runner<D, O>
-where
-    D: Clone + Send + Sync + 'static,
-    O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
-{
+impl<D: Deps, O: TypedOutput> Runner<D, O> {
     /// The resumed run's first step: run the pending calls with the caller's
     /// decisions exactly as the loop runs a model's batch, then settle it
     /// (results, guards, a further deferral). `Break` ends the run.

@@ -15,13 +15,11 @@
 
 use std::fmt::Write as _;
 
-use schemars::JsonSchema;
-use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::run_state::RunState;
 use super::stream::StreamOutcome;
-use super::{AgentError, Runner, TRUNCATED_RESEND_LIMIT};
+use super::{AgentError, Deps, Runner, TypedOutput, TRUNCATED_RESEND_LIMIT};
 
 /// lulu's rendering of a call the server parsed, in the form the quote had
 /// (`<function=NAME><parameter=KEY>VALUE</parameter></function>`, not
@@ -80,11 +78,7 @@ impl StreamOutcome {
     }
 }
 
-impl<D, O> Runner<D, O>
-where
-    D: Clone + Send + Sync + 'static,
-    O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
-{
+impl<D: Deps, O: TypedOutput> Runner<D, O> {
     /// Whether a call to `name` is a real one: it names a tool the run has
     /// (one dispatch would run, loaded or not), after the alias resolution
     /// dispatch applies.

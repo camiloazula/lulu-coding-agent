@@ -1,5 +1,3 @@
-use schemars::JsonSchema;
-use serde::de::DeserializeOwned;
 use tokio::sync::mpsc;
 use tracing::Instrument;
 
@@ -25,8 +23,8 @@ use super::work_ledger::canonical_json;
 use crate::Held;
 
 use super::{
-    is_gathering_call, RunEvent, Runner, REDUNDANT_RESULT_LIMIT, REDUNDANT_RESULT_MIN_BYTES,
-    REFUSED_CALL_STREAK_LIMIT, REPEATED_TOOL_CALL_LIMIT,
+    is_gathering_call, Deps, RunEvent, Runner, TypedOutput, REDUNDANT_RESULT_LIMIT,
+    REDUNDANT_RESULT_MIN_BYTES, REFUSED_CALL_STREAK_LIMIT, REPEATED_TOOL_CALL_LIMIT,
 };
 
 /// What the model reads when it repeats a call that has not changed, and
@@ -189,11 +187,7 @@ pub(super) fn span_payload(text: &str) -> Option<String> {
     Some(scrubbed)
 }
 
-impl<D, O> Runner<D, O>
-where
-    D: Clone + Send + Sync + 'static,
-    O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
-{
+impl<D: Deps, O: TypedOutput> Runner<D, O> {
     /// Dispatch every tool call in a non-terminal assistant turn, returning the
     /// `(call_id, result_body)` pairs the loop appends as the tool-results user
     /// message. Owns the two dedup guards (the repeated-call signature guard and

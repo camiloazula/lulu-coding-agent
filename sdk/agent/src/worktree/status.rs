@@ -13,7 +13,8 @@
 use std::path::Path;
 use std::time::Duration;
 
-use super::{run_within, Refusal};
+use super::manage::run_within;
+use super::Refusal;
 
 /// The longest a read of one folder may take.
 const LIMIT: Duration = Duration::from_secs(5);
@@ -190,7 +191,8 @@ mod tests {
         let started = Instant::now();
         let mut slow = Command::new("sleep");
         slow.arg("30");
-        let stopped = super::super::output_within(slow, Duration::from_millis(200)).unwrap();
+        let stopped =
+            super::super::manage::output_within(slow, Duration::from_millis(200)).unwrap();
         assert!(stopped.is_none(), "stopped, not waited for");
         assert!(
             started.elapsed() < Duration::from_secs(5),
@@ -199,7 +201,7 @@ mod tests {
 
         let mut quick = Command::new("echo");
         quick.arg("done");
-        let output = super::super::output_within(quick, Duration::from_secs(10))
+        let output = super::super::manage::output_within(quick, Duration::from_secs(10))
             .unwrap()
             .expect("it ended in time");
         assert!(output.status.success());
@@ -210,7 +212,7 @@ mod tests {
     fn a_missing_program_is_an_error_and_a_gone_folder_is_no_state() {
         let mut missing = std::process::Command::new("lulu-no-such-program");
         missing.arg("x");
-        assert!(super::super::output_within(missing, Duration::from_secs(1)).is_err());
+        assert!(super::super::manage::output_within(missing, Duration::from_secs(1)).is_err());
         let gone = Path::new("/lulu/no/such/folder");
         assert_eq!(status_within(gone, None, Duration::from_secs(1)), Ok(None));
     }

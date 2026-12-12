@@ -1,0 +1,754 @@
+//! Tests of the status line: its facts, the context meter, the key slot, and what each width keeps.
+
+#![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
+use super::*;
+use crate::keymap::Action;
+
+/// A config whose `openai` and `anthropic` providers send to a local
+/// address, so neither needs a key and none is marked faulty.
+fn working_config() -> agent::Config {
+    let mut cfg = crate::app::test_config();
+    for provider in [
+        agent::ProviderName::openai(),
+        agent::ProviderName::anthropic(),
+    ] {
+        cfg.providers.entry(provider).or_default().base_url =
+            Some("http://status.localhost".into());
+    }
+    cfg
+}
+
+fn app_with(cfg: agent::Config, model: Option<&str>) -> App {
+    App::new(
+        model.map(|model| model.parse().unwrap()),
+        std::sync::Arc::new(cfg.clone()),
+        std::sync::Arc::new(cfg),
+        None,
+        Vec::new(),
+    )
+}
+
+fn test_app(model: Option<agent::ModelRef>) -> App {
+    new_session(model)
+}
+
+/// A new session: nothing typed or sent.
+fn new_session(model: Option<agent::ModelRef>) -> App {
+    App::new(
+        model,
+        std::sync::Arc::new(working_config()),
+        std::sync::Arc::new(working_config()),
+        None,
+        Vec::new(),
+    )
+}
+
+fn text(line: &Line<'static>) -> String {
+    line.spans
+        .iter()
+        .map(|span| span.content.as_ref())
+        .collect::<String>()
+}
+
+/// The row's left half at `width`.
+fn left(app: &App, width: usize) -> String {
+    text(&status_content(app, width).0)
+}
+
+/// The row's right half at `width`.
+fn right(app: &App, width: usize) -> String {
+    text(&status_content(app, width).1)
+}
+
+/// A provider with no effort levels (its protocol cannot be resolved)
+/// has no reasoning to show: the brief is empty, the row leaves the fact
+/// out whole, with no lone `✻`, and the facts around it keep one gap.
+#[test]
+fn a_provider_without_effort_levels_shows_no_reasoning() {
+    let mut cfg = agent::Config::default();
+    cfg.providers.insert(
+        agent::ProviderName::new("Stray").unwrap(),
+        agent::ProviderConfig::default(),
+    );
+    let app = app_with(cfg, Some("Stray:model-x"));
+    assert_eq!(app.reasoning_brief(), "");
+    for width in [120, 100] {
+        let line = left(&app, width);
+        assert!(!line.contains(Glyph::Reasoning.as_str()), "{width}: {line}");
+        assert!(!line.contains("    "), "{width}: {line}");
+        assert!(line.contains("model-x"), "{width}: {line}");
+        assert!(line.contains("Agents"), "{width}: {line}");
+    }
+}
+
+#[test]
+fn a_model_that_is_not_set_is_named_and_has_no_provider() {
+    let app = app_with(working_config(), None);
+    assert_eq!(
+        left(&app, 120),
+        "ϟ Auto   not set   ✻ Not set   ♙ Agents",
+        "no provider, no model, nothing to reason with"
+    );
+    let line = status_content(&app, 120).0;
+    let model = line
+        .spans
+        .iter()
+        .find(|span| span.content == "not set")
+        .unwrap();
+    assert_eq!(model.style.fg, Some(theme().hint));
+    assert!(!text(&line).contains(PROVIDER_RULE));
+}
+
+/// The facts, in order: the mode, the provider and the model apart by a
+/// rule, the reasoning behind `✻`, the profile behind `♙`; three spaces
+/// between facts, no `·`.
+#[test]
+fn the_facts_read_mode_provider_model_reasoning_profile() {
+    let app = test_app(Some("openai:gpt-5-codex".parse().unwrap()));
+    let effort = app.reasoning_brief();
+    assert_eq!(effort, "Low");
+    assert_eq!(
+        left(&app, 120),
+        format!("ϟ Auto   openai │ gpt-5-codex   ✻ {effort}   ♙ Agents")
+    );
+    let line = status_content(&app, 120).0;
+    let styled = |content: &str| {
+        line.spans
+            .iter()
+            .find(|span| span.content == content)
+            .unwrap_or_else(|| panic!("{content}"))
+            .style
+            .fg
+    };
+    assert_eq!(styled("openai"), Some(theme().muted));
+    assert_eq!(styled("│"), Some(theme().line));
+    assert_eq!(styled("gpt-5-codex"), Some(theme().muted));
+    assert_eq!(styled("✻ "), Some(theme().hint));
+    assert_eq!(styled(&effort), Some(theme().muted));
+    assert_eq!(styled("♙ "), Some(theme().hint));
+    assert_eq!(styled("Agents"), Some(theme().muted));
+}
+
+/// The reasoning is the SDK's brief words, never the long ones: `Low`
+/// from an effort, `On` and `Off` where the engine has a thinking switch.
+#[test]
+fn the_reasoning_is_the_sdks_brief() {
+    let mut cfg = working_config();
+    cfg.set_effort(&agent::ProviderName::openai(), "low");
+    let mut app = app_with(cfg, Some("openai:gpt-test"));
+    assert_eq!(app.reasoning_brief(), "Low");
+    assert!(left(&app, 120).contains("✻ Low"), "{}", left(&app, 120));
+    assert!(!left(&app, 120).contains("Effort"), "{}", left(&app, 120));
+    app.session_id = Some("s-1".to_string());
+    app.session_setting_changed("s-1", "effort", "high");
+    assert!(left(&app, 120).contains("✻ High"), "{}", left(&app, 120));
+
+    let mut switch = working_config();
+    switch.providers.insert(
+        agent::ProviderName::openai(),
+        agent::ProviderConfig {
+            engine: Some(agent::model::EngineChoice::Named(
+                agent::model::Engine::LlamaCpp,
+            )),
+            effort_levels: Some(crate::app::test_effort_levels()),
+            base_url: Some("http://status.localhost".into()),
+            ..Default::default()
+        },
+    );
+    let mut app = app_with(switch, Some("openai:nemotron-3.5-lightning"));
+    assert_eq!(app.reasoning_words(), "Thinking: on · Effort: low");
+    assert!(left(&app, 120).contains("✻ Low"), "{}", left(&app, 120));
+    app.session_id = Some("s-1".to_string());
+    app.session_setting_changed("s-1", "thinking", "off");
+    assert!(left(&app, 120).contains("✻ Off"), "{}", left(&app, 120));
+}
+
+/// A provider the SDK says does not work (here: no key to send) is drawn
+/// in `err` followed by `!`; one that works is plain.
+#[test]
+fn a_provider_that_does_not_work_is_marked() {
+    let mut cfg = crate::app::test_config();
+    cfg.providers
+        .entry(agent::ProviderName::openai())
+        .or_default()
+        .base_url = None;
+    // Neither a key from the config nor one from the environment.
+    cfg.providers
+        .entry(agent::ProviderName::openai())
+        .or_default()
+        .api_key_env = Some("LULU_STATUS_TEST_NO_SUCH_KEY".into());
+    let app = app_with(cfg, Some("openai:gpt-test"));
+    assert!(app.provider_problem().is_some());
+    let line = status_content(&app, 120).0;
+    assert!(
+        text(&line).contains("openai ! │ gpt-test"),
+        "{}",
+        text(&line)
+    );
+    let name = line.spans.iter().find(|s| s.content == "openai").unwrap();
+    assert_eq!(name.style.fg, Some(theme().err));
+    let mark = line.spans.iter().find(|s| s.content == " !").unwrap();
+    assert_eq!(mark.style.fg, Some(theme().err));
+
+    let app = test_app(Some("openai:gpt-test".parse().unwrap()));
+    assert!(app.provider_problem().is_none());
+    assert!(!left(&app, 120).contains('!'), "{}", left(&app, 120));
+}
+
+/// A limit learned from an out-of-memory refusal moves the meter's
+/// warning, as it moves the budget and the compaction: a conversation far
+/// below the window's threshold but past 80% of the limit (still under
+/// the limit itself) reads `warn`.
+#[test]
+fn a_learned_memory_limit_moves_the_meters_warning() {
+    let model: agent::ModelRef = "openai:meter-memory".parse().unwrap();
+    let mut app = test_app(Some(model.clone()));
+    app.turn.context_window_tokens = 100_000;
+    app.turn.context_used_tokens = 15_000;
+    assert!(!context_near_full(&app), "far below the window's threshold");
+
+    agent::providers::resolve_model(&model, &working_config()).memory_limit(Some(18_000));
+    assert_eq!(app.window_plan(100_000).proactive, 14_400);
+    assert!(context_near_full(&app), "past 80% of the learned limit");
+    app.turn.context_used_tokens = 14_399;
+    assert!(!context_near_full(&app), "just under 80% of the limit");
+}
+
+/// The gauge plans from the profile the agent's model reports (#328):
+/// with an engine named in config and nothing detected yet, and over the
+/// Messages API where `SGLang` records no thinking switch.
+#[test]
+fn the_gauge_reads_the_profile_the_agent_reads() {
+    let mut cfg = agent::Config::default();
+    cfg.providers.insert(
+        agent::ProviderName::new("lab").unwrap(),
+        agent::ProviderConfig {
+            protocol: Some(agent::model::BackendProtocol::Anthropic),
+            base_url: Some("http://gauge-profile.localhost".into()),
+            engine: Some(agent::model::EngineChoice::Named(
+                agent::model::Engine::Sglang,
+            )),
+            effort_levels: Some(crate::app::test_effort_levels()),
+            ..Default::default()
+        },
+    );
+    let model: agent::ModelRef = "lab:m".parse().unwrap();
+    let mut app = test_app(Some(model.clone()));
+    app.settings.config = std::sync::Arc::new(cfg.clone());
+
+    let live = agent::providers::resolve_model(&model, &cfg);
+    assert_eq!(app.engine_profile(), live.engine_profile());
+    assert_ne!(app.engine_profile(), agent::model::EngineProfile::UNKNOWN);
+    assert!(!app.engine_profile().thinking.has_off_switch());
+    assert_eq!(
+        app.window_plan(0),
+        agent::capabilities_core::budget::effective_plan(live.as_ref())
+    );
+}
+
+/// The meter is one ring and its figure: empty at 0%, a quarter up to
+/// 37%, a half to 62%, three quarters to 87%, full from 88%; the figure
+/// is the used share rounded down.
+#[test]
+fn the_meter_is_a_ring_and_a_figure() {
+    let mut app = test_app(Some("openai:gpt".parse().unwrap()));
+    app.turn.context_window_tokens = 1_000;
+    for (used, ring, figure) in [
+        (0, "○", "0%"),
+        (4, "○", "0%"),
+        (10, "◔", "1%"),
+        (370, "◔", "37%"),
+        (380, "◑", "38%"),
+        (620, "◑", "62%"),
+        (630, "◕", "63%"),
+        (870, "◕", "87%"),
+        (880, "●", "88%"),
+        (1_000, "●", "100%"),
+    ] {
+        app.turn.context_used_tokens = used;
+        let spans = context_usage_spans(&app);
+        assert_eq!(spans.len(), 3, "{used}");
+        assert_eq!(spans[0].content, ring, "{used}");
+        assert_eq!(spans[1].content, " ", "{used}");
+        assert_eq!(spans[2].content, figure, "{used}");
+        assert_eq!(
+            right(&app, 120),
+            format!("? keys  {ring} {figure}"),
+            "{used}"
+        );
+    }
+}
+
+/// The ring is in `accent` and the figure in `muted`; at the plan's
+/// threshold, 80% of the window, both turn `warn`, in dark and light.
+#[test]
+fn the_meter_is_accent_and_turns_warn_at_80_percent() {
+    use crate::theme::{with_theme, Depth, Mode as ThemeMode, Theme};
+    use agent::config::DiffPalette;
+    let mut app = test_app(Some("openai:gpt".parse().unwrap()));
+    // A realistic window: a tiny one holds back a quarter for the reply,
+    // which moves the proactive threshold below 80%.
+    app.turn.context_window_tokens = 100_000;
+    for theme in [
+        Theme::default(),
+        Theme::new(ThemeMode::Light, Depth::TrueColor, DiffPalette::Standard),
+    ] {
+        with_theme(theme, || {
+            app.turn.context_used_tokens = 79_999;
+            let below = context_usage_spans(&app);
+            assert_eq!(below[0].style.fg, Some(theme.accent));
+            assert_eq!(below[2].style.fg, Some(theme.muted));
+            assert_eq!(below[2].content, "79%", "rounded down");
+            assert_eq!(below[0].content, "◕");
+            app.turn.context_used_tokens = 80_000;
+            let at = context_usage_spans(&app);
+            assert_eq!(at[0].style.fg, Some(theme.warn));
+            assert_eq!(at[2].style.fg, Some(theme.warn));
+            assert_eq!(at[2].content, "80%");
+            app.turn.context_used_tokens = 100_000;
+            let full = context_usage_spans(&app);
+            assert_eq!(full[0].content, "●");
+            assert_eq!(full[0].style.fg, Some(theme.warn));
+            assert_eq!(full[2].content, "100%");
+        });
+    }
+}
+
+#[test]
+fn the_meter_defaults_an_unknown_window_to_zero() {
+    let mut app = test_app(Some("openai:gpt".parse().unwrap()));
+    app.turn.context_used_tokens = 5_000;
+    let spans = context_usage_spans(&app);
+    assert_eq!(spans[0].content, "○", "an empty ring");
+    assert_eq!(spans[2].content, "0%");
+    assert_eq!(spans[2].style.fg, Some(theme().muted), "never warns");
+}
+
+/// A first press that arms a second says what the second does, in bold
+/// `accent`, in the slot before the meter; the facts stay. A stale
+/// press says nothing.
+#[test]
+fn an_armed_second_press_takes_the_slot_and_the_facts_stay() {
+    let mut app = test_app(Some("openai:gpt".parse().unwrap()));
+    assert_eq!(armed_notice(&app), None);
+    app.composer.esc_armed_at = Some(std::time::Instant::now());
+    assert_eq!(armed_notice(&app), Some(Armed::Clear));
+    let (facts, meter) = status_content(&app, 120);
+    assert!(text(&facts).contains("openai │ gpt"), "{}", text(&facts));
+    assert_eq!(text(&meter), "press esc again to clear  ○ 0%");
+    let armed = &meter.spans[0];
+    assert_eq!(armed.style.fg, Some(theme().accent));
+    assert!(armed
+        .style
+        .add_modifier
+        .contains(ratatui::style::Modifier::BOLD));
+    app.turn.ctrl_c_armed_at = Some(std::time::Instant::now());
+    assert_eq!(armed_notice(&app), Some(Armed::Quit));
+    assert_eq!(right(&app, 120), "press ctrl+c again to exit  ○ 0%");
+    app.turn.ctrl_c_armed_at = None;
+    app.composer.esc_armed_at = std::time::Instant::now()
+        .checked_sub(crate::app::DOUBLE_PRESS_WINDOW + std::time::Duration::from_millis(1));
+    assert_eq!(armed_notice(&app), None);
+}
+
+/// The slot is the one key the keymap offers: `? keys` on an empty
+/// input, `ctrl+o expand` once there is a step, nothing while typing,
+/// nothing while a list, a sheet or a question has the keyboard.
+#[test]
+fn the_slot_shows_the_one_key_the_keymap_offers() {
+    let mut app = test_app(Some("openai:gpt".parse().unwrap()));
+    assert_eq!(right(&app, 120), "? keys  ○ 0%");
+    let key = status_content(&app, 120).1.spans[0].clone();
+    assert_eq!(key.content, "?");
+    assert_eq!(key.style.fg, Some(theme().text));
+    assert!(key
+        .style
+        .add_modifier
+        .contains(ratatui::style::Modifier::BOLD));
+    let words = status_content(&app, 120).1.spans[2].clone();
+    assert_eq!(words.content, "keys");
+    assert_eq!(words.style.fg, Some(theme().hint));
+
+    app.composer.input_buf = "hello".to_string();
+    assert_eq!(right(&app, 120), "○ 0%", "typing: the slot is empty");
+    app.composer.input_buf = "/mo".to_string();
+    assert_eq!(right(&app, 120), "○ 0%", "the command list has its keys");
+    app.composer.input_buf.clear();
+
+    app.panel = crate::panels::ActivePanel::settings(crate::panels::PermissionsSheet::new(
+        capability_permission::Mode::Manual,
+    ));
+    assert_eq!(right(&app, 120), "○ 0%", "a sheet has its keys");
+    app.panel = crate::panels::ActivePanel::None;
+
+    app.turn.approval_prompt = Some(crate::app::ApprovalPrompt::for_test(
+        1,
+        "bash",
+        serde_json::Value::Null,
+    ));
+    assert_eq!(right(&app, 120), "○ 0%", "a question has its keys");
+}
+
+/// A new session's empty input offers `? keys` in the slot, as any
+/// other's does: there is no hint row under the box.
+#[test]
+fn a_new_sessions_slot_offers_the_keys_sheet() {
+    let app = new_session(Some("openai:gpt".parse().unwrap()));
+    assert_eq!(right(&app, 120), "? keys  ○ 0%");
+}
+
+/// While a turn runs the live line shows `esc stop`, so the slot does
+/// not; a card's `esc` is shown, and a `!cmd` going shows `esc stop`
+/// between turns.
+#[test]
+fn the_slot_does_not_repeat_the_live_lines_esc_stop() {
+    let mut app = test_app(Some("openai:gpt".parse().unwrap()));
+    app.turn.is_streaming = true;
+    assert_eq!(
+        crate::events::keys::keymap(&app)
+            .binding(Action::Stop)
+            .map(crate::keymap::Binding::label),
+        Some("esc".to_string())
+    );
+    assert_eq!(
+        right(&app, 120),
+        "? keys  ○ 0%",
+        "no `esc stop`: the live line says it"
+    );
+    app.composer.input_buf = "hello".to_string();
+    assert_eq!(right(&app, 120), "○ 0%", "typing: nothing");
+}
+
+/// Each width tier keeps what §7 says: full at 100 columns, compact
+/// without the profile, minimal with the mode, the model's short name and
+/// the meter.
+#[test]
+fn each_width_tier_keeps_its_facts() {
+    let app = test_app(Some("openai:gpt-5-codex".parse().unwrap()));
+    let full = "ϟ Auto   openai │ gpt-5-codex   ✻ Low   ♙ Agents";
+    for width in [120, 100] {
+        assert_eq!(left(&app, width), full, "{width}");
+        assert_eq!(right(&app, width), "? keys  ○ 0%", "{width}");
+    }
+    let compact = "ϟ Auto   openai │ gpt-5-codex   ✻ Low";
+    for width in [99, 80, 60] {
+        assert_eq!(left(&app, width), compact, "{width}");
+        assert_eq!(right(&app, width), "? keys  ○ 0%", "{width}");
+    }
+    for width in [59, 50, 40] {
+        assert_eq!(left(&app, width), "ϟ Auto   gpt", "{width}");
+        assert_eq!(right(&app, width), "○ 0%", "{width}");
+    }
+    for width in [120, 100, 99, 80, 60, 59, 40, 30] {
+        let (left, right) = status_content(&app, width);
+        assert!(text(&left).contains("Auto"), "the mode at {width}");
+        assert!(
+            crate::ui_text::line_width(&left)
+                + crate::ui_text::display_width(FACT_GAP)
+                + crate::ui_text::line_width(&right)
+                <= width - 4
+                || width < 40,
+            "no overlap at {width}"
+        );
+    }
+}
+
+/// Narrower than its facts the row gives up, in order, the slot, the
+/// profile, the provider, the reasoning, then the model down to its short
+/// name (§7). At 100 columns the content column is 96 cells: a model id
+/// of `n` cells leaves the facts `37 + n` wide, and the slot and the
+/// meter 12.
+#[test]
+fn the_row_gives_up_its_facts_in_order() {
+    let at = |length: usize| {
+        let id = format!("model-{}", "x".repeat(length - "model-".len()));
+        let app = test_app(Some(format!("openai:{id}").parse().unwrap()));
+        (id, left(&app, 100), right(&app, 100))
+    };
+    // Everything, the slot too.
+    let (id, facts, slot) = at(44);
+    assert_eq!(facts, format!("ϟ Auto   openai │ {id}   ✻ Low   ♙ Agents"));
+    assert_eq!(slot, "? keys  ○ 0%");
+    // The slot goes first.
+    let (id, facts, slot) = at(45);
+    assert_eq!(facts, format!("ϟ Auto   openai │ {id}   ✻ Low   ♙ Agents"));
+    assert_eq!(slot, "○ 0%");
+    // Then the profile.
+    let (id, facts, slot) = at(53);
+    assert_eq!(facts, format!("ϟ Auto   openai │ {id}   ✻ Low"));
+    assert_eq!(slot, "○ 0%");
+    // Then the provider.
+    let (id, facts, _) = at(64);
+    assert_eq!(facts, format!("ϟ Auto   {id}   ✻ Low"));
+    // Then the reasoning.
+    let (id, facts, _) = at(73);
+    assert_eq!(facts, format!("ϟ Auto   {id}"));
+    // Last, the model gives way to its short name.
+    let (_, facts, slot) = at(81);
+    assert_eq!(facts, "ϟ Auto   model");
+    assert_eq!(slot, "○ 0%");
+}
+
+/// An armed press is not given up for the facts: it stays, and the facts
+/// around it narrow.
+#[test]
+fn an_armed_press_outlasts_the_facts() {
+    let mut app = test_app(Some("openai:gpt-5-codex".parse().unwrap()));
+    app.composer.esc_armed_at = Some(std::time::Instant::now());
+    for width in [120, 80, 60, 50] {
+        let (left, right) = status_content(&app, width);
+        assert!(
+            text(&right).starts_with("press esc again to clear"),
+            "{width}"
+        );
+        assert!(text(&left).contains("Auto"), "{width}");
+    }
+}
+
+/// The mode's glyph and word are never cut, armed press or not, at every
+/// width from 20 to 60: the left side starts with the whole mode and is
+/// never the mode with an ellipsis glued to it, the meter is there, and
+/// the halves never touch.
+#[test]
+fn the_mode_is_never_cut_at_any_width() {
+    let mut app = test_app(Some("openai:gpt-5-codex".parse().unwrap()));
+    app.session_id = Some("s-1".to_string());
+    for armed in [false, true] {
+        app.composer.esc_armed_at = armed.then(std::time::Instant::now);
+        for (mode, whole) in [
+            ("manual", "‖ Manual"),
+            ("auto", "ϟ Auto"),
+            ("bypass", "» Bypass"),
+        ] {
+            app.session_setting_changed("s-1", "mode", mode);
+            for width in 20..=60 {
+                let (left, right) = status_content(&app, width);
+                let (left_text, right_text) = (text(&left), text(&right));
+                let case = format!("{mode} armed {armed} at {width}: `{left_text}` `{right_text}`");
+                assert!(left_text.starts_with(whole), "{case}");
+                assert!(!left_text.starts_with(&format!("{whole}…")), "{case}");
+                assert!(right_text.ends_with("0%"), "{case}");
+                assert!(
+                    crate::ui_text::line_width(&left) + 1 + crate::ui_text::line_width(&right)
+                        <= width - 4,
+                    "touching: {case}"
+                );
+                // Wherever the right half holds the armed words, a full
+                // gap lies between the two halves.
+                if right_text.starts_with("press") {
+                    assert!(
+                        crate::ui_text::line_width(&left)
+                            + crate::ui_text::display_width(FACT_GAP)
+                            + crate::ui_text::line_width(&right)
+                            <= width - 4,
+                        "gap: {case}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// The halves never touch at any width from 12 (the widest mode fills a
+/// row of 8 cells), and the meter at 100% is whole at 20 columns. Where it
+/// has no room the meter is dropped rather than pushed against the mode.
+#[test]
+fn the_halves_never_touch_and_a_full_meter_fits_at_20_columns() {
+    let mut app = test_app(Some("openai:gpt-5-codex".parse().unwrap()));
+    app.session_id = Some("s-1".to_string());
+    app.turn.context_window_tokens = 1_000;
+    for used in [0, 1_000] {
+        app.turn.context_used_tokens = used;
+        for (mode, whole) in [
+            ("manual", "‖ Manual"),
+            ("auto", "ϟ Auto"),
+            ("bypass", "» Bypass"),
+        ] {
+            app.session_setting_changed("s-1", "mode", mode);
+            for width in 12..=60 {
+                let (left, right) = status_content(&app, width);
+                let case = format!(
+                    "{mode} {used} at {width}: `{}` `{}`",
+                    text(&left),
+                    text(&right)
+                );
+                assert!(text(&left).starts_with(whole), "{case}");
+                assert!(
+                    right.spans.is_empty()
+                        || crate::ui_text::line_width(&left)
+                            + 1
+                            + crate::ui_text::line_width(&right)
+                            <= width - 4,
+                    "touching: {case}"
+                );
+            }
+            // Under 4 cells of room the meter is dropped, not drawn as a
+            // ring and an ellipsis: after `» Bypass` and a cell of gap,
+            // 16 columns leave 3.
+            if mode == "bypass" {
+                assert_eq!(right(&app, 16), "", "{used}");
+                if used == 0 {
+                    assert_eq!(right(&app, 17), "○ 0%");
+                }
+            }
+            let figure = if used == 0 { "○ 0%" } else { "● 100%" };
+            assert_eq!(right(&app, 20), figure, "{mode} {used}");
+        }
+    }
+}
+
+/// A provider that does not work keeps its `!` when its name is given up
+/// for width: the mark follows the model, in `err`.
+#[test]
+fn a_faulty_provider_keeps_its_mark_when_its_name_gives_way() {
+    let mut cfg = crate::app::test_config();
+    cfg.providers
+        .entry(agent::ProviderName::openai())
+        .or_default()
+        .api_key_env = Some("LULU_STATUS_TEST_NO_SUCH_KEY".into());
+    let app = app_with(cfg.clone(), Some("openai:gpt-5-codex"));
+    assert!(app.provider_problem().is_some());
+    assert_eq!(
+        left(&app, 100),
+        "ϟ Auto   openai ! │ gpt-5-codex   ✻ Low   ♙ Agents"
+    );
+    // Compact still has its provider.
+    assert!(left(&app, 80).contains("openai ! │"), "{}", left(&app, 80));
+    // Minimal gives the provider up: the mark stays after the short name.
+    for width in [59, 40, 30] {
+        let line = status_content(&app, width).0;
+        assert_eq!(text(&line), "ϟ Auto   gpt !", "{width}");
+        let mark = line.spans.last().unwrap();
+        assert_eq!(mark.content, " !");
+        assert_eq!(mark.style.fg, Some(theme().err));
+    }
+    // A provider that works leaves no mark.
+    let app = test_app(Some("openai:gpt-5-codex".parse().unwrap()));
+    assert_eq!(left(&app, 59), "ϟ Auto   gpt");
+
+    // A model name too long for the row is cut, and the mark is not.
+    let app = app_with(cfg, Some("openai:Qwen3Coder30BA3BInstruct"));
+    for (width, shown) in [
+        (40, "ϟ Auto   Qwen3Coder30BA3BI… !"),
+        (30, "ϟ Auto   Qwen3Co… !"),
+        (25, "ϟ Auto   Qw… !"),
+    ] {
+        let line = status_content(&app, width).0;
+        assert_eq!(text(&line), shown, "{width}");
+        let mark = line.spans.last().unwrap();
+        assert_eq!(mark.content, " !", "{width}");
+        assert_eq!(mark.style.fg, Some(theme().err), "{width}");
+    }
+    // Too narrow for a cut model, the mode stands alone: a `!` straight
+    // after it would read as the mode being faulty.
+    for width in [22, 19, 16] {
+        assert_eq!(text(&status_content(&app, width).0), "ϟ Auto", "{width}");
+    }
+}
+
+/// Each mode is its own glyph and its word, both in its own token:
+/// `‖ Manual` in `mode_manual`, `ϟ Auto` in `mode_auto`, `» Bypass` in
+/// `mode_bypass`, in every width tier.
+#[test]
+fn the_mode_glyph_and_word_take_the_modes_token() {
+    let mut app = test_app(Some("openai:gpt".parse().unwrap()));
+    app.session_id = Some("s-1".to_string());
+    for (mode, glyph, token) in [
+        ("manual", "‖", theme().mode_manual),
+        ("auto", "ϟ", theme().mode_auto),
+        ("bypass", "»", theme().mode_bypass),
+    ] {
+        app.session_setting_changed("s-1", "mode", mode);
+        for width in [120, 80, 50] {
+            let (left, _) = status_content(&app, width);
+            assert_eq!(left.spans[0].content, glyph, "{mode} at {width}");
+            assert_eq!(left.spans[0].style.fg, Some(token), "{mode} at {width}");
+            assert_eq!(
+                left.spans[1].content,
+                format!(
+                    " {}",
+                    capability_permission::Mode::parse(mode).unwrap().title()
+                )
+            );
+            assert_eq!(left.spans[1].style.fg, Some(token), "{mode} at {width}");
+        }
+    }
+}
+
+/// The mode shown is the current session's, from the agent's
+/// `SessionSettingChanged`: no process static, so no lock.
+#[test]
+fn status_permission_label_reads_live_capability_state() {
+    let shown_mode = |app: &App| {
+        status_content(app, 120).0.spans[1]
+            .content
+            .trim()
+            .to_string()
+    };
+    let mut app = test_app(None);
+    assert_eq!(shown_mode(&app), "Auto");
+    app.session_id = Some("s-1".to_string());
+    app.session_setting_changed("s-1", "mode", "bypass");
+    assert_eq!(shown_mode(&app), "Bypass");
+    app.session_setting_changed("s-2", "mode", "auto");
+    assert_eq!(
+        shown_mode(&app),
+        "Bypass",
+        "another session's change is not shown"
+    );
+    app.reset_session_settings();
+    assert_eq!(shown_mode(&app), "Auto");
+}
+
+/// The effort shown is the current session's for the selected provider,
+/// from the agent's `SessionSettingChanged`, else the configured
+/// default: no process static, so no lock.
+#[test]
+fn the_reasoning_reads_the_sessions_effort() {
+    let mut cfg = working_config();
+    cfg.set_effort(&agent::ProviderName::openai(), "medium");
+    let mut app = app_with(cfg, Some("openai:gpt-test"));
+    assert_eq!(app.reasoning_brief(), "Medium", "the default");
+    app.session_id = Some("s-1".to_string());
+    app.session_setting_changed("s-1", "effort", "high");
+    assert_eq!(app.reasoning_brief(), "High");
+    app.session_setting_changed("s-2", "effort", "none");
+    assert_eq!(app.reasoning_brief(), "High", "not ours");
+    app.settings.model = Some("anthropic:claude-test".parse().unwrap());
+    assert_eq!(
+        app.reasoning_brief(),
+        agent::present::effort_title(agent::config::DEFAULT_EFFORT),
+        "another provider keeps its own level"
+    );
+    app.reset_session_settings();
+    app.settings.model = Some("openai:gpt-test".parse().unwrap());
+    assert_eq!(app.reasoning_brief(), "Medium");
+}
+
+#[test]
+fn the_row_keeps_both_sides_visible_across_common_widths() {
+    let app = test_app(Some(
+        "openai:本地模型-with-a-very-long-name".parse().unwrap(),
+    ));
+
+    for width in [40, 50, 80, 120] {
+        let (left, right) = status_content(&app, width);
+        let left_text = text(&left);
+        let right_text = text(&right);
+        assert!(
+            left_text.contains("Auto"),
+            "mode remains visible at {width}"
+        );
+        assert!(
+            right_text.contains("0%"),
+            "unknown context uses the readable zero fallback at {width}"
+        );
+        assert!(
+            crate::ui_text::line_width(&left)
+                + crate::ui_text::display_width(FACT_GAP)
+                + crate::ui_text::line_width(&right)
+                <= width - 4,
+            "status columns do not overlap at {width}"
+        );
+    }
+}

@@ -399,7 +399,7 @@ send. A frontend does not draw `next`: it is the model's.
 A shell line in a remedy names the file by its absolute path, since `bash`
 keeps the directory of an earlier `cd`, and uses `head`, `tail` and `grep`
 only: the manual mode runs those without a question and asks about `sed` and
-`cut` ([approvals](approvals.md)). `policy/reach/tests.rs` in
+`cut` ([approvals](approvals.md)). `policy/reach/tests/placing.rs` in
 `capability-permission` pins that the three lines run.
 
 `text_search` has no hit-limit or glob argument, on purpose (a weak model
@@ -1074,9 +1074,9 @@ running, news split by run),
 tests (the hard limit keeps the partial output, the user's shell is not told
 of `background`), the golden schema
 `tests/golden/io.json` and `golden_schemas.rs` (`background` and no `timeout`),
-and the run-loop side by `runtime/tests/bad_model/jobs.rs` (a stopped turn
+and the run-loop side by `runtime/tests/bad_model/jobs/` (a stopped turn
 ends its job; an earlier run's job is no news, after an answer or a tool call,
-and `wait` still gives it) and `bad_model/recovery.rs` (the journal names it; stopping the resumed run
+and `wait` still gives it) and `bad_model/recovery/jobs.rs` (the journal names it; stopping the resumed run
 ends the job the failed run left, in the guard and in the late call).
 
 ## What a `wait` and a `stop` show

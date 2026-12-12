@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use config::schema::WithheldKey;
 use config::{Config, ProviderName};
+use model::Engine;
 
 use super::*;
 use crate::credentials::SecretString;

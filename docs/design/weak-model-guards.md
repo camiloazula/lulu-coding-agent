@@ -1069,7 +1069,7 @@ its output. The run loop does four things for that (`runtime/polling.rs`,
 Pinned by `runtime/polling.rs`'s unit tests (the third read of the job's log
 is held, a new job or a clear starts over, a source file and a call that is no
 read are no polls, the path is the last operand that is no flag or count), by
-`runtime/tests/bad_model/jobs.rs` (the poll pattern held and sent to `wait`,
+`runtime/tests/bad_model/jobs/` (the poll pattern held and sent to `wait`,
 source files left alone, `wait` four times never refused, a slow command piped
 through `tail` loses nothing, an answer held once, the news of an unwaited job,
 a job's end letting a read run again, the one-shot end) and by
@@ -1231,8 +1231,8 @@ read as the user's wish. So there is one label, one builder and one rule.
   the nudges a plain run reaches, the gathering notice, the job notes, a veto,
   the ledger and a recall, and checks that in every request each text of a
   user-role message that is neither the user's own typed text nor a tool result
-  is one whole notice; the final report (`run_limits.rs`), the reads-shed note
-  (`bad_model.rs`) and the two structured repairs (`structured_output.rs`) pin
+  is one whole notice; the final report (`run_limits/report.rs`), the reads-shed note
+  (`bad_model/shedding.rs`) and the two structured repairs (`structured_output.rs`) pin
   their label where their own tests are; `Resent` and `JobEndedEarlier` add no
   message. The one exception to the way in is the opening message of a resumed
   turn: it is built by `start_turn` and leads with the labelled

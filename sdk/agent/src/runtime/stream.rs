@@ -1,5 +1,3 @@
-use schemars::JsonSchema;
-use serde::de::DeserializeOwned;
 use tokio::sync::mpsc;
 use tracing::Instrument;
 
@@ -9,7 +7,7 @@ use model::{CompletionRequest, StopReason, StreamEvent, Usage};
 use super::args_repeat::ArgsRepeatWatch;
 use super::cut_reply::RunCut;
 use super::stream_watch::{StreamBudget, StreamWatch};
-use super::{AgentError, RunEvent, Runner};
+use super::{AgentError, Deps, RunEvent, Runner, TypedOutput};
 
 /// The accumulated state of one consumed model-completion stream, returned by
 /// [`Runner::consume_stream`] so the run loop can assemble the assistant message
@@ -112,11 +110,7 @@ impl StreamOutcome {
     }
 }
 
-impl<D, O> Runner<D, O>
-where
-    D: Clone + Send + Sync + 'static,
-    O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
-{
+impl<D: Deps, O: TypedOutput> Runner<D, O> {
     /// Consume one model-completion stream end to end, accumulating the
     /// text/thinking/tool-call buffers and the usage/stop bookkeeping into a
     /// [`StreamOutcome`]. Forwards `TextDelta`/`ThinkingDelta`/`UsageUpdate`

@@ -1,5 +1,3 @@
-use schemars::JsonSchema;
-use serde::de::DeserializeOwned;
 use std::sync::Arc;
 use tokio::sync::mpsc;
 use tracing::Instrument;
@@ -8,14 +6,11 @@ use model::{CallDecision, Message, Model, Part, Usage};
 
 use super::run_loop::RunInput;
 use super::{
-    AgentError, AgentResult, CapabilitySet, RunEnd, RunEvent, RunStream, Runner, RunnerBuilder,
+    AgentError, AgentResult, CapabilitySet, Deps, RunEnd, RunEvent, RunStream, Runner,
+    RunnerBuilder, TypedOutput,
 };
 
-impl<D, O> Runner<D, O>
-where
-    D: Clone + Send + Sync + 'static,
-    O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
-{
+impl<D: Deps, O: TypedOutput> Runner<D, O> {
     pub fn builder() -> RunnerBuilder<D, O> {
         RunnerBuilder::new()
     }

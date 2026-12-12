@@ -335,7 +335,7 @@ Heights: a sheet takes at most 60% of the screen. When 60% cannot hold its
 parts and five list rows the terminal is short for it, and it asks for all
 its rows; the live area then gives it everything but the input box and its
 status row. Short of rows the live area gives up, in order
-(`tui::ChromeLayout::shrink_order`): the live block (the reasoning's tail
+(`tui::chrome::ChromeLayout::shrink_order`): the live block (the reasoning's tail
 first, its oldest rows, then the block's top rows), a list above its least
 height, blank rows and the box's rule (which keeps no row),
 queued messages, the shell card's
@@ -1581,7 +1581,7 @@ Canonical names, with aliases. The table is one enum in
 aliases, keywords, scope, and whether it waits for the turn).
 `slash/catalog.rs` maps each to its handler; the keys sheet and the
 palette read it there. A command is a place or an action, never a provider: web
-search has one command and one section, its plugins listed from the registry's claims (`slash/tests.rs` fails on a
+search has one command and one section, its plugins listed from the registry's claims (`slash/tests/verbs.rs` fails on a
 command naming one). An entry may name the key that does the same
 (`shortcut`, the keymap's binding) and its scope: a terminal-only one
 (`CommandScope::Tui`) is left out of what ACP advertises by that marker.

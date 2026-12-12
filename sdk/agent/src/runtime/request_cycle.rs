@@ -1,5 +1,3 @@
-use schemars::JsonSchema;
-use serde::de::DeserializeOwned;
 use tokio::sync::mpsc;
 
 use capabilities_core::{history, RequestEdit, ToolIdentity};
@@ -17,7 +15,7 @@ use super::run_state::InTurnPass;
 use super::sent::{Added, Parts, Unscrubbed};
 use super::shed_report::ShedReport;
 use super::turn_history::TurnHistory;
-use super::{AgentError, RunEvent, Runner, PROACTIVE_KEEP_RECENT};
+use super::{AgentError, Deps, RunEvent, Runner, TypedOutput, PROACTIVE_KEEP_RECENT};
 
 pub(super) struct RequestBuildAbort {
     pub(super) history_event: Option<(history::HistoryKind, String)>,
@@ -26,11 +24,7 @@ pub(super) struct RequestBuildAbort {
     pub(super) compact_first: bool,
 }
 
-impl<D, O> Runner<D, O>
-where
-    D: Clone + Send + Sync + 'static,
-    O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
-{
+impl<D: Deps, O: TypedOutput> Runner<D, O> {
     /// What a request means to do about reasoning for a session in `state`
     /// (see [`crate::effort::request_reasoning`]): the engine's profile says
     /// whether thinking can be turned off on its own.

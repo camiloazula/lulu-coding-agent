@@ -181,9 +181,9 @@ pub use model::{
     ToolTarget,
 };
 pub use runtime::{
-    first_line, AgentError, AgentResult, BrokenCall, CapabilitySet, IncompleteReason,
+    first_line, AgentError, AgentResult, BrokenCall, CapabilitySet, Deps, IncompleteReason,
     RequestEnding, RunEnd, RunEvent, Runner, RunnerBuildError, ShutdownBoundary, StreamBreak,
-    ThinkingRecovery, TurnIncomplete,
+    ThinkingRecovery, TurnIncomplete, TypedOutput,
 };
 pub use status_report::{StatusReport, StatusRow};
 pub use stream_filter::StreamFilter;
