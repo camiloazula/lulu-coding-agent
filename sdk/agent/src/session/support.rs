@@ -44,79 +44,46 @@ pub(crate) fn build_main_agent_options(
     }
 }
 
-/// What the caller of [`Agent::handle_busy_op`] must do for the ops that
-/// can't be fully handled while background work (a turn, a compaction) is
-/// in flight. Everything else is handled inside and reports `Handled`.
-pub(super) enum BusyDisposition {
-    /// Fully handled — keep waiting on the in-flight work.
-    Handled,
-    /// `Cancel` or a session-reset barrier arrived: stop the in-flight work,
-    /// keep the agent alive.
-    CancelWork,
-    /// `Shutdown` arrived: stop the in-flight work and exit the run loop.
-    Shutdown,
-}
-
-/// Outcome of [`Agent::multiplex_busy`]: either the in-flight future ran to
-/// completion (carrying its output), or a control op interrupted it. The two
-/// interrupting variants mirror [`BusyDisposition`]'s `CancelWork` / `Shutdown`
-/// — each caller maps them onto its own outcome type.
-pub(super) enum BusyResult<T> {
-    /// The in-flight future finished; here is its output.
-    Completed(T),
-    /// A cancel/reset control op arrived mid-flight; the future was dropped,
-    /// agent stays alive.
+/// Why in-flight work (a turn, a compaction, a gated action) stopped before
+/// it finished: an op that arrived while it ran
+/// ([`Agent::handle_busy_op`]) interrupted it.
+pub(super) enum Interrupted {
+    /// `Cancel` or a session-reset barrier arrived: the in-flight work stops,
+    /// the agent stays alive.
     Cancelled,
-    /// A `Shutdown` arrived mid-flight; the caller must end the run loop.
+    /// `Shutdown` arrived: the in-flight work stops and the op loop ends.
     Shutdown,
 }
 
-/// How [`Agent::drive_turn`] resolved the in-flight turn task: it settled,
-/// the turn failed (the conversation could not be loaded or the agent
-/// errored), the user cancelled (Esc), the task panicked, or a `Shutdown`
-/// arrived. The caller records and saves the pair only on `Completed`; a
-/// cancel saves the request with an interruption marker, and every other
-/// variant leaves the saved conversation untouched.
-pub(super) enum TurnDisposition {
+/// The op loop must end: a `Shutdown` arrived.
+pub(super) struct Shutdown;
+
+/// How [`Agent::drive_turn`] resolved the in-flight turn task when no op
+/// interrupted it: it settled, the turn failed (the conversation could not
+/// be loaded or the agent errored), or the task panicked. The caller records
+/// and saves the pair only on `Settled`; a cancel saves the request with an
+/// interruption marker, and every other end leaves the saved conversation
+/// untouched.
+pub(super) enum TurnTaskEnd {
     /// The turn settled with a final answer.
-    Completed(SettledTurn),
+    Settled(SettledTurn),
     /// The turn failed (surfaced to the CLI, history preserved).
     Failed(TurnError),
-    /// A cancel/reset control op arrived; the task was aborted.
-    Cancelled,
     /// The turn task panicked mid-flight.
     Panicked(tokio::task::JoinError),
-    /// A `Shutdown` op arrived mid-turn; the run loop must end.
-    ShutdownRequested,
 }
 
-/// Whether [`Agent::run_chat_turn`] wants the run loop to keep going or exit.
-pub(super) enum TurnFlow {
-    /// Turn handled (completed, errored, or cancelled) — continue the run loop.
-    Continue,
-    /// A `Shutdown` arrived during the turn or the trailing auto-compaction —
-    /// the run loop must return.
-    Shutdown,
-}
-
-/// Result of a history-maintenance run (shared by the manual `/compact` op and
-/// the after-turn auto trigger). The agent maps the capability's
-/// [`capabilities_core::HistoryMaintenanceOutcome`] plus its own
-/// cancel/shutdown control flow onto these. The maintainer, not the agent,
-/// writes any rewrite to session memory.
-pub(super) enum CompactOutcome {
+/// Result of a history-maintenance run that no op interrupted (shared by the
+/// manual `/compact` op and the after-turn auto trigger). The agent maps the
+/// capability's [`capabilities_core::HistoryMaintenanceOutcome`] onto these.
+/// The maintainer, not the agent, writes any rewrite to session memory.
+pub(super) enum CompactionEnd {
     /// Compaction landed in session memory; history shrank from `before` to
     /// `after` messages.
     Applied { before: usize, after: usize },
     /// The maintainer declined to change history — below its auto-threshold,
     /// too short, or a genuine no-op. Not an error; history is untouched.
     Unchanged,
-    /// A `Cancel` arrived mid-compaction and the agent stopped waiting. The
-    /// store replaces a transcript atomically, so it holds either the old
-    /// conversation or the whole rewrite.
-    Cancelled,
-    /// A `Shutdown` arrived mid-compaction; the caller must end the run loop.
-    Shutdown,
     /// No compaction capability is loaded (there is no maintainer to ask).
     Unavailable,
     /// The maintainer attempted a pass but the result was unacceptable (it

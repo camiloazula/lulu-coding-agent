@@ -4,7 +4,7 @@
 use super::record::EventOut;
 use tokio::sync::mpsc;
 
-use super::{ops::AgentOp, support::BusyResult, Agent};
+use super::{ops::AgentOp, support::Interrupted, Agent};
 use crate::RevertError;
 
 impl Agent {
@@ -19,7 +19,7 @@ impl Agent {
         call_id: &str,
         op_rx: &mut mpsc::Receiver<AgentOp>,
         event_tx: &impl EventOut,
-    ) -> BusyResult<Result<(), RevertError>> {
+    ) -> Result<Result<(), RevertError>, Interrupted> {
         let approval = self.frontend_approval_channel(event_tx);
         // The future borrows the bundle handle, not `self`, so `self` is free
         // for the busy-op arm.
