@@ -783,10 +783,18 @@ pub(crate) fn only_the_line_asks_for_frames(mut cx: HeadlessAppContext) {
             "the shell is drawn once with each of the line's frames and the tick's: {}",
             moving.shell
         );
-        // About 2 ms at worst on a debug build; five times that is a frame
-        // gone wrong, not a busy machine.
+        // About 2 ms a frame on a debug build, on a Mac or CI's runner; five
+        // times that on average is the line gone wrong, not a busy machine.
+        // One frame alone can wait on a shared runner (11 ms once on CI's,
+        // with 3 ms the mean), so the worst is held to a stall, not to jank.
+        let draws = moving.draws.max(1);
         assert!(
-            moving.worst < Duration::from_millis(10),
+            moving.spent / draws < Duration::from_millis(10),
+            "a frame of the line, on average: {:?}",
+            moving.spent / draws
+        );
+        assert!(
+            moving.worst < Duration::from_millis(50),
             "a frame of the line: {:?}",
             moving.worst
         );
