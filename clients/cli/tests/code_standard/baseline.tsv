@@ -523,7 +523,6 @@ expect-min_ident_chars	sdk/agent/src/question/tests.rs	1
 expect-min_ident_chars	sdk/agent/src/runtime/api.rs	1
 expect-min_ident_chars	sdk/agent/src/runtime/bounce.rs	1
 expect-min_ident_chars	sdk/agent/src/runtime/builder.rs	4
-expect-min_ident_chars	sdk/agent/src/runtime/capability_set.rs	1
 expect-min_ident_chars	sdk/agent/src/runtime/context.rs	1
 expect-min_ident_chars	sdk/agent/src/runtime/finish.rs	2
 expect-min_ident_chars	sdk/agent/src/runtime/gathering.rs	1
@@ -1006,7 +1005,6 @@ long-file	clients/cli/src/panels/sheet.rs	1
 long-file	clients/cli/src/panels/sheet/render.rs	1
 long-file	sdk/agent/src/bundle.rs	1
 long-file	sdk/agent/src/conversation.rs	1
-long-file	sdk/agent/src/runtime/capability_set.rs	1
 long-file	sdk/agent/src/runtime/tool_calls.rs	1
 long-file	sdk/agent/src/session.rs	1
 long-file	sdk/agent/src/turn/trace/facts.rs	1
