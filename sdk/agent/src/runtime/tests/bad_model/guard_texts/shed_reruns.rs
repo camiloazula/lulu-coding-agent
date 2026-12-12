@@ -29,7 +29,7 @@ async fn a_call_shed_after_an_overflow_runs_again() {
     .erroring(1, overflow);
 
     let result = runner(model, &dir)
-        .run_with_events(ctx, "read note1", &[], None)
+        .run_request(ctx, RunRequest::prompt("read note1"))
         .await
         .expect("an overflow sheds and recovers");
 
@@ -53,7 +53,7 @@ async fn a_call_shed_after_a_silent_cut_runs_again() {
     let requests = model.requests.clone();
 
     let result = runner(model, &dir)
-        .run_with_events(ctx, "read note1", &[], None)
+        .run_request(ctx, RunRequest::prompt("read note1"))
         .await
         .expect("the run ends");
 
@@ -213,7 +213,7 @@ async fn a_call_shed_over_the_soft_budget_runs_again_and_leaves_the_ledger() {
     let model = ScriptedModel::new(turns.clone()).with_context_window(1_000_000);
     let requests = model.requests.clone();
     runner(model, &dir)
-        .run_with_events(ctx, "read the notes", &[], None)
+        .run_request(ctx, RunRequest::prompt("read the notes"))
         .await
         .expect("the run ends");
     let measured = estimates(&requests);

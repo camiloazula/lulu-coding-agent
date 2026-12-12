@@ -144,7 +144,7 @@ async fn a_tool_handler_receives_the_run_enriched_context() {
     );
 
     agent
-        .run(CapabilityContext::detached(), "go", &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("go"))
         .await
         .expect("run succeeds");
 

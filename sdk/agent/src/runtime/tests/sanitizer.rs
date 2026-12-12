@@ -74,7 +74,7 @@ async fn history_after_coloured_secret(capabilities: Vec<Arc<dyn Capability>>) -
             .expect("test agent has a model"),
     );
     let result = runner
-        .run(CapabilityContext::detached(), "run it", &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("run it"))
         .await
         .expect("the run ends");
     assert_eq!(result.end, RunEnd::Output("It connected.".into()));
@@ -176,7 +176,7 @@ async fn real_tools_command_output_is_cleaned_and_file_text_and_arguments_are_no
             .expect("test agent has a model"),
     );
     let result = runner
-        .run(ctx, "run the tests and fix noisy.txt", &[])
+        .run_request(ctx, RunRequest::prompt("run the tests and fix noisy.txt"))
         .await
         .expect("the run ends");
     assert_eq!(
@@ -250,7 +250,10 @@ async fn the_final_answer_is_cleaned_after_every_check_and_its_code_block_is_unt
             .expect("test agent has a model"),
     );
     let result = runner
-        .run(CapabilityContext::detached(), "fix the build", &[])
+        .run_request(
+            CapabilityContext::detached(),
+            RunRequest::prompt("fix the build"),
+        )
         .await
         .expect("the run ends");
 
@@ -288,7 +291,7 @@ async fn a_structured_answer_is_data_and_is_never_cleaned() {
             .expect("test agent has a model"),
     );
     let result = runner
-        .run(CapabilityContext::detached(), "report", &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("report"))
         .await
         .expect("the run ends");
     assert_eq!(result.end, RunEnd::Output(Report { body: body.into() }));
@@ -312,7 +315,7 @@ async fn leaked_blocks_that_hold_inline_code_leave_the_final_answer_whole() {
             .expect("test agent has a model"),
     );
     let result = runner
-        .run(CapabilityContext::detached(), "check", &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("check"))
         .await
         .expect("the run ends");
     // Both blocks go whole, inline code and all; the answer's own span stays.

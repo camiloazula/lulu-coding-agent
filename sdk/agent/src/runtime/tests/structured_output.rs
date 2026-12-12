@@ -120,7 +120,7 @@ async fn budget_shed_during_run_preserves_caller_prefix() {
         user_tool_result("prefix-tool", "PREFIX-TOOL-RESULT-MUST-STAY-BYTE-IDENTICAL"),
     ];
     let result = agent
-        .run((), "go", &prefix)
+        .run_request((), RunRequest::prompt("go").history(&prefix))
         .await
         .expect("run should complete after shedding only this turn's tail");
 
@@ -180,7 +180,10 @@ async fn valid_structured_output_yields_final_output_and_done() {
             .build()
             .expect("test agent has a model"),
     );
-    let result = agent.run((), "go", &[]).await.expect("run should succeed");
+    let result = agent
+        .run_request((), RunRequest::prompt("go"))
+        .await
+        .expect("run should succeed");
     assert_eq!(
         *result.output().expect("the run finished"),
         TestOutput {
@@ -210,7 +213,7 @@ async fn invalid_then_valid_output_repairs_and_reinvokes_model() {
     );
 
     let result = agent
-        .run((), "go", &[])
+        .run_request((), RunRequest::prompt("go"))
         .await
         .expect("repair should recover a valid output");
     assert_eq!(
@@ -268,7 +271,7 @@ async fn invalid_output_with_zero_budget_preserves_output_parse_error() {
             .expect("test agent has a model"),
     );
 
-    let result = agent.run((), "go", &[]).await;
+    let result = agent.run_request((), RunRequest::prompt("go")).await;
     match result {
         Err(AgentError::OutputParse(_)) => {}
         Ok(_) => panic!("invalid output with no budget must error, not succeed"),
@@ -298,7 +301,7 @@ async fn finish_call_coerces_stringified_array_instead_of_repairing() {
             .expect("test agent has a model"),
     );
     let result = agent
-        .run((), "go", &[])
+        .run_request((), RunRequest::prompt("go"))
         .await
         .expect("a stringified array must be coerced, not rejected");
     assert_eq!(
@@ -451,7 +454,7 @@ async fn real_tool_then_return_output_completes_normally() {
     );
 
     let result = agent
-        .run(tool_calls.clone(), "go", &[])
+        .run_request(tool_calls.clone(), RunRequest::prompt("go"))
         .await
         .expect("tool-then-return flow should succeed");
     assert_eq!(
@@ -567,7 +570,10 @@ async fn the_repair_notes_are_labelled() {
                 .build()
                 .expect("test agent has a model"),
         );
-        agent.run((), "go", &[]).await.expect("the run ends");
+        agent
+            .run_request((), RunRequest::prompt("go"))
+            .await
+            .expect("the run ends");
         let requests = requests.lock().unwrap().clone();
         let notices = notices_in(&requests[1..]);
         assert_eq!(notices.len(), 1, "{kind}: {notices:?}");

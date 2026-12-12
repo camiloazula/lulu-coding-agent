@@ -53,7 +53,10 @@ async fn claimed_success_after_a_failing_run(
             .expect("test agent has a model"),
     );
     let result = runner
-        .run(CapabilityContext::detached(), "run the tests", &[])
+        .run_request(
+            CapabilityContext::detached(),
+            RunRequest::prompt("run the tests"),
+        )
         .await
         .expect("the run ends");
     assert_eq!(

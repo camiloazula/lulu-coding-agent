@@ -15,7 +15,7 @@ async fn an_xml_tool_call_in_text_runs_as_a_real_call() {
         let requests = model.requests.clone();
 
         let result = runner(model, &dir)
-            .run(ctx, "what is in notes.md?", &[])
+            .run_request(ctx, RunRequest::prompt("what is in notes.md?"))
             .await
             .expect("the run ends");
 
@@ -37,7 +37,7 @@ async fn a_fenced_tool_call_in_text_runs_as_a_real_call() {
     let model = ScriptedModel::new(vec![text_turn(fenced), text_turn("It says alpha-marker.")]);
 
     let result = runner(model, &dir)
-        .run(ctx, "what is in notes.md?", &[])
+        .run_request(ctx, RunRequest::prompt("what is in notes.md?"))
         .await
         .expect("the run ends");
 
@@ -66,7 +66,7 @@ async fn reading_through_bash_is_redirected_and_does_not_unlock_an_edit() {
     ]);
 
     let result = runner(model, &dir)
-        .run(ctx, "change alpha to beta in notes.md", &[])
+        .run_request(ctx, RunRequest::prompt("change alpha to beta in notes.md"))
         .await
         .expect("the run ends");
 
@@ -99,7 +99,7 @@ async fn a_command_that_finishes_in_time_is_never_refused() {
     ]);
 
     let result = runner(model, &dir)
-        .run(ctx, "say finished twice", &[])
+        .run_request(ctx, RunRequest::prompt("say finished twice"))
         .await
         .expect("the run ends");
 
@@ -125,7 +125,7 @@ async fn a_claimed_count_that_contradicts_the_search_is_sent_back() {
     let requests = model.requests.clone();
 
     let result = runner(model, &dir)
-        .run(ctx, "how often does needle appear?", &[])
+        .run_request(ctx, RunRequest::prompt("how often does needle appear?"))
         .await
         .expect("the run ends");
 

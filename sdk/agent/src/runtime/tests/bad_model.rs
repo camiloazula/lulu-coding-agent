@@ -284,7 +284,7 @@ async fn run_stall(turns: Vec<Vec<StreamEvent>>) -> (AgentResult<String>, Vec<Co
     let model = ScriptedModel::new(turns);
     let requests = model.requests.clone();
     let result = runner(model, &dir)
-        .run(ctx, "what is in notes.md?", &[])
+        .run_request(ctx, RunRequest::prompt("what is in notes.md?"))
         .await
         .expect("the run ends");
     let requests = requests.lock().unwrap().clone();
@@ -331,7 +331,7 @@ async fn run_reasoning_on(model: ScriptedModel) -> (AgentResult<String>, Vec<Com
     let requests = model.requests.clone();
     let effort = LiveSetting::new("effort", vec!["low", "high"], "high");
     let result = runner_with_effort(model, &dir, Vec::new(), Some(effort))
-        .run(ctx, "explain notes.md", &[])
+        .run_request(ctx, RunRequest::prompt("explain notes.md"))
         .await
         .expect("the run ends");
     let requests = requests.lock().unwrap().clone();
@@ -399,7 +399,10 @@ async fn run_and_fold(
     let (workspace_dir, ctx) = workspace(&[]);
     let (events_tx, mut events_rx) = mpsc::channel(4096);
     let result = runner(model, &workspace_dir)
-        .run_with_events(ctx, "describe the project", &[], Some(events_tx))
+        .run_request(
+            ctx,
+            RunRequest::prompt("describe the project").events(events_tx),
+        )
         .await
         .expect("a broken stream ends the turn, not in an error");
     let mut run_events = Vec::new();

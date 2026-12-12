@@ -29,7 +29,7 @@ async fn a_server_out_of_memory_is_neither_shed_nor_sent_again() {
     let model = ScriptedModel::new(script()).erroring(1, out_of_memory);
     let requests = model.requests.clone();
     let Err(error) = runner(model, &dir)
-        .run_with_events(ctx, "what is in notes.md?", &[], None)
+        .run_request(ctx, RunRequest::prompt("what is in notes.md?"))
         .await
     else {
         panic!("the run fails");
@@ -47,7 +47,7 @@ async fn a_server_out_of_memory_is_neither_shed_nor_sent_again() {
     let model = ScriptedModel::new(script()).erroring(1, overflow);
     let requests = model.requests.clone();
     let result = runner(model, &dir)
-        .run_with_events(ctx, "what is in notes.md?", &[], None)
+        .run_request(ctx, RunRequest::prompt("what is in notes.md?"))
         .await
         .expect("an overflow sheds and recovers");
     assert_eq!(result.end, RunEnd::Output("It says alpha-marker.".into()));
@@ -65,7 +65,7 @@ async fn a_reported_size_counts_the_next_request() {
     let requests = model.requests.clone();
     let (events_tx, mut events_rx) = mpsc::channel(256);
     runner(model, &dir)
-        .run_with_events(ctx, "read the notes", &[], Some(events_tx))
+        .run_request(ctx, RunRequest::prompt("read the notes").events(events_tx))
         .await
         .expect("the run ends");
 
@@ -104,7 +104,7 @@ async fn the_shed_fires_on_the_counted_size_not_the_estimate() {
     let model = ScriptedModel::new(turns.clone()).with_context_window(1_000_000);
     let requests = model.requests.clone();
     runner(model, &dir)
-        .run_with_events(ctx, "read the notes", &[], None)
+        .run_request(ctx, RunRequest::prompt("read the notes"))
         .await
         .expect("the run ends");
     let measured = estimates(&requests);
@@ -128,7 +128,7 @@ async fn the_shed_fires_on_the_counted_size_not_the_estimate() {
     let counted = model.requests.clone();
     let (events, mut said) = mpsc::channel(1024);
     runner(model, &dir)
-        .run_with_events(ctx, "read the notes", &[], Some(events))
+        .run_request(ctx, RunRequest::prompt("read the notes").events(events))
         .await
         .expect("the run ends");
     let counted = counted.lock().unwrap().clone();
@@ -156,7 +156,7 @@ async fn the_shed_fires_on_the_counted_size_not_the_estimate() {
     let model = ScriptedModel::new(turns).with_context_window(window);
     let bare = model.requests.clone();
     runner(model, &dir)
-        .run_with_events(ctx, "read the notes", &[], None)
+        .run_request(ctx, RunRequest::prompt("read the notes"))
         .await
         .expect("the run ends");
     assert!(
@@ -179,7 +179,7 @@ async fn a_silent_cut_is_named_once_and_old_tool_output_shed() {
     let requests = model.requests.clone();
     let (events_tx, mut events_rx) = mpsc::channel(256);
     runner(model, &dir)
-        .run_with_events(ctx, "read the notes", &[], Some(events_tx))
+        .run_request(ctx, RunRequest::prompt("read the notes").events(events_tx))
         .await
         .expect("the run ends");
 
@@ -231,7 +231,7 @@ async fn the_model_is_told_once_when_shedding_drops_this_turns_reads() {
     let (dir, ctx) = workspace_of(&files);
     let (events_tx, mut events) = mpsc::channel(256);
     runner(ScriptedModel::new(turns.clone()), &dir)
-        .run_with_events(ctx, "read the notes", &[], Some(events_tx))
+        .run_request(ctx, RunRequest::prompt("read the notes").events(events_tx))
         .await
         .expect("the run ends");
     assert_eq!(said(&mut events), Vec::<String>::new());
@@ -242,7 +242,7 @@ async fn the_model_is_told_once_when_shedding_drops_this_turns_reads() {
     let requests = model.requests.clone();
     let (events_tx, mut events) = mpsc::channel(256);
     runner(model, &dir)
-        .run_with_events(ctx, "read the notes", &[], Some(events_tx))
+        .run_request(ctx, RunRequest::prompt("read the notes").events(events_tx))
         .await
         .expect("the run ends");
     assert_eq!(
@@ -288,7 +288,7 @@ async fn reads_shed_from_the_request_are_run_again_past_the_limit() {
     // The model has them all the while: the last reread is refused.
     let (dir, ctx) = seen_workspace(&[]);
     let result = runner(ScriptedModel::new(script()), &dir)
-        .run(ctx, "summarise the file", &[])
+        .run_request(ctx, RunRequest::prompt("summarise the file"))
         .await
         .expect("the run ends");
     let kept = last_read(&tool_results(&result.new_messages));
@@ -304,7 +304,7 @@ async fn reads_shed_from_the_request_are_run_again_past_the_limit() {
     ]);
     let requests = model.requests.clone();
     let result = runner(model, &dir)
-        .run(ctx, "summarise the file", &[])
+        .run_request(ctx, RunRequest::prompt("summarise the file"))
         .await
         .expect("the run ends");
     assert!(

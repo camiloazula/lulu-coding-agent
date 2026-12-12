@@ -26,7 +26,10 @@ async fn new_messages_are_the_stamped_tail_and_the_prefix_is_untouched() {
     let prefix = vec![Message::user("earlier"), Message::assistant_text("reply")];
 
     let result = agent
-        .run(session_ctx("session-7"), "go", &prefix)
+        .run_request(
+            session_ctx("session-7"),
+            RunRequest::prompt("go").history(&prefix),
+        )
         .await
         .expect("run should succeed");
 
@@ -70,7 +73,10 @@ async fn a_run_id_set_on_the_context_names_the_run() {
     let mut ctx = session_ctx("session-7");
     ctx.run_id = Arc::from("run-chosen");
 
-    let result = agent.run(ctx, "go", &[]).await.expect("run should succeed");
+    let result = agent
+        .run_request(ctx, RunRequest::prompt("go"))
+        .await
+        .expect("run should succeed");
 
     assert_eq!(result.new_messages.len(), 2);
     for message in &result.new_messages {
@@ -89,9 +95,15 @@ async fn each_run_gets_its_own_run_id() {
             .build()
             .expect("test agent has a model"),
     );
-    let first = agent.run(session_ctx("s"), "a", &[]).await.unwrap();
+    let first = agent
+        .run_request(session_ctx("s"), RunRequest::prompt("a"))
+        .await
+        .unwrap();
     let second = agent
-        .run(session_ctx("s"), "b", &first.messages)
+        .run_request(
+            session_ctx("s"),
+            RunRequest::prompt("b").history(&first.messages),
+        )
         .await
         .unwrap();
     assert_ne!(first.new_messages[0].run_id, second.new_messages[0].run_id);
@@ -109,7 +121,10 @@ async fn a_run_outside_a_conversation_has_no_conversation_id() {
             .build()
             .expect("test agent has a model"),
     );
-    let result = agent.run((), "hi", &[]).await.unwrap();
+    let result = agent
+        .run_request((), RunRequest::prompt("hi"))
+        .await
+        .unwrap();
     assert!(!result.new_messages.is_empty());
     for message in &result.new_messages {
         assert!(message.run_id.is_some());

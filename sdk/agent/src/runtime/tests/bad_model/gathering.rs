@@ -17,7 +17,7 @@ async fn rereading_the_same_lines_ends_in_an_answer() {
     let requests = model.requests.clone();
 
     let result = runner(model, &dir)
-        .run(ctx, "summarise the file", &[])
+        .run_request(ctx, RunRequest::prompt("summarise the file"))
         .await
         .expect("the run ends");
 
@@ -88,7 +88,7 @@ async fn a_model_that_goes_on_reading_after_the_stop_ends_the_run() {
     let requests = model.requests.clone();
 
     let result = runner(model, &dir)
-        .run(ctx, "summarise the file", &[])
+        .run_request(ctx, RunRequest::prompt("summarise the file"))
         .await
         .expect("the run ends");
 
@@ -124,7 +124,7 @@ async fn a_write_restarts_the_no_progress_streak() {
     turns.push(text_turn("done"));
 
     let result = runner(ScriptedModel::new(turns), &dir)
-        .run(ctx, "summarise the file", &[])
+        .run_request(ctx, RunRequest::prompt("summarise the file"))
         .await
         .expect("the run ends");
 
@@ -182,7 +182,7 @@ async fn a_read_only_review_of_new_files_and_pages_is_never_refused() {
     let requests = model.requests.clone();
 
     let result = runner(model, &dir)
-        .run(ctx, "review every file", &[])
+        .run_request(ctx, RunRequest::prompt("review every file"))
         .await
         .expect("the run ends");
 
@@ -263,7 +263,7 @@ async fn the_session_that_was_refused_runs_every_call() {
     turns.push(text_turn("Here is the review."));
 
     let result = runner(ScriptedModel::new(turns), &dir)
-        .run(ctx, "review the project", &[])
+        .run_request(ctx, RunRequest::prompt("review the project"))
         .await
         .expect("the run ends");
 
@@ -303,7 +303,7 @@ async fn listing_sibling_directories_of_one_layout_is_never_refused() {
     let requests = model.requests.clone();
 
     let result = runner(model, &dir)
-        .run(ctx, "compare the crates", &[])
+        .run_request(ctx, RunRequest::prompt("compare the crates"))
         .await
         .expect("the run ends");
 

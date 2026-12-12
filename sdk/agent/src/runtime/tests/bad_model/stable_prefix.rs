@@ -42,7 +42,7 @@ async fn requests_of_a_turn_that_reads_three_files() -> Vec<CompletionRequest> {
     let model = ScriptedModel::new(turns);
     let requests = model.requests.clone();
     runner(model, &dir)
-        .run(ctx, "what do a.md, b.md and c.md say?", &[])
+        .run_request(ctx, RunRequest::prompt("what do a.md, b.md and c.md say?"))
         .await
         .expect("the run ends");
     let sent = requests.lock().expect("requests").clone();
@@ -141,7 +141,7 @@ async fn requests_of_a_question(
     ]);
     let requests = model.requests.clone();
     runner_with(model, dir, vec![cap.clone()])
-        .run(ctx.clone(), question, history)
+        .run_request(ctx.clone(), RunRequest::prompt(question).history(history))
         .await
         .expect("the run ends");
     let sent = requests.lock().expect("requests").clone();

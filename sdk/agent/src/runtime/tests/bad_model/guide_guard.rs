@@ -25,7 +25,7 @@ async fn the_first_write_waits_for_the_guide_and_then_runs() {
     let requests = model.requests.clone();
 
     let result = runner_with(model, &dir, vec![cap])
-        .run(ctx, "create out.txt", &[])
+        .run_request(ctx, RunRequest::prompt("create out.txt"))
         .await
         .expect("the run ends");
 
@@ -73,7 +73,7 @@ async fn reading_the_guide_through_bash_does_not_unlock_a_write() {
     ]);
 
     let result = runner_with(model, &dir, vec![cap])
-        .run(ctx, "create out.txt", &[])
+        .run_request(ctx, RunRequest::prompt("create out.txt"))
         .await
         .expect("the run ends");
 
@@ -95,7 +95,7 @@ async fn a_second_turn_of_the_session_is_not_asked_again() {
         text_turn("read it"),
     ]);
     let history = runner_with(first, &dir, vec![cap.clone()])
-        .run(ctx.clone(), "look at the guide", &[])
+        .run_request(ctx.clone(), RunRequest::prompt("look at the guide"))
         .await
         .expect("the run ends")
         .new_messages;
@@ -105,7 +105,7 @@ async fn a_second_turn_of_the_session_is_not_asked_again() {
     ]);
 
     let result = runner_with(second, &dir, vec![cap])
-        .run(ctx, "create out.txt", &history)
+        .run_request(ctx, RunRequest::prompt("create out.txt").history(&history))
         .await
         .expect("the run ends");
 
@@ -129,7 +129,7 @@ async fn a_workspace_with_no_guide_writes_at_once() {
     ]);
 
     runner_with(model, &dir, vec![cap])
-        .run(ctx, "create out.txt", &[])
+        .run_request(ctx, RunRequest::prompt("create out.txt"))
         .await
         .expect("the run ends");
 
@@ -149,7 +149,7 @@ async fn a_write_held_for_the_guide_and_resent_unchanged_is_still_a_repeat() {
     ]);
 
     let result = runner_with(model, &dir, vec![cap])
-        .run(ctx, "create out.txt", &[])
+        .run_request(ctx, RunRequest::prompt("create out.txt"))
         .await
         .expect("the run ends");
 
@@ -198,7 +198,7 @@ async fn edits_held_for_the_guide_do_not_make_an_edit_retry() {
     ]);
 
     let result = runner_with(model, &dir, vec![cap])
-        .run(ctx, "change alpha to beta in notes.md", &[])
+        .run_request(ctx, RunRequest::prompt("change alpha to beta in notes.md"))
         .await
         .expect("the run ends");
 
@@ -242,7 +242,7 @@ async fn a_nested_guide_is_asked_for_with_the_root_one_in_one_refusal() {
     ]);
 
     let result = runner_with(model, &dir, vec![cap])
-        .run(ctx, "create svc/out.txt", &[])
+        .run_request(ctx, RunRequest::prompt("create svc/out.txt"))
         .await
         .expect("the run ends");
 
@@ -280,7 +280,7 @@ async fn an_edit_refused_until_the_file_is_read_runs_when_sent_again_after_the_r
     ]);
 
     let result = runner(model, &dir)
-        .run(ctx, "change alpha to beta in notes.md", &[])
+        .run_request(ctx, RunRequest::prompt("change alpha to beta in notes.md"))
         .await
         .expect("the run ends");
 
@@ -308,7 +308,7 @@ async fn a_write_under_a_borrowed_name_is_refused_like_a_write() {
     ]);
 
     let result = runner_with(model, &dir, vec![cap])
-        .run(ctx, "create out.txt", &[])
+        .run_request(ctx, RunRequest::prompt("create out.txt"))
         .await
         .expect("the run ends");
 
@@ -346,7 +346,7 @@ async fn a_stopped_gathering_still_lets_the_guide_be_read() {
     let requests = model.requests.clone();
 
     let result = runner_with(model, &dir, vec![cap])
-        .run(ctx, "summarise, then create out.txt", &[])
+        .run_request(ctx, RunRequest::prompt("summarise, then create out.txt"))
         .await
         .expect("the run ends");
 
@@ -393,7 +393,7 @@ async fn the_off_profile_holds_no_write_and_names_no_guide() {
     let requests = model.requests.clone();
 
     let result = runner_with(model, &dir, vec![cap])
-        .run(ctx, "create out.txt", &[])
+        .run_request(ctx, RunRequest::prompt("create out.txt"))
         .await
         .expect("the run ends");
 

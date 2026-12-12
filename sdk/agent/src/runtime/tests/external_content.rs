@@ -74,7 +74,10 @@ async fn result_of(tool: Tool<CapabilityContext>) -> String {
             .expect("test agent has a model"),
     );
     let result = runner
-        .run(CapabilityContext::detached(), "look it up", &[])
+        .run_request(
+            CapabilityContext::detached(),
+            RunRequest::prompt("look it up"),
+        )
         .await
         .expect("the run ends");
     assert_eq!(result.end, RunEnd::Output("Done.".into()));

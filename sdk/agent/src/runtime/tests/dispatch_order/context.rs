@@ -64,7 +64,7 @@ async fn the_context_carries_the_models_limits_and_engine_profile() {
             .expect("test agent has a model"),
     );
     agent
-        .run(CapabilityContext::detached(), "go", &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("go"))
         .await
         .expect("run succeeds");
     let seen = seen.lock().expect("log lock");
@@ -149,7 +149,7 @@ async fn the_gate_is_told_what_the_tool_of_the_call_belongs_to() {
             .expect("test agent has a model"),
     );
     agent
-        .run(CapabilityContext::detached(), "go", &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("go"))
         .await
         .expect("run succeeds");
     let owned = |phase| {

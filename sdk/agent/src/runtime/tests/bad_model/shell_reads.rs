@@ -225,7 +225,7 @@ async fn a_rerouted_read_is_the_read_tool_and_a_read_beyond_the_workspace_is_not
 
     let (tx, mut rx) = mpsc::channel(64);
     let result = runner(model, &dir)
-        .run_with_events(ctx, "show the keys", &[], Some(tx))
+        .run_request(ctx, RunRequest::prompt("show the keys").events(tx))
         .await
         .expect("the run ends");
     let mut starts = Vec::new();
@@ -415,7 +415,7 @@ async fn an_edited_approval_runs_as_the_tool_its_arguments_are_for() {
         let runner = runner_with(model, &dir, vec![Arc::new(AsksAboutReads)]);
 
         let first = runner
-            .run(ctx.clone(), "look", &[])
+            .run_request(ctx.clone(), RunRequest::prompt("look"))
             .await
             .expect("the run ends");
         let RunEnd::Deferred(calls) = &first.end else {
@@ -426,14 +426,14 @@ async fn an_edited_approval_runs_as_the_tool_its_arguments_are_for() {
 
         let (tx, mut rx) = mpsc::channel(64);
         let second = runner
-            .resume_with_events(
+            .run_request(
                 ctx,
-                vec![CallDecision {
+                RunRequest::resume(vec![CallDecision {
                     call_id: "b1".into(),
                     decision: Decision::ApproveWith { args: edit.clone() },
-                }],
-                &first.messages,
-                Some(tx),
+                }])
+                .history(&first.messages)
+                .events(tx),
             )
             .await
             .expect("the resume ends");
@@ -487,7 +487,7 @@ async fn an_approved_call_on_resume_is_not_rerouted() {
     ]);
     let runner = runner_with(model, &dir, vec![Arc::new(AsksAboutReads)]);
     let first = runner
-        .run(ctx.clone(), "look", &[])
+        .run_request(ctx.clone(), RunRequest::prompt("look"))
         .await
         .expect("the run ends");
     let RunEnd::Deferred(calls) = &first.end else {
@@ -497,14 +497,14 @@ async fn an_approved_call_on_resume_is_not_rerouted() {
 
     let (tx, mut rx) = mpsc::channel(64);
     let second = runner
-        .resume_with_events(
+        .run_request(
             ctx,
-            vec![CallDecision {
+            RunRequest::resume(vec![CallDecision {
                 call_id: "b1".into(),
                 decision: Decision::Approve,
-            }],
-            &first.messages,
-            Some(tx),
+            }])
+            .history(&first.messages)
+            .events(tx),
         )
         .await
         .expect("the resume ends");

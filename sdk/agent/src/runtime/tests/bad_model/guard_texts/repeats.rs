@@ -23,7 +23,10 @@ async fn a_program_rewritten_with_a_heredoc_runs_again_by_the_same_line() {
     ]);
 
     let result = runner(model, &dir)
-        .run(ctx, "write the program, run it, fix it, run it", &[])
+        .run_request(
+            ctx,
+            RunRequest::prompt("write the program, run it, fix it, run it"),
+        )
         .await
         .expect("the run ends");
 
@@ -69,7 +72,7 @@ async fn a_heredoc_write_restarts_the_no_progress_streak_and_adds_none() {
     turns.push(text_turn("done"));
 
     let result = runner(ScriptedModel::new(turns), &dir)
-        .run(ctx, "read everything", &[])
+        .run_request(ctx, RunRequest::prompt("read everything"))
         .await
         .expect("the run ends");
 
@@ -101,7 +104,7 @@ async fn an_identical_read_is_refused_with_the_earlier_summary() {
     ]);
 
     let result = runner(model, &dir)
-        .run(ctx, "read notes.md twice", &[])
+        .run_request(ctx, RunRequest::prompt("read notes.md twice"))
         .await
         .expect("the run ends");
 
@@ -130,7 +133,7 @@ async fn a_repeated_command_is_refused_with_its_exit_and_first_line() {
     ]);
 
     let result = runner(model, &dir)
-        .run(ctx, "list the files twice", &[])
+        .run_request(ctx, RunRequest::prompt("list the files twice"))
         .await
         .expect("the run ends");
 
@@ -167,7 +170,7 @@ async fn an_identical_write_is_unchanged_and_the_same_write_again_is_a_repeat() 
     ]);
 
     let result = runner(model, &dir)
-        .run(ctx, "write notes.md as it is", &[])
+        .run_request(ctx, RunRequest::prompt("write notes.md as it is"))
         .await
         .expect("the run ends");
 
@@ -217,7 +220,7 @@ async fn an_identical_write_does_not_restart_the_no_progress_streak() {
     turns.push(text_turn("done"));
 
     let result = runner(ScriptedModel::new(turns), &dir)
-        .run(ctx, "read all of it", &[])
+        .run_request(ctx, RunRequest::prompt("read all of it"))
         .await
         .expect("the run ends");
 
@@ -245,7 +248,7 @@ async fn the_notice_comes_again_in_the_streak_a_change_starts() {
     let requests = model.requests.clone();
 
     runner(model, &dir)
-        .run(ctx, "read it all", &[])
+        .run_request(ctx, RunRequest::prompt("read it all"))
         .await
         .expect("the run ends");
 

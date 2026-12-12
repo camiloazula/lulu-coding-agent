@@ -70,7 +70,7 @@ async fn a_model_that_repeats_a_paragraph_is_stopped_and_its_answer_keeps_it_onc
     let model = ScriptedModel::new(vec![turn]);
     let requests = model.requests.clone();
     let result = runner(model, &dir)
-        .run(ctx, "what is in notes.md?", &[])
+        .run_request(ctx, RunRequest::prompt("what is in notes.md?"))
         .await
         .expect("the run ends");
     let RunEnd::Output(answer) = &result.end else {
@@ -285,7 +285,7 @@ async fn a_reply_cut_off_twice_ends_incomplete() {
     let requests = model.requests.clone();
 
     let result = runner(model, &workspace_dir)
-        .run(ctx, "explain notes.md", &[])
+        .run_request(ctx, RunRequest::prompt("explain notes.md"))
         .await
         .expect("the run ends");
 
@@ -339,7 +339,7 @@ async fn a_flood_of_newlines_is_stopped_and_never_kept() {
     let requests = model.requests.clone();
     let (events_tx, mut events_rx) = mpsc::channel(256);
     let result = runner(model, &dir)
-        .run_with_events(ctx, "read the notes", &[], Some(events_tx))
+        .run_request(ctx, RunRequest::prompt("read the notes").events(events_tx))
         .await
         .expect("the run ends");
     assert_eq!(result.end, RunEnd::Output("Read them all.".into()));
