@@ -62,6 +62,7 @@ mod request;
 mod request_cycle;
 mod resume;
 mod run_loop;
+mod run_request;
 mod run_state;
 mod sent;
 mod shed_report;
@@ -716,6 +717,7 @@ pub use incomplete::{first_line, IncompleteReason, TurnIncomplete};
 pub(crate) use incomplete::{TITLE as INCOMPLETE_TITLE, TITLE_AGAIN as INCOMPLETE_TITLE_AGAIN};
 pub(crate) use lifecycle::truncate_job_command;
 pub(crate) use open_run::Recovery;
+pub use run_request::RunRequest;
 pub use stream_break::{BrokenCall, StreamBreak};
 pub use thinking_stop::ThinkingRecovery;
 

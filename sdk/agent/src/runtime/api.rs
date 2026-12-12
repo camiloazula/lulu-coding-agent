@@ -8,6 +8,7 @@ use super::event_sink::Events;
 use super::open_run::{RunInput, RunStart};
 use super::output_spec::OutputSpec;
 use super::run_loop::drive;
+use super::run_request::RunRequest;
 use super::{
     AgentError, AgentResult, CapabilitySet, Deps, RunEnd, RunEvent, RunStream, Runner,
     RunnerBuilder, TypedOutput,
@@ -108,7 +109,8 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         user_prompt: &str,
         history: &[Message],
     ) -> Result<AgentResult<O>, AgentError> {
-        self.run_with_events(deps, user_prompt, history, None).await
+        self.run_request(deps, RunRequest::prompt(user_prompt).history(history))
+            .await
     }
 
     /// Like [`Self::run`], but when `events` is supplied every intermediate
@@ -123,13 +125,12 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         history: &[Message],
         events: Option<mpsc::Sender<RunEvent<O>>>,
     ) -> Result<AgentResult<O>, AgentError> {
-        self.run_with_events_images(deps, user_prompt, Vec::new(), history, events)
-            .await
+        let request = RunRequest::prompt(user_prompt).history(history);
+        self.run_request(deps, request.events_opt(events)).await
     }
 
     /// Like [`Self::run_with_events`], but the user message also carries
     /// `images` (already-encoded [`Part::Image`]) for vision-capable providers.
-    /// The text-only `run_with_events` delegates here with no images.
     pub async fn run_with_events_images(
         self: &Arc<Self>,
         deps: D,
@@ -138,29 +139,8 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         history: &[Message],
         events: Option<mpsc::Sender<RunEvent<O>>>,
     ) -> Result<AgentResult<O>, AgentError> {
-        self.run_prompt_with_events(deps, user_prompt, images, None, history, events)
-            .await
-    }
-
-    /// Like [`Self::run_with_events_images`], resuming the session's
-    /// unfinished last turn as `recovery` says: the conversation layer's
-    /// entry point for every turn it runs.
-    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-    pub(crate) async fn run_prompt_with_events(
-        self: &Arc<Self>,
-        deps: D,
-        user_prompt: &str,
-        images: Vec<Part>,
-        recovery: Option<super::Recovery>,
-        history: &[Message],
-        events: Option<mpsc::Sender<RunEvent<O>>>,
-    ) -> Result<AgentResult<O>, AgentError> {
-        let input = RunInput::Prompt {
-            text: user_prompt.to_string(),
-            images,
-            recovery,
-        };
-        self.run_input_with_events(deps, input, history, events)
+        let request = RunRequest::prompt(user_prompt).images(images);
+        self.run_request(deps, request.history(history).events_opt(events))
             .await
     }
 
@@ -182,7 +162,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         decisions: Vec<CallDecision>,
         history: &[Message],
     ) -> Result<AgentResult<O>, AgentError> {
-        self.resume_with_events(deps, decisions, history, None)
+        self.run_request(deps, RunRequest::resume(decisions).history(history))
             .await
     }
 
@@ -195,20 +175,26 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         history: &[Message],
         events: Option<mpsc::Sender<RunEvent<O>>>,
     ) -> Result<AgentResult<O>, AgentError> {
-        self.run_input_with_events(deps, RunInput::Resume(decisions), history, events)
-            .await
+        let request = RunRequest::resume(decisions).history(history);
+        self.run_request(deps, request.events_opt(events)).await
     }
 
-    /// Drive one run to its [`AgentResult`], forwarding intermediate events
-    /// to `events`. The shared body of every non-streaming entry point.
+    /// Drive the run `request` asks for to its [`AgentResult`], forwarding
+    /// intermediate events to its sink when it has one: a prompt to answer
+    /// ([`RunRequest::prompt`]) or deferred calls to resume
+    /// ([`RunRequest::resume`]). The one entry point that waits for the run's
+    /// end; [`Self::run_stream`] streams it instead.
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    async fn run_input_with_events(
-        self: &Arc<Self>,
+    pub async fn run_request(
+        &self,
         deps: D,
-        input: RunInput,
-        history: &[Message],
-        events: Option<mpsc::Sender<RunEvent<O>>>,
+        request: RunRequest<'_, O>,
     ) -> Result<AgentResult<O>, AgentError> {
+        let RunRequest {
+            input,
+            history,
+            events,
+        } = request;
         let (tx, mut rx) = mpsc::channel::<RunEvent<O>>(256);
         let mut output: Option<O> = None;
         let mut deferred = None;
