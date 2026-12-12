@@ -1164,7 +1164,7 @@ fn press(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, key: &str) {
 /// soon after caught it shown on a fast machine and fading in on a slower
 /// one. Wait it out and draw again, so the board never shows it.
 pub(crate) fn wait_out_scrollbars(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
-    std::thread::sleep(std::time::Duration::from_millis(2_600));
+    std::thread::sleep(Duration::from_millis(2_600));
     render_twice(cx, handle);
 }
 
