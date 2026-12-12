@@ -1013,7 +1013,6 @@ long-file	clients/app/tests/screenshots/welcome.rs	1
 long-file	clients/app/tests/screenshots/worktrees.rs	1
 long-file	clients/cli/src/events/agent_events.rs	1
 long-file	clients/cli/src/events/key_action.rs	1
-long-file	clients/cli/src/events/pending_reply.rs	1
 long-file	clients/cli/src/events/submit.rs	1
 long-file	clients/cli/src/keymap.rs	1
 long-file	clients/cli/src/panels/render_tests.rs	1
