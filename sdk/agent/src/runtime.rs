@@ -68,6 +68,7 @@ mod shutdown_boundary;
 mod stream;
 mod stream_break;
 mod stream_watch;
+mod thinking_stop;
 mod tool_calls;
 mod tool_dispatch;
 mod tool_gate;

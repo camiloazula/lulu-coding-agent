@@ -6,13 +6,15 @@ use super::final_report::{
     check_iteration_budget, end_with_summary, held_results, REPORT_REQUEST_LIMIT,
 };
 use super::finish::{end_incomplete, handle_return_output, handle_terminal_text};
+use super::in_turn_compaction::recover_overflow;
 use super::incomplete::{IncompleteReason, TurnIncomplete};
-use super::iteration::{compact_in_turn, recover_thinking_stop, request_reply, ThinkingStop};
+use super::iteration::request_reply;
 use super::open_run::{open, OpenRun, Opened, RunStart};
 use super::reply::Reply;
 use super::request::build_assistant_message;
 use super::resume::run_resumed_calls;
-use super::stream::{call_by_id, StreamStop, StreamedCall};
+use super::stream::{call_by_id, StreamedCall};
+use super::thinking_stop::recover_thinking;
 use super::tool_calls::{run_tool_calls, settle_batch};
 use super::tool_dispatch::resolve_tool_name;
 use super::tool_recovery::recover_tool_call;
@@ -86,6 +88,9 @@ async fn iteration_stages<D: Deps>(run: &mut OpenRun<'_, D>) -> ControlFlow<Loop
     let iteration_n = run.state.iteration;
     // Phase 1 — the request and its reply, read off the stream (see
     // [`request_reply`]).
+    let reply = request_reply(run).await?;
+    let reply = recover_thinking(run, reply).await?;
+    let reply = recover_overflow(run, reply).await?;
     let Reply {
         span: iter_span,
         result: mut stream_result,
@@ -94,94 +99,7 @@ async fn iteration_stages<D: Deps>(run: &mut OpenRun<'_, D>) -> ControlFlow<Loop
         mut calls,
         last_stop,
         stop: run_stop,
-    } = request_reply(run).await?;
-
-    // The model thought past its limit, or its thinking began to
-    // repeat itself, and the stream was stopped: drop the half-reply
-    // (nothing of it is recorded, so the history stays as it was and
-    // no tool call is left half-made). Where the engine can go on
-    // with less, the next request asks for a level down or for no
-    // thinking, and a stop for the length lowers every request after
-    // it; on any other request the same one goes again with a note,
-    // and a second stop in a row ends the turn incomplete. The text it
-    // streamed first is marked a draft, as a broken stream's is; a
-    // call it had begun never ran.
-    let thinking_stop = match &run_stop {
-        Some(StreamStop::ThinkingTooLong { thought, limit }) => Some(ThinkingStop::PastLimit {
-            thought: *thought,
-            limit: *limit,
-        }),
-        Some(StreamStop::ThinkingRepeated { thought, looped }) => Some(ThinkingStop::Repeated {
-            thought: *thought,
-            looped: *looped,
-        }),
-        Some(StreamStop::TextRepeated { .. } | StreamStop::Cut(_)) | None => None,
-    };
-    if let Some(stop) = thinking_stop {
-        return ControlFlow::Break(recover_thinking_stop(run, iteration_n, stop, &text_buf).await);
-    }
-
-    // The reply started repeating itself and the stream was stopped:
-    // the text is already cut back to where the loop began, and the
-    // reply goes on as a finished one.
-    if let Some(StreamStop::TextRepeated { dropped, bytes }) = run_stop {
-        tracing::warn!(
-            run_id = %run.state.run_id,
-            step = iteration_n,
-            dropped,
-            bytes,
-            "the reply repeated itself; stopped it and dropped the loop"
-        );
-        run.events
-            .send(RunEvent::RepeatCut { dropped, bytes })
-            .await;
-    }
-
-    // Reactive overflow recovery: the server rejected the request for
-    // length (our window estimate was too high, or proactive shedding
-    // didn't fire). Shed every stale tool-result body and retry this
-    // iteration. With nothing left to shed, compact the saved
-    // conversation once, as a refusal before sending would, and retry; past
-    // that the overflow is irreducible: propagate it rather than spin.
-    // The carried conversation is weighed as it was sent: nothing
-    // shed it, so a shed copy would call a pass not worth it where
-    // the retry is the same request again.
-    // Every retry in this loop (this one, the thinking cut, the
-    // broken-stream re-send) `continue`s to the top, which begins
-    // another iteration: a retry spends one of the turn's
-    // `max_iterations`, so the cap bounds the run loop's requests
-    // (not a transport's own retries, nor the summary call). Only a
-    // request rebuilt before it is sent (the in-turn compaction of a
-    // refusal) shares its iteration.
-    if matches!(
-        &stream_result,
-        Err(AgentError::Model(model::ModelError::ContextOverflow { .. }))
-    ) {
-        // The refused request took its tool choice: the retry asks the
-        // same (a recovering turn's `Required`, say).
-        run.state.next_tool_choice = run.state.last_tool_choice;
-        run.state.once_ceiling = run.state.last_once_ceiling;
-        // The stubs invite a re-run, once: the guards forget each call
-        // the first time its result is shed.
-        let shed = run
-            .history
-            .shed_tail_tool_results(0, &mut |shed| run.state.memory.on_shed(shed));
-        if !shed.is_empty() {
-            tracing::warn!(
-                "subagent context overflow; shed stale tool results and retrying iteration"
-            );
-            return ControlFlow::Break(LoopStep::Again);
-        }
-        if run.state.in_turn_pass.is_open()
-            && run.history.carried_is_larger_unshed()
-            && compact_in_turn(run).await
-        {
-            tracing::warn!(
-                "context overflow with nothing to shed; compacted the saved conversation and retrying iteration"
-            );
-            return ControlFlow::Break(LoopStep::Again);
-        }
-    }
+    } = reply;
 
     // The report the turn is asked for when it is out of steps
     // (`final_report`): its text is the turn's last message and the
