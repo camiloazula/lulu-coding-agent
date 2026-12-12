@@ -10,7 +10,7 @@ use std::sync::Arc;
 use capabilities_core::jobs::{Finished, JobBoard, JobInfo};
 use model::Usage;
 
-use super::event_sink::Events;
+use super::open_run::OpenRun;
 use super::{Deps, Runner, TypedOutput};
 
 /// How many of its last lines a job that ended unreported is shown with.
@@ -107,38 +107,6 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         JobBoard::existing(&context.session_state)
     }
 
-    /// A one-shot run is over: the process ends with it, so a job still
-    /// running is stopped now, with what it ran and how long, and the
-    /// notice goes to the log and the trace. The model gave its answer
-    /// already, and its one hold for the job (`handle_terminal_text`) too.
-    pub(super) async fn end_one_shot_job(
-        &self,
-        deps: &D,
-        state: &super::run_state::RunState,
-        events: &Events<O>,
-    ) {
-        let Some(board) = self.job_board(deps, state.iteration, &state.total_usage, &state.run_id)
-        else {
-            return;
-        };
-        if !board.is_one_shot() {
-            return;
-        }
-        let Some(job) = board.running() else {
-            return;
-        };
-        let text = one_shot_end_text(&job);
-        tracing::warn!(run_id = %state.run_id, job = job.id, "{text}");
-        board.stop().await;
-        events
-            .send(super::RunEvent::Nudged {
-                kind: crate::NudgeKind::JobStopped,
-                text: Some(text),
-                calls: Vec::new(),
-            })
-            .await;
-    }
-
     /// Whether a job ended since `memory` last looked.
     pub(super) fn jobs_ended(
         &self,
@@ -151,6 +119,32 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         self.job_board(deps, step, usage, run_id)
             .is_some_and(|board| memory.jobs_ended(board.ended()))
     }
+}
+
+/// A one-shot run is over: the process ends with it, so a job still
+/// running is stopped now, with what it ran and how long, and the
+/// notice goes to the log and the trace. The model gave its answer
+/// already, and its one hold for the job (`handle_terminal_text`) too.
+pub(super) async fn end_one_shot_job<D: Deps, O: TypedOutput>(run: &OpenRun<'_, D, O>) {
+    let Some(board) = run.job_board() else {
+        return;
+    };
+    if !board.is_one_shot() {
+        return;
+    }
+    let Some(job) = board.running() else {
+        return;
+    };
+    let text = one_shot_end_text(&job);
+    tracing::warn!(run_id = %run.state.run_id, job = job.id, "{text}");
+    board.stop().await;
+    run.events
+        .send(super::RunEvent::Nudged {
+            kind: crate::NudgeKind::JobStopped,
+            text: Some(text),
+            calls: Vec::new(),
+        })
+        .await;
 }
 
 #[cfg(test)]

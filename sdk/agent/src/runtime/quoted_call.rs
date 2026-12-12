@@ -17,9 +17,9 @@ use std::fmt::Write as _;
 
 use serde_json::Value;
 
-use super::run_state::RunState;
+use super::open_run::OpenRun;
 use super::stream::StreamOutcome;
-use super::{AgentError, Deps, Runner, TypedOutput, TRUNCATED_RESEND_LIMIT};
+use super::{AgentError, Deps, TypedOutput, TRUNCATED_RESEND_LIMIT};
 
 /// lulu's rendering of a call the server parsed, in the form the quote had
 /// (`<function=NAME><parameter=KEY>VALUE</parameter></function>`, not
@@ -71,37 +71,41 @@ pub(super) fn restore_quoted_calls(stream: &mut StreamOutcome) {
     stream.result = Ok(());
 }
 
-impl<D: Deps, O: TypedOutput> Runner<D, O> {
-    /// Whether a call to `name` is a real one: it names a tool the run has
-    /// (one dispatch would run, loaded or not), after the alias resolution
-    /// dispatch applies.
-    pub(super) fn names_a_real_tool(&self, state: &RunState, name: &str) -> bool {
-        let name = self.resolve_tool_name(name);
-        state.valid_tool_names.contains(name) || state.advertised.offers(name)
-    }
+/// Whether a call to `name` is a real one: it names a tool the run has
+/// (one dispatch would run, loaded or not), after the alias resolution
+/// dispatch applies.
+pub(super) fn names_a_real_tool<D: Deps, O: TypedOutput>(
+    run: &OpenRun<'_, D, O>,
+    name: &str,
+) -> bool {
+    let name = run.runner.resolve_tool_name(name);
+    run.state.valid_tool_names.contains(name) || run.state.advertised.offers(name)
+}
 
-    /// Whether `stream` ended in the server's broken-call error (never a
-    /// stream that just ended with a call open) after the model wrote text,
-    /// and none of the calls the server delivered names a tool lulu has: the
-    /// server took text for a call, and the text is the answer. A call to a
-    /// registered tool may be real, even one not loaded yet (a direct call
-    /// still runs it), and a reply with no text has no answer: both are sent
-    /// again. So is a reply with no call delivered, the first time: the server
-    /// keeps a broken real call's text back, and a preamble with nothing after
-    /// it looks the same. Once the resend is spent, the text is the answer.
-    pub(super) fn took_text_for_a_call(&self, stream: &StreamOutcome, state: &RunState) -> bool {
-        let real = |name: &str| self.names_a_real_tool(state, name);
-        matches!(
-            &stream.result,
-            Err(AgentError::Model(model::ModelError::Stream {
-                kind: model::StreamErrorKind::BrokenCall,
-                ..
-            }))
-        ) && !stream.text_buf.trim().is_empty()
-            && stream.calls.iter().all(|call| !real(&call.name))
-            && (!stream.calls.is_empty()
-                || state.budgets.truncated_resends >= TRUNCATED_RESEND_LIMIT)
-    }
+/// Whether `stream` ended in the server's broken-call error (never a
+/// stream that just ended with a call open) after the model wrote text,
+/// and none of the calls the server delivered names a tool lulu has: the
+/// server took text for a call, and the text is the answer. A call to a
+/// registered tool may be real, even one not loaded yet (a direct call
+/// still runs it), and a reply with no text has no answer: both are sent
+/// again. So is a reply with no call delivered, the first time: the server
+/// keeps a broken real call's text back, and a preamble with nothing after
+/// it looks the same. Once the resend is spent, the text is the answer.
+pub(super) fn took_text_for_a_call<D: Deps, O: TypedOutput>(
+    run: &OpenRun<'_, D, O>,
+    stream: &StreamOutcome,
+) -> bool {
+    let real = |name: &str| names_a_real_tool(run, name);
+    matches!(
+        &stream.result,
+        Err(AgentError::Model(model::ModelError::Stream {
+            kind: model::StreamErrorKind::BrokenCall,
+            ..
+        }))
+    ) && !stream.text_buf.trim().is_empty()
+        && stream.calls.iter().all(|call| !real(&call.name))
+        && (!stream.calls.is_empty()
+            || run.state.budgets.truncated_resends >= TRUNCATED_RESEND_LIMIT)
 }
 
 #[cfg(test)]

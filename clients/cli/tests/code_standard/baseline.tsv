@@ -891,7 +891,7 @@ foreign-impl	sdk/agent::AgentBundle	2
 foreign-impl	sdk/agent::FinishVeto	1
 foreign-impl	sdk/agent::NodeStatus	1
 foreign-impl	sdk/agent::Outcome	1
-foreign-impl	sdk/agent::Runner	14
+foreign-impl	sdk/agent::Runner	10
 foreign-impl	sdk/agent::RunnerBuilder	1
 foreign-impl	sdk/agent::StreamFilter	1
 foreign-impl	sdk/agent::Trace	1
