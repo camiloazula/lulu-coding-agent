@@ -491,8 +491,7 @@ pub(super) async fn tell_thinking_stopped<D: Deps, O: TypedOutput>(
     run.history
         .push(model::Message::assistant_text(model::NO_OUTPUT));
     super::finish::nudge(
-        &run.events,
-        &mut run.history,
+        run,
         crate::NudgeKind::ThinkingStopped,
         stop.note(!run.state.continued_text.is_empty()),
     )

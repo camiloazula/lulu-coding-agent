@@ -4,13 +4,12 @@ use model::{Message, StopReason, ToolChoice};
 use super::bounce;
 use super::capability_set::FinishVeto;
 use super::context::{run_after_finish, run_before_finish, run_finish_notes};
-use super::event_sink::Events;
 use super::incomplete::{first_line, promised_action, IncompleteReason, TurnIncomplete};
 use super::lifecycle::{append_history_event, truncate_for_history};
 use super::open_run::OpenRun;
 use super::stream::StreamedCall;
 use super::tool_recovery::{announces_action, looks_like_tool_call, StallSignal};
-use super::turn_history::{backfill_placeholder, pair_superseded, TurnHistory};
+use super::turn_history::{backfill_placeholder, pair_superseded};
 use super::{
     AgentError, Deps, RunEvent, TypedOutput, FINISH_RETRY_LIMIT, MALFORMED_TOOL_RETRY_LIMIT,
     MAX_TOKENS_CONTINUE_LIMIT, RUN_LOOP_NAME, STALL_NUDGE_LIMIT, STALL_PROGRESS_CALLS,
@@ -35,16 +34,15 @@ pub(super) const EMPTY_REPLY_NUDGE: &str =
 /// on, and say so ([`RunEvent::Nudged`]): the trace shows it, as the model is
 /// sent it (redacted). What is added, and when, is the guard's; this only
 /// tells.
-pub(super) async fn nudge<O>(
-    events: &Events<O>,
-    history: &mut TurnHistory,
+pub(super) async fn nudge<D: Deps, O: TypedOutput>(
+    run: &mut OpenRun<'_, D, O>,
     kind: crate::NudgeKind,
     text: String,
 ) {
     let mut shown = text.clone();
     redaction::scrub_text(&mut shown);
-    history.push_notice(kind.id(), &text);
-    events
+    run.history.push_notice(kind.id(), &text);
+    run.events
         .send(RunEvent::Nudged {
             kind,
             text: Some(shown),
@@ -58,8 +56,8 @@ pub(super) async fn nudge<O>(
 /// next request is the one it would have been ([`RunEvent::Nudged`]). `text`
 /// goes to the trace, which keeps payloads only where they are asked for; the
 /// log gets `logged`, which names the jobs and holds no output of theirs.
-pub(super) async fn note<O>(
-    events: &Events<O>,
+pub(super) async fn note<D: Deps, O: TypedOutput>(
+    run: &OpenRun<'_, D, O>,
     kind: crate::NudgeKind,
     text: String,
     logged: &str,
@@ -69,7 +67,7 @@ pub(super) async fn note<O>(
     let mut logged = logged.to_string();
     redaction::scrub_text(&mut logged);
     tracing::info!(kind = ?kind, "{logged}");
-    events
+    run.events
         .send(RunEvent::Nudged {
             kind,
             text: Some(shown),
@@ -145,8 +143,7 @@ pub(super) async fn handle_terminal_text<D: Deps, O: TypedOutput>(
             // placeholder so the transcript replays cleanly.
             backfill_placeholder(&mut run.history);
             nudge(
-                &run.events,
-                &mut run.history,
+                run,
                 crate::NudgeKind::StructuredRepair,
                 format!(
                     "You must call the `{finish_tool}` tool with your final \
@@ -205,7 +202,7 @@ pub(super) async fn handle_terminal_text<D: Deps, O: TypedOutput>(
         } else {
             (crate::NudgeKind::LengthContinue, MAX_TOKENS_CONTINUE_NUDGE)
         };
-        nudge(&run.events, &mut run.history, kind, text.to_string()).await;
+        nudge(run, kind, text.to_string()).await;
         return TerminalAction::Continue;
     }
     // The cut-off prefix belongs to this reply only: taking it leaves every
@@ -235,8 +232,7 @@ pub(super) async fn handle_terminal_text<D: Deps, O: TypedOutput>(
         // rejected by some providers.
         backfill_placeholder(&mut run.history);
         nudge(
-            &run.events,
-            &mut run.history,
+            run,
             crate::NudgeKind::MalformedCall,
             format!(
                 "Your last message looks like a tool call written as text, so nothing ran. \
@@ -278,13 +274,7 @@ pub(super) async fn handle_terminal_text<D: Deps, O: TypedOutput>(
         record_stall(run, signal, &text).await;
         // A `ToolUse` stop can carry no text at all.
         backfill_placeholder(&mut run.history);
-        nudge(
-            &run.events,
-            &mut run.history,
-            signal.nudge_kind(),
-            signal.nudge().to_string(),
-        )
-        .await;
+        nudge(run, signal.nudge_kind(), signal.nudge().to_string()).await;
         return TerminalAction::Continue;
     }
 
@@ -300,8 +290,7 @@ pub(super) async fn handle_terminal_text<D: Deps, O: TypedOutput>(
         // Give it a placeholder so the transcript stays valid.
         backfill_placeholder(&mut run.history);
         nudge(
-            &run.events,
-            &mut run.history,
+            run,
             crate::NudgeKind::EmptyReply,
             EMPTY_REPLY_NUDGE.to_string(),
         )
@@ -318,7 +307,7 @@ pub(super) async fn handle_terminal_text<D: Deps, O: TypedOutput>(
         // not told, and is not reopened for it.
         if !news.other.is_empty() {
             note(
-                &run.events,
+                run,
                 crate::NudgeKind::JobEndedEarlier,
                 super::job_news::ended_text(&news.other),
                 &super::job_news::ended_log(&news.other),
@@ -328,8 +317,7 @@ pub(super) async fn handle_terminal_text<D: Deps, O: TypedOutput>(
         if !news.own.is_empty() {
             backfill_placeholder(&mut run.history);
             nudge(
-                &run.events,
-                &mut run.history,
+                run,
                 crate::NudgeKind::JobEnded,
                 super::job_news::ended_text(&news.own),
             )
@@ -344,8 +332,7 @@ pub(super) async fn handle_terminal_text<D: Deps, O: TypedOutput>(
                 run.state.job_answer_held = true;
                 backfill_placeholder(&mut run.history);
                 nudge(
-                    &run.events,
-                    &mut run.history,
+                    run,
                     crate::NudgeKind::JobRunning,
                     super::job_news::running_text(&job),
                 )
@@ -547,8 +534,7 @@ pub(super) async fn handle_return_output<D: Deps, O: TypedOutput>(
                     finish_tool,
                 ));
                 nudge(
-                    &run.events,
-                    &mut run.history,
+                    run,
                     crate::NudgeKind::SchemaRepair,
                     format!(
                         "Your `{finish_tool}` call did not match the required JSON \

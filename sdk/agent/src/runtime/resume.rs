@@ -22,6 +22,7 @@ use model::{CallDecision, Decision, Message, Part, Role};
 
 use super::open_run::OpenRun;
 use super::stream::StreamedCall;
+use super::tool_calls::{run_tool_calls, settle_batch};
 use super::{AgentError, Deps, TypedOutput};
 
 /// One unanswered tool call at the end of a history.
@@ -139,32 +140,8 @@ pub(super) async fn run_resumed_calls<D: Deps, O: TypedOutput>(
             StreamedCall::whole(call.id.clone(), last.name.clone(), last.args.to_string())
         })
         .collect();
-    let batch = run
-        .runner
-        .run_tool_calls(
-            &run.deps,
-            iteration_n,
-            &run.state.total_usage,
-            &span,
-            &run.events,
-            &calls,
-            &mut run.state.memory,
-            &mut run.state.gathering,
-            &mut run.state.edit_streaks,
-            &run.state.advertised,
-            &run.state.run_id,
-            &plan.decisions,
-        )
-        .await;
-    run.runner
-        .settle_batch(
-            &run.deps,
-            &mut run.state,
-            &mut run.history,
-            batch,
-            &run.events,
-        )
-        .await
+    let batch = run_tool_calls(run, &calls, &plan.decisions, &span).await;
+    settle_batch(run, batch).await
 }
 
 #[cfg(test)]
