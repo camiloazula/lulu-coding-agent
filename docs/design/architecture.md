@@ -50,8 +50,8 @@ The seam to understand first is **agent -> capabilities**.
     transcript, runs a turn over it (`AgentBundle::run_turn`), records the
     durable pair (`record_turn`, `save_turn`), measures the context gauge, and
     prepares compaction passes.
-  - `bundle.rs` - assembles the runner and the capabilities into an
-    `AgentBundle`.
+  - `bundle.rs` - the `AgentBundle`: the runner and the capabilities, as
+    `bundle/build.rs` assembles them (`build_agent`).
   - `runtime.rs` - the run loop: `Runner`/`RunnerBuilder` plus `run_loop::drive`
     (turn loop, tool dispatch, structured-output repair), streaming `RunEvent`s.
     `Runner::run_request` with a `RunRequest::resume` continues a deferred
