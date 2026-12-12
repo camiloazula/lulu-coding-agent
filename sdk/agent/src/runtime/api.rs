@@ -5,7 +5,7 @@ use tracing::Instrument;
 use model::{CallDecision, Message, Model, Part, Usage};
 
 use super::event_sink::Events;
-use super::run_loop::RunInput;
+use super::open_run::RunInput;
 use super::{
     AgentError, AgentResult, CapabilitySet, Deps, RunEnd, RunEvent, RunStream, Runner,
     RunnerBuilder, TypedOutput,
@@ -213,7 +213,9 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         // Poll the run loop and its event drain in one future tree. Cancellation
         // now drops the model/tool future directly; there is no nested spawned
         // task whose abort could outlive the agent's joined turn task.
-        let run_loop = self.run_loop(deps, input, history.to_vec(), Events::new(tx));
+        // On the heap: the loop holds the whole open run, and a caller's
+        // future that held it inline would be as large.
+        let run_loop = Box::pin(self.run_loop(deps, input, history.to_vec(), Events::new(tx)));
         let drain_events = async {
             while let Some(event) = rx.recv().await {
                 match event {
