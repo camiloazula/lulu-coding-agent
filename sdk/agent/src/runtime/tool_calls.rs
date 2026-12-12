@@ -13,11 +13,14 @@ use model::{Decision, DeferredCall, Message, Part, Role};
 
 use super::call_memory::{CallMemory, SameBody, Settling};
 use super::context::tool_hooks_skip;
+use super::cut_reply::CutEnding;
 use super::ending::{Ending, LoopStep};
 use super::final_report::{begin_report, ReportFor};
+use super::finish::end_incomplete;
 use super::gathering::Call;
 use super::job_news::jobs_ended;
 use super::open_run::OpenRun;
+use super::reply::Reply;
 use super::run_state::Advertised;
 use super::stream::StreamedCall;
 use super::tool_dispatch::{
@@ -1087,6 +1090,45 @@ pub(super) struct ToolBatch {
     pub(super) refused: usize,
     pub(super) ran: usize,
     pub(super) deferred: Vec<DeferredCall>,
+}
+
+/// Run the reply's calls and settle the batch. Phase 4 — dispatch this
+/// turn's tool calls (the two dedup guards, the work-ledger record, and the
+/// gathering streak all live in [`run_tool_calls`]). The calls that arrived
+/// whole of a cut reply have then run and their results are in: now the
+/// model is told what was cut, or, for the second cut in a row, the turn
+/// ends incomplete with those results kept.
+pub(super) async fn run_calls<D: Deps>(run: &mut OpenRun<'_, D>, reply: Reply) -> LoopStep {
+    let Reply {
+        span: iter_span,
+        calls,
+        cut_ending,
+        ..
+    } = reply;
+    let batch = run_tool_calls(run, &calls, &HashMap::new(), &iter_span).await;
+
+    if let Some(last) = calls.last() {
+        run.state.last_tool = resolve_tool_name(run.runner, &last.name).to_string();
+    }
+
+    if let ControlFlow::Break(step) = settle_batch(run, batch).await {
+        return step;
+    }
+
+    if let Some(CutEnding {
+        ending,
+        note,
+        spent,
+    }) = cut_ending
+    {
+        if spent {
+            return LoopStep::End(Ending::Incomplete(end_incomplete(run, ending).await));
+        }
+        if run.state.reporting.is_none() {
+            super::finish::nudge(run, crate::NudgeKind::CallCut, note).await;
+        }
+    }
+    LoopStep::Again
 }
 
 #[cfg(test)]

@@ -4,8 +4,10 @@
 use model::StopReason;
 
 use super::cut_reply::{CutEnding, CutKind};
+use super::open_run::OpenRun;
+use super::request::build_assistant_message;
 use super::stream::{StreamStop, StreamedCall};
-use super::AgentError;
+use super::{AgentError, Deps};
 
 /// One iteration's reply, from the request that asked for it to what it
 /// leads to.
@@ -30,7 +32,41 @@ pub(super) struct Reply {
     pub(super) cut_ending: Option<CutEnding>,
 }
 
+/// What a recorded reply leads to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ReplyKind {
+    /// No tool calls: the turn ends on the text, or goes again, by the
+    /// free-text end policies ([`super::finish::finish_text`]).
+    Text,
+    /// A call to the structured-output finish tool (`_return_output`), at
+    /// this index of the calls. It is terminal: when the model calls it
+    /// (possibly alongside real tools in the same assistant turn), the
+    /// structured output supersedes everything else this turn. Detect it up
+    /// front so we (a) honor it as terminal on success and (b) keep the
+    /// transcript valid on the repair path — every just-pushed `ToolCall` must
+    /// get a matching `ToolResult` before the next request, or the assistant
+    /// turn carries orphaned `tool_use` parts and the next request 400s.
+    /// Sibling real-tool calls are not executed; they're marked superseded
+    /// so their pairing is satisfied without running side effects we'd then
+    /// have to reconcile with the final output.
+    Finish(usize),
+    /// Tool calls to run ([`super::tool_calls::run_calls`]).
+    Calls,
+}
+
 impl Reply {
+    /// What the reply leads to, `finish_tool` being the structured-output
+    /// finish tool's name.
+    pub(super) fn kind(&self, finish_tool: &str) -> ReplyKind {
+        if self.calls.is_empty() {
+            return ReplyKind::Text;
+        }
+        match self.calls.iter().position(|call| call.name == finish_tool) {
+            Some(index) => ReplyKind::Finish(index),
+            None => ReplyKind::Calls,
+        }
+    }
+
     /// How the reply was cut while a call was being written, if it was (see
     /// `cut_reply`).
     pub(super) fn cut_kind(&self) -> Option<CutKind> {
@@ -40,5 +76,23 @@ impl Reply {
             self.stop.as_ref(),
             !self.calls.is_empty(),
         )
+    }
+}
+
+/// Assemble the assistant message for this completed turn from the
+/// accumulated thinking/text/tool-call stream state (see
+/// [`build_assistant_message`]): the reply's text and thinking go into the
+/// history. A reply with calls means the model moved on to a tool call:
+/// text cut off at the length limit before it is no longer the start of an
+/// answer, and an answer it gives next comes after more work than a
+/// sent-back one's rewrite (`bounce`).
+pub(super) fn record_reply<D: Deps>(run: &mut OpenRun<'_, D>, reply: &mut Reply) {
+    let thinking = std::mem::take(&mut reply.thinking);
+    let text = std::mem::take(&mut reply.text);
+    run.history
+        .push(build_assistant_message(thinking, text, &reply.calls));
+    if !reply.calls.is_empty() {
+        run.state.continued_text.clear();
+        run.state.sent_back.moved_on();
     }
 }

@@ -18,9 +18,11 @@ use std::fmt::Write as _;
 use serde_json::Value;
 
 use super::open_run::OpenRun;
-use super::stream::StreamOutcome;
+use super::reply::Reply;
+use super::stream::{StreamOutcome, StreamedCall};
 use super::tool_dispatch::resolve_tool_name;
-use super::{AgentError, Deps, TRUNCATED_RESEND_LIMIT};
+use super::tool_recovery::recover_tool_call;
+use super::{AgentError, Deps, RECOVERED_CALL_LIMIT, TRUNCATED_RESEND_LIMIT};
 
 /// lulu's rendering of a call the server parsed, in the form the quote had
 /// (`<function=NAME><parameter=KEY>VALUE</parameter></function>`, not
@@ -101,6 +103,31 @@ pub(super) fn took_text_for_a_call<D: Deps>(run: &OpenRun<'_, D>, stream: &Strea
         && stream.calls.iter().all(|call| !real(&call.name))
         && (!stream.calls.is_empty()
             || run.state.budgets.truncated_resends >= TRUNCATED_RESEND_LIMIT)
+}
+
+/// Tolerant text-tool-call recovery: a weak model sometimes emits a
+/// tool call as TEXT (`<tool_call>{…}</tool_call>` or a fenced `json`
+/// block) instead of via the tool-call API, which would otherwise
+/// dead-end the turn. If this terminal turn has no real tool calls but
+/// its text carries a call to a KNOWN tool, synthesize it into the
+/// stream state so `build_assistant_message` records a proper `ToolCall`
+/// part (kept paired with its result) and the normal dispatch path
+/// runs. Bounded by `RECOVERED_CALL_LIMIT`.
+/// Not for text with a quoted call put back in it (`quoted_call`):
+/// the server took that for a call and it was not one, so it is
+/// not recovered into one either.
+pub(super) fn recover_text_call<D: Deps>(run: &mut OpenRun<'_, D>, mut reply: Reply) -> Reply {
+    if reply.calls.is_empty()
+        && !run.state.call_text_restored
+        && run.state.recovered_calls < RECOVERED_CALL_LIMIT
+    {
+        if let Some((name, args)) = recover_tool_call(&reply.text, &run.state.valid_tool_names) {
+            run.state.recovered_calls += 1;
+            let id = format!("recovered-{}", run.state.recovered_calls);
+            reply.calls.push(StreamedCall::whole(id, name, args));
+        }
+    }
+    reply
 }
 
 #[cfg(test)]

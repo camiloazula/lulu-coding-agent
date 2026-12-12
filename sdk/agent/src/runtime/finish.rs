@@ -8,7 +8,7 @@ use super::ending::{AnsweredBy, Ending, FailedAt, LoopStep};
 use super::incomplete::{first_line, promised_action, IncompleteReason, TurnIncomplete};
 use super::lifecycle::{append_history_event, truncate_for_history};
 use super::open_run::OpenRun;
-use super::stream::StreamedCall;
+use super::reply::Reply;
 use super::tool_recovery::{announces_action, looks_like_tool_call, StallSignal};
 use super::turn_history::{backfill_placeholder, pair_superseded};
 use super::{
@@ -74,7 +74,7 @@ pub(super) async fn note<D: Deps>(
 }
 
 /// Handle a terminal turn that ended with NO tool calls — the free-text
-/// terminal-end policies, in order, collapsed onto a small returned enum:
+/// terminal-end policies, in order:
 /// structured-no-call repair, length-limit continuation, malformed-tool
 /// retry, stall nudge, empty-turn nudge, `before_finish` veto, then the
 /// final decode. Each spends its own counter in `state.budgets`. A retry
@@ -84,10 +84,8 @@ pub(super) async fn note<D: Deps>(
 /// whose one retry is spent ends it incomplete.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) async fn handle_terminal_text<D: Deps>(
-    run: &mut OpenRun<'_, D>,
-    last_stop: Option<StopReason>,
-) -> LoopStep {
+pub(super) async fn finish_text<D: Deps>(run: &mut OpenRun<'_, D>, reply: Reply) -> LoopStep {
+    let last_stop = reply.last_stop;
     let finish_tool = run.runner.finish_tool_name;
     let iteration_n = run.state.iteration;
     let run_id = run.state.run_id.clone();
@@ -391,14 +389,15 @@ pub(super) async fn handle_terminal_text<D: Deps>(
 /// just-pushed `ToolCall` (the finish call carries the reason; siblings are
 /// superseded) so the transcript stays valid, pushes the retry nudge, and
 /// goes round [`LoopStep::Again`]. `ret` is where the
-/// `_return_output` call the caller located is in `calls`.
+/// `_return_output` call the caller located is in the reply's calls.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) async fn handle_return_output<D: Deps>(
+pub(super) async fn finish_structured<D: Deps>(
     run: &mut OpenRun<'_, D>,
-    last_stop: Option<StopReason>,
-    calls: &[StreamedCall],
+    reply: Reply,
     ret: usize,
 ) -> LoopStep {
+    let last_stop = reply.last_stop;
+    let calls = reply.calls.as_slice();
     let finish_tool = run.runner.finish_tool_name;
     let ret_id = calls[ret].id.as_str();
     let args_str = &calls[ret].args;

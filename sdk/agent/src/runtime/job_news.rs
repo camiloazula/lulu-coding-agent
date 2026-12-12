@@ -100,7 +100,7 @@ pub(super) fn jobs_ended<D: Deps>(run: &mut OpenRun<'_, D>) -> bool {
 /// A one-shot run is over: the process ends with it, so a job still
 /// running is stopped now, with what it ran and how long, and the
 /// notice goes to the log and the trace. The model gave its answer
-/// already, and its one hold for the job (`handle_terminal_text`) too.
+/// already, and its one hold for the job (`finish_text`) too.
 pub(super) async fn end_one_shot_job<D: Deps>(run: &OpenRun<'_, D>) {
     let Some(board) = run.job_board() else {
         return;

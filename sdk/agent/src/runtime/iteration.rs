@@ -53,7 +53,7 @@ pub(super) async fn request_reply<D: Deps>(
 /// Build and consume one model iteration, including its telemetry span and
 /// run-level usage accounting: the iteration's span and what its stream
 /// held, or the end of the run when no request could be built. Terminal
-/// policy and tool dispatch remain in the outer loop.
+/// policy and tool dispatch are later stages of the iteration.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(super) async fn process_iteration<D: Deps>(
     run: &mut OpenRun<'_, D>,
