@@ -695,7 +695,7 @@ stands in for them ([weak-model guards](weak-model-guards.md#lulus-notes-wear-on
 so the same lines, from the same digest of every run that worked on the question,
 go into that note too. A later turn reads the marker in the history. The lines
 are listed with any marker tag in them made inert, and
-`conversation/tests.rs` pins the marker's bound and that it uses only listed tags.
+`conversation/tests/markup.rs` pins the marker's bound and that it uses only listed tags.
 
 Memory's recall puts the session's task state and its spills back in front of
 the model before every request after a resume, less what the request already
