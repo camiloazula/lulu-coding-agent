@@ -69,6 +69,7 @@ mod stream;
 mod stream_break;
 mod stream_watch;
 mod thinking_stop;
+mod tool_batch;
 mod tool_calls;
 mod tool_dispatch;
 mod tool_gate;
