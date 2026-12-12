@@ -1,4 +1,3 @@
-use tokio::sync::mpsc;
 use tracing::Instrument;
 
 use std::collections::HashMap;
@@ -13,6 +12,7 @@ use capabilities_core::{history, with_note, ShellScope, ToolIdentity};
 use model::{Decision, DeferredCall, Message, Part, Role, Usage};
 
 use super::call_memory::{CallMemory, SameBody, Settling};
+use super::event_sink::Events;
 use super::final_report::ReportFor;
 use super::gathering::{Call, Gathering};
 use super::poison::EditStreaks;
@@ -233,7 +233,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         iteration_n: u32,
         total_usage: &Usage,
         iter_span: &tracing::Span,
-        tx: &mpsc::Sender<RunEvent<O>>,
+        events: &Events<O>,
         calls: &[StreamedCall],
         memory: &mut CallMemory,
         gathering: &mut Gathering,
@@ -288,7 +288,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                     // without dispatching.
                     let err_result = error_result(format!("invalid tool arguments: {e}"));
                     self.emit_synthetic_error(
-                        tx,
+                        events,
                         &mut tool_results,
                         id,
                         name,
@@ -372,7 +372,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                     let err_result = error_result(format!("denied: {reason}"));
                     // A caller's deny is a permission answer, not a guard.
                     self.emit_synthetic_error(
-                        tx,
+                        events,
                         &mut tool_results,
                         id,
                         name,
@@ -464,7 +464,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                     gathering.refused();
                     let err_result = error_result(refusal);
                     self.emit_synthetic_error(
-                        tx,
+                        events,
                         &mut tool_results,
                         id,
                         name,
@@ -482,7 +482,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             if let Some(refusal) = edit_streaks.refusal(identity, &args) {
                 refused += 1;
                 self.emit_synthetic_error(
-                    tx,
+                    events,
                     &mut tool_results,
                     id,
                     name,
@@ -516,7 +516,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                     refused += 1;
                     let err_result = error_result(poll_refusal(&path, job.id));
                     self.emit_synthetic_error(
-                        tx,
+                        events,
                         &mut tool_results,
                         id,
                         name,
@@ -532,7 +532,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                 refused += 1;
                 let err_result = error_result(repeat_refusal(name, memory.summary_of(&call_sig)));
                 self.emit_synthetic_error(
-                    tx,
+                    events,
                     &mut tool_results,
                     id,
                     name,
@@ -572,7 +572,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                     id,
                     name,
                     &mut args,
-                    tx,
+                    events,
                     advertised,
                     run_id,
                     decision,
@@ -1014,7 +1014,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         state: &mut RunState,
         history: &mut TurnHistory,
         batch: ToolBatch,
-        tx: &mpsc::Sender<RunEvent<O>>,
+        events: &Events<O>,
     ) -> ControlFlow<()> {
         let batch_ran = batch.ran;
         // A whole iteration of refused repeats, several times over, is a
@@ -1058,8 +1058,8 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                 history::HistoryKind::TurnDeferred,
                 format!("{count} tool call(s) await a decision: {names}"),
             ));
-            let _ = tx.send(RunEvent::Deferred(batch.deferred)).await;
-            let _ = tx
+            events.send(RunEvent::Deferred(batch.deferred)).await;
+            events
                 .send(RunEvent::Done {
                     usage: state.total_usage.clone(),
                 })
@@ -1071,7 +1071,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             // Not the end of the turn yet: the model is asked, with its tools
             // withdrawn, for a report of what it did (`final_report`).
             let streak = state.refused_streak;
-            self.begin_report(state, history, ReportFor::RepeatLoop { streak }, tx)
+            self.begin_report(state, history, ReportFor::RepeatLoop { streak }, events)
                 .await;
             return ControlFlow::Continue(());
         }
@@ -1097,7 +1097,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         // via `_return_output` isn't pushed into a prose-only turn.
         if let Some((made, left)) = state.gathering.notice() {
             super::finish::nudge(
-                tx,
+                events,
                 history,
                 crate::NudgeKind::Gathering,
                 no_progress_notice(made, left),
@@ -1109,7 +1109,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         // drop what it read this turn, to answer with what it has.
         if state.memory.take_reads_shed() {
             super::finish::nudge(
-                tx,
+                events,
                 history,
                 crate::NudgeKind::ReadsShed,
                 READS_SHED_NOTICE.to_string(),
@@ -1125,7 +1125,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             if !news.other.is_empty() {
                 // An earlier run's job: noted, never said to the model.
                 super::finish::note(
-                    tx,
+                    events,
                     crate::NudgeKind::JobEndedEarlier,
                     super::job_news::ended_text(&news.other),
                     &super::job_news::ended_log(&news.other),
@@ -1134,7 +1134,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             }
             if !news.own.is_empty() {
                 super::finish::nudge(
-                    tx,
+                    events,
                     history,
                     crate::NudgeKind::JobEnded,
                     super::job_news::ended_text(&news.own),

@@ -1,10 +1,9 @@
-use tokio::sync::mpsc;
-
 use capabilities_core::history;
 use model::{Message, StopReason, ToolChoice, Usage};
 
 use super::bounce;
 use super::capability_set::FinishVeto;
+use super::event_sink::Events;
 use super::incomplete::{first_line, promised_action, IncompleteReason, TurnIncomplete};
 use super::lifecycle::{append_history_event, truncate_for_history};
 use super::run_state::{RetryBudgets, RunState};
@@ -37,7 +36,7 @@ pub(super) const EMPTY_REPLY_NUDGE: &str =
 /// sent it (redacted). What is added, and when, is the guard's; this only
 /// tells.
 pub(super) async fn nudge<O>(
-    tx: &mpsc::Sender<RunEvent<O>>,
+    events: &Events<O>,
     history: &mut TurnHistory,
     kind: crate::NudgeKind,
     text: String,
@@ -45,7 +44,7 @@ pub(super) async fn nudge<O>(
     let mut shown = text.clone();
     redaction::scrub_text(&mut shown);
     history.push_notice(kind.id(), &text);
-    let _ = tx
+    events
         .send(RunEvent::Nudged {
             kind,
             text: Some(shown),
@@ -60,7 +59,7 @@ pub(super) async fn nudge<O>(
 /// goes to the trace, which keeps payloads only where they are asked for; the
 /// log gets `logged`, which names the jobs and holds no output of theirs.
 pub(super) async fn note<O>(
-    tx: &mpsc::Sender<RunEvent<O>>,
+    events: &Events<O>,
     kind: crate::NudgeKind,
     text: String,
     logged: &str,
@@ -70,7 +69,7 @@ pub(super) async fn note<O>(
     let mut logged = logged.to_string();
     redaction::scrub_text(&mut logged);
     tracing::info!(kind = ?kind, "{logged}");
-    let _ = tx
+    events
         .send(RunEvent::Nudged {
             kind,
             text: Some(shown),
@@ -134,7 +133,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         state: &mut RunState,
         last_stop: Option<StopReason>,
         history: &mut TurnHistory,
-        tx: &mpsc::Sender<RunEvent<O>>,
+        events: &Events<O>,
         use_structured: bool,
         finish_tool: &str,
     ) -> TerminalAction {
@@ -156,7 +155,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                 // placeholder so the transcript replays cleanly.
                 backfill_placeholder(history);
                 nudge(
-                    tx,
+                    events,
                     history,
                     crate::NudgeKind::StructuredRepair,
                     format!(
@@ -168,7 +167,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                 return TerminalAction::Continue;
             }
             let err = AgentError::OutputParse(format!("model did not call {finish_tool}"));
-            let _ = tx.send(RunEvent::Error(err)).await;
+            events.send(RunEvent::Error(err)).await;
             return TerminalAction::Abort(AgentError::OutputParse(format!(
                 "model did not call {finish_tool}"
             )));
@@ -191,7 +190,9 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                     promised: String::new(),
                     recovery_spent: state.recovering,
                 };
-                return self.end_incomplete(tx, total_usage, run_id, ending).await;
+                return self
+                    .end_incomplete(events, total_usage, run_id, ending)
+                    .await;
             }
             state.budgets.max_tokens_continues += 1;
             // Only reasoning was written: nothing to continue, and the same
@@ -215,7 +216,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             } else {
                 (crate::NudgeKind::LengthContinue, MAX_TOKENS_CONTINUE_NUDGE)
             };
-            nudge(tx, history, kind, text.to_string()).await;
+            nudge(events, history, kind, text.to_string()).await;
             return TerminalAction::Continue;
         }
         // The cut-off prefix belongs to this reply only: taking it leaves every
@@ -247,7 +248,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             // rejected by some providers.
             backfill_placeholder(history);
             nudge(
-                tx,
+                events,
                 history,
                 crate::NudgeKind::MalformedCall,
                 format!(
@@ -282,7 +283,9 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                     promised: promised_action(&text),
                     recovery_spent: state.recovering,
                 };
-                return self.end_incomplete(tx, total_usage, run_id, ending).await;
+                return self
+                    .end_incomplete(events, total_usage, run_id, ending)
+                    .await;
             }
             budgets.stall_nudges += 1;
             budgets.ran_since_stall_nudge = 0;
@@ -291,7 +294,13 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                 .await;
             // A `ToolUse` stop can carry no text at all.
             backfill_placeholder(history);
-            nudge(tx, history, signal.nudge_kind(), signal.nudge().to_string()).await;
+            nudge(
+                events,
+                history,
+                signal.nudge_kind(),
+                signal.nudge().to_string(),
+            )
+            .await;
             return TerminalAction::Continue;
         }
 
@@ -307,7 +316,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             // Give it a placeholder so the transcript stays valid.
             backfill_placeholder(history);
             nudge(
-                tx,
+                events,
                 history,
                 crate::NudgeKind::EmptyReply,
                 EMPTY_REPLY_NUDGE.to_string(),
@@ -325,7 +334,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             // not told, and is not reopened for it.
             if !news.other.is_empty() {
                 note(
-                    tx,
+                    events,
                     crate::NudgeKind::JobEndedEarlier,
                     super::job_news::ended_text(&news.other),
                     &super::job_news::ended_log(&news.other),
@@ -335,7 +344,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             if !news.own.is_empty() {
                 backfill_placeholder(history);
                 nudge(
-                    tx,
+                    events,
                     history,
                     crate::NudgeKind::JobEnded,
                     super::job_news::ended_text(&news.own),
@@ -351,7 +360,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                     state.job_answer_held = true;
                     backfill_placeholder(history);
                     nudge(
-                        tx,
+                        events,
                         history,
                         crate::NudgeKind::JobRunning,
                         super::job_news::running_text(&job),
@@ -381,7 +390,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                     iteration_n,
                     total_usage,
                     run_id,
-                    tx,
+                    events,
                     &veto,
                     None,
                     "text",
@@ -409,7 +418,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                     iteration_n,
                     total_usage,
                     run_id,
-                    tx,
+                    events,
                     &veto,
                     Some(budgets.finish_retries),
                     "text",
@@ -453,13 +462,13 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         for note in notes {
             let note = format!("\n\n{note}");
             text.push_str(&note);
-            let _ = tx.send(RunEvent::TextDelta(note)).await;
+            events.send(RunEvent::TextDelta(note)).await;
         }
 
         match serde_json::from_value::<O>(serde_json::Value::String(text)) {
             Ok(output) => {
-                let _ = tx.send(RunEvent::FinalOutput(output)).await;
-                let _ = tx
+                events.send(RunEvent::FinalOutput(output)).await;
+                events
                     .send(RunEvent::Done {
                         usage: total_usage.clone(),
                     })
@@ -468,7 +477,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             }
             Err(e) => {
                 let err = AgentError::OutputParse(format!("output parse: {e}"));
-                let _ = tx
+                events
                     .send(RunEvent::Error(AgentError::OutputParse(format!(
                         "output parse: {e}"
                     ))))
@@ -499,7 +508,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         total_usage: &Usage,
         last_stop: Option<StopReason>,
         history: &mut TurnHistory,
-        tx: &mpsc::Sender<RunEvent<O>>,
+        events: &Events<O>,
         finish_tool: &str,
         finish_schema: Option<&serde_json::Value>,
         calls: &[StreamedCall],
@@ -556,7 +565,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                             iteration_n,
                             total_usage,
                             run_id,
-                            tx,
+                            events,
                             &veto,
                             Some(budgets.finish_retries),
                             "structured",
@@ -576,8 +585,8 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                 }
                 // SUCCESS is terminal — we return and end the run, so
                 // sibling tool_use parts left unpaired are harmless.
-                let _ = tx.send(RunEvent::FinalOutput(output)).await;
-                let _ = tx
+                events.send(RunEvent::FinalOutput(output)).await;
+                events
                     .send(RunEvent::Done {
                         usage: total_usage.clone(),
                     })
@@ -600,7 +609,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                         finish_tool,
                     ));
                     nudge(
-                        tx,
+                        events,
                         history,
                         crate::NudgeKind::SchemaRepair,
                         format!(
@@ -618,7 +627,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                 // No budget → legacy behavior: surface the parse error
                 // and abort with OutputParse, no retry.
                 let err = AgentError::OutputParse(format!("output parse: {e}"));
-                let _ = tx
+                events
                     .send(RunEvent::Error(AgentError::OutputParse(format!(
                         "output parse: {e}"
                     ))))
@@ -646,7 +655,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         iteration_n: u32,
         total_usage: &Usage,
         run_id: &str,
-        tx: &mpsc::Sender<RunEvent<O>>,
+        events: &Events<O>,
         veto: &FinishVeto,
         retry: Option<u32>,
         path: &'static str,
@@ -673,7 +682,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                 "the rewrite of a rejected answer left that answer out; sending it back once"
             );
         }
-        let _ = tx
+        events
             .send(RunEvent::FinishRejected {
                 capability: veto.capability.clone(),
                 reason: veto.feedback.clone(),
@@ -703,7 +712,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
     /// turn ends.
     pub(super) async fn end_incomplete(
         &self,
-        tx: &mpsc::Sender<RunEvent<O>>,
+        events: &Events<O>,
         total_usage: &Usage,
         run_id: &str,
         ending: TurnIncomplete,
@@ -714,8 +723,8 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             promised = %ending.promised,
             "the turn ended before the model finished; marking it incomplete"
         );
-        let _ = tx.send(RunEvent::TurnIncomplete(ending.clone())).await;
-        let _ = tx
+        events.send(RunEvent::TurnIncomplete(ending.clone())).await;
+        events
             .send(RunEvent::Done {
                 usage: total_usage.clone(),
             })

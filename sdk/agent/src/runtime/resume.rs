@@ -18,14 +18,13 @@
 use std::collections::{HashMap, HashSet};
 use std::ops::ControlFlow;
 
-use tokio::sync::mpsc;
-
 use model::{CallDecision, Decision, Message, Part, Role};
 
+use super::event_sink::Events;
 use super::run_state::RunState;
 use super::stream::StreamedCall;
 use super::turn_history::TurnHistory;
-use super::{AgentError, Deps, RunEvent, Runner, TypedOutput};
+use super::{AgentError, Deps, Runner, TypedOutput};
 
 /// One unanswered tool call at the end of a history.
 #[derive(Debug, Clone, PartialEq)]
@@ -123,7 +122,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         state: &mut RunState,
         history: &mut TurnHistory,
         plan: &ResumePlan,
-        tx: &mpsc::Sender<RunEvent<O>>,
+        events: &Events<O>,
     ) -> ControlFlow<()> {
         let iteration_n = state.begin_iteration();
         let span = tracing::info_span!(
@@ -153,7 +152,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                 iteration_n,
                 &state.total_usage,
                 &span,
-                tx,
+                events,
                 &calls,
                 &mut state.memory,
                 &mut state.gathering,
@@ -163,7 +162,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                 &plan.decisions,
             )
             .await;
-        self.settle_batch(deps, state, history, batch, tx).await
+        self.settle_batch(deps, state, history, batch, events).await
     }
 }
 

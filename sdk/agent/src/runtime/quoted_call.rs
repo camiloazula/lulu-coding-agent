@@ -152,7 +152,6 @@ mod tests {
             think_blocks: Vec::new(),
             calls: Vec::new(),
             saw_done: false,
-            last_stream_usage: None,
             usage_reported: false,
             last_stop: None,
             usage_delta: model::Usage::default(),

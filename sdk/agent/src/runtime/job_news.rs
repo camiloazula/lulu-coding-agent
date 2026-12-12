@@ -10,6 +10,7 @@ use std::sync::Arc;
 use capabilities_core::jobs::{Finished, JobBoard, JobInfo};
 use model::Usage;
 
+use super::event_sink::Events;
 use super::{Deps, Runner, TypedOutput};
 
 /// How many of its last lines a job that ended unreported is shown with.
@@ -114,7 +115,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         &self,
         deps: &D,
         state: &super::run_state::RunState,
-        tx: &tokio::sync::mpsc::Sender<super::RunEvent<O>>,
+        events: &Events<O>,
     ) {
         let Some(board) = self.job_board(deps, state.iteration, &state.total_usage, &state.run_id)
         else {
@@ -129,7 +130,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         let text = one_shot_end_text(&job);
         tracing::warn!(run_id = %state.run_id, job = job.id, "{text}");
         board.stop().await;
-        let _ = tx
+        events
             .send(super::RunEvent::Nudged {
                 kind: crate::NudgeKind::JobStopped,
                 text: Some(text),

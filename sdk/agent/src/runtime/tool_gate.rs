@@ -1,8 +1,7 @@
 use model::{Decision, Usage};
 
-use tokio::sync::mpsc;
-
 use super::capability_set::GateOutcome;
+use super::event_sink::Events;
 use super::{Deps, RunEvent, Runner, TypedOutput};
 
 impl<D: Deps, O: TypedOutput> Runner<D, O> {
@@ -28,7 +27,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         args: &mut serde_json::Value,
         run_id: &str,
         decision: Option<&Decision>,
-        tx: &mpsc::Sender<RunEvent<O>>,
+        events: &Events<O>,
     ) -> GateOutcome {
         // A gate that rewrote the arguments: the frontend, which was shown
         // the model's on `ToolStart`, is shown the ones that would run before
@@ -37,7 +36,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         // it carries the label and the arguments itself
         // (`AgentEvent::ApprovalRequest`): the card is never stale.
         let announce = |settled: serde_json::Value| async move {
-            let _ = tx
+            events
                 .send(RunEvent::ToolArgsRewritten {
                     call_id: call_id.to_string(),
                     label: self.tool_label(name, &settled),

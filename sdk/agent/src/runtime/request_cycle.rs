@@ -1,11 +1,10 @@
-use tokio::sync::mpsc;
-
 use capabilities_core::{history, RequestEdit, ToolIdentity};
 use model::{CompletionRequest, Part, Role, ToolChoice, ToolDef, Usage};
 
 use crate::effort::Ceiling;
 
 use super::call_memory::CallMemory;
+use super::event_sink::Events;
 use super::request::{
     append_transient_user_context, fold_system_suffix, post_hook_request_tokens,
     request_floor_tokens, shed_for_send, swap_transient_user_context,
@@ -86,7 +85,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         gathering_stopped: bool,
         request_count: &capabilities_core::budget::RequestCount,
         in_turn_pass: InTurnPass,
-        tx: &mpsc::Sender<RunEvent<O>>,
+        events: &Events<O>,
     ) -> Result<(CompletionRequest, Parts), RequestBuildAbort> {
         let mut window_plan = capabilities_core::budget::effective_plan(self.model.as_ref());
         // Every size below is the estimate corrected by what the server last
@@ -210,7 +209,9 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                         &self.model.limits(),
                         in_turn_pass.refusal_words(),
                     );
-                    let _ = tx.send(RunEvent::Error(AgentError::Budget(message))).await;
+                    events
+                        .send(RunEvent::Error(AgentError::Budget(message)))
+                        .await;
                     return Err(RequestBuildAbort {
                         history_event: None,
                         compact_first: false,
@@ -290,7 +291,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                     "before_request hooks produced an invalid request: {reason}"
                 ));
                 let summary = err.to_string();
-                let _ = tx.send(RunEvent::Error(err)).await;
+                events.send(RunEvent::Error(err)).await;
                 return Err(RequestBuildAbort {
                     history_event: Some((history::HistoryKind::TurnErrored, summary)),
                     compact_first: false,
@@ -387,7 +388,9 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                     &self.model.limits(),
                     in_turn_pass.refusal_words(),
                 );
-                let _ = tx.send(RunEvent::Error(AgentError::Budget(message))).await;
+                events
+                    .send(RunEvent::Error(AgentError::Budget(message)))
+                    .await;
                 return Err(RequestBuildAbort {
                     compact_first: false,
                     history_event: Some((
@@ -401,7 +404,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         // The request is final: what it was shed of is said, once (a build
         // refused or aborted for a compaction says nothing).
         if let Some(shed) = shed_report.event(iteration_n) {
-            let _ = tx.send(shed).await;
+            events.send(shed).await;
         }
 
         added.ledger(ledger.as_deref());
