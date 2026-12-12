@@ -788,7 +788,7 @@ What follows from the outcome:
   | tee g` still prints `f` to the model.
 
 - A `bash` line that only reads one file is run as the `read` of it
-  (`capabilities_core::shell_read::plain_read`, applied by `run_tool_calls`
+  (`capabilities_core::shell_read::plain_read`, applied by `prepare_call`
   before any guard or gate looks at the call, as `tool_alias` is). The set is
   one simple command with no operator of any kind (no pipe, `&&`, `;`,
   redirect, heredoc or `&`, so `cat f 2>/dev/null` is not in it), a program

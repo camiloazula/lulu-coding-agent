@@ -23,7 +23,7 @@ pub(super) async fn finalize_tool_result<D: Deps>(
     let runner = run.runner;
     let call_id = call.id;
     let name = call.name;
-    let args: &serde_json::Value = call.args;
+    let args: &serde_json::Value = &call.args;
     // The call's id rides on the context as the gates had it, so an
     // `after_tool` hook can match a result to the call it came from.
     let context = run.hook_ctx().map(|mut context| {
