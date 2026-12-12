@@ -3,15 +3,16 @@ use std::ops::ControlFlow;
 use super::cut_reply::{split_whole_calls, CutKind};
 use super::ending::{close, Ending, FailedAt, LoopStep};
 use super::final_report::{
-    begin_report, end_with_summary, held_results, ReportFor, REPORT_REQUEST_LIMIT,
+    check_iteration_budget, end_with_summary, held_results, REPORT_REQUEST_LIMIT,
 };
 use super::finish::{end_incomplete, handle_return_output, handle_terminal_text};
 use super::incomplete::{IncompleteReason, TurnIncomplete};
-use super::iteration::{compact_in_turn, process_iteration, recover_thinking_stop, ThinkingStop};
+use super::iteration::{compact_in_turn, recover_thinking_stop, request_reply, ThinkingStop};
 use super::open_run::{open, OpenRun, Opened, RunStart};
+use super::reply::Reply;
 use super::request::build_assistant_message;
 use super::resume::run_resumed_calls;
-use super::stream::{call_by_id, StreamOutcome, StreamStop, StreamedCall};
+use super::stream::{call_by_id, StreamStop, StreamedCall};
 use super::tool_calls::{run_tool_calls, settle_batch};
 use super::tool_dispatch::resolve_tool_name;
 use super::tool_recovery::recover_tool_call;
@@ -62,55 +63,38 @@ pub(super) async fn drive<D: Deps>(
 }
 
 /// One iteration of the loop: a request, its reply, and what the reply
-/// leads to. Goes round [`LoopStep::Again`] or ends the run.
+/// leads to. Goes round [`LoopStep::Again`] or ends the run. The one place a
+/// stage's [`ControlFlow`] becomes a [`LoopStep`].
+async fn iterate<D: Deps>(run: &mut OpenRun<'_, D>) -> LoopStep {
+    match iteration_stages(run).await {
+        ControlFlow::Break(step) => step,
+        ControlFlow::Continue(()) => LoopStep::Again,
+    }
+}
+
+/// The stages of an iteration, in order. Each goes on to the next or breaks
+/// with the loop's next step.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-async fn iterate<D: Deps>(run: &mut OpenRun<'_, D>) -> LoopStep {
+async fn iteration_stages<D: Deps>(run: &mut OpenRun<'_, D>) -> ControlFlow<LoopStep> {
     let runner = run.runner;
     // The structured-output finish tool's name (`_return_output`). Used for
     // terminal detection, the repair messages, and the work-ledger skip
     // below.
     let finish_tool = runner.finish_tool_name;
-    let iteration_n = run.state.begin_iteration();
-
-    // Hard ceiling: a model that keeps calling a failing tool would
-    // otherwise loop forever (C5). The turn does not just end in an
-    // error with what it found thrown away: the model is asked, once,
-    // for a report, and any call it still makes is held
-    // (`final_report`).
-    if run.state.reporting.is_none() && iteration_n > runner.max_iterations {
-        begin_report(
-            run,
-            ReportFor::IterationCap {
-                max: runner.max_iterations,
-            },
-        )
-        .await;
-    }
-    if let Some(why) = run.state.reporting {
-        if run.state.report_requests >= REPORT_REQUEST_LIMIT {
-            return LoopStep::End(end_with_summary(run, why).await);
-        }
-        run.state.report_requests += 1;
-    }
-
-    let (iter_span, stream) = match process_iteration(run).await {
-        ControlFlow::Continue((span, stream)) => (span, *stream),
-        ControlFlow::Break(step) => return step,
-    };
-
-    // Phase 1 — consume the model-completion stream into its
-    // accumulated buffers + usage/stop bookkeeping (see
-    // [`consume_stream`]).
-    let StreamOutcome {
+    check_iteration_budget(run).await?;
+    let iteration_n = run.state.iteration;
+    // Phase 1 — the request and its reply, read off the stream (see
+    // [`request_reply`]).
+    let Reply {
+        span: iter_span,
         result: mut stream_result,
-        text_buf,
-        think_blocks,
+        text: text_buf,
+        thinking: think_blocks,
         mut calls,
         last_stop,
         stop: run_stop,
-        ..
-    } = stream;
+    } = request_reply(run).await?;
 
     // The model thought past its limit, or its thinking began to
     // repeat itself, and the stream was stopped: drop the half-reply
@@ -134,7 +118,7 @@ async fn iterate<D: Deps>(run: &mut OpenRun<'_, D>) -> LoopStep {
         Some(StreamStop::TextRepeated { .. } | StreamStop::Cut(_)) | None => None,
     };
     if let Some(stop) = thinking_stop {
-        return recover_thinking_stop(run, iteration_n, stop, &text_buf).await;
+        return ControlFlow::Break(recover_thinking_stop(run, iteration_n, stop, &text_buf).await);
     }
 
     // The reply started repeating itself and the stream was stopped:
@@ -186,7 +170,7 @@ async fn iterate<D: Deps>(run: &mut OpenRun<'_, D>) -> LoopStep {
             tracing::warn!(
                 "subagent context overflow; shed stale tool results and retrying iteration"
             );
-            return LoopStep::Again;
+            return ControlFlow::Break(LoopStep::Again);
         }
         if run.state.in_turn_pass.is_open()
             && run.history.carried_is_larger_unshed()
@@ -195,7 +179,7 @@ async fn iterate<D: Deps>(run: &mut OpenRun<'_, D>) -> LoopStep {
             tracing::warn!(
                 "context overflow with nothing to shed; compacted the saved conversation and retrying iteration"
             );
-            return LoopStep::Again;
+            return ControlFlow::Break(LoopStep::Again);
         }
     }
 
@@ -246,21 +230,23 @@ async fn iterate<D: Deps>(run: &mut OpenRun<'_, D>) -> LoopStep {
                 promised: why.promised(),
                 recovery_spent: run.state.recovering,
             };
-            return LoopStep::End(Ending::Incomplete(end_incomplete(run, ending).await));
+            return ControlFlow::Break(LoopStep::End(Ending::Incomplete(
+                end_incomplete(run, ending).await,
+            )));
         }
         if stream_result.is_ok() && !calls.is_empty() {
             run.history
                 .push(build_assistant_message(think_blocks, text_buf, &calls));
             run.history.push(held_results(&calls, why));
             if run.state.report_requests < REPORT_REQUEST_LIMIT {
-                return LoopStep::Again;
+                return ControlFlow::Break(LoopStep::Again);
             }
         } else if stream_result.is_ok() {
             run.history
                 .push(build_assistant_message(think_blocks, text_buf, &[]));
             backfill_placeholder(&mut run.history);
         }
-        return LoopStep::End(end_with_summary(run, why).await);
+        return ControlFlow::Break(LoopStep::End(end_with_summary(run, why).await));
     }
 
     // The reply was cut while a call was being written (the length
@@ -313,15 +299,15 @@ async fn iterate<D: Deps>(run: &mut OpenRun<'_, D>) -> LoopStep {
                         .push(build_assistant_message(think_blocks, text_buf, &[]));
                     backfill_placeholder(&mut run.history);
                     if spent {
-                        return LoopStep::End(Ending::Incomplete(
+                        return ControlFlow::Break(LoopStep::End(Ending::Incomplete(
                             end_incomplete(run, ending).await,
-                        ));
+                        )));
                     }
                     // The next request is this one's again, told.
                     run.state.next_tool_choice = run.state.last_tool_choice;
                     run.state.once_ceiling = run.state.last_once_ceiling;
                     super::finish::nudge(run, crate::NudgeKind::CallCut, note).await;
-                    return LoopStep::Again;
+                    return ControlFlow::Break(LoopStep::Again);
                 }
                 cut_ending = Some((ending, note, spent));
             }
@@ -372,7 +358,7 @@ async fn iterate<D: Deps>(run: &mut OpenRun<'_, D>) -> LoopStep {
                     calls: calls.iter().map(|call| call.name.clone()).collect(),
                 })
                 .await;
-            return LoopStep::Again;
+            return ControlFlow::Break(LoopStep::Again);
         }
         // Keep what it wrote, without the broken call, so the history
         // it returns stays valid.
@@ -384,7 +370,9 @@ async fn iterate<D: Deps>(run: &mut OpenRun<'_, D>) -> LoopStep {
             promised: calling,
             recovery_spent: run.state.recovering,
         };
-        return LoopStep::End(Ending::Incomplete(end_incomplete(run, ending).await));
+        return ControlFlow::Break(LoopStep::End(Ending::Incomplete(
+            end_incomplete(run, ending).await,
+        )));
     }
 
     // The run ends on the stream's error through `close`, which awaits
@@ -401,7 +389,7 @@ async fn iterate<D: Deps>(run: &mut OpenRun<'_, D>) -> LoopStep {
             }
             _ => e,
         };
-        return LoopStep::End(Ending::failed(e, FailedAt::Stream));
+        return ControlFlow::Break(LoopStep::End(Ending::failed(e, FailedAt::Stream)));
     }
 
     // Tolerant text-tool-call recovery: a weak model sometimes emits a
@@ -436,7 +424,7 @@ async fn iterate<D: Deps>(run: &mut OpenRun<'_, D>) -> LoopStep {
     // terminal-end policies, each going round again or ending the run
     // (see [`handle_terminal_text`]).
     if calls.is_empty() {
-        return handle_terminal_text(run, last_stop.clone()).await;
+        return ControlFlow::Break(handle_terminal_text(run, last_stop.clone()).await);
     }
     // The model moved on to a tool call: text cut off at the length
     // limit before it is no longer the start of an answer, and an
@@ -456,7 +444,7 @@ async fn iterate<D: Deps>(run: &mut OpenRun<'_, D>) -> LoopStep {
     // marked superseded so their pairing is satisfied without running
     // side effects we'd then have to reconcile with the final output.
     if let Some(ret) = calls.iter().position(|call| call.name == finish_tool) {
-        return handle_return_output(run, last_stop.clone(), &calls, ret).await;
+        return ControlFlow::Break(handle_return_output(run, last_stop.clone(), &calls, ret).await);
     }
 
     // Phase 4 — dispatch this turn's tool calls (the two dedup guards,
@@ -468,21 +456,20 @@ async fn iterate<D: Deps>(run: &mut OpenRun<'_, D>) -> LoopStep {
         run.state.last_tool = resolve_tool_name(runner, &last.name).to_string();
     }
 
-    match settle_batch(run, batch).await {
-        ControlFlow::Continue(()) => {}
-        ControlFlow::Break(step) => return step,
-    }
+    settle_batch(run, batch).await?;
 
     // The calls that arrived whole have run and their results are in:
     // now the model is told what was cut, or, for the second cut in a
     // row, the turn ends incomplete with those results kept.
     if let Some((ending, note, spent)) = cut_ending {
         if spent {
-            return LoopStep::End(Ending::Incomplete(end_incomplete(run, ending).await));
+            return ControlFlow::Break(LoopStep::End(Ending::Incomplete(
+                end_incomplete(run, ending).await,
+            )));
         }
         if run.state.reporting.is_none() {
             super::finish::nudge(run, crate::NudgeKind::CallCut, note).await;
         }
     }
-    LoopStep::Again
+    ControlFlow::Break(LoopStep::Again)
 }

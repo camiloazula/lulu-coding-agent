@@ -13,9 +13,11 @@
 //! written for it from what the run recorded of the calls it made
 //! ([`CallMemory::done`]).
 
+use std::ops::ControlFlow;
+
 use model::{Message, Part, Role, ToolChoice};
 
-use super::ending::Ending;
+use super::ending::{Ending, LoopStep};
 use super::finish::end_incomplete;
 use super::incomplete::{IncompleteReason, TurnIncomplete};
 use super::open_run::OpenRun;
@@ -94,6 +96,34 @@ pub(super) fn held_results(calls: &[StreamedCall], why: ReportFor) -> Message {
         })
         .collect();
     Message::new(Role::User, parts)
+}
+
+/// Count the iteration and hold the turn to its limits. Hard ceiling: a
+/// model that keeps calling a failing tool would otherwise loop forever. The
+/// turn does not just end in an error with what it found thrown away: the
+/// model is asked, once, for a report, and any call it still makes is held.
+/// A report out of requests ends the run on the summary the run writes.
+pub(super) async fn check_iteration_budget<D: Deps>(
+    run: &mut OpenRun<'_, D>,
+) -> ControlFlow<LoopStep> {
+    let runner = run.runner;
+    let iteration_n = run.state.begin_iteration();
+    if run.state.reporting.is_none() && iteration_n > runner.max_iterations {
+        begin_report(
+            run,
+            ReportFor::IterationCap {
+                max: runner.max_iterations,
+            },
+        )
+        .await;
+    }
+    if let Some(why) = run.state.reporting {
+        if run.state.report_requests >= REPORT_REQUEST_LIMIT {
+            return ControlFlow::Break(LoopStep::End(end_with_summary(run, why).await));
+        }
+        run.state.report_requests += 1;
+    }
+    ControlFlow::Continue(())
 }
 
 /// The turn is out of steps: log it and tell the model, with a message at

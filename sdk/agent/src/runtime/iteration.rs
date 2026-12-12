@@ -13,11 +13,41 @@ use super::ending::{Ending, LoopStep};
 use super::finish::end_incomplete;
 use super::open_run::OpenRun;
 use super::quoted_call::took_text_for_a_call;
+use super::reply::Reply;
 use super::request::request_floor_tokens;
 use super::request_cycle::{build_iteration_request, RequestBuildAbort};
 use super::run_state::{Advertised, InTurnPass};
 use super::stream::{consume_stream, StreamAsk, StreamOutcome};
 use super::{Deps, RunEvent, RunnerCore, RUN_LOOP_NAME};
+
+/// Ask for this iteration's reply: build and send the request and read its
+/// stream (see [`process_iteration`] and [`consume_stream`]).
+pub(super) async fn request_reply<D: Deps>(
+    run: &mut OpenRun<'_, D>,
+) -> ControlFlow<LoopStep, Reply> {
+    let (span, stream) = match process_iteration(run).await {
+        ControlFlow::Continue((span, stream)) => (span, *stream),
+        ControlFlow::Break(step) => return ControlFlow::Break(step),
+    };
+    let StreamOutcome {
+        result,
+        text_buf,
+        think_blocks,
+        calls,
+        last_stop,
+        stop,
+        ..
+    } = stream;
+    ControlFlow::Continue(Reply {
+        span,
+        result,
+        text: text_buf,
+        thinking: think_blocks,
+        calls,
+        last_stop,
+        stop,
+    })
+}
 
 /// Build and consume one model iteration, including its telemetry span and
 /// run-level usage accounting: the iteration's span and what its stream
