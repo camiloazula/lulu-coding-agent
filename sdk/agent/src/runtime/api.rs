@@ -103,6 +103,10 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
     }
 
     /// Non-streaming run.
+    ///
+    /// Deprecated: build a `RunRequest::prompt(..).history(..)` and call
+    /// [`Self::run_request`].
+    #[deprecated(since = "0.1.0", note = "use Runner::run_request with a RunRequest")]
     pub async fn run(
         self: &Arc<Self>,
         deps: D,
@@ -118,6 +122,10 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
     /// render the run live while still receiving the assembled final
     /// result. A closed sink is not fatal — the run keeps draining so it
     /// completes and reports its usage.
+    ///
+    /// Deprecated: build a `RunRequest::prompt(..).history(..).events(..)` and
+    /// call [`Self::run_request`].
+    #[deprecated(since = "0.1.0", note = "use Runner::run_request with a RunRequest")]
     pub async fn run_with_events(
         self: &Arc<Self>,
         deps: D,
@@ -131,6 +139,11 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
 
     /// Like [`Self::run_with_events`], but the user message also carries
     /// `images` (already-encoded [`Part::Image`]) for vision-capable providers.
+    ///
+    /// Deprecated: build a
+    /// `RunRequest::prompt(..).images(..).history(..).events(..)` and call
+    /// [`Self::run_request`].
+    #[deprecated(since = "0.1.0", note = "use Runner::run_request with a RunRequest")]
     pub async fn run_with_events_images(
         self: &Arc<Self>,
         deps: D,
@@ -156,6 +169,10 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
     /// Fails with [`AgentError::Resume`], before any hook fires, when the
     /// history does not end on unanswered tool calls or a decision names
     /// another call.
+    ///
+    /// Deprecated: build a `RunRequest::resume(..).history(..)` and call
+    /// [`Self::run_request`].
+    #[deprecated(since = "0.1.0", note = "use Runner::run_request with a RunRequest")]
     pub async fn resume(
         self: &Arc<Self>,
         deps: D,
@@ -168,6 +185,10 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
 
     /// Like [`Self::resume`], forwarding every intermediate [`RunEvent`]
     /// to `events` as [`Self::run_with_events`] does.
+    ///
+    /// Deprecated: build a `RunRequest::resume(..).history(..).events(..)` and
+    /// call [`Self::run_request`].
+    #[deprecated(since = "0.1.0", note = "use Runner::run_request with a RunRequest")]
     pub async fn resume_with_events(
         self: &Arc<Self>,
         deps: D,
