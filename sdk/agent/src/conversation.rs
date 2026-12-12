@@ -177,8 +177,8 @@ impl AgentBundle {
     }
 
     /// Expand a user message's `@file` mentions against the primary workspace
-    /// root, off the reactor. Returns the expanded text plus any images
-    /// inlined as [`Part::Image`].
+    /// root, off the async runtime. Returns the expanded text plus any
+    /// images inlined as [`Part::Image`].
     pub async fn expand_input(&self, text: &str) -> (String, Vec<Part>) {
         crate::at_expand::expand_input(text, &self.primary_workspace()).await
     }
