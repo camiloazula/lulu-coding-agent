@@ -309,41 +309,6 @@ pub(super) async fn dispatch_tool_call<D: Deps>(
     end(body, hash)
 }
 
-/// Emit a synthetic tool-result error for a call that never reached
-/// dispatch (malformed args, or a repeated/no-op call short-circuited
-/// before approval). Mirrors the `ToolStart`/`ToolEnd` event shape
-/// [`dispatch_tool_call`] uses so the UI still shows the call and its
-/// (error) result, then records the pairing in `tool_results`.
-pub(super) async fn emit_synthetic_error<D: Deps>(
-    run: &OpenRun<'_, D>,
-    tool_results: &mut Vec<(String, String)>,
-    id: &str,
-    name: &str,
-    args: serde_json::Value,
-    refusal: CallRefusal,
-) {
-    let CallRefusal {
-        result: err_result,
-        held,
-    } = refusal;
-    run.events
-        .send(RunEvent::ToolStart {
-            name: name.to_string(),
-            label: tool_label(run.runner, name, &args),
-            args,
-            call_id: id.to_string(),
-        })
-        .await;
-    run.events
-        .send(RunEvent::ToolEnd {
-            call_id: id.to_string(),
-            result: err_result.clone(),
-            held,
-        })
-        .await;
-    tool_results.push((id.to_string(), err_result));
-}
-
 /// Send what a running call reported, scrubbed; nothing when it says nothing.
 async fn send_progress(
     events: &Events,
@@ -394,30 +359,6 @@ pub(super) enum CallOutcome {
 /// How a call's outcome is made of its body and the hash of its raw
 /// result, once both are final.
 type MakeOutcome = fn(String, u64) -> CallOutcome;
-
-/// What a call that never reached dispatch ends with: the result the model
-/// reads and, when one of the run's own guards refused the call, which: the
-/// frontends show that, not the failure the model reads.
-pub(super) struct CallRefusal {
-    pub(super) result: String,
-    pub(super) held: Option<crate::Held>,
-}
-
-impl CallRefusal {
-    /// A call that failed before it ran (its arguments could not be read, a
-    /// deferred call's denial): the model's failure, not a guard's.
-    pub(super) const fn failure(result: String) -> Self {
-        Self { result, held: None }
-    }
-
-    /// A call a guard of the run held back.
-    pub(super) const fn held(result: String, held: crate::Held) -> Self {
-        Self {
-            result,
-            held: Some(held),
-        }
-    }
-}
 
 /// The result the model receives in place of one when a call did not run or
 /// failed outside its tool: the envelope every tool answers with

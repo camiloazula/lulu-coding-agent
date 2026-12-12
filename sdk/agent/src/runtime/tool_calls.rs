@@ -23,9 +23,9 @@ use super::open_run::OpenRun;
 use super::reply::Reply;
 use super::run_state::Advertised;
 use super::stream::StreamedCall;
+use super::tool_batch::{CallRefusal, ToolBatch};
 use super::tool_dispatch::{
-    dispatch_tool_call, emit_synthetic_error, error_result, resolve_tool_name, CallOutcome,
-    CallRefusal, PreparedCall,
+    dispatch_tool_call, error_result, resolve_tool_name, CallOutcome, PreparedCall,
 };
 use super::work_ledger::canonical_json;
 use crate::Held;
@@ -235,13 +235,15 @@ pub(super) async fn run_tool_calls<D: Deps>(
     decisions: &HashMap<String, Decision>,
     iter_span: &tracing::Span,
 ) -> ToolBatch {
-    let mut tool_results: Vec<(String, String)> = Vec::new(); // (call_id, result)
-    let mut refused = 0usize;
-    let mut ran = 0usize;
+    let mut batch = ToolBatch {
+        results: Vec::new(),
+        refused: 0,
+        ran: 0,
+        deferred: Vec::new(),
+    };
     let mut world_changed = false;
     // A `bash` line that only printed ran: not a change of the workspace.
     let mut printed = false;
-    let mut deferred: Vec<DeferredCall> = Vec::new();
     // Results shed from a request since the last batch are no longer what
     // the model has: the turn has not seen what they returned.
     for owner in run.state.memory.take_forgotten() {
@@ -280,15 +282,15 @@ pub(super) async fn run_tool_calls<D: Deps>(
                 // parse error to the model (and the UI) and move on
                 // without dispatching.
                 let err_result = error_result(format!("invalid tool arguments: {e}"));
-                emit_synthetic_error(
-                    run,
-                    &mut tool_results,
-                    id,
-                    name,
-                    serde_json::Value::Object(serde_json::Map::new()),
-                    CallRefusal::failure(err_result),
-                )
-                .await;
+                batch
+                    .refuse(
+                        run,
+                        id,
+                        name,
+                        serde_json::Value::Object(serde_json::Map::new()),
+                        CallRefusal::failure(err_result),
+                    )
+                    .await;
                 continue;
             }
         };
@@ -349,21 +351,15 @@ pub(super) async fn run_tool_calls<D: Deps>(
         // Behind a deferred call nothing runs and no gate is asked. A
         // caller's deny is final, so it is answered now, exactly as a
         // denied gate answers; every other call waits for the resume.
-        if !deferred.is_empty() {
+        if !batch.deferred.is_empty() {
             if let Some(Decision::Deny { reason }) = decision {
                 let err_result = error_result(format!("denied: {reason}"));
                 // A caller's deny is a permission answer, not a guard.
-                emit_synthetic_error(
-                    run,
-                    &mut tool_results,
-                    id,
-                    name,
-                    args,
-                    CallRefusal::failure(err_result),
-                )
-                .await;
+                batch
+                    .refuse(run, id, name, args, CallRefusal::failure(err_result))
+                    .await;
             } else {
-                deferred.push(DeferredCall {
+                batch.deferred.push(DeferredCall {
                     call_id: id.clone(),
                     tool_name: name.to_string(),
                     args,
@@ -444,18 +440,13 @@ pub(super) async fn run_tool_calls<D: Deps>(
                 // cap. A call refused short of the stop is not counted,
                 // or the third would end the turn before the stop that
                 // takes the tools away and leaves the model to answer.
-                refused += usize::from(run.state.gathering.stopped());
+                let counts = run.state.gathering.stopped();
                 run.state.gathering.refused();
-                let err_result = error_result(refusal);
-                emit_synthetic_error(
-                    run,
-                    &mut tool_results,
-                    id,
-                    name,
-                    args.clone(),
-                    CallRefusal::held(err_result, held),
-                )
-                .await;
+                let refusal = CallRefusal {
+                    counts,
+                    ..CallRefusal::held(error_result(refusal), held)
+                };
+                batch.refuse(run, id, name, args.clone(), refusal).await;
                 continue;
             }
         }
@@ -464,16 +455,15 @@ pub(super) async fn run_tool_calls<D: Deps>(
         // with no read of it since, is refused before it runs. Like a
         // repeat, a refusal the model only re-sends ends the turn.
         if let Some(refusal) = run.state.edit_streaks.refusal(identity, &args) {
-            refused += 1;
-            emit_synthetic_error(
-                run,
-                &mut tool_results,
-                id,
-                name,
-                args.clone(),
-                CallRefusal::held(error_result(refusal), Held::EditRetry),
-            )
-            .await;
+            batch
+                .refuse(
+                    run,
+                    id,
+                    name,
+                    args.clone(),
+                    CallRefusal::held(error_result(refusal), Held::EditRetry),
+                )
+                .await;
             continue;
         }
 
@@ -498,34 +488,32 @@ pub(super) async fn run_tool_calls<D: Deps>(
                         .map(|path| (job, path))
                 });
             if let Some((job, path)) = polled {
-                refused += 1;
                 let err_result = error_result(poll_refusal(&path, job.id));
-                emit_synthetic_error(
-                    run,
-                    &mut tool_results,
-                    id,
-                    name,
-                    args.clone(),
-                    CallRefusal::held(err_result, Held::PollingJob),
-                )
-                .await;
+                batch
+                    .refuse(
+                        run,
+                        id,
+                        name,
+                        args.clone(),
+                        CallRefusal::held(err_result, Held::PollingJob),
+                    )
+                    .await;
                 continue;
             }
         }
 
         if run.state.memory.count(&call_sig) >= REPEATED_TOOL_CALL_LIMIT && !awaited {
-            refused += 1;
             let err_result =
                 error_result(repeat_refusal(name, run.state.memory.summary_of(&call_sig)));
-            emit_synthetic_error(
-                run,
-                &mut tool_results,
-                id,
-                name,
-                args.clone(),
-                CallRefusal::held(err_result, Held::Repeated),
-            )
-            .await;
+            batch
+                .refuse(
+                    run,
+                    id,
+                    name,
+                    args.clone(),
+                    CallRefusal::held(err_result, Held::Repeated),
+                )
+                .await;
             continue;
         }
 
@@ -602,7 +590,7 @@ pub(super) async fn run_tool_calls<D: Deps>(
             CallOutcome::Ran { body, hash } => {
                 run.state.edit_streaks.record(identity, &args, &body, false);
                 run.state.memory.forgive_denied();
-                ran += 1;
+                batch.ran += 1;
                 (body, hash, true)
             }
             // The call could not run, and no gate refused it: it
@@ -624,11 +612,11 @@ pub(super) async fn run_tool_calls<D: Deps>(
                     body: &body,
                     summary: CallMemory::summarise(&body),
                 });
-                tool_results.push((id.clone(), body));
+                batch.results.push((id.clone(), body));
                 continue;
             }
             CallOutcome::Deferred(risks) => {
-                deferred.push(DeferredCall {
+                batch.deferred.push(DeferredCall {
                     call_id: id.clone(),
                     tool_name: name.to_string(),
                     args,
@@ -822,7 +810,7 @@ pub(super) async fn run_tool_calls<D: Deps>(
             });
         }
 
-        tool_results.push((id.clone(), body));
+        batch.results.push((id.clone(), body));
     }
 
     // A job that ended in this batch (a `wait` that saw it end) changed
@@ -837,12 +825,7 @@ pub(super) async fn run_tool_calls<D: Deps>(
         run.state.memory.clear_guards();
     }
 
-    ToolBatch {
-        results: tool_results,
-        refused,
-        ran,
-        deferred,
-    }
+    batch
 }
 
 /// The registered name of the `read` tool, when the request offered it.
@@ -1075,19 +1058,6 @@ pub(super) async fn settle_batch<D: Deps>(
         }
     }
     ControlFlow::Continue(())
-}
-
-/// One iteration's dispatched tool calls: the `(call_id, result_body)` pairs
-/// the loop appends as the tool-results user message, how many of them were
-/// refused by the repeat guard rather than run, how many ran (a gate allowed
-/// them, whatever they returned), and the calls left unanswered (non-empty
-/// means the run must end deferred: the first one a gate deferred, then every
-/// later call without a result; none of them ran).
-pub(super) struct ToolBatch {
-    pub(super) results: Vec<(String, String)>,
-    pub(super) refused: usize,
-    pub(super) ran: usize,
-    pub(super) deferred: Vec<DeferredCall>,
 }
 
 /// Run the reply's calls and settle the batch: dispatch this turn's tool
