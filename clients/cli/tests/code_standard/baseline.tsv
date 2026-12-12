@@ -1048,7 +1048,6 @@ long-file	sdk/agent/src/runtime/capability_set.rs	1
 long-file	sdk/agent/src/runtime/iteration.rs	1
 long-file	sdk/agent/src/runtime/repetition.rs	1
 long-file	sdk/agent/src/runtime/run_loop.rs	1
-long-file	sdk/agent/src/runtime/tests.rs	1
 long-file	sdk/agent/src/runtime/tests/bad_model/jobs.rs	1
 long-file	sdk/agent/src/runtime/tests/bad_model/recovery.rs	1
 long-file	sdk/agent/src/runtime/tests/dispatch_order.rs	1
