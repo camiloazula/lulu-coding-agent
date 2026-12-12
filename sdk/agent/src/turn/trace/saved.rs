@@ -34,7 +34,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::record::{AsideLog, ChangeLog, PartKind, PartLog, Placed, TraceLog};
-use super::sent::Kept;
+use super::sent_store::Kept;
 use super::{steps_of, CallRef, NodeId, StepRef, Unplaced};
 use crate::sent::Version;
 use crate::turn::{Block, Failure, Progress, Tally, ToolStatus, Transcript, UserMessage};
