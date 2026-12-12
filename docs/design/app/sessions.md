@@ -145,7 +145,10 @@ What the app adds is running several at once:
   reopened). One notice is not once a folder: a session whose sandbox is on and
   refuses every command (`agent::commands::sandbox::start_notice`,
   [sandbox.md](../sandbox.md)) says why, with the fix, as it starts, for the launch
-  folder (`boot`) and for each session `Fleet::start` opens. A config saved in Settings is
+  folder (`boot`) and for each session `Fleet::start` opens. The launch's
+  notices are the TUI's, in its order and through its sanitiser
+  (`agent::start_notices::gather` on the launch folder; tui.md §9.9), the
+  sandbox's after them, each drawn on one line. A config saved in Settings is
   handed to every agent with the renames, each for its own folder (the user's
   file with that folder's project config over it, never the first folder's) and
   session, and the tray of a session follows its agent's answer.

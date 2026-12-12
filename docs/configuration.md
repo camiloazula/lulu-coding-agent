@@ -60,6 +60,9 @@ The Lulu home is `~/.lulu`:
 | `plugins/` | Installed plugins, and their data folders. |
 
 The first start writes each capability's default settings into `config.yaml`.
+The file is written anew: its comments and any key the schema does not know
+are dropped, and a `config.yaml` that is a symlink is replaced by a regular
+file (the file it pointed to is left as it was).
 
 A workspace has a `.lulu/` of its own:
 

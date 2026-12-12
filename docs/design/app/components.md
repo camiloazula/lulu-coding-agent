@@ -153,7 +153,9 @@ How they are built:
   from the lines and the width (one to eight rows), not measured.
 - **`↑` and `↓`** walk the history only from the first row going up and the
   last going down, or while already walking; the end of the walk is an empty
-  composer, as in the TUI.
+  composer, as in the TUI. As there too (`agent::typed::SentHistory`), a
+  message sent twice in a row is one entry, the last 2,000 are kept, and an
+  entry brings back the images sent under its exact text.
 - **Attachments** are chips in the text as in the TUI (`[Image #N]`, `[Pasted
   text #N · …]`, coloured only while held) and cards on a row above it, each
   with a remove that takes the chip and one adjacent blank out of the text and
@@ -220,10 +222,12 @@ How they are built:
   | Add menu, and its Skills and Plugins submenus | no |
 
   A sheet's `filterable` is set by the builder that makes it
-  (`popovers.rs`, as `Filter::Open` or `Filter::None`, an argument of
+  (`popovers.rs`, as `Filtering::Words` or `Filtering::Off`, an argument of
   `Sheet::new` so a new builder cannot compile without choosing; Model is
   open), never derived from how many rows it has, and the filter row
-  is drawn only for an open one.
+  is drawn only for an open one. A popover's rows, filter and focus are an
+  `agent::sheet::List`, the TUI's sheet's: the filter is matched trimmed,
+  and a row named by a click holds the focus even when locked.
   On a sheet without a filter, letters never filter: a letter moves the focus
   to the next row that can be chosen whose label starts with it (any case,
   wrapping past the end, a locked row skipped; a letter nothing starts with

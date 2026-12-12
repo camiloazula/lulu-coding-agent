@@ -2,18 +2,22 @@
 //! the registry, the bundle, and the agent's op and event channels.
 //!
 //! The steps the TUI takes before it starts, through the same SDK calls: the
-//! registry from `lulu_sdk::capabilities`, the keys and their notices from
-//! `agent::boot_keys`. The home is `LULU_HOME` or `~/.lulu`, keys come from
-//! the OS keyring under the home's service, or the environment when the user's
-//! config says `key_store: env` (`LULU_KEYRING` as in the TUI), and nothing here
-//! writes a config file. The agents themselves are started by the [`Fleet`], the first one here and the
-//! others as sessions open (`app.md` §13).
+//! registry from `lulu_sdk::capabilities`, the logs and the capture switches
+//! the user saved from `lulu_sdk::boot::services`, the keys and their notices
+//! from `agent::boot_keys`. The home is `LULU_HOME` or `~/.lulu`, keys come
+//! from the OS keyring under the home's service, or the environment when the
+//! user's config says `key_store: env` (`LULU_KEYRING` as in the TUI), and the
+//! first start writes the capabilities' defaults into the user's config, as
+//! the TUI's does (`lulu_sdk::boot::write_capability_defaults`). The agents
+//! themselves are started by the [`Fleet`], the first one here and the others
+//! as sessions open (`app.md` §13).
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use agent::boot_keys::KeySource;
 use agent::capabilities_core::{Capability, SessionMemory};
+use agent::start_notices::StartFacts;
 use agent::{AgentEvent, AgentOp, Config, StorageDirs};
 use tokio::sync::mpsc;
 
@@ -145,9 +149,9 @@ async fn boot_from(
         mcp: mcp.clone(),
     };
 
-    let logs = storage.logs();
     let folder = workspace.clone();
-    let (cfg, global, ignored, telemetry) = tokio::task::spawn_blocking(move || {
+    let start_storage = storage.clone();
+    let (cfg, global, ignored, services) = tokio::task::spawn_blocking(move || {
         let global = global.unwrap_or_else(agent::config::load_global_config);
         // The project config of the workspace itself, not of the folder the
         // process happens to run in (the Finder starts an app in `/`).
@@ -164,18 +168,56 @@ async fn boot_from(
                 .and_then(|file| file.ignored(&global, &read.config).api_keys),
         );
         let cfg = read.config;
-        let telemetry = agent::telemetry::init(&cfg, &logs);
-        (cfg, global, ignored, telemetry)
+        // The logs, then the capture switches the user saved, as the TUI's
+        // start applies them.
+        let services = lulu_sdk::boot::services(&start_storage, &cfg);
+        (cfg, global, ignored, services)
     })
     .await?;
-    let telemetry = telemetry.map_err(|error| anyhow::anyhow!("logging: {error}"))?;
-    let (cfg, global, mut notices) =
+    let telemetry = services
+        .map_err(|error| anyhow::anyhow!("logging: {error}"))?
+        .telemetry;
+    let (cfg, global, key_notices) =
         agent::boot_keys::prepare_off_thread(cfg, global, keys, &ignored, None)
             .await
             .map_err(|error| anyhow::anyhow!(error))?;
-    notices.extend(project_notices(workspace.clone(), cfg.clone(), global.clone()).await?);
-    notices.extend(telemetry.export_notice().map(str::to_string));
-    notices.extend(start_notices(&global));
+    let facts = StartFacts {
+        // The workspace's project file, not the working directory's.
+        folder: workspace.clone(),
+        global: global.clone(),
+        merged: cfg.clone(),
+        key_notices,
+        export_notice: telemetry.export_notice().map(str::to_string),
+    };
+    let notices = tokio::task::spawn_blocking(move || start_notices(facts)).await?;
+    // The user's own config made explicit with each capability's defaults,
+    // as the TUI's start does; the rules, and why a file with an `api_key:`
+    // line is not rewritten, are `write_capability_defaults`'s. It runs every
+    // capability's factory; the step is best-effort, so a panic in one is
+    // logged and the start goes on with the config as it was.
+    let registry = Arc::clone(&integrations.registry);
+    let global = tokio::task::spawn_blocking(move || {
+        let mut written = global.clone();
+        let caught = agent::panics::catch(|| {
+            lulu_sdk::boot::write_capability_defaults(
+                &mut written,
+                &registry,
+                agent::config::user_config_path,
+                &ignored,
+            )
+        });
+        match caught {
+            Ok(_) => written,
+            Err(payload) => {
+                tracing::warn!(
+                    panic = %crate::bridge::panic_message(payload.as_ref()),
+                    "writing the capabilities' defaults panicked; the config is left as it was"
+                );
+                global
+            }
+        }
+    })
+    .await?;
     let file = agent::config::user_config_path();
     let mut writer = agent::config_writer::ConfigWriter::new(file.clone());
     writer.set_credentials(credentials);
@@ -212,57 +254,46 @@ async fn boot_from(
         integrations,
         catalog,
         notices: notices
-            .iter()
-            .map(|notice| shown(notice))
-            .chain(sandbox.iter().map(|notice| shown(notice)))
+            .into_iter()
+            .chain(
+                agent::start_notices::clean(sandbox)
+                    .iter()
+                    .map(|notice| shown(notice)),
+            )
             .chain(hidden_command)
             .collect(),
         telemetry,
     })
 }
 
-/// What the project config of `workspace` tried and was refused, each said
-/// once, as the TUI says it: telemetry it cannot configure, settings it cannot
-/// set, and a slot it switched off for itself. The keys it took away are said
-/// with the keys' notices.
-async fn project_notices(
-    workspace: PathBuf,
-    cfg: Config,
-    global: Config,
-) -> anyhow::Result<Vec<String>> {
-    Ok(tokio::task::spawn_blocking(move || {
-        let Ok(Some(file)) = agent::config::ProjectFile::find(&workspace) else {
-            return Vec::new();
-        };
-        let path = agent::text::path_text(file.path());
-        let ignored = file.ignored(&global, &cfg);
-        let mut notices = Vec::new();
-        notices.extend(ignored.telemetry.map(|found| found.notice_naming(&path)));
-        notices.extend(ignored.settings.map(|found| found.notice_naming(&path)));
-        notices.extend(ignored.forbids.map(|found| found.notice_naming(&path)));
-        notices
-    })
-    .await?)
-}
-
-/// What the start says of the user's own config `global` besides its keys
-/// and the project config: each of the user's projects the SDK skips
-/// (`agent::project::unusable`), once, with the start's notices. An agent
-/// started later in the window ([`Fleet::start`]) says none of them again.
+/// What the start says once, as the window shows it: the notices
+/// `agent::start_notices::gather` gives for `facts`, in the one order every
+/// client says them and through the one sanitiser, each folded to one line
+/// ([`shown`]). It reads the folder's project file: call it off the window's
+/// thread. An agent started later in the window ([`Fleet::start`]) says none
+/// of them again.
 #[must_use]
-pub fn start_notices(global: &Config) -> Vec<String> {
-    agent::project::unusable(global)
+pub fn start_notices(facts: StartFacts) -> Vec<String> {
+    agent::start_notices::gather(facts)
+        .iter()
+        .map(|notice| shown(notice))
+        .collect()
 }
 
-/// A notice as the window shows it: it names paths and providers read from
-/// disk, so control characters are dropped before it is drawn.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
+/// A notice as the window draws it, on one line: after the shared sanitiser
+/// (`agent::start_notices`), the control characters it keeps (`\n`, `\t`)
+/// are dropped too.
 fn shown(notice: &str) -> String {
-    notice.chars().filter(|c| !c.is_control()).collect()
+    notice
+        .chars()
+        .filter(|character| !character.is_control())
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use agent::config::KeysInForce;
 
     use super::*;
@@ -311,12 +342,30 @@ mod tests {
         assert_eq!(forced.in_force(), KeysInForce::Keyring);
     }
 
-    /// A project the SDK skips is said once at the start, in its words; a
-    /// config with none says nothing.
-    #[test]
-    fn the_start_says_each_skipped_project_once() {
-        assert!(start_notices(&Config::default()).is_empty());
-        let config = Config {
+    /// The start's facts for `folder`, with `global` as the user's config and
+    /// no key notices.
+    fn facts(folder: &Path, global: Config, export_notice: Option<&str>) -> StartFacts {
+        StartFacts {
+            folder: folder.to_path_buf(),
+            merged: global.clone(),
+            global,
+            key_notices: Vec::new(),
+            export_notice: export_notice.map(str::to_string),
+        }
+    }
+
+    /// A folder at `name` under `parent` holding `.lulu/config.yaml` with
+    /// `text`.
+    fn project_folder(parent: &Path, name: &str, text: &str) -> PathBuf {
+        let folder = parent.join(name);
+        std::fs::create_dir_all(folder.join(".lulu")).unwrap();
+        std::fs::write(folder.join(".lulu/config.yaml"), text).unwrap();
+        folder
+    }
+
+    /// A config whose second project has no name, which the SDK skips.
+    fn skipping_a_project() -> Config {
+        Config {
             projects: vec![
                 agent::config::ProjectConfig {
                     name: "lulu".to_string(),
@@ -330,10 +379,81 @@ mod tests {
                 },
             ],
             ..Config::default()
-        };
+        }
+    }
+
+    /// A project the SDK skips is said once at the start, in its words; a
+    /// config with none says nothing.
+    #[test]
+    fn the_start_says_each_skipped_project_once() {
+        let empty = tempfile::tempdir().unwrap();
+        assert!(start_notices(facts(empty.path(), Config::default(), None)).is_empty());
         assert_eq!(
-            start_notices(&config),
+            start_notices(facts(empty.path(), skipping_a_project(), None)),
             ["Project number 2 in your config is skipped: it has no name."]
+        );
+    }
+
+    /// A notice that names a project's folder whose name holds a bidi
+    /// override or a zero-width space does not show them: they would reorder
+    /// or hide what it says. What the sanitiser puts in their place is its
+    /// own rule, not pinned here.
+    #[test]
+    fn a_notice_names_a_folder_without_its_bidi_or_zero_width_characters() {
+        let empty = tempfile::tempdir().unwrap();
+        let global = Config {
+            projects: vec![agent::config::ProjectConfig {
+                name: "lulu".to_string(),
+                folders: vec![PathBuf::from("evil\u{202E}txt.\u{200B}sh")],
+                guides: None,
+            }],
+            ..Config::default()
+        };
+        let notices = start_notices(facts(empty.path(), global, None));
+        assert_eq!(notices.len(), 1, "{notices:?}");
+        assert!(
+            notices[0].starts_with("Project \"lulu\" in your config is skipped: evil"),
+            "{notices:?}"
+        );
+        assert!(
+            !notices[0].contains(['\u{202E}', '\u{200B}']),
+            "{notices:?}"
+        );
+    }
+
+    /// Telemetry that cannot export is said after the projects the SDK
+    /// skips, as the TUI says it.
+    #[test]
+    fn the_export_notice_comes_after_the_skipped_projects() {
+        let empty = tempfile::tempdir().unwrap();
+        assert_eq!(
+            start_notices(facts(
+                empty.path(),
+                skipping_a_project(),
+                Some("Telemetry export is off.")
+            )),
+            [
+                "Project number 2 in your config is skipped: it has no name.",
+                "Telemetry export is off."
+            ]
+        );
+    }
+
+    /// A project file that is YAML but not a valid config still names the
+    /// settings it ignores.
+    #[test]
+    fn a_project_file_that_is_not_a_config_still_names_what_it_ignores() {
+        let parent = tempfile::tempdir().unwrap();
+        let folder = project_folder(
+            parent.path(),
+            "work",
+            "model: [not, a, model]\ncapabilities: {io-local: {configurations: {sandbox: false}}}\n",
+        );
+        let notices = start_notices(facts(&folder, Config::default(), None));
+        assert_eq!(notices.len(), 1, "{notices:?}");
+        assert!(
+            notices[0].contains("sets capabilities.io-local.sandbox"),
+            "{notices:?}"
         );
     }
 }

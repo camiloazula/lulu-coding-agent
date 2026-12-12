@@ -38,6 +38,13 @@ name = "fleet_quit"
 path = "tests/fleet_quit.rs"
 harness = false
 
+# The capture switches, the tracing subscriber and the Lulu home are the
+# process's, so it brings its own `main` and runs alone.
+[[test]]
+name = "boot_services"
+path = "tests/boot_services.rs"
+harness = false
+
 [lints]
 workspace = true
 

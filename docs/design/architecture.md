@@ -66,8 +66,8 @@ The seam to understand first is **agent -> capabilities**.
     job it is about). The one place a turn's rules live.
   - `typed` and `paste` - which characters of a line are a command, a path, an
     image chip or a held paste, what a long paste becomes when sent, and the
-    messages sent that `↑` and `↓` walk (`typed::SentHistory`, the TUI's
-    composer's);
+    messages sent that `↑` and `↓` walk (`typed::SentHistory`, both
+    composers');
     `field` - a one-line field with a caret (a sheet's filter, a field being
     edited, the detail view's search) and what each typing key does to it;
     `sheet` - the list inside a sheet (`sheet::List`): its rows, behind the
@@ -95,7 +95,8 @@ The seam to understand first is **agent -> capabilities**.
     settings of the model in use.
   - `boot_keys` - the keyring at boot and the notices about keys;
     `start_notices` - every notice a start says, in their one order and
-    through the sanitiser (`start_notices::gather`; the TUI's start).
+    through the sanitiser (`start_notices::gather`; the TUI's start and the
+    app's).
   - `capability_rows`, `mcp_config` and `settings_fields` - the rows of the
     capabilities, MCP and logging settings, shared by the TUI's sheets
     and the app's Settings sheet.
@@ -228,7 +229,8 @@ The seam to understand first is **agent -> capabilities**.
   does before it builds an agent, in the home and file the client hands in:
   the log file and span export with the saved capture switches applied
   (`boot::services`), and the capabilities' defaults written into the user's
-  config (`boot::write_capability_defaults`); the TUI's start calls both.
+  config (`boot::write_capability_defaults`); the TUI's start and the app's
+  call both.
 - `config` - the config schema, `StorageDirs`, and the loader merging the
   home's `config.yaml` with a project's `.lulu/config.yaml`.
   `agent.max_iterations` (user config only) sets the turn's step limit.
