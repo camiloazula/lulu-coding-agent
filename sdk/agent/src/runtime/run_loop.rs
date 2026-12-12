@@ -6,7 +6,7 @@ use model::Message;
 
 use super::context::{all_tool_defs, caller_run_id, hook_ctx, last_sent_for, request_count_for};
 use super::cut_reply::{split_whole_calls, CutKind};
-use super::ending::{close, Ending, JournalLine};
+use super::ending::{close, AnsweredBy, Ending, FailedAt, JournalLine};
 use super::event_sink::Events;
 use super::final_report::{
     begin_report, end_with_summary, held_results, ReportFor, REPORT_REQUEST_LIMIT,
@@ -18,7 +18,6 @@ use super::incomplete::{IncompleteReason, TurnIncomplete};
 use super::iteration::{
     compact_in_turn, process_iteration, recover_thinking_stop, IterationOutcome, ThinkingStop,
 };
-use super::lifecycle::append_history_event;
 use super::open_run::{OpenRun, RunInput, RunTools};
 use super::output_spec::OutputSpec;
 use super::request::build_assistant_message;
@@ -119,13 +118,17 @@ pub(super) async fn drive<D: Deps>(
             state.next_tool_choice = model::ToolChoice::Required;
         }
     }
-    let (history, teardown) =
-        match start_turn(runner, &deps, opening, history, &state.run_id, &events).await {
+    let (history, teardown, refused) =
+        match start_turn(runner, &deps, opening, history, &state.run_id).await {
             TurnStart::Started {
                 history,
                 after_turn_guard,
-            } => (history, after_turn_guard),
-            TurnStart::Aborted(messages) => return Ok(messages),
+            } => (history, after_turn_guard, None),
+            TurnStart::Aborted {
+                history,
+                after_turn_guard,
+                ending,
+            } => (history, after_turn_guard, Some(ending)),
         };
 
     let defs = all_tool_defs(runner, output.finish.as_ref().map(|finish| &finish.def));
@@ -146,6 +149,11 @@ pub(super) async fn drive<D: Deps>(
         },
         teardown,
     };
+    // A capability refused to start the turn: it ends here, before any
+    // request.
+    if let Some(ending) = refused {
+        return close(run, ending).await;
+    }
     // The structured-output finish tool's name (`_return_output`). Used for
     // terminal detection, the repair messages, and the work-ledger skip
     // below.
@@ -184,11 +192,7 @@ pub(super) async fn drive<D: Deps>(
         }
 
         let (iter_span, stream) = match process_iteration(&mut run).await {
-            IterationOutcome::Aborted(history_event) => {
-                break Ending::Failed {
-                    journal: history_event.map(|(kind, summary)| JournalLine { kind, summary }),
-                };
-            }
+            IterationOutcome::Aborted(ending) => break ending,
             IterationOutcome::Completed { span, stream } => (span, *stream),
         };
 
@@ -490,12 +494,11 @@ pub(super) async fn drive<D: Deps>(
             break Ending::Incomplete(end_incomplete(&run, ending).await);
         }
 
-        // Await teardown before propagating: a plain `?` here would return
-        // before `after_turn_guard.run()` runs, leaving cleanup to the
-        // unawaited `Drop` path (best-effort, detached, cancellation-only
-        // by design) for what is usually a routine HTTP/rate-limit/stream
-        // error rather than a cancellation. Matches the awaited-guard
-        // pattern used at every other exit point in this loop.
+        // The run ends on the stream's error through `close`, which awaits
+        // the teardown before it returns the error: a plain `?` here would
+        // leave cleanup to the unawaited `Drop` path (best-effort, detached,
+        // cancellation-only by design) for what is usually a routine
+        // HTTP/rate-limit/stream error rather than a cancellation.
         if let Err(e) = stream_result {
             // An overflow that ends the turn after a pass ran says what
             // became of the pass, as a refusal before sending does.
@@ -505,18 +508,14 @@ pub(super) async fn drive<D: Deps>(
                 }
                 _ => e,
             };
-            if let Some(ctx) = run.hook_ctx() {
-                let mut event = history::HistoryEvent::new(
-                    &ctx.session_id,
-                    &ctx.run_id,
-                    ctx.step,
-                    history::HistoryKind::TurnErrored,
-                );
-                event.summary = Some(e.to_string());
-                append_history_event(&ctx, event).await;
-            }
-            run.teardown.run().await;
-            return Err(e);
+            break Ending::Failed {
+                journal: Some(JournalLine {
+                    kind: history::HistoryKind::TurnErrored,
+                    summary: e.to_string(),
+                }),
+                error: e,
+                at: FailedAt::Stream,
+            };
         }
 
         // Tolerant text-tool-call recovery: a weak model sometimes emits a
@@ -553,13 +552,20 @@ pub(super) async fn drive<D: Deps>(
         if calls.is_empty() {
             match handle_terminal_text(&mut run, last_stop.clone()).await {
                 TerminalAction::Continue => continue,
-                TerminalAction::Finish => break Ending::Answered,
+                TerminalAction::Finish(output) => {
+                    break Ending::Answered {
+                        output,
+                        by: AnsweredBy::Text,
+                    };
+                }
                 TerminalAction::Abort(err) => {
                     break Ending::Failed {
                         journal: Some(JournalLine {
                             kind: history::HistoryKind::TurnErrored,
                             summary: err.to_string(),
                         }),
+                        error: err,
+                        at: FailedAt::TextReply,
                     };
                 }
                 TerminalAction::Incomplete(ending) => break Ending::Incomplete(ending),
@@ -585,33 +591,21 @@ pub(super) async fn drive<D: Deps>(
         if let Some(ret) = calls.iter().position(|call| call.name == finish_tool) {
             match handle_return_output(&mut run, last_stop.clone(), &calls, ret).await {
                 ReturnAction::Continue => continue,
-                ReturnAction::Finish => {
-                    if let Some(ctx) = run.hook_ctx() {
-                        let mut event = history::HistoryEvent::new(
-                            &ctx.session_id,
-                            &ctx.run_id,
-                            ctx.step,
-                            history::HistoryKind::TurnCompleted,
-                        );
-                        event.summary = Some("structured output accepted".to_string());
-                        append_history_event(&ctx, event).await;
-                    }
-                    run.teardown.run().await;
-                    return Ok(run.history.snapshot());
+                ReturnAction::Finish(output) => {
+                    break Ending::Answered {
+                        output,
+                        by: AnsweredBy::FinishCall,
+                    };
                 }
                 ReturnAction::Abort(e) => {
-                    if let Some(ctx) = run.hook_ctx() {
-                        let mut event = history::HistoryEvent::new(
-                            &ctx.session_id,
-                            &ctx.run_id,
-                            ctx.step,
-                            history::HistoryKind::TurnErrored,
-                        );
-                        event.summary = Some(e.to_string());
-                        append_history_event(&ctx, event).await;
-                    }
-                    run.teardown.run().await;
-                    return Err(e);
+                    break Ending::Failed {
+                        journal: Some(JournalLine {
+                            kind: history::HistoryKind::TurnErrored,
+                            summary: e.to_string(),
+                        }),
+                        error: e,
+                        at: FailedAt::FinishCall,
+                    };
                 }
             }
         }

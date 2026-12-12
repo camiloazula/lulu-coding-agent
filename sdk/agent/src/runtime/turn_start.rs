@@ -3,11 +3,11 @@ use model::{Message, Part, Usage};
 
 use super::capability_set::BeforeTurnAbort;
 use super::context::hook_ctx;
-use super::event_sink::Events;
+use super::ending::{Ending, FailedAt, JournalLine};
 use super::lifecycle::{append_history_event, truncate_for_history, AfterTurnGuard};
 use super::open_run::Recovery;
-use super::turn_history::{RunMessages, TurnHistory};
-use super::{AgentError, Deps, RunEvent, RunnerCore};
+use super::turn_history::TurnHistory;
+use super::{AgentError, Deps, RunnerCore};
 
 /// What opens a run's tail.
 pub(super) enum TurnOpening<'a> {
@@ -29,7 +29,13 @@ pub(super) enum TurnStart {
         history: TurnHistory,
         after_turn_guard: AfterTurnGuard,
     },
-    Aborted(RunMessages),
+    /// A capability refused to start the turn: the run ends on `ending`
+    /// at once, its teardown still to run.
+    Aborted {
+        history: TurnHistory,
+        after_turn_guard: AfterTurnGuard,
+        ending: Ending,
+    },
 }
 
 pub(super) async fn start_turn<D: Deps>(
@@ -38,7 +44,6 @@ pub(super) async fn start_turn<D: Deps>(
     opening: TurnOpening<'_>,
     history: Vec<Message>,
     run_id: &str,
-    events: &Events,
 ) -> TurnStart {
     // The conversation this run belongs to is the session on the hook
     // context; a generic agent without capability deps has none.
@@ -107,7 +112,7 @@ pub(super) async fn start_turn<D: Deps>(
     // resources — after_turn runs exactly once and must tolerate running
     // without its before_turn. Disarmed when no typed capability adapter
     // is installed.
-    let mut after_turn_guard = match hook_ctx(runner, deps, 0, &Usage::default(), run_id) {
+    let after_turn_guard = match hook_ctx(runner, deps, 0, &Usage::default(), run_id) {
         Some(ctx) => AfterTurnGuard::new(runner.capabilities.clone(), ctx),
         None => AfterTurnGuard::disarmed(),
     };
@@ -119,24 +124,22 @@ pub(super) async fn start_turn<D: Deps>(
         if let Err(BeforeTurnAbort { capability, reason }) =
             runner.capabilities.before_turn(&ctx).await
         {
-            let err = AgentError::Capability(format!(
+            let error = AgentError::Capability(format!(
                 "capability '{capability}' could not start the turn: {reason}"
             ));
-            events.send(RunEvent::Error(err)).await;
-            if let Some(ctx) = hook_ctx(runner, deps, 0, &Usage::default(), run_id) {
-                let mut event = history::HistoryEvent::new(
-                    &ctx.session_id,
-                    &ctx.run_id,
-                    ctx.step,
-                    history::HistoryKind::TurnErrored,
-                );
-                event.summary = Some(format!(
-                    "capability '{capability}' could not start: {reason}"
-                ));
-                append_history_event(&ctx, event).await;
-            }
-            after_turn_guard.run().await;
-            return TurnStart::Aborted(history.snapshot());
+            let journal = JournalLine {
+                kind: history::HistoryKind::TurnErrored,
+                summary: format!("capability '{capability}' could not start: {reason}"),
+            };
+            return TurnStart::Aborted {
+                history,
+                after_turn_guard,
+                ending: Ending::Failed {
+                    error,
+                    at: FailedAt::BeforeTurn,
+                    journal: Some(journal),
+                },
+            };
         }
     }
 

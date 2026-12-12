@@ -3,7 +3,6 @@ use opentelemetry::trace::Status;
 use tracing_opentelemetry::OpenTelemetrySpanExt;
 
 use capabilities_core::budget::Observed;
-use capabilities_core::history;
 use model::LimitSource;
 
 use crate::effort::Ceiling;
@@ -13,13 +12,13 @@ use super::finish::end_incomplete;
 use super::open_run::OpenRun;
 use super::quoted_call::took_text_for_a_call;
 use super::request::request_floor_tokens;
-use super::request_cycle::build_iteration_request;
+use super::request_cycle::{build_iteration_request, RequestBuildAbort};
 use super::run_state::{Advertised, InTurnPass};
 use super::stream::{consume_stream, StreamAsk, StreamOutcome};
 use super::{Deps, RunEvent, RunnerCore, RUN_LOOP_NAME};
 
 pub(super) enum IterationOutcome {
-    Aborted(Option<(history::HistoryKind, String)>),
+    Aborted(Ending),
     Completed {
         span: tracing::Span,
         stream: Box<StreamOutcome>,
@@ -59,10 +58,10 @@ pub(super) async fn process_iteration<D: Deps>(run: &mut OpenRun<'_, D>) -> Iter
             run.state.gathering.stopped() && !run.state.memory.gate_is_waiting();
         match build_iteration_request(run, ceiling, gathering_stopped).await {
             Ok(built) => break built,
-            Err(abort) if abort.compact_first => {
+            Err(RequestBuildAbort::CompactFirst) => {
                 compact_in_turn(run).await;
             }
-            Err(abort) => return IterationOutcome::Aborted(abort.history_event),
+            Err(RequestBuildAbort::Failed(ending)) => return IterationOutcome::Aborted(ending),
         }
     };
     run.state.last_tool_choice = request.tool_choice;

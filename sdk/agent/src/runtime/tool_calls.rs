@@ -28,8 +28,8 @@ use super::work_ledger::canonical_json;
 use crate::Held;
 
 use super::{
-    is_gathering_call, Deps, RunEvent, RunnerCore, REDUNDANT_RESULT_LIMIT,
-    REDUNDANT_RESULT_MIN_BYTES, REFUSED_CALL_STREAK_LIMIT, REPEATED_TOOL_CALL_LIMIT,
+    is_gathering_call, Deps, RunnerCore, REDUNDANT_RESULT_LIMIT, REDUNDANT_RESULT_MIN_BYTES,
+    REFUSED_CALL_STREAK_LIMIT, REPEATED_TOOL_CALL_LIMIT,
 };
 
 /// What the model reads when it repeats a call that has not changed, and
@@ -1001,14 +1001,6 @@ pub(super) async fn settle_batch<D: Deps>(
     }
 
     if !batch.deferred.is_empty() {
-        run.events
-            .send(RunEvent::Deferred(batch.deferred.clone()))
-            .await;
-        run.events
-            .send(RunEvent::Done {
-                usage: run.state.total_usage.clone(),
-            })
-            .await;
         return ControlFlow::Break(Ending::Deferred(batch.deferred));
     }
 

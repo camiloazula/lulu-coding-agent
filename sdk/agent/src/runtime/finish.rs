@@ -79,28 +79,25 @@ pub(super) async fn note<D: Deps>(
 pub(super) enum TerminalAction {
     /// Re-enter the loop: a repair message / nudge / veto was pushed.
     Continue,
-    /// End the turn successfully: `FinalOutput` + `Done` were already sent.
-    Finish,
-    /// End the turn with an error event already sent.
+    /// End the turn on this output.
+    Finish(serde_json::Value),
+    /// End the turn on this error.
     Abort(AgentError),
-    /// End the turn without an answer: `TurnIncomplete` + `Done` were
-    /// already sent.
+    /// End the turn without an answer.
     Incomplete(TurnIncomplete),
 }
 
 /// What [`handle_return_output`] decided for an assistant turn that
 /// called the terminal `_return_output` tool. The loop dispatches on it:
 /// `Continue` re-enters the loop (a repair/veto pairing was pushed), `Finish`
-/// ends the run successfully (the `FinalOutput`/`Done` events were already
-/// sent), `Abort` ends it with an `OutputParse` error (the `Error` event was
-/// already sent). Both terminal arms still need the loop to run the `after_turn`
-/// teardown guard before returning.
+/// ends the run on its output, `Abort` ends it with an `OutputParse` error;
+/// `close` sends the terminal events of both.
 pub(super) enum ReturnAction {
     /// Re-enter the loop: a repair/veto message pair was pushed.
     Continue,
-    /// Success terminal: `FinalOutput` + `Done` already sent; return `Ok`.
-    Finish,
-    /// Error terminal: `Error` already sent; return `Err` with this error.
+    /// Success terminal: the run's output.
+    Finish(serde_json::Value),
+    /// Error terminal: the run fails with this error.
     Abort(AgentError),
 }
 
@@ -122,8 +119,6 @@ pub(super) async fn handle_terminal_text<D: Deps>(
 ) -> TerminalAction {
     let finish_tool = run.runner.finish_tool_name;
     let iteration_n = run.state.iteration;
-    let total_usage = run.state.total_usage.clone();
-    let total_usage = &total_usage;
     let run_id = run.state.run_id.clone();
     let run_id = run_id.as_str();
     if run.tools.output.finish.is_some() {
@@ -149,8 +144,6 @@ pub(super) async fn handle_terminal_text<D: Deps>(
             .await;
             return TerminalAction::Continue;
         }
-        let err = AgentError::OutputParse(format!("model did not call {finish_tool}"));
-        run.events.send(RunEvent::Error(err)).await;
         return TerminalAction::Abort(AgentError::OutputParse(format!(
             "model did not call {finish_tool}"
         )));
@@ -407,24 +400,8 @@ pub(super) async fn handle_terminal_text<D: Deps>(
 
     let output = serde_json::Value::String(text);
     match run.tools.output.check(&output) {
-        Ok(()) => {
-            run.events.send(RunEvent::FinalOutput(output)).await;
-            run.events
-                .send(RunEvent::Done {
-                    usage: total_usage.clone(),
-                })
-                .await;
-            TerminalAction::Finish
-        }
-        Err(e) => {
-            let err = AgentError::OutputParse(format!("output parse: {e}"));
-            run.events
-                .send(RunEvent::Error(AgentError::OutputParse(format!(
-                    "output parse: {e}"
-                ))))
-                .await;
-            TerminalAction::Abort(err)
-        }
+        Ok(()) => TerminalAction::Finish(output),
+        Err(e) => TerminalAction::Abort(AgentError::OutputParse(format!("output parse: {e}"))),
     }
 }
 
@@ -506,13 +483,7 @@ pub(super) async fn handle_return_output<D: Deps>(
             }
             // SUCCESS is terminal — we return and end the run, so
             // sibling tool_use parts left unpaired are harmless.
-            run.events.send(RunEvent::FinalOutput(value)).await;
-            run.events
-                .send(RunEvent::Done {
-                    usage: run.state.total_usage.clone(),
-                })
-                .await;
-            ReturnAction::Finish
+            ReturnAction::Finish(value)
         }
         Err(e) => {
             // Invalid final output. With repair budget left, feed
@@ -546,13 +517,7 @@ pub(super) async fn handle_return_output<D: Deps>(
             }
             // No budget → legacy behavior: surface the parse error
             // and abort with OutputParse, no retry.
-            let err = AgentError::OutputParse(format!("output parse: {e}"));
-            run.events
-                .send(RunEvent::Error(AgentError::OutputParse(format!(
-                    "output parse: {e}"
-                ))))
-                .await;
-            ReturnAction::Abort(err)
+            ReturnAction::Abort(AgentError::OutputParse(format!("output parse: {e}")))
         }
     }
 }
@@ -615,10 +580,9 @@ async fn record_finish_veto<D: Deps>(
     }
 }
 
-/// End the turn incomplete: log why, tell the caller with
-/// [`RunEvent::TurnIncomplete`] and close the output with `Done`, and give
-/// `ending` back for the run to end on (`close` journals it as
-/// [`history::HistoryKind::TurnIncomplete`]).
+/// End the turn incomplete: log why, and give `ending` back for the run to
+/// end on (`close` sends [`RunEvent::TurnIncomplete`] and `Done`, and
+/// journals it as [`history::HistoryKind::TurnIncomplete`]).
 pub(super) async fn end_incomplete<D: Deps>(
     run: &OpenRun<'_, D>,
     ending: TurnIncomplete,
@@ -629,14 +593,6 @@ pub(super) async fn end_incomplete<D: Deps>(
         promised = %ending.promised,
         "the turn ended before the model finished; marking it incomplete"
     );
-    run.events
-        .send(RunEvent::TurnIncomplete(ending.clone()))
-        .await;
-    run.events
-        .send(RunEvent::Done {
-            usage: run.state.total_usage.clone(),
-        })
-        .await;
     ending
 }
 
