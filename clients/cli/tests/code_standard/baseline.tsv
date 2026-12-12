@@ -862,7 +862,8 @@ expect-too_many_lines	sdk/agent/src/session.rs	1
 expect-too_many_lines	sdk/agent/src/session/tests/limits_reread.rs	1
 expect-too_many_lines	sdk/agent/src/session/turn.rs	1
 expect-too_many_lines	sdk/agent/src/turn/tests/saved.rs	1
-expect-too_many_lines	sdk/agent/src/turn/trace.rs	2
+expect-too_many_lines	sdk/agent/src/turn/trace.rs	1
+expect-too_many_lines	sdk/agent/src/turn/trace/nodes.rs	1
 expect-too_many_lines	sdk/agent/src/turn/trace/record.rs	2
 expect-too_many_lines	sdk/agent/src/turn/trace/saved.rs	2
 expect-too_many_lines	sdk/agent/src/turn/transcript.rs	1
@@ -1049,7 +1050,6 @@ long-file	sdk/agent/src/runtime/run_loop.rs	1
 long-file	sdk/agent/src/runtime/tool_calls.rs	1
 long-file	sdk/agent/src/server_keys.rs	1
 long-file	sdk/agent/src/session.rs	1
-long-file	sdk/agent/src/turn/trace.rs	1
 long-file	sdk/agent/src/turn/trace/facts.rs	1
 long-file	sdk/agent/src/turn/trace/record.rs	1
 long-file	sdk/agent/src/turn/trace/saved.rs	1
