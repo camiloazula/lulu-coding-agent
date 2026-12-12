@@ -7,9 +7,9 @@ use crate::{
 use capabilities_core::plugin_wire::SessionSource;
 use capabilities_core::{CanonicalTool, ChangedFile, FileSides};
 use capabilities_core::{
-    CapabilityContext, CapabilityResources, CodeIntelligence, HistoryMaintainer, LiveSetting,
-    Registry, SessionMemory, SessionState, SlashCommandSpec, SlashOutcome, StatusRow, WorkingSet,
-    WorkingSetError,
+    Capability, CapabilityContext, CapabilityResources, CodeIntelligence, HistoryMaintainer,
+    LiveSetting, Registry, SessionMemory, SessionState, SlashCommandSpec, SlashOutcome, StatusRow,
+    WorkingSet, WorkingSetError,
 };
 use config::credentials::CredentialStore;
 use config::{Config, StorageDirs};
@@ -978,8 +978,10 @@ pub async fn read_model_engine_limits(model: Option<&ModelRef>, cfg: &Config) ->
 /// Build an agent: a single free-text (`O = String`) capability agent with
 /// the full discovered tool set, the composed system prompt, and the approval
 /// gateway. There is no role/decision variant — one agent runs every turn.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
+///
+/// The phases run in this order on purpose: nothing is bound or configured
+/// until the singletons and the tools are validated, so a failed rebuild
+/// leaves a reused capability untouched.
 pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentError> {
     let mut config = opts.config.unwrap_or_default();
     if let Some(store) = &opts.credentials {
@@ -988,46 +990,148 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
         config::credentials::hydrate_keys(&mut config, store.as_ref());
     }
     let cfg = Arc::new(config);
+    let chosen = choose_model(opts.model_impl, opts.model, &cfg);
+    let loaded = load_capabilities(opts.registry, opts.existing_capabilities.as_ref(), &cfg);
+    let singletons = check_singletons(&loaded.capabilities)?;
+    let tools = collect_tools(
+        &loaded.capabilities,
+        &opts.tools,
+        &singletons,
+        opts.storage.as_ref(),
+        &cfg,
+    )?;
+    bind_and_configure(
+        &loaded.capabilities,
+        &singletons,
+        opts.storage.clone(),
+        opts.secret_store.clone(),
+        &cfg,
+    );
+    let runner = assemble_runner(
+        &cfg,
+        chosen.model,
+        chosen.reference.as_ref(),
+        loaded.capabilities,
+        tools.tools,
+    )?;
+
+    Ok(AgentBundle {
+        runner,
+        config: cfg,
+        model: chosen.reference,
+        registry: loaded.registry,
+        storage: opts.storage,
+        tools: opts.tools,
+        custom_model: chosen.custom,
+        stores: Arc::new(Stores {
+            credentials: opts.credentials,
+            secret_store: opts.secret_store,
+        }),
+        workspace_dirs: Arc::from(singletons.workspace_dirs),
+        code_intelligence: singletons.code_intelligence,
+        history_maintainer: singletons.history_maintainer,
+        session_memory: singletons.session_memory,
+        session_states: loaded.session_states,
+        tools_generation: tools.generation,
+    })
+}
+
+/// The model a bundle runs ([`choose_model`]).
+struct ChosenModel {
+    /// The caller's own model ([`BuildAgentOptions::model_impl`]), when it
+    /// gave one.
+    custom: Option<Arc<dyn Model>>,
+    /// The selection, `None` for the caller's own model or when nothing is
+    /// selected.
+    reference: Option<ModelRef>,
+    /// The model the runner sends to.
+    model: Arc<dyn Model>,
+}
+
+/// The caller's own model, or the one `model` (else the config) selects.
+fn choose_model(
+    custom_model: Option<Arc<dyn Model>>,
+    model: Option<ModelRef>,
+    cfg: &Config,
+) -> ChosenModel {
     // The caller's own model serves as given, with no selection. Otherwise no
     // selection is a real state (fresh install, or `model:` removed) with its
     // own model handle instead of an empty-string id that resolved to a live
     // Anthropic client aimed at nothing.
-    let custom_model = opts.model_impl;
     let model_ref = if custom_model.is_some() {
         None
     } else {
-        opts.model.or_else(|| cfg.model.clone())
+        model.or_else(|| cfg.model.clone())
     };
     let model_impl = custom_model.clone().unwrap_or_else(|| {
         model_ref
             .as_ref()
             .map_or_else(unconfigured_model, |reference| {
-                resolve_model(reference, &cfg)
+                resolve_model(reference, cfg)
             })
     });
-    // Walk the registered capability factories and filter by config (slot
-    // picks for `Slot(_)` caps, enable/disable for `Open` caps) — reusing the
-    // previous bundle's capability set when nothing discovery-relevant
-    // changed (e.g. a plain `/model` switch).
-    let session_states = opts
-        .existing_capabilities
-        .as_ref()
+    ChosenModel {
+        custom: custom_model,
+        reference: model_ref,
+        model: model_impl,
+    }
+}
+
+/// The capabilities a bundle loads ([`load_capabilities`]).
+struct LoadedCapabilities {
+    /// The registry they were discovered from.
+    registry: Arc<Registry>,
+    /// The loaded capabilities, in registration order.
+    capabilities: Vec<Arc<dyn Capability>>,
+    /// Every session's state, the previous bundle's when there is one.
+    session_states: SessionStates,
+}
+
+/// Walk the registered capability factories and filter by config (slot
+/// picks for `Slot(_)` caps, enable/disable for `Open` caps) — reusing the
+/// previous bundle's capability set when nothing discovery-relevant
+/// changed (e.g. a plain `/model` switch).
+fn load_capabilities(
+    registry: Option<Arc<Registry>>,
+    existing: Option<&ExistingCapabilities>,
+    cfg: &Config,
+) -> LoadedCapabilities {
+    let session_states = existing
         .map(|(_, _, states)| states.clone())
         .unwrap_or_default();
     // No registry given: this agent gets its own, empty one. Nothing is shared
     // with another agent in the process unless the caller shares it.
-    let registry = opts.registry.unwrap_or_default();
+    let registry = registry.unwrap_or_default();
     let loaded_caps = capabilities_core::discover_external_cached(
-        &cfg,
-        opts.existing_capabilities
-            .as_ref()
-            .map(|(prev_cfg, prev_caps, _)| (prev_cfg.as_ref(), prev_caps.as_slice())),
+        cfg,
+        existing.map(|(prev_cfg, prev_caps, _)| (prev_cfg.as_ref(), prev_caps.as_slice())),
         &registry,
     );
+    LoadedCapabilities {
+        registry,
+        capabilities: loaded_caps,
+        session_states,
+    }
+}
 
-    // Resolve singleton resources once per bundle. Registration order must not
-    // silently choose between two providers: tools already reject ambiguous
-    // names, and typed resources deserve the same fail-loud assembly rule.
+/// The singleton resources of a bundle, each from the one capability that
+/// provides it ([`check_singletons`]).
+struct Singletons {
+    /// The workspace roots: the provider's, else the process's folder.
+    workspace_dirs: Vec<std::path::PathBuf>,
+    code_intelligence: Option<Arc<dyn CodeIntelligence>>,
+    history_maintainer: Option<Arc<dyn HistoryMaintainer>>,
+    plugin_skill_roots: Option<Arc<dyn capabilities_core::PluginSkillRoots>>,
+    plugin_mcp_servers: Option<Arc<dyn capabilities_core::PluginMcpServers>>,
+    session_memory: Option<Arc<dyn SessionMemory>>,
+    /// Which canonical tool names a plugin owns.
+    tool_claims: Option<Arc<dyn capabilities_core::ToolClaims>>,
+}
+
+/// Resolve singleton resources once per bundle. Registration order must not
+/// silently choose between two providers: tools already reject ambiguous
+/// names, and typed resources deserve the same fail-loud assembly rule.
+fn check_singletons(loaded_caps: &[Arc<dyn Capability>]) -> Result<Singletons, BuildAgentError> {
     let workspace_providers: Vec<_> = loaded_caps
         .iter()
         .filter_map(|capability| {
@@ -1136,14 +1240,47 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
         |(_, roots)| roots,
     );
 
+    Ok(Singletons {
+        workspace_dirs: workspace_roots,
+        code_intelligence: first_provided(code_intelligence_providers),
+        history_maintainer: first_provided(history_maintainer_providers),
+        plugin_skill_roots: first_provided(plugin_skill_roots_providers),
+        plugin_mcp_servers: first_provided(plugin_mcp_servers_providers),
+        session_memory: first_provided(session_memory_providers),
+        tool_claims: first_provided(tool_claims),
+    })
+}
+
+/// What the first of `providers` (`(owner, resource)`) provides.
+fn first_provided<T>(providers: Vec<(&str, T)>) -> Option<T> {
+    providers.into_iter().next().map(|(_, provided)| provided)
+}
+
+/// The tools a bundle offers ([`collect_tools`]).
+struct CollectedTools {
+    /// The capabilities' tools, then the caller's own.
+    tools: Vec<Tool<CapabilityContext>>,
+    /// The capabilities' tool generation, read before the tools were.
+    generation: u64,
+}
+
+/// Collect the capabilities' tools that stand, then the caller's own
+/// `own_tools`, and validate them: names unique, metadata whole.
+fn collect_tools(
+    loaded_caps: &[Arc<dyn Capability>],
+    own_tools: &[Tool<CapabilityContext>],
+    singletons: &Singletons,
+    storage: Option<&StorageDirs>,
+    cfg: &Config,
+) -> Result<CollectedTools, BuildAgentError> {
     // A canonical name a plugin owns is served by the plugin's alias (the MCP
     // capability publishes it). With no owner no tool of that name stands: an
     // alias still standing from before (MCP reads its new servers after this,
     // in `configure`) is withheld, so a plugin just turned off serves nothing.
     // Read where the plugins capability will look once bound to this
     // agent's storage, so the owner here is the one MCP is handed.
-    let owners: Option<Vec<CanonicalTool>> = tool_claims.first().map(|(_, claims)| {
-        let claims = claims.claims(&cfg, &workspace_roots, opts.storage.as_ref());
+    let owners: Option<Vec<CanonicalTool>> = singletons.tool_claims.as_ref().map(|claims| {
+        let claims = claims.claims(cfg, &singletons.workspace_dirs, storage);
         CanonicalTool::ALL
             .iter()
             .copied()
@@ -1153,7 +1290,7 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
 
     // A canonical name the config switches off (a project that forbids web
     // search) has no tool at all, whoever would serve it.
-    let switched_off = CanonicalTool::switched_off_in(&cfg);
+    let switched_off = CanonicalTool::switched_off_in(cfg);
 
     // Validate every tool before mutating a reused capability through
     // `bind_resources` or `configure`. If candidate assembly fails, the
@@ -1161,7 +1298,7 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
     // exactly as they were before the attempted rebuild.
     // Read before the tools are collected: a tool found in between makes the
     // bundle stale, so the next turn collects again, never misses it.
-    let tools_generation = crate::runtime::tools_generation_of(&loaded_caps);
+    let tools_generation = crate::runtime::tools_generation_of(loaded_caps);
     let mut cap_tools: Vec<Tool<CapabilityContext>> = vec![];
     let mut tool_origins: Vec<(String, String)> = vec![];
     let offered: Vec<_> = loaded_caps.iter().map(|cap| (cap, cap.tools())).collect();
@@ -1175,49 +1312,44 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
         }
     }
     // The caller's own tools go last and answer to the same rules.
-    for tool in &opts.tools {
+    for tool in own_tools {
         tool_origins.push((tool.def.name.clone(), OWN_TOOLS_OWNER.to_string()));
         cap_tools.push(tool.clone());
     }
     ensure_unique_tool_names(&tool_origins)?;
     ensure_tool_metadata(&cap_tools)?;
+    Ok(CollectedTools {
+        tools: cap_tools,
+        generation: tools_generation,
+    })
+}
 
-    let code_intelligence = code_intelligence_providers
-        .into_iter()
-        .next()
-        .map(|(_, service)| service);
-    let history_maintainer = history_maintainer_providers
-        .into_iter()
-        .next()
-        .map(|(_, maintainer)| maintainer);
-    let session_memory = session_memory_providers
-        .into_iter()
-        .next()
-        .map(|(_, memory)| memory);
-    let plugin_skill_roots = plugin_skill_roots_providers
-        .into_iter()
-        .next()
-        .map(|(_, roots)| roots);
-    let plugin_mcp_servers = plugin_mcp_servers_providers
-        .into_iter()
-        .next()
-        .map(|(_, servers)| servers);
+/// Hand every capability the bundle's resources, then let it configure
+/// itself from `cfg`.
+fn bind_and_configure(
+    loaded_caps: &[Arc<dyn Capability>],
+    singletons: &Singletons,
+    storage: Option<StorageDirs>,
+    secret_store: Option<Arc<dyn CredentialStore>>,
+    cfg: &Config,
+) {
     // Whose guide files are named and required read is the project's setting,
     // found from the folder the session runs in as every frontend finds it.
-    let guide_scope = workspace_roots
+    let guide_scope = singletons
+        .workspace_dirs
         .first()
         .map_or_else(Default::default, |folder| {
-            crate::project::Project::find(&cfg, folder).guides
+            crate::project::Project::find(cfg, folder).guides
         });
-    let resources = CapabilityResources::new(code_intelligence.clone())
-        .with_plugin_skill_roots(plugin_skill_roots)
-        .with_plugin_mcp_servers(plugin_mcp_servers)
-        .with_workspace_dirs(workspace_roots.clone())
+    let resources = CapabilityResources::new(singletons.code_intelligence.clone())
+        .with_plugin_skill_roots(singletons.plugin_skill_roots.clone())
+        .with_plugin_mcp_servers(singletons.plugin_mcp_servers.clone())
+        .with_workspace_dirs(singletons.workspace_dirs.clone())
         .with_guide_scope(guide_scope)
-        .with_session_memory(session_memory.clone())
-        .with_storage(opts.storage.clone())
-        .with_credentials(opts.secret_store.clone());
-    for cap in &loaded_caps {
+        .with_session_memory(singletons.session_memory.clone())
+        .with_storage(storage)
+        .with_credentials(secret_store);
+    for cap in loaded_caps {
         cap.bind_resources(&resources);
     }
 
@@ -1226,18 +1358,31 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
     // discovery fingerprint is unchanged and `loaded_caps` were reused, so
     // config reloads can update process-global capability state without a
     // bespoke seeding block in the CLI.
-    for cap in &loaded_caps {
-        cap.configure(&cfg);
+    for cap in loaded_caps {
+        cap.configure(cfg);
     }
+}
 
+/// The runner: the composed system prompt, `model`, the capabilities, the
+/// live reasoning settings of `reference`'s provider, the step limit and the
+/// tools.
+fn assemble_runner(
+    cfg: &Config,
+    model: Arc<dyn Model>,
+    reference: Option<&ModelRef>,
+    loaded_caps: Vec<Arc<dyn Capability>>,
+    tools: Vec<Tool<CapabilityContext>>,
+) -> Result<Arc<Runner<CapabilityContext, String>>, BuildAgentError> {
     // Compose the system prompt: the one-line base persona, then the workflow
     // and rules with each loaded capability's guidance in the workflow step
     // where the model uses its tools. The agent receives all tools AND all
     // capability features (e.g. their prompts) — there is no separate
     // instructions doc.
-    let capability_instructions: Vec<_> =
-        loaded_caps.iter().flat_map(|c| c.instructions()).collect();
-    let system = compose_system_prompt(&cfg, &capability_instructions);
+    let capability_instructions: Vec<_> = loaded_caps
+        .iter()
+        .flat_map(|capability| capability.instructions())
+        .collect();
+    let system = compose_system_prompt(cfg, &capability_instructions);
 
     // Approval is no longer wired here: the `permission` capability owns the
     // gate via its `before_tool` hook (it reads each tool's `read_only` bit,
@@ -1247,7 +1392,7 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
     // authorizes (fail-safe backstop).
 
     let mut builder = Runner::<CapabilityContext, String>::builder()
-        .model_arc(model_impl)
+        .model_arc(model)
         .system_prompt(system)
         // Hand the loaded capabilities to the agent so the run loop can fire
         // their lifecycle hooks. AgentBundle exposes this same allocation via
@@ -1256,15 +1401,13 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
     // Reasoning effort is the SDK's own live setting, one value per provider
     // name: with no provider, or one whose protocol is unresolved, there is no
     // level to send.
-    if let Some(setting) = model_ref
-        .as_ref()
-        .and_then(|reference| crate::effort_setting(&cfg, &reference.provider))
+    if let Some(setting) =
+        reference.and_then(|reference| crate::effort_setting(cfg, &reference.provider))
     {
         builder = builder.effort(setting);
     }
-    if let Some(setting) = model_ref
-        .as_ref()
-        .and_then(|reference| crate::thinking_setting(&cfg, &reference.provider))
+    if let Some(setting) =
+        reference.and_then(|reference| crate::thinking_setting(cfg, &reference.provider))
     {
         builder = builder.thinking(setting);
     }
@@ -1273,30 +1416,10 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
     if let Some(steps) = cfg.agent.max_iterations() {
         builder = builder.max_iterations(steps);
     }
-    for t in cap_tools {
-        builder = builder.tool(t);
+    for tool in tools {
+        builder = builder.tool(tool);
     }
-    let runner = Arc::new(builder.build()?);
-
-    Ok(AgentBundle {
-        runner,
-        config: cfg,
-        model: model_ref,
-        registry,
-        storage: opts.storage,
-        tools: opts.tools,
-        custom_model,
-        stores: Arc::new(Stores {
-            credentials: opts.credentials,
-            secret_store: opts.secret_store,
-        }),
-        workspace_dirs: Arc::from(workspace_roots),
-        code_intelligence,
-        history_maintainer,
-        session_memory,
-        session_states,
-        tools_generation,
-    })
+    Ok(Arc::new(builder.build()?))
 }
 
 /// Why the model's limits are worth reading from its engine again after a
