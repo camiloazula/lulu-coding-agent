@@ -2,6 +2,9 @@
 
 use crate::sanitize;
 
+pub(crate) mod early;
+pub(crate) mod place;
+
 pub(crate) enum StartupBuildResult {
     Finished(Result<agent::AgentBundle, agent::BuildAgentError>),
     Panicked(String),
