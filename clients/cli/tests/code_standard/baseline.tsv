@@ -1164,13 +1164,15 @@ poison-recovery	sdk/agent/src/server_keys.rs	1
 poison-recovery	sdk/agent/src/session/approval.rs	2
 poison-recovery	sdk/agent/src/session/busy.rs	2
 poison-recovery	sdk/agent/src/session/record.rs	7
-poison-recovery	sdk/agent/src/session/tests.rs	11
+poison-recovery	sdk/agent/src/session/tests.rs	6
 poison-recovery	sdk/agent/src/session/tests/busy.rs	3
 poison-recovery	sdk/agent/src/session/tests/compaction.rs	3
 poison-recovery	sdk/agent/src/session/tests/denials.rs	2
+poison-recovery	sdk/agent/src/session/tests/lifecycle.rs	3
 poison-recovery	sdk/agent/src/session/tests/limits_reread.rs	5
 poison-recovery	sdk/agent/src/session/tests/live_settings.rs	5
 poison-recovery	sdk/agent/src/session/tests/memory_limit.rs	2
+poison-recovery	sdk/agent/src/session/tests/session_source.rs	2
 poison-recovery	sdk/agent/src/session_states.rs	10
 poison-recovery	sdk/capabilities-core/src/budget/request_count.rs	9
 poison-recovery	sdk/capabilities-core/src/context.rs	2
