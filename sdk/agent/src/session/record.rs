@@ -16,9 +16,10 @@
 //! frontend's reducer alone.
 
 use std::future::Future;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{SessionLayout, SessionMemory, SessionState, TraceLine};
 use model::ToolLabel;
 use serde_json::Value;
@@ -102,7 +103,7 @@ impl EventSink {
     fn followed(&self) -> Option<std::sync::MutexGuard<'_, Followed>> {
         self.followed
             .as_ref()
-            .map(|followed| followed.lock().unwrap_or_else(PoisonError::into_inner))
+            .map(|followed| followed.lock().recover_poisoned())
     }
 
     /// The person answered the question about call `call_id` of `tool`,
@@ -120,7 +121,7 @@ impl EventSink {
         let Some(recorder) = self.followed().and_then(|f| f.recorder.clone()) else {
             return;
         };
-        let mut recorder = recorder.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut recorder = recorder.lock().recover_poisoned();
         recorder.transcript.answer_question(
             call_id,
             answer,
@@ -139,10 +140,7 @@ impl EventSink {
         let Some((session, recorder, Some(memory))) = followed else {
             return;
         };
-        let write = recorder
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .observe(event, &session);
+        let write = recorder.lock().recover_poisoned().observe(event, &session);
         if write == Write::Nothing {
             return;
         }
@@ -182,22 +180,13 @@ async fn write(
     memory: &dyn SessionMemory,
     write: Write,
 ) {
-    let unread = write == Write::Turn
-        && !recorder
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .writer
-            .knows();
+    let unread = write == Write::Turn && !recorder.lock().recover_poisoned().writer.knows();
     if unread {
         let read = Recorded::read(&memory.load_trace(session).await);
-        recorder
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .writer
-            .know(&read);
+        recorder.lock().recover_poisoned().writer.know(&read);
     }
     let lines = {
-        let mut recorder = recorder.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut recorder = recorder.lock().recover_poisoned();
         match write {
             Write::Turn => recorder.take_lines(),
             Write::After => {
@@ -251,10 +240,7 @@ impl EventOut for EventSink {
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn begin(&self, run: &str, message: bool) {
         if let Some(recorder) = self.followed().and_then(|f| f.recorder.clone()) {
-            recorder
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .begin(run, message);
+            recorder.lock().recover_poisoned().begin(run, message);
         }
     }
 }

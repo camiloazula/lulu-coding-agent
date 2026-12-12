@@ -1,5 +1,7 @@
 //! Session tests of the capability lifecycle: reset, turn cleanup, shutdown, and a panic in one.
 
+use capabilities_core::RecoverPoisonedLock;
+
 use super::*;
 
 struct PanickingLifecycleCap;
@@ -80,12 +82,7 @@ impl capabilities_core::Capability for TurnCleanupOrderingCap {
     }
 
     async fn before_turn(&self, _ctx: &capabilities_core::CapabilityContext) -> Result<(), String> {
-        if let Some(started) = self
-            .started
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()
-        {
+        if let Some(started) = self.started.lock().recover_poisoned().take() {
             let _ = started.send(());
         }
         Ok(())
@@ -173,24 +170,14 @@ impl capabilities_core::Capability for BlockingTurnCleanupCap {
     }
 
     async fn before_turn(&self, _ctx: &capabilities_core::CapabilityContext) -> Result<(), String> {
-        if let Some(started) = self
-            .before_started
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()
-        {
+        if let Some(started) = self.before_started.lock().recover_poisoned().take() {
             let _ = started.send(());
         }
         Ok(())
     }
 
     async fn after_turn(&self, _ctx: &capabilities_core::CapabilityContext) {
-        if let Some(started) = self
-            .after_started
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()
-        {
+        if let Some(started) = self.after_started.lock().recover_poisoned().take() {
             let _ = started.send(());
         }
         self.release_after.notified().await;

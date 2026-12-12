@@ -21,6 +21,8 @@
 
 use std::borrow::Cow;
 
+use crate::RecoverPoisonedLock;
+
 /// Which guard held a call back.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
@@ -125,10 +127,7 @@ impl Kept {
 
     /// `files` as the text kept for it, the empty text when none is.
     fn find(&self, files: &str) -> &'static str {
-        let kept = self
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let kept = self.0.lock().recover_poisoned();
         kept.iter()
             .find(|known| **known == files)
             .copied()
@@ -146,10 +145,7 @@ impl Kept {
         if files.is_empty() {
             return "";
         }
-        let mut kept = self
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut kept = self.0.lock().recover_poisoned();
         if let Some(known) = kept.iter().find(|known| **known == files) {
             return known;
         }

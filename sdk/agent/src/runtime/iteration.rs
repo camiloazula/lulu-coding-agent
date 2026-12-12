@@ -1,3 +1,4 @@
+use capabilities_core::RecoverPoisonedLock;
 use opentelemetry::trace::Status;
 use tokio::sync::mpsc;
 use tracing_opentelemetry::OpenTelemetrySpanExt;
@@ -125,7 +126,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         let what_sent = state
             .last_sent
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .recover_poisoned()
             .sent(&parts, &request);
         // The request's own boundary, beside its `gen_ai.call` span: one
         // request per iteration, so it takes the iteration's number.

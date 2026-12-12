@@ -14,13 +14,13 @@ fn scrub(s: &str) -> String {
 
 /// Holds the options at their defaults for a test that does not change them.
 fn defaults() -> std::sync::MutexGuard<'static, ()> {
-    let guard = OPTION_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let guard = OPTION_LOCK.lock().recover_poisoned();
     set_options(Options::default());
     guard
 }
 
 fn with_options(options: Options, run: impl FnOnce()) {
-    let _guard = OPTION_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let _guard = OPTION_LOCK.lock().recover_poisoned();
     set_options(options);
     run();
     set_options(Options::default());
@@ -206,6 +206,7 @@ fn the_entropy_pass_is_off_unless_asked() {
 fn an_ordinary_page_of_source_is_not_scrubbed() {
     let _options = defaults();
     let page = "\
+use capabilities_core::RecoverPoisonedLock;
 use sha2::Sha256;
 // pinned at 8fed41118bd405ca1caf6d7b4427d25fbae15f5e
 const REV: &str = \"8fed41118bd405ca1caf6d7b4427d25fbae15f5e\";

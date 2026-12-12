@@ -4,6 +4,7 @@
 //! alone. Every test runs the real permission capability behind the real op
 //! loop.
 
+use capabilities_core::RecoverPoisonedLock;
 use model::ProviderName;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -71,16 +72,13 @@ impl model::Model for ScriptedTurns {
     fn stream(&self, req: model::CompletionRequest) -> model::BoxStream {
         self.efforts
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .push(req.reasoning.clone());
-        self.requests
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(req);
+        self.requests.lock().recover_poisoned().push(req);
         let frames = self
             .turns
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .pop_front()
             .unwrap_or_else(|| text("out of script"));
         Box::pin(futures::stream::iter(frames.into_iter().map(Ok)))
@@ -621,7 +619,7 @@ async fn loading_or_clearing_one_session_keeps_the_others_modes() {
 
 /// The efforts `seen` so far.
 fn efforts(seen: &SeenEfforts) -> Vec<Option<model::Reasoning>> {
-    seen.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    seen.lock().recover_poisoned().clone()
 }
 
 /// Allowing `cargo test` for the session lets the next `cargo test` run
@@ -726,7 +724,7 @@ async fn a_denied_and_stopped_turn_resumes_as_unfinished_and_asks_again() {
     assert_eq!(runs.load(Ordering::SeqCst), 0, "the denied calls never ran");
     let resumed = requests
         .lock()
-        .unwrap_or_else(PoisonError::into_inner)
+        .recover_poisoned()
         .get(1)
         .cloned()
         .expect("the reason reached the model");

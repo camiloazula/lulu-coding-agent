@@ -1,4 +1,6 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
+use capabilities_core::RecoverPoisonedLock;
+
 use super::*;
 
 /// The options are process-wide: a test that scrubs holds this, here and in
@@ -73,7 +75,7 @@ fn opt_in_passes_are_off_by_default() {
 
 #[test]
 fn set_options_turns_the_phone_pass_on_and_off() {
-    let _guard = OPTION_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let _guard = OPTION_LOCK.lock().recover_poisoned();
     let phone = "Call +12025550199 anytime";
     set_options(Options {
         entropy: false,
@@ -111,7 +113,7 @@ fn redacts_structured_secrets() {
 
 #[test]
 fn precision_keeps_examples_and_placeholders() {
-    let _guard = OPTION_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let _guard = OPTION_LOCK.lock().recover_poisoned();
     reset_options();
     // Reserved/example hosts (RFC 2606) stay readable.
     for keep in [
@@ -209,7 +211,7 @@ fn ip_skips_private_keeps_public() {
 
 #[test]
 fn entropy_off_keeps_git_sha() {
-    let _guard = OPTION_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let _guard = OPTION_LOCK.lock().recover_poisoned();
     reset_options();
     // With entropy off (default), a git SHA is NOT redacted — critical so the
     // coding agent's view of code isn't garbled.
@@ -218,7 +220,7 @@ fn entropy_off_keeps_git_sha() {
 
 #[test]
 fn entropy_on_redacts_high_entropy_token() {
-    let _guard = OPTION_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let _guard = OPTION_LOCK.lock().recover_poisoned();
     reset_options();
     set_options(Options {
         entropy: true,
@@ -426,22 +428,8 @@ fn session_caches_do_not_share_history() {
     let second_cache = second
         .get::<Mutex<RedactionCache>>(SESSION_STATE_OWNER, SESSION_CACHE_KEY)
         .expect("second session cache");
-    assert_eq!(
-        first_cache
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .messages
-            .len(),
-        1
-    );
-    assert_eq!(
-        second_cache
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .messages
-            .len(),
-        1
-    );
+    assert_eq!(first_cache.lock().recover_poisoned().messages.len(), 1);
+    assert_eq!(second_cache.lock().recover_poisoned().messages.len(), 1);
     assert!(!Arc::ptr_eq(&first_cache, &second_cache));
 }
 
@@ -451,7 +439,7 @@ fn session_caches_do_not_share_history() {
 /// value was learned. A value too short to be a vendor's key is not learned.
 #[test]
 fn a_learned_secret_is_scrubbed_wherever_it_appears() {
-    let _lock = OPTION_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let _lock = OPTION_LOCK.lock().recover_poisoned();
     reset_options();
     let value = fixture(&["tvly-", "learned", "Q7zR2"]);
     let quoted = format!("the server said: invalid key {value} (401)");

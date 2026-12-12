@@ -4,8 +4,9 @@
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
+use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{Capability, CapabilityContext, CapabilityResources};
 use config::StorageDirs;
 use model::{
@@ -34,10 +35,7 @@ impl ScriptedModel {
     }
 
     fn offered(&self) -> Vec<Vec<String>> {
-        self.offered
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.offered.lock().recover_poisoned().clone()
     }
 }
 
@@ -62,12 +60,12 @@ impl Model for ScriptedModel {
     fn stream(&self, req: CompletionRequest) -> BoxStream {
         self.offered
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .push(req.tools.iter().map(|tool| tool.name.clone()).collect());
         let frames = self
             .turns
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .pop_front()
             .expect("the test scripted enough turns");
         Box::pin(futures::stream::iter(frames.into_iter().map(Ok)))
@@ -135,10 +133,7 @@ impl ToolCap {
     }
 
     fn bound_storage(&self) -> Vec<Option<StorageDirs>> {
-        self.bound_storage
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.bound_storage.lock().recover_poisoned().clone()
     }
 }
 
@@ -154,7 +149,7 @@ impl Capability for ToolCap {
     fn bind_resources(&self, resources: &CapabilityResources) {
         self.bound_storage
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .push(resources.storage().cloned());
     }
 }

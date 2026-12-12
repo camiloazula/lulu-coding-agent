@@ -1,6 +1,6 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use crate::{build_agent, AgentBundle};
 use model::{Message, ModelRef, ProviderName};

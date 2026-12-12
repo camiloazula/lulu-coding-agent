@@ -9,7 +9,7 @@ use capabilities_core::{
 };
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    Mutex, PoisonError,
+    Mutex,
 };
 
 mod collisions;

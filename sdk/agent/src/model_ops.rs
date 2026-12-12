@@ -12,9 +12,10 @@
 //! (persist it and hot-swap); the sampling settings of the model in use are in
 //! [`settings`].
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use capabilities_core::RecoverPoisonedLock;
 use config::{BackendProtocol, Config, ProviderName};
 
 use crate::present::{Frontend, Unset, FACT_SEPARATOR};
@@ -99,7 +100,7 @@ pub fn problem_in(
     words: Frontend,
 ) -> Option<Problem> {
     let list = lists.iter().find(|list| &list.provider == provider);
-    let state = list.map(|list| list.state.lock().unwrap_or_else(PoisonError::into_inner));
+    let state = list.map(|list| list.state.lock().recover_poisoned());
     problem_of(provider, cfg, words, state.as_deref())
 }
 
@@ -142,7 +143,7 @@ impl ModelList {
         if let Some(old) = self.fetch.take() {
             old.abort();
         }
-        *self.state.lock().unwrap_or_else(PoisonError::into_inner) = ModelListState::Loading;
+        *self.state.lock().recover_poisoned() = ModelListState::Loading;
         self.fetch = spawn_models_fetch(Arc::clone(&self.state), &self.provider, cfg, self.words);
     }
 }
@@ -208,7 +209,7 @@ pub fn spawn_models_fetch_within(
     if providers::resolver::api_key_missing(provider, cfg) {
         let problem = provider_problem(provider, cfg, words)
             .unwrap_or_else(|| Problem::plain(words.no_api_key()));
-        *state.lock().unwrap_or_else(PoisonError::into_inner) = ModelListState::Error(problem);
+        *state.lock().recover_poisoned() = ModelListState::Error(problem);
         return None;
     }
     let cfg = cfg.clone();
@@ -343,7 +344,7 @@ mod tests {
         .expect("a key is configured, so the fetch starts")
         .await
         .expect("the fetch task completes");
-        let guard = state.lock().unwrap_or_else(PoisonError::into_inner);
+        let guard = state.lock().recover_poisoned();
         let ModelListState::Error(problem) = &*guard else {
             panic!("expected an error, got {guard:?}");
         };
@@ -373,7 +374,7 @@ mod tests {
         .unwrap()
         .await
         .unwrap();
-        let guard = state.lock().unwrap_or_else(PoisonError::into_inner);
+        let guard = state.lock().recover_poisoned();
         let ModelListState::Error(problem) = &*guard else {
             panic!("expected an error, got {guard:?}");
         };
@@ -409,7 +410,7 @@ mod tests {
         .unwrap()
         .await
         .unwrap();
-        let guard = state.lock().unwrap_or_else(PoisonError::into_inner);
+        let guard = state.lock().recover_poisoned();
         let ModelListState::Error(problem) = &*guard else {
             panic!("expected an error, got {guard:?}");
         };

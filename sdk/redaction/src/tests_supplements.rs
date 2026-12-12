@@ -2,13 +2,15 @@
 //! "whole span" rule of what stays readable (`spans.rs`). Every key is a
 //! made-up value of a documented shape.
 
+use capabilities_core::RecoverPoisonedLock;
+
 use super::tests::OPTION_LOCK;
 use super::*;
 use crate::spans::stripe_test_key;
 
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn scrub(s: &str) -> String {
-    let _options = OPTION_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let _options = OPTION_LOCK.lock().recover_poisoned();
     set_options(Options::default());
     let mut t = s.to_string();
     redact(&mut t);

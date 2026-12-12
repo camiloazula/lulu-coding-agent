@@ -1,6 +1,6 @@
 use super::record::EventOut;
-use std::sync::PoisonError;
 
+use capabilities_core::RecoverPoisonedLock;
 use tokio::sync::mpsc;
 
 use super::{events::AgentEvent, ops::AgentOp};
@@ -18,7 +18,7 @@ impl Agent {
         if let Some(sender) = self
             .approval_pending
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .remove(&approval_id)
         {
             let _ = sender.send(answer);
@@ -60,10 +60,7 @@ impl Agent {
     /// sees the closed oneshot as a denial, and any late `ApprovalResponse` for
     /// the old id has no route.
     pub(super) fn drain_pending_approvals(&self) {
-        self.approval_pending
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clear();
+        self.approval_pending.lock().recover_poisoned().clear();
     }
 
     /// Emit a fresh `ContextUsage` event. Sized against the same

@@ -1,5 +1,6 @@
 //! Runtime state passed to capability tools, commands, and hooks.
 
+use crate::RecoverPoisonedLock;
 use crate::{
     DeferredApproval, HistoryMaintainer, HookStatus, SessionLayout, SessionMemory, SessionState,
     ToolProgress,
@@ -8,7 +9,7 @@ use model::{
     ApprovalProvider, Decision, EngineProfile, Model, ModelLimits, ProviderName, StopReason, Usage,
 };
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
 /// Run-scoped registry for asynchronous cleanup that has to be spawned from a
 /// synchronous `Drop` path. The agent retains a clone and awaits every
@@ -37,7 +38,7 @@ struct CleanupCompletion(Arc<AsyncCleanupState>);
 
 impl Drop for CleanupCompletion {
     fn drop(&mut self) {
-        let mut active = self.0.active.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut active = self.0.active.lock().recover_poisoned();
         *active = active.saturating_sub(1);
         self.0.changed.send_replace(*active);
     }
@@ -45,11 +46,7 @@ impl Drop for CleanupCompletion {
 
 impl AsyncCleanupTracker {
     pub fn spawn(&self, cleanup: impl std::future::Future<Output = ()> + Send + 'static) {
-        let mut active = self
-            .state
-            .active
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut active = self.state.active.lock().recover_poisoned();
         *active = active.saturating_add(1);
         self.state.changed.send_replace(*active);
         drop(active);

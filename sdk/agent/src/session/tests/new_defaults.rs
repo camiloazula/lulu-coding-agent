@@ -1,5 +1,7 @@
 //! Session tests of defaults and tools that arrive after a session was built.
 
+use capabilities_core::RecoverPoisonedLock;
+
 use super::*;
 
 /// A saved default reaches new sessions only: a rebuild with another default
@@ -80,9 +82,7 @@ struct LateToolsCap {
 
 impl LateToolsCap {
     fn publish(late: &Mutex<Vec<String>>, generation: &AtomicU64, name: &str) {
-        late.lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(name.to_string());
+        late.lock().recover_poisoned().push(name.to_string());
         generation.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
 }
@@ -96,7 +96,7 @@ impl capabilities_core::Capability for LateToolsCap {
     fn tools(&self) -> Vec<model::Tool<capabilities_core::CapabilityContext>> {
         self.late
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .iter()
             .map(|name| {
                 model::Tool::from_def(
@@ -149,7 +149,7 @@ impl model::Model for ToolRecordingModel {
 
     fn stream(&self, req: model::CompletionRequest) -> model::BoxStream {
         let first = {
-            let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut seen = self.seen.lock().recover_poisoned();
             seen.push(req.tools.iter().map(|tool| tool.name.clone()).collect());
             seen.len() == 1
         };
@@ -245,7 +245,7 @@ async fn tools_found_after_the_build_reach_the_next_turn_not_the_one_in_flight()
     chat_until_idle(&op_tx, &mut event_rx, "third").await;
     assert_eq!(builds_now(), 2, "no rebuild while nothing changed");
 
-    let seen = seen.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let seen = seen.lock().recover_poisoned().clone();
     assert_eq!(seen.len(), 3, "{seen:?}");
     let navigate = "mcp__lulu-chrome__navigate_page".to_string();
     assert!(!seen[0].contains(&navigate), "in flight: {:?}", seen[0]);

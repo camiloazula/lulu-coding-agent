@@ -1,5 +1,7 @@
 //! Tests of tool-name and resource collisions when an agent is built.
 
+use capabilities_core::RecoverPoisonedLock;
+
 use super::*;
 
 /// One handler per canonical name, or none: an owner's alias serves it; with
@@ -309,8 +311,7 @@ fn build_agent_rejects_ambiguous_session_memory_and_binds_the_sole_one() {
         }
 
         fn bind_resources(&self, resources: &CapabilityResources) {
-            *self.0.lock().unwrap_or_else(PoisonError::into_inner) =
-                resources.session_memory().is_some();
+            *self.0.lock().recover_poisoned() = resources.session_memory().is_some();
         }
     }
 
@@ -336,7 +337,7 @@ fn build_agent_rejects_ambiguous_session_memory_and_binds_the_sole_one() {
     })
     .expect("one memory provider is valid");
     assert!(bundle.session_memory().is_some());
-    assert!(*bound.lock().unwrap_or_else(PoisonError::into_inner));
+    assert!(*bound.lock().recover_poisoned());
 
     let second = memory.clone();
     capabilities_core::register_capability(&registry, move |_| {

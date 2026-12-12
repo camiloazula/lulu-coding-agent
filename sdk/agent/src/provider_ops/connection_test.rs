@@ -18,10 +18,11 @@
 //! untrusted: they are stripped of what a terminal would obey, put on one line
 //! and cut.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use capabilities_core::sanitize_text;
+use capabilities_core::RecoverPoisonedLock;
 use config::{BackendProtocol, Config, ProviderName};
 use providers::probe::secrets_of;
 use providers::resolver::endpoint_host;
@@ -84,7 +85,7 @@ impl Run {
     /// Where the test stands. A task that ended without an answer (it
     /// panicked) is a failure, not a `testing…` that never ends.
     fn outcome(&self) -> Option<Outcome> {
-        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut state = self.state.lock().recover_poisoned();
         let ended = self
             .task
             .as_ref()
@@ -180,7 +181,7 @@ impl Test {
                 &host,
                 &secrets,
             );
-            *answer.lock().unwrap_or_else(PoisonError::into_inner) = State::Done(outcome);
+            *answer.lock().recover_poisoned() = State::Done(outcome);
         });
         self.run = Some(Run {
             state,

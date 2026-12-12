@@ -24,8 +24,9 @@
 //! server's count.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, RwLock};
 
+use crate::RecoverPoisonedLock;
 use crate::SessionState;
 
 /// Per-model correction of the estimate, from the last plausible report.
@@ -78,11 +79,7 @@ impl RequestCount {
     /// size.
     #[must_use]
     pub fn ratio(&self, model: &str) -> Option<f64> {
-        self.ratios
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(model)
-            .copied()
+        self.ratios.read().recover_poisoned().get(model).copied()
     }
 
     /// `estimate` corrected for `model`; the estimate itself until a
@@ -110,14 +107,11 @@ impl RequestCount {
         }
         self.ratios
             .write()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .insert(model.to_string(), ratio.min(Self::RATIO_CEILING));
         // A server that reported a size is awake: its count may answer now
         // (a cold oMLX fails its first counts while the model loads).
-        self.failed_counts
-            .write()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(model);
+        self.failed_counts.write().recover_poisoned().remove(model);
         Observed::Counted { tokens: reported }
     }
 }
@@ -133,7 +127,7 @@ impl RequestCount {
     pub fn exact_counts_available(&self, model: &str) -> bool {
         self.failed_counts
             .read()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .get(model)
             .is_none_or(|failed| *failed < Self::MAX_FAILED_COUNTS)
     }
@@ -143,7 +137,7 @@ impl RequestCount {
         *self
             .failed_counts
             .write()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .entry(model.to_string())
             .or_insert(0) += 1;
     }
@@ -159,12 +153,9 @@ impl RequestCount {
         let ratio = exact as f64 / estimate as f64;
         self.ratios
             .write()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .insert(model.to_string(), ratio.min(Self::RATIO_CEILING));
-        self.failed_counts
-            .write()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(model);
+        self.failed_counts.write().recover_poisoned().remove(model);
     }
 }
 
@@ -175,17 +166,14 @@ impl RequestCount {
     pub fn note_beyond_window(&self, model: &str) {
         self.beyond_window
             .write()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .insert(model.to_string());
     }
 
     /// Whether a server reported a prompt beyond `model`'s window since
     /// the last time this was asked.
     pub fn take_beyond_window(&self, model: &str) -> bool {
-        self.beyond_window
-            .write()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(model)
+        self.beyond_window.write().recover_poisoned().remove(model)
     }
 }
 

@@ -1,5 +1,6 @@
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
+use capabilities_core::RecoverPoisonedLock;
 use model::Model;
 
 use super::*;
@@ -68,10 +69,7 @@ impl Model for Scripted {
 
 impl Scripted {
     fn record(&self, req: model::CompletionRequest) {
-        self.requests
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(req);
+        self.requests.lock().recover_poisoned().push(req);
     }
 }
 
@@ -87,7 +85,7 @@ fn scripted_agent(model: Arc<Scripted>) -> AgentBundle {
 fn last_request(requests: &Mutex<Vec<model::CompletionRequest>>) -> model::CompletionRequest {
     requests
         .lock()
-        .unwrap_or_else(PoisonError::into_inner)
+        .recover_poisoned()
         .last()
         .cloned()
         .expect("the model was asked")
@@ -130,8 +128,9 @@ async fn an_aside_asks_with_its_own_prompt_no_tools_and_the_history() {
 /// another test's callsite visit must not decide what this one sees).
 mod warned {
     use std::fmt::Debug;
-    use std::sync::{Mutex, OnceLock, PoisonError};
+    use std::sync::{Mutex, OnceLock};
 
+    use capabilities_core::RecoverPoisonedLock;
     use tracing::field::{Field, Visit};
     use tracing_subscriber::layer::{Context, SubscriberExt as _};
     use tracing_subscriber::Layer;
@@ -157,10 +156,7 @@ mod warned {
             if *event.metadata().level() == tracing::Level::WARN {
                 let mut message = Message(String::new());
                 event.record(&mut message);
-                LINES
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .push(message.0);
+                LINES.lock().recover_poisoned().push(message.0);
             }
         }
     }
@@ -176,7 +172,7 @@ mod warned {
     pub(super) fn naming(word: &str) -> Vec<String> {
         LINES
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .iter()
             .filter(|line| line.contains(word))
             .cloned()
@@ -274,10 +270,7 @@ async fn a_conversation_over_the_window_is_refused_before_the_model() {
 
     let error = answer.expect_err("refused");
     assert!(error.contains("context full"), "{error}");
-    assert!(requests
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .is_empty());
+    assert!(requests.lock().recover_poisoned().is_empty());
 }
 
 #[tokio::test]

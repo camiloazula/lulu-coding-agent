@@ -8,10 +8,11 @@
 //! "External" means "everything registered via this registry" — i.e.
 //! the universe of capabilities the agent picks up at runtime.
 
+use crate::RecoverPoisonedLock;
 use crate::{Capability, CapabilityKind};
 use config::Config;
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 
 type CapabilityFactory = Box<dyn Fn(&Config) -> Arc<dyn Capability> + Send + Sync>;
 
@@ -42,14 +43,14 @@ impl Registry {
     ) {
         self.factories
             .write()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .push(Box::new(factory));
     }
 
     fn instantiate_all_raw(&self, cfg: &Config) -> Vec<Arc<dyn Capability>> {
         self.factories
             .read()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .iter()
             .map(|factory| factory(cfg))
             .collect()
@@ -58,7 +59,7 @@ impl Registry {
 
 /// Say each of `findings` in the log, unless this process has said it.
 fn say(findings: Vec<SlotFinding>) {
-    let mut reported = REPORTED.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut reported = REPORTED.lock().recover_poisoned();
     let reported = reported.get_or_insert_with(HashSet::new);
     for finding in findings {
         if reported.contains(&finding) {
@@ -77,11 +78,7 @@ impl Default for Registry {
 
 impl std::fmt::Debug for Registry {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let factories = self
-            .factories
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .len();
+        let factories = self.factories.read().recover_poisoned().len();
         formatter
             .debug_struct("Registry")
             .field("factories", &factories)

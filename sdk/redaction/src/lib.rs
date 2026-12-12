@@ -52,8 +52,9 @@
 //! Person-name detection is intentionally out of scope.
 
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
+use capabilities_core::RecoverPoisonedLock;
 use model::{Message, Part};
 
 mod learned;
@@ -267,7 +268,7 @@ pub fn scrub_messages_for_session(
         SESSION_CACHE_KEY,
         Mutex::<RedactionCache>::default,
     );
-    let mut cache = cache.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut cache = cache.lock().recover_poisoned();
     scrub_messages_cached(messages, &mut cache)
 }
 

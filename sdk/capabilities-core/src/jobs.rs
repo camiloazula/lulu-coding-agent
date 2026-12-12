@@ -23,12 +23,13 @@
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use tokio::sync::{watch, Notify};
 
 use crate::process::{kill_process_group, GroupWatch, MAX_STREAM_BYTES};
+use crate::RecoverPoisonedLock;
 use crate::SessionState;
 
 /// The line the wrapper around a command prints last but one: where the shell
@@ -190,23 +191,15 @@ impl Shared {
             Stream::Out => &self.out,
             Stream::Err => &self.err,
         };
-        let mut sink = self.sink.lock().unwrap_or_else(PoisonError::into_inner);
-        capture
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(bytes);
+        let mut sink = self.sink.lock().recover_poisoned();
+        capture.lock().recover_poisoned().push(bytes);
         if let Some(sink) = sink.as_mut() {
             sink.bytes(stream, bytes);
         }
     }
 
     fn finish_sink(&self) {
-        if let Some(mut sink) = self
-            .sink
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()
-        {
+        if let Some(mut sink) = self.sink.lock().recover_poisoned().take() {
             sink.finish();
         }
     }
@@ -214,7 +207,7 @@ impl Shared {
     /// The run has no more to show: finish the sink, and let no other be
     /// attached to wait for what will not come.
     fn close_sink(&self) {
-        let mut slot = self.sink.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut slot = self.sink.lock().recover_poisoned();
         self.closed.store(true, Ordering::Relaxed);
         if let Some(mut sink) = slot.take() {
             sink.finish();
@@ -370,12 +363,7 @@ impl Run {
     /// run. A run that is over gives what is left and finishes `sink`. A sink
     /// already attached is finished first.
     pub fn attach(&self, mut sink: Box<dyn Sink>, mut from: Cursor) {
-        let mut slot = self
-            .0
-            .shared
-            .sink
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut slot = self.0.shared.sink.lock().recover_poisoned();
         let seen = self.output_since(&mut from);
         if !seen.stdout.is_empty() {
             sink.bytes(Stream::Out, &seen.stdout);
@@ -406,14 +394,14 @@ impl Run {
             .shared
             .out
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .since(cursor.out);
         let (stderr, err) = self
             .0
             .shared
             .err
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .since(cursor.err);
         cursor.out = out;
         cursor.err = err;
@@ -721,7 +709,7 @@ impl JobBoard {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+        self.state.lock().recover_poisoned()
     }
 
     /// Move a job that is over to the ended ones.

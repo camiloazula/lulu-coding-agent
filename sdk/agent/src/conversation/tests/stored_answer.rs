@@ -1,5 +1,7 @@
 //! Conversation tests of the stored answer, clearing a session, and history maintenance.
 
+use capabilities_core::RecoverPoisonedLock;
+
 use super::*;
 
 /// The answer is stored without the blank lines the model wrote before and
@@ -83,7 +85,7 @@ struct Captured(Arc<Mutex<Option<Seen>>>);
 #[async_trait::async_trait]
 impl HistoryMaintainer for Captured {
     async fn maintain(&self, ctx: &HistoryMaintenanceContext) -> HistoryMaintenanceOutcome {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(Seen {
+        *self.0.lock().recover_poisoned() = Some(Seen {
             trigger: ctx.trigger,
             session_id: ctx.session_id.to_string(),
             context_window: ctx.context_window(),
@@ -136,7 +138,7 @@ async fn history_maintenance_hands_the_maintainer_the_session_and_its_estimate()
     let seen = captured
         .0
         .lock()
-        .unwrap_or_else(PoisonError::into_inner)
+        .recover_poisoned()
         .clone()
         .expect("maintain was called");
     assert_eq!(seen.trigger, HistoryMaintenanceTrigger::AutoAfterTurn);
@@ -202,7 +204,7 @@ async fn maintained_size(fill: f64, factor: f64) -> (usize, usize, u32) {
     let seen = captured
         .0
         .lock()
-        .unwrap_or_else(PoisonError::into_inner)
+        .recover_poisoned()
         .clone()
         .expect("maintain was called");
     (

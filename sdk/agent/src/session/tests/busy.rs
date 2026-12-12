@@ -1,3 +1,5 @@
+use capabilities_core::RecoverPoisonedLock;
+
 use super::*;
 
 /// An event sender whose receiver is gone: for ops that emit nothing the
@@ -102,22 +104,11 @@ async fn approval_ids_do_not_repeat_and_stale_responses_do_not_route() {
         AgentEvent::ApprovalRequest { approval_id, .. } => approval_id,
         other => panic!("unexpected event: {other:?}"),
     };
-    assert_eq!(
-        agent
-            .approval_pending
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .len(),
-        1
-    );
+    assert_eq!(agent.approval_pending.lock().recover_poisoned().len(), 1);
 
     agent.drain_pending_approvals();
     assert!(
-        agent
-            .approval_pending
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .is_empty(),
+        agent.approval_pending.lock().recover_poisoned().is_empty(),
         "turn boundary must drop unanswered approvals"
     );
     agent.route_approval(first_id, ApprovalAnswer::AllowOnce);
@@ -150,7 +141,7 @@ async fn approval_ids_do_not_repeat_and_stale_responses_do_not_route() {
         agent
             .approval_pending
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .recover_poisoned()
             .contains_key(&second_id),
         "late response for old id must not resolve the new approval"
     );

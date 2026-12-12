@@ -13,7 +13,9 @@
 //! only grows; a secret is never unlearned while the process runs.
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{PoisonError, RwLock};
+use std::sync::RwLock;
+
+use capabilities_core::RecoverPoisonedLock;
 
 /// What a learned secret is replaced by, after `redacted:`.
 pub const LEARNED_RULE: &str = "stored_secret";
@@ -39,7 +41,7 @@ pub fn learn_secret(value: &str) -> bool {
     if value.len() < MIN_LEARNED_SECRET {
         return false;
     }
-    let mut learned = LEARNED.write().unwrap_or_else(PoisonError::into_inner);
+    let mut learned = LEARNED.write().recover_poisoned();
     if learned.iter().any(|known| known == value) {
         return true;
     }
@@ -56,7 +58,7 @@ pub(crate) fn generation() -> u64 {
 
 /// Replace every learned value in `text`. Returns whether any was found.
 pub(crate) fn scrub(text: &mut String) -> bool {
-    let learned = LEARNED.read().unwrap_or_else(PoisonError::into_inner);
+    let learned = LEARNED.read().recover_poisoned();
     let mut found = false;
     for value in learned.iter() {
         if text.contains(value.as_str()) {

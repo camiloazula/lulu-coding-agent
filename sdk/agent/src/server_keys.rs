@@ -49,10 +49,11 @@ mod rows;
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 
 use capabilities_core::EnvSource;
+use capabilities_core::RecoverPoisonedLock;
 use config::credentials::{CredentialStore, ExposeSecret, SecretString};
 
 pub use rows::{
@@ -238,10 +239,7 @@ impl KeyBook {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
-        self.inner
-            .state
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        self.inner.state.lock().recover_poisoned()
     }
 
     /// What is known of the key kept under `account`.

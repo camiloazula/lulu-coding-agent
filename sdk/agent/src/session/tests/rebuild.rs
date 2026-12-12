@@ -1,5 +1,7 @@
 //! Session tests of a model swap and of rebuilding the bundle.
 
+use capabilities_core::RecoverPoisonedLock;
+
 use super::*;
 
 #[tokio::test]
@@ -173,19 +175,10 @@ impl capabilities_core::Capability for BlockingConfigureCap {
     }
 
     fn configure(&self, _cfg: &config::Config) {
-        if let Some(entered) = self
-            .entered
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()
-        {
+        if let Some(entered) = self.entered.lock().recover_poisoned().take() {
             let _ = entered.send(());
         }
-        let _ = self
-            .release
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .recv();
+        let _ = self.release.lock().recover_poisoned().recv();
     }
 
     async fn shutdown(&self, _reason: capabilities_core::SessionEndReason) {
