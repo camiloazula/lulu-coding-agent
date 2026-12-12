@@ -1231,7 +1231,7 @@ read as the user's wish. So there is one label, one builder and one rule.
   the nudges a plain run reaches, the gathering notice, the job notes, a veto,
   the ledger and a recall, and checks that in every request each text of a
   user-role message that is neither the user's own typed text nor a tool result
-  is one whole notice; the final report (`run_limits.rs`), the reads-shed note
+  is one whole notice; the final report (`run_limits/report.rs`), the reads-shed note
   (`bad_model/shedding.rs`) and the two structured repairs (`structured_output.rs`) pin
   their label where their own tests are; `Resent` and `JobEndedEarlier` add no
   message. The one exception to the way in is the opening message of a resumed
