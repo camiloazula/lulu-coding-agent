@@ -15,6 +15,7 @@
 //! store holds either conversation whole (the maintainer saves atomically),
 //! and the cancelled turn is recorded onto whichever it holds.
 
+use std::ops::ControlFlow;
 use std::sync::Arc;
 
 use capabilities_core::{
@@ -23,7 +24,12 @@ use capabilities_core::{
 };
 use model::Model;
 
+use super::ending::LoopStep;
+use super::iteration::compact_in_turn;
+use super::open_run::OpenRun;
+use super::reply::Reply;
 use super::turn_history::{without_runs, TurnHistory};
+use super::{AgentError, Deps};
 
 /// Whether `ctx` can compact the saved conversation: a session with a
 /// memory store and a history maintainer.
@@ -115,4 +121,59 @@ impl Pass {
         history.replace_carried(without_runs(&compacted, &left_out));
         Some((before, after, summary))
     }
+}
+
+/// The server refused the request for its length: shed the stale tool
+/// results and go again, or compact the saved conversation once and go
+/// again. Past that the reply goes on, and its error ends the run.
+pub(super) async fn recover_overflow<D: Deps>(
+    run: &mut OpenRun<'_, D>,
+    reply: Reply,
+) -> ControlFlow<LoopStep, Reply> {
+    // Reactive overflow recovery: the server rejected the request for
+    // length (our window estimate was too high, or proactive shedding
+    // didn't fire). Shed every stale tool-result body and retry this
+    // iteration. With nothing left to shed, compact the saved
+    // conversation once, as a refusal before sending would, and retry; past
+    // that the overflow is irreducible: propagate it rather than spin.
+    // The carried conversation is weighed as it was sent: nothing
+    // shed it, so a shed copy would call a pass not worth it where
+    // the retry is the same request again.
+    // Every retry in this loop (this one, the thinking cut, the
+    // broken-stream re-send) goes round to the top, which begins
+    // another iteration: a retry spends one of the turn's
+    // `max_iterations`, so the cap bounds the run loop's requests
+    // (not a transport's own retries, nor the summary call). Only a
+    // request rebuilt before it is sent (the in-turn compaction of a
+    // refusal) shares its iteration.
+    if matches!(
+        &reply.result,
+        Err(AgentError::Model(model::ModelError::ContextOverflow { .. }))
+    ) {
+        // The refused request took its tool choice: the retry asks the
+        // same (a recovering turn's `Required`, say).
+        run.state.next_tool_choice = run.state.last_tool_choice;
+        run.state.once_ceiling = run.state.last_once_ceiling;
+        // The stubs invite a re-run, once: the guards forget each call
+        // the first time its result is shed.
+        let shed = run
+            .history
+            .shed_tail_tool_results(0, &mut |shed| run.state.memory.on_shed(shed));
+        if !shed.is_empty() {
+            tracing::warn!(
+                "subagent context overflow; shed stale tool results and retrying iteration"
+            );
+            return ControlFlow::Break(LoopStep::Again);
+        }
+        if run.state.in_turn_pass.is_open()
+            && run.history.carried_is_larger_unshed()
+            && compact_in_turn(run).await
+        {
+            tracing::warn!(
+                "context overflow with nothing to shed; compacted the saved conversation and retrying iteration"
+            );
+            return ControlFlow::Break(LoopStep::Again);
+        }
+    }
+    ControlFlow::Continue(reply)
 }
