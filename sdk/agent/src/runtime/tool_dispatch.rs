@@ -14,14 +14,19 @@ use super::tool_recovery::tool_alias;
 use super::tool_result::finalize_tool_result;
 use super::{Deps, RunEvent, RunnerCore};
 
-/// One tool call as dispatch takes it, once the batch's guards let it
-/// through: its id, the tool's name, the arguments it runs with (a gate
-/// may rewrite them, and the batch reads what it left), and the caller's
-/// decision for it in a resumed run.
+/// One tool call of a batch, ready for the guards and dispatch: its id,
+/// the tool's name (the canonical one, or `read` for a `bash` line it
+/// serves), the arguments it runs with (the caller's edit replaces the
+/// model's; a gate may rewrite them, and the batch reads what it left),
+/// those arguments as text as they were before any gate, whether `read`
+/// serves it in the shell's place, and the caller's decision for it in a
+/// resumed run.
 pub(super) struct PreparedCall<'c> {
     pub(super) id: &'c str,
     pub(super) name: &'c str,
-    pub(super) args: &'c mut serde_json::Value,
+    pub(super) args: serde_json::Value,
+    pub(super) args_text: String,
+    pub(super) served_by_read: bool,
     pub(super) decision: Option<&'c Decision>,
 }
 
@@ -184,17 +189,19 @@ async fn call_tool<D: Deps>(
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) async fn dispatch_tool_call<D: Deps>(
     run: &OpenRun<'_, D>,
-    mut call: PreparedCall<'_>,
+    call: &mut PreparedCall<'_>,
 ) -> CallOutcome {
     // The gates, the label and the handler all see the canonical name: a
-    // gate keyed on `write` must also catch `create_file`.
-    call.name = resolve_tool_name(run.runner, call.name);
+    // gate keyed on `write` must also catch `create_file`. The batch's call
+    // carries it already (`prepare_call`), so the gates and the result,
+    // which read the call, see it too; the call itself is not changed.
+    let name = resolve_tool_name(run.runner, call.name);
     // Show the tool call immediately, so its scrollback line is
     // present while any interactive approval prompt is up.
     run.events
         .send(RunEvent::ToolStart {
-            name: call.name.to_string(),
-            label: start_label(run, call.name, call.args),
+            name: name.to_string(),
+            label: start_label(run, name, &call.args),
             args: call.args.clone(),
             call_id: call.id.to_string(),
         })
@@ -214,9 +221,9 @@ pub(super) async fn dispatch_tool_call<D: Deps>(
         .runner
         .tools
         .iter()
-        .find(|t| t.def.name.as_str() == call.name)
+        .find(|t| t.def.name.as_str() == name)
         .is_some_and(|t| t.read_only);
-    let gate = authorize_tool_call(run, &mut call, read_only).await;
+    let gate = authorize_tool_call(run, call, read_only).await;
 
     // How the call ends and what it answers, one arm per outcome.
     // Exhaustive on purpose: an outcome that is not `Allowed` must never
@@ -258,8 +265,7 @@ pub(super) async fn dispatch_tool_call<D: Deps>(
                 .hook_ctx()
                 .map_or_else(Vec::new, |context| context.workspace_dirs.to_vec());
             let freshness_basis =
-                crate::tool_offload::capture_tool_basis_in(&workspace_dirs, call.name, call.args)
-                    .await;
+                crate::tool_offload::capture_tool_basis_in(&workspace_dirs, name, &call.args).await;
             let (progress, mut chunks) = ToolProgress::channel();
             let handler_deps = handler_deps(run, call.id, call.decision, progress);
             // What the tool reports while it runs goes out as it comes, in
@@ -269,8 +275,8 @@ pub(super) async fn dispatch_tool_call<D: Deps>(
             let running = call_tool(
                 run.runner,
                 handler_deps,
-                call.name,
-                &*call.args,
+                name,
+                &call.args,
                 &run.state.advertised,
             );
             tokio::pin!(running);
@@ -299,7 +305,7 @@ pub(super) async fn dispatch_tool_call<D: Deps>(
         }
     };
 
-    let (body, hash) = finalize_tool_result(run, &call, result, freshness_basis, found, held).await;
+    let (body, hash) = finalize_tool_result(run, call, result, freshness_basis, found, held).await;
     kind.outcome(body, hash)
 }
 

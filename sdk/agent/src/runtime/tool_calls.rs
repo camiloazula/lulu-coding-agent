@@ -256,171 +256,63 @@ pub(super) async fn run_tool_calls<D: Deps>(
         run.state.memory.clear();
     }
 
-    for call in calls {
-        let id = &call.id;
-        // The guards below key on the tool that runs, not on the name the
-        // model borrowed for it: `cat` is a `read`, and must be counted,
-        // repeated and counted in the streak like one.
-        let name = resolve_tool_name(run.runner, &call.name);
-        let args_str = &call.args;
-        // Empty/whitespace args are a legitimate no-arg call → `{}`.
-        // Malformed non-empty JSON is handled per-tool below: the
-        // model gets an error result and can retry, rather than us
-        // silently coercing to `{}` and dispatching a tool with
-        // missing arguments.
-        let trimmed = args_str.trim();
-        let parsed: Result<serde_json::Value, serde_json::Error> = if trimmed.is_empty() {
-            Ok(serde_json::Value::Object(serde_json::Map::new()))
-        } else {
-            serde_json::from_str(trimmed)
-        };
-
-        let mut args = match parsed {
-            Ok(v) => v,
-            Err(e) => {
+    for streamed in calls {
+        let decision = decisions.get(&streamed.id);
+        let mut call = match prepare_call(run, streamed, decision).await {
+            Ok(call) => call,
+            Err(refusal) => {
                 // Malformed arguments for a real tool. Surface the
                 // parse error to the model (and the UI) and move on
                 // without dispatching.
-                let err_result = error_result(format!("invalid tool arguments: {e}"));
+                let name = resolve_tool_name(run.runner, &streamed.name);
+                let no_args = serde_json::Value::Object(serde_json::Map::new());
                 batch
-                    .refuse(
-                        run,
-                        id,
-                        name,
-                        serde_json::Value::Object(serde_json::Map::new()),
-                        CallRefusal::failure(err_result),
-                    )
+                    .refuse(run, &streamed.id, name, no_args, refusal)
                     .await;
                 continue;
             }
         };
-
-        // The caller's edited arguments replace the model's, before any
-        // guard or gate looks at the call.
-        let decision = decisions.get(id);
-        let edited_args = match decision {
-            Some(Decision::ApproveWith { args: edited }) => {
-                args = edited.clone();
-                Some(edited.to_string())
-            }
-            _ => None,
-        };
-
-        // A `bash` line that only reads one file is the `read` of it,
-        // before any guard or gate looks at the call: the gate judges a
-        // read of the path, the journal and the grounding ledger record
-        // the lines read, and the guards count a read. Like `cat` borrowed
-        // as a tool name, it is call normalisation: the model's own call
-        // stays in its history as it made it. It is judged on the
-        // arguments the call runs with: a call the caller was shown as a
-        // `read` (a deferred call lists the rerouted one) comes back
-        // edited as a `read`, with a `path` and no `command`, and runs as
-        // one; one edited as a `bash` line runs as `bash`: edits only
-        // arrive on resume, where no request offered `read`, so
-        // `shell_read` finds none to reroute to.
-        let mut served_by_read = false;
-        let mut rerouted_args_str = None;
-        let name = if edited_args.is_some()
-            && ToolIdentity::parse(name) == Some(ToolIdentity::Bash)
-            && args.get("path").is_some()
-            && args.get("command").is_none()
-        {
-            match read_tool(run.runner, &run.state.advertised) {
-                Some(read) => {
-                    served_by_read = true;
-                    read
-                }
-                None => name,
-            }
-        } else {
-            match shell_read(run, name, &args).await {
-                Some(read) => {
-                    served_by_read = true;
-                    rerouted_args_str = Some(read.args.to_string());
-                    args = read.args;
-                    read.tool
-                }
-                None => name,
-            }
-        };
-        let args_str = rerouted_args_str
-            .as_deref()
-            .or(edited_args.as_deref())
-            .unwrap_or(args_str);
+        let (id, name) = (call.id, call.name);
 
         // Behind a deferred call nothing runs and no gate is asked. A
         // caller's deny is final, so it is answered now, exactly as a
         // denied gate answers; every other call waits for the resume.
         if !batch.deferred.is_empty() {
-            if let Some(Decision::Deny { reason }) = decision {
+            if let Some(Decision::Deny { reason }) = call.decision {
                 let err_result = error_result(format!("denied: {reason}"));
                 // A caller's deny is a permission answer, not a guard.
                 batch
-                    .refuse(run, id, name, args, CallRefusal::failure(err_result))
+                    .refuse(run, id, name, call.args, CallRefusal::failure(err_result))
                     .await;
             } else {
                 batch.deferred.push(DeferredCall {
-                    call_id: id.clone(),
+                    call_id: id.to_string(),
                     tool_name: name.to_string(),
-                    args,
+                    args: call.args,
                     risks: Vec::new(),
                 });
             }
             continue;
         }
 
-        // No-op guard: an identical call (same tool, same args)
-        // yields an identical result, so re-running it can't make
-        // progress. Once it's been issued too many times, skip the
-        // approval + dispatch and feed back an error telling the
-        // model to stop repeating and try something else.
-        // Keyed on the PARSED arguments re-serialized, not on the raw
-        // text: `{"command": "ls"}` and `{"command":"ls"}` are the same
-        // call, and a weak model varies whitespace freely between them.
-        // The order of an object's keys is no part of the call.
-        let call_sig = format!("{name}\u{0}{}", canonical_json(&args));
-        // Decided here, while `args` is still whole (dispatch takes it
-        // `&mut` and may edit it), and applied after the dispatch below.
-        let gathers = gathers(run, name, &args);
-        let identity = ToolIdentity::parse(name);
-        // The read the retry guard asks for runs whatever the guards
-        // below would say of it: the same read as before, a body like
-        // the last, a stopped gathering. Its lines are what the model lacks.
-        // Only a read that can run: one whose arguments do not decode
-        // (`read {"path": "a.rs", "start_line": "x"}`) gives the model no
-        // lines, and sent every turn it would run to the iteration cap
-        // unless the repeat guard stopped it.
-        let decodes = run
-            .runner
-            .tools
-            .iter()
-            .find(|tool| tool.def.name == name)
-            .is_none_or(|tool| tool.check_args(&args).is_ok());
-        // `wait` is the call a running job asks for again and again, and
-        // each time it may return the same "still running": it is neither
-        // a repeat nor a redundant result. With no job running it blocks
-        // on nothing, and a model that keeps calling it is repeating.
-        let awaited = (decodes && run.state.edit_streaks.awaits_read(identity, &args))
-            || (identity == Some(ToolIdentity::Wait)
-                && run
-                    .job_board()
-                    .is_some_and(|board| board.running().is_some()));
+        let CallFacts {
+            sig: call_sig,
+            identity,
+            gathers,
+            awaited,
+            roots,
+            cwd,
+        } = call_facts(run, &call);
 
         // Gathering that brings nothing: after a streak of calls with
         // nothing new, a call known beforehand to bring nothing (lines
         // already returned) is not run, and a streak that reaches the
         // stop ends gathering until the workspace changes. A call that
         // goes on past the stop is a refused call for the loop below.
-        let (roots, cwd) =
-            if gathers && matches!(identity, Some(ToolIdentity::Read | ToolIdentity::Bash)) {
-                workspace_place(run)
-            } else {
-                (Vec::new(), None)
-            };
         if gathers && !awaited && !run.state.memory.gate_is_waiting() {
             let gather = Call {
                 tool: identity,
-                args: &args,
+                args: &call.args,
                 roots: &roots,
                 cwd: cwd.as_deref(),
             };
@@ -446,7 +338,9 @@ pub(super) async fn run_tool_calls<D: Deps>(
                     counts,
                     ..CallRefusal::held(error_result(refusal), held)
                 };
-                batch.refuse(run, id, name, args.clone(), refusal).await;
+                batch
+                    .refuse(run, id, name, call.args.clone(), refusal)
+                    .await;
                 continue;
             }
         }
@@ -454,13 +348,13 @@ pub(super) async fn run_tool_calls<D: Deps>(
         // The retry guard: an edit of a path whose last edits failed,
         // with no read of it since, is refused before it runs. Like a
         // repeat, a refusal the model only re-sends ends the turn.
-        if let Some(refusal) = run.state.edit_streaks.refusal(identity, &args) {
+        if let Some(refusal) = run.state.edit_streaks.refusal(identity, &call.args) {
             batch
                 .refuse(
                     run,
                     id,
                     name,
-                    args.clone(),
+                    call.args.clone(),
                     CallRefusal::held(error_result(refusal), Held::EditRetry),
                 )
                 .await;
@@ -477,7 +371,7 @@ pub(super) async fn run_tool_calls<D: Deps>(
                 .and_then(|job| {
                     let call = Call {
                         tool: identity,
-                        args: &args,
+                        args: &call.args,
                         roots: &roots,
                         cwd: cwd.as_deref(),
                     };
@@ -494,7 +388,7 @@ pub(super) async fn run_tool_calls<D: Deps>(
                         run,
                         id,
                         name,
-                        args.clone(),
+                        call.args.clone(),
                         CallRefusal::held(err_result, Held::PollingJob),
                     )
                     .await;
@@ -510,7 +404,7 @@ pub(super) async fn run_tool_calls<D: Deps>(
                     run,
                     id,
                     name,
-                    args.clone(),
+                    call.args.clone(),
                     CallRefusal::held(err_result, Held::Repeated),
                 )
                 .await;
@@ -525,7 +419,7 @@ pub(super) async fn run_tool_calls<D: Deps>(
             "tool.call",
             tool.name = %name,
             tool.call_id = %id,
-            tool.arg_size_bytes = args_str.len(),
+            tool.arg_size_bytes = call.args_text.len(),
             tool.arguments = tracing::field::Empty,
             tool.result_size_bytes = tracing::field::Empty,
             tool.result = tracing::field::Empty,
@@ -534,32 +428,26 @@ pub(super) async fn run_tool_calls<D: Deps>(
             approval.findings = tracing::field::Empty,
             mlflow.spanType = "TOOL",
         );
-        if let Some(arguments) = span_payload(args_str) {
+        if let Some(arguments) = span_payload(&call.args_text) {
             tool_span.record("tool.arguments", arguments.as_str());
         }
 
         // `call_ran`: the tool ran, whatever it returned; a call a gate
         // refused or held did not.
-        let (result, result_hash, call_ran) = match dispatch_tool_call(
-            run,
-            PreparedCall {
-                id,
-                name,
-                args: &mut args,
-                decision,
-            },
-        )
-        .instrument(tool_span)
-        .await
+        let (result, result_hash, call_ran) = match dispatch_tool_call(run, &mut call)
+            .instrument(tool_span)
+            .await
         {
             CallOutcome::Denied { body, hash } => {
-                run.state.edit_streaks.record(identity, &args, &body, true);
+                run.state
+                    .edit_streaks
+                    .record(identity, &call.args, &body, true);
                 run.state.memory.mark_denied(&call_sig);
                 run.state.memory.settle(&Settling {
                     id,
                     signature: &call_sig,
                     name,
-                    args: args_str,
+                    args: &call.args_text,
                     result_hash: None,
                     gathered: None,
                     body: &body,
@@ -579,7 +467,7 @@ pub(super) async fn run_tool_calls<D: Deps>(
                     id,
                     signature: &call_sig,
                     name,
-                    args: args_str,
+                    args: &call.args_text,
                     result_hash: None,
                     gathered: None,
                     body: &body,
@@ -588,7 +476,9 @@ pub(super) async fn run_tool_calls<D: Deps>(
                 (body, hash, false)
             }
             CallOutcome::Ran { body, hash } => {
-                run.state.edit_streaks.record(identity, &args, &body, false);
+                run.state
+                    .edit_streaks
+                    .record(identity, &call.args, &body, false);
                 run.state.memory.forgive_denied();
                 batch.ran += 1;
                 (body, hash, true)
@@ -606,20 +496,20 @@ pub(super) async fn run_tool_calls<D: Deps>(
                     id,
                     signature: &call_sig,
                     name,
-                    args: args_str,
+                    args: &call.args_text,
                     result_hash: None,
                     gathered: None,
                     body: &body,
                     summary: CallMemory::summarise(&body),
                 });
-                batch.results.push((id.clone(), body));
+                batch.results.push((id.to_string(), body));
                 continue;
             }
             CallOutcome::Deferred(risks) => {
                 batch.deferred.push(DeferredCall {
-                    call_id: id.clone(),
+                    call_id: id.to_string(),
                     tool_name: name.to_string(),
-                    args,
+                    args: call.args,
                     risks,
                 });
                 continue;
@@ -661,7 +551,8 @@ pub(super) async fn run_tool_calls<D: Deps>(
             // work ledger lists.
             let only_prints = identity == Some(ToolIdentity::Bash) && {
                 let (roots, cwd) = workspace_place(run);
-                args.get("command")
+                call.args
+                    .get("command")
                     .and_then(serde_json::Value::as_str)
                     .is_some_and(|command| {
                         super::print_only::only_prints(
@@ -690,7 +581,7 @@ pub(super) async fn run_tool_calls<D: Deps>(
         if gathers && call_ran {
             let gather = Call {
                 tool: identity,
-                args: &args,
+                args: &call.args,
                 roots: &roots,
                 cwd: cwd.as_deref(),
             };
@@ -762,7 +653,7 @@ pub(super) async fn run_tool_calls<D: Deps>(
         // Said once the guards have chosen the body: a call that was run
         // in the read's place tells the model so, whatever the guards did
         // to what it returned.
-        let body = if served_by_read && call_ran {
+        let body = if call.served_by_read && call_ran {
             with_note(body, SERVED_BY_READ)
         } else {
             body
@@ -773,7 +664,7 @@ pub(super) async fn run_tool_calls<D: Deps>(
         if call_ran {
             let how = ran_summary.clone().unwrap_or_default();
             let outcome = if failed { "failed" } else { "ok" };
-            let digest = super::work_ledger::normalize_arg_digest(args_str);
+            let digest = super::work_ledger::normalize_arg_digest(&call.args_text);
             let call = if digest.is_empty() {
                 name.to_string()
             } else {
@@ -793,7 +684,7 @@ pub(super) async fn run_tool_calls<D: Deps>(
         // first occurrence; a deduped occurrence's `body` is an error
         // envelope, which `record` skips. Skips errors / `_return_output`
         // / dups internally.
-        run.state.memory.ledger.record(name, args_str, &body);
+        run.state.memory.ledger.record(name, &call.args_text, &body);
 
         // And what to forget of the call if its result is shed: the
         // result as it entered the history names it.
@@ -802,7 +693,7 @@ pub(super) async fn run_tool_calls<D: Deps>(
                 id,
                 signature: &call_sig,
                 name,
-                args: args_str,
+                args: &call.args_text,
                 result_hash: Some(result_hash),
                 gathered,
                 body: &body,
@@ -810,7 +701,7 @@ pub(super) async fn run_tool_calls<D: Deps>(
             });
         }
 
-        batch.results.push((id.clone(), body));
+        batch.results.push((id.to_string(), body));
     }
 
     // A job that ended in this batch (a `wait` that saw it end) changed
@@ -826,6 +717,183 @@ pub(super) async fn run_tool_calls<D: Deps>(
     }
 
     batch
+}
+
+/// Make the reply's call `streamed` ready for the guards and dispatch: the
+/// tool that runs it (the canonical name for a borrowed one), its
+/// arguments parsed, the caller's edit in their place, and a `bash` line
+/// that only reads one file rerouted to `read`. `Err` is the refusal of a
+/// call whose arguments are not JSON. `decision` is the caller's answer for
+/// the call in a resumed run.
+async fn prepare_call<'c, D: Deps>(
+    run: &OpenRun<'c, D>,
+    streamed: &'c StreamedCall,
+    decision: Option<&'c Decision>,
+) -> Result<PreparedCall<'c>, CallRefusal> {
+    // The guards before dispatch (in [`run_tool_calls`]) key on the
+    // tool that runs, not on the name the model borrowed for it: `cat`
+    // is a `read`, and must be counted, repeated and counted in the
+    // streak like one.
+    let name = resolve_tool_name(run.runner, &streamed.name);
+    let args_str = &streamed.args;
+    // Empty/whitespace args are a legitimate no-arg call → `{}`.
+    // Malformed non-empty JSON is handled per-tool below: the
+    // model gets an error result and can retry, rather than us
+    // silently coercing to `{}` and dispatching a tool with
+    // missing arguments.
+    let trimmed = args_str.trim();
+    let parsed: Result<serde_json::Value, serde_json::Error> = if trimmed.is_empty() {
+        Ok(serde_json::Value::Object(serde_json::Map::new()))
+    } else {
+        serde_json::from_str(trimmed)
+    };
+
+    let mut args = match parsed {
+        Ok(value) => value,
+        // Malformed arguments for a real tool: not dispatched.
+        Err(error) => {
+            return Err(CallRefusal::failure(error_result(format!(
+                "invalid tool arguments: {error}"
+            ))))
+        }
+    };
+
+    // The caller's edited arguments replace the model's, before any
+    // guard or gate looks at the call.
+    let edited_args = match decision {
+        Some(Decision::ApproveWith { args: edited }) => {
+            args = edited.clone();
+            Some(edited.to_string())
+        }
+        _ => None,
+    };
+
+    // A `bash` line that only reads one file is the `read` of it,
+    // before any guard or gate looks at the call: the gate judges a
+    // read of the path, the journal and the grounding ledger record
+    // the lines read, and the guards count a read. Like `cat` borrowed
+    // as a tool name, it is call normalisation: the model's own call
+    // stays in its history as it made it. It is judged on the
+    // arguments the call runs with: a call the caller was shown as a
+    // `read` (a deferred call lists the rerouted one) comes back
+    // edited as a `read`, with a `path` and no `command`, and runs as
+    // one; one edited as a `bash` line runs as `bash`: edits only
+    // arrive on resume, where no request offered `read`, so
+    // `shell_read` finds none to reroute to.
+    let mut served_by_read = false;
+    let mut rerouted_args_str = None;
+    let name = if edited_args.is_some()
+        && ToolIdentity::parse(name) == Some(ToolIdentity::Bash)
+        && args.get("path").is_some()
+        && args.get("command").is_none()
+    {
+        match read_tool(run.runner, &run.state.advertised) {
+            Some(read) => {
+                served_by_read = true;
+                read
+            }
+            None => name,
+        }
+    } else {
+        match shell_read(run, name, &args).await {
+            Some(read) => {
+                served_by_read = true;
+                rerouted_args_str = Some(read.args.to_string());
+                args = read.args;
+                read.tool
+            }
+            None => name,
+        }
+    };
+    let args_text = rerouted_args_str
+        .or(edited_args)
+        .unwrap_or_else(|| args_str.clone());
+    Ok(PreparedCall {
+        id: &streamed.id,
+        name,
+        args,
+        args_text,
+        served_by_read,
+        decision,
+    })
+}
+
+/// What the guards before dispatch and the batch's bookkeeping after it
+/// key a call on. Worked out only for a call that is up for dispatch (none
+/// behind a deferred call): asking the job board whether a job runs retires
+/// one that ended.
+struct CallFacts {
+    /// The call's signature for the repeat guard and the call memory: its
+    /// tool and its canonical arguments.
+    sig: String,
+    identity: Option<ToolIdentity>,
+    /// Whether the call gathers ([`gathers`]).
+    gathers: bool,
+    /// Whether the call is one the run waits on (a `wait` while a job runs,
+    /// the read the retry guard asks for): no repeat and no redundant
+    /// result.
+    awaited: bool,
+    /// The workspace's roots and the shell's folder, for a gathering `read`
+    /// or `bash` call (empty for any other).
+    roots: Vec<PathBuf>,
+    cwd: Option<PathBuf>,
+}
+
+/// The [`CallFacts`] of `call`.
+fn call_facts<D: Deps>(run: &OpenRun<'_, D>, call: &PreparedCall<'_>) -> CallFacts {
+    let name = call.name;
+    // No-op guard: an identical call (same tool, same args)
+    // yields an identical result, so re-running it can't make
+    // progress. Once it's been issued too many times, skip the
+    // approval + dispatch and feed back an error telling the
+    // model to stop repeating and try something else.
+    // Keyed on the PARSED arguments re-serialized, not on the raw
+    // text: `{"command": "ls"}` and `{"command":"ls"}` are the same
+    // call, and a weak model varies whitespace freely between them.
+    // The order of an object's keys is no part of the call.
+    let call_sig = format!("{name}\u{0}{}", canonical_json(&call.args));
+    // Decided here, while `args` is still whole (dispatch takes it
+    // `&mut` and may edit it), and applied after the dispatch.
+    let gathers = gathers(run, name, &call.args);
+    let identity = ToolIdentity::parse(name);
+    // The read the retry guard asks for runs whatever the guards of
+    // [`run_tool_calls`] would say of it: the same read as before, a
+    // body like the last, a stopped gathering. Its lines are what the
+    // model lacks.
+    // Only a read that can run: one whose arguments do not decode
+    // (`read {"path": "a.rs", "start_line": "x"}`) gives the model no
+    // lines, and sent every turn it would run to the iteration cap
+    // unless the repeat guard stopped it.
+    let decodes = run
+        .runner
+        .tools
+        .iter()
+        .find(|tool| tool.def.name == name)
+        .is_none_or(|tool| tool.check_args(&call.args).is_ok());
+    // `wait` is the call a running job asks for again and again, and
+    // each time it may return the same "still running": it is neither
+    // a repeat nor a redundant result. With no job running it blocks
+    // on nothing, and a model that keeps calling it is repeating.
+    let awaited = (decodes && run.state.edit_streaks.awaits_read(identity, &call.args))
+        || (identity == Some(ToolIdentity::Wait)
+            && run
+                .job_board()
+                .is_some_and(|board| board.running().is_some()));
+
+    let (roots, cwd) =
+        if gathers && matches!(identity, Some(ToolIdentity::Read | ToolIdentity::Bash)) {
+            workspace_place(run)
+        } else {
+            (Vec::new(), None)
+        };
+    CallFacts {
+        sig: call_sig,
+        identity,
+        gathers,
+        awaited,
+        roots,
+        cwd,
+    }
 }
 
 /// The registered name of the `read` tool, when the request offered it.
