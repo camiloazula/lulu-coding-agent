@@ -1037,7 +1037,6 @@ long-file	clients/cli/tests/architecture.rs	1
 long-file	clients/cli/tests/doc_links.rs	1
 long-file	clients/cli/tests/named_providers.rs	1
 long-file	clients/cli/tests/plugin_cli.rs	1
-long-file	sdk/agent/src/boot_keys/tests.rs	1
 long-file	sdk/agent/src/bundle.rs	1
 long-file	sdk/agent/src/config_writer.rs	1
 long-file	sdk/agent/src/conversation.rs	1
