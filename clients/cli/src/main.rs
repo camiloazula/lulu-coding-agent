@@ -33,16 +33,14 @@ mod turn;
 mod ui_text;
 mod worktree;
 
-use agent::{Agent, AgentOp};
+use agent::AgentOp;
 use anyhow::{anyhow, Result};
 use args::{Cli, Command};
 use modes::one_shot::{one_shot_session, run_one_shot, set_one_shot_permission_mode};
 use modes::tui::{spawn_languages_walk, welcome_languages};
 use shutdown::{
-    await_application_shutdown, await_startup_build_cleanup, hard_exit, log_cleanup_error,
-    poll_pending_termination, run_headless_until_termination,
+    await_application_shutdown, hard_exit, log_cleanup_error, run_headless_until_termination,
 };
-use startup::{clean_notices, spawn_startup_build, StartupBuildResult};
 
 #[tokio::main]
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
@@ -77,200 +75,28 @@ async fn main() -> Result<std::process::ExitCode> {
         return Ok(code);
     }
 
-    // Lulu asks for its own defaults: config, transcripts and logs all live
-    // under `~/.lulu`. The SDK picks no location on its own.
-    let storage = agent::StorageDirs::lulu_home();
-
-    // The memory capability owns every session. One instance serves the
-    // bundle and the frontends, so it is built first: an explicit `--session`
-    // must fail before telemetry, model probing, or terminal setup when the
-    // session cannot be resumed.
-    let memory_capability =
-        std::sync::Arc::new(capability_memory::MemoryCapability::in_storage(&storage));
-    let (loaded_session, resumed_notice) =
-        match startup::saved_session::open(&cli, &memory_capability, &mut termination).await? {
-            Ok(opened) => opened,
-            Err(code) => return Ok(code),
-        };
-
-    let startup::services::Services {
+    let started = match startup::start(&cli, &mut termination).await? {
+        Ok(started) => started,
+        Err(code) => return Ok(code),
+    };
+    let startup::Started {
+        op_tx,
+        mut event_rx,
+        agent_task,
+        model,
         cfg,
-        telemetry,
-        mcp_capability,
         global_cfg,
+        key_notices,
+        workspace_dirs,
+        credentials,
+        session_memory,
         registry,
-    } = startup::services::load(&storage, &memory_capability, &mut termination).await?;
-
-    // Provider keys live in the OS keyring, never in the config file. On a
-    // blocking thread (a Keychain prompt may wait on the user), before anything
-    // lists models: fetch the keys of the providers the global file marks (and
-    // no others: a provider that never had a key never touches the keyring). An
-    // `api_key:` line a config file still holds is ignored, with one notice.
-    let key_source = key_source::from_env().selecting(cli.model.clone());
-    let credentials = key_source.run_store();
-    // What the capabilities read an MCP server's secret from: the store the
-    // provider keys are read from (in memory mode an empty one, not the
-    // write-side store that refuses every read).
-    let secret_store = std::sync::Arc::clone(&key_source.store);
-    // A run with nobody to answer a prompt (`-1`, `acp`) gives the keyring a
-    // bounded time; the TUI waits for the user.
-    let headless = cli.one_shot.is_some() || matches!(cli.command, Some(Command::Acp));
-    let ignored_keys = tokio::task::spawn_blocking(agent::config::ignored_api_keys)
-        .await
-        .map_err(|error| anyhow!("reading the config files failed unexpectedly: {error}"))?;
-    let booted = match run_headless_until_termination(
-        agent::boot_keys::prepare_off_thread(
-            cfg,
-            global_cfg,
-            key_source,
-            &ignored_keys,
-            headless.then_some(agent::boot_keys::HEADLESS_WAIT),
-        ),
-        termination.recv(),
-    )
-    .await
-    {
-        Ok(booted) => booted,
-        Err(signal) => hard_exit(signal.exit_code()),
-    };
-    let (cfg, mut global_cfg, mut key_notices) = booted.map_err(|error| anyhow!(error))?;
-    // A project file cannot configure telemetry (the merge drops it): say so.
-    let ignored_telemetry = tokio::task::spawn_blocking(agent::config::project_telemetry)
-        .await
-        .map_err(|error| anyhow!("reading the project config failed unexpectedly: {error}"))?;
-    key_notices.extend(
-        ignored_telemetry.map(|ignored| ignored.notice_naming(&sanitize::path_text(&ignored.path))),
-    );
-    // Nor can it name a program, an address, a credential or a permission for a
-    // capability, or switch one on that the user turned off: say so too.
-    let global_for_notice = global_cfg.clone();
-    let merged_for_notice = cfg.clone();
-    let (ignored_settings, forbids) = tokio::task::spawn_blocking(move || {
-        (
-            agent::config::project_settings(&global_for_notice),
-            agent::config::project_forbids(&merged_for_notice),
-        )
-    })
-    .await
-    .map_err(|error| anyhow!("reading the project config failed unexpectedly: {error}"))?;
-    key_notices.extend(
-        ignored_settings.map(|ignored| ignored.notice_naming(&sanitize::path_text(&ignored.path))),
-    );
-    // A project may switch a whole slot (web search) off for itself; that is kept,
-    // and said once.
-    key_notices
-        .extend(forbids.map(|forbids| forbids.notice_naming(&sanitize::path_text(&forbids.path))));
-    // An entry of the user's `projects:` the SDK cannot use is skipped: say
-    // which, and why.
-    key_notices.extend(agent::project::unusable(&global_cfg));
-    // Telemetry was configured but cannot export this run: say so.
-    key_notices.extend(telemetry.export_notice().map(str::to_string));
-    // `--session` runs in the folder the session was saved in: say so when that
-    // is not the folder lulu was started in, or when it recorded none.
-    key_notices.extend(resumed_notice);
-    // Every notice holds a path or a name read from disk. They all leave from
-    // here (the one-shot print, the ACP hand-off and the TUI), so this is the
-    // one place that strips what a terminal would obey.
-    let mut key_notices = clean_notices(key_notices);
-    // Make the GLOBAL config file explicit: fill each capability's declared
-    // defaults and write it back — but operate on the global doc IN ISOLATION
-    // (not the merged runtime `cfg`), so a project's local provider keys /
-    // capability picks never leak into `~/.lulu/config.yaml`. Persist only when
-    // materialization actually added something, so steady-state boots don't
-    // rewrite the file. (Sampling/context_window have no universal default and
-    // stay unset until set from the `/model` settings drill-in; the heuristic window is not
-    // frozen into the file.)
-    // Not when the global file holds an `api_key:` line: this save would drop it
-    // in the very start that announces it, and it may be the only copy of the
-    // key. The next save the user asks for (or a start without the line) writes
-    // the defaults.
-    let keeps_global_file = ignored_keys.iter().any(|file| file.global);
-    let materialized = agent::capabilities_core::materialize_defaults(&mut global_cfg, &registry);
-    if materialized && !keeps_global_file {
-        // The document takes what the save wrote, which also gives a first start
-        // (no file to read) the record of the file that later saves merge by.
-        if let Ok(settled) = agent::config::save_config_to_path_settling(
-            &agent::config::user_config_path(),
-            &global_cfg,
-            agent::config::Removal::NONE,
-        ) {
-            global_cfg.settle(&settled);
-        }
-    }
-    if let Some(signal) = poll_pending_termination(&mut termination).await {
-        hard_exit(signal.exit_code());
-    }
-
-    let build_options = agent::BuildAgentOptions {
-        model: cli.model.clone(),
-        config: Some(cfg),
-        registry: Some(std::sync::Arc::clone(&registry)),
-        existing_capabilities: None,
-        storage: Some(storage),
-        secret_store: Some(std::sync::Arc::clone(&secret_store)),
-        ..agent::BuildAgentOptions::default()
-    };
-    // A dedicated detached OS thread, rather than Tokio's blocking pool, lets
-    // a startup signal return from `#[tokio::main]` even if a buggy capability
-    // factory never returns. Tokio waits indefinitely for running
-    // `spawn_blocking` closures when its runtime is dropped.
-    let mut build_result = spawn_startup_build(build_options)
-        .map_err(|error| anyhow!("failed to start agent build thread: {error}"))?;
-    let bundle = match run_headless_until_termination(&mut build_result, termination.recv()).await {
-        Ok(Ok(StartupBuildResult::Finished(result))) => {
-            result.map_err(|error| anyhow!("failed to build agent: {error}"))?
-        }
-        Ok(Ok(StartupBuildResult::Panicked(error))) => {
-            return Err(anyhow!("agent build task failed unexpectedly: {error}"));
-        }
-        Ok(Err(error)) => {
-            return Err(anyhow!("agent build task stopped unexpectedly: {error}"));
-        }
-        Err(signal) => {
-            await_startup_build_cleanup(build_result, &mcp_capability, &mut termination, signal)
-                .await;
-            hard_exit(signal.exit_code());
-        }
-    };
-
-    let model = bundle.model.clone();
-    let cfg = bundle.config.clone();
-    let workspace_dirs = bundle.workspace_dirs();
-    // A sandbox that is on but refuses every command (lulu run from inside its
-    // own workspace): say so now, in the one place all three outputs read.
-    key_notices.extend(clean_notices(
-        agent::commands::sandbox::start_notice(&cfg, &workspace_dirs)
-            .into_iter()
-            .collect(),
-    ));
-    // Frontends list, load, and delete sessions through the bundle's session
-    // memory (the registered memory capability's handle).
-    let session_memory = bundle
-        .session_memory()
-        .unwrap_or_else(|| memory_capability.handle());
-    // The welcome block's languages come from a workspace walk that only the
-    // TUI starts ([`spawn_languages_walk`]).
-    let code_intelligence = bundle.code_intelligence();
-
-    let (op_tx, mut event_rx, agent_task) = Agent::new(bundle).start();
-    // The agent holds no session; ops name it. Resuming one runs the
-    // session boundary and republishes the context gauge for that
-    // conversation (the load was validated above). FIFO puts it ahead of any
-    // turn. An archived session is taken out of the archive by the load, and
-    // the reply says so: the agent is idle at start, so it comes at once.
-    let mut restored = None;
-    if let Some(session_id) = &loaded_session {
-        let (reply, answer) = tokio::sync::oneshot::channel();
-        let sent = op_tx
-            .send(AgentOp::LoadSession {
-                session_id: session_id.clone(),
-                reply,
-            })
-            .await;
-        if sent.is_ok() {
-            restored = answer.await.ok().and_then(Result::ok).flatten();
-        }
-    }
+        mcp_capability,
+        loaded_session,
+        restored,
+        code_intelligence,
+        ..
+    } = started;
 
     // ACP mode: hand the agent to the stdio protocol adapter and never touch
     // the terminal. Editors spawn `lulu acp` and speak JSON-RPC over stdin/
