@@ -1019,9 +1019,7 @@ long-file	clients/cli/src/events/submit.rs	1
 long-file	clients/cli/src/keymap.rs	1
 long-file	clients/cli/src/keymap/tests.rs	1
 long-file	clients/cli/src/panels/render_tests.rs	1
-long-file	clients/cli/src/panels/render_tests/form_sheet_tests.rs	1
 long-file	clients/cli/src/panels/render_tests/screens_tests.rs	1
-long-file	clients/cli/src/panels/render_tests/sheet_tests.rs	1
 long-file	clients/cli/src/panels/sheet.rs	1
 long-file	clients/cli/src/panels/sheet/render.rs	1
 long-file	clients/cli/src/runtime/terminal/tests.rs	1
