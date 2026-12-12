@@ -3,6 +3,7 @@
 
 use model::StopReason;
 
+use super::cut_reply::{CutEnding, CutKind};
 use super::stream::{StreamStop, StreamedCall};
 use super::AgentError;
 
@@ -24,4 +25,20 @@ pub(super) struct Reply {
     pub(super) last_stop: Option<StopReason>,
     /// Why the run stopped the stream itself, if it did.
     pub(super) stop: Option<StreamStop>,
+    /// What a cut it had whole calls to run comes to after they run
+    /// ([`super::cut_reply::settle_cut`]).
+    pub(super) cut_ending: Option<CutEnding>,
+}
+
+impl Reply {
+    /// How the reply was cut while a call was being written, if it was (see
+    /// `cut_reply`).
+    pub(super) fn cut_kind(&self) -> Option<CutKind> {
+        CutKind::of(
+            &self.result,
+            self.last_stop.as_ref(),
+            self.stop.as_ref(),
+            !self.calls.is_empty(),
+        )
+    }
 }
