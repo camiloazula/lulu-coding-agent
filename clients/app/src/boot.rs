@@ -4,11 +4,13 @@
 //! The steps the TUI takes before it starts, through the same SDK calls: the
 //! registry from `lulu_sdk::capabilities`, the logs and the capture switches
 //! the user saved from `lulu_sdk::boot::services`, the keys and their notices
-//! from `agent::boot_keys`. The home is `LULU_HOME` or `~/.lulu`, keys come from
-//! the OS keyring under the home's service, or the environment when the user's
-//! config says `key_store: env` (`LULU_KEYRING` as in the TUI), and nothing here
-//! writes a config file. The agents themselves are started by the [`Fleet`], the first one here and the
-//! others as sessions open (`app.md` §13).
+//! from `agent::boot_keys`. The home is `LULU_HOME` or `~/.lulu`, keys come
+//! from the OS keyring under the home's service, or the environment when the
+//! user's config says `key_store: env` (`LULU_KEYRING` as in the TUI), and the
+//! first start writes the capabilities' defaults into the user's config, as
+//! the TUI's does (`lulu_sdk::boot::write_capability_defaults`). The agents
+//! themselves are started by the [`Fleet`], the first one here and the others
+//! as sessions open (`app.md` §13).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -181,6 +183,34 @@ async fn boot_from(
     notices.extend(project_notices(workspace.clone(), cfg.clone(), global.clone()).await?);
     notices.extend(telemetry.export_notice().map(str::to_string));
     notices.extend(start_notices(&global));
+    // The user's own config made explicit with each capability's defaults,
+    // as the TUI's start does; the rules, and why a file with an `api_key:`
+    // line is not rewritten, are `write_capability_defaults`'s. It runs every
+    // capability's factory; the step is best-effort, so a panic in one is
+    // logged and the start goes on with the config as it was.
+    let registry = Arc::clone(&integrations.registry);
+    let global = tokio::task::spawn_blocking(move || {
+        let mut written = global.clone();
+        let caught = agent::panics::catch(|| {
+            lulu_sdk::boot::write_capability_defaults(
+                &mut written,
+                &registry,
+                agent::config::user_config_path,
+                &ignored,
+            )
+        });
+        match caught {
+            Ok(_) => written,
+            Err(payload) => {
+                tracing::warn!(
+                    panic = %crate::bridge::panic_message(payload.as_ref()),
+                    "writing the capabilities' defaults panicked; the config is left as it was"
+                );
+                global
+            }
+        }
+    })
+    .await?;
     let file = agent::config::user_config_path();
     let mut writer = agent::config_writer::ConfigWriter::new(file.clone());
     writer.set_credentials(credentials);

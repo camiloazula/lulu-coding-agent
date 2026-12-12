@@ -228,7 +228,8 @@ The seam to understand first is **agent -> capabilities**.
   does before it builds an agent, in the home and file the client hands in:
   the log file and span export with the saved capture switches applied
   (`boot::services`), and the capabilities' defaults written into the user's
-  config (`boot::write_capability_defaults`); the TUI's start calls both.
+  config (`boot::write_capability_defaults`); the TUI's start and the app's
+  call both.
 - `config` - the config schema, `StorageDirs`, and the loader merging the
   home's `config.yaml` with a project's `.lulu/config.yaml`.
   `agent.max_iterations` (user config only) sets the turn's step limit.
