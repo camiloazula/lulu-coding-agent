@@ -20,6 +20,7 @@ use model::{Message, Part, Role, ToolChoice};
 
 use super::incomplete::{IncompleteReason, TurnIncomplete};
 use super::run_state::RunState;
+use super::stream::StreamedCall;
 use super::turn_history::TurnHistory;
 use super::{Deps, RunEvent, Runner, TypedOutput};
 
@@ -86,11 +87,11 @@ fn held_result(why: ReportFor) -> String {
 
 /// The results of the calls a model made after it was asked for its report:
 /// each held, none run.
-pub(super) fn held_results(calls: &[String], why: ReportFor) -> Message {
+pub(super) fn held_results(calls: &[StreamedCall], why: ReportFor) -> Message {
     let parts = calls
         .iter()
-        .map(|id| Part::ToolResult {
-            call_id: id.clone(),
+        .map(|call| Part::ToolResult {
+            call_id: call.id.clone(),
             content: super::tool_dispatch::error_result(held_result(why)).into(),
         })
         .collect();
@@ -204,10 +205,8 @@ mod tests {
     /// call and runs nothing.
     #[test]
     fn a_held_call_is_answered_not_run() {
-        let message = held_results(
-            &["a".to_string(), "b".to_string()],
-            ReportFor::IterationCap { max: 3 },
-        );
+        let call = |id: &str| StreamedCall::whole(id.into(), "read".into(), "{}".into());
+        let message = held_results(&[call("a"), call("b")], ReportFor::IterationCap { max: 3 });
         let bodies: Vec<String> = message
             .parts
             .iter()
@@ -224,7 +223,7 @@ mod tests {
         );
         assert!(bodies[0].contains("was not run"));
         // The words fit a turn that ran out of refused repeats, not of steps.
-        let repeat = held_results(&["a".to_string()], ReportFor::RepeatLoop { streak: 3 });
+        let repeat = held_results(&[call("a")], ReportFor::RepeatLoop { streak: 3 });
         let Part::ToolResult { content, .. } = &repeat.parts[0] else {
             panic!("a result");
         };

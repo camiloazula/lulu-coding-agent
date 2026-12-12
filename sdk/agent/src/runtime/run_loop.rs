@@ -3,7 +3,7 @@ use tokio::sync::mpsc;
 use capabilities_core::history;
 use model::{CallDecision, Message, Part};
 
-use super::cut_reply::{CutCall, CutKind};
+use super::cut_reply::CutKind;
 use super::final_report::{held_results, ReportFor, REPORT_REQUEST_LIMIT};
 use super::finish::{ReturnAction, TerminalAction};
 use super::incomplete::{IncompleteReason, TurnIncomplete};
@@ -12,7 +12,7 @@ use super::lifecycle::append_history_event;
 use super::request::build_assistant_message;
 use super::resume::plan_resume;
 use super::run_state::{Advertised, RunState};
-use super::stream::StreamOutcome;
+use super::stream::{call_by_id, StreamOutcome, StreamedCall};
 use super::tool_recovery::recover_tool_call;
 use super::turn_history::{backfill_placeholder, RunMessages};
 use super::turn_start::{TurnOpening, TurnStart};
@@ -243,11 +243,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                 result: mut stream_result,
                 text_buf,
                 think_blocks,
-                mut tc_starts,
-                mut tc_args,
-                mut tc_order,
-                tc_text_at: _tc_text_at,
-                tc_ended,
+                mut calls,
                 saw_done: _saw_done,
                 last_stream_usage: _last_stream_usage,
                 usage_reported: _usage_reported,
@@ -368,7 +364,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                 &stream_result,
                 last_stop.as_ref(),
                 run_cut.as_ref(),
-                !tc_order.is_empty(),
+                !calls.is_empty(),
             );
             if let Some(why) = state.reporting {
                 // A cut reply keeps the calls that arrived whole (held, like
@@ -382,16 +378,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                         CutKind::Looped { id } => Some(id.as_str()),
                         _ => None,
                     };
-                    let (whole, lost) = self.split_whole_calls(
-                        &state,
-                        &CutCall {
-                            order: &tc_order,
-                            starts: &tc_starts,
-                            args: &tc_args,
-                            ended: &tc_ended,
-                        },
-                        looped,
-                    );
+                    let (whole, lost) = self.split_whole_calls(&state, &calls, looped);
                     tracing::warn!(
                         run_id = %state.run_id,
                         step = iteration_n,
@@ -400,22 +387,14 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                         cut = ?kind,
                         "the report was cut while a tool call was being written"
                     );
-                    tc_order.retain(|id| whole.contains(id));
-                    tc_starts.retain(|id, _| whole.contains(id));
-                    tc_args.retain(|id, _| whole.contains(id));
+                    calls.retain(|call| whole.contains(&call.id));
                 }
                 if stream_result.is_ok()
                     && !cut_reply
-                    && tc_order.is_empty()
+                    && calls.is_empty()
                     && !text_buf.trim().is_empty()
                 {
-                    history.push(build_assistant_message(
-                        think_blocks,
-                        text_buf,
-                        &[],
-                        &tc_starts,
-                        &tc_args,
-                    ));
+                    history.push(build_assistant_message(think_blocks, text_buf, &[]));
                     let ending = TurnIncomplete {
                         reason: why.reason(),
                         promised: why.promised(),
@@ -427,26 +406,14 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                         .await;
                     break;
                 }
-                if stream_result.is_ok() && !tc_order.is_empty() {
-                    history.push(build_assistant_message(
-                        think_blocks,
-                        text_buf,
-                        &tc_order,
-                        &tc_starts,
-                        &tc_args,
-                    ));
-                    history.push(held_results(&tc_order, why));
+                if stream_result.is_ok() && !calls.is_empty() {
+                    history.push(build_assistant_message(think_blocks, text_buf, &calls));
+                    history.push(held_results(&calls, why));
                     if state.report_requests < REPORT_REQUEST_LIMIT {
                         continue;
                     }
                 } else if stream_result.is_ok() {
-                    history.push(build_assistant_message(
-                        think_blocks,
-                        text_buf,
-                        &[],
-                        &tc_starts,
-                        &tc_args,
-                    ));
+                    history.push(build_assistant_message(think_blocks, text_buf, &[]));
                     backfill_placeholder(&mut history);
                 }
                 self.end_with_summary(&mut state, &mut history, why, &tx)
@@ -470,16 +437,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                         CutKind::Looped { id } => Some(id.clone()),
                         _ => None,
                     };
-                    let (whole, lost) = self.split_whole_calls(
-                        &state,
-                        &CutCall {
-                            order: &tc_order,
-                            starts: &tc_starts,
-                            args: &tc_args,
-                            ended: &tc_ended,
-                        },
-                        looped.as_deref(),
-                    );
+                    let (whole, lost) = self.split_whole_calls(&state, &calls, looped.as_deref());
                     // A connection that dropped with nothing whole to keep is
                     // not the model's doing: the request is sent again, once
                     // (just below).
@@ -488,8 +446,8 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                         let spent = state.budgets.cuts_in_a_row >= CUT_REPLY_LIMIT;
                         let looped_tool = looped
                             .as_ref()
-                            .and_then(|id| tc_starts.get(id))
-                            .map(String::as_str);
+                            .and_then(|id| call_by_id(&calls, id))
+                            .map(|call| call.name.as_str());
                         let note = kind.note(whole.len(), &lost, looped_tool);
                         tracing::warn!(
                             run_id = %state.run_id,
@@ -499,25 +457,17 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                             cut = ?kind,
                             "the reply was cut while a tool call was being written; going on without that call"
                         );
-                        tc_order.retain(|id| whole.contains(id));
-                        tc_starts.retain(|id, _| whole.contains(id));
-                        tc_args.retain(|id, _| whole.contains(id));
+                        calls.retain(|call| whole.contains(&call.id));
                         stream_result = Ok(());
                         let ending = TurnIncomplete {
                             reason,
                             promised: lost.join(", "),
                             recovery_spent: state.recovering,
                         };
-                        if tc_order.is_empty() {
+                        if calls.is_empty() {
                             // Nothing to run: what it wrote stays, with no
                             // call, and it is told.
-                            history.push(build_assistant_message(
-                                think_blocks,
-                                text_buf,
-                                &[],
-                                &tc_starts,
-                                &tc_args,
-                            ));
+                            history.push(build_assistant_message(think_blocks, text_buf, &[]));
                             backfill_placeholder(&mut history);
                             if spent {
                                 state.terminal_history_event =
@@ -549,9 +499,9 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             // more; broken again, the turn ends incomplete instead of in an error.
             // The broken reply is never recorded: its call has no result.
             if is_truncated(&stream_result) {
-                let calling = tc_order
+                let calling = calls
                     .iter()
-                    .filter_map(|id| tc_starts.get(id).map(String::as_str))
+                    .map(|call| call.name.as_str())
                     .collect::<Vec<_>>()
                     .join(", ");
                 if state.budgets.truncated_resends < TRUNCATED_RESEND_LIMIT {
@@ -585,23 +535,14 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                         .send(RunEvent::Nudged {
                             kind: crate::NudgeKind::Resent,
                             text: None,
-                            calls: tc_order
-                                .iter()
-                                .filter_map(|id| tc_starts.get(id).cloned())
-                                .collect(),
+                            calls: calls.iter().map(|call| call.name.clone()).collect(),
                         })
                         .await;
                     continue;
                 }
                 // Keep what it wrote, without the broken call, so the history
                 // it returns stays valid.
-                history.push(build_assistant_message(
-                    think_blocks,
-                    text_buf,
-                    &[],
-                    &tc_starts,
-                    &tc_args,
-                ));
+                history.push(build_assistant_message(think_blocks, text_buf, &[]));
                 backfill_placeholder(&mut history);
                 let ending = TurnIncomplete {
                     reason: IncompleteReason::Truncated,
@@ -657,34 +598,26 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             // Not for text with a quoted call put back in it (`quoted_call`):
             // the server took that for a call and it was not one, so it is
             // not recovered into one either.
-            if tc_order.is_empty()
+            if calls.is_empty()
                 && !state.call_text_restored
                 && state.recovered_calls < RECOVERED_CALL_LIMIT
             {
                 if let Some((name, args)) = recover_tool_call(&text_buf, &state.valid_tool_names) {
                     state.recovered_calls += 1;
                     let id = format!("recovered-{}", state.recovered_calls);
-                    tc_starts.insert(id.clone(), name);
-                    tc_args.insert(id.clone(), args);
-                    tc_order.push(id);
+                    calls.push(StreamedCall::whole(id, name, args));
                 }
             }
 
             // Assemble the assistant message for this completed turn from
             // the accumulated thinking/text/tool-call stream state (see
             // [`build_assistant_message`]).
-            history.push(build_assistant_message(
-                think_blocks,
-                text_buf,
-                &tc_order,
-                &tc_starts,
-                &tc_args,
-            ));
+            history.push(build_assistant_message(think_blocks, text_buf, &calls));
 
             // No tool calls → end turn. Phase 2 — the four free-text
             // terminal-end policies, collapsed onto a returned action enum
             // (see [`handle_terminal_text`]).
-            if tc_order.is_empty() {
+            if calls.is_empty() {
                 match self
                     .handle_terminal_text(
                         &deps,
@@ -734,11 +667,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             // request 400s. Sibling real-tool calls are not executed; they're
             // marked superseded so their pairing is satisfied without running
             // side effects we'd then have to reconcile with the final output.
-            if let Some(ret_id) = tc_order
-                .iter()
-                .find(|id| tc_starts[*id] == finish_tool)
-                .cloned()
-            {
+            if let Some(ret) = calls.iter().position(|call| call.name == finish_tool) {
                 match self
                     .handle_return_output(
                         &deps,
@@ -749,9 +678,8 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                         &tx,
                         finish_tool,
                         finish_schema.as_ref(),
-                        &ret_id,
-                        &tc_order,
-                        &tc_args,
+                        &calls,
+                        ret,
                         &mut state.budgets,
                         &state.run_id,
                     )
@@ -803,9 +731,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                     &state.total_usage,
                     &iter_span,
                     &tx,
-                    &tc_order,
-                    &tc_starts,
-                    &tc_args,
+                    &calls,
                     &mut state.memory,
                     &mut state.gathering,
                     &mut state.edit_streaks,
@@ -815,8 +741,8 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                 )
                 .await;
 
-            if let Some(last) = tc_order.last() {
-                state.last_tool = self.resolve_tool_name(&tc_starts[last]).to_string();
+            if let Some(last) = calls.last() {
+                state.last_tool = self.resolve_tool_name(&last.name).to_string();
             }
 
             if self

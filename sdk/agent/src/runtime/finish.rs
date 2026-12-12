@@ -8,6 +8,7 @@ use super::capability_set::FinishVeto;
 use super::incomplete::{first_line, promised_action, IncompleteReason, TurnIncomplete};
 use super::lifecycle::{append_history_event, truncate_for_history};
 use super::run_state::{RetryBudgets, RunState};
+use super::stream::StreamedCall;
 use super::tool_recovery::{announces_action, looks_like_tool_call, StallSignal};
 use super::turn_history::{backfill_placeholder, pair_superseded, TurnHistory};
 use super::{
@@ -484,8 +485,8 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
     /// invalid output (or a veto) with repair budget left, it pairs EVERY
     /// just-pushed `ToolCall` (the finish call carries the reason; siblings are
     /// superseded) so the transcript stays valid, pushes the retry nudge, and
-    /// returns [`ReturnAction::Continue`]. `ret_id` is the id of the
-    /// `_return_output` call located by the caller.
+    /// returns [`ReturnAction::Continue`]. `ret` is where the
+    /// `_return_output` call the caller located is in `calls`.
     #[expect(
         clippy::too_many_arguments,
         reason = "terminal _return_output state threaded explicitly; run_loop is the sole caller"
@@ -501,13 +502,13 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         tx: &mpsc::Sender<RunEvent<O>>,
         finish_tool: &str,
         finish_schema: Option<&serde_json::Value>,
-        ret_id: &str,
-        tc_order: &[String],
-        tc_args: &std::collections::HashMap<String, String>,
+        calls: &[StreamedCall],
+        ret: usize,
         budgets: &mut RetryBudgets,
         run_id: &str,
     ) -> ReturnAction {
-        let args_str = &tc_args[ret_id];
+        let ret_id = calls[ret].id.as_str();
+        let args_str = &calls[ret].args;
         let trimmed = args_str.trim();
         let mut value = if trimmed.is_empty() {
             serde_json::Value::Object(serde_json::Map::new())
@@ -562,7 +563,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                         )
                         .await;
                         history.push(pair_superseded(
-                            tc_order,
+                            calls,
                             ret_id,
                             &format!("output rejected: {}", veto.feedback),
                             finish_tool,
@@ -593,7 +594,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                     // the `_return_output` call carries the serde error;
                     // siblings are short-circuited as superseded.
                     history.push(pair_superseded(
-                        tc_order,
+                        calls,
                         ret_id,
                         &format!("invalid structured output: {e}"),
                         finish_tool,

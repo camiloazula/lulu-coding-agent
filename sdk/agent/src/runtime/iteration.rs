@@ -156,29 +156,24 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         // What a broken stream held is read before anything is restored: the
         // trace keeps the evidence of a stream the run goes on to read as an
         // answer.
-        let broke = super::StreamBreak::of(
-            &stream.result,
-            &stream.tc_order,
-            &stream.tc_starts,
-            &stream.tc_args,
-        )
-        .or_else(|| stream.held_cut());
+        let broke = super::StreamBreak::of(&stream.result, &stream.calls)
+            .or_else(|| super::cut_reply::held_cut(&stream));
         // The server took quoted text for a call (`quoted_call`): its text is
         // the answer, the calls it delivered put back in it, and the request
         // ended well, as the rest of this method and the run loop read it.
         let salvaged = self.took_text_for_a_call(&stream, state);
         // Tags in the text are a quote only where the run put a call back: a
         // reply the server delivered no call for is judged as any other.
-        state.call_text_restored = salvaged && !stream.tc_order.is_empty();
+        state.call_text_restored = salvaged && !stream.calls.is_empty();
         if salvaged {
             tracing::warn!(
                 run_id = %state.run_id,
                 step = state.iteration,
-                calls = stream.tc_order.len(),
+                calls = stream.calls.len(),
                 code = broke.as_ref().and_then(|held| held.code.as_deref()),
                 "the server took quoted text for a tool call; keeping the reply as the answer"
             );
-            stream.restore_quoted_calls();
+            super::quoted_call::restore_quoted_calls(&mut stream);
         }
         state.record_usage(&stream.usage_delta);
         // The model answered the request: what it carried of a revert has been
