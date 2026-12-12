@@ -1,4 +1,3 @@
-use tokio::sync::mpsc;
 use tracing::Instrument;
 
 use capabilities_core::ToolIdentity;
@@ -6,6 +5,7 @@ use model::{CompletionRequest, StopReason, StreamEvent, Usage};
 
 use super::args_repeat::ArgsRepeatWatch;
 use super::cut_reply::RunCut;
+use super::event_sink::Events;
 use super::stream_watch::{StreamBudget, StreamWatch};
 use super::{AgentError, Deps, RunEvent, Runner, TypedOutput};
 
@@ -24,12 +24,9 @@ pub(super) struct StreamOutcome {
     pub(super) think_blocks: Vec<(String, String)>,
     /// The calls the reply began, in the order they began.
     pub(super) calls: Vec<StreamedCall>,
-    /// Whether a terminal `Done` frame arrived; if not, the loop folds
-    /// `last_stream_usage` into the turn total instead (M2).
+    /// Whether a terminal `Done` frame arrived; if not, the reader folded
+    /// the last cumulative `UsageUpdate` into `usage_delta` instead (M2).
     pub(super) saw_done: bool,
-    /// The last cumulative `UsageUpdate` seen (input, output), used as the
-    /// usage fallback when no `Done` frame closes the stream.
-    pub(super) last_stream_usage: Option<(u32, u32)>,
     /// The server sent a count of the request's tokens (its closing frame or
     /// a mid-stream update held some). A closing frame with none, or no
     /// frame, leaves `usage_delta` as zero, or as the run's own estimate:
@@ -190,7 +187,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         budget: StreamBudget,
         prior: &str,
         iter_span: &tracing::Span,
-        tx: &mpsc::Sender<RunEvent<O>>,
+        events: &Events<O>,
     ) -> StreamOutcome {
         use futures::StreamExt;
 
@@ -252,7 +249,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                                 break;
                             }
                             if let Some(quiet_ms) = watch.quiet_due(now) {
-                                let _ = tx.send(RunEvent::StreamQuiet { quiet_ms: Some(quiet_ms) }).await;
+                                events.send(RunEvent::StreamQuiet { quiet_ms: Some(quiet_ms) }).await;
                             }
                             continue;
                         }
@@ -280,12 +277,12 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                         first_token = Some(sent.elapsed());
                     }
                     if watch.output(tokio::time::Instant::now()) {
-                        let _ = tx.send(RunEvent::StreamQuiet { quiet_ms: None }).await;
+                        events.send(RunEvent::StreamQuiet { quiet_ms: None }).await;
                     }
                 }
                 match event {
                     StreamEvent::TextDelta(d) => {
-                        let _ = tx.send(RunEvent::TextDelta(d.clone())).await;
+                        events.send(RunEvent::TextDelta(d.clone())).await;
                         text_buf.push_str(&d);
                         streamed_text += d.len();
                         if calls.is_empty() {
@@ -316,7 +313,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                                 std::mem::take(&mut cur_sig),
                             ));
                         }
-                        let _ = tx.send(RunEvent::ThinkingDelta(d.clone())).await;
+                        events.send(RunEvent::ThinkingDelta(d.clone())).await;
                         cur_think.push_str(&d);
                         thought_bytes += d.len();
                         let thought = thought_bytes / model::estimate::PROSE_BYTES_PER_TOKEN;
@@ -347,7 +344,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                             // Shown while its arguments stream: for an edit
                             // or a write, most of the reply.
                             let verb = self.calling_verb(&name);
-                            let _ = tx.send(RunEvent::ToolCalling { verb }).await;
+                            events.send(RunEvent::ToolCalling { verb }).await;
                             // Only a call that writes no file, and whose
                             // tool the run knows by identity, is watched
                             // for a loop in its arguments.
@@ -393,7 +390,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                     StreamEvent::UsageUpdate { input, output } => {
                         last_stream_usage = Some((input, output));
                         usage_reported |= input > 0 || output > 0;
-                        let _ = tx.send(RunEvent::UsageUpdate { input, output }).await;
+                        events.send(RunEvent::UsageUpdate { input, output }).await;
                     }
                     StreamEvent::Done { usage, stop: reason } => {
                         usage_delta.input_tokens += usage.input_tokens;
@@ -449,7 +446,6 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             think_blocks,
             calls,
             saw_done,
-            last_stream_usage,
             usage_reported,
             last_stop,
             usage_delta,
@@ -464,6 +460,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use model::{CompletionRequest, Model, ModelError, StreamEvent, ToolChoice};
+    use tokio::sync::mpsc;
 
     use super::*;
 
@@ -502,6 +499,7 @@ mod tests {
             .build()
             .expect("a model");
         let (tx, _rx) = mpsc::channel(64);
+        let events = Events::new(tx);
         let request = CompletionRequest {
             messages: Vec::new(),
             tools: Vec::new(),
@@ -516,7 +514,7 @@ mod tests {
                 StreamBudget::OFF,
                 "",
                 &tracing::Span::none(),
-                &tx,
+                &events,
             )
             .await
     }

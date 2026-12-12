@@ -1,6 +1,5 @@
 use capabilities_core::RecoverPoisonedLock;
 use opentelemetry::trace::Status;
-use tokio::sync::mpsc;
 use tracing_opentelemetry::OpenTelemetrySpanExt;
 
 use capabilities_core::budget::Observed;
@@ -9,6 +8,7 @@ use model::{LimitSource, ToolDef};
 
 use crate::effort::Ceiling;
 
+use super::event_sink::Events;
 use super::request::request_floor_tokens;
 use super::run_state::{Advertised, InTurnPass, RunState};
 use super::stream::StreamOutcome;
@@ -39,7 +39,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         history: &mut TurnHistory,
         tool_defs: &[ToolDef],
         tool_defs_tokens: usize,
-        tx: &mpsc::Sender<RunEvent<O>>,
+        events: &Events<O>,
     ) -> IterationOutcome {
         let span = tracing::info_span!(
             "agent.iteration",
@@ -79,13 +79,13 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                     gathering_stopped,
                     &state.request_count,
                     state.in_turn_pass,
-                    tx,
+                    events,
                 )
                 .await
             {
                 Ok(built) => break built,
                 Err(abort) if abort.compact_first => {
-                    self.compact_in_turn(deps, state, history, tx).await;
+                    self.compact_in_turn(deps, state, history, events).await;
                 }
                 Err(abort) => return IterationOutcome::Aborted(abort.history_event),
             }
@@ -130,7 +130,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             .sent(&parts, &request);
         // The request's own boundary, beside its `gen_ai.call` span: one
         // request per iteration, so it takes the iteration's number.
-        let _ = tx
+        events
             .send(RunEvent::RequestStart {
                 n: state.iteration,
                 model: self.model.name().to_string(),
@@ -150,7 +150,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                 budget,
                 &state.continued_text,
                 &span,
-                tx,
+                events,
             )
             .await;
         // What a broken stream held is read before anything is restored: the
@@ -199,7 +199,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             self.learn_memory_limit(count(sent), count(floor));
         } else {
             let held = self
-                .count_request(state, history, split, reported, tx)
+                .count_request(state, history, split, reported, events)
                 .await;
             if let (Some(held), true) = (held, stream.result.is_ok()) {
                 self.forget_memory_limit_below(held);
@@ -225,7 +225,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         } else {
             super::RequestEnding::Answered
         };
-        let _ = tx
+        events
             .send(RunEvent::RequestEnd {
                 n: state.iteration,
                 ending,
@@ -446,7 +446,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         step: u32,
         stop: ThinkingStop,
         drafted: &str,
-        tx: &mpsc::Sender<RunEvent<O>>,
+        events: &Events<O>,
     ) -> bool {
         let recovery = state.last_thinking_recovery;
         let lowered = match recovery {
@@ -454,7 +454,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             ThinkingRecovery::ReasoningOff => Ceiling::Off,
             _ => {
                 return self
-                    .tell_thinking_stopped(state, history, step, stop, drafted, tx)
+                    .tell_thinking_stopped(state, history, step, stop, drafted, events)
                     .await;
             }
         };
@@ -469,7 +469,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                     stop,
                     drafted,
                     super::incomplete::IncompleteReason::ThinkingStopped,
-                    tx,
+                    events,
                 )
                 .await;
                 return true;
@@ -488,7 +488,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             }
         }
         state.next_tool_choice = state.last_tool_choice;
-        self.name_thinking_stop(state, step, stop, recovery, drafted, tx)
+        self.name_thinking_stop(state, step, stop, recovery, drafted, events)
             .await;
         false
     }
@@ -512,13 +512,13 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         step: u32,
         stop: ThinkingStop,
         drafted: &str,
-        tx: &mpsc::Sender<RunEvent<O>>,
+        events: &Events<O>,
     ) -> bool {
         // The request that was stopped goes again as it was.
         state.next_tool_choice = state.last_tool_choice;
         state.once_ceiling = state.last_once_ceiling;
         if state.reporting.is_some() {
-            self.name_thinking_stop(state, step, stop, ThinkingRecovery::Again, drafted, tx)
+            self.name_thinking_stop(state, step, stop, ThinkingRecovery::Again, drafted, events)
                 .await;
             return false;
         }
@@ -526,15 +526,15 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             .budgets
             .count_cut(super::incomplete::IncompleteReason::ThinkingStopped);
         if state.budgets.cuts_in_a_row >= super::CUT_REPLY_LIMIT {
-            self.end_on_thinking_stop(state, step, stop, drafted, reason, tx)
+            self.end_on_thinking_stop(state, step, stop, drafted, reason, events)
                 .await;
             return true;
         }
-        self.name_thinking_stop(state, step, stop, ThinkingRecovery::Told, drafted, tx)
+        self.name_thinking_stop(state, step, stop, ThinkingRecovery::Told, drafted, events)
             .await;
         history.push(model::Message::assistant_text(model::NO_OUTPUT));
         super::finish::nudge(
-            tx,
+            events,
             history,
             crate::NudgeKind::ThinkingStopped,
             stop.note(!state.continued_text.is_empty()),
@@ -553,9 +553,9 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         stop: ThinkingStop,
         drafted: &str,
         reason: super::incomplete::IncompleteReason,
-        tx: &mpsc::Sender<RunEvent<O>>,
+        events: &Events<O>,
     ) {
-        self.name_thinking_stop(state, step, stop, ThinkingRecovery::Ended, drafted, tx)
+        self.name_thinking_stop(state, step, stop, ThinkingRecovery::Ended, drafted, events)
             .await;
         let ending = super::TurnIncomplete {
             reason,
@@ -564,7 +564,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         };
         state.terminal_history_event =
             Some((history::HistoryKind::TurnIncomplete, ending.summary()));
-        self.end_incomplete(tx, &state.total_usage, &state.run_id, ending)
+        self.end_incomplete(events, &state.total_usage, &state.run_id, ending)
             .await;
     }
 
@@ -578,7 +578,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         stop: ThinkingStop,
         recovery: ThinkingRecovery,
         drafted: &str,
-        tx: &mpsc::Sender<RunEvent<O>>,
+        events: &Events<O>,
     ) {
         let then = match recovery {
             ThinkingRecovery::SteppedDown { .. } => "asking again at a lower effort",
@@ -604,7 +604,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             ),
         }
         if !drafted.trim().is_empty() {
-            let _ = tx
+            events
                 .send(RunEvent::FinishRejected {
                     capability: RUN_LOOP_NAME.to_string(),
                     reason: "the reply was stopped while the model was still thinking".to_string(),
@@ -626,7 +626,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                 recovery,
             },
         };
-        let _ = tx.send(event).await;
+        events.send(event).await;
     }
 
     /// Compact the saved conversation inside the turn, once a turn (see
@@ -638,7 +638,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         deps: &D,
         state: &mut RunState,
         history: &mut TurnHistory,
-        tx: &mpsc::Sender<RunEvent<O>>,
+        events: &Events<O>,
     ) -> bool {
         state.in_turn_pass = InTurnPass::Spent;
         let ctx = self.hook_ctx(deps, state.iteration, &state.total_usage, &state.run_id);
@@ -652,13 +652,13 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             return false;
         };
         // The summary takes a model call: say so before it.
-        let _ = tx.send(RunEvent::Compacting).await;
+        events.send(RunEvent::Compacting).await;
         state.in_turn_pass = InTurnPass::Failed;
         let Some((before, after, summary)) = pass.run(history).await else {
             return false;
         };
         state.in_turn_pass = InTurnPass::Compacted;
-        let _ = tx
+        events
             .send(RunEvent::Compacted {
                 before,
                 after,
@@ -681,7 +681,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         history: &mut TurnHistory,
         split: crate::ContextSplit,
         reported: u32,
-        tx: &mpsc::Sender<RunEvent<O>>,
+        events: &Events<O>,
     ) -> Option<usize> {
         let sent = split.total();
         let model = self.model.name();
@@ -707,12 +707,14 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                 history.shed_tail_tool_results(0, &mut |shed| state.memory.on_shed(shed));
                 if !state.prompt_cut_named {
                     state.prompt_cut_named = true;
-                    let _ = tx.send(RunEvent::PromptCut { expected, reported }).await;
+                    events
+                        .send(RunEvent::PromptCut { expected, reported })
+                        .await;
                 }
                 (expected, None)
             }
         };
-        let _ = tx
+        events
             .send(RunEvent::RequestCounted {
                 tokens,
                 window,

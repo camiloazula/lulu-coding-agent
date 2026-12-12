@@ -13,11 +13,10 @@
 //! written for it from what the run recorded of the calls it made
 //! ([`CallMemory::done`]).
 
-use tokio::sync::mpsc;
-
 use capabilities_core::history;
 use model::{Message, Part, Role, ToolChoice};
 
+use super::event_sink::Events;
 use super::incomplete::{IncompleteReason, TurnIncomplete};
 use super::run_state::RunState;
 use super::stream::StreamedCall;
@@ -108,7 +107,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         state: &mut RunState,
         history: &mut TurnHistory,
         why: ReportFor,
-        tx: &mpsc::Sender<RunEvent<O>>,
+        events: &Events<O>,
     ) {
         tracing::warn!(
             run_id = %state.run_id,
@@ -122,7 +121,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         // The retry a recovering turn forced would ask for a call it may not make.
         state.next_tool_choice = ToolChoice::Auto;
         super::finish::nudge(
-            tx,
+            events,
             history,
             crate::NudgeKind::FinalReport,
             why.instruction(),
@@ -138,7 +137,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         state: &mut RunState,
         history: &mut TurnHistory,
         why: ReportFor,
-        tx: &mpsc::Sender<RunEvent<O>>,
+        events: &Events<O>,
     ) {
         tracing::warn!(
             run_id = %state.run_id,
@@ -146,7 +145,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             "no report came from the model; writing one from the calls it made"
         );
         let text = fallback_report(why, &state.memory.done());
-        let _ = tx.send(RunEvent::TextDelta(text.clone())).await;
+        events.send(RunEvent::TextDelta(text.clone())).await;
         history.push(Message::assistant_text(text));
         let ending = TurnIncomplete {
             reason: why.reason(),
@@ -155,7 +154,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         };
         state.terminal_history_event =
             Some((history::HistoryKind::TurnIncomplete, ending.summary()));
-        self.end_incomplete(tx, &state.total_usage, &state.run_id, ending)
+        self.end_incomplete(events, &state.total_usage, &state.run_id, ending)
             .await;
     }
 }

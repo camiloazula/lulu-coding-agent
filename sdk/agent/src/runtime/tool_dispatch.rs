@@ -1,11 +1,11 @@
 use opentelemetry::trace::Status;
-use tokio::sync::mpsc;
 use tracing_opentelemetry::OpenTelemetrySpanExt;
 
 use capabilities_core::{job_label, ToolIdentity, ToolProgress};
 use model::{Decision, ToolLabel, ToolTarget, Usage};
 
 use super::capability_set::{panic_message, GateOutcome};
+use super::event_sink::Events;
 use super::run_state::Advertised;
 use super::tool_recovery::tool_alias;
 use super::{Deps, RunEvent, Runner, TypedOutput};
@@ -14,8 +14,8 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
     /// Find and run a tool by name. Returns `Ok(result_string)` or `Err(error_string)`.
     ///
     /// The handler runs inside `catch_unwind`: a panic in one tool would
-    /// otherwise unwind out of the spawned run-loop task, drop the event
-    /// `tx`, and the agent would read the closed channel as a *clean* end
+    /// otherwise unwind out of the spawned run-loop task, drop the run's
+    /// event channel, and the agent would read it closed as a *clean* end
     /// of turn — no error surfaced (C6). Catching it turns the panic into
     /// an ordinary tool-error result the model (and UI) can see.
     /// What a person sees of a call of `name` (design spec §9.6): the label
@@ -194,7 +194,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         id: &str,
         name: &str,
         args: &mut serde_json::Value,
-        tx: &mpsc::Sender<RunEvent<O>>,
+        events: &Events<O>,
         advertised: &Advertised,
         run_id: &str,
         decision: Option<&Decision>,
@@ -204,7 +204,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         let name = self.resolve_tool_name(name);
         // Show the tool call immediately, so its scrollback line is
         // present while any interactive approval prompt is up.
-        let _ = tx
+        events
             .send(RunEvent::ToolStart {
                 name: name.to_string(),
                 label: self.start_label(deps, iteration_n, total_usage, run_id, name, args),
@@ -239,7 +239,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                 args,
                 run_id,
                 decision,
-                tx,
+                events,
             )
             .await;
 
@@ -299,12 +299,12 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                     tokio::select! {
                         outcome = &mut call => break outcome,
                         Some(chunk) = chunks.recv() => {
-                            send_progress(tx, id, &mut scrub, chunk).await;
+                            send_progress(events, id, &mut scrub, chunk).await;
                         }
                     }
                 };
                 while let Ok(chunk) = chunks.try_recv() {
-                    send_progress(tx, id, &mut scrub, chunk).await;
+                    send_progress(events, id, &mut scrub, chunk).await;
                 }
                 let result = match outcome {
                     Ok(r) => r,
@@ -329,7 +329,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                 name,
                 args,
                 result,
-                tx,
+                events,
                 run_id,
                 freshness_basis,
                 found,
@@ -347,7 +347,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
     #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     pub(super) async fn emit_synthetic_error(
         &self,
-        tx: &mpsc::Sender<RunEvent<O>>,
+        events: &Events<O>,
         tool_results: &mut Vec<(String, String)>,
         id: &str,
         name: &str,
@@ -358,7 +358,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             result: err_result,
             held,
         } = refusal;
-        let _ = tx
+        events
             .send(RunEvent::ToolStart {
                 name: name.to_string(),
                 label: self.tool_label(name, &args),
@@ -366,7 +366,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                 call_id: id.to_string(),
             })
             .await;
-        let _ = tx
+        events
             .send(RunEvent::ToolEnd {
                 call_id: id.to_string(),
                 result: err_result.clone(),
@@ -379,7 +379,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
 
 /// Send what a running call reported, scrubbed; nothing when it says nothing.
 async fn send_progress<O>(
-    tx: &mpsc::Sender<RunEvent<O>>,
+    events: &Events<O>,
     call_id: &str,
     scrub: &mut super::progress_scrub::ProgressScrub,
     chunk: capabilities_core::ProgressChunk,
@@ -388,7 +388,7 @@ async fn send_progress<O>(
     if text.is_empty() && !chunk.spent {
         return;
     }
-    let _ = tx
+    events
         .send(RunEvent::ToolProgress {
             call_id: call_id.to_string(),
             chunk: text,

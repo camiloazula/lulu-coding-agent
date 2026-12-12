@@ -1,10 +1,9 @@
 use std::hash::{Hash, Hasher};
 
-use tokio::sync::mpsc;
-
 use capabilities_core::{history, ToolIdentity};
 use model::Usage;
 
+use super::event_sink::Events;
 use super::lifecycle::append_history_event;
 use super::{Deps, RunEvent, Runner, TypedOutput};
 
@@ -25,7 +24,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         name: &str,
         args: &serde_json::Value,
         mut result: String,
-        tx: &mpsc::Sender<RunEvent<O>>,
+        events: &Events<O>,
         run_id: &str,
         freshness_basis: capabilities_core::spill::FreshnessBasis,
         found: Vec<model::RiskFinding>,
@@ -93,7 +92,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         if let Some(body) = super::tool_calls::span_payload(&result) {
             tracing::Span::current().record("tool.result", body.as_str());
         }
-        let _ = tx
+        events
             .send(RunEvent::ToolEnd {
                 call_id: call_id.to_string(),
                 result: display_envelope(&result),

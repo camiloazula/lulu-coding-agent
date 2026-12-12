@@ -1,9 +1,8 @@
-use tokio::sync::mpsc;
-
 use capabilities_core::history;
 use model::{Message, Part, Usage};
 
 use super::capability_set::BeforeTurnAbort;
+use super::event_sink::Events;
 use super::lifecycle::{append_history_event, truncate_for_history, AfterTurnGuard};
 use super::run_loop::Recovery;
 use super::turn_history::{RunMessages, TurnHistory};
@@ -39,7 +38,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         opening: TurnOpening<'_>,
         history: Vec<Message>,
         run_id: &str,
-        tx: &mpsc::Sender<RunEvent<O>>,
+        events: &Events<O>,
     ) -> TurnStart {
         // The conversation this run belongs to is the session on the hook
         // context; a generic agent without capability deps has none.
@@ -124,7 +123,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                 let err = AgentError::Capability(format!(
                     "capability '{capability}' could not start the turn: {reason}"
                 ));
-                let _ = tx.send(RunEvent::Error(err)).await;
+                events.send(RunEvent::Error(err)).await;
                 if let Some(ctx) = self.hook_ctx(deps, 0, &Usage::default(), run_id) {
                     let mut event = history::HistoryEvent::new(
                         &ctx.session_id,
