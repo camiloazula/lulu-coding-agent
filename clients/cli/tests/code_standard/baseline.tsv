@@ -1054,7 +1054,6 @@ long-file	sdk/agent/src/turn/trace/record.rs	1
 long-file	sdk/agent/src/turn/trace/saved.rs	1
 long-file	sdk/agent/src/turn/trace/sent.rs	1
 long-file	sdk/agent/src/turn/transcript.rs	1
-long-file	sdk/agent/src/worktree.rs	1
 long-file	sdk/capabilities-core/src/budget.rs	1
 long-file	sdk/capabilities-core/src/canonical_tool.rs	1
 long-file	sdk/capabilities-core/src/capability.rs	1
