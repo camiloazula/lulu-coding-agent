@@ -70,6 +70,7 @@ mod shutdown_boundary;
 mod stream;
 mod stream_break;
 mod stream_watch;
+mod text_finish;
 mod thinking_stop;
 mod tool_batch;
 mod tool_calls;
