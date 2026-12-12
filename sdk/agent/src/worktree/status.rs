@@ -13,7 +13,8 @@
 use std::path::Path;
 use std::time::Duration;
 
-use super::{run_within, Refusal};
+use super::git::run_within;
+use super::Refusal;
 
 /// The longest a read of one folder may take.
 const LIMIT: Duration = Duration::from_secs(5);
