@@ -11,14 +11,16 @@ use crate::effort::Ceiling;
 
 use super::ending::{Ending, LoopStep};
 use super::finish::log_incomplete;
+use super::in_turn_compaction::compact_in_turn;
 use super::open_run::OpenRun;
 use super::quoted_call::took_text_for_a_call;
 use super::reply::Reply;
 use super::request::request_floor_tokens;
 use super::request_cycle::{build_iteration_request, RequestBuildAbort};
-use super::run_state::{Advertised, InTurnPass};
+use super::run_state::Advertised;
+use super::sent::Parts;
 use super::stream::{consume_stream, StreamAsk, StreamOutcome};
-use super::{Deps, RunEvent, RunnerCore, RUN_LOOP_NAME};
+use super::{Deps, RunEvent, RunnerCore, StreamBreak, RUN_LOOP_NAME};
 
 /// Ask for this iteration's reply: build and send the request and read its
 /// stream (see [`process_iteration`] and [`consume_stream`]).
@@ -54,17 +56,45 @@ pub(super) async fn request_reply<D: Deps>(
 /// run-level usage accounting: the iteration's span and what its stream
 /// held, or the end of the run when no request could be built. Terminal
 /// policy and tool dispatch are later stages of the iteration.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(super) async fn process_iteration<D: Deps>(
     run: &mut OpenRun<'_, D>,
 ) -> ControlFlow<LoopStep, (tracing::Span, Box<StreamOutcome>)> {
-    let runner = run.runner;
     let span = tracing::info_span!(
         "agent.iteration",
         iteration.n = run.state.iteration,
         history.messages = run.history.len(),
         mlflow.spanType = "AGENT",
     );
+    let (request, parts) = build_request(run).await?;
+    // What was sent, estimated the way the next request will be, so the
+    // reported size can correct the estimate.
+    // Split as the meter names its parts, which add up to it.
+    let size = SentSize {
+        split: crate::ContextSplit::of_request(&request.messages, &request.tools),
+        floor: request_floor_tokens(&request.messages, &request.tools),
+    };
+    let (stream, broke) = read_reply(run, request, &parts, size.split.total(), &span).await;
+    account_reply(run, &stream, size, broke).await;
+    if let Err(error) = &stream.result {
+        span.set_status(Status::error(error.to_string()));
+    }
+    ControlFlow::Continue((span, Box::new(stream)))
+}
+
+/// The size of the request sent, as estimated before it went: its parts as
+/// the meter names them, and the smallest it could become.
+struct SentSize {
+    split: crate::ContextSplit,
+    floor: usize,
+}
+
+/// Build this iteration's request, compacting the saved conversation first
+/// where it is too large to send, and note the tool choice and the tools it
+/// offers; or the end of the run when no request could be built.
+async fn build_request<D: Deps>(
+    run: &mut OpenRun<'_, D>,
+) -> ControlFlow<LoopStep, (model::CompletionRequest, Parts)> {
+    let runner = run.runner;
     // The retry after a reply that was only reasoning asks without
     // reasoning for every build of its request, and the retry after a
     // loop-guard stop one level down: the ceiling is taken once, so a
@@ -98,13 +128,20 @@ pub(super) async fn process_iteration<D: Deps>(
     // What the model is answering can call these, and no others: a list
     // of tools in a message to it names them.
     run.state.advertised = Advertised::of_request(&request.tools, &run.tools.defs);
-    // What was sent, estimated the way the next request will be, so the
-    // reported size can correct the estimate.
-    // Split as the meter names its parts, which add up to it.
-    let split = crate::ContextSplit::of_request(&request.messages, &request.tools);
-    let sent = split.total();
-    let floor = request_floor_tokens(&request.messages, &request.tools);
+    ControlFlow::Continue((request, parts))
+}
 
+/// Send the request and read its stream: the thinking limit, the
+/// `RequestStart` event, the stream itself, what broke it and the calls a
+/// server took as quoted text. `sent` is the request's estimated size.
+async fn read_reply<D: Deps>(
+    run: &mut OpenRun<'_, D>,
+    request: model::CompletionRequest,
+    parts: &Parts,
+    sent: usize,
+    span: &tracing::Span,
+) -> (StreamOutcome, Option<StreamBreak>) {
+    let runner = run.runner;
     // Every engine's thinking is watched; what ends it past a limit, and
     // what the run does after, is `thinking_guard`'s. What the engine does
     // with the request's level is the model's own fact (`effort_step`), so
@@ -132,7 +169,7 @@ pub(super) async fn process_iteration<D: Deps>(
         .last_sent
         .lock()
         .recover_poisoned()
-        .sent(&parts, &request);
+        .sent(parts, &request);
     // The request's own boundary, beside its `gen_ai.call` span: one
     // request per iteration, so it takes the iteration's number.
     run.events
@@ -156,14 +193,14 @@ pub(super) async fn process_iteration<D: Deps>(
             budget,
             prior: &run.state.continued_text,
         },
-        &span,
+        span,
         &run.events,
     )
     .await;
     // What a broken stream held is read before anything is restored: the
     // trace keeps the evidence of a stream the run goes on to read as an
     // answer.
-    let broke = super::StreamBreak::of(&stream.result, &stream.calls)
+    let broke = StreamBreak::of(&stream.result, &stream.calls)
         .or_else(|| super::cut_reply::held_cut(&stream));
     // The server took quoted text for a call (`quoted_call`): its text is
     // the answer, the calls it delivered put back in it, and the request
@@ -182,6 +219,20 @@ pub(super) async fn process_iteration<D: Deps>(
         );
         super::quoted_call::restore_quoted_calls(&mut stream);
     }
+    (stream, broke)
+}
+
+/// Account for what the request spent: the run's usage, the revert note
+/// delivered, the request count and the memory limit, and the `RequestEnd`
+/// event.
+async fn account_reply<D: Deps>(
+    run: &mut OpenRun<'_, D>,
+    stream: &StreamOutcome,
+    size: SentSize,
+    broke: Option<StreamBreak>,
+) {
+    let runner = run.runner;
+    let sent = size.split.total();
     run.state.record_usage(&stream.usage_delta);
     // The model answered the request: what it carried of a revert has been
     // told. A stream that failed, was cancelled or was cut to ask again
@@ -201,9 +252,9 @@ pub(super) async fn process_iteration<D: Deps>(
         ))
     ) {
         let count = |estimate| run.state.request_count.count(runner.model.name(), estimate);
-        learn_memory_limit(runner, count(sent), count(floor));
+        learn_memory_limit(runner, count(sent), count(size.floor));
     } else {
-        let held = count_request(run, split, reported).await;
+        let held = count_request(run, size.split, reported).await;
         if let (Some(held), true) = (held, stream.result.is_ok()) {
             forget_memory_limit_below(runner, held);
         }
@@ -244,10 +295,6 @@ pub(super) async fn process_iteration<D: Deps>(
             broke,
         })
         .await;
-    if let Err(error) = &stream.result {
-        span.set_status(Status::error(error.to_string()));
-    }
-    ControlFlow::Continue((span, Box::new(stream)))
 }
 
 /// What the run did when it stopped a stream for its thinking, as the stop's
@@ -600,39 +647,6 @@ async fn name_thinking_stop<D: Deps>(
         },
     };
     run.events.send(event).await;
-}
-
-/// Compact the saved conversation inside the turn, once a turn (see
-/// `in_turn_compaction`): the notice, the pass, and its result. `true`
-/// when the conversation was compacted. Spends the turn's one pass
-/// whether or not it helped.
-pub(super) async fn compact_in_turn<D: Deps>(run: &mut OpenRun<'_, D>) -> bool {
-    run.state.in_turn_pass = InTurnPass::Spent;
-    let ctx = run.hook_ctx();
-    let pass = match ctx {
-        Some(ctx) => {
-            super::in_turn_compaction::prepare(&ctx, run.runner.model.clone(), &run.history).await
-        }
-        None => None,
-    };
-    let Some(pass) = pass else {
-        return false;
-    };
-    // The summary takes a model call: say so before it.
-    run.events.send(RunEvent::Compacting).await;
-    run.state.in_turn_pass = InTurnPass::Failed;
-    let Some((before, after, summary)) = pass.run(&mut run.history).await else {
-        return false;
-    };
-    run.state.in_turn_pass = InTurnPass::Compacted;
-    run.events
-        .send(RunEvent::Compacted {
-            before,
-            after,
-            summary,
-        })
-        .await;
-    true
 }
 
 /// Learn the size of the request a response just answered and report it.
