@@ -409,8 +409,9 @@ pub(super) async fn handle_terminal_text<D: Deps, O: TypedOutput>(
         run.events.send(RunEvent::TextDelta(note)).await;
     }
 
-    match run.tools.output.decode(serde_json::Value::String(text)) {
-        Ok(output) => {
+    let output = serde_json::Value::String(text);
+    match run.tools.output.check(&output) {
+        Ok(()) => {
             run.events.send(RunEvent::FinalOutput(output)).await;
             run.events
                 .send(RunEvent::Done {
@@ -474,11 +475,10 @@ pub(super) async fn handle_return_output<D: Deps, O: TypedOutput>(
         value = model::coerce_loose_args(value, schema);
     }
     // A string view of the (coerced) structured output for the
-    // finish-time validators, captured before `from_value` consumes
-    // `value`.
+    // finish-time validators.
     let value_str = value.to_string();
-    match run.tools.output.decode(value) {
-        Ok(output) => {
+    match run.tools.output.check(&value) {
+        Ok(()) => {
             // before_finish gates the structured terminal path too
             // (the free-text path fires it above), so a grounding /
             // abstention validator's verdict applies whatever the
@@ -510,7 +510,7 @@ pub(super) async fn handle_return_output<D: Deps, O: TypedOutput>(
             }
             // SUCCESS is terminal — we return and end the run, so
             // sibling tool_use parts left unpaired are harmless.
-            run.events.send(RunEvent::FinalOutput(output)).await;
+            run.events.send(RunEvent::FinalOutput(value)).await;
             run.events
                 .send(RunEvent::Done {
                     usage: run.state.total_usage.clone(),

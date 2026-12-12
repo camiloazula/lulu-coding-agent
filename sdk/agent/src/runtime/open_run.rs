@@ -24,23 +24,23 @@ pub(super) struct OpenRun<'r, D, O> {
     pub(super) teardown: AfterTurnGuard,
     pub(super) runner: &'r Runner<D, O>,
     pub(super) deps: D,
-    pub(super) events: Events<O>,
+    pub(super) events: Events,
     pub(super) state: RunState,
     pub(super) history: TurnHistory,
     /// Fixed for the run: the tool definitions, their size in tokens, the
     /// output spec.
-    pub(super) tools: RunTools<O>,
+    pub(super) tools: RunTools,
 }
 
 /// What a run offers the model, fixed for the run.
-pub(super) struct RunTools<O> {
+pub(super) struct RunTools {
     pub(super) defs: Vec<ToolDef>,
     /// The definitions' size in tokens, computed once: the proactive budget
     /// check re-estimates the request on every iteration (and possibly
     /// several times per iteration while shedding), and re-serializing every
     /// tool's JSON schema each time was the dominant cost of that check.
     pub(super) tokens: usize,
-    pub(super) output: OutputSpec<O>,
+    pub(super) output: OutputSpec,
 }
 
 impl<D: Deps, O: TypedOutput> OpenRun<'_, D, O> {

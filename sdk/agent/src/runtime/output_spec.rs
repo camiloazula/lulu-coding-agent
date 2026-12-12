@@ -1,15 +1,16 @@
-//! What the run loop needs of its output type: a structured run's finish tool, and the decode of an answer.
+//! What the run loop needs of its output type: a structured run's finish tool, and the check of an answer.
 
 use model::ToolDef;
 
 use super::TypedOutput;
 
 /// What the run loop needs of its output type `O`, worked out once per run.
-pub(super) struct OutputSpec<O> {
+/// The loop holds the output as JSON; the caller's sink decodes it.
+pub(super) struct OutputSpec {
     /// `Some` for a structured run (`O` is not `String`): the finish tool it
     /// advertises, and the schema its arguments are coerced to.
     pub(super) finish: Option<FinishTool>,
-    decode: fn(serde_json::Value) -> Result<O, serde_json::Error>,
+    check: fn(&serde_json::Value) -> Result<(), serde_json::Error>,
 }
 
 /// The synthetic tool a structured run finishes with (`_return_output`).
@@ -22,23 +23,27 @@ pub(super) struct FinishTool {
     pub(super) schema: Option<serde_json::Value>,
 }
 
-impl<O: TypedOutput> OutputSpec<O> {
+impl OutputSpec {
     /// The spec of `O`: a structured run's finish tool, named
     /// `finish_tool_name`, carries `O`'s schema.
-    pub(super) fn of(finish_tool_name: &'static str) -> Self {
+    pub(super) fn of<O: TypedOutput>(finish_tool_name: &'static str) -> Self {
         let structured = std::any::TypeId::of::<O>() != std::any::TypeId::of::<String>();
         Self {
             finish: structured.then(|| FinishTool::of::<O>(finish_tool_name)),
-            decode: serde_json::from_value::<O>,
+            check: decodes_as::<O>,
         }
+    }
+
+    /// Whether `value` is an output, and the decode's error when it is not.
+    pub(super) fn check(&self, value: &serde_json::Value) -> Result<(), serde_json::Error> {
+        (self.check)(value)
     }
 }
 
-impl<O> OutputSpec<O> {
-    /// The output `value` is, if it is one.
-    pub(super) fn decode(&self, value: serde_json::Value) -> Result<O, serde_json::Error> {
-        (self.decode)(value)
-    }
+/// Whether `value` decodes as an `O`: the same decode the caller's sink runs,
+/// so a failure carries the same text.
+fn decodes_as<O: TypedOutput>(value: &serde_json::Value) -> Result<(), serde_json::Error> {
+    serde_json::from_value::<O>(value.clone()).map(drop)
 }
 
 impl FinishTool {
