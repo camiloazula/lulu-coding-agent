@@ -95,7 +95,8 @@ The seam to understand first is **agent -> capabilities**.
     settings of the model in use.
   - `boot_keys` - the keyring at boot and the notices about keys;
     `start_notices` - every notice a start says, in their one order and
-    through the sanitiser (`start_notices::gather`; the TUI's start).
+    through the sanitiser (`start_notices::gather`; the TUI's start and the
+    app's).
   - `capability_rows`, `mcp_config` and `settings_fields` - the rows of the
     capabilities, MCP and logging settings, shared by the TUI's sheets
     and the app's Settings sheet.

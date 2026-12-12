@@ -279,7 +279,6 @@ expect-min_ident_chars	clients/acp/src/settings.rs	6
 expect-min_ident_chars	clients/acp/src/tests.rs	1
 expect-min_ident_chars	clients/acp/src/translate.rs	4
 expect-min_ident_chars	clients/app/src/authorization.rs	1
-expect-min_ident_chars	clients/app/src/boot.rs	1
 expect-min_ident_chars	clients/app/src/catalog.rs	2
 expect-min_ident_chars	clients/app/src/conversation.rs	2
 expect-min_ident_chars	clients/app/src/directory.rs	1

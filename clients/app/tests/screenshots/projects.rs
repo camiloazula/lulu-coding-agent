@@ -463,7 +463,13 @@ pub(crate) fn a_save_reaches_the_file_the_sidebar_and_new_agents(mut cx: Headles
     let global = agent::config::load_config_files(&file, None).unwrap();
     let skipped = "Project number 2 in your config is skipped: it has no name.";
     assert_eq!(
-        lulu_app::boot::start_notices(&global),
+        lulu_app::boot::start_notices(agent::start_notices::StartFacts {
+            folder: lulu.clone(),
+            merged: global.clone(),
+            global,
+            key_notices: Vec::new(),
+            export_notice: None,
+        }),
         [skipped],
         "what the start says of it"
     );
