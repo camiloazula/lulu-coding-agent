@@ -118,12 +118,12 @@ pub(super) fn took_text_for_a_call<D: Deps>(run: &OpenRun<'_, D>, stream: &Strea
 /// not recovered into one either.
 pub(super) fn recover_text_call<D: Deps>(run: &mut OpenRun<'_, D>, mut reply: Reply) -> Reply {
     if reply.calls.is_empty()
-        && !run.state.call_text_restored
-        && run.state.recovered_calls < RECOVERED_CALL_LIMIT
+        && !run.state.text_recovery.call_text_restored
+        && run.state.text_recovery.recovered_calls < RECOVERED_CALL_LIMIT
     {
         if let Some((name, args)) = recover_tool_call(&reply.text, &run.state.valid_tool_names) {
-            run.state.recovered_calls += 1;
-            let id = format!("recovered-{}", run.state.recovered_calls);
+            run.state.text_recovery.recovered_calls += 1;
+            let id = format!("recovered-{}", run.state.text_recovery.recovered_calls);
             reply.calls.push(StreamedCall::whole(id, name, args));
         }
     }

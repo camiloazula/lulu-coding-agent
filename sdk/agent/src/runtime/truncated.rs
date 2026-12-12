@@ -43,8 +43,8 @@ pub(super) async fn settle_truncated<D: Deps>(
             .join(", ");
         if run.state.budgets.truncated_resends < TRUNCATED_RESEND_LIMIT {
             run.state.budgets.truncated_resends += 1;
-            run.state.next_tool_choice = run.state.last_tool_choice;
-            run.state.once_ceiling = run.state.last_once_ceiling;
+            run.state.request.tool_choice = run.state.request.last_tool_choice;
+            run.state.request.once_ceiling = run.state.request.last_once_ceiling;
             tracing::warn!(
                 run_id = %run.state.run_id,
                 step = run.state.iteration,

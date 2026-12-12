@@ -142,8 +142,8 @@ pub(super) async fn open<D: Deps>(
         use_structured,
         runner.max_repair_attempts,
     );
-    state.request_count = request_count_for(runner, &deps);
-    state.last_sent = last_sent_for(runner, &deps);
+    state.sent.request_count = request_count_for(runner, &deps);
+    state.sent.last_sent = last_sent_for(runner, &deps);
     // Jobs that ended before this run began are no change in it.
     let board = hook_ctx(runner, &deps, 0, &state.total_usage, &state.run_id)
         .and_then(|context| JobBoard::existing(&context.session_state));
@@ -161,7 +161,7 @@ pub(super) async fn open<D: Deps>(
         state.recovering = true;
         state.own_runs.extend(recovery.runs.iter().cloned());
         if recovery.requires_call {
-            state.next_tool_choice = model::ToolChoice::Required;
+            state.request.tool_choice = model::ToolChoice::Required;
         }
     }
     let (history, teardown, refused) =

@@ -330,8 +330,8 @@ pub(super) async fn settle_cut<D: Deps>(
                         )));
                     }
                     // The next request is this one's again, told.
-                    run.state.next_tool_choice = run.state.last_tool_choice;
-                    run.state.once_ceiling = run.state.last_once_ceiling;
+                    run.state.request.tool_choice = run.state.request.last_tool_choice;
+                    run.state.request.once_ceiling = run.state.request.last_once_ceiling;
                     super::finish::nudge(run, crate::NudgeKind::CallCut, note).await;
                     return ControlFlow::Break(LoopStep::Again);
                 }

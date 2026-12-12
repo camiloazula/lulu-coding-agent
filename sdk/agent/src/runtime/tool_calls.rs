@@ -783,7 +783,7 @@ pub(super) async fn run_calls<D: Deps>(run: &mut OpenRun<'_, D>, reply: Reply) -
         if spent {
             return LoopStep::End(Ending::Incomplete(log_incomplete(run, ending)));
         }
-        if run.state.reporting.is_none() {
+        if run.state.report.reporting.is_none() {
             super::finish::nudge(run, crate::NudgeKind::CallCut, note).await;
         }
     }

@@ -64,7 +64,7 @@ async fn iteration_stages<D: Deps>(run: &mut OpenRun<'_, D>) -> ControlFlow<Loop
     let reply = request_reply(run).await?;
     let reply = recover_thinking(run, reply).await?;
     let reply = recover_overflow(run, reply).await?;
-    if let Some(why) = run.state.reporting {
+    if let Some(why) = run.state.report.reporting {
         return ControlFlow::Break(take_report(run, why, reply).await);
     }
     let reply = settle_cut(run, reply).await?;

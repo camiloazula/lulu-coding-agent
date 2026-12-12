@@ -141,7 +141,42 @@ pub(super) struct RunState {
     pub(super) memory: CallMemory,
     /// The tools the last request advertised.
     pub(super) advertised: Advertised,
-    pub(super) next_tool_choice: ToolChoice,
+    /// What the next request asks for, and what the last was sent with.
+    pub(super) request: NextRequest,
+    /// Where the turn's one in-turn compaction stands: a turn asks at most
+    /// once.
+    pub(super) in_turn_pass: InTurnPass,
+    /// The run resumes an unfinished turn (see [`super::open_run::Recovery`]):
+    /// ending incomplete again is the second strike.
+    pub(super) recovering: bool,
+    /// What the run keeps of a reply's text from one iteration to the next.
+    pub(super) text_recovery: TextRecovery,
+    pub(super) valid_tool_names: HashSet<String>,
+    pub(super) budgets: RetryBudgets,
+    /// The answers checks sent back this run, to judge the rewrite against.
+    pub(super) sent_back: super::bounce::SentBack,
+    pub(super) gathering: Gathering,
+    /// Consecutive iterations in which every tool call was refused by the
+    /// repeat guard (see [`super::REFUSED_CALL_STREAK_LIMIT`]).
+    pub(super) refused_streak: u32,
+    /// The retry guard: failed edits per path since its last read.
+    pub(super) edit_streaks: EditStreaks,
+    /// What this run's session keeps of the requests it sends.
+    pub(super) sent: SessionSent,
+    /// The last tool the model called, for the log line at the step limit.
+    pub(super) last_tool: String,
+    /// The model's answer was held once for a job it never waited on
+    /// ([`super::job_news`]).
+    pub(super) job_answer_held: bool,
+    /// The turn's final report, when the model is asked for one.
+    pub(super) report: ReportMode,
+}
+
+/// What the next request asks for, and what the request just sent was sent
+/// with, so that a re-send of it asks the same.
+pub(super) struct NextRequest {
+    /// The tool choice the next request is sent with.
+    pub(super) tool_choice: ToolChoice,
     /// The tool choice the last request was sent with, so a request re-sent
     /// after a broken stream asks for the same thing.
     pub(super) last_tool_choice: ToolChoice,
@@ -165,32 +200,28 @@ pub(super) struct RunState {
     /// turn, so the next request does not ask for what was just stopped; a
     /// new turn starts unlowered.
     pub(super) thinking_ceiling: Ceiling,
+}
+
+/// What the run keeps of a reply's text from one iteration to the next: the
+/// text a length-limit continuation carries, the calls recovered from text,
+/// and whether the reply being judged had its delivered calls put back into
+/// its text.
+pub(super) struct TextRecovery {
     /// The text of a reply cut off at the length limit, which the model was
     /// asked to continue: the answer is this followed by the continuation.
     /// Used once, by the next free-text reply, and cleared when the model
     /// calls a tool instead.
     pub(super) continued_text: String,
-    /// Where the turn's one in-turn compaction stands: a turn asks at most
-    /// once.
-    pub(super) in_turn_pass: InTurnPass,
-    /// The run resumes an unfinished turn (see [`super::open_run::Recovery`]):
-    /// ending incomplete again is the second strike.
-    pub(super) recovering: bool,
     pub(super) recovered_calls: u32,
-    pub(super) valid_tool_names: HashSet<String>,
     /// The reply being judged is a stream whose delivered calls were put back
     /// into its text (`quoted_call`): tags in it are quotes the server took
     /// for a call, not an attempt at one.
     pub(super) call_text_restored: bool,
-    pub(super) budgets: RetryBudgets,
-    /// The answers checks sent back this run, to judge the rewrite against.
-    pub(super) sent_back: super::bounce::SentBack,
-    pub(super) gathering: Gathering,
-    /// Consecutive iterations in which every tool call was refused by the
-    /// repeat guard (see [`super::REFUSED_CALL_STREAK_LIMIT`]).
-    pub(super) refused_streak: u32,
-    /// The retry guard: failed edits per path since its last read.
-    pub(super) edit_streaks: EditStreaks,
+}
+
+/// What this run's session keeps of the requests it sends: their sizes,
+/// whether a silent cut was named, and the versions last sent.
+pub(super) struct SessionSent {
     /// Sizes this run's requests: the session's counter, or a run-local one
     /// for a run with no session (see [`super::Runner::request_count_for`]).
     pub(super) request_count: Arc<RequestCount>,
@@ -200,11 +231,11 @@ pub(super) struct RunState {
     /// run-local one for a run with no session (see
     /// [`super::Runner::last_sent_for`]).
     pub(super) last_sent: Arc<std::sync::Mutex<super::sent::LastSent>>,
-    /// The last tool the model called, for the log line at the step limit.
-    pub(super) last_tool: String,
-    /// The model's answer was held once for a job it never waited on
-    /// ([`super::job_news`]).
-    pub(super) job_answer_held: bool,
+}
+
+/// The turn's final report: whether the model is being asked for it, and the
+/// requests spent on it.
+pub(super) struct ReportMode {
     /// The turn ran out of steps (or of calls the guards allow) and the model
     /// is being asked for a report with its tools withdrawn
     /// ([`super::final_report`]).
@@ -212,7 +243,7 @@ pub(super) struct RunState {
     /// Requests spent on that report: bounded, so a model that keeps calling
     /// tools instead of reporting ends the turn on the summary the run writes
     /// from the calls it made (`final_report::fallback_report`).
-    pub(super) report_requests: u32,
+    pub(super) requests: u32,
 }
 
 impl RunState {
@@ -230,18 +261,22 @@ impl RunState {
             iteration: 0,
             memory,
             advertised: Advertised::default(),
-            next_tool_choice: ToolChoice::Auto,
-            last_tool_choice: ToolChoice::Auto,
-            last_once_ceiling: Ceiling::Unlowered,
-            last_thinking_recovery: super::thinking_stop::ThinkingRecovery::ReasoningOff,
-            once_ceiling: Ceiling::Unlowered,
-            thinking_ceiling: Ceiling::Unlowered,
-            continued_text: String::new(),
+            request: NextRequest {
+                tool_choice: ToolChoice::Auto,
+                last_tool_choice: ToolChoice::Auto,
+                last_once_ceiling: Ceiling::Unlowered,
+                last_thinking_recovery: super::thinking_stop::ThinkingRecovery::ReasoningOff,
+                once_ceiling: Ceiling::Unlowered,
+                thinking_ceiling: Ceiling::Unlowered,
+            },
             in_turn_pass: InTurnPass::Open,
             recovering: false,
-            recovered_calls: 0,
+            text_recovery: TextRecovery {
+                continued_text: String::new(),
+                recovered_calls: 0,
+                call_text_restored: false,
+            },
             valid_tool_names,
-            call_text_restored: false,
             budgets: RetryBudgets::new(if use_structured {
                 max_repair_attempts
             } else {
@@ -251,13 +286,17 @@ impl RunState {
             gathering: Gathering::default(),
             refused_streak: 0,
             edit_streaks: EditStreaks::default(),
-            request_count: Arc::default(),
-            prompt_cut_named: false,
-            last_sent: Arc::default(),
+            sent: SessionSent {
+                request_count: Arc::default(),
+                prompt_cut_named: false,
+                last_sent: Arc::default(),
+            },
             last_tool: String::new(),
             job_answer_held: false,
-            reporting: None,
-            report_requests: 0,
+            report: ReportMode {
+                reporting: None,
+                requests: 0,
+            },
         }
     }
 

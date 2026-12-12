@@ -112,7 +112,7 @@ pub(super) async fn check_iteration_budget<D: Deps>(
 ) -> ControlFlow<LoopStep> {
     let runner = run.runner;
     let iteration_n = run.state.begin_iteration();
-    if run.state.reporting.is_none() && iteration_n > runner.max_iterations {
+    if run.state.report.reporting.is_none() && iteration_n > runner.max_iterations {
         begin_report(
             run,
             ReportFor::IterationCap {
@@ -121,11 +121,11 @@ pub(super) async fn check_iteration_budget<D: Deps>(
         )
         .await;
     }
-    if let Some(why) = run.state.reporting {
-        if run.state.report_requests >= REPORT_REQUEST_LIMIT {
+    if let Some(why) = run.state.report.reporting {
+        if run.state.report.requests >= REPORT_REQUEST_LIMIT {
             return ControlFlow::Break(LoopStep::End(end_with_summary(run, why).await));
         }
-        run.state.report_requests += 1;
+        run.state.report.requests += 1;
     }
     ControlFlow::Continue(())
 }
@@ -144,9 +144,9 @@ pub(super) async fn begin_report<D: Deps>(run: &mut OpenRun<'_, D>, why: ReportF
         last_tool = %state.last_tool,
         "the turn ran out of steps; asking the model for a report and holding further calls"
     );
-    state.reporting = Some(why);
+    state.report.reporting = Some(why);
     // The retry a recovering turn forced would ask for a call it may not make.
-    state.next_tool_choice = ToolChoice::Auto;
+    state.request.tool_choice = ToolChoice::Auto;
     super::finish::nudge(run, crate::NudgeKind::FinalReport, why.instruction()).await;
 }
 
@@ -251,7 +251,7 @@ pub(super) async fn take_report<D: Deps>(
             &reply.calls,
         ));
         run.history.push(held_results(&reply.calls, why));
-        if run.state.report_requests < REPORT_REQUEST_LIMIT {
+        if run.state.report.requests < REPORT_REQUEST_LIMIT {
             return LoopStep::Again;
         }
     } else if reply.result.is_ok() {

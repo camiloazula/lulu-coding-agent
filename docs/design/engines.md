@@ -906,7 +906,7 @@ with no `max_tokens` has no length limit, and only the repeat watch reads its
 thinking.
 
 **A cut sticks.** A stop whose recovery lowers the reasoning (`SteppedDown`,
-`ReasoningOff`) sets `RunState::thinking_ceiling` (`effort::Ceiling`:
+`ReasoningOff`) sets `NextRequest::thinking_ceiling` (`effort::Ceiling`:
 `Unlowered`, `Level(level)` or `Off`), and every later request of the turn is
 built under it, including re-sends and the rebuild after an in-turn compaction;
 a new turn starts unlowered, and so does the run that resumes a deferred
@@ -917,7 +917,7 @@ setting's values (also beside a cap): a `/effort` to a weaker level mid-turn is
 used, a stronger one is held at the ceiling, and `/thinking off` still gives
 `Off`. Only a stop for the length (`ThinkingCut`) sets the ceiling. A stop of
 the loop guard (`ThinkingRepeat`) lowers the next request only (the one-shot
-`RunState::once_ceiling`, which the length-limit retry also uses for `Off`), and
+`NextRequest::once_ceiling`, which the length-limit retry also uses for `Off`), and
 the next thought starts from the session's effort again.
 
 **Repeated cuts end the turn.** `RetryBudgets::thinking_stops` counts, for the
