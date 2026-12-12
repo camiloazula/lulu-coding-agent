@@ -78,7 +78,7 @@ async fn a_shell_run_waits_for_the_running_turn() {
 
     let disposition = agent.handle_busy_op(op, &event_tx).await;
 
-    assert!(matches!(disposition, BusyDisposition::Handled));
+    assert!(matches!(disposition, ControlFlow::Continue(())));
     assert!(matches!(
         agent.deferred.front(),
         Some(AgentOp::RunShell { .. })

@@ -262,10 +262,10 @@ async fn replaced_is_relayed_and_the_store_holds_the_rewrite() {
         assert!(
             matches!(
                 outcome,
-                CompactOutcome::Applied {
+                Ok(Compacted::Applied {
                     before: 8,
                     after: 2
-                }
+                })
             ),
             "{trigger:?}: a Replaced must relay as Applied",
         );
@@ -305,7 +305,7 @@ async fn unavailable_without_capability() {
         )
         .await;
 
-    assert!(matches!(outcome, CompactOutcome::Unavailable));
+    assert!(matches!(outcome, Ok(Compacted::Unavailable)));
     assert_eq!(fixture.stored().await, 8, "history untouched");
     assert!(!saw_compacted(&mut event_rx), "no Compacted event");
 }
@@ -334,7 +334,7 @@ async fn without_session_memory_maintenance_fails_before_the_maintainer_runs() {
         )
         .await;
 
-    let CompactOutcome::Failed { reason } = outcome else {
+    let Ok(Compacted::Failed { reason }) = outcome else {
         panic!("a memory-less bundle must fail maintenance");
     };
     assert!(reason.contains("session memory"), "{reason}");
@@ -362,7 +362,7 @@ async fn unchanged_leaves_history_and_emits_no_event() {
         )
         .await;
 
-    assert!(matches!(outcome, CompactOutcome::Unchanged));
+    assert!(matches!(outcome, Ok(Compacted::Unchanged)));
     assert_eq!(fixture.stored().await, 8, "history untouched");
     assert!(!saw_compacted(&mut event_rx), "no Compacted event");
 }
@@ -384,7 +384,7 @@ async fn failed_passes_through_reason() {
         )
         .await;
 
-    let CompactOutcome::Failed { reason } = outcome else {
+    let Ok(Compacted::Failed { reason }) = outcome else {
         panic!("expected a Failed outcome carrying the maintainer's reason");
     };
     assert_eq!(reason, "maintainer said no");
@@ -413,7 +413,7 @@ async fn cancel_leaves_history_untouched() {
         )
         .await;
 
-    assert!(matches!(outcome, CompactOutcome::Cancelled));
+    assert!(matches!(outcome, Err(Interrupted::Cancelled)));
     assert_eq!(fixture.stored().await, 8, "history untouched on cancel");
     assert!(!saw_compacted(&mut event_rx), "no Compacted event");
 }
@@ -440,7 +440,7 @@ async fn shutdown_leaves_history_untouched() {
         )
         .await;
 
-    assert!(matches!(outcome, CompactOutcome::Shutdown));
+    assert!(matches!(outcome, Err(Interrupted::Shutdown)));
     assert_eq!(fixture.stored().await, 8, "history untouched on shutdown");
     assert!(!saw_compacted(&mut event_rx), "no Compacted event");
 }
@@ -470,7 +470,7 @@ async fn agent_populates_maintenance_context() {
             &event_tx,
         )
         .await;
-    assert!(matches!(outcome, CompactOutcome::Unchanged));
+    assert!(matches!(outcome, Ok(Compacted::Unchanged)));
 
     let seen = captured
         .lock()

@@ -17,7 +17,10 @@ use tokio::sync::mpsc;
 use super::{events::AgentEvent, ops::AgentOp};
 use crate::commands::Builtin;
 
-use super::{support::CompactOutcome, Agent};
+use super::{
+    support::{Compacted, Interrupted},
+    Agent,
+};
 
 /// A headless verb that is a row of the builtin table: its words come from
 /// [`Builtin`], so the headless list and every frontend's say the same.
@@ -98,18 +101,18 @@ impl Agent {
                 )
                 .await
             {
-                CompactOutcome::Applied { before, after } => {
+                Ok(Compacted::Applied { before, after }) => {
                     crate::present::compacted(before, after)
                 }
-                CompactOutcome::Unchanged => "Already compact — nothing to do.".to_string(),
-                CompactOutcome::Unavailable => {
+                Ok(Compacted::Unchanged) => "Already compact — nothing to do.".to_string(),
+                Ok(Compacted::Unavailable) => {
                     return Err(
                         "Compaction is unavailable (no compaction capability is loaded)."
                             .to_string(),
                     )
                 }
-                CompactOutcome::Failed { reason } => return Err(reason),
-                CompactOutcome::Cancelled | CompactOutcome::Shutdown => {
+                Ok(Compacted::Failed { reason }) => return Err(reason),
+                Err(Interrupted::Cancelled | Interrupted::Shutdown) => {
                     return Err("Compaction was interrupted.".to_string());
                 }
             },

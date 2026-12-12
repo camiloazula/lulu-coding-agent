@@ -1,14 +1,13 @@
 use super::record::EventOut;
 
+use std::ops::ControlFlow;
+
 use capabilities_core::RecoverPoisonedLock;
 use tokio::sync::mpsc;
 
 use super::{events::AgentEvent, ops::AgentOp};
 
-use super::{
-    support::{BusyDisposition, BusyResult},
-    Agent,
-};
+use super::{support::Interrupted, Agent};
 
 impl Agent {
     /// Route an `ApprovalResponse` to whichever in-flight approval is
@@ -100,22 +99,23 @@ impl Agent {
     /// loops can't drift apart: reply-bearing mutations retain their channel
     /// and are deferred to the next idle boundary, `NewSession` becomes a
     /// reset barrier, and read-only / cheap ops are served inline. Interrupting
-    /// ops are returned to the caller, which owns the in-flight work.
+    /// ops are returned to the caller, which owns the in-flight work, as the
+    /// interruption they are; every other op is handled here.
     pub(super) async fn handle_busy_op(
         &mut self,
         op: AgentOp,
         event_tx: &impl EventOut,
-    ) -> BusyDisposition {
+    ) -> ControlFlow<Interrupted> {
         match op {
-            AgentOp::Cancel => return BusyDisposition::CancelWork,
+            AgentOp::Cancel => return ControlFlow::Break(Interrupted::Cancelled),
             AgentOp::CancelDenied => {
                 // The stop that follows a person's deny: the turn ends, its
                 // jobs stay. Said here and taken by the very abort this op
                 // returns, so no later stop can read it.
                 self.denied_stop = true;
-                return BusyDisposition::CancelWork;
+                return ControlFlow::Break(Interrupted::Cancelled);
             }
-            AgentOp::Shutdown => return BusyDisposition::Shutdown,
+            AgentOp::Shutdown => return ControlFlow::Break(Interrupted::Shutdown),
             AgentOp::ApprovalResponse {
                 approval_id,
                 answer,
@@ -211,7 +211,7 @@ impl Agent {
                     )
                 });
                 self.deferred.push_front(AgentOp::NewSession);
-                return BusyDisposition::CancelWork;
+                return ControlFlow::Break(Interrupted::Cancelled);
             }
             op @ AgentOp::RefreshConfig { .. } => {
                 // A capability toggle during a turn: defer the rebuild to the
@@ -234,7 +234,7 @@ impl Agent {
                 self.deferred.push_back(op);
             }
         }
-        BusyDisposition::Handled
+        ControlFlow::Continue(())
     }
 
     /// Drive an in-flight `fut` while keeping the agent's control ops live,
@@ -251,24 +251,23 @@ impl Agent {
     /// what stops the turn and compaction loops drifting apart.
     ///
     /// The future is passed by value (e.g. `&mut handle` for a `JoinHandle`, so
-    /// the caller retains ownership to `.abort()` it on `Cancelled` / `Shutdown`).
+    /// the caller retains ownership to `.abort()` it when it is interrupted).
+    /// `Err` is the interruption.
     pub(super) async fn multiplex_busy<F: std::future::Future + Unpin>(
         &mut self,
         op_rx: &mut mpsc::Receiver<AgentOp>,
         mut fut: F,
         event_tx: &impl EventOut,
-    ) -> BusyResult<F::Output> {
+    ) -> Result<F::Output, Interrupted> {
         loop {
             tokio::select! {
                 biased;
                 Some(mid_op) = op_rx.recv() => {
-                    match self.handle_busy_op(mid_op, event_tx).await {
-                        BusyDisposition::Handled => {}
-                        BusyDisposition::CancelWork => return BusyResult::Cancelled,
-                        BusyDisposition::Shutdown => return BusyResult::Shutdown,
+                    if let ControlFlow::Break(interrupted) = self.handle_busy_op(mid_op, event_tx).await {
+                        return Err(interrupted);
                     }
                 }
-                out = &mut fut => return BusyResult::Completed(out),
+                out = &mut fut => return Ok(out),
             }
         }
     }

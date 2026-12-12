@@ -1,4 +1,6 @@
 use super::record::EventOut;
+use std::ops::ControlFlow;
+
 use crate::{SettledTurn, TurnError, TurnRecord, TurnRequest};
 use capabilities_core::HistoryMaintenanceTrigger;
 use model::Part;
@@ -12,7 +14,7 @@ use super::{
 };
 
 use super::{
-    support::{BusyResult, CompactOutcome, TurnDisposition, TurnFlow},
+    support::{Compacted, Interrupted, Shutdown, TurnDone},
     Agent,
 };
 
@@ -163,7 +165,7 @@ impl Agent {
         op_rx: &mut mpsc::Receiver<AgentOp>,
         event_tx: &impl EventOut,
         turn_span: &tracing::Span,
-    ) -> TurnDisposition {
+    ) -> Result<TurnDone, Interrupted> {
         let tx_clone = event_tx.clone();
         self.denied_stop = false;
         let (session_id, run_id) = (turn.request.session_id.clone(), turn.request.run_id.clone());
@@ -185,18 +187,16 @@ impl Agent {
             // The task resolved on its own: either the agent produced an
             // outcome or the turn errored. A JoinError here (panic) is
             // distinct from the deliberate abort below.
-            BusyResult::Completed(Ok(Ok(settled))) => TurnDisposition::Completed(settled),
-            BusyResult::Completed(Ok(Err(e))) => TurnDisposition::Failed(e),
-            BusyResult::Completed(Err(join_err)) if join_err.is_cancelled() => {
-                TurnDisposition::Cancelled
-            }
-            BusyResult::Completed(Err(join_err)) => TurnDisposition::Panicked(join_err),
+            Ok(Ok(Ok(settled))) => Ok(TurnDone::Settled(settled)),
+            Ok(Ok(Err(e))) => Ok(TurnDone::Failed(e)),
+            Ok(Err(join_err)) if join_err.is_cancelled() => Err(Interrupted::Cancelled),
+            Ok(Err(join_err)) => Ok(TurnDone::Panicked(join_err)),
             // User pressed Esc (or a `Cancel` op arrived). Abort the task so the
             // model stream is dropped; the agent stays alive for the next turn.
             // Await the aborted handle so the task is fully cancelled and its
             // events are drained before the caller emits the terminator — that's
             // what keeps the cancellation note race-free.
-            BusyResult::Cancelled => {
+            Err(Interrupted::Cancelled) => {
                 // The stop that follows a person's deny
                 // (`AgentOp::CancelDenied`) is the deny ending the turn, not
                 // a stop: the turn's job is kept, as a failed turn's is. Said
@@ -206,15 +206,15 @@ impl Agent {
                 }
                 chat_handle.abort();
                 let _ = chat_handle.await;
-                TurnDisposition::Cancelled
+                Err(Interrupted::Cancelled)
             }
             // Hard kill: abort so a wedged model doesn't keep the agent alive,
             // await the abort so its future tree has been dropped, then let the
             // caller end the run loop and tear down capability resources.
-            BusyResult::Shutdown => {
+            Err(Interrupted::Shutdown) => {
                 chat_handle.abort();
                 let _ = chat_handle.await;
-                TurnDisposition::ShutdownRequested
+                Err(Interrupted::Shutdown)
             }
         };
         // On ordinary cancel/shutdown the handle has been awaited above. Wait
@@ -296,7 +296,7 @@ impl Agent {
     /// output-complete `Done`, saves through the bundle, runs the proactive
     /// auto-compaction trigger, and finally emits `TurnIdle`. The agent keeps
     /// no copy: once saved, session memory is the only place the conversation
-    /// lives. Returns [`TurnFlow::Shutdown`] iff a `Shutdown` arrived during
+    /// lives. Breaks with [`Shutdown`] iff a `Shutdown` arrived during
     /// auto-compaction.
     pub(super) async fn record_and_persist(
         &mut self,
@@ -305,7 +305,7 @@ impl Agent {
         turn_span: &tracing::Span,
         op_rx: &mut mpsc::Receiver<AgentOp>,
         event_tx: &impl EventOut,
-    ) -> TurnFlow {
+    ) -> ControlFlow<Shutdown> {
         let (input_tokens, output_tokens) =
             (settled.usage().input_tokens, settled.usage().output_tokens);
         if crate::trace_payloads_enabled() {
@@ -350,17 +350,15 @@ impl Agent {
             )
             .await
         } else {
-            CompactOutcome::Unchanged
+            Ok(Compacted::Unchanged)
         };
         match maintenance {
-            CompactOutcome::Shutdown => return TurnFlow::Shutdown,
-            CompactOutcome::Failed { reason } => {
+            Err(Interrupted::Shutdown) => return ControlFlow::Break(Shutdown),
+            Ok(Compacted::Failed { reason }) => {
                 warn!(reason = %reason, "auto-compaction failed to shrink history");
             }
-            CompactOutcome::Applied { .. }
-            | CompactOutcome::Cancelled
-            | CompactOutcome::Unavailable
-            | CompactOutcome::Unchanged => {}
+            Ok(Compacted::Applied { .. } | Compacted::Unavailable | Compacted::Unchanged)
+            | Err(Interrupted::Cancelled) => {}
         }
 
         // Separate output completion (`Done`) from the true agent-idle
@@ -369,7 +367,7 @@ impl Agent {
         // and automatic compaction have settled.
         let _ = event_tx.send(AgentEvent::TurnIdle).await;
 
-        TurnFlow::Continue
+        ControlFlow::Continue(())
     }
 
     /// Run one `Chat` turn in `session_id` end-to-end, the delegating sibling
@@ -377,9 +375,9 @@ impl Agent {
     /// turn task (multiplexing control ops), and on a clean completion record
     /// and save it under the same id. Non-completion dispositions surface a
     /// CLI event and leave the saved conversation untouched, except a cancel
-    /// or a failed run, which save the request with a marker. Returns
-    /// [`TurnFlow::Shutdown`] iff a `Shutdown` arrived mid-turn or during the
-    /// trailing auto-compaction.
+    /// or a failed run, which save the request with a marker. Breaks with
+    /// [`Shutdown`] iff a `Shutdown` arrived mid-turn or during the trailing
+    /// auto-compaction.
     pub(super) async fn run_chat_turn(
         &mut self,
         session_id: &str,
@@ -387,7 +385,7 @@ impl Agent {
         attachments: Vec<Part>,
         op_rx: &mut mpsc::Receiver<AgentOp>,
         event_tx: &impl EventOut,
-    ) -> TurnFlow {
+    ) -> ControlFlow<Shutdown> {
         let (expanded, text_images) = self.bundle.expand_input(&text).await;
         // Composer attachments (drag-drop chips) lead, then any images inlined
         // from `@path` mentions in the text.
@@ -412,7 +410,7 @@ impl Agent {
         session_id: &str,
         op_rx: &mut mpsc::Receiver<AgentOp>,
         event_tx: &impl EventOut,
-    ) -> TurnFlow {
+    ) -> ControlFlow<Shutdown> {
         let Some((question, images)) = self.bundle.retry_question(session_id).await else {
             return Self::fail_turn(
                 event_tx,
@@ -505,7 +503,7 @@ impl Agent {
         turn_span: tracing::Span,
         op_rx: &mut mpsc::Receiver<AgentOp>,
         event_tx: &impl EventOut,
-    ) -> TurnFlow {
+    ) -> ControlFlow<Shutdown> {
         self.refresh_stale_tools(session_id, event_tx).await;
         self.await_first_reading().await;
         // The run tree, history/spill artifacts, and trailing save all key off
@@ -539,8 +537,8 @@ impl Agent {
         let disposition = self.drive_turn(turn, op_rx, event_tx, &turn_span).await;
         self.drain_pending_approvals();
         let settled = match disposition {
-            TurnDisposition::Completed(settled) => settled,
-            TurnDisposition::Failed(error) => {
+            Ok(TurnDone::Settled(settled)) => settled,
+            Ok(TurnDone::Failed(error)) => {
                 // A server out of memory names its own problem, with the
                 // server's words as the cause (they say what to free).
                 let (source, message) = match &error {
@@ -581,7 +579,7 @@ impl Agent {
             // so emitting the terminator now is race-free. `Cancel` tells the
             // frontend to close the turn as a user stop, not an error; the
             // message is plain so each frontend renders its own marker.
-            TurnDisposition::Cancelled => {
+            Err(Interrupted::Cancelled) => {
                 // Stop means stop: the turn's job ends with it, and so does
                 // the job of the failed run this one resumed (one user turn).
                 // The run loop's own teardown did so already; this closes the window
@@ -610,7 +608,7 @@ impl Agent {
                 self.reread_limits_after_turn(session_id, false);
                 return Self::fail_turn(event_tx, AgentErrorSource::Cancel, "Cancelled").await;
             }
-            TurnDisposition::Panicked(join_err) => {
+            Ok(TurnDone::Panicked(join_err)) => {
                 warn!(error = %join_err, "turn task panicked mid-turn; preserving prior history");
                 return Self::fail_turn(
                     event_tx,
@@ -619,7 +617,7 @@ impl Agent {
                 )
                 .await;
             }
-            TurnDisposition::ShutdownRequested => return TurnFlow::Shutdown,
+            Err(Interrupted::Shutdown) => return ControlFlow::Break(Shutdown),
         };
 
         self.record_and_persist(session_id, settled, &turn_span, op_rx, event_tx)
@@ -644,7 +642,7 @@ impl Agent {
         event_tx: &impl EventOut,
         source: AgentErrorSource,
         message: impl Into<String>,
-    ) -> TurnFlow {
+    ) -> ControlFlow<Shutdown> {
         let _ = event_tx
             .send(AgentEvent::Error {
                 message: message.into(),
@@ -652,7 +650,7 @@ impl Agent {
             })
             .await;
         let _ = event_tx.send(AgentEvent::TurnIdle).await;
-        TurnFlow::Continue
+        ControlFlow::Continue(())
     }
 }
 
