@@ -1,18 +1,94 @@
-//! The start-up: early exits, where the session runs, its saved session and services, and helpers.
+//! The start-up: `start`, from the saved session to the started agent, and its helpers.
 
-use crate::sanitize;
+use crate::args::Cli;
+use crate::{runtime, sanitize};
+use anyhow::Result;
 
+mod build;
 pub(crate) mod early;
 pub(crate) mod place;
-pub(crate) mod saved_session;
-pub(crate) mod services;
+mod provider_keys;
+mod saved_session;
+mod services;
+
+/// What start-up hands the modes: the started agent and what each mode reads.
+pub(crate) struct Started {
+    pub(crate) op_tx: tokio::sync::mpsc::Sender<agent::AgentOp>,
+    pub(crate) event_rx: tokio::sync::mpsc::Receiver<agent::AgentEvent>,
+    pub(crate) agent_task: agent::AgentTask,
+    pub(crate) model: Option<agent::ModelRef>,
+    pub(crate) cfg: std::sync::Arc<agent::Config>,
+    pub(crate) global_cfg: agent::Config,
+    pub(crate) key_notices: Vec<String>,
+    pub(crate) workspace_dirs: std::sync::Arc<[std::path::PathBuf]>,
+    pub(crate) credentials: std::sync::Arc<dyn agent::credentials::CredentialStore>,
+    pub(crate) session_memory: std::sync::Arc<dyn agent::capabilities_core::SessionMemory>,
+    pub(crate) registry: std::sync::Arc<agent::Registry>,
+    pub(crate) mcp_capability: std::sync::Arc<capability_mcp::McpCapability>,
+    pub(crate) loaded_session: Option<String>,
+    pub(crate) restored: Option<String>,
+    pub(crate) code_intelligence:
+        Option<std::sync::Arc<dyn agent::capabilities_core::CodeIntelligence>>,
+    /// The telemetry guard, kept for the whole run and dropped last.
+    pub(crate) _telemetry: agent::telemetry::TelemetryGuard,
+}
+
+/// Start a session's agent: open the saved session, load the services, boot
+/// the provider keys and build the agent; or the exit code of a refusal.
+pub(crate) async fn start(
+    cli: &Cli,
+    termination: &mut runtime::terminal::TerminationSignals,
+) -> Result<Result<Started, std::process::ExitCode>> {
+    // Lulu asks for its own defaults: config, transcripts and logs all live
+    // under `~/.lulu`. The SDK picks no location on its own.
+    let storage = agent::StorageDirs::lulu_home();
+
+    // The memory capability owns every session. One instance serves the
+    // bundle and the frontends, so it is built first: an explicit `--session`
+    // must fail before telemetry, model probing, or terminal setup when the
+    // session cannot be resumed.
+    let memory_capability =
+        std::sync::Arc::new(capability_memory::MemoryCapability::in_storage(&storage));
+    let (loaded_session, resumed_notice) =
+        match saved_session::open(cli, &memory_capability, termination).await? {
+            Ok(opened) => opened,
+            Err(code) => return Ok(Err(code)),
+        };
+
+    let services::Services {
+        cfg,
+        telemetry,
+        mcp_capability,
+        global_cfg,
+        registry,
+    } = services::load(&storage, &memory_capability, termination).await?;
+
+    let keys = provider_keys::boot(
+        cli,
+        cfg,
+        global_cfg,
+        &telemetry,
+        resumed_notice,
+        termination,
+    )
+    .await?;
+    let prepared = build::Prepared {
+        storage,
+        memory_capability,
+        telemetry,
+        mcp_capability,
+        registry,
+        loaded_session,
+    };
+    build::start(cli, prepared, keys, termination).await.map(Ok)
+}
 
 pub(crate) enum StartupBuildResult {
     Finished(Result<agent::AgentBundle, agent::BuildAgentError>),
     Panicked(String),
 }
 
-pub(crate) fn spawn_startup_build(
+fn spawn_startup_build(
     options: agent::BuildAgentOptions,
 ) -> std::io::Result<tokio::sync::oneshot::Receiver<StartupBuildResult>> {
     let (result_tx, result_rx) = tokio::sync::oneshot::channel();
@@ -46,8 +122,9 @@ fn project_io(
 }
 
 /// Boot notices as they are shown: each through the sanitiser (they hold paths
-/// and names read from disk). The one call in `main`, so no surface prints one raw.
-pub(crate) fn clean_notices(notices: Vec<String>) -> Vec<String> {
+/// and names read from disk). Its calls are all in the start-up's build
+/// (`startup/build.rs`), so no surface prints one raw.
+fn clean_notices(notices: Vec<String>) -> Vec<String> {
     notices
         .into_iter()
         .map(|notice| sanitize::sanitize_text(&notice).into_owned())

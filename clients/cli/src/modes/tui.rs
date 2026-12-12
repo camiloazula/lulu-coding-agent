@@ -6,7 +6,7 @@ const WELCOME_LANGUAGES_WAIT: std::time::Duration = std::time::Duration::from_mi
 
 /// Runs the welcome's languages `walk` on a detached OS thread and hands back
 /// its result's receiver, or none when the thread cannot start. Like
-/// [`spawn_startup_build`](crate::startup::spawn_startup_build), it stays off
+/// `spawn_startup_build` in [`crate::startup`], it stays off
 /// Tokio's blocking pool: the runtime waits for running `spawn_blocking`
 /// closures when it drops, so a walk of a very large tree would hold the
 /// process open after quit.
