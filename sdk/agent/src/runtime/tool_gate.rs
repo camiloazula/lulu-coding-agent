@@ -63,7 +63,7 @@ pub(super) async fn authorize_tool_call<D: Deps>(
                     GateCall {
                         name,
                         read_only,
-                        args: call.args,
+                        args: &mut call.args,
                     },
                     announce,
                     decodes,

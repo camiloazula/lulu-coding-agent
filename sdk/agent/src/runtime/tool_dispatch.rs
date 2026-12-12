@@ -14,14 +14,19 @@ use super::tool_recovery::tool_alias;
 use super::tool_result::finalize_tool_result;
 use super::{Deps, RunEvent, RunnerCore};
 
-/// One tool call as dispatch takes it, once the batch's guards let it
-/// through: its id, the tool's name, the arguments it runs with (a gate
-/// may rewrite them, and the batch reads what it left), and the caller's
-/// decision for it in a resumed run.
+/// One tool call of a batch, ready for the guards and dispatch: its id,
+/// the tool's name (the canonical one, or `read` for a `bash` line it
+/// serves), the arguments it runs with (the caller's edit replaces the
+/// model's; a gate may rewrite them, and the batch reads what it left),
+/// those arguments as text as they were before any gate, whether `read`
+/// serves it in the shell's place, and the caller's decision for it in a
+/// resumed run.
 pub(super) struct PreparedCall<'c> {
     pub(super) id: &'c str,
     pub(super) name: &'c str,
-    pub(super) args: &'c mut serde_json::Value,
+    pub(super) args: serde_json::Value,
+    pub(super) args_text: String,
+    pub(super) served_by_read: bool,
     pub(super) decision: Option<&'c Decision>,
 }
 
@@ -184,7 +189,7 @@ async fn call_tool<D: Deps>(
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) async fn dispatch_tool_call<D: Deps>(
     run: &OpenRun<'_, D>,
-    mut call: PreparedCall<'_>,
+    call: &mut PreparedCall<'_>,
 ) -> CallOutcome {
     // The gates, the label and the handler all see the canonical name: a
     // gate keyed on `write` must also catch `create_file`.
@@ -194,7 +199,7 @@ pub(super) async fn dispatch_tool_call<D: Deps>(
     run.events
         .send(RunEvent::ToolStart {
             name: call.name.to_string(),
-            label: start_label(run, call.name, call.args),
+            label: start_label(run, call.name, &call.args),
             args: call.args.clone(),
             call_id: call.id.to_string(),
         })
@@ -216,7 +221,7 @@ pub(super) async fn dispatch_tool_call<D: Deps>(
         .iter()
         .find(|t| t.def.name.as_str() == call.name)
         .is_some_and(|t| t.read_only);
-    let gate = authorize_tool_call(run, &mut call, read_only).await;
+    let gate = authorize_tool_call(run, call, read_only).await;
 
     // How the call ends and what it answers, one arm per outcome.
     // Exhaustive on purpose: an outcome that is not `Allowed` must never
@@ -258,7 +263,7 @@ pub(super) async fn dispatch_tool_call<D: Deps>(
                 .hook_ctx()
                 .map_or_else(Vec::new, |context| context.workspace_dirs.to_vec());
             let freshness_basis =
-                crate::tool_offload::capture_tool_basis_in(&workspace_dirs, call.name, call.args)
+                crate::tool_offload::capture_tool_basis_in(&workspace_dirs, call.name, &call.args)
                     .await;
             let (progress, mut chunks) = ToolProgress::channel();
             let handler_deps = handler_deps(run, call.id, call.decision, progress);
@@ -270,7 +275,7 @@ pub(super) async fn dispatch_tool_call<D: Deps>(
                 run.runner,
                 handler_deps,
                 call.name,
-                &*call.args,
+                &call.args,
                 &run.state.advertised,
             );
             tokio::pin!(running);
@@ -305,7 +310,7 @@ pub(super) async fn dispatch_tool_call<D: Deps>(
         }
     };
 
-    let (body, hash) = finalize_tool_result(run, &call, result, freshness_basis, found, held).await;
+    let (body, hash) = finalize_tool_result(run, call, result, freshness_basis, found, held).await;
     end(body, hash)
 }
 
