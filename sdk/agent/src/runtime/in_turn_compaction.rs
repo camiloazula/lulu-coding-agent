@@ -183,8 +183,8 @@ pub(super) async fn recover_overflow<D: Deps>(
     ) {
         // The refused request took its tool choice: the retry asks the
         // same (a recovering turn's `Required`, say).
-        run.state.next_tool_choice = run.state.last_tool_choice;
-        run.state.once_ceiling = run.state.last_once_ceiling;
+        run.state.request.tool_choice = run.state.request.last_tool_choice;
+        run.state.request.once_ceiling = run.state.request.last_once_ceiling;
         // The stubs invite a re-run, once: the guards forget each call
         // the first time its result is shed.
         let shed = run

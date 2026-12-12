@@ -258,13 +258,13 @@ async fn recover_thinking_stop<D: Deps>(
     stop: ThinkingStop,
     drafted: &str,
 ) -> LoopStep {
-    let recovery = run.state.last_thinking_recovery;
+    let recovery = run.state.request.last_thinking_recovery;
     let lowered = match recovery {
         ThinkingRecovery::SteppedDown { to } => Ceiling::Level(to),
         ThinkingRecovery::ReasoningOff => Ceiling::Off,
         _ => return tell_thinking_stopped(run, step, stop, drafted).await,
     };
-    if run.state.reporting.is_none() {
+    if run.state.report.reporting.is_none() {
         run.state.budgets.thinking_stops += 1;
         if run.state.budgets.thinking_stops >= super::THINKING_STOP_LIMIT {
             // Not a cut counted with the others: calls cut before it
@@ -288,13 +288,15 @@ async fn recover_thinking_stop<D: Deps>(
         .map_or(&[][..], |effort| effort.values.as_slice());
     match stop {
         ThinkingStop::PastLimit { .. } => {
-            run.state.thinking_ceiling = run.state.thinking_ceiling.lower_of(lowered, scale);
+            run.state.request.thinking_ceiling =
+                run.state.request.thinking_ceiling.lower_of(lowered, scale);
         }
         ThinkingStop::Repeated { .. } => {
-            run.state.once_ceiling = run.state.once_ceiling.lower_of(lowered, scale);
+            run.state.request.once_ceiling =
+                run.state.request.once_ceiling.lower_of(lowered, scale);
         }
     }
-    run.state.next_tool_choice = run.state.last_tool_choice;
+    run.state.request.tool_choice = run.state.request.last_tool_choice;
     name_thinking_stop(run, step, stop, recovery, drafted).await;
     LoopStep::Again
 }
@@ -317,9 +319,9 @@ async fn tell_thinking_stopped<D: Deps>(
     drafted: &str,
 ) -> LoopStep {
     // The request that was stopped goes again as it was.
-    run.state.next_tool_choice = run.state.last_tool_choice;
-    run.state.once_ceiling = run.state.last_once_ceiling;
-    if run.state.reporting.is_some() {
+    run.state.request.tool_choice = run.state.request.last_tool_choice;
+    run.state.request.once_ceiling = run.state.request.last_once_ceiling;
+    if run.state.report.reporting.is_some() {
         name_thinking_stop(run, step, stop, ThinkingRecovery::Again, drafted).await;
         return LoopStep::Again;
     }
@@ -336,7 +338,7 @@ async fn tell_thinking_stopped<D: Deps>(
     super::finish::nudge(
         run,
         crate::NudgeKind::ThinkingStopped,
-        stop.note(!run.state.continued_text.is_empty()),
+        stop.note(!run.state.carried.continued_text.is_empty()),
     )
     .await;
     LoopStep::Again

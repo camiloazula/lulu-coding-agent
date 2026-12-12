@@ -143,6 +143,7 @@ impl<'build, 'run, D: Deps> RequestBuild<'build, 'run, D> {
     fn counted(&self, estimate: usize) -> usize {
         self.run
             .state
+            .sent
             .request_count
             .count(&self.model_name, estimate)
     }
@@ -268,7 +269,7 @@ impl<'build, 'run, D: Deps> RequestBuild<'build, 'run, D> {
         if needed > window_plan.hard_input && window_plan.near(needed, window_plan.hard_input) {
             if let Some(exact) = super::exact_count::exact_count(
                 runner.model.as_ref(),
-                &self.run.state.request_count,
+                &self.run.state.sent.request_count,
                 CompletionRequest {
                     messages: shed_for_send(
                         self.run.history.request_messages(&runner.system_prompt),
@@ -388,7 +389,7 @@ impl<'build, 'run, D: Deps> RequestBuild<'build, 'run, D> {
         {
             super::exact_count::exact_count(
                 self.run.runner.model.as_ref(),
-                &self.run.state.request_count,
+                &self.run.state.sent.request_count,
                 CompletionRequest {
                     messages: copy.messages.clone(),
                     tools: copy.tools.clone(),
@@ -517,7 +518,7 @@ impl<'build, 'run, D: Deps> RequestBuild<'build, 'run, D> {
             // `Auto`. `take` resets to `Auto` so the force never persists.
             // Never forced once gathering is stopped: the tools
             // left are writes, and the answer is the step the model owes.
-            tool_choice: match std::mem::take(&mut self.run.state.next_tool_choice) {
+            tool_choice: match std::mem::take(&mut self.run.state.request.tool_choice) {
                 ToolChoice::Required if self.gathering_stopped => ToolChoice::Auto,
                 choice => choice,
             },
