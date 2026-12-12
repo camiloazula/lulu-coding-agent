@@ -177,25 +177,25 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                 super::sent::LastSent::for_session(&(adapter.hook_context)(deps).session_state)
             })
     }
+}
 
-    /// Ask every capability whether a call sent to the tool `to` in place of
-    /// the tool `from` would miss a tool hook the call as made would meet
-    /// ([`Capability::tool_hooks_skip`](capabilities_core::Capability::tool_hooks_skip)).
-    /// With no capabilities there is no hook to miss.
-    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-    pub(super) async fn tool_hooks_skip(
-        &self,
-        deps: &D,
-        step: u32,
-        usage: &Usage,
-        run_id: &str,
-        from: &str,
-        to: &str,
-    ) -> bool {
-        match self.hook_ctx(deps, step, usage, run_id) {
-            Some(ctx) => self.capabilities.tool_hooks_skip(&ctx, from, to).await,
-            None => false,
+/// Ask every capability whether a call sent to the tool `to` in place of
+/// the tool `from` would miss a tool hook the call as made would meet
+/// ([`Capability::tool_hooks_skip`](capabilities_core::Capability::tool_hooks_skip)).
+/// With no capabilities there is no hook to miss.
+pub(super) async fn tool_hooks_skip<D: Deps, O: TypedOutput>(
+    run: &OpenRun<'_, D, O>,
+    from: &str,
+    to: &str,
+) -> bool {
+    match run.hook_ctx() {
+        Some(ctx) => {
+            run.runner
+                .capabilities
+                .tool_hooks_skip(&ctx, from, to)
+                .await
         }
+        None => false,
     }
 }
 

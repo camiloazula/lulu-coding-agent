@@ -106,19 +106,12 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         let context = self.hook_ctx(deps, step, usage, run_id)?;
         JobBoard::existing(&context.session_state)
     }
+}
 
-    /// Whether a job ended since `memory` last looked.
-    pub(super) fn jobs_ended(
-        &self,
-        deps: &D,
-        step: u32,
-        usage: &Usage,
-        run_id: &str,
-        memory: &mut super::call_memory::CallMemory,
-    ) -> bool {
-        self.job_board(deps, step, usage, run_id)
-            .is_some_and(|board| memory.jobs_ended(board.ended()))
-    }
+/// Whether a job ended since the run's call memory last looked.
+pub(super) fn jobs_ended<D: Deps, O: TypedOutput>(run: &mut OpenRun<'_, D, O>) -> bool {
+    run.job_board()
+        .is_some_and(|board| run.state.memory.jobs_ended(board.ended()))
 }
 
 /// A one-shot run is over: the process ends with it, so a job still

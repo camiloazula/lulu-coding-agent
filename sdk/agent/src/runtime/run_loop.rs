@@ -3,7 +3,9 @@ use model::Message;
 
 use super::cut_reply::{split_whole_calls, CutKind};
 use super::event_sink::Events;
-use super::final_report::{end_with_summary, held_results, ReportFor, REPORT_REQUEST_LIMIT};
+use super::final_report::{
+    begin_report, end_with_summary, held_results, ReportFor, REPORT_REQUEST_LIMIT,
+};
 use super::finish::{
     end_incomplete, handle_return_output, handle_terminal_text, ReturnAction, TerminalAction,
 };
@@ -19,6 +21,7 @@ use super::request::build_assistant_message;
 use super::resume::{plan_resume, run_resumed_calls};
 use super::run_state::{Advertised, RunState};
 use super::stream::{call_by_id, StreamOutcome, StreamStop, StreamedCall};
+use super::tool_calls::{run_tool_calls, settle_batch};
 use super::tool_recovery::recover_tool_call;
 use super::turn_history::{backfill_placeholder, RunMessages};
 use super::turn_start::{start_turn, TurnOpening, TurnStart};
@@ -160,13 +163,11 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             // for a report, and any call it still makes is held
             // (`final_report`).
             if run.state.reporting.is_none() && iteration_n > self.max_iterations {
-                self.begin_report(
-                    &mut run.state,
-                    &mut run.history,
+                begin_report(
+                    &mut run,
                     ReportFor::IterationCap {
                         max: self.max_iterations,
                     },
-                    &run.events,
                 )
                 .await;
             }
@@ -423,13 +424,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                             // The next request is this one's again, told.
                             run.state.next_tool_choice = run.state.last_tool_choice;
                             run.state.once_ceiling = run.state.last_once_ceiling;
-                            super::finish::nudge(
-                                &run.events,
-                                &mut run.history,
-                                crate::NudgeKind::CallCut,
-                                note,
-                            )
-                            .await;
+                            super::finish::nudge(&mut run, crate::NudgeKind::CallCut, note).await;
                             continue;
                         }
                         cut_ending = Some((ending, note, spent));
@@ -638,38 +633,19 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             // Phase 4 — dispatch this turn's tool calls (the two dedup guards,
             // the work-ledger record, and the gathering streak all live in
             // [`run_tool_calls`]).
-            let batch = self
-                .run_tool_calls(
-                    &run.deps,
-                    iteration_n,
-                    &run.state.total_usage,
-                    &iter_span,
-                    &run.events,
-                    &calls,
-                    &mut run.state.memory,
-                    &mut run.state.gathering,
-                    &mut run.state.edit_streaks,
-                    &run.state.advertised,
-                    &run.state.run_id,
-                    &std::collections::HashMap::new(),
-                )
-                .await;
+            let batch = run_tool_calls(
+                &mut run,
+                &calls,
+                &std::collections::HashMap::new(),
+                &iter_span,
+            )
+            .await;
 
             if let Some(last) = calls.last() {
                 run.state.last_tool = self.resolve_tool_name(&last.name).to_string();
             }
 
-            if self
-                .settle_batch(
-                    &run.deps,
-                    &mut run.state,
-                    &mut run.history,
-                    batch,
-                    &run.events,
-                )
-                .await
-                .is_break()
-            {
+            if settle_batch(&mut run, batch).await.is_break() {
                 break;
             }
 
@@ -684,13 +660,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                     break;
                 }
                 if run.state.reporting.is_none() {
-                    super::finish::nudge(
-                        &run.events,
-                        &mut run.history,
-                        crate::NudgeKind::CallCut,
-                        note,
-                    )
-                    .await;
+                    super::finish::nudge(&mut run, crate::NudgeKind::CallCut, note).await;
                 }
             }
         }

@@ -16,14 +16,11 @@
 use capabilities_core::history;
 use model::{Message, Part, Role, ToolChoice};
 
-use super::event_sink::Events;
 use super::finish::end_incomplete;
 use super::incomplete::{IncompleteReason, TurnIncomplete};
 use super::open_run::OpenRun;
-use super::run_state::RunState;
 use super::stream::StreamedCall;
-use super::turn_history::TurnHistory;
-use super::{Deps, RunEvent, Runner, TypedOutput};
+use super::{Deps, RunEvent, TypedOutput};
 
 /// How many requests the report may take: the one, and one more after a call
 /// it made anyway was held (or a retry the loop makes on its own, a thought
@@ -99,37 +96,27 @@ pub(super) fn held_results(calls: &[StreamedCall], why: ReportFor) -> Message {
     Message::new(Role::User, parts)
 }
 
-impl<D: Deps, O: TypedOutput> Runner<D, O> {
-    /// The turn is out of steps: log it and tell the model, with a message at
-    /// the end of the conversation. The history ends on a user message (the
-    /// tool results), which the instruction follows as the gathering notice
-    /// does.
-    pub(super) async fn begin_report(
-        &self,
-        state: &mut RunState,
-        history: &mut TurnHistory,
-        why: ReportFor,
-        events: &Events<O>,
-    ) {
-        tracing::warn!(
-            run_id = %state.run_id,
-            reason = why.reason().as_str(),
-            iterations = state.iteration,
-            max_iterations = self.max_iterations,
-            last_tool = %state.last_tool,
-            "the turn ran out of steps; asking the model for a report and holding further calls"
-        );
-        state.reporting = Some(why);
-        // The retry a recovering turn forced would ask for a call it may not make.
-        state.next_tool_choice = ToolChoice::Auto;
-        super::finish::nudge(
-            events,
-            history,
-            crate::NudgeKind::FinalReport,
-            why.instruction(),
-        )
-        .await;
-    }
+/// The turn is out of steps: log it and tell the model, with a message at
+/// the end of the conversation. The history ends on a user message (the
+/// tool results), which the instruction follows as the gathering notice
+/// does.
+pub(super) async fn begin_report<D: Deps, O: TypedOutput>(
+    run: &mut OpenRun<'_, D, O>,
+    why: ReportFor,
+) {
+    let state = &mut run.state;
+    tracing::warn!(
+        run_id = %state.run_id,
+        reason = why.reason().as_str(),
+        iterations = state.iteration,
+        max_iterations = run.runner.max_iterations,
+        last_tool = %state.last_tool,
+        "the turn ran out of steps; asking the model for a report and holding further calls"
+    );
+    state.reporting = Some(why);
+    // The retry a recovering turn forced would ask for a call it may not make.
+    state.next_tool_choice = ToolChoice::Auto;
+    super::finish::nudge(run, crate::NudgeKind::FinalReport, why.instruction()).await;
 }
 
 /// No report came from the model (the request failed, or it kept calling
