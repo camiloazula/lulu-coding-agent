@@ -23,7 +23,8 @@ use model::{CallDecision, Decision, Message, Part, Role};
 use super::ending::LoopStep;
 use super::open_run::OpenRun;
 use super::stream::StreamedCall;
-use super::tool_calls::{run_tool_calls, settle_batch};
+use super::tool_batch::settle_batch;
+use super::tool_calls::run_tool_calls;
 use super::{AgentError, Deps};
 
 /// One unanswered tool call at the end of a history.

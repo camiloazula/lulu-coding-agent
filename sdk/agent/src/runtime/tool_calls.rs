@@ -2,72 +2,29 @@ use tracing::Instrument;
 
 use std::collections::HashMap;
 use std::ops::ControlFlow;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use capabilities_core::guard_paths::{canonical, tool_home};
-use capabilities_core::sandbox::hides;
-use capabilities_core::shell_read::{plain_read, MAX_UNRANGED_READ_BYTES};
-use capabilities_core::workspace_fs::{resolve_existing, tool_path, ToolSpelling};
 use capabilities_core::{with_note, ShellScope, ToolIdentity};
-use model::{Decision, DeferredCall, Message, Part, Role};
+use model::{Decision, DeferredCall};
 
-use super::call_guards::refusal_before_dispatch;
+use super::call_guards::{refusal_before_dispatch, unchanged_result};
 use super::call_memory::{CallMemory, SameBody, Settling};
-use super::context::tool_hooks_skip;
 use super::cut_reply::CutEnding;
 use super::ending::{Ending, LoopStep};
-use super::final_report::{begin_report, ReportFor};
 use super::finish::log_incomplete;
 use super::gathering::Call;
 use super::job_news::jobs_ended;
 use super::open_run::OpenRun;
 use super::reply::Reply;
-use super::run_state::Advertised;
+use super::shell_read::{gathers, read_tool, shell_read, workspace_place};
 use super::stream::StreamedCall;
-use super::tool_batch::{CallRefusal, ToolBatch};
+use super::tool_batch::{settle_batch, CallRefusal, ToolBatch};
 use super::tool_dispatch::{
     dispatch_tool_call, error_result, resolve_tool_name, CallOutcome, PreparedCall,
 };
 use super::work_ledger::canonical_json;
 
-use super::{
-    is_gathering_call, Deps, RunnerCore, REDUNDANT_RESULT_LIMIT, REDUNDANT_RESULT_MIN_BYTES,
-    REFUSED_CALL_STREAK_LIMIT,
-};
-
-/// What the model reads when it repeats a call that has not changed, and
-/// what the earlier call returned when that is known (`summary`, one line).
-/// The call was not run again.
-pub(super) fn repeat_refusal(name: &str, summary: Option<&str>) -> String {
-    let said = format!(
-        "repeated call: you already made this exact `{name}` call and nothing has changed \
-         since, so it was not run again."
-    );
-    match summary {
-        Some(summary) => {
-            format!("{said} Its result was: {summary}. Use that, or make a different call.")
-        }
-        None => format!("{said} Use its result, or make a different call."),
-    }
-}
-
-/// What the model reads in place of a result that is byte for byte the one
-/// the same call returned last time (the call ran). For a `bash` line it says
-/// what to do about a job that is still running: `wait` for it, instead of
-/// looking in a loop.
-fn unchanged_result(name: &str, identity: Option<ToolIdentity>) -> String {
-    let wait = if identity == Some(ToolIdentity::Bash) {
-        " If this checks a job that is still running, call `wait` for it instead of checking \
-         again."
-    } else {
-        ""
-    };
-    format!(
-        "unchanged result: this `{name}` call returned exactly what it returned last time, so \
-         it is not shown again; nothing it looks at has changed.{wait} Use what you have, or \
-         take a different step."
-    )
-}
+use super::{Deps, REDUNDANT_RESULT_LIMIT, REDUNDANT_RESULT_MIN_BYTES};
 
 /// What a result that came back byte for byte the same after the workspace
 /// changed says of itself.
@@ -76,59 +33,6 @@ const SAME_AFTER_CHANGE: &str = "same output as before your last change";
 /// What a plain file read sent to `bash` is told when `read` served it.
 const SERVED_BY_READ: &str = "served by `read`, not run in the shell: this line only reads a \
      file. Next time call `read` with `path` (and `start_line`/`end_line`).";
-
-/// Whether `read` may serve a plain read of `place`, a path made absolute
-/// against the shell's folder: the real file is a regular file that
-/// [`resolve_existing`] places inside a root (given in both spellings, since
-/// the shell's folder may be spelled as the disk names it, `/private/var/…`
-/// for a root `/var/…`), that the sandbox would not hide from a command (the
-/// real path and the path as spelled are both judged, so a folder link in the
-/// workspace to `.ssh` or `/proc` is no way round), that `read` returns whole
-/// without a range, and that is valid UTF-8, which `read` refuses to return
-/// otherwise. Blocking: run off the async runtime.
-fn servable_by_read(roots: &[PathBuf], place: &Path) -> bool {
-    let mut spelled = roots.to_vec();
-    for root in roots {
-        let real = canonical(root);
-        if !spelled.contains(&real) {
-            spelled.push(real);
-        }
-    }
-    let Ok(resolved) = resolve_existing(&spelled, Some(place)) else {
-        return false;
-    };
-    let lulu_home = config::StorageDirs::lulu_home().root().to_path_buf();
-    let homes = [lulu_home.clone(), canonical(&lulu_home)];
-    let homes: Vec<&Path> = homes.iter().map(PathBuf::as_path).collect();
-    let real = canonical(&resolved.path);
-    if hides(&resolved.path, &homes) || hides(&real, &homes) {
-        return false;
-    }
-    let Ok(file) = std::fs::metadata(&real) else {
-        return false;
-    };
-    if !file.is_file() || file.len() > MAX_UNRANGED_READ_BYTES {
-        return false;
-    }
-    std::fs::read(&real).is_ok_and(|bytes| std::str::from_utf8(&bytes).is_ok())
-}
-
-/// A `bash` call that only reads one file, as the `read` call that serves it.
-struct ShellRead<'a> {
-    /// The `read` tool's registered name.
-    tool: &'a str,
-    /// Its arguments.
-    args: serde_json::Value,
-}
-
-/// What the model reads when it reads the same file of a running job again:
-/// the call was not run.
-pub(super) fn poll_refusal(path: &str, job: u32) -> String {
-    format!(
-        "you keep reading `{path}` while job {job} runs, so this was not run. Call `wait`: it \
-         returns when the job ends, with its output. Or `stop` the job."
-    )
-}
 
 /// Whether a `bash` result is about a job that still runs: it started one, or
 /// it is the status of one (`data.job` set, and no `exit` yet). That starts
@@ -146,40 +50,6 @@ fn is_job_status(result: &str) -> bool {
         })
         .unwrap_or(false)
 }
-
-/// What the model reads when a gathering call that would only return what it
-/// has comes after `made` calls in a row that found nothing new. The call was
-/// not run.
-pub(super) fn no_progress_refusal(made: u32) -> String {
-    format!(
-        "you already have this, so it was not run: your last {made} read and search calls \
-         found nothing new. Read something you have not seen yet, or answer with what you have."
-    )
-}
-
-/// What the model reads when `made` calls in a row found nothing new and
-/// gathering is over for now (the tools are no longer offered).
-pub(super) fn gathering_stopped_refusal(made: u32) -> String {
-    format!(
-        "read and search calls are off for now: your last {made} found nothing new. Answer \
-         with what you have, or make a change."
-    )
-}
-
-/// What the model reads at [`super::NO_PROGRESS_NOTICE_AT`] calls in a row
-/// that found nothing new: `made` of them, and `left` more like them that
-/// will run.
-fn no_progress_notice(made: u32, left: u32) -> String {
-    format!(
-        "Your last {made} read and search calls gave you nothing new; {left} more like them \
-         will run. Read something you have not seen yet, or answer with what you have."
-    )
-}
-
-/// What the model reads when shedding starts to drop what it read this turn.
-pub(super) const READS_SHED_NOTICE: &str =
-    "What you read earlier no longer fits the context window, so part of it was left out of \
-     this request. Answer with what you have, or make your change; do not read it all again.";
 
 /// The value a `tool.call` span records for a payload field
 /// (`tool.arguments` / `tool.result`): `None` unless telemetry payload
@@ -881,238 +751,6 @@ fn call_facts<D: Deps>(run: &OpenRun<'_, D>, call: &PreparedCall<'_>) -> CallFac
     }
 }
 
-/// The registered name of the `read` tool, when the request offered it.
-fn read_tool<'r, D: Deps>(runner: &'r RunnerCore<D>, advertised: &Advertised) -> Option<&'r str> {
-    runner
-        .tools
-        .iter()
-        .map(|tool| tool.def.name.as_str())
-        .find(|name| {
-            ToolIdentity::parse(name) == Some(ToolIdentity::Read) && advertised.offers(name)
-        })
-}
-
-/// The `read` that serves a `bash` call that only reads one file
-/// ([`plain_read`]), when it can: the call is a foreground `bash` line,
-/// the request offered `read` (a plugin may drop it), and no plugin hook
-/// that guards `bash` would miss the call as a `read`. The file is a
-/// regular file (no link, no folder) that [`resolve_existing`] places
-/// inside a workspace root, that the sandbox would not hide (`/proc`, a
-/// credential folder), that `read` returns whole, or by range, without
-/// asking for a range, and that is valid UTF-8 (`read` refuses any
-/// other). Any other line, a file outside the workspace, a link, a file
-/// `read` would refuse for its size (it answers with a shell line to run,
-/// which this would send back to `read`) and a file the in-process read
-/// has no business serving keep running in the sandboxed shell.
-async fn shell_read<'r, D: Deps>(
-    run: &OpenRun<'r, D>,
-    name: &str,
-    args: &serde_json::Value,
-) -> Option<ShellRead<'r>> {
-    if ToolIdentity::parse(name) != Some(ToolIdentity::Bash)
-        || args.get("background").and_then(serde_json::Value::as_bool) == Some(true)
-    {
-        return None;
-    }
-    let read = plain_read(args.get("command")?.as_str()?)?;
-    // A request that did offer `read` (a resumed run has no such request,
-    // and a plugin may have dropped the tool from the one the deferred
-    // calls were made under).
-    let runner = run.runner;
-    let tool = runner.tools.iter().find(|tool| {
-        ToolIdentity::parse(&tool.def.name) == Some(ToolIdentity::Read)
-            && run.state.advertised.confirms(&tool.def.name)
-    })?;
-    // A hook of a plugin on `bash` that `read` does not meet. Asked before
-    // anything is looked at on the disk, so a refused reroute reads nothing.
-    if tool_hooks_skip(run, name, &tool.def.name).await {
-        return None;
-    }
-    let (roots, cwd) = workspace_place(run);
-    let first = roots.first()?;
-    let place = tool_path(
-        cwd.as_deref().unwrap_or(first),
-        tool_home().as_deref(),
-        Path::new(&read.path),
-    );
-    let mut read_args = serde_json::json!({ "path": ToolSpelling::new(first).of(&place) });
-    if let Some(start) = read.start_line {
-        read_args["start_line"] = start.into();
-    }
-    if let Some(end) = read.end_line {
-        read_args["end_line"] = end.into();
-    }
-    tool.check_args(&read_args).ok()?;
-    // The file work is blocking I/O, off the run loop's thread.
-    let roots = roots.clone();
-    tokio::task::spawn_blocking(move || servable_by_read(&roots, &place))
-        .await
-        .ok()
-        .filter(|servable| *servable)?;
-    Some(ShellRead {
-        tool: tool.def.name.as_str(),
-        args: read_args,
-    })
-}
-
-/// Whether the call `name(args)` gathers ([`is_gathering_call`]). For a
-/// `bash` line the answer depends on where the workspace is: a file in it
-/// is never scratch, however the workspace is placed, so the roots and the
-/// shell's folder (the first root before its first command) come from the
-/// run's context.
-fn gathers<D: Deps>(run: &OpenRun<'_, D>, name: &str, args: &serde_json::Value) -> bool {
-    if ToolIdentity::parse(name) != Some(ToolIdentity::Bash) {
-        return is_gathering_call(name, args, ShellScope::NONE);
-    }
-    let context = run.hook_ctx();
-    let roots: Vec<PathBuf> = context
-        .as_ref()
-        .map(|context| context.workspace_dirs.to_vec())
-        .unwrap_or_default();
-    let cwd = context
-        .as_ref()
-        .and_then(capabilities_core::shell_cwd_now)
-        .or_else(|| roots.first().cloned());
-    is_gathering_call(
-        name,
-        args,
-        ShellScope {
-            roots: &roots,
-            cwd: cwd.as_deref(),
-        },
-    )
-}
-
-/// The workspace's roots, which make an absolute path and a relative one
-/// the same file for the gathering guard, and the folder the shell's next
-/// command runs in, where a relative path of a `bash` line starts.
-fn workspace_place<D: Deps>(run: &OpenRun<'_, D>) -> (Vec<PathBuf>, Option<PathBuf>) {
-    run.hook_ctx()
-        .map(|context| {
-            (
-                context.workspace_dirs.to_vec(),
-                capabilities_core::shell_cwd_now(&context),
-            )
-        })
-        .unwrap_or_default()
-}
-
-/// Record a dispatched batch and decide whether the run goes on: append
-/// the tool-results user message, then end the run deferred if a gate
-/// deferred a call, end it on a stuck repeat loop, or give the gathering
-/// notice. `Break` ends the run on its ending.
-pub(super) async fn settle_batch<D: Deps>(
-    run: &mut OpenRun<'_, D>,
-    batch: ToolBatch,
-) -> ControlFlow<LoopStep> {
-    let batch_ran = batch.ran;
-    // A whole iteration of refused repeats, several times over, is a
-    // greedy model stuck in the guard's feedback loop; end the turn
-    // now rather than at the iteration cap.
-    if batch.refused > 0 && batch.refused == batch.results.len() && batch.deferred.is_empty() {
-        run.state.refused_streak += 1;
-    } else {
-        run.state.refused_streak = 0;
-    }
-    let refused_out = run.state.refused_streak >= REFUSED_CALL_STREAK_LIMIT;
-
-    // Append tool results as user message. Only calls that ran (or were
-    // refused or denied) have one; the deferred calls stay unanswered,
-    // which is exactly what a resume looks for.
-    if !batch.results.is_empty() {
-        let parts: Vec<Part> = batch
-            .results
-            .into_iter()
-            .map(|(call_id, content)| Part::ToolResult {
-                call_id,
-                content: content.into(),
-            })
-            .collect();
-        run.history.push(Message::new(Role::User, parts));
-        // At once, not when the window fills: a read this batch's change
-        // superseded, and a failure the model has now answered, mislead
-        // on the very next request.
-        let runner = run.runner;
-        run.history
-            .settle_results(&|name: &str| ToolIdentity::parse(resolve_tool_name(runner, name)));
-    }
-
-    if !batch.deferred.is_empty() {
-        return ControlFlow::Break(LoopStep::End(Ending::Deferred(batch.deferred)));
-    }
-
-    if refused_out {
-        // Not the end of the turn yet: the model is asked, with its tools
-        // withdrawn, for a report of what it did (`final_report`).
-        let streak = run.state.refused_streak;
-        begin_report(run, ReportFor::RepeatLoop { streak }).await;
-        return ControlFlow::Continue(());
-    }
-
-    // Calls ran: the stall guard counts them (see `STALL_PROGRESS_CALLS`).
-    run.state.budgets.ran_since_stall_nudge += u32::try_from(batch_ran).unwrap_or(u32::MAX);
-
-    // GATHERING NOTICE (once per streak). A weak local model can loop on
-    // redundant gathering: re-reading the same files, re-running the
-    // same search under cosmetically varied arguments, which the
-    // signature-keyed repeat guard never dedupes. What ends that is that
-    // a call known to bring nothing is refused once a streak of such
-    // calls reaches the limit, and the model is told how long its streak
-    // is and how many more like it will run once it is two thirds of the
-    // way: not before, since a few misses while finding a file are
-    // nothing to remark on. Injected here,
-    // after this iteration's tool-results user message is pushed, so
-    // every ToolCall is already paired with a ToolResult. It lands as a
-    // trailing user message; providers that disallow two consecutive
-    // user turns merge it into the tool-results turn, which is fine —
-    // the text still reaches the model. The wording is
-    // output-mechanism-neutral ("answer") so the agent that must finish
-    // via `_return_output` isn't pushed into a prose-only turn.
-    if let Some((made, left)) = run.state.gathering.notice() {
-        super::finish::nudge(
-            run,
-            crate::NudgeKind::Gathering,
-            no_progress_notice(made, left),
-        )
-        .await;
-    }
-    // No limit on how much is read, so what ends a review of new files
-    // is the window: the model is told once, when shedding starts to
-    // drop what it read this turn, to answer with what it has.
-    if run.state.memory.take_reads_shed() {
-        super::finish::nudge(
-            run,
-            crate::NudgeKind::ReadsShed,
-            READS_SHED_NOTICE.to_string(),
-        )
-        .await;
-    }
-    // A job ended that the model never waited on: what it wrote goes in
-    // the next request, since nothing else will bring it.
-    if let Some(board) = run.job_board() {
-        let news = board.take_news(&run.state.own_runs);
-        if !news.other.is_empty() {
-            // An earlier run's job: noted, never said to the model.
-            super::finish::note(
-                run,
-                crate::NudgeKind::JobEndedEarlier,
-                super::job_news::ended_text(&news.other),
-                &super::job_news::ended_log(&news.other),
-            )
-            .await;
-        }
-        if !news.own.is_empty() {
-            super::finish::nudge(
-                run,
-                crate::NudgeKind::JobEnded,
-                super::job_news::ended_text(&news.own),
-            )
-            .await;
-        }
-    }
-    ControlFlow::Continue(())
-}
-
 /// Run the reply's calls and settle the batch: dispatch this turn's tool
 /// calls ([`run_tool_calls`]: the guards, the work-ledger record and the
 /// gathering streak). The calls that arrived
@@ -1150,52 +788,4 @@ pub(super) async fn run_calls<D: Deps>(run: &mut OpenRun<'_, D>, reply: Reply) -
         }
     }
     LoopStep::Again
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// What the model reads when it repeats a call: the call's name, that it
-    /// was not run, and what it returned when that is known.
-    #[test]
-    fn a_repeat_is_refused_with_the_earlier_result_when_it_is_known() {
-        assert_eq!(
-            repeat_refusal("bash", Some("exit=0: 3 passed")),
-            "repeated call: you already made this exact `bash` call and nothing has changed \
-             since, so it was not run again. Its result was: exit=0: 3 passed. Use that, or \
-             make a different call."
-        );
-        assert_eq!(
-            repeat_refusal("read", None),
-            "repeated call: you already made this exact `read` call and nothing has changed \
-             since, so it was not run again. Use its result, or make a different call."
-        );
-    }
-
-    #[test]
-    fn the_gathering_texts_count_what_was_made() {
-        assert_eq!(
-            no_progress_refusal(8),
-            "you already have this, so it was not run: your last 8 read and search calls found \
-             nothing new. Read something you have not seen yet, or answer with what you have."
-        );
-        assert_eq!(
-            gathering_stopped_refusal(16),
-            "read and search calls are off for now: your last 16 found nothing new. Answer with \
-             what you have, or make a change."
-        );
-        assert_eq!(
-            no_progress_notice(5, 3),
-            "Your last 5 read and search calls gave you nothing new; 3 more like them will run. \
-             Read something you have not seen yet, or answer with what you have."
-        );
-        // Said to a model that may be mid-change: it is not pushed to answer.
-        assert_eq!(
-            READS_SHED_NOTICE,
-            "What you read earlier no longer fits the context window, so part of it was left \
-             out of this request. Answer with what you have, or make your change; do not read it \
-             all again."
-        );
-    }
 }
