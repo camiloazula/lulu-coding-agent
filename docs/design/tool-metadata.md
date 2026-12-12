@@ -399,7 +399,7 @@ send. A frontend does not draw `next`: it is the model's.
 A shell line in a remedy names the file by its absolute path, since `bash`
 keeps the directory of an earlier `cd`, and uses `head`, `tail` and `grep`
 only: the manual mode runs those without a question and asks about `sed` and
-`cut` ([approvals](approvals.md)). `policy/reach/tests.rs` in
+`cut` ([approvals](approvals.md)). `policy/reach/tests/placing.rs` in
 `capability-permission` pins that the three lines run.
 
 `text_search` has no hit-limit or glob argument, on purpose (a weak model
