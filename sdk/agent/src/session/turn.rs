@@ -59,7 +59,7 @@ impl AgentTurn {
             TurnEnd::Settled(settled) => Ok(settled),
             // The agent answers approvals inline: the channel it installs
             // allows or denies, never defers. Approvals as data belong to a
-            // host that drives `Runner::resume` itself.
+            // host that resumes them with `RunRequest::resume` itself.
             TurnEnd::Deferred(calls) => Err(TurnError::Agent(AgentError::Capability(format!(
                 "the run deferred {} tool call(s) for a decision; this frontend \
                  answers approvals inline and cannot resume them",
@@ -72,8 +72,8 @@ impl AgentTurn {
 /// Forward the run loop's events to the agent event stream so the user
 /// watches it work in real time: live reasoning, every tool call's start/end,
 /// usage, and the streamed answer. `FinalOutput` / `Done` / `Error` are not
-/// forwarded — they are consumed by `run_with_events`'s return value (the
-/// assembled output, the usage, and any error).
+/// forwarded — they are consumed by `Runner::run_request`'s return value
+/// (the assembled output, the usage, and any error).
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) async fn forward_agent_events(

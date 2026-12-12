@@ -54,7 +54,8 @@ The seam to understand first is **agent -> capabilities**.
     `AgentBundle`.
   - `runtime.rs` - the run loop: `Runner`/`RunnerBuilder` plus `run_loop::drive`
     (turn loop, tool dispatch, structured-output repair), streaming `RunEvent`s.
-    `Runner::resume` continues a deferred run.
+    `Runner::run_request` with a `RunRequest::resume` continues a deferred
+    run.
 
   Beside the layers sit the operations every frontend shares, with no screen
   in them, so the terminal and the app consume one copy (a client keeps how a
