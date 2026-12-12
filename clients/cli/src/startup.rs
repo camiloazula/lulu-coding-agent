@@ -1,9 +1,11 @@
-//! The start-up: the exits before an agent exists, where the session runs, and its helpers.
+//! The start-up: early exits, where the session runs, its saved session and services, and helpers.
 
 use crate::sanitize;
 
 pub(crate) mod early;
 pub(crate) mod place;
+pub(crate) mod saved_session;
+pub(crate) mod services;
 
 pub(crate) enum StartupBuildResult {
     Finished(Result<agent::AgentBundle, agent::BuildAgentError>),
@@ -34,7 +36,7 @@ pub(crate) fn spawn_startup_build(
 /// (`global`'s record), `cwd` first, as the desktop app builds it. A folder
 /// with no project gets `cwd` alone, which is what the registry's own entry
 /// builds. `None` only for a list with no folder, which a project never gives.
-pub(crate) fn project_io(
+fn project_io(
     global: &agent::Config,
     cwd: &std::path::Path,
 ) -> Option<std::sync::Arc<dyn agent::Capability>> {
@@ -54,7 +56,7 @@ pub(crate) fn clean_notices(notices: Vec<String>) -> Vec<String> {
 
 /// The raw model stream sink `logger.capture_raw_streams` asks for: the
 /// telemetry crate's owner-only, retention-pruned file, or none (the default).
-pub(crate) fn raw_stream_sink(
+fn raw_stream_sink(
     logger: &agent::config::LoggerSettings,
 ) -> Option<agent::providers::RawStreamSink> {
     logger.capture_raw_streams().then(|| {
