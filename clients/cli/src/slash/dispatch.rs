@@ -1,14 +1,14 @@
 //! Slash-command parsing and dispatch.
 
 use agent::capabilities_core::SlashOutcome;
-use agent::AgentOp;
+use agent::{AgentOp, Builtin};
 use tokio::sync::mpsc;
 
 use crate::app::App;
 use crate::events::pending_reply::{self, PendingReplySender};
 use crate::panels::SettingsTab;
 
-use super::catalog::{agent_command_for_verb, builtin_for_verb, is_builtin_verb, BuiltinHandler};
+use super::catalog::{agent_command_for_verb, builtin_for_verb, is_builtin_verb};
 use super::feedback::{error_msg, sys_msg};
 use super::{
     aside, command_parts, compact, context, info, permissions, plugins, profile, project, sandbox,
@@ -46,7 +46,7 @@ pub(crate) async fn handle_slash(
     }
 
     if let Some(command) = builtin_for_verb(&verb) {
-        dispatch_builtin(command.handler, app, op_tx, pending_tx, arg, typed_arg).await
+        dispatch_builtin(command.builtin, app, op_tx, pending_tx, arg, typed_arg).await
     } else {
         error_msg(app, agent::commands::plan::unknown_command(&verb));
         SlashAction::Continue
@@ -100,38 +100,38 @@ pub(super) async fn refresh_agent_commands(app: &mut App, op_tx: &mpsc::Sender<A
 }
 
 async fn dispatch_builtin(
-    handler: BuiltinHandler,
+    builtin: Builtin,
     app: &mut App,
     op_tx: &mpsc::Sender<AgentOp>,
     pending_tx: &PendingReplySender,
     arg: &str,
     typed_arg: &str,
 ) -> SlashAction {
-    match handler {
-        BuiltinHandler::Archive => {
+    match builtin {
+        Builtin::Archive => {
             if session::archive(app, op_tx).await {
                 return SlashAction::ClearScreen;
             }
         }
-        BuiltinHandler::Aside => aside::aside(app, pending_tx, typed_arg),
-        BuiltinHandler::Capabilities => info::capabilities(app),
-        BuiltinHandler::Clear => {
+        Builtin::Aside => aside::aside(app, pending_tx, typed_arg),
+        Builtin::Capabilities => info::capabilities(app),
+        Builtin::Clear => {
             session::clear(app, op_tx).await;
             return SlashAction::ClearScreen;
         }
-        BuiltinHandler::Compact => compact::compact(app, op_tx, pending_tx).await,
-        BuiltinHandler::Context => context::context(app, op_tx, pending_tx).await,
-        BuiltinHandler::Copy => session::copy(app, arg),
-        BuiltinHandler::Effort => permissions::effort(app, op_tx, arg).await,
-        BuiltinHandler::Exit => return SlashAction::Quit,
-        BuiltinHandler::Expand => info::expand(app),
-        BuiltinHandler::Keys => info::keys(app),
-        BuiltinHandler::Logger => info::logger(app),
-        BuiltinHandler::Mcp => info::mcp(app),
-        BuiltinHandler::Skills => skills::skills(app, op_tx, pending_tx, arg).await,
-        BuiltinHandler::Plugins => plugins::plugins(app, op_tx, pending_tx, arg).await,
-        BuiltinHandler::Sandbox => sandbox::sandbox(app, op_tx, pending_tx, arg).await,
-        BuiltinHandler::Model => {
+        Builtin::Compact => compact::compact(app, op_tx, pending_tx).await,
+        Builtin::Context => context::context(app, op_tx, pending_tx).await,
+        Builtin::Copy => session::copy(app, arg),
+        Builtin::Effort => permissions::effort(app, op_tx, arg).await,
+        Builtin::Exit => return SlashAction::Quit,
+        Builtin::Expand => info::expand(app),
+        Builtin::Keys => info::keys(app),
+        Builtin::Logger => info::logger(app),
+        Builtin::Mcp => info::mcp(app),
+        Builtin::Skills => skills::skills(app, op_tx, pending_tx, arg).await,
+        Builtin::Plugins => plugins::plugins(app, op_tx, pending_tx, arg).await,
+        Builtin::Sandbox => sandbox::sandbox(app, op_tx, pending_tx, arg).await,
+        Builtin::Model => {
             if arg.is_empty() {
                 info::open(app, SettingsTab::Model, None);
             } else {
@@ -144,19 +144,19 @@ async fn dispatch_builtin(
                 }
             }
         }
-        BuiltinHandler::Mode => permissions::mode(app, op_tx, arg).await,
-        BuiltinHandler::Profile => profile::profile(app, op_tx, arg).await,
-        BuiltinHandler::Project => project::project(app, arg),
-        BuiltinHandler::Provider => info::providers(app),
-        BuiltinHandler::Retry => session::retry(app, op_tx).await,
-        BuiltinHandler::Resume => session::resume(app, op_tx, pending_tx, arg).await,
-        BuiltinHandler::Security => info::security(app, arg),
-        BuiltinHandler::Settings => info::settings(app),
-        BuiltinHandler::Status => status::status(app, op_tx).await,
-        BuiltinHandler::Telemetry => info::telemetry(app),
-        BuiltinHandler::Thinking => permissions::thinking(app, op_tx, arg).await,
-        BuiltinHandler::Title => session::title(app, arg).await,
-        BuiltinHandler::Websearch => info::websearch(app, op_tx, pending_tx, arg).await,
+        Builtin::Mode => permissions::mode(app, op_tx, arg).await,
+        Builtin::Profile => profile::profile(app, op_tx, arg).await,
+        Builtin::Project => project::project(app, arg),
+        Builtin::Provider => info::providers(app),
+        Builtin::Retry => session::retry(app, op_tx).await,
+        Builtin::Resume => session::resume(app, op_tx, pending_tx, arg).await,
+        Builtin::Security => info::security(app, arg),
+        Builtin::Settings => info::settings(app),
+        Builtin::Status => status::status(app, op_tx).await,
+        Builtin::Telemetry => info::telemetry(app),
+        Builtin::Thinking => permissions::thinking(app, op_tx, arg).await,
+        Builtin::Title => session::title(app, arg).await,
+        Builtin::Websearch => info::websearch(app, op_tx, pending_tx, arg).await,
     }
     SlashAction::Continue
 }

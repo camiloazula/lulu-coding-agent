@@ -236,7 +236,7 @@ fn plugins_is_a_catalog_command_that_never_waits() {
         .iter()
         .find(|command| command.name == "plugins")
         .expect("/plugins is a builtin");
-    assert!(plugins.handler == catalog::BuiltinHandler::Plugins);
+    assert_eq!(plugins.builtin, agent::Builtin::Plugins);
     let app = App::new(
         Some(agent::ModelRef::new(
             agent::ProviderName::openai(),

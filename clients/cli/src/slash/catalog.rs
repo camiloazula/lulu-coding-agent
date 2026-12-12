@@ -1,6 +1,6 @@
 //! The slash commands as the TUI lists and runs them: the builtin table
-//! (`agent::commands::Builtin`, every frontend's) mapped to a handler and,
-//! for `/expand` and `/keys`, its key, plus lookup.
+//! (`agent::commands::Builtin`, every frontend's) with, for `/expand` and
+//! `/keys`, its key, plus lookup. `dispatch` runs a builtin by its variant.
 
 use agent::{Builtin, CommandScope, SlashCommandSpec};
 
@@ -23,7 +23,7 @@ pub(crate) struct Cmd {
 }
 
 /// A builtin as the TUI runs it: the table's row ([`Builtin`]) with the
-/// handler and the key the terminal gives it.
+/// key the terminal gives it.
 #[derive(Clone, Copy)]
 pub(crate) struct BuiltinCommand {
     /// The table's row the words below come from.
@@ -40,80 +40,16 @@ pub(crate) struct BuiltinCommand {
     /// that acts on what the terminal draws, [`CommandScope::TuiAndApp`] for
     /// `/project`; ACP advertises neither.
     pub(crate) scope: CommandScope,
-    pub(super) handler: BuiltinHandler,
-}
-
-/// What a builtin command does; `dispatch_builtin` runs it.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum BuiltinHandler {
-    Archive,
-    Aside,
-    Capabilities,
-    Clear,
-    Compact,
-    Context,
-    Copy,
-    Effort,
-    Exit,
-    Expand,
-    Keys,
-    Logger,
-    Mcp,
-    Mode,
-    Model,
-    Plugins,
-    Profile,
-    Project,
-    Provider,
-    Resume,
-    Retry,
-    Sandbox,
-    Security,
-    Settings,
-    Skills,
-    Status,
-    Telemetry,
-    Thinking,
-    Title,
-    Websearch,
 }
 
 impl BuiltinCommand {
-    /// The table's row for `builtin`, with what the TUI adds: its handler
-    /// and, for `/expand` and `/keys`, the keymap's key, so the two cannot
-    /// drift.
+    /// The table's row for `builtin`, with what the TUI adds: for
+    /// `/expand` and `/keys`, the keymap's key, so the two cannot drift.
     const fn of(builtin: Builtin) -> Self {
-        let (handler, shortcut) = match builtin {
-            Builtin::Archive => (BuiltinHandler::Archive, None),
-            Builtin::Aside => (BuiltinHandler::Aside, None),
-            Builtin::Capabilities => (BuiltinHandler::Capabilities, None),
-            Builtin::Clear => (BuiltinHandler::Clear, None),
-            Builtin::Compact => (BuiltinHandler::Compact, None),
-            Builtin::Context => (BuiltinHandler::Context, None),
-            Builtin::Copy => (BuiltinHandler::Copy, None),
-            Builtin::Effort => (BuiltinHandler::Effort, None),
-            Builtin::Exit => (BuiltinHandler::Exit, None),
-            Builtin::Expand => (BuiltinHandler::Expand, Some(crate::keymap::DETAIL)),
-            Builtin::Keys => (BuiltinHandler::Keys, Some(crate::keymap::KEYS_SHEET)),
-            Builtin::Logger => (BuiltinHandler::Logger, None),
-            Builtin::Mcp => (BuiltinHandler::Mcp, None),
-            Builtin::Mode => (BuiltinHandler::Mode, None),
-            Builtin::Model => (BuiltinHandler::Model, None),
-            Builtin::Plugins => (BuiltinHandler::Plugins, None),
-            Builtin::Profile => (BuiltinHandler::Profile, None),
-            Builtin::Project => (BuiltinHandler::Project, None),
-            Builtin::Provider => (BuiltinHandler::Provider, None),
-            Builtin::Resume => (BuiltinHandler::Resume, None),
-            Builtin::Retry => (BuiltinHandler::Retry, None),
-            Builtin::Sandbox => (BuiltinHandler::Sandbox, None),
-            Builtin::Security => (BuiltinHandler::Security, None),
-            Builtin::Settings => (BuiltinHandler::Settings, None),
-            Builtin::Skills => (BuiltinHandler::Skills, None),
-            Builtin::Status => (BuiltinHandler::Status, None),
-            Builtin::Telemetry => (BuiltinHandler::Telemetry, None),
-            Builtin::Thinking => (BuiltinHandler::Thinking, None),
-            Builtin::Title => (BuiltinHandler::Title, None),
-            Builtin::Websearch => (BuiltinHandler::Websearch, None),
+        let shortcut = match builtin {
+            Builtin::Expand => Some(crate::keymap::DETAIL),
+            Builtin::Keys => Some(crate::keymap::KEYS_SHEET),
+            _ => None,
         };
         Self {
             builtin,
@@ -131,7 +67,6 @@ impl BuiltinCommand {
             shortcut,
             keywords: builtin.keywords(),
             scope: builtin.scope(),
-            handler,
         }
     }
 
@@ -209,7 +144,7 @@ impl Cmd {
     }
 }
 
-/// [`Builtin::ALL`], each row with its handler and key; the table's order
+/// [`Builtin::ALL`], each row with its key; the table's order
 /// (alphabetical), so the palette renders in stable order.
 const fn table() -> [BuiltinCommand; Builtin::ALL.len()] {
     let mut rows = [BuiltinCommand::of(Builtin::ALL[0]); Builtin::ALL.len()];
@@ -225,9 +160,9 @@ const TABLE: [BuiltinCommand; Builtin::ALL.len()] = table();
 
 /// The builtin commands under their canonical names (§10), each with the
 /// old names it keeps as aliases: `agent::commands::Builtin`'s table, with
-/// the handler and key the TUI gives each. A command is a place or an
-/// action, never a provider: a slot with alternatives (web search) has one
-/// command. `slash/tests.rs` fails on a command that names one of them.
+/// the key the TUI gives each. A command is a place or an action, never a
+/// provider: a slot with alternatives (web search) has one command.
+/// `slash/tests.rs` fails on a command that names one of them.
 pub(crate) const COMMANDS: &[BuiltinCommand] = &TABLE;
 
 pub(crate) fn palette(app: &App) -> Vec<Cmd> {
