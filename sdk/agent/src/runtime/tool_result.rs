@@ -1,20 +1,14 @@
 use std::hash::{Hash, Hasher};
 
-use schemars::JsonSchema;
-use serde::de::DeserializeOwned;
 use tokio::sync::mpsc;
 
 use capabilities_core::{history, ToolIdentity};
 use model::Usage;
 
 use super::lifecycle::append_history_event;
-use super::{RunEvent, Runner};
+use super::{Deps, RunEvent, Runner, TypedOutput};
 
-impl<D, O> Runner<D, O>
-where
-    D: Clone + Send + Sync + 'static,
-    O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
-{
+impl<D: Deps, O: TypedOutput> Runner<D, O> {
     /// Apply post-tool hooks, journal and emit the display envelope, then
     /// enforce the history offload policy. The returned hash always describes
     /// the raw pre-offload result.

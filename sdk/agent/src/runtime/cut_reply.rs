@@ -26,16 +26,13 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
-use schemars::JsonSchema;
-use serde::de::DeserializeOwned;
-
 use model::StopReason;
 
 use super::incomplete::IncompleteReason;
 use super::run_state::RunState;
 use super::stream::StreamOutcome;
 use super::stream_break::StreamBreak;
-use super::{AgentError, Runner};
+use super::{AgentError, Deps, Runner, TypedOutput};
 
 /// Why the run itself stopped a stream.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -199,11 +196,7 @@ impl StreamOutcome {
     }
 }
 
-impl<D, O> Runner<D, O>
-where
-    D: Clone + Send + Sync + 'static,
-    O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
-{
+impl<D: Deps, O: TypedOutput> Runner<D, O> {
     /// Whether call `id` arrived whole: it names a tool the run has, its
     /// arguments are a JSON object that tool accepts (an empty argument text
     /// is one only when the stream ended the call, `ended`), and it is not

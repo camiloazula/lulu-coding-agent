@@ -1,18 +1,11 @@
-use schemars::JsonSchema;
-use serde::de::DeserializeOwned;
-
 use model::{Decision, Usage};
 
 use tokio::sync::mpsc;
 
 use super::capability_set::GateOutcome;
-use super::{RunEvent, Runner};
+use super::{Deps, RunEvent, Runner, TypedOutput};
 
-impl<D, O> Runner<D, O>
-where
-    D: Clone + Send + Sync + 'static,
-    O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
-{
+impl<D: Deps, O: TypedOutput> Runner<D, O> {
     /// Authorize one tool call through the capability gate phases (see
     /// [`super::CapabilitySet`]'s `gate`). `decision` is the caller's answer
     /// for this call in a resumed run; it rides on the gate context as

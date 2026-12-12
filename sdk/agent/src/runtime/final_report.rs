@@ -13,8 +13,6 @@
 //! written for it from what the run recorded of the calls it made
 //! ([`CallMemory::done`]).
 
-use schemars::JsonSchema;
-use serde::de::DeserializeOwned;
 use tokio::sync::mpsc;
 
 use capabilities_core::history;
@@ -23,7 +21,7 @@ use model::{Message, Part, Role, ToolChoice};
 use super::incomplete::{IncompleteReason, TurnIncomplete};
 use super::run_state::RunState;
 use super::turn_history::TurnHistory;
-use super::{RunEvent, Runner};
+use super::{Deps, RunEvent, Runner, TypedOutput};
 
 /// How many requests the report may take: the one, and one more after a call
 /// it made anyway was held (or a retry the loop makes on its own, a thought
@@ -99,11 +97,7 @@ pub(super) fn held_results(calls: &[String], why: ReportFor) -> Message {
     Message::new(Role::User, parts)
 }
 
-impl<D, O> Runner<D, O>
-where
-    D: Clone + Send + Sync + 'static,
-    O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
-{
+impl<D: Deps, O: TypedOutput> Runner<D, O> {
     /// The turn is out of steps: log it and tell the model, with a message at
     /// the end of the conversation. The history ends on a user message (the
     /// tool results), which the instruction follows as the gathering notice

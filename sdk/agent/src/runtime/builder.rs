@@ -1,20 +1,14 @@
-use schemars::JsonSchema;
-use serde::de::DeserializeOwned;
 use std::{marker::PhantomData, sync::Arc};
 
 use capabilities_core::{Capability, CapabilityContext, LiveSetting};
 use model::{Model, Tool};
 
 use super::{
-    CapabilityAdapter, CapabilitySet, Runner, RunnerBuildError, RunnerBuilder,
+    CapabilityAdapter, CapabilitySet, Deps, Runner, RunnerBuildError, RunnerBuilder, TypedOutput,
     DEFAULT_MAX_ITERATIONS,
 };
 
-impl<
-        D: Clone + Send + Sync + 'static,
-        O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
-    > RunnerBuilder<D, O>
-{
+impl<D: Deps, O: TypedOutput> RunnerBuilder<D, O> {
     pub fn new() -> Self {
         Self {
             model: None,
@@ -105,10 +99,7 @@ impl<
     }
 }
 
-impl<O> RunnerBuilder<CapabilityContext, O>
-where
-    O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
-{
+impl<O: TypedOutput> RunnerBuilder<CapabilityContext, O> {
     /// Install capabilities and their typed production-context bridge.
     ///
     /// This method deliberately exists only for `CapabilityContext` builders:
@@ -121,11 +112,7 @@ where
     }
 }
 
-impl<D, O> Default for RunnerBuilder<D, O>
-where
-    D: Clone + Send + Sync + 'static,
-    O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
-{
+impl<D: Deps, O: TypedOutput> Default for RunnerBuilder<D, O> {
     fn default() -> Self {
         Self::new()
     }

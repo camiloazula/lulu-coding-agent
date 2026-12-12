@@ -1,5 +1,3 @@
-use schemars::JsonSchema;
-use serde::de::DeserializeOwned;
 use tokio::sync::mpsc;
 
 use capabilities_core::history;
@@ -9,7 +7,7 @@ use super::capability_set::BeforeTurnAbort;
 use super::lifecycle::{append_history_event, truncate_for_history, AfterTurnGuard};
 use super::run_loop::Recovery;
 use super::turn_history::{RunMessages, TurnHistory};
-use super::{AgentError, RunEvent, Runner};
+use super::{AgentError, Deps, RunEvent, Runner, TypedOutput};
 
 /// What opens a run's tail.
 pub(super) enum TurnOpening<'a> {
@@ -34,11 +32,7 @@ pub(super) enum TurnStart {
     Aborted(RunMessages),
 }
 
-impl<D, O> Runner<D, O>
-where
-    D: Clone + Send + Sync + 'static,
-    O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
-{
+impl<D: Deps, O: TypedOutput> Runner<D, O> {
     pub(super) async fn start_turn(
         &self,
         deps: &D,

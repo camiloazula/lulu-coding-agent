@@ -1,5 +1,3 @@
-use schemars::JsonSchema;
-use serde::de::DeserializeOwned;
 use std::sync::Arc;
 
 use capabilities_core::{CapabilityContext, RequestEdit};
@@ -7,13 +5,9 @@ use model::{Message, StopReason, ToolDef, Usage};
 
 use super::capability_set::FinishVeto;
 use super::request::{fold_system_suffix, request_messages};
-use super::Runner;
+use super::{Deps, Runner, TypedOutput};
 
-impl<D, O> Runner<D, O>
-where
-    D: Clone + Send + Sync + 'static,
-    O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
-{
+impl<D: Deps, O: TypedOutput> Runner<D, O> {
     fn return_output_tool(&self) -> ToolDef {
         let schema = schemars::schema_for!(O);
         let params = serde_json::to_value(schema).unwrap_or(serde_json::json!({"type":"object"}));

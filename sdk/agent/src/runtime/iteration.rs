@@ -1,6 +1,4 @@
 use opentelemetry::trace::Status;
-use schemars::JsonSchema;
-use serde::de::DeserializeOwned;
 use tokio::sync::mpsc;
 use tracing_opentelemetry::OpenTelemetrySpanExt;
 
@@ -14,7 +12,7 @@ use super::request::request_floor_tokens;
 use super::run_state::{Advertised, InTurnPass, RunState};
 use super::stream::StreamOutcome;
 use super::turn_history::TurnHistory;
-use super::{RunEvent, Runner, RUN_LOOP_NAME};
+use super::{Deps, RunEvent, Runner, TypedOutput, RUN_LOOP_NAME};
 
 pub(super) enum IterationOutcome {
     Aborted(Option<(history::HistoryKind, String)>),
@@ -24,11 +22,7 @@ pub(super) enum IterationOutcome {
     },
 }
 
-impl<D, O> Runner<D, O>
-where
-    D: Clone + Send + Sync + 'static,
-    O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
-{
+impl<D: Deps, O: TypedOutput> Runner<D, O> {
     /// Build and consume one model iteration, including its telemetry span and
     /// run-level usage accounting. Terminal policy and tool dispatch remain in
     /// the outer loop.
@@ -431,11 +425,7 @@ impl ThinkingStop {
     }
 }
 
-impl<D, O> Runner<D, O>
-where
-    D: Clone + Send + Sync + 'static,
-    O: DeserializeOwned + JsonSchema + Clone + Send + Sync + 'static,
-{
+impl<D: Deps, O: TypedOutput> Runner<D, O> {
     /// A stream was stopped while the model was thinking (`stop` says why):
     /// go on as `thinking_guard` said for the request that was stopped
     /// (`last_thinking_recovery`). `true` when the turn ended.
