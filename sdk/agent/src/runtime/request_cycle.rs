@@ -11,6 +11,7 @@ use super::request::{
 };
 use super::sent::{Added, Parts, Unscrubbed};
 use super::shed_report::ShedReport;
+use super::tool_dispatch::{resolve_tool_name, tool_label};
 use super::turn_history::TurnHistory;
 use super::{AgentError, Deps, RunEvent, Runner, TypedOutput, PROACTIVE_KEEP_RECENT};
 
@@ -107,11 +108,11 @@ pub(super) async fn build_iteration_request<D: Deps, O: TypedOutput>(
     // an already-oversized history is driven down rather than looping.
     // What misleads goes first (failures, superseded reads: `poison`),
     // then the oldest bodies.
-    let resolve = |name: &str| ToolIdentity::parse(runner.resolve_tool_name(name));
+    let resolve = |name: &str| ToolIdentity::parse(resolve_tool_name(runner, name));
     // What was shed to fit, for the trace: measured before the first cut
     // and after the last, of the history and then of the request.
     let mut shed_report = ShedReport::default();
-    let label = |name: &str, args: &serde_json::Value| runner.tool_label(name, args).text();
+    let label = |name: &str, args: &serde_json::Value| tool_label(runner, name, args).text();
     {
         let mut keep = PROACTIVE_KEEP_RECENT;
         loop {

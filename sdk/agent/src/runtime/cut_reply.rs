@@ -33,6 +33,7 @@ use super::open_run::OpenRun;
 use super::quoted_call::names_a_real_tool;
 use super::stream::{StreamOutcome, StreamStop, StreamedCall};
 use super::stream_break::StreamBreak;
+use super::tool_dispatch::resolve_tool_name;
 use super::{AgentError, Deps, TypedOutput};
 
 /// Why the run itself stopped a stream.
@@ -229,7 +230,7 @@ pub(super) fn is_whole_call<D: Deps, O: TypedOutput>(
             _ => return false,
         }
     };
-    let name = run.runner.resolve_tool_name(&call.name);
+    let name = resolve_tool_name(run.runner, &call.name);
     run.runner
         .tools
         .iter()
