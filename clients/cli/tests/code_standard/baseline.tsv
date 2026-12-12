@@ -438,7 +438,7 @@ expect-min_ident_chars	clients/cli/src/panels/palette/tests.rs	1
 expect-min_ident_chars	clients/cli/src/panels/plugins.rs	2
 expect-min_ident_chars	clients/cli/src/panels/providers/form/connection_test/tests.rs	1
 expect-min_ident_chars	clients/cli/src/panels/providers/tests.rs	1
-expect-min_ident_chars	clients/cli/src/panels/render_tests.rs	1
+expect-min_ident_chars	clients/cli/src/panels/render_tests/input_tests.rs	1
 expect-min_ident_chars	clients/cli/src/panels/render_tests/palette_tests.rs	1
 expect-min_ident_chars	clients/cli/src/panels/render_tests/screens_tests.rs	2
 expect-min_ident_chars	clients/cli/src/panels/server_keys.rs	1
