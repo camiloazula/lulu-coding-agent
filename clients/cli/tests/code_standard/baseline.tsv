@@ -835,7 +835,6 @@ expect-too_many_lines	clients/cli/src/tui/screenshots/mod.rs	1
 expect-too_many_lines	sdk/agent/src/bundle.rs	1
 expect-too_many_lines	sdk/agent/src/effort/tests.rs	1
 expect-too_many_lines	sdk/agent/src/mcp_config/form.rs	1
-expect-too_many_lines	sdk/agent/src/runtime/request_cycle.rs	1
 expect-too_many_lines	sdk/agent/src/runtime/tests.rs	1
 expect-too_many_lines	sdk/agent/src/runtime/tests/thinking_cutoff/limits.rs	1
 expect-too_many_lines	sdk/agent/src/session.rs	1
