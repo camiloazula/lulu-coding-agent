@@ -42,7 +42,7 @@ mod turn_flow;
 pub use events::{AgentErrorSource, AgentEvent};
 pub use ops::{AgentOp, ApprovalAnswer};
 
-use support::{build_main_agent_options, BusyResult, CompactOutcome, TurnFlow};
+use support::{build_main_agent_options, CompactionEnd, Interrupted};
 
 /// Awaitable agent task with an out-of-band shutdown lane.
 ///
@@ -601,18 +601,20 @@ impl Agent {
                     // auto-compact) lives in `run_chat_turn`, mirroring how every
                     // other arm delegates to a named helper. It signals back only
                     // whether a `Shutdown` arrived mid-flight, which ends the loop.
-                    if let TurnFlow::Shutdown = self
+                    if self
                         .run_chat_turn(&session_id, text, images, &mut op_rx, &event_tx)
                         .await
+                        .is_break()
                     {
                         break 'agent;
                     }
                 }
 
                 AgentOp::Retry { session_id } => {
-                    if let TurnFlow::Shutdown = self
+                    if self
                         .run_retry_turn(&session_id, &mut op_rx, &event_tx)
                         .await
+                        .is_break()
                     {
                         break 'agent;
                     }
@@ -779,10 +781,10 @@ impl Agent {
                         )
                         .await
                     {
-                        CompactOutcome::Applied { before, after } => {
+                        Ok(CompactionEnd::Applied { before, after }) => {
                             let _ = reply.send(Ok((before, after)));
                         }
-                        CompactOutcome::Unchanged => {
+                        Ok(CompactionEnd::Unchanged) => {
                             // Nothing to compact — the conversation is already
                             // compact. Report the unchanged size rather than an
                             // error (the maintainer declined; that's not a
@@ -790,19 +792,19 @@ impl Agent {
                             let n = self.bundle.saved_message_count(&session_id).await;
                             let _ = reply.send(Ok((n, n)));
                         }
-                        CompactOutcome::Cancelled => {
+                        Err(Interrupted::Cancelled) => {
                             let _ = reply.send(Err("compaction cancelled".into()));
                         }
-                        CompactOutcome::Unavailable => {
+                        Ok(CompactionEnd::Unavailable) => {
                             let _ = reply.send(Err(
                                 "compaction is unavailable: no compaction capability is loaded"
                                     .into(),
                             ));
                         }
-                        CompactOutcome::Failed { reason } => {
+                        Ok(CompactionEnd::Failed { reason }) => {
                             let _ = reply.send(Err(reason));
                         }
-                        CompactOutcome::Shutdown => break 'agent,
+                        Err(Interrupted::Shutdown) => break 'agent,
                     }
                 }
 
@@ -843,13 +845,13 @@ impl Agent {
                     .run_revert(&session_id, &path, &call_id, &mut op_rx, &event_tx)
                     .await
                 {
-                    BusyResult::Completed(result) => {
+                    Ok(result) => {
                         let _ = reply.send(result);
                     }
-                    BusyResult::Cancelled => {
+                    Err(Interrupted::Cancelled) => {
                         let _ = reply.send(Err(RevertError::Denied("cancelled".into())));
                     }
-                    BusyResult::Shutdown => break 'agent,
+                    Err(Interrupted::Shutdown) => break 'agent,
                 },
 
                 AgentOp::RunShell {
@@ -869,13 +871,13 @@ impl Agent {
                     )
                     .await
                 {
-                    BusyResult::Completed(result) => {
+                    Ok(result) => {
                         let _ = reply.send(result);
                     }
-                    BusyResult::Cancelled => {
+                    Err(Interrupted::Cancelled) => {
                         let _ = reply.send(Err(ShellError::Denied("cancelled".into())));
                     }
-                    BusyResult::Shutdown => break 'agent,
+                    Err(Interrupted::Shutdown) => break 'agent,
                 },
 
                 AgentOp::SlashCommands { session_id, reply } => {

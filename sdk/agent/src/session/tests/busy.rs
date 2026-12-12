@@ -32,7 +32,7 @@ async fn set_session_setting_is_applied_at_once_while_busy() {
         )
         .await;
 
-    assert!(matches!(disposition, BusyDisposition::Handled));
+    assert!(matches!(disposition, ControlFlow::Continue(())));
     assert!(agent.deferred.is_empty(), "never deferred");
     assert_eq!(answer.await.unwrap(), Ok("bypass".to_string()));
     assert!(matches!(
@@ -69,7 +69,7 @@ async fn set_session_setting_rejects_an_unknown_name_or_value() {
         ),
     ] {
         let (reply, answer) = tokio::sync::oneshot::channel();
-        agent
+        let _ = agent
             .handle_busy_op(
                 AgentOp::SetSessionSetting {
                     session_id: "s-1".to_string(),
@@ -171,7 +171,7 @@ async fn refresh_config_is_deferred_while_busy() {
             &discard_events(),
         )
         .await;
-    assert!(matches!(disp, BusyDisposition::Handled));
+    assert!(matches!(disp, ControlFlow::Continue(())));
     assert_eq!(agent.deferred.len(), 1, "RefreshConfig must be deferred");
     assert!(matches!(
         agent.deferred.front(),
@@ -196,7 +196,7 @@ async fn chat_is_deferred_while_busy() {
             &discard_events(),
         )
         .await;
-    assert!(matches!(disp, BusyDisposition::Handled));
+    assert!(matches!(disp, ControlFlow::Continue(())));
     assert_eq!(
         agent.deferred.len(),
         1,
@@ -221,7 +221,7 @@ async fn status_snapshot_is_served_inline_while_busy() {
         .await;
     let report = response.await.expect("status reply stays live");
 
-    assert!(matches!(disposition, BusyDisposition::Handled));
+    assert!(matches!(disposition, ControlFlow::Continue(())));
     assert!(agent.deferred.is_empty());
     assert!(report
         .model
@@ -266,7 +266,10 @@ async fn new_session_is_a_reset_barrier_ahead_of_conversation_work() {
         .handle_busy_op(AgentOp::NewSession, &discard_events())
         .await;
 
-    assert!(matches!(disposition, BusyDisposition::CancelWork));
+    assert!(matches!(
+        disposition,
+        ControlFlow::Break(Interrupted::Cancelled)
+    ));
     assert!(matches!(agent.deferred.front(), Some(AgentOp::NewSession)));
     assert!(agent
         .deferred
@@ -299,7 +302,7 @@ async fn reload_config_is_deferred_while_busy() {
             &discard_events(),
         )
         .await;
-    assert!(matches!(disp, BusyDisposition::Handled));
+    assert!(matches!(disp, ControlFlow::Continue(())));
     assert_eq!(agent.deferred.len(), 1, "ReloadConfig must be deferred");
     assert!(matches!(
         agent.deferred.front(),
@@ -330,7 +333,7 @@ async fn set_model_is_deferred_while_busy() {
         )
         .await;
 
-    assert!(matches!(disp, BusyDisposition::Handled));
+    assert!(matches!(disp, ControlFlow::Continue(())));
     assert!(matches!(
         agent.deferred.front(),
         Some(AgentOp::SetModel { model, .. }) if model.to_string() == "openai:test"
@@ -371,7 +374,7 @@ async fn conversation_mutations_keep_their_replies_until_idle() {
     ] {
         assert!(matches!(
             agent.handle_busy_op(op, &discard_events()).await,
-            BusyDisposition::Handled
+            ControlFlow::Continue(())
         ));
     }
 

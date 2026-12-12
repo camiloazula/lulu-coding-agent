@@ -6,8 +6,9 @@ use crate::{build_agent, AgentBundle};
 use model::{Message, ModelRef, ProviderName};
 use tokio::sync::mpsc;
 
-use super::support::{build_main_agent_options, BusyDisposition, CompactOutcome, TurnFlow};
+use super::support::{build_main_agent_options, CompactionEnd, Interrupted};
 use super::*;
+use std::ops::ControlFlow;
 
 // A real bundle built offline: `build_agent` only constructs a provider
 // client (no network) and discovers the built-in capabilities, so this is
