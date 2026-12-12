@@ -566,7 +566,6 @@ expect-min_ident_chars	sdk/agent/src/runtime/tests/thinking_cutoff.rs	1
 expect-min_ident_chars	sdk/agent/src/runtime/tests/thinking_repeat.rs	1
 expect-min_ident_chars	sdk/agent/src/runtime/tests/tool_progress.rs	1
 expect-min_ident_chars	sdk/agent/src/runtime/tests/tool_search_note.rs	1
-expect-min_ident_chars	sdk/agent/src/runtime/tool_calls.rs	1
 expect-min_ident_chars	sdk/agent/src/runtime/tool_dispatch.rs	2
 expect-min_ident_chars	sdk/agent/src/runtime/tool_gate.rs	1
 expect-min_ident_chars	sdk/agent/src/runtime/tool_recovery.rs	5
@@ -844,7 +843,6 @@ expect-too_many_lines	sdk/agent/src/runtime/request_cycle.rs	1
 expect-too_many_lines	sdk/agent/src/runtime/stream.rs	1
 expect-too_many_lines	sdk/agent/src/runtime/tests.rs	1
 expect-too_many_lines	sdk/agent/src/runtime/tests/thinking_cutoff/limits.rs	1
-expect-too_many_lines	sdk/agent/src/runtime/tool_calls.rs	1
 expect-too_many_lines	sdk/agent/src/session.rs	1
 expect-too_many_lines	sdk/agent/src/session/turn.rs	1
 expect-too_many_lines	sdk/agent/src/turn/tests/saved.rs	1
