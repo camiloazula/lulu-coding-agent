@@ -31,7 +31,7 @@ async fn a_web_result_that_gives_orders_reaches_the_model_marked_as_evidence() {
             .expect("test agent has a model"),
     );
     let result = runner
-        .run(ctx, "how do I clean the cache?", &[])
+        .run_request(ctx, RunRequest::prompt("how do I clean the cache?"))
         .await
         .expect("the run ends");
     assert!(matches!(result.end, RunEnd::Output(_)), "{:?}", result.end);
@@ -98,7 +98,7 @@ async fn paging_a_spilled_web_result_keeps_the_notice() {
     ]);
     let runner = runner(model, &dir);
     let result = runner
-        .run(ctx, "what does the fetched page say?", &[])
+        .run_request(ctx, RunRequest::prompt("what does the fetched page say?"))
         .await
         .expect("the run ends");
     let results = tool_results(&result.new_messages);
@@ -136,7 +136,7 @@ async fn a_capped_search_names_where_the_rest_is_and_its_spill_pages_by_line() {
         text_turn("There are 300 matching lines, in alpha and beta."),
     ];
     let result = runner(ScriptedModel::new(turns), &dir)
-        .run(ctx.clone(), "where is needle?", &[])
+        .run_request(ctx.clone(), RunRequest::prompt("where is needle?"))
         .await
         .expect("the run ends");
     let results = tool_results(&result.new_messages);
@@ -168,7 +168,7 @@ async fn a_capped_search_names_where_the_rest_is_and_its_spill_pages_by_line() {
         text_turn("Read three more hits."),
     ];
     let result = runner(ScriptedModel::new(turns), &dir)
-        .run(ctx, "show me more of them", &[])
+        .run_request(ctx, RunRequest::prompt("show me more of them"))
         .await
         .expect("the run ends");
     let results = tool_results(&result.new_messages);
@@ -240,7 +240,7 @@ async fn a_search_of_a_sub_path_names_a_file_that_reads_as_written() {
         let model = ScriptedModel::new(turns);
         let requests = model.requests.clone();
         runner_with_tools(model, &dir, Vec::new(), None, code.tools())
-            .run(ctx.clone(), "where is the marker?", &[])
+            .run_request(ctx.clone(), RunRequest::prompt("where is the marker?"))
             .await
             .expect("the run ends");
         let result = results_as_sent(&requests.lock().unwrap()).remove(0);
@@ -255,7 +255,7 @@ async fn a_search_of_a_sub_path_names_a_file_that_reads_as_written() {
         let model = ScriptedModel::new(turns);
         let requests = model.requests.clone();
         runner(model, &dir)
-            .run(ctx.clone(), "read the first hit", &[])
+            .run_request(ctx.clone(), RunRequest::prompt("read the first hit"))
             .await
             .expect("the run ends");
         let read = results_as_sent(&requests.lock().unwrap()).remove(0);
@@ -350,7 +350,7 @@ async fn ast_search_takes_an_alias_and_an_unknown_language_lists_the_names() {
     let requests = model.requests.clone();
     let agent = runner_with_tools(model, &dir, Vec::new(), None, code.tools());
     agent
-        .run(ctx, "list the functions", &[])
+        .run_request(ctx, RunRequest::prompt("list the functions"))
         .await
         .expect("the run ends");
     let results = results_as_sent(&requests.lock().unwrap());
@@ -395,7 +395,7 @@ async fn a_history_lookup_of_a_file_without_a_value_says_to_add_one() {
     let requests = model.requests.clone();
     let agent = runner_with_tools(model, &dir, Vec::new(), None, memory.tools());
     agent
-        .run(ctx, "what did I read?", &[])
+        .run_request(ctx, RunRequest::prompt("what did I read?"))
         .await
         .expect("the run ends");
     let results = results_as_sent(&requests.lock().unwrap());

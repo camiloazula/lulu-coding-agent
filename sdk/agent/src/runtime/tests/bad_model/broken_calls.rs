@@ -18,7 +18,10 @@ async fn a_tool_call_whose_stream_breaks_is_sent_again_once() {
     let (events_tx, mut events_rx) = mpsc::channel(64);
 
     let result = runner(model, &dir)
-        .run_with_events(ctx, "what is in notes.md?", &[], Some(events_tx))
+        .run_request(
+            ctx,
+            RunRequest::prompt("what is in notes.md?").events(events_tx),
+        )
         .await
         .expect("the run ends");
 
@@ -72,7 +75,10 @@ async fn a_broken_stream_after_a_continuation_rejects_only_its_own_text() {
     let (events_tx, mut events_rx) = mpsc::channel(64);
 
     let result = runner(model, &dir)
-        .run_with_events(ctx, "what is in notes.md?", &[], Some(events_tx))
+        .run_request(
+            ctx,
+            RunRequest::prompt("what is in notes.md?").events(events_tx),
+        )
         .await
         .expect("the run ends");
 
@@ -107,7 +113,7 @@ async fn a_tool_call_whose_stream_breaks_twice_ends_incomplete() {
     let requests = model.requests.clone();
 
     let result = runner(model, &workspace_dir)
-        .run(ctx, "what is in notes.md?", &[])
+        .run_request(ctx, RunRequest::prompt("what is in notes.md?"))
         .await
         .expect("a broken stream ends incomplete, not in an error");
 
@@ -176,7 +182,10 @@ async fn a_quoted_call_to_an_unknown_tool_is_part_of_the_answer() {
     let (events_tx, mut events_rx) = mpsc::channel(256);
 
     let result = runner(model, &dir)
-        .run_with_events(ctx, "how is a call written?", &[], Some(events_tx))
+        .run_request(
+            ctx,
+            RunRequest::prompt("how is a call written?").events(events_tx),
+        )
         .await
         .expect("the turn finishes");
 
@@ -239,7 +248,7 @@ async fn a_broken_call_error_with_no_call_delivered_is_sent_again_first() {
     let (dir, ctx) = workspace(&[]);
 
     let result = runner(model, &dir)
-        .run(ctx, "what is in notes.md?", &[])
+        .run_request(ctx, RunRequest::prompt("what is in notes.md?"))
         .await
         .expect("the turn finishes");
 
@@ -267,7 +276,7 @@ async fn a_broken_call_error_that_comes_again_with_no_call_keeps_the_text_as_the
     let (dir, ctx, layout) = journaled_workspace("20261205-no-call");
 
     let result = runner(model, &dir)
-        .run(ctx, "how is a call written?", &[])
+        .run_request(ctx, RunRequest::prompt("how is a call written?"))
         .await
         .expect("the turn finishes");
 
@@ -299,7 +308,7 @@ async fn a_stream_that_ended_with_a_call_open_is_never_taken_for_a_quote() {
     let (dir, ctx) = workspace(&[]);
 
     let result = runner(model, &dir)
-        .run(ctx, "how is a call written?", &[])
+        .run_request(ctx, RunRequest::prompt("how is a call written?"))
         .await
         .expect("the turn finishes");
 
@@ -331,7 +340,7 @@ async fn a_broken_call_with_no_text_is_still_sent_again() {
     let (dir, ctx) = workspace(&[]);
 
     let result = runner(model, &dir)
-        .run(ctx, "how is a call written?", &[])
+        .run_request(ctx, RunRequest::prompt("how is a call written?"))
         .await
         .expect("a broken call ends incomplete, not in an error");
 
@@ -358,7 +367,7 @@ async fn a_broken_call_to_an_offered_tool_is_sent_again_once() {
     let requests = model.requests.clone();
 
     let result = runner(model, &dir)
-        .run(ctx, "what is in notes.md?", &[])
+        .run_request(ctx, RunRequest::prompt("what is in notes.md?"))
         .await
         .expect("the run ends");
 
@@ -390,7 +399,7 @@ async fn a_broken_call_to_a_tool_the_request_stopped_offering_is_sent_again() {
     let requests = model.requests.clone();
 
     let result = runner(model, &dir)
-        .run(ctx, "summarise the file", &[])
+        .run_request(ctx, RunRequest::prompt("summarise the file"))
         .await
         .expect("the run ends");
 
@@ -443,7 +452,10 @@ async fn a_broken_call_to_a_tool_not_loaded_yet_is_sent_again() {
     );
 
     let result = agent
-        .run(CapabilityContext::detached(), "fetch the page", &[])
+        .run_request(
+            CapabilityContext::detached(),
+            RunRequest::prompt("fetch the page"),
+        )
         .await
         .expect("the run ends");
 
@@ -485,7 +497,7 @@ async fn a_quote_with_a_call_put_back_is_not_recovered_or_nudged() {
     let requests = model.requests.clone();
 
     let result = runner(model, &dir)
-        .run(ctx, "how is a call written?", &[])
+        .run_request(ctx, RunRequest::prompt("how is a call written?"))
         .await
         .expect("the run ends");
 
@@ -516,7 +528,7 @@ async fn a_broken_call_to_an_offered_tool_that_breaks_again_ends_incomplete() {
     let requests = model.requests.clone();
 
     let result = runner(model, &dir)
-        .run(ctx, "what is in notes.md?", &[])
+        .run_request(ctx, RunRequest::prompt("what is in notes.md?"))
         .await
         .expect("a broken call ends incomplete, not in an error");
 

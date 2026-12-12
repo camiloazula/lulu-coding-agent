@@ -57,7 +57,7 @@ async fn an_aliased_edit_of_a_file_never_read_is_refused() {
         ]);
 
         let result = runner(model, &dir)
-            .run(ctx, "change alpha to beta in notes.md", &[])
+            .run_request(ctx, RunRequest::prompt("change alpha to beta in notes.md"))
             .await
             .expect("the run ends");
 
@@ -85,7 +85,7 @@ async fn an_aliased_read_grounds_a_plain_edit() {
         let requests = model.requests.clone();
 
         runner(model, &dir)
-            .run(ctx, "change alpha to beta in notes.md", &[])
+            .run_request(ctx, RunRequest::prompt("change alpha to beta in notes.md"))
             .await
             .expect("the run ends");
 
@@ -117,7 +117,7 @@ async fn an_aliased_edit_of_a_test_file_after_a_failing_test_is_refused() {
         ]);
 
         let result = runner(model, &dir)
-            .run(ctx, "make the tests pass", &[])
+            .run_request(ctx, RunRequest::prompt("make the tests pass"))
             .await
             .expect("the run ends");
 
@@ -146,7 +146,7 @@ async fn the_journal_records_the_real_tool_name_of_an_aliased_call() {
     ]);
 
     runner(model, &dir)
-        .run(ctx, "change alpha to beta in notes.md", &[])
+        .run_request(ctx, RunRequest::prompt("change alpha to beta in notes.md"))
         .await
         .expect("the run ends");
 
@@ -174,7 +174,7 @@ async fn a_repeated_aliased_read_is_refused_like_a_repeated_read() {
         turns.push(text_turn("notes.md says alpha-marker."));
 
         let result = runner(ScriptedModel::new(turns), &dir)
-            .run(ctx, "what is in notes.md?", &[])
+            .run_request(ctx, RunRequest::prompt("what is in notes.md?"))
             .await
             .expect("the run ends");
 
@@ -201,7 +201,7 @@ async fn aliased_rereads_count_against_the_no_progress_streak() {
     turns.push(text_turn("Here is what I found."));
 
     let result = runner(ScriptedModel::new(turns), &dir)
-        .run(ctx, "summarise the file", &[])
+        .run_request(ctx, RunRequest::prompt("summarise the file"))
         .await
         .expect("the run ends");
 

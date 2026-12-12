@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
-use agent::AgentBundle;
+use agent::{AgentBundle, RunRequest};
 use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{CanonicalTool, Capability, CapabilityContext};
 use capability_mcp::McpCapability;
@@ -424,7 +424,10 @@ async fn the_result_passes_through_the_sanitizer_and_redaction() {
     assert_eq!(named(&bundle, "web_search").len(), 1);
     let result = bundle
         .runner
-        .run(bundle.session_context("alias"), "search", &[])
+        .run_request(
+            bundle.session_context("alias"),
+            RunRequest::prompt("search"),
+        )
         .await
         .unwrap();
     assert_eq!(result.end, agent::RunEnd::Output("done".into()));
@@ -672,7 +675,7 @@ async fn a_model_calling_the_vendors_search_tool_is_told_to_call_web_search() {
     );
     let result = bundle
         .runner
-        .run(ctx, "search for rust", &[])
+        .run_request(ctx, RunRequest::prompt("search for rust"))
         .await
         .unwrap();
     assert_eq!(result.end, agent::RunEnd::Output("done".into()));

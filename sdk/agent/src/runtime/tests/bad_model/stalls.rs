@@ -25,7 +25,7 @@ async fn a_stall_then_a_real_call_recovers_and_the_retry_requires_a_call() {
     let requests = model.requests.clone();
 
     let result = runner(model, &workspace_dir)
-        .run(ctx, "what is in notes.md?", &[])
+        .run_request(ctx, RunRequest::prompt("what is in notes.md?"))
         .await
         .expect("the run ends");
 
@@ -79,7 +79,7 @@ async fn a_model_that_always_stalls_is_nudged_once_then_the_turn_ends_incomplete
     let requests = model.requests.clone();
 
     let result = runner(model, &workspace_dir)
-        .run(ctx, "what is in notes.md?", &[])
+        .run_request(ctx, RunRequest::prompt("what is in notes.md?"))
         .await
         .expect("the run ends");
 

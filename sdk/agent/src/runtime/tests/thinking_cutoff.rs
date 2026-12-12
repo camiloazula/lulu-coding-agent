@@ -124,7 +124,10 @@ pub(super) async fn run_model_with_effort(
     );
     let (tx, mut rx) = mpsc::channel(256);
     let result = agent
-        .run_with_events(CapabilityContext::detached(), "go", history, Some(tx))
+        .run_request(
+            CapabilityContext::detached(),
+            RunRequest::prompt("go").history(history).events(tx),
+        )
         .await
         .expect("the run ends");
     let mut events = Vec::new();

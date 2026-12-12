@@ -87,7 +87,7 @@ async fn a_redirect_on_an_install_line_is_not_a_package() {
     ]);
 
     let result = runner_with_registry(model, &dir, registry.clone())
-        .run(ctx, "install numpy, scipy and pandas", &[])
+        .run_request(ctx, RunRequest::prompt("install numpy, scipy and pandas"))
         .await
         .expect("the run ends");
 
@@ -135,7 +135,7 @@ async fn a_package_the_registry_does_not_have_is_still_refused() {
     ]);
 
     let result = runner_with_registry(model, &dir, registry.clone())
-        .run(ctx, "install numpyy", &[])
+        .run_request(ctx, RunRequest::prompt("install numpyy"))
         .await
         .expect("the run ends");
 
@@ -188,7 +188,7 @@ async fn it_works_after_a_run_of_the_models_own_check_is_accepted() {
     let requests = model.requests.clone();
 
     let result = runner(model, &dir)
-        .run(ctx, "change the version, check it", &[])
+        .run_request(ctx, RunRequest::prompt("change the version, check it"))
         .await
         .expect("the run ends");
 
@@ -220,7 +220,7 @@ async fn the_implementation_is_complete_after_a_change_and_no_run_is_bounced() {
     let requests = model.requests.clone();
 
     let result = runner(model, &dir)
-        .run(ctx, "change the version", &[])
+        .run_request(ctx, RunRequest::prompt("change the version"))
         .await
         .expect("the run ends");
 
@@ -261,7 +261,7 @@ async fn a_reply_to_the_bounce_is_sent_back_for_the_whole_answer() {
     let requests = model.requests.clone();
 
     let result = runner(model, &dir)
-        .run(ctx, "change the version", &[])
+        .run_request(ctx, RunRequest::prompt("change the version"))
         .await
         .expect("the run ends");
 
@@ -304,7 +304,10 @@ async fn a_change_after_the_run_is_unchecked_until_it_runs_again() {
     let requests = model.requests.clone();
 
     let result = runner(model, &dir)
-        .run(ctx, "change the version twice, check it", &[])
+        .run_request(
+            ctx,
+            RunRequest::prompt("change the version twice, check it"),
+        )
         .await
         .expect("the run ends");
 

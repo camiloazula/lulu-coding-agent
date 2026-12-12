@@ -48,7 +48,7 @@ async fn the_written_report_keeps_the_gates_when_many_polls_follow() {
             .expect("test agent has a model"),
     );
     let result = agent
-        .run(CapabilityContext::detached(), "audit", &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("audit"))
         .await
         .expect("the run ends");
     let RunEnd::Incomplete(ending) = &result.end else {
@@ -97,7 +97,7 @@ async fn at_the_step_limit_the_model_reports_and_a_call_it_still_makes_is_held()
     );
 
     let result = agent
-        .run(CapabilityContext::detached(), "go", &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("go"))
         .await
         .expect("the run ends");
 
@@ -193,7 +193,7 @@ async fn report_run(
             .expect("test agent has a model"),
     );
     let result = agent
-        .run(CapabilityContext::detached(), "go", &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("go"))
         .await
         .expect("the run ends");
     let requests = requests.lock().unwrap().clone();

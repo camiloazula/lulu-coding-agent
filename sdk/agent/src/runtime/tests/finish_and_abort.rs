@@ -19,7 +19,7 @@ async fn before_finish_retry_reinvokes_then_accepts() {
             .expect("test agent has a model"),
     );
     let out = agent
-        .run(CapabilityContext::detached(), "go", &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("go"))
         .await
         .expect("run should succeed");
     assert_eq!(
@@ -74,7 +74,7 @@ async fn before_finish_retry_is_bounded() {
             .expect("test agent has a model"),
     );
     let out = agent
-        .run(CapabilityContext::detached(), "go", &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("go"))
         .await
         .expect("run should succeed");
     // 1 initial + FINISH_RETRY_LIMIT retries = FINISH_RETRY_LIMIT + 1 calls.
@@ -120,7 +120,7 @@ async fn a_rewrite_after_a_veto_drops_the_cut_off_prefix() {
     );
 
     let out = agent
-        .run(CapabilityContext::detached(), "go", &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("go"))
         .await
         .expect("run should succeed");
 
@@ -234,7 +234,10 @@ async fn before_finish_rejection_is_journalled() {
     ctx.workspace_dirs = Arc::from([workspace.path().to_path_buf()]);
     ctx.session_memory = Some(memory);
 
-    let out = agent.run(ctx, "go", &[]).await.expect("run should succeed");
+    let out = agent
+        .run_request(ctx, RunRequest::prompt("go"))
+        .await
+        .expect("run should succeed");
     assert_eq!(*out.output().expect("the run finished"), "second");
 
     let events = history::read_events_nofollow(workspace.path(), &layout)
@@ -277,7 +280,7 @@ async fn before_finish_retry_never_resends_empty_assistant_message() {
             .expect("test agent has a model"),
     );
     agent
-        .run(CapabilityContext::detached(), "go", &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("go"))
         .await
         .expect("run should succeed");
 
@@ -428,7 +431,7 @@ async fn run_with_events_waits_for_error_teardown_and_journal() {
     ctx.workspace_dirs = Arc::from([workspace.path().to_path_buf()]);
     ctx.session_memory = Some(memory);
 
-    let Err(err) = agent.run(ctx, "go", &[]).await else {
+    let Err(err) = agent.run_request(ctx, RunRequest::prompt("go")).await else {
         panic!("before_turn failure should surface as the existing error");
     };
     assert!(
@@ -498,7 +501,7 @@ async fn dropping_run_future_cancels_model_work_and_runs_cleanup() {
     let run_agent = agent.clone();
     let run_task = tokio::spawn(async move {
         run_agent
-            .run(CapabilityContext::detached(), "go", &[])
+            .run_request(CapabilityContext::detached(), RunRequest::prompt("go"))
             .await
     });
 

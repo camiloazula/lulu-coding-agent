@@ -16,7 +16,7 @@ use model::{
 use serde_json::json;
 
 use crate::session::support::build_main_agent_options;
-use crate::{build_agent, Agent, BuildAgentError, RunEnd};
+use crate::{build_agent, Agent, BuildAgentError, RunEnd, RunRequest};
 
 /// Replays one scripted assistant turn per request and records the tool
 /// names each request offered.
@@ -259,7 +259,10 @@ async fn a_turn_runs_the_callers_model_capabilities_and_own_tool() {
 
     let run = bundle
         .runner
-        .run(bundle.stateless_context(), "ping please", &[])
+        .run_request(
+            bundle.stateless_context(),
+            RunRequest::prompt("ping please"),
+        )
         .await
         .expect("the run finishes");
 

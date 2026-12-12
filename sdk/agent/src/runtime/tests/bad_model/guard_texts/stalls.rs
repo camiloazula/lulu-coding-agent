@@ -48,7 +48,7 @@ async fn a_stall_after_two_calls_is_nudged_again_and_the_turn_goes_on() {
     let requests = model.requests.clone();
 
     let result = runner(model, &dir)
-        .run(note_ctx(&dir), "read the notes", &[])
+        .run_request(note_ctx(&dir), RunRequest::prompt("read the notes"))
         .await
         .expect("the run ends");
 
@@ -94,7 +94,7 @@ async fn a_stall_after_only_the_call_the_nudge_forced_ends_the_turn_incomplete()
     let requests = model.requests.clone();
 
     let result = runner(model, &dir)
-        .run(note_ctx(&dir), "read the notes", &[])
+        .run_request(note_ctx(&dir), RunRequest::prompt("read the notes"))
         .await
         .expect("the run ends");
 
@@ -135,7 +135,7 @@ async fn a_fourth_stall_ends_the_turn_whatever_ran_between() {
     let requests = model.requests.clone();
 
     let result = runner(model, &dir)
-        .run(note_ctx(&dir), "read the notes", &[])
+        .run_request(note_ctx(&dir), RunRequest::prompt("read the notes"))
         .await
         .expect("the run ends");
 
@@ -171,7 +171,7 @@ async fn a_refused_call_is_no_progress_for_the_stall_guard() {
     );
 
     let result = runner(model, &dir)
-        .run(note_ctx(&dir), "read the notes", &[])
+        .run_request(note_ctx(&dir), RunRequest::prompt("read the notes"))
         .await
         .expect("the run ends");
 
@@ -207,7 +207,7 @@ async fn an_empty_reply_is_nudged_to_call_or_answer_and_the_retry_may_answer() {
     let requests = model.requests.clone();
 
     let result = runner(model, &dir)
-        .run(ctx, "what is in notes.md?", &[])
+        .run_request(ctx, RunRequest::prompt("what is in notes.md?"))
         .await
         .expect("the run ends");
 

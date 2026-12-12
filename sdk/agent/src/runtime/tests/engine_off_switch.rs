@@ -174,7 +174,7 @@ async fn retry_bodies_with(
             .expect("test agent has a model"),
     );
     let result = agent
-        .run(CapabilityContext::detached(), prompt, &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt(prompt))
         .await
         .expect("the run ends");
     assert_eq!(result.end, RunEnd::Output("alpha-marker".into()));
@@ -432,7 +432,7 @@ async fn a_level_the_list_published_is_sent_and_the_thinking_is_not_cut() {
             .expect("test agent has a model"),
     );
     let result = agent
-        .run(CapabilityContext::detached(), "go", &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("go"))
         .await
         .expect("the run ends");
     assert_eq!(result.end, RunEnd::Output("alpha-marker".into()));
