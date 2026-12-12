@@ -1069,7 +1069,7 @@ its output. The run loop does four things for that (`runtime/polling.rs`,
 Pinned by `runtime/polling.rs`'s unit tests (the third read of the job's log
 is held, a new job or a clear starts over, a source file and a call that is no
 read are no polls, the path is the last operand that is no flag or count), by
-`runtime/tests/bad_model/jobs.rs` (the poll pattern held and sent to `wait`,
+`runtime/tests/bad_model/jobs/` (the poll pattern held and sent to `wait`,
 source files left alone, `wait` four times never refused, a slow command piped
 through `tail` loses nothing, an answer held once, the news of an unwaited job,
 a job's end letting a read run again, the one-shot end) and by
