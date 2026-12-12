@@ -7,6 +7,7 @@ use std::ops::ControlFlow;
 use tokio::sync::mpsc;
 
 use super::{
+    approval::frontend_approval_channel,
     ops::AgentOp,
     support::{Interrupted, Shutdown},
     Agent,
@@ -28,7 +29,7 @@ impl Agent {
         op_rx: &mut mpsc::Receiver<AgentOp>,
         event_tx: &impl EventOut,
     ) -> Result<Result<String, ShellError>, Interrupted> {
-        let approval = self.frontend_approval_channel(event_tx);
+        let approval = frontend_approval_channel(self, event_tx);
         // The future borrows the bundle handle, not `self`, so `self` is free
         // for the busy-op arm.
         let bundle = self.bundle.clone();

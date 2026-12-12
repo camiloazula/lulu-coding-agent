@@ -13,26 +13,29 @@ use std::ops::ControlFlow;
 use std::sync::{atomic::AtomicU64, Arc, Mutex};
 
 use capabilities_core::plugin_wire::SessionSource;
-use model::{ApprovalProvider, ModelRef};
+use model::ModelRef;
 use tokio::sync::{mpsc, watch};
 use tracing::{debug, warn};
 
-use crate::{build_agent, AgentBundle, BuildAgentOptions, ShutdownBoundary};
-use approval::{ApprovalSenders, InlineApprovalProvider};
+use crate::{AgentBundle, BuildAgentOptions, ShutdownBoundary};
+use approval::ApprovalSenders;
 use record::{EventOut, EventSink};
 
 mod approval;
+mod build_thread;
 mod busy;
 mod change_watch;
 mod compaction;
 mod events;
 mod kept;
+mod limits_reading;
 mod ops;
 mod record;
 mod revert;
 mod shell;
 mod slash;
 pub(crate) mod support;
+mod task;
 mod turn;
 #[cfg(test)]
 pub(crate) use turn::forward_agent_events;
@@ -40,83 +43,13 @@ mod turn_flow;
 
 pub use events::{AgentErrorSource, AgentEvent};
 pub use ops::{AgentOp, ApprovalAnswer};
+pub use task::AgentTask;
+
+use build_thread::{spawn_agent_build, AgentBuildReceiver, AgentBuildThreadResult};
+use limits_reading::{model_identity, LimitsReading, FIRST_READING_WAIT, UNSETTLED_REREADS};
+use task::shutdown_requested;
 
 use support::{build_main_agent_options, Shutdown};
-
-/// Awaitable agent task with an out-of-band shutdown lane.
-///
-/// Ordinary [`AgentOp`] traffic is intentionally bounded, but process
-/// teardown must never wait for space in that FIFO. `request_shutdown` wakes
-/// the agent supervisor directly, cancelling whichever operation currently
-/// owns the reactor before capability cleanup begins.
-pub struct AgentTask {
-    shutdown_tx: watch::Sender<bool>,
-    task: tokio::task::JoinHandle<()>,
-}
-
-impl AgentTask {
-    /// Request graceful teardown without entering the ordinary operation FIFO.
-    pub fn request_shutdown(&self) {
-        let _ = self.shutdown_tx.send(true);
-    }
-
-    /// Abort the supervisor immediately. Reserved for a repeated termination
-    /// signal or an expired graceful-shutdown deadline.
-    pub fn abort(&self) {
-        self.task.abort();
-    }
-
-    /// Obtain an abort handle that remains usable while this task is borrowed
-    /// by a graceful-cleanup future.
-    pub fn abort_handle(&self) -> tokio::task::AbortHandle {
-        self.task.abort_handle()
-    }
-}
-
-impl std::future::Future for AgentTask {
-    type Output = Result<(), tokio::task::JoinError>;
-
-    fn poll(
-        mut self: std::pin::Pin<&mut Self>,
-        cx: &mut std::task::Context<'_>,
-    ) -> std::task::Poll<Self::Output> {
-        std::pin::Pin::new(&mut self.task).poll(cx)
-    }
-}
-
-impl Drop for AgentTask {
-    fn drop(&mut self) {
-        // Dropping a Tokio JoinHandle normally detaches its task. Requesting
-        // shutdown here keeps accidental handle loss from silently orphaning
-        // the agent and its capability resources.
-        self.request_shutdown();
-    }
-}
-
-enum AgentBuildThreadResult {
-    Finished(Result<AgentBundle, crate::BuildAgentError>),
-    Panicked(String),
-}
-
-type AgentBuildReceiver = tokio::sync::oneshot::Receiver<AgentBuildThreadResult>;
-
-fn spawn_agent_build(opts: BuildAgentOptions) -> std::io::Result<AgentBuildReceiver> {
-    let (result_tx, result_rx) = tokio::sync::oneshot::channel();
-    std::thread::Builder::new()
-        .name("lulu-agent-build".to_string())
-        .spawn(move || {
-            let result = crate::panics::catch(|| build_agent(opts));
-            let result = match result {
-                Ok(result) => AgentBuildThreadResult::Finished(result),
-                Err(payload) => AgentBuildThreadResult::Panicked(
-                    crate::panics::message(payload.as_ref())
-                        .unwrap_or_else(|| "unknown panic payload".to_string()),
-                ),
-            };
-            let _ = result_tx.send(result);
-        })?;
-    Ok(result_rx)
-}
 
 /// The agent holds no session: no id, no per-session state, no conversation
 /// history between turns. Every op that touches a conversation names it by
@@ -314,40 +247,12 @@ impl Agent {
         }
     }
 
-    /// Build the interactive approval channel for a turn: an
-    /// [`InlineApprovalProvider`] that turns a gate's Ask into
-    /// `AgentEvent::ApprovalRequest` and waits for the matching op response.
-    /// Injected onto each turn's [`CapabilityContext`] (the permission
-    /// capability calls it), so a bundle rebuild needs no re-install — the
-    /// channel is rebuilt fresh per turn from the agent's stable `event_tx`
-    /// and pending map.
-    fn approval_channel(&self, event_tx: &impl EventOut) -> Arc<dyn ApprovalProvider> {
-        Arc::new(self.inline_approval(event_tx))
-    }
-
-    /// [`Self::approval_channel`] for a frontend's own gated action (its
-    /// shell run, a revert), where a denial is shown to the person who
-    /// started it and not read by the model.
-    fn frontend_approval_channel(&self, event_tx: &impl EventOut) -> Arc<dyn ApprovalProvider> {
-        Arc::new(self.inline_approval(event_tx).for_frontend())
-    }
-
-    fn inline_approval(&self, event_tx: &impl EventOut) -> InlineApprovalProvider {
-        let runner = Arc::clone(&self.bundle.runner);
-        InlineApprovalProvider::new(
-            event_tx.sink(),
-            self.approval_pending.clone(),
-            self.approval_next_id.clone(),
-            Arc::new(move |name, args| runner.tool_label(name, args)),
-        )
-    }
-
     /// Build a fresh bundle off the reactor and adopt it. Expected model/config
     /// failures are returned by `build_agent` and retain their details; a
     /// programming panic remains a distinct blocking-task failure. Adoption —
     /// replacing `self.bundle` — happens in exactly one place. Approval needs no
     /// re-wiring on rebuild: the interactive channel is injected per turn (see
-    /// [`Self::approval_channel`]). Per-session capability state carries over
+    /// [`approval::approval_channel`]). Per-session capability state carries over
     /// through [`BuildAgentOptions::existing_capabilities`]. `session_id` is
     /// the conversation whose gauge the metadata probe refreshes. Returns the
     /// resolved model name.
@@ -886,100 +791,6 @@ impl Agent {
     ) {
         if generation == self.metadata_generation {
             self.emit_context_usage(session_id, event_tx).await;
-        }
-    }
-}
-
-async fn shutdown_requested(shutdown_rx: &mut watch::Receiver<bool>) {
-    if *shutdown_rx.borrow() {
-        return;
-    }
-    while shutdown_rx.changed().await.is_ok() {
-        if *shutdown_rx.borrow_and_update() {
-            return;
-        }
-    }
-    std::future::pending::<()>().await;
-}
-
-/// How many turns in a row the limits are read again while the window stays
-/// unknown or a training maximum, before they are left alone until the model
-/// or its settings change: an engine that loads a model on its first request
-/// names the window by then, and one that never does would cost a request
-/// every turn.
-const UNSETTLED_REREADS: u32 = 3;
-
-/// How long the first turn after a load waits for the load's reading of the
-/// engine (what it is, its window, its effort levels) before it goes out as
-/// it is: the bound of one adapter request (`ADAPTER_TIMEOUT`). The reading is
-/// a few such requests in a row (the model list, detection's probes, the
-/// limits), so a server slow to answer may outlast it; one that does not
-/// answer costs a turn this much at most, once per load.
-const FIRST_READING_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
-
-/// What a learned memory limit belongs to: the server and model a request
-/// goes to, and the settings it goes with.
-fn model_identity(
-    model: &dyn model::Model,
-) -> (
-    Option<model::BackendProtocol>,
-    String,
-    String,
-    model::ModelSettings,
-) {
-    (
-        model.protocol(),
-        model.endpoint().to_string(),
-        model.name().to_string(),
-        model.settings(),
-    )
-}
-
-/// One background reading of the session's limits: the selection, its
-/// config, and where to report a window learned.
-struct LimitsReading {
-    model: ModelRef,
-    cfg: config::Config,
-    op_tx: mpsc::WeakSender<AgentOp>,
-    generation: u64,
-    session_id: String,
-}
-
-impl LimitsReading {
-    /// Detect the endpoint's engine (remembered once known, so a server that
-    /// was not up at load is found here), read the window it enforces, and
-    /// report one it names. An engine detected here is reported too, even
-    /// when it names no window (`mlx_lm` reports none): what a frontend
-    /// offers follows the engine (a `thinking` switch), so it is told the
-    /// moment detection finishes.
-    async fn read_engine(self) {
-        let _ = crate::detect_model_engine(Some(&self.model), &self.cfg).await;
-        let learned = crate::read_model_engine_limits(Some(&self.model), &self.cfg)
-            .await
-            .is_some();
-        // An engine detected for this endpoint (not named in config, not the
-        // official cloud: those are known without a reading) changes what a
-        // frontend offers. It is reported on every reading while it holds, a
-        // gauge refresh a frontend that already knows the engine ignores.
-        let detected = matches!(
-            crate::model_facts::ModelFacts::engine_of(&self.model, &self.cfg),
-            crate::model_facts::EngineFound::Detected(engine) if engine != model::Engine::Generic
-        );
-        if learned || detected {
-            self.report().await;
-        }
-    }
-
-    /// Tell the agent what was learned (a window, an engine): the gauge and
-    /// the budget follow, and a frontend that watches the gauge refreshes.
-    async fn report(&self) {
-        if let Some(op_tx) = self.op_tx.upgrade() {
-            let _ = op_tx
-                .send(AgentOp::ModelMetadataReady {
-                    generation: self.generation,
-                    session_id: self.session_id.clone(),
-                })
-                .await;
         }
     }
 }
