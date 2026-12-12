@@ -236,7 +236,11 @@ pub(super) async fn dispatch_tool_call<D: Deps, O: TypedOutput>(
     // that refused it, when one did.
     let (end, result, freshness_basis, found, held) = match gate {
         GateOutcome::Deferred(risks) => return Dispatch::Deferred(risks),
-        GateOutcome::Denied(reason, risks, held) => (
+        GateOutcome::Denied {
+            reason,
+            risks,
+            held,
+        } => (
             if matches!(held, Some(crate::Held::GuideFirst(_))) {
                 CallEnd::GuideHeld
             } else {

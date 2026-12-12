@@ -108,7 +108,7 @@ async fn a_change_in_the_second_pass_denies_the_call_before_any_later_phase() {
     let outcome = gate_args(&set, &mut args).await;
 
     assert!(
-        matches!(&outcome, GateOutcome::Denied(reason, ..) if reason.contains("changed this call's arguments again")),
+        matches!(&outcome, GateOutcome::Denied { reason, .. } if reason.contains("changed this call's arguments again")),
         "{outcome:?}"
     );
     assert_eq!(watched.lock().expect("seen lock").len(), 2);
@@ -136,7 +136,7 @@ async fn a_deny_in_the_second_pass_wins() {
     let mut args = serde_json::json!({"path": "a.txt"});
     let outcome = gate_args(&set, &mut args).await;
     assert!(
-        matches!(&outcome, GateOutcome::Denied(reason, ..) if reason == "moved.txt is refused"),
+        matches!(&outcome, GateOutcome::Denied { reason, .. } if reason == "moved.txt is refused"),
         "{outcome:?}"
     );
 }
@@ -161,7 +161,7 @@ async fn an_allow_for_the_old_arguments_does_not_authorize_the_rewritten_ones() 
         .gate(&CapabilityContext::detached(), "write", false, &mut args)
         .await;
     assert!(
-        matches!(&outcome, GateOutcome::Denied(reason, ..) if reason.contains("fail-safe")),
+        matches!(&outcome, GateOutcome::Denied { reason, .. } if reason.contains("fail-safe")),
         "nobody authorized moved.txt: {outcome:?}"
     );
 }
@@ -186,7 +186,7 @@ async fn a_rewrite_of_a_call_the_caller_decided_denies_it() {
         let mut args = serde_json::json!({"path": "a.txt"});
         let outcome = set.gate(&ctx, "write", false, &mut args).await;
         assert!(
-            matches!(&outcome, GateOutcome::Denied(reason, ..) if reason.contains("the caller approved")),
+            matches!(&outcome, GateOutcome::Denied { reason, .. } if reason.contains("the caller approved")),
             "{decision:?}: {outcome:?}"
         );
         assert_eq!(
@@ -221,9 +221,11 @@ async fn the_settled_rewrite_is_announced_once_before_anyone_is_asked() {
     let seen = announced.clone();
     set.gate_announcing(
         &CapabilityContext::detached(),
-        "write",
-        true,
-        &mut args,
+        GateCall {
+            name: "write",
+            read_only: true,
+            args: &mut args,
+        },
         |settled| async move { seen.lock().expect("announced lock").push(settled) },
         |_| Ok(()),
     )
@@ -239,9 +241,11 @@ async fn the_settled_rewrite_is_announced_once_before_anyone_is_asked() {
     let seen = announced.clone();
     set.gate_announcing(
         &CapabilityContext::detached(),
-        "write",
-        true,
-        &mut args,
+        GateCall {
+            name: "write",
+            read_only: true,
+            args: &mut args,
+        },
         |settled| async move { seen.lock().expect("announced lock").push(settled) },
         |_| Ok(()),
     )
@@ -265,9 +269,11 @@ async fn gate_decoding(
 ) -> GateOutcome {
     set.gate_announcing(
         ctx,
-        "write",
-        false,
-        args,
+        GateCall {
+            name: "write",
+            read_only: false,
+            args,
+        },
         |_| std::future::ready(()),
         needs_path,
     )
@@ -315,7 +321,7 @@ async fn a_pure_gates_refusal_of_an_undecodable_call_still_wins() {
     )
     .await;
     assert!(
-        matches!(&outcome, GateOutcome::Denied(reason, ..) if reason == "refused first"),
+        matches!(&outcome, GateOutcome::Denied { reason, .. } if reason == "refused first"),
         "{outcome:?}"
     );
 }
@@ -357,7 +363,7 @@ async fn a_callers_deny_keeps_its_reason_for_an_undecodable_call() {
     });
     let outcome = gate_decoding(&set, &ctx, &mut serde_json::json!({})).await;
     assert!(
-        matches!(&outcome, GateOutcome::Denied(reason, ..) if reason == "the caller said no"),
+        matches!(&outcome, GateOutcome::Denied { reason, .. } if reason == "the caller said no"),
         "{outcome:?}"
     );
 }

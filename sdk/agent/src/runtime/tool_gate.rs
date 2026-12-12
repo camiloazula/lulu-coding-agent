@@ -1,4 +1,4 @@
-use super::capability_set::GateOutcome;
+use super::capability_set::{GateCall, GateOutcome};
 use super::open_run::OpenRun;
 use super::tool_dispatch::{tool_label, PreparedCall};
 use super::{Deps, RunEvent, TypedOutput};
@@ -57,28 +57,37 @@ pub(super) async fn authorize_tool_call<D: Deps, O: TypedOutput>(
                 |settled: &serde_json::Value| tool.map_or(Ok(()), |tool| tool.check_args(settled));
             runner
                 .capabilities
-                .gate_announcing(&context, name, read_only, call.args, announce, decodes)
+                .gate_announcing(
+                    &context,
+                    GateCall {
+                        name,
+                        read_only,
+                        args: call.args,
+                    },
+                    announce,
+                    decodes,
+                )
                 .await
         }
         None if read_only => GateOutcome::Allowed,
-        None => GateOutcome::Denied(
-            "no capability context available to authorize this writable tool \
-             (fail-safe deny)"
+        None => GateOutcome::Denied {
+            reason: "no capability context available to authorize this writable tool \
+                     (fail-safe deny)"
                 .to_string(),
-            Vec::new(),
-            None,
-        ),
+            risks: Vec::new(),
+            held: None,
+        },
     };
     tracing::Span::current().record(
         "approval.decision",
         match &outcome {
             GateOutcome::Allowed => "allow",
-            GateOutcome::Denied(..) => "deny",
+            GateOutcome::Denied { .. } => "deny",
             GateOutcome::Undecodable(_) => "undecodable",
             GateOutcome::Deferred(_) => "defer",
         },
     );
-    if let GateOutcome::Denied(_, risks, _) = &outcome {
+    if let GateOutcome::Denied { risks, .. } = &outcome {
         let whole = providers::trace_payloads_enabled();
         if let Some((rules, findings)) = span_findings(risks, whole) {
             let span = tracing::Span::current();
