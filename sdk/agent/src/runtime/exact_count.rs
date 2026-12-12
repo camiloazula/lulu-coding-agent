@@ -7,27 +7,25 @@ use std::time::Duration;
 
 use capabilities_core::budget::RequestCount;
 use capabilities_core::SessionState;
-use model::{CompletionRequest, Message, Model, Reasoning, ToolChoice, ToolDef};
+use model::{CompletionRequest, Model};
 
 /// How long a run waits for the engine's count before it decides on its own:
 /// the count is a nicety, never a stall.
 const EXACT_COUNT_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// Ask `model` for the exact size of a request of `messages` and `tools`
-/// (with the reasoning instruction `reasoning`, which changes how some providers
-/// render past reasoning), whose estimate before any correction is
-/// `estimate`, and rebase `count` on the answer. The messages are scrubbed
+/// Ask `model` for the exact size of `request` (its messages, its tools, and
+/// its reasoning instruction, which changes how some providers render past
+/// reasoning; callers ask with no `max_tokens` and `ToolChoice::Auto`), whose
+/// estimate before any correction is `estimate`, and rebase `count` on the
+/// answer. The messages are scrubbed
 /// first, with the session's own secrets when there is a session: a count
 /// request leaves the machine as a turn's does. `None` when the model has no
 /// count, or it fails, is late or answers nothing; after two such failures
 /// in a row the session stops asking for this model.
-#[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 pub(crate) async fn exact_count(
     model: &dyn Model,
     count: &RequestCount,
-    mut messages: Vec<Message>,
-    tools: Vec<ToolDef>,
-    reasoning: Option<Reasoning>,
+    mut request: CompletionRequest,
     estimate: usize,
     session: Option<&SessionState>,
 ) -> Option<usize> {
@@ -35,15 +33,8 @@ pub(crate) async fn exact_count(
         return None;
     }
     match session {
-        Some(state) => redaction::scrub_messages_for_session(&mut messages, state),
-        None => redaction::scrub_messages(&mut messages),
-    };
-    let request = CompletionRequest {
-        messages,
-        tools,
-        reasoning,
-        max_tokens: None,
-        tool_choice: ToolChoice::Auto,
+        Some(state) => redaction::scrub_messages_for_session(&mut request.messages, state),
+        None => redaction::scrub_messages(&mut request.messages),
     };
     let exact = tokio::time::timeout(EXACT_COUNT_TIMEOUT, model.count_tokens(&request))
         .await

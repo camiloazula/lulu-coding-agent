@@ -755,10 +755,7 @@ expect-too_many_arguments	sdk/agent/src/provider_ops/key_job/write.rs	1
 expect-too_many_arguments	sdk/agent/src/runtime/api.rs	1
 expect-too_many_arguments	sdk/agent/src/runtime/capability_set.rs	1
 expect-too_many_arguments	sdk/agent/src/runtime/context.rs	2
-expect-too_many_arguments	sdk/agent/src/runtime/exact_count.rs	1
 expect-too_many_arguments	sdk/agent/src/runtime/finish.rs	4
-expect-too_many_arguments	sdk/agent/src/runtime/iteration.rs	5
-expect-too_many_arguments	sdk/agent/src/runtime/request_cycle.rs	1
 expect-too_many_arguments	sdk/agent/src/runtime/stream.rs	1
 expect-too_many_arguments	sdk/agent/src/runtime/tool_calls.rs	3
 expect-too_many_arguments	sdk/agent/src/runtime/tool_dispatch.rs	4
@@ -895,7 +892,7 @@ foreign-impl	sdk/agent::AgentBundle	2
 foreign-impl	sdk/agent::FinishVeto	1
 foreign-impl	sdk/agent::NodeStatus	1
 foreign-impl	sdk/agent::Outcome	1
-foreign-impl	sdk/agent::Runner	17
+foreign-impl	sdk/agent::Runner	15
 foreign-impl	sdk/agent::RunnerBuilder	1
 foreign-impl	sdk/agent::StreamFilter	1
 foreign-impl	sdk/agent::Trace	1
@@ -1018,7 +1015,6 @@ long-file	clients/cli/src/panels/sheet/render.rs	1
 long-file	sdk/agent/src/bundle.rs	1
 long-file	sdk/agent/src/conversation.rs	1
 long-file	sdk/agent/src/runtime/capability_set.rs	1
-long-file	sdk/agent/src/runtime/iteration.rs	1
 long-file	sdk/agent/src/runtime/tool_calls.rs	1
 long-file	sdk/agent/src/session.rs	1
 long-file	sdk/agent/src/turn/trace/facts.rs	1
