@@ -12,6 +12,9 @@ use std::ops::Range;
 
 use crate::paste;
 
+mod sent_history;
+pub use sent_history::{Newer, Recalled, SentHistory, SENT_HISTORY_CAP};
+
 /// A chip in typed text: what it stands for and its number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Chip {

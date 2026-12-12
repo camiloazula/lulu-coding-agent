@@ -212,7 +212,10 @@ down, which is the proof it moved rather than changed.
   (`turn::diff`) and the detail view's behaviour (`turn::detail`).
 - **Typed text** (`agent::typed`, `agent::paste`, `agent::field`,
   `agent::choices`): which characters of a line are a command, a path, an
-  image chip or a held paste; what a long paste is swapped for when sent; a
+  image chip or a held paste; what a long paste is swapped for when sent; the
+  messages sent that `↑` and `↓` walk, with the attachments each brings back
+  (`typed::SentHistory`: a repeat of the newest is kept once, the last 2,000
+  are kept; the TUI's composer walks it, the app's keeps its own list); a
   one-line field edited around its caret (a sheet's filter and field editor,
   the detail view's search); the effort groups and their
   locked rows; `agent::commands::fuzzy`, the palette's matching;

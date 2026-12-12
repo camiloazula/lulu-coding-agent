@@ -413,7 +413,7 @@ expect-min_ident_chars	clients/cli/src/app/question/tests.rs	1
 expect-min_ident_chars	clients/cli/src/app/reflow.rs	3
 expect-min_ident_chars	clients/cli/src/app/state.rs	2
 expect-min_ident_chars	clients/cli/src/app/state/effort.rs	1
-expect-min_ident_chars	clients/cli/src/app/state/input.rs	3
+expect-min_ident_chars	clients/cli/src/app/state/input.rs	2
 expect-min_ident_chars	clients/cli/src/app/state/tests.rs	1
 expect-min_ident_chars	clients/cli/src/engine_check.rs	1
 expect-min_ident_chars	clients/cli/src/events/config_reload.rs	1

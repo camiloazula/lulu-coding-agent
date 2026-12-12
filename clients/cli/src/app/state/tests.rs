@@ -115,7 +115,7 @@ fn take_attachments_keeps_only_surviving_chips_and_clears() {
 fn recalling_a_history_entry_brings_its_images_back_once() {
     let mut app = test_app();
     app.keep_images_in_history("look [Image #4]", vec![img(4)]);
-    assert_eq!(app.composer.input_history, ["look [Image #4]"]);
+    assert_eq!(app.composer.history.entries(), ["look [Image #4]"]);
 
     app.history_up();
     app.history_up();
@@ -131,9 +131,10 @@ fn the_history_cap_forgets_the_images_of_the_entries_it_drops() {
     app.seed_input_history((0..2_000).map(|n| format!("prompt {n}")).collect());
     assert!(!app
         .composer
-        .input_history
+        .history
+        .entries()
         .contains(&"look [Image #4]".to_string()));
-    assert!(app.composer.history_images.is_empty());
+    assert!(!app.composer.history.has_attachments());
 }
 
 #[test]
