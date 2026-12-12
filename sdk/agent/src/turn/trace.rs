@@ -70,6 +70,8 @@ mod nodes;
 mod record;
 mod saved;
 mod sent;
+mod sent_page;
+mod sent_store;
 mod summary;
 mod walk;
 
@@ -90,10 +92,9 @@ use nodes::{live, saved};
 use record::PartKind;
 pub(super) use record::TraceLog;
 pub(super) use sent::SentLedger;
-pub use sent::{
-    DiffSection, PageRead, PageTab, PromptFacts, RowFold, RowGroup, SentOrigin, SentPiece,
-    SentWith, KEPT_BYTES,
-};
+pub use sent::{PromptFacts, SentOrigin};
+pub use sent_page::{DiffSection, PageRead, PageTab, RowFold, RowGroup, SentPiece, SentWith};
+pub use sent_store::KEPT_BYTES;
 
 pub(in crate::turn) use saved::Restored;
 pub use saved::{
