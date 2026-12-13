@@ -21,7 +21,7 @@ char-boundary	capabilities/io/src/tools/jobs.rs	1
 char-boundary	capabilities/mcp/src/tools.rs	1
 char-boundary	capabilities/permission/src/auto.rs	1
 char-boundary	capabilities/skills/src/skill.rs	1
-char-boundary	capabilities/tool-search/src/lib.rs	1
+char-boundary	capabilities/tool-search/src/tools/tool_search.rs	1
 char-boundary	clients/app/src/views/composer.rs	1
 char-boundary	clients/app/src/views/transcript/frame.rs	1
 char-boundary	clients/cli/src/turn/render.rs	1
@@ -227,7 +227,6 @@ expect-min_ident_chars	capabilities/memory/src/identity.rs	1
 expect-min_ident_chars	capabilities/memory/src/lookup.rs	1
 expect-min_ident_chars	capabilities/memory/src/tests.rs	1
 expect-min_ident_chars	capabilities/permission/src/auto.rs	1
-expect-min_ident_chars	capabilities/permission/src/lib.rs	1
 expect-min_ident_chars	capabilities/permission/src/modes.rs	4
 expect-min_ident_chars	capabilities/permission/src/policy/reach.rs	4
 expect-min_ident_chars	capabilities/permission/src/policy/reach/tests.rs	1
@@ -249,8 +248,7 @@ expect-min_ident_chars	capabilities/plugins/tests/turns.rs	1
 expect-min_ident_chars	capabilities/sanitizer/src/answer.rs	3
 expect-min_ident_chars	capabilities/skills/src/capability.rs	1
 expect-min_ident_chars	capabilities/skills/src/use_skill.rs	1
-expect-min_ident_chars	capabilities/tool-search/src/lib.rs	7
-expect-min_ident_chars	capabilities/tool-search/src/tests.rs	1
+expect-min_ident_chars	capabilities/tool-search/src/capability/tests.rs	1
 expect-min_ident_chars	capabilities/vision/src/analyze.rs	2
 expect-min_ident_chars	capabilities/web-fetch/src/content.rs	1
 expect-min_ident_chars	capabilities/web-fetch/src/fetch.rs	2
@@ -906,7 +904,7 @@ long-file	capabilities/plugins/tests/web_search_alias.rs	1
 long-file	capabilities/skills/src/discovery.rs	1
 long-file	capabilities/skills/src/ops.rs	1
 long-file	capabilities/skills/src/tests.rs	1
-long-file	capabilities/tool-search/src/tests.rs	1
+long-file	capabilities/tool-search/src/capability/tests.rs	1
 long-file	capabilities/workspace-context/src/tests.rs	1
 long-file	clients/acp/src/commands/handlers.rs	1
 long-file	clients/acp/src/history.rs	1

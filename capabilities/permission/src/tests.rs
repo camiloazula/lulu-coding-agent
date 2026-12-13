@@ -2,8 +2,10 @@
 
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
-use capabilities_core::DeniedApproval;
-use model::ApprovalProvider;
+use async_trait::async_trait;
+use capabilities_core::{CapabilityContext, DeniedApproval, ToolGate, ToolGates};
+use model::{ApprovalDecision, ApprovalProvider, Decision, RiskFinding};
+use serde_json::Value;
 
 mod addresses;
 mod auto;

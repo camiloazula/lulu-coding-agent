@@ -15,7 +15,7 @@ convention (`sdk/config/src/schema/profile.rs`).
 `ApprovalProvider` asks and `ApprovalDecision` answers
 (`sdk/model/src/approval.rs`).
 Also used for: `Slot("approval")`, the permission capability's slot
-(`capabilities/permission/src/lib.rs`, `PermissionCapability::kind`).
+(`capabilities/permission/src/capability.rs`, `PermissionCapability::kind`).
 
 **backend**: the part behind an interface: the HTTP backends (`sdk/providers`),
 io's file system and shell, and memory's store, `BackendKind`
@@ -139,7 +139,7 @@ answered by `Agent::handle_busy_op` (`sdk/agent/src/session/busy.rs`). It is
 not the run loop, which drives one run (`sdk/agent/src/runtime/run_loop.rs`).
 
 **permission**: the policy that decides whether a call runs:
-`PermissionCapability` (`capabilities/permission/src/lib.rs`) fills the
+`PermissionCapability` (`capabilities/permission/src/capability.rs`) fills the
 approval slot and reads each call with the mode and the guards.
 Also used for: the TUI's `/permissions` sheet, which sets the mode only
 (`PermissionsSheet`, `clients/cli/src/panels/settings.rs`).

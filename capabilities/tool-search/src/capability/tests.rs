@@ -1,5 +1,13 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
+use std::collections::HashSet;
+
+use model::ToolDef;
+
+use crate::tools::tool_search::{
+    query_words, short_desc, tokens, word_matches, MAX_LOADED_PER_SEARCH, MAX_NAMED,
+    MAX_QUERY_WORDS,
+};
 
 fn def(name: &str, deferred: bool) -> ToolDef {
     let d = ToolDef::new(name, format!("desc for {name}"), serde_json::json!({}));
