@@ -4,6 +4,7 @@
 //! a frame lays out is the boards'.
 
 mod lists;
+mod pinned_for_6b;
 mod redraw;
 mod sessions;
 mod sidebar;
