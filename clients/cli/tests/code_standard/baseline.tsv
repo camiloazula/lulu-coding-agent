@@ -887,8 +887,6 @@ long-file	capabilities/io/src/tools/text_search.rs	1
 long-file	capabilities/io/src/tools/worktrees.rs	1
 long-file	capabilities/mcp/src/capability.rs	1
 long-file	capabilities/mcp/src/manager.rs	1
-long-file	capabilities/mcp/src/tests/names.rs	1
-long-file	capabilities/mcp/src/tests/secrets.rs	1
 long-file	capabilities/memory/src/tests.rs	1
 long-file	capabilities/permission/src/policy.rs	1
 long-file	capabilities/permission/src/policy/scripts/justfile.rs	1
@@ -905,7 +903,6 @@ long-file	capabilities/plugins/tests/web_search_alias.rs	1
 long-file	capabilities/skills/src/discovery.rs	1
 long-file	capabilities/skills/src/ops.rs	1
 long-file	capabilities/skills/src/tests.rs	1
-long-file	capabilities/tool-search/src/capability/tests.rs	1
 long-file	capabilities/workspace-context/src/tests.rs	1
 long-file	clients/acp/src/commands/handlers.rs	1
 long-file	clients/acp/src/history.rs	1
