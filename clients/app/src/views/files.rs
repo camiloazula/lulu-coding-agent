@@ -21,11 +21,11 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, StyledText, Window,
 };
 
-use super::{composer_list, Workspace};
+use super::{composer_list, SessionView};
 use crate::icons::Chrome;
 use crate::theme::{mono, tokens, Slot, Tokens, Type as _, STRONG};
 
-impl Workspace {
+impl SessionView {
     /// Whether the list shows now.
     pub fn files_open(&self) -> bool {
         self.composer.files.is_open()
@@ -203,9 +203,9 @@ fn position_of(done: &Completion) -> Position {
 /// The list over the composer, while it is up.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
-    ws: &Workspace,
+    ws: &SessionView,
     window: &Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
     if !ws.files_open() {
         return None;
@@ -238,7 +238,7 @@ fn row(
     at: usize,
     focused: bool,
     t: &Tokens,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let icon = if pick.is_dir {
         Chrome::Folder

@@ -20,7 +20,7 @@ use gpui_kit::{
 
 use super::column::COLUMN_MARGIN;
 use super::composer::Which;
-use super::Workspace;
+use super::SessionView;
 use crate::icons::{Chrome, Glyph};
 use crate::keymap::Act;
 use crate::popovers;
@@ -86,7 +86,7 @@ impl Setup {
     }
 }
 
-impl Workspace {
+impl SessionView {
     /// A row of the workspace menu was chosen: Open project… does what `⌘O`
     /// does, another workspace takes the empty session.
     pub(super) fn workspace_chosen(
@@ -168,9 +168,9 @@ impl Workspace {
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
-    ws: &Workspace,
+    ws: &SessionView,
     t: &Tokens,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
     let setup = ws.welcome().setup();
     let folder = setup.folder()?;

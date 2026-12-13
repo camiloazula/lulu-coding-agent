@@ -1,6 +1,6 @@
 //! The Terminal tab (`docs/design/app.md` §14): the pane open on it, its grid
 //! a `Term` fed a fixed byte fixture in place of a shell
-//! (`Workspace::feed_terminal`), so the board is the same on every run: a
+//! (`SessionView::feed_terminal`), so the board is the same on every run: a
 //! prompt, `ls` and `git log` in colour, the sixteen colours as text and as
 //! swatches, a 256-colour strip and a truecolor ramp, the styles, and the
 //! cursor after a prompt. The sixteen follow the theme (dark and light differ),

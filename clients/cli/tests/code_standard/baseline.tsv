@@ -824,9 +824,9 @@ expect-too_many_lines	sdk/shell-syntax/src/shell_line.rs	1
 expect-too_many_lines	sdk/tool-macro/src/lib.rs	1
 foreign-impl	clients/acp::AcpState	7
 foreign-impl	clients/app::Look	1
+foreign-impl	clients/app::SessionView	19
 foreign-impl	clients/app::SettingsSheet	12
 foreign-impl	clients/app::Shell	8
-foreign-impl	clients/app::Workspace	19
 foreign-impl	clients/cli::App	12
 foreign-impl	clients/cli::ProviderForm	1
 foreign-impl	clients/cli::Sheet	1

@@ -262,7 +262,7 @@ Part of [the app design](../app.md).
   button is a square Stop while a turn runs (§9.1), and `esc` stops too. The light starts at the first
   letter each time the word changes and stops while a question waits. Messages
   queued behind the turn are rows under it with edit (the text goes back to
-  the composer, ahead of what is typed) and remove. `Workspace::queue_message`
+  the composer, ahead of what is typed) and remove. `SessionView::queue_message`
   holds one, and the composer sends the queue when the turn ends.
 - **Nothing animates on a frame callback, but the running line, the critter and
   the neurons.** The ring, the light and the clocks move with one 80 ms tick of
@@ -283,7 +283,7 @@ Part of [the app design](../app.md).
 - **ast-grep.** `capability-io` pins ast-grep at exactly `=0.45.2`, the last
   release asking for tree-sitter ^0.26.3 (0.45.3 and later ask for ^0.27.0).
 - **Scripted sessions.** A window on a held clock does not tick, and
-  `Workspace::advance_clock` lets a script give its steps the times a board
+  `SessionView::advance_clock` lets a script give its steps the times a board
   reads, so the screenshots are the same on every run. The tests assert on
   the rows by id, on their `aria` label, value and expanded state, and on what
   a click does.

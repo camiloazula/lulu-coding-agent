@@ -16,7 +16,7 @@ use gpui_kit::{
 };
 use lulu_app::facts::Facts;
 use lulu_app::keymap::{Act, Do};
-use lulu_app::views::{Link, Which, Workspace};
+use lulu_app::views::{Link, SessionView, Which};
 
 /// How a command is asked for.
 #[derive(Clone, Copy, Debug)]
@@ -31,7 +31,10 @@ enum Route {
 
 const ROUTES: [Route; 3] = [Route::Composer, Route::Palette, Route::Menu];
 
-fn window(cx: &mut HeadlessAppContext, folder: PathBuf) -> (WindowHandle<Root>, Entity<Workspace>) {
+fn window(
+    cx: &mut HeadlessAppContext,
+    folder: PathBuf,
+) -> (WindowHandle<Root>, Entity<SessionView>) {
     window_with(cx, folder, None)
 }
 
@@ -39,7 +42,7 @@ fn window_with(
     cx: &mut HeadlessAppContext,
     folder: PathBuf,
     link: Option<Link>,
-) -> (WindowHandle<Root>, Entity<Workspace>) {
+) -> (WindowHandle<Root>, Entity<SessionView>) {
     cx.update(|cx| {
         lulu_app::keymap::bind(cx);
         lulu_app::views::on_app_action(cx);
@@ -52,7 +55,7 @@ fn window_with(
             size(px(lulu_app::WINDOW_SIZE.0), px(lulu_app::WINDOW_SIZE.1)),
             |window, cx| {
                 let workspace = cx.new(|cx| {
-                    let mut ws = Workspace::new(link, None, facts, folder, window, cx);
+                    let mut ws = SessionView::new(link, None, facts, folder, window, cx);
                     ws.hold_clock_still();
                     ws
                 });
@@ -94,7 +97,7 @@ fn has(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, id: impl Into<El
 fn ask(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
-    ws: &Entity<Workspace>,
+    ws: &Entity<SessionView>,
     builtin: Builtin,
     route: Route,
 ) {
@@ -125,11 +128,11 @@ fn ask(
     }
 }
 
-fn saying(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> Option<String> {
+fn saying(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> Option<String> {
     cx.update(|cx| ws.read(cx).saying(cx))
 }
 
-fn turns(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> usize {
+fn turns(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> usize {
     cx.update(|cx| ws.read(cx).conversation.turns().len())
 }
 
@@ -140,7 +143,7 @@ fn text(data: &str) -> AgentEvent {
 }
 
 /// A turn that said `answer` and ended.
-fn answered(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>, answer: &[AgentEvent]) {
+fn answered(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>, answer: &[AgentEvent]) {
     cx.update(|cx| {
         ws.update(cx, |ws, cx| {
             ws.begin_turn("what is it?", cx);
@@ -806,7 +809,7 @@ pub(crate) fn then_run_them_live(
     cx: &mut HeadlessAppContext,
     handle: gpui_kit::AnyWindowHandle,
     shell: &Entity<lulu_app::views::Shell>,
-    ws: &Entity<Workspace>,
+    ws: &Entity<SessionView>,
 ) {
     let wait = |cx: &mut HeadlessAppContext,
                 what: &str,

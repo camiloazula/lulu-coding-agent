@@ -16,7 +16,7 @@ use lulu_app::bridge::Bridge;
 use lulu_app::notify::Recorder;
 use lulu_app::settings::Saver;
 use lulu_app::views::settings::{self, Show};
-use lulu_app::views::{Env, Shell, Tab, Workspace};
+use lulu_app::views::{Env, SessionView, Shell, Tab};
 use lulu_app::window_state::{WindowState, FILE};
 
 use super::sessions::session;
@@ -29,7 +29,7 @@ pub(crate) fn launch(
     env: Option<Env>,
     state: WindowState,
     folder: &Path,
-) -> (WindowHandle<Root>, Entity<Shell>, Entity<Workspace>) {
+) -> (WindowHandle<Root>, Entity<Shell>, Entity<SessionView>) {
     let mut out = None;
     let handle = cx
         .open_window(size(px(1440.), px(900.)), |window, cx| {

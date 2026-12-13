@@ -41,7 +41,7 @@ fn enter_queues_while_a_turn_runs(cx: &mut TestAppContext) {
     enter(&session, cx, "third");
     assert_eq!(queued(&session, cx), ["second", "third"]);
     assert_eq!(said(&session, cx), ["first"]);
-    assert_eq!(session.read(cx, super::super::Workspace::draft), "");
+    assert_eq!(session.read(cx, super::super::SessionView::draft), "");
 }
 
 #[gpui::test]
@@ -98,11 +98,11 @@ fn edit_queued_takes_a_message_back_unless_a_draft_is_written(cx: &mut TestAppCo
     // With nothing written, the message comes back to the composer.
     session.update(cx, |ws, window, cx| ws.edit_queued(0, window, cx));
     assert_eq!(queued(&session, cx), ["third"]);
-    assert_eq!(session.read(cx, super::super::Workspace::draft), "second");
+    assert_eq!(session.read(cx, super::super::SessionView::draft), "second");
     // With a draft, it leaves the queue for the history, and the draft stays.
     session.update(cx, |ws, window, cx| ws.edit_queued(0, window, cx));
     assert!(queued(&session, cx).is_empty());
-    assert_eq!(session.read(cx, super::super::Workspace::draft), "second");
+    assert_eq!(session.read(cx, super::super::SessionView::draft), "second");
     assert_eq!(
         session.read(cx, |ws, cx| ws.composer.transient(ws, cx)),
         Some("Your draft is kept; the message is in your history.".to_string())

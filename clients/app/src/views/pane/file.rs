@@ -27,7 +27,7 @@ use super::Tab;
 use crate::icons::Chrome;
 use crate::theme::{self, space, Slot, Tokens, Type as _};
 use crate::views::transcript::{icon_button, language_of, open_in_editor, openable};
-use crate::views::Workspace;
+use crate::views::SessionView;
 
 /// The most a file may hold to be shown: past it the editor's layout and
 /// the parse are more than a look at a file is worth.
@@ -180,7 +180,7 @@ impl Viewer {
         path: &str,
         line: Option<usize>,
         window: &mut Window,
-        cx: &mut Context<Workspace>,
+        cx: &mut Context<SessionView>,
     ) -> Self {
         let shown = match read(workspace, path) {
             Read::Problem { why, there } => Shown::Problem { why, there },
@@ -349,7 +349,7 @@ impl OpenFiles {
     }
 }
 
-impl Workspace {
+impl SessionView {
     /// A click on a path in the transcript: the pane on that file's tab, at
     /// `line` (from 1) when the link named one. A file already open is read
     /// again in its own tab; another gets a tab after the last.
@@ -448,7 +448,7 @@ pub(super) struct FileFind {
     _events: Subscription,
 }
 
-impl Workspace {
+impl SessionView {
     /// The Files tab's search field, made the first time the tab draws it.
     pub(super) fn ensure_file_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.pane.files.find().is_some() {
@@ -595,7 +595,7 @@ impl Workspace {
 /// `surface` with a `line` border. A sub-tab keeps its width: a row longer
 /// than the pane scrolls.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn strip(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
+fn strip(ws: &SessionView, t: &Tokens, cx: &mut Context<SessionView>) -> AnyElement {
     let t = *t;
     let files = ws
         .pane
@@ -665,10 +665,10 @@ fn strip(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement 
 /// breadcrumb with Open in editor, and the code under it.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn tab(
-    ws: &mut Workspace,
+    ws: &mut SessionView,
     window: &mut Window,
     t: &Tokens,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let t = *t;
     let mono = theme::mono(cx);
@@ -795,7 +795,7 @@ fn reveal_step(
     editor: &Entity<EditorState>,
     step: Reveal,
     size: theme::TextSize,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> Option<Reveal> {
     editor
         .update(cx, |state, cx| {

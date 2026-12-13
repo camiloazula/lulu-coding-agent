@@ -19,7 +19,7 @@ use super::commit::Commit;
 use super::{Asking, Compared, Tab};
 use crate::review::{self, ChangeRow};
 use crate::views::transcript::open_in_editor;
-use crate::views::Workspace;
+use crate::views::SessionView;
 
 /// A revert or a commit asked during a model turn, held until it ends: the
 /// step the window adds when one starts would join the turn it is added in
@@ -508,7 +508,7 @@ impl Changes {
     }
 }
 
-impl Workspace {
+impl SessionView {
     /// Follow the session's record, once for each session the window shows:
     /// ask to hear of every change to it, then read it, so the list is whole
     /// and nothing that happens after is missed (the agent takes the two in

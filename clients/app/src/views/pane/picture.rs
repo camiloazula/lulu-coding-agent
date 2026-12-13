@@ -13,15 +13,15 @@ use gpui_kit::{
 
 use crate::pictures::{Picture, Size, Slot};
 use crate::theme::{self, Tokens, Type as _};
-use crate::views::Workspace;
+use crate::views::SessionView;
 
 /// The tab's body while an image is open.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn tab(
-    ws: &mut Workspace,
+    ws: &mut SessionView,
     picture: &Picture,
     t: &Tokens,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let t = *t;
     let slot = ws

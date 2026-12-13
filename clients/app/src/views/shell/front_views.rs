@@ -11,7 +11,7 @@ use gpui_kit::{
 use super::super::live_mark::LiveMark;
 use super::super::neurons::Neurons;
 use super::super::run_line::{self, RunLine};
-use super::super::Workspace;
+use super::super::SessionView;
 use super::Shell;
 
 /// The three views over and under the session in front.
@@ -105,7 +105,7 @@ impl FrontViews {
     }
 
     /// The three follow `front`, the session in front.
-    pub(super) fn follow(&self, front: Option<Entity<Workspace>>, cx: &mut App) {
+    pub(super) fn follow(&self, front: Option<Entity<SessionView>>, cx: &mut App) {
         self.line
             .update(cx, |line, cx| line.follow(front.clone(), cx));
         self.mark

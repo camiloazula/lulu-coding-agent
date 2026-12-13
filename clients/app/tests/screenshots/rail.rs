@@ -12,7 +12,7 @@ use agent::AgentEvent;
 use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{px, Bounds, Entity, HeadlessAppContext, Pixels, WindowHandle};
-use lulu_app::views::{Tab, View, Workspace};
+use lulu_app::views::{SessionView, Tab, View};
 
 use super::boards::{capture, done, open, play, repo, run, text, wait, Beat};
 use super::trace::{
@@ -49,7 +49,7 @@ const PROMPTS: [&str; 5] = [
 
 /// A window `width` wide on a held clock with five turns: two that ended, one
 /// that failed, one that ended, and one that runs, on the conversation.
-fn session(cx: &mut HeadlessAppContext, width: f32) -> (WindowHandle<Root>, Entity<Workspace>) {
+fn session(cx: &mut HeadlessAppContext, width: f32) -> (WindowHandle<Root>, Entity<SessionView>) {
     let mut ws = None;
     let handle = open(cx, width, repo(), &mut ws);
     let ws = ws.unwrap();
@@ -68,13 +68,18 @@ fn session(cx: &mut HeadlessAppContext, width: f32) -> (WindowHandle<Root>, Enti
     (handle, ws)
 }
 
-fn view(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, ws: &Entity<Workspace>, on: View) {
+fn view(
+    cx: &mut HeadlessAppContext,
+    handle: WindowHandle<Root>,
+    ws: &Entity<SessionView>,
+    on: View,
+) {
     cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(on, cx)));
     render(cx, handle);
 }
 
 /// The turn the rail marks as current.
-fn current(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> usize {
+fn current(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> usize {
     cx.update(|cx| ws.read(cx).rail_state().seen().expect("drawn").current)
 }
 
@@ -317,7 +322,7 @@ pub(crate) fn chat_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 const LONG: usize = 140;
 
 /// A window on `LONG` short turns that ended, on the conversation.
-fn long_session(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Entity<Workspace>) {
+fn long_session(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Entity<SessionView>) {
     let mut ws = None;
     let handle = open(cx, 1440., repo(), &mut ws);
     let ws = ws.unwrap();

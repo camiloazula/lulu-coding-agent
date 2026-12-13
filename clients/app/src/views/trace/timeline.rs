@@ -30,7 +30,7 @@ use super::geometry::{self, Metrics, Pan, Plane, Zoom};
 use super::lanes::{tone, BAR_FLOOR};
 use super::Drawn;
 use crate::theme::{space, Slot, Type as _};
-use crate::views::Workspace;
+use crate::views::SessionView;
 
 /// The strip's lanes, top to bottom: your message is where a turn's block
 /// begins, so it has none.
@@ -510,7 +510,7 @@ struct Laid {
 }
 
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn lay(ws: &mut Workspace, track_w: f32) -> Option<Laid> {
+fn lay(ws: &mut SessionView, track_w: f32) -> Option<Laid> {
     let drawn = ws.trace.placing.drawn()?;
     let (pan, view) = (ws.trace.pan?, ws.trace.placing.seen()?);
     let turns = drawn.turns.clone();
@@ -529,7 +529,7 @@ fn lay(ws: &mut Workspace, track_w: f32) -> Option<Laid> {
     })
 }
 
-impl Workspace {
+impl SessionView {
     /// A press on the strip's track at `x` (window pixels), on the node `on`
     /// of a bar or on the ground. What it is waits for the pointer: let go
     /// where it was pressed, a click (on a bar it chooses the node; on the
@@ -675,7 +675,7 @@ fn name(turn: &TraceTurn, w: f32) -> String {
 /// the pointer, so the reader learns it is there before it is needed.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement> {
+pub(super) fn render(ws: &mut SessionView, cx: &mut Context<SessionView>) -> Option<AnyElement> {
     let t = *crate::theme::tokens(cx);
     let drawn: &Drawn = ws.trace.placing.drawn()?;
     let ghost = drawn.turns.len() < LEAST_TURNS;

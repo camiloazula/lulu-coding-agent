@@ -23,7 +23,7 @@ use lulu_app::facts::Facts;
 use lulu_app::notify::{Kind, Record, Recorder};
 use lulu_app::sessions::SessionRow;
 use lulu_app::settings::Saver;
-use lulu_app::views::{Env, Link, Shell, Workspace};
+use lulu_app::views::{Env, Link, SessionView, Shell};
 use lulu_app::window_state::WindowState;
 use serde_json::json;
 
@@ -119,9 +119,9 @@ pub(crate) fn session(
     path: &Path,
     id: Option<&str>,
     link: Option<Link>,
-) -> Entity<Workspace> {
+) -> Entity<SessionView> {
     cx.new(|cx| {
-        let mut ws = Workspace::new(link, None, facts(), path.to_path_buf(), window, cx);
+        let mut ws = SessionView::new(link, None, facts(), path.to_path_buf(), window, cx);
         ws.hold_clock_still();
         ws.set_sessions(Vec::new(), id.map(str::to_string));
         ws
@@ -215,7 +215,7 @@ pub(crate) fn bridge_question(approval_id: u64) -> Vec<AgentEvent> {
 pub(crate) struct Rig {
     pub(crate) handle: WindowHandle<Root>,
     pub(crate) shell: Entity<Shell>,
-    pub(crate) sessions: Vec<Entity<Workspace>>,
+    pub(crate) sessions: Vec<Entity<SessionView>>,
     pub(crate) record: Rc<RefCell<Record>>,
 }
 
@@ -227,7 +227,7 @@ pub(crate) fn rig(
     front: usize,
     active: bool,
     real: Option<Env>,
-    wire: impl FnOnce(&mut Window, &mut App) -> Vec<Entity<Workspace>>,
+    wire: impl FnOnce(&mut Window, &mut App) -> Vec<Entity<SessionView>>,
 ) -> Rig {
     let recorder = Recorder::default();
     let record = Rc::clone(&recorder.0);
@@ -1446,7 +1446,7 @@ pub(crate) fn then_two_workspaces(
         })
     });
     cx.update(|cx| {
-        let turn = |ws: &Entity<Workspace>| {
+        let turn = |ws: &Entity<SessionView>| {
             ws.read(cx)
                 .conversation
                 .turns()

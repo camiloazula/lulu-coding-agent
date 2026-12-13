@@ -44,7 +44,7 @@ pub(in crate::views) use self::appearance::{put_in_force, stepped};
 pub use self::index::{Needs, Place, Spot};
 use self::kit::{Reach, Tone};
 use super::shell::{self, Close, SECTIONS_WIDTH};
-use super::{Link, Workspace};
+use super::{Link, SessionView};
 use crate::bridge::Bridge;
 use crate::icons::Page;
 use crate::sections::{Group, Section};
@@ -67,13 +67,13 @@ impl Global for Integrations {}
 #[derive(Clone)]
 pub struct Hub {
     pub link: Link,
-    pub workspace: Option<WeakEntity<Workspace>>,
+    pub workspace: Option<WeakEntity<SessionView>>,
 }
 
 impl Global for Hub {}
 
 /// A session came to the front: Settings may reach the app through it.
-pub(super) fn register(link: &Link, workspace: WeakEntity<Workspace>, cx: &mut App) {
+pub(super) fn register(link: &Link, workspace: WeakEntity<SessionView>, cx: &mut App) {
     cx.set_global(Hub {
         link: link.clone(),
         workspace: Some(workspace),
@@ -90,7 +90,7 @@ pub struct Backend {
     pub op_tx: Option<tokio::sync::mpsc::Sender<AgentOp>>,
     pub integrations: Option<Integrations>,
     /// The session in front, whose tray follows a saved change.
-    pub workspace: Option<WeakEntity<Workspace>>,
+    pub workspace: Option<WeakEntity<SessionView>>,
     /// The Lulu home as the UI names it (`~/.lulu`).
     pub home: String,
 }

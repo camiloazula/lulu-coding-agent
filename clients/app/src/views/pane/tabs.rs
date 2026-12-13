@@ -15,7 +15,7 @@ use super::widgets::{self, search_box, Named};
 use super::{changes, Tab};
 use crate::icons::Chrome;
 use crate::theme::{space, text_width_in, Slot, Tokens, Type as _};
-use crate::views::Workspace;
+use crate::views::SessionView;
 
 /// The controls over the step, between the tabs and the step's row: the
 /// search field (always there, like the sessions' one), copy, then the
@@ -24,10 +24,10 @@ use crate::views::Workspace;
 /// steps` over an image. On the Changes tab: Revert all… and Commit N
 /// files…, what is done to every file. An empty tab has nothing to act on.
 pub(super) fn toolbar(
-    ws: &Workspace,
+    ws: &SessionView,
     around: Option<(bool, bool)>,
     look: &Tokens,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
     if ws.pane.tab == Tab::Terminal {
         return None;
@@ -116,7 +116,11 @@ pub(super) fn toolbar(
 
 /// The Files tab's toolbar, as the Steps tab's: the search field for the
 /// file shown, copy it, and the previous and the next file.
-fn file_toolbar(ws: &Workspace, look: &Tokens, cx: &mut Context<Workspace>) -> Option<AnyElement> {
+fn file_toolbar(
+    ws: &SessionView,
+    look: &Tokens,
+    cx: &mut Context<SessionView>,
+) -> Option<AnyElement> {
     let at = ws.pane.files.front()?;
     let count = ws.pane.files.len();
     let field: AnyElement = match ws.pane.files.find() {
@@ -250,7 +254,7 @@ pub(super) fn tabs(
     room: f32,
     look: &Tokens,
     window: &Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> impl IntoElement {
     let look = *look;
     let [steps, changes, files] = counts;

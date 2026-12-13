@@ -65,7 +65,7 @@ use gpui_kit::{
 };
 
 use super::transcript::DiffBlock;
-use super::Workspace;
+use super::SessionView;
 use crate::pictures::Picture;
 use crate::theme::{tokens, Slot, TextSize, Tokens, Type as _};
 
@@ -261,7 +261,7 @@ pub struct Pane {
 }
 
 impl Pane {
-    pub(super) fn new(cx: &mut Context<Workspace>) -> Self {
+    pub(super) fn new(cx: &mut Context<SessionView>) -> Self {
         Self {
             focus: cx.focus_handle(),
             open: false,
@@ -346,7 +346,7 @@ impl Pane {
     }
 
     /// `↑` `↓` on the Steps tab: scroll the content a row, never past its end.
-    fn scroll_by(&mut self, rows: f32, cx: &mut Context<Workspace>) {
+    fn scroll_by(&mut self, rows: f32, cx: &mut Context<SessionView>) {
         let scroll = &self.scroll;
         let mut at = scroll.offset();
         let last = scroll.max_offset().y;
@@ -356,7 +356,7 @@ impl Pane {
     }
 
     /// `/`: the keyboard in the search field, which is always on the toolbar.
-    fn open_find(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+    fn open_find(&mut self, window: &mut Window, cx: &mut Context<SessionView>) {
         if self.tab != Tab::Steps {
             return;
         }
@@ -369,7 +369,7 @@ impl Pane {
     }
 
     /// The search field, made the first time the Steps tab draws it.
-    fn ensure_find(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+    fn ensure_find(&mut self, window: &mut Window, cx: &mut Context<SessionView>) {
         if self.find.is_some() {
             return;
         }
@@ -397,7 +397,7 @@ impl Pane {
 
     /// `esc` in the search field: clear it and give the keys back to the
     /// pane, as the sessions' search does. The field stays.
-    fn close_find(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+    fn close_find(&mut self, window: &mut Window, cx: &mut Context<SessionView>) {
         if let Some(find) = self.find.as_mut() {
             find.search = Search::default();
             find.input
@@ -429,7 +429,7 @@ impl Pane {
     }
 
     /// The Changes tab's filter, made the first time the tab draws it.
-    fn ensure_filter(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+    fn ensure_filter(&mut self, window: &mut Window, cx: &mut Context<SessionView>) {
         if self.filter.is_some() {
             return;
         }
@@ -451,7 +451,7 @@ impl Pane {
     }
 
     /// `/` on the Changes tab: the keyboard in the filter.
-    fn focus_filter(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+    fn focus_filter(&mut self, window: &mut Window, cx: &mut Context<SessionView>) {
         self.ensure_filter(window, cx);
         if let Some(filter) = &self.filter {
             filter.input.update(cx, |state, cx| state.focus(window, cx));
@@ -460,7 +460,7 @@ impl Pane {
     }
 
     /// `esc` in the filter: clear it and give the keys back to the pane.
-    fn clear_filter(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+    fn clear_filter(&mut self, window: &mut Window, cx: &mut Context<SessionView>) {
         if let Some(filter) = self.filter.as_mut() {
             filter.query.clear();
             filter
@@ -480,7 +480,7 @@ impl Pane {
     }
 
     /// The query changed: the first occurrence at or below the top.
-    fn search_for(&mut self, query: String, cx: &mut Context<Workspace>) {
+    fn search_for(&mut self, query: String, cx: &mut Context<SessionView>) {
         let rows = self.shown_lines();
         let Some(find) = self.find.as_mut() else {
             return;
@@ -493,7 +493,7 @@ impl Pane {
     }
 
     /// `enter` in the search field: the next occurrence, the last to the first.
-    fn next_match(&mut self, cx: &mut Context<Workspace>) {
+    fn next_match(&mut self, cx: &mut Context<SessionView>) {
         let rows = self.shown_lines();
         let Some(find) = self.find.as_mut() else {
             return;
@@ -519,7 +519,7 @@ impl Pane {
     }
 }
 
-impl Workspace {
+impl SessionView {
     /// A revert or a commit of the pane's waits on a question: `esc` and Stop
     /// cancel it (`AgentOp::Cancel` answers it `Denied`, nothing runs).
     pub(in crate::views) fn pane_run_waits(&self) -> bool {
@@ -1023,9 +1023,9 @@ impl Workspace {
 /// The pane, drawn: `beside` the transcript at 480 px, or in its place.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
-    ws: &mut Workspace,
+    ws: &mut SessionView,
     window: &mut Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
     beside: bool,
 ) -> impl IntoElement {
     super::transcript::keep_current(ws, cx);

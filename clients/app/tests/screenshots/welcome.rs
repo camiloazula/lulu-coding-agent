@@ -14,7 +14,7 @@ use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{px, size, AppContext as _, Entity, HeadlessAppContext, WindowHandle};
 use lulu_app::facts::Facts;
-use lulu_app::views::{Shell, Which, Workspace};
+use lulu_app::views::{SessionView, Shell, Which};
 
 use super::boards::{capture, has};
 use super::cards::{click, press, render, wait_for};
@@ -27,7 +27,7 @@ use crate::Settle as _;
 fn window_of(
     cx: &mut HeadlessAppContext,
     height: f32,
-) -> (WindowHandle<Root>, Entity<Workspace>, Entity<Shell>) {
+) -> (WindowHandle<Root>, Entity<SessionView>, Entity<Shell>) {
     let model: agent::ModelRef = "omlx:nemotron-3.5-lightning".parse().unwrap();
     let facts = Facts::new(agent::Config::default(), Some(model));
     let folder = super::boards::repo();
@@ -35,7 +35,7 @@ fn window_of(
     let handle = cx
         .open_window(size(px(1440.), px(height)), |window, cx| {
             let workspace = cx.new(|cx| {
-                let mut ws = Workspace::new(None, None, facts, folder, window, cx);
+                let mut ws = SessionView::new(None, None, facts, folder, window, cx);
                 ws.hold_clock_still();
                 ws
             });

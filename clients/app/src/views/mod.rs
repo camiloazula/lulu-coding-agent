@@ -96,8 +96,10 @@ pub struct Link {
     pub saver: Arc<Saver>,
 }
 
-/// The window's root view.
-pub struct Workspace {
+/// One open session's view: its conversation, transcript, trace, pane and
+/// composer, drawn in the centre of the window when it is in front. The
+/// window's root view is the `Shell`, which holds one per open session.
+pub struct SessionView {
     link: Option<Link>,
     pub conversation: Conversation,
     /// The transcript's list and what the person opened in it.
@@ -144,7 +146,7 @@ pub struct Workspace {
     _subscriptions: Vec<Subscription>,
 }
 
-impl Workspace {
+impl SessionView {
     /// The window over `link`'s agent, applying what `events` brings; both
     /// absent for a scripted window.
     pub fn new(
@@ -683,7 +685,7 @@ async fn reserve_session_id(
         .map_err(|_| "the agent dropped the reply".to_string())?
 }
 
-impl Render for Workspace {
+impl Render for SessionView {
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.in_window.mark_drawn();

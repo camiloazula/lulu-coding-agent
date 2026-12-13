@@ -26,7 +26,7 @@ const FOLDERS: [&str; 4] = ["alpha", "beta", "gamma", "delta"];
 pub(super) struct Opened {
     pub(super) window: WindowHandle<Root>,
     pub(super) shell: Entity<Shell>,
-    pub(super) sessions: Vec<Entity<Workspace>>,
+    pub(super) sessions: Vec<Entity<SessionView>>,
     pub(super) folders: Vec<PathBuf>,
     /// Where the folders are; gone with the window.
     home: tempfile::TempDir,
@@ -130,7 +130,7 @@ pub(super) fn window_with(
             for (at, id) in open {
                 let folder = folders[*at].clone();
                 let ws = cx.new(|cx| {
-                    let mut ws = Workspace::new(None, None, facts(), folder.clone(), window, cx);
+                    let mut ws = SessionView::new(None, None, facts(), folder.clone(), window, cx);
                     ws.hold_clock_still();
                     ws.set_sessions(Vec::new(), id.map(str::to_string));
                     ws
@@ -210,7 +210,7 @@ impl Opened {
 
     /// Which of [`Self::sessions`] are open, in the window's order.
     pub(super) fn open(&self, cx: &mut TestAppContext) -> Vec<usize> {
-        let open: Vec<Entity<Workspace>> = self.read(cx, |shell, _| {
+        let open: Vec<Entity<SessionView>> = self.read(cx, |shell, _| {
             shell
                 .sessions
                 .open

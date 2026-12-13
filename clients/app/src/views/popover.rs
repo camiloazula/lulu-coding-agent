@@ -16,7 +16,7 @@ use gpui_kit::{
 
 use super::add_menu::{self, Submenu};
 use super::composer::{FactBounds, Open, Which};
-use super::Workspace;
+use super::SessionView;
 use crate::keymap::{Context as KeyContext, BINDINGS, POPOVER_LETTERS};
 use crate::popover::{Answer, Kind, Row, Sheet};
 use crate::popovers;
@@ -131,9 +131,9 @@ pub(super) fn drop_shadow(t: &Tokens) -> Vec<BoxShadow> {
 /// The popover over the session, if one is open.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
-    ws: &Workspace,
+    ws: &SessionView,
     window: &Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
     let open = ws.composer.open.as_ref()?;
     let t = *tokens(cx);
@@ -166,7 +166,7 @@ pub(super) fn render(
 }
 
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn title_row(sheet: &Sheet, t: &Tokens, cx: &mut Context<Workspace>) -> impl IntoElement {
+fn title_row(sheet: &Sheet, t: &Tokens, cx: &mut Context<SessionView>) -> impl IntoElement {
     h_flex()
         .id("popover-title")
         .flex_none()
@@ -201,7 +201,7 @@ fn title_row(sheet: &Sheet, t: &Tokens, cx: &mut Context<Workspace>) -> impl Int
 }
 
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn list(open: &Open, t: &Tokens, cx: &mut Context<Workspace>) -> impl IntoElement {
+fn list(open: &Open, t: &Tokens, cx: &mut Context<SessionView>) -> impl IntoElement {
     let sheet = &open.sheet;
     let focused = sheet.focused().map(|row| row.id.clone());
     let mut children: Vec<AnyElement> = Vec::new();
@@ -253,7 +253,7 @@ fn list(open: &Open, t: &Tokens, cx: &mut Context<Workspace>) -> impl IntoElemen
 }
 
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn item(row: &Row, focused: bool, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
+fn item(row: &Row, focused: bool, t: &Tokens, cx: &mut Context<SessionView>) -> AnyElement {
     let id = row.id.clone();
     let actionable = row.actionable();
     let chosen = matches!(
@@ -462,12 +462,12 @@ impl List {
 /// The Add menu's Plugins submenu is drawn beside its row.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn menu(
-    ws: &Workspace,
+    ws: &SessionView,
     open: &Open,
     fact: Option<&'static str>,
     window: &Window,
     t: &Tokens,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let t = *t;
     let sheet = &open.sheet;
@@ -634,7 +634,7 @@ fn natural_height(sheet: &Sheet, t: &Tokens) -> f32 {
 /// window (`app.md` §9.16).
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn hang(
-    ws: &Workspace,
+    ws: &SessionView,
     open: &Open,
     fact: Option<&'static str>,
     window: &Window,
@@ -711,7 +711,7 @@ fn rows(
     sub_open: Option<Submenu>,
     bounds: &FactBounds,
     t: &Tokens,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> Vec<AnyElement> {
     let focused = sheet.shown_focus().map(|row| row.id.clone());
     let rows = sheet.visible();
@@ -784,12 +784,12 @@ fn rows(
 /// when the pointer did.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn submenu(
-    ws: &Workspace,
+    ws: &SessionView,
     sub: &add_menu::Sub,
     side: Side,
     window_height: f32,
     t: &Tokens,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
     let row = ws
         .composer
@@ -948,7 +948,7 @@ fn menu_item(
     sub_open: Option<Submenu>,
     bounds: &FactBounds,
     t: &Tokens,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let t = *t;
     let id = row.id.clone();

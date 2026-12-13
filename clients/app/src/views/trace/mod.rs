@@ -20,7 +20,7 @@
 //!   it, or a press on a bar, moves the plane. It takes the place the turn
 //!   rail has in the conversation.
 //!
-//! The state is the session's own ([`TraceState`], one per `Workspace`): which
+//! The state is the session's own ([`TraceState`], one per `SessionView`): which
 //! view is on, the zoom step, where the plane is, whether it follows the
 //! turn, the node or the turn chosen. Only this view reads the trace, so the
 //! transcript pays nothing for it, and only what is on screen is built.
@@ -36,7 +36,7 @@
 //! Reading a node is the pane's Steps tab (`pane::page`): a node chosen opens
 //! there, its step or its page, with the SDK's facts over it. The node
 //! chosen here and the stop the pane shows are one selection, set in one
-//! place (`pane::walk`, `Workspace::choose_stop`), whatever chose it.
+//! place (`pane::walk`, `SessionView::choose_stop`), whatever chose it.
 
 mod caption;
 mod choice;
@@ -73,7 +73,7 @@ pub(super) use self::plane::render;
 use self::plane_cache::PlaneCache;
 use self::zoom::Toward;
 use super::pane::{Choosing, Showing, StepKey};
-use super::Workspace;
+use super::SessionView;
 use crate::conversation::Conversation;
 use crate::theme::{tokens, TextSize};
 
@@ -384,7 +384,7 @@ impl TraceState {
     /// Choose `stop`: its card is the node chosen, and it comes into the
     /// safe part of the view at the next frame; with `caption`, the caption
     /// names the stop itself beside its card (at Far, its turn's).
-    /// [`Workspace::choose_stop`] is the one caller.
+    /// [`SessionView::choose_stop`] is the one caller.
     pub(in crate::views) fn choose_stop(&mut self, stop: &Stop, caption: bool) {
         self.choice.choose_stop(stop);
         if caption {
@@ -757,7 +757,7 @@ impl TraceState {
     }
 }
 
-impl Workspace {
+impl SessionView {
     /// The view the centre column shows.
     #[must_use]
     pub fn view(&self) -> View {

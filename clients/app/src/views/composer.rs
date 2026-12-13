@@ -39,7 +39,7 @@ use futures::FutureExt as _;
 use super::add_menu::Submenu;
 use super::column::{self, COLUMN_MARGIN};
 use super::outbox::Outbox;
-use super::{popover, settings, tray, Link, Workspace};
+use super::{popover, settings, tray, Link, SessionView};
 use crate::composer::{self, Attached, Carried, Held, HeldPaste, Submission};
 use crate::icons::{self, Chrome};
 use crate::keymap::COMPOSER;
@@ -70,7 +70,7 @@ fn char_width(size: TextSize) -> f32 {
     7.5 * Slot::Body.size_at(size) / Slot::Body.size_at(TextSize::DEFAULT)
 }
 /// The text's room beside the box's padding, the `+` and the send button; the
-/// column's width (`Workspace::column_width`) is the window less the sidebar and
+/// column's width (`SessionView::column_width`) is the window less the sidebar and
 /// a pane beside it.
 const CHROME: f32 = 2. * COLUMN_MARGIN + 106.;
 /// The padding gpui-component puts inside an editor (its `Medium` size: 10 px
@@ -234,7 +234,7 @@ pub(super) struct Composer {
 }
 
 impl Composer {
-    pub(super) fn new(window: &mut Window, cx: &mut Context<Workspace>) -> Self {
+    pub(super) fn new(window: &mut Window, cx: &mut Context<SessionView>) -> Self {
         let editor = cx.new(|cx| {
             EditorState::new(window, cx)
                 .line_number(false)
@@ -299,7 +299,7 @@ impl Composer {
 
     /// The words the tray's left side holds instead of the facts, if any: a
     /// saying, the armed `esc`, or what `enter` does now.
-    pub(super) fn transient(&self, ws: &Workspace, cx: &App) -> Option<String> {
+    pub(super) fn transient(&self, ws: &SessionView, cx: &App) -> Option<String> {
         if let Some(words) = self.tray_words.words() {
             return Some(words.to_string());
         }
@@ -316,7 +316,7 @@ impl Composer {
     }
 }
 
-impl Workspace {
+impl SessionView {
     /// What is written in the composer now.
     pub fn draft(&self, cx: &App) -> String {
         self.composer.text(cx)
@@ -1045,7 +1045,7 @@ impl Workspace {
         }
         cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(POLL).await;
-            match this.update(cx, Workspace::refresh_model_rows) {
+            match this.update(cx, SessionView::refresh_model_rows) {
                 Ok(true) => {}
                 _ => break,
             }
@@ -1561,9 +1561,9 @@ fn rows_for(text: &str, columns: usize) -> usize {
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
-    ws: &mut Workspace,
+    ws: &mut SessionView,
     window: &mut Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> impl IntoElement {
     let t = *tokens(cx);
     // A theme switch repaints the colours the text was given.
@@ -1769,10 +1769,10 @@ pub(super) fn render(
 /// otherwise invites. Changed only when it differs, so a frame does not redraw
 /// itself.
 fn sync_editor(
-    ws: &mut Workspace,
+    ws: &mut SessionView,
     waiting: bool,
     window: &mut Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) {
     let editor = ws.composer.editor.clone();
     let placeholder = editor.read(cx).presentation().placeholder().clone();
@@ -1793,7 +1793,7 @@ fn attachments(
     images: &[Attached],
     pastes: &[HeldPaste],
     t: &Tokens,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> impl IntoElement {
     let card = |id: SharedString| {
         h_flex()
@@ -1811,7 +1811,7 @@ fn attachments(
             .slot(Slot::Meta, t)
             .text_color(t.muted)
     };
-    let remove = |chip: String, cx: &mut Context<Workspace>| {
+    let remove = |chip: String, cx: &mut Context<SessionView>| {
         div()
             .id(SharedString::from(format!("remove-{chip}")))
             .test_support()
@@ -1911,7 +1911,7 @@ fn send_button(
     t: &Tokens,
     running: bool,
     waiting: bool,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> impl IntoElement {
     let (chrome, role, label) = icons::send_look(running, waiting);
     let fill = t.of(role);

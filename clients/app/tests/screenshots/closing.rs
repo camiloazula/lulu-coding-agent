@@ -14,7 +14,7 @@ use gpui_kit::{Entity, HeadlessAppContext};
 use lulu_app::fleet::Fleet;
 use lulu_app::keymap::{Act, Do};
 use lulu_app::settings::Saver;
-use lulu_app::views::{Shell, Workspace};
+use lulu_app::views::{SessionView, Shell};
 use lulu_app::window_state::WindowState;
 
 use super::boards::{capture, has};
@@ -402,7 +402,7 @@ pub(crate) fn then_close_and_own_config(
     state_path: &Path,
     requests: &Arc<Mutex<Vec<String>>>,
 ) {
-    let ws_at = |cx: &mut HeadlessAppContext, at: usize| -> Entity<Workspace> {
+    let ws_at = |cx: &mut HeadlessAppContext, at: usize| -> Entity<SessionView> {
         cx.update(|cx| shell.read(cx).sessions().session(at).cloned().unwrap())
     };
     let first = ws_at(cx, 0);

@@ -17,7 +17,7 @@ use lulu_app::sections::Section;
 use lulu_app::settings::Saver;
 use lulu_app::views::help as help_sheet;
 use lulu_app::views::settings::{self, Show};
-use lulu_app::views::{Link, Shell, Workspace};
+use lulu_app::views::{Link, SessionView, Shell};
 
 use super::settings::{backend, board_config};
 
@@ -25,9 +25,9 @@ use super::settings::{backend, board_config};
 /// Settings has the app to reach), and the folder it keeps its files in.
 struct Rig {
     handle: WindowHandle<Root>,
-    ws: Entity<Workspace>,
+    ws: Entity<SessionView>,
     /// A second session, in front, when the rig has two.
-    _other: Option<Entity<Workspace>>,
+    _other: Option<Entity<SessionView>>,
     shell: Entity<Shell>,
     saver: std::sync::Arc<Saver>,
     /// The workspace's folder (or the one it is made in), kept while the rig
@@ -84,7 +84,7 @@ fn build(
     let handle = cx
         .open_window(size(px(1280.), px(820.)), |window, cx| {
             let ws = cx.new(|cx| {
-                Workspace::new(
+                SessionView::new(
                     Some(link),
                     None,
                     Facts::new(board_config(), None),
@@ -96,7 +96,7 @@ fn build(
             let shell = Shell::over(ws.clone(), window, cx);
             let other = two.then(|| {
                 let other = cx.new(|cx| {
-                    Workspace::new(
+                    SessionView::new(
                         Some(second_link),
                         None,
                         Facts::new(board_config(), None),

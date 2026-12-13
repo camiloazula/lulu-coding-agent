@@ -12,7 +12,7 @@ use agent::AgentOp;
 use gpui_kit::{App, AppContext as _, Context, Entity, Focusable as _, KeyDownEvent, Window};
 
 use super::palette::{Palette, PaletteEvent};
-use super::{help, settings, Which, Workspace};
+use super::{help, settings, SessionView, Which};
 use crate::catalog::Catalog;
 use crate::help::Section as HelpSection;
 use crate::keymap::{Act, Do};
@@ -22,7 +22,7 @@ use crate::sections::{opens_settings, Section};
 /// How long the filter waits after a keystroke before it searches transcripts.
 const SEARCH_PAUSE: Duration = Duration::from_millis(150);
 
-impl Workspace {
+impl SessionView {
     /// The palette, while it is open.
     #[must_use]
     pub fn palette(&self) -> Option<&Entity<Palette>> {

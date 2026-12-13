@@ -21,7 +21,7 @@ use lulu_app::bridge::Bridge;
 use lulu_app::facts::Facts;
 use lulu_app::notify::{self, Action, Kind};
 use lulu_app::settings::Saver;
-use lulu_app::views::{Link, Shell, Workspace};
+use lulu_app::views::{Link, SessionView, Shell};
 use lulu_app::window_state::WindowState;
 use serde_json::json;
 
@@ -114,7 +114,7 @@ fn a_notification_button_answers_the_question_it_names_and_no_other(cx: &mut Tes
     let window = cx.add_window(|window, cx| {
         let mut shell = Shell::new(None, WindowState::default(), window, cx);
         for link in [None, Some(link)] {
-            let ws = cx.new(|cx| Workspace::new(link, None, facts(), folder.clone(), window, cx));
+            let ws = cx.new(|cx| SessionView::new(link, None, facts(), folder.clone(), window, cx));
             shell.adopt(ws.clone(), folder.clone(), window, cx);
             sessions.push(ws);
         }

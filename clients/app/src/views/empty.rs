@@ -16,7 +16,7 @@ use gpui_kit::{
 };
 
 use super::column::COLUMN_MARGIN;
-use super::{brand, composer, setup, Setup, Workspace};
+use super::{brand, composer, setup, SessionView, Setup};
 use crate::icons::{Chrome, Glyph};
 use crate::neurons::At;
 use crate::starters::Starters;
@@ -72,7 +72,7 @@ pub(super) fn composer_half(width: f32) -> f32 {
 /// runs or waits, and nothing else holds the live area. The pane beside does
 /// not end it: the welcome keeps the column left of the pane (the pane
 /// expanded takes the column's place, [`super::neurons::shows`]).
-pub(super) fn applies(ws: &Workspace) -> bool {
+pub(super) fn applies(ws: &SessionView) -> bool {
     !ws.conversation.has_turns()
         && !ws.conversation.running()
         && ws.conversation.question.is_none()
@@ -86,7 +86,7 @@ pub(super) struct Room {
 }
 
 impl Room {
-    pub(super) fn new(cx: &mut Context<Workspace>) -> Self {
+    pub(super) fn new(cx: &mut Context<SessionView>) -> Self {
         Self {
             keys: cx.focus_handle(),
         }
@@ -117,7 +117,7 @@ pub struct Welcome {
 
 impl Welcome {
     /// Nothing offered yet, and nowhere told.
-    pub(super) fn new(cx: &mut Context<Workspace>) -> Self {
+    pub(super) fn new(cx: &mut Context<SessionView>) -> Self {
         Self {
             starters: Starters::default(),
             room: Room::new(cx),
@@ -170,7 +170,7 @@ impl Welcome {
     }
 }
 
-impl Workspace {
+impl SessionView {
     /// `tab` in the composer of an empty session goes to the starter.
     pub(super) fn enter_starters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if applies(self) && !self.welcome.starters.chips.is_empty() {
@@ -230,9 +230,9 @@ impl Workspace {
 /// the column around it).
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn welcome(
-    ws: &mut Workspace,
+    ws: &mut SessionView,
     window: &mut Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> impl IntoElement {
     let t = *tokens(cx);
     let notices: Vec<String> = ws.notices.clone();

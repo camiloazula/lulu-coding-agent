@@ -9,7 +9,7 @@ use gpui_kit::{
     Styled as _, TestSupportExt as _, Window,
 };
 
-use super::super::{sidebar, strip, toast, Workspace};
+use super::super::{sidebar, strip, toast, SessionView};
 use super::{closing, menu_layer, project, recent, sheet, Shell};
 use crate::history::Way;
 use crate::keymap::{self, Act, Do};
@@ -26,7 +26,7 @@ impl Render for Shell {
 /// the session in front, and the views over and under it.
 struct Centre {
     strip: AnyElement,
-    front: Option<Entity<Workspace>>,
+    front: Option<Entity<SessionView>>,
     line: Option<AnyElement>,
     neurons: Option<[AnyElement; 2]>,
     mark: Option<AnyElement>,

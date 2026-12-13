@@ -12,7 +12,7 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{px, size, AppContext as _, Entity, HeadlessAppContext, WindowHandle};
 use lulu_app::facts::Facts;
 use lulu_app::views::neurons::FRAME;
-use lulu_app::views::{Shell, Workspace};
+use lulu_app::views::{SessionView, Shell};
 
 use super::boards::repo;
 use crate::Settle as _;
@@ -21,7 +21,7 @@ use crate::Settle as _;
 fn window(
     cx: &mut HeadlessAppContext,
     still: bool,
-) -> (WindowHandle<Root>, Entity<Workspace>, Entity<Shell>) {
+) -> (WindowHandle<Root>, Entity<SessionView>, Entity<Shell>) {
     let model: agent::ModelRef = "omlx:nemotron-3.5-lightning".parse().unwrap();
     let facts = Facts::new(agent::Config::default(), Some(model));
     let folder = repo();
@@ -29,7 +29,7 @@ fn window(
     let handle = cx
         .open_window(size(px(1440.), px(900.)), |window, cx| {
             let workspace = cx.new(|cx| {
-                let mut ws = Workspace::new(None, None, facts, folder, window, cx);
+                let mut ws = SessionView::new(None, None, facts, folder, window, cx);
                 if still {
                     ws.hold_clock_still();
                 }
@@ -59,7 +59,11 @@ fn render(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
 /// How many times the neurons, the shell and the session were drawn.
 /// How many times the light, the shell and the session have been drawn, and
 /// the resting cells drawn and built.
-fn counts(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>, shell: &Entity<Shell>) -> [u64; 5] {
+fn counts(
+    cx: &mut HeadlessAppContext,
+    ws: &Entity<SessionView>,
+    shell: &Entity<Shell>,
+) -> [u64; 5] {
     cx.update(|cx| {
         let neurons = shell.read(cx).views().neurons().read(cx);
         let resting = neurons.resting().read(cx);

@@ -20,7 +20,7 @@ use gpui_kit::{
 };
 
 use super::popover::Side;
-use super::{settings, Link, Workspace};
+use super::{settings, Link, SessionView};
 use crate::icons::Chrome;
 use crate::meter::Card;
 use crate::sections::Section;
@@ -65,7 +65,7 @@ fn ask<T: Send + 'static>(
     async move { asked.await.map_err(|failed| failed.to_string())? }
 }
 
-impl Workspace {
+impl SessionView {
     /// Whether the meter's card is open.
     #[must_use]
     pub fn meter_card_open(&self) -> bool {
@@ -183,9 +183,9 @@ impl Workspace {
 /// The card, while it is open.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
-    ws: &Workspace,
+    ws: &SessionView,
     window: &Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
     if !ws.meter_card_open() {
         return None;
@@ -324,7 +324,7 @@ pub(super) fn bar(card: &Card, t: &Tokens, id: &'static str) -> impl IntoElement
 /// `raised` under the pointer, as the provider menu's `Providers…` is (§9.12),
 /// inset `FOOT` from the card's sides and foot as a menu item is.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn details(card: &Card, t: &Tokens, cx: &mut Context<Workspace>) -> impl IntoElement {
+fn details(card: &Card, t: &Tokens, cx: &mut Context<SessionView>) -> impl IntoElement {
     let raised = t.raised;
     v_flex()
         .id("meter-card-footer")

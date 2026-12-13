@@ -17,7 +17,7 @@ use super::geometry::{self, Pan, Shown};
 use super::{caption, ground, lanes, node, timeline, zoom, Drawn, BUILT_PAST};
 use crate::keymap;
 use crate::theme::{tokens, Tokens};
-use crate::views::Workspace;
+use crate::views::SessionView;
 
 /// What one draw of the plane is given: the trace as last laid out, where
 /// the plane is and the view it is drawn in, whether a turn runs, the
@@ -34,9 +34,9 @@ struct PlaneDraw<'a> {
 /// The Trace view in the centre column: the plane, and under it the live
 /// area the transcript has, so a question is answered from here too.
 pub(in crate::views) fn render(
-    ws: &mut Workspace,
+    ws: &mut SessionView,
     window: &mut Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> impl IntoElement {
     // The pane, beside, reads the steps from the transcript's frame.
     crate::views::transcript::keep_current(ws, cx);
@@ -107,9 +107,9 @@ pub(in crate::views) fn render(
 /// chip; a drag on the ground or the wheel moves it, a pinch or
 /// `⌘` with the wheel zooms it. Only what meets the view is built.
 fn plane(
-    ws: &Workspace,
+    ws: &SessionView,
     draw: PlaneDraw<'_>,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> impl IntoElement + gpui_kit::ParentElement {
     let PlaneDraw {
         drawn,
@@ -222,7 +222,7 @@ fn cards(look: &node::Look, drawn: &Drawn, shown: &Shown, marked: Option<usize>)
 fn listening(
     keys: &FocusHandle,
     theme: &Tokens,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> impl IntoElement + gpui_kit::ParentElement {
     div()
         .id("trace-plane")

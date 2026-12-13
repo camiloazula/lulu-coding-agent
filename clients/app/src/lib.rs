@@ -57,7 +57,7 @@ use gpui_kit::component::{Root, TitleBar};
 use gpui_kit::{px, size, AppContext as _, Bounds, WindowBounds, WindowOptions};
 
 use crate::bridge::Bridge;
-use crate::views::{Env, Link, Shell, Workspace};
+use crate::views::{Env, Link, SessionView, Shell};
 use crate::window_state::WindowState;
 
 /// The product's name, in the menu bar.
@@ -224,7 +224,7 @@ pub fn run() -> anyhow::Result<()> {
                 let folder = workspace.clone();
                 let first = cx.new(|cx| {
                     let mut ws =
-                        Workspace::new(Some(link), Some(events), facts, workspace, window, cx);
+                        SessionView::new(Some(link), Some(events), facts, workspace, window, cx);
                     ws.notices = notices;
                     ws.set_run_folders(folders);
                     ws

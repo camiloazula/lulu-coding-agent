@@ -5,7 +5,7 @@
 //! in the shell over the session in front, and the one place the session
 //! never draws. The session lays out the slot the mark lives in (a box of
 //! the scene's size at the left of the line, which it reports through
-//! [`Workspace::live_slot`] as it is laid out) and this view paints the
+//! [`SessionView::live_slot`] as it is laid out) and this view paints the
 //! critter into it, so that a frame of the critter draws this view and the
 //! shell around it and never the session: GPUI draws a view's ancestors with
 //! it, and the session is not an ancestor of this one. It asks for the next
@@ -24,7 +24,7 @@ use gpui_kit::{
 };
 
 use super::run_line::moves;
-use super::Workspace;
+use super::SessionView;
 use crate::scene::{self, Pose, Scene, STAGE};
 use crate::theme::brand::Cast;
 use crate::theme::tokens;
@@ -99,7 +99,7 @@ pub struct Shown {
 pub struct LiveMark {
     /// The session in front, which the view follows ([`Self::follow`]): held
     /// weakly, so a session closed is never kept by it.
-    front: Option<WeakEntity<Workspace>>,
+    front: Option<WeakEntity<SessionView>>,
     /// What draws the view again when the session in front changes.
     watch: Option<Subscription>,
     /// How many times the view was drawn.
@@ -121,7 +121,7 @@ impl LiveMark {
 
     /// Follow `front`, the session now in front: the view is drawn again each
     /// time it changes.
-    pub fn follow(&mut self, front: Option<Entity<Workspace>>, cx: &mut Context<Self>) {
+    pub fn follow(&mut self, front: Option<Entity<SessionView>>, cx: &mut Context<Self>) {
         if self.front.as_ref().map(|ws| ws.entity_id()) == front.as_ref().map(Entity::entity_id) {
             return;
         }

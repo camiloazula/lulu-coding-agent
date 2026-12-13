@@ -272,7 +272,7 @@ The seam to understand first is **agent -> capabilities**.
     the SDK as the TUI does.
   - `fleet.rs` is one `Agent` per open session, so two sessions in two
     workspaces run at once; `views/shell.rs` is the window's root (the sidebar
-    and the session in front, each a `Workspace` entity), with `directory.rs`,
+    and the session in front, each a `SessionView` entity), with `directory.rs`,
     `notify.rs`, `starters.rs` and `window_state.rs` (`app-state.json`) behind it.
   - `theme.rs` and `theme/` are the one place a colour is named and `icons.rs`
     the one place an icon is; `keymap.rs` is the one table of keys, read by the menu bar

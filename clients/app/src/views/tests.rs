@@ -16,12 +16,12 @@ use agent::{AgentEvent, AgentOp};
 use gpui::{TestAppContext, WindowHandle};
 
 use super::test_support::{facts, settle};
-use super::{Link, Workspace};
+use super::{Link, SessionView};
 use crate::bridge::Bridge;
 
 /// A session's view in a window of its own.
 pub(super) struct Session {
-    pub(super) window: WindowHandle<Workspace>,
+    pub(super) window: WindowHandle<SessionView>,
     /// What the view sends its agent, unread: held so that a send lands.
     _ops: Option<tokio::sync::mpsc::Receiver<AgentOp>>,
     /// Where its link's memory and config are; gone with the window.
@@ -72,7 +72,7 @@ pub(super) fn session_of(cx: &mut TestAppContext, time: Time, linked: bool) -> S
         crate::theme::install(cx);
     });
     let window = cx.add_window(|window, cx| {
-        let mut ws = Workspace::new(link, None, facts(), folder, window, cx);
+        let mut ws = SessionView::new(link, None, facts(), folder, window, cx);
         if time == Time::Held {
             ws.hold_clock_still();
         }
@@ -91,7 +91,7 @@ impl Session {
     pub(super) fn update<R>(
         &self,
         cx: &mut TestAppContext,
-        act: impl FnOnce(&mut Workspace, &mut gpui::Window, &mut gpui::Context<Workspace>) -> R,
+        act: impl FnOnce(&mut SessionView, &mut gpui::Window, &mut gpui::Context<SessionView>) -> R,
     ) -> R {
         let result = self.window.update(cx, act).unwrap();
         settle(cx);
@@ -102,7 +102,7 @@ impl Session {
     pub(super) fn read<R>(
         &self,
         cx: &mut TestAppContext,
-        look: impl FnOnce(&Workspace, &gpui::App) -> R,
+        look: impl FnOnce(&SessionView, &gpui::App) -> R,
     ) -> R {
         self.window.update(cx, |ws, _, cx| look(ws, cx)).unwrap()
     }

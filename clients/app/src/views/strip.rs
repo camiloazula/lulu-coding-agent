@@ -255,7 +255,7 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
 /// names itself in its tooltip.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn expand_button(
-    ws: &gpui_kit::Entity<super::Workspace>,
+    ws: &gpui_kit::Entity<super::SessionView>,
     expanded: bool,
     t: &Tokens,
 ) -> AnyElement {
@@ -276,7 +276,7 @@ fn expand_button(
 /// icon in `accent`; the other is `hint`, `text` under the pointer. Each
 /// names itself in its tooltip and its label, never its key.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn view_switch(ws: &gpui_kit::Entity<super::Workspace>, current: View, t: &Tokens) -> AnyElement {
+fn view_switch(ws: &gpui_kit::Entity<super::SessionView>, current: View, t: &Tokens) -> AnyElement {
     let part = |view: View, chrome: Chrome, id: &'static str| {
         let on = view == current;
         let ws = ws.clone();

@@ -21,7 +21,7 @@ use lulu_app::bridge::Bridge;
 use lulu_app::facts::Facts;
 use lulu_app::settings::Saver;
 use lulu_app::theme::Role;
-use lulu_app::views::{Env, Shell, Workspace};
+use lulu_app::views::{Env, SessionView, Shell};
 use lulu_app::window_state::{self, WindowState};
 
 use super::boards::{capture, has, value_of};
@@ -584,10 +584,10 @@ fn ticking(
     cx: &mut gpui_kit::App,
     path: &Path,
     id: &str,
-) -> Entity<Workspace> {
+) -> Entity<SessionView> {
     let model: agent::ModelRef = "omlx:nemotron-3.5-lightning".parse().unwrap();
     cx.new(|cx| {
-        let mut ws = Workspace::new(
+        let mut ws = SessionView::new(
             None,
             None,
             Facts::new(agent::Config::default(), Some(model)),
@@ -1769,7 +1769,7 @@ pub(crate) fn real_rig_at(cx: &mut HeadlessAppContext, memory: &Memory, width: f
 fn rig_with_env(
     cx: &mut HeadlessAppContext,
     memory: &Memory,
-    wire: impl FnOnce(&mut gpui_kit::Window, &mut gpui_kit::App) -> Vec<Entity<Workspace>>,
+    wire: impl FnOnce(&mut gpui_kit::Window, &mut gpui_kit::App) -> Vec<Entity<SessionView>>,
 ) -> Rig {
     rig(cx, 1440., 0, true, Some(memory.env.clone()), wire)
 }

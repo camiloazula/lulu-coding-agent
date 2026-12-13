@@ -10,14 +10,14 @@ use gpui_kit::component::input::MoveUp;
 use super::{window_of, Opened};
 use crate::keymap::Act;
 use crate::views::shell::row_menu::Item;
-use crate::views::Workspace;
+use crate::views::SessionView;
 
 /// Act on the session in front of `opened`, the first it adopted, and let
 /// the window settle.
 fn on_session<R>(
     opened: &Opened,
     cx: &mut TestAppContext,
-    act: impl FnOnce(&mut Workspace, &mut gpui::Window, &mut gpui::Context<Workspace>) -> R,
+    act: impl FnOnce(&mut SessionView, &mut gpui::Window, &mut gpui::Context<SessionView>) -> R,
 ) -> R {
     let result = cx
         .update_window(opened.window.into(), |_, window, cx| {
@@ -32,7 +32,7 @@ fn on_session<R>(
 fn session<R>(
     opened: &Opened,
     cx: &mut TestAppContext,
-    look: impl FnOnce(&Workspace, &gpui::App) -> R,
+    look: impl FnOnce(&SessionView, &gpui::App) -> R,
 ) -> R {
     cx.update(|cx| look(opened.sessions[0].read(cx), cx))
 }
@@ -93,7 +93,7 @@ fn a_queued_prompt_that_was_not_typed_is_dropped_by_edit_with_a_draft(cx: &mut T
         ws.edit_queued(0, window, cx);
     });
     assert!(session(&opened, cx, |ws, _| ws.queued_messages()).is_empty());
-    assert_eq!(session(&opened, cx, Workspace::draft), "draft");
+    assert_eq!(session(&opened, cx, SessionView::draft), "draft");
     assert_eq!(
         session(&opened, cx, |ws, cx| ws.composer.transient(ws, cx)),
         Some("Your draft is kept; the message is in your history.".to_string())
@@ -107,7 +107,7 @@ fn a_queued_prompt_that_was_not_typed_is_dropped_by_edit_with_a_draft(cx: &mut T
         on_session(&opened, cx, |_, window, cx| {
             window.dispatch_action(Box::new(MoveUp), cx);
         });
-        recalled.push(session(&opened, cx, Workspace::draft));
+        recalled.push(session(&opened, cx, SessionView::draft));
     }
     assert_eq!(recalled, ["typed", "typed", "typed"]);
 }

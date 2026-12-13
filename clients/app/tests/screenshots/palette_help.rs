@@ -16,7 +16,7 @@ use lulu_app::help::Section;
 use lulu_app::palette::Group;
 use lulu_app::sessions::SessionRow;
 use lulu_app::views::help as help_sheet;
-use lulu_app::views::{Which, Workspace};
+use lulu_app::views::{SessionView, Which};
 
 /// What the started agent would give: a skill and a few tools.
 fn catalog() -> Catalog {
@@ -93,7 +93,7 @@ fn sessions() -> Vec<SessionMeta> {
 }
 
 /// The window the Palette board draws over: a finished turn and the tray.
-pub(crate) fn workspace(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Entity<Workspace>) {
+pub(crate) fn workspace(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Entity<SessionView>) {
     let model: agent::ModelRef = "openai:nemotron-3.5-lightning".parse().unwrap();
     let facts = Facts::new(agent::Config::default(), Some(model));
     let mut entity = None;
@@ -102,7 +102,7 @@ pub(crate) fn workspace(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Ent
             size(px(lulu_app::WINDOW_SIZE.0), px(lulu_app::WINDOW_SIZE.1)),
             |window, cx| {
                 let workspace = cx.new(|cx| {
-                    let mut ws = Workspace::new(
+                    let mut ws = SessionView::new(
                         None,
                         None,
                         facts,
@@ -201,7 +201,7 @@ fn type_text(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, text: &str
 }
 
 /// The labels of the rows the open palette lists, group by group.
-fn listed(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> Vec<(Group, String)> {
+fn listed(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> Vec<(Group, String)> {
     cx.update(|cx| {
         let palette = ws.read(cx).palette().expect("the palette is open").clone();
         palette
@@ -223,7 +223,7 @@ fn labels(rows: &[(Group, String)], group: Group) -> Vec<&str> {
 fn composer(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
-    ws: &Entity<Workspace>,
+    ws: &Entity<SessionView>,
     text: &str,
 ) {
     cx.update_window(handle.into(), |_, window, cx| {

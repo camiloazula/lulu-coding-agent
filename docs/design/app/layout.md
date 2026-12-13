@@ -206,7 +206,7 @@ by default.
   drawn over the rule and the row of the strip above it (the last child of the
   column under the strip, so it is painted after the rule), so nothing moves
   when it comes or goes; it takes no press, and it spans the column from the
-  sidebar's edge to the pane's (`Workspace::column_width`); where the pane is
+  sidebar's edge to the pane's (`SessionView::column_width`); where the pane is
   the column (expanded) it spans the pane, and the sidebar
   and a pane beside the column keep their plain rule. It shows under Chat and
   under Trace alike. What it shows is the terminal's progress bar
@@ -930,11 +930,11 @@ Widths: the window is 680 px wide at least (and 640 high): the transcript's
 The sidebar is 260 px or as its edge was dragged (200 to 420 px), or hidden
 with `⌘B`, and floats where it does not dock (above). The pane is beside the
 session when it is open and not expanded, at every window width
-(`Workspace::pane_beside`), as wide as it was dragged, less what the transcript
+(`SessionView::pane_beside`), as wide as it was dragged, less what the transcript
 needs for its 360 px, never under 320; only Expand Side Panel puts it in the
 session's place. The tray and the composer measure the centre column, the
 window less the docked sidebar and a pane beside it
-(`Workspace::column_width`): the tray drops the profile when the column is
+(`SessionView::column_width`): the tray drops the profile when the column is
 under 760 px and shortens the model to its short name under
 620 px (`agent::present::short_model_name`: the last path component of its
 id, cut at its first `-` or `:`, as the TUI's status row does), so a pane

@@ -235,7 +235,9 @@ Also used for: the stored conversation, "the transcript store"
 Also used for: one `POST /turn` to a stateless host
 (`TurnRequest`, `examples/http-host/src/wire.rs`).
 
-**view**: what draws part of the app's window (`clients/app/src/views`).
+**view**: what draws part of the app's window (`clients/app/src/views`): the
+window's root, `Shell` (`clients/app/src/views/shell.rs`), and one open
+session's, `SessionView` (`clients/app/src/views/mod.rs`).
 Also used for: three types named `View`: the sidebar's list
 (`clients/app/src/directory.rs`), chat or trace
 (`clients/app/src/views/trace/mod.rs`), the trace plane's size
@@ -252,6 +254,4 @@ of a window", `Asides`, `sdk/agent/src/aside/card.rs`).
 them offers as the `WorkspaceDirs` resource
 (`sdk/capabilities-core/src/resources.rs`).
 Also used for: the Cargo workspace (`docs/design/architecture.md` "The
-layers"); a sidebar group, `Group` (`clients/app/src/directory.rs`); a
-session's view in the app, `Workspace` (`docs/design/architecture.md` "The
-crates", under `app`).
+layers"); a sidebar group, `Group` (`clients/app/src/directory.rs`).

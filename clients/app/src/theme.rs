@@ -610,7 +610,7 @@ pub fn text_width_in(
 
 /// The height of a line `editor` last laid its text out with, in pixels, once
 /// it has drawn: it follows the text style the editor is drawn in, so a test
-/// reads it (through `Workspace::composer_row_height`) to see the editor
+/// reads it (through `SessionView::composer_row_height`) to see the editor
 /// follow the text size.
 pub(crate) fn laid_out_line(editor: &gpui_kit::component::input::EditorState) -> Option<f32> {
     editor.line_height().map(Pixels::as_f32)

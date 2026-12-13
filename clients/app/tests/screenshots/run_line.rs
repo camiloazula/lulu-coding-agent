@@ -15,7 +15,7 @@ use gpui_kit::{px, size, AppContext as _, Entity, HeadlessAppContext, WindowHand
 use lulu_app::facts::Facts;
 use lulu_app::scene::{self, Scene, Tool};
 use lulu_app::views::run_line::{Look, HEIGHT};
-use lulu_app::views::{Shell, Tab, View, Workspace};
+use lulu_app::views::{SessionView, Shell, Tab, View};
 
 use super::boards::{capture, play, read, read_end, repo, text, thought, wait, Beat};
 use super::cards::{approval, SHELL_RS};
@@ -28,7 +28,7 @@ fn window(
     width: f32,
     still: bool,
     rows: Vec<lulu_app::sessions::SessionRow>,
-) -> (WindowHandle<Root>, Entity<Workspace>, Entity<Shell>) {
+) -> (WindowHandle<Root>, Entity<SessionView>, Entity<Shell>) {
     let model: agent::ModelRef = "omlx:nemotron-3.5-lightning".parse().unwrap();
     let facts = Facts::new(agent::Config::default(), Some(model));
     let folder = repo();
@@ -36,7 +36,7 @@ fn window(
     let handle = cx
         .open_window(size(px(width), px(900.)), |window, cx| {
             let workspace = cx.new(|cx| {
-                let mut ws = Workspace::new(None, None, facts, folder, window, cx);
+                let mut ws = SessionView::new(None, None, facts, folder, window, cx);
                 if still {
                     ws.hold_clock_still();
                 }
@@ -536,7 +536,7 @@ pub(crate) fn the_red_goes_out_and_the_line_follows_the_front(mut cx: HeadlessAp
             let model: agent::ModelRef = "omlx:nemotron-3.5-lightning".parse().unwrap();
             let facts = Facts::new(agent::Config::default(), Some(model));
             let folder = super::boards::repo_dir();
-            let b = cx.new(|cx| Workspace::new(None, None, facts, folder.clone(), window, cx));
+            let b = cx.new(|cx| SessionView::new(None, None, facts, folder.clone(), window, cx));
             shell.update(cx, |shell, cx| {
                 shell.adopt(b.clone(), folder, window, cx);
                 shell.switch_to(0, window, cx);
@@ -644,7 +644,7 @@ struct Cost {
 fn cost(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
-    ws: &Entity<Workspace>,
+    ws: &Entity<SessionView>,
     shell: &Entity<Shell>,
     frames: u32,
     hz: u32,
@@ -882,7 +882,7 @@ fn frame(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
 fn scene_after(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
-    ws: &Entity<Workspace>,
+    ws: &Entity<SessionView>,
     shell: &Entity<Shell>,
     events: Vec<AgentEvent>,
 ) -> Scene {

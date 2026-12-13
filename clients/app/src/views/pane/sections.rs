@@ -23,7 +23,7 @@ use gpui_kit::{
 
 use crate::icons::{Chrome, Glyph};
 use crate::theme::{mono, space, Slot, Tokens, Type as _};
-use crate::views::Workspace;
+use crate::views::SessionView;
 
 /// How many items a list shows before `Show all`.
 pub(super) const LIST_SHOWN: usize = 8;
@@ -115,11 +115,11 @@ pub(super) struct Head<'a> {
 /// `copy` on the clipboard and says so under the content.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn section(
-    ws: &Workspace,
+    ws: &SessionView,
     head: Head<'_>,
     body: impl FnOnce() -> AnyElement,
     t: &Tokens,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let Head {
         section,
@@ -224,10 +224,10 @@ pub(super) fn list_summary(fact: &Fact) -> String {
 /// `Show all` is pressed.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn list(
-    ws: &Workspace,
+    ws: &SessionView,
     fact: &Fact,
     t: &Tokens,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let name = fact.name;
     let whole = ws.pane.sections.whole.contains(name);

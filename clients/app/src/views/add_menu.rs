@@ -11,7 +11,7 @@
 //! it ([`Sub`]) and goes when it closes. `views::popover` draws both. One row
 //! shows the focus, nothing until a key or the pointer picks one; the
 //! pointer moves it, and on its way to the submenu across the rows between,
-//! the submenu stays ([`Workspace::add_pointer`]).
+//! the submenu stays ([`SessionView::add_pointer`]).
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -26,7 +26,7 @@ use gpui_kit::{
 use lulu_sdk::capabilities::plugins::{self as plugins, session_skill_roots};
 
 use super::composer::{FactBounds, Which};
-use super::{popover, settings, Workspace};
+use super::{popover, settings, SessionView};
 use crate::icons::Chrome;
 use crate::platform::{Choose, Choosers};
 use crate::popover::{Answer, Kind, Sheet};
@@ -118,7 +118,7 @@ pub(super) struct Sub {
     aim: Option<Point<Pixels>>,
 }
 
-impl Workspace {
+impl SessionView {
     /// The Add menu is up.
     #[must_use]
     pub fn add_menu_open(&self) -> bool {
@@ -629,7 +629,11 @@ fn heading_for(position: Point<Pixels>, apex: Point<Pixels>, to: Bounds<Pixels>)
 /// pointer and while its menu is open. A press opens the Add menu over the
 /// composer; a press that closed it does not open it again.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn button(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> impl IntoElement {
+pub(super) fn button(
+    ws: &SessionView,
+    t: &Tokens,
+    cx: &mut Context<SessionView>,
+) -> impl IntoElement {
     let open = ws.add_menu_open();
     let raised = t.raised;
     let text = t.text;

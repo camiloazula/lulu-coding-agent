@@ -15,7 +15,7 @@ use gpui_kit::{
 use super::button::pill;
 use crate::icons::Glyph;
 use crate::theme::{text_view_style, Slot, Tokens, Type as _};
-use crate::views::Workspace;
+use crate::views::SessionView;
 
 /// `Aside` and, on the right, what it is not.
 const NOT_SAVED: &str = "not saved";
@@ -25,7 +25,7 @@ pub(super) fn card(
     card: &Card,
     t: &Tokens,
     still: bool,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let t = *t;
     let answered = card.answer().is_some();
@@ -89,7 +89,7 @@ pub(super) fn card(
 
 /// The answer, or `Thinking`, or why there is none.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn body(card: &Card, t: &Tokens, still: bool, cx: &mut Context<Workspace>) -> AnyElement {
+fn body(card: &Card, t: &Tokens, still: bool, cx: &mut Context<SessionView>) -> AnyElement {
     let t = *t;
     match &card.status {
         Status::Waiting => h_flex()

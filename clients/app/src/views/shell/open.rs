@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::{App, Entity, Subscription};
 
-use super::super::{Tab, View, Workspace};
+use super::super::{SessionView, Tab, View};
 use super::lists::SessionLists;
 use super::starting::Carry;
 use crate::directory::{Open, State};
@@ -33,7 +33,7 @@ pub(super) struct Glance {
 
 impl Glance {
     /// What the window sees of `ws` now.
-    pub(super) fn of(ws: &Workspace) -> Self {
+    pub(super) fn of(ws: &SessionView) -> Self {
         Self {
             state: ws.state(),
             id: ws.current.clone(),
@@ -57,7 +57,7 @@ pub(super) struct OpenSession {
     /// Stays with the session as the others come and go; notifications name
     /// it.
     pub(super) key: u64,
-    pub(super) ws: Entity<Workspace>,
+    pub(super) ws: Entity<SessionView>,
     /// The workspace group it is listed under, by its place in the list: it
     /// follows its workspace when the list is reordered or a workspace before
     /// it closes.
@@ -135,7 +135,7 @@ impl Default for OpenSessions {
 impl OpenSessions {
     /// The session in front.
     #[must_use]
-    pub fn front(&self) -> Option<&Entity<Workspace>> {
+    pub fn front(&self) -> Option<&Entity<SessionView>> {
         self.open.get(self.front).map(|slot| &slot.ws)
     }
 
@@ -163,7 +163,7 @@ impl OpenSessions {
 
     /// The open session at `at`, in the order they were opened.
     #[must_use]
-    pub fn session(&self, at: usize) -> Option<&Entity<Workspace>> {
+    pub fn session(&self, at: usize) -> Option<&Entity<SessionView>> {
         self.open.get(at).map(|slot| &slot.ws)
     }
 

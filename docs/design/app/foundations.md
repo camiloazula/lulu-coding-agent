@@ -420,7 +420,7 @@ window, that each icon is 14 px wide and high.
   for frames: it is a view of its own (`views::live_mark::LiveMark`), mounted
   cached in the shell over the session, which paints the scene into the box
   the session laid out for it (the session reports the box's place as the line
-  is laid out, `Workspace::live_slot`, and takes it away as it is drawn again;
+  is laid out, `SessionView::live_slot`, and takes it away as it is drawn again;
   a box laid out somewhere other than where the critter was last painted asks
   the view to paint again),
   so a frame of the critter draws it and the shell around it and never the

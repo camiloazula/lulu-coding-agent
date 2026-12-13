@@ -12,7 +12,7 @@ use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{point, px, size, AppContext as _, Entity, HeadlessAppContext, WindowHandle};
 use lulu_app::platform::Launched;
-use lulu_app::views::{ShownFile, Tab, Workspace};
+use lulu_app::views::{SessionView, ShownFile, Tab};
 
 use super::boards::{capture, done, play, read, read_end, repo, rows_of, text, wait, Beat};
 
@@ -71,7 +71,7 @@ fn workspace() -> PathBuf {
 fn open(
     cx: &mut HeadlessAppContext,
     width: f32,
-) -> (WindowHandle<Root>, Entity<Workspace>, PathBuf) {
+) -> (WindowHandle<Root>, Entity<SessionView>, PathBuf) {
     let model: agent::ModelRef = "omlx:nemotron-3.5-lightning".parse().unwrap();
     let facts = lulu_app::facts::Facts::new(agent::Config::default(), Some(model));
     let folder = workspace();
@@ -79,7 +79,7 @@ fn open(
     let handle = cx
         .open_window(size(px(width), px(820.)), |window, cx| {
             let workspace = cx.new(|cx| {
-                let mut ws = Workspace::new(None, None, facts, folder.clone(), window, cx);
+                let mut ws = SessionView::new(None, None, facts, folder.clone(), window, cx);
                 ws.hold_clock_still();
                 ws.set_sessions(super::boards::sessions(), Some("s-0".to_string()));
                 ws
@@ -125,7 +125,7 @@ fn has(
         .unwrap()
 }
 
-fn shown(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> Option<ShownFile> {
+fn shown(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> Option<ShownFile> {
     cx.update(|cx| ws.read(cx).pane_file(cx))
 }
 
@@ -133,7 +133,7 @@ fn shown(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> Option<ShownFil
 fn click_answer_link(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
-    ws: &Entity<Workspace>,
+    ws: &Entity<SessionView>,
 ) {
     let count = cx.update(|cx| ws.read(cx).transcript.row_count());
     let at = rows_of(cx, handle, "answer", count)[0];

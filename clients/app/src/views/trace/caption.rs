@@ -22,7 +22,7 @@ use super::{Drawn, Target};
 use crate::icons::Kind;
 use crate::theme::{space, Slot, Tokens, Type as _};
 use crate::views::pane::{fact_rows, kind_word};
-use crate::views::Workspace;
+use crate::views::SessionView;
 
 /// The caption's corners.
 const RADIUS: f32 = 8.;
@@ -71,7 +71,7 @@ fn estimate(caption: &Caption, m: &Metrics, t: &Tokens) -> f32 {
 /// height changed, as the plane does with its own size).
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn caption(
-    ws: &Workspace,
+    ws: &SessionView,
     drawn: &Drawn,
     pan: Pan,
     view: geometry::View,
@@ -180,11 +180,11 @@ pub(super) fn caption(
 /// press on it is never a press on the plane.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn find_field(
-    ws: &Workspace,
+    ws: &SessionView,
     place: Option<String>,
     m: &Metrics,
     t: &Tokens,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
     let find = ws.trace.find.as_ref()?;
     let field = crate::views::pane::search_box(

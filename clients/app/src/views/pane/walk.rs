@@ -15,7 +15,7 @@ use agent::turn::trace::{stop_place, Outcome, Stop};
 use gpui_kit::{Context, ScrollHandle, Window};
 
 use super::{StepKey, Tab};
-use crate::views::Workspace;
+use crate::views::SessionView;
 
 /// The conversation's stops, a turn at a time.
 pub(in crate::views) struct Walk {
@@ -135,7 +135,7 @@ impl Choosing {
     };
 }
 
-impl Workspace {
+impl SessionView {
     /// The conversation's walk, read again only when it moved on.
     pub(in crate::views) fn walk(&mut self) -> Rc<Walk> {
         let revision = self.transcript.revision();

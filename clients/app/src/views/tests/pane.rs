@@ -37,7 +37,7 @@ fn the_pane_opens_on_a_tab_and_keeps_its_width_in_range(cx: &mut TestAppContext)
         assert!((width - kept).abs() < 0.5, "{asked} is kept as {width}");
     }
     // As a launch left it: closed on a tab, or open on one.
-    session.update(cx, super::super::Workspace::close_pane);
+    session.update(cx, super::super::SessionView::close_pane);
     session.update(cx, |ws, _, cx| ws.restore_pane(false, Tab::Terminal, cx));
     assert_eq!(pane(&session, cx), (false, Tab::Terminal));
     session.update(cx, |ws, _, cx| ws.restore_pane(true, Tab::Changes, cx));
@@ -50,9 +50,9 @@ fn esc_closes_the_filter_then_the_pane(cx: &mut TestAppContext) {
     session.update(cx, |ws, window, cx| ws.open_pane(Tab::Changes, window, cx));
     // `/`: the keyboard in the filter; `esc` there leaves it, the pane stays.
     press(&session, cx, "/");
-    session.update(cx, super::super::Workspace::close_pane_top);
+    session.update(cx, super::super::SessionView::close_pane_top);
     assert_eq!(pane(&session, cx), (true, Tab::Changes));
-    session.update(cx, super::super::Workspace::close_pane_top);
+    session.update(cx, super::super::SessionView::close_pane_top);
     assert_eq!(pane(&session, cx), (false, Tab::Changes));
 }
 
@@ -61,8 +61,8 @@ fn esc_closes_the_search_then_the_pane(cx: &mut TestAppContext) {
     let session = session_of(cx, Time::Held, false);
     session.update(cx, |ws, window, cx| ws.open_pane(Tab::Steps, window, cx));
     press(&session, cx, "/");
-    session.update(cx, super::super::Workspace::close_pane_top);
+    session.update(cx, super::super::SessionView::close_pane_top);
     assert_eq!(pane(&session, cx), (true, Tab::Steps));
-    session.update(cx, super::super::Workspace::close_pane_top);
+    session.update(cx, super::super::SessionView::close_pane_top);
     assert_eq!(pane(&session, cx), (false, Tab::Steps));
 }

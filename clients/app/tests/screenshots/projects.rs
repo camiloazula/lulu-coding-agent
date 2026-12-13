@@ -353,7 +353,7 @@ impl Live {
 /// in `lulu`.
 fn live(cx: &mut HeadlessAppContext, lulu: &Path, store: &Path, file: &Path) -> Live {
     use gpui_kit::AppContext as _;
-    use lulu_app::views::{Env, Link, Shell, Workspace};
+    use lulu_app::views::{Env, Link, SessionView, Shell};
     use std::sync::Arc;
 
     let global = agent::config::load_config_files(file, None).unwrap();
@@ -407,7 +407,7 @@ fn live(cx: &mut HeadlessAppContext, lulu: &Path, store: &Path, file: &Path) -> 
             gpui_kit::size(gpui_kit::px(1440.), gpui_kit::px(900.)),
             |window, cx| {
                 let ws = cx.new(|cx| {
-                    Workspace::new(Some(link), Some(events), facts, folder.clone(), window, cx)
+                    SessionView::new(Some(link), Some(events), facts, folder.clone(), window, cx)
                 });
                 let shell = cx.new(|cx| {
                     let mut shell = Shell::new(

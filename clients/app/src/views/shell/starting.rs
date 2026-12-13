@@ -24,7 +24,7 @@ use super::{Clock, Link, Resume, Shell, Started, Starting};
 use crate::directory;
 use crate::starters;
 use crate::views::setup::{Folder, Setup};
-use crate::views::Workspace;
+use crate::views::SessionView;
 
 /// What a session on its way takes from the empty session it replaces: that
 /// session's key. The text and what its chips stand for are read from it when
@@ -233,7 +233,7 @@ impl Shell {
         resume: Option<Resume>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<Entity<Workspace>> {
+    ) -> Option<Entity<SessionView>> {
         let env = self.env.clone()?;
         let Started {
             op_tx,
@@ -254,7 +254,7 @@ impl Shell {
         let clock = self.clock;
         let resuming = resume.as_ref().map(|resume| resume.id.clone());
         let ws = cx.new(|cx| {
-            let mut ws = Workspace::new(Some(link), Some(events), facts, workspace, window, cx);
+            let mut ws = SessionView::new(Some(link), Some(events), facts, workspace, window, cx);
             if clock == Clock::Still {
                 ws.hold_clock_still();
             }
@@ -277,7 +277,7 @@ impl Shell {
 
     /// Put the saved turns of `resume.id` into `ws`, and bring the one with
     /// `resume.find` into view.
-    fn load(&mut self, ws: &Entity<Workspace>, resume: Resume, cx: &mut Context<Self>) {
+    fn load(&mut self, ws: &Entity<SessionView>, resume: Resume, cx: &mut Context<Self>) {
         let Some(env) = self.env.clone() else {
             return;
         };
@@ -321,7 +321,7 @@ impl Shell {
     /// read, so the last one's record is found.
     pub(super) fn gather_starters(
         &mut self,
-        ws: &Entity<Workspace>,
+        ws: &Entity<SessionView>,
         path: PathBuf,
         cx: &mut Context<Self>,
     ) {
@@ -502,7 +502,7 @@ impl Shell {
     /// is ignored.
     pub fn move_empty(
         &mut self,
-        from: &Entity<Workspace>,
+        from: &Entity<SessionView>,
         path: PathBuf,
         tree: bool,
         window: &mut Window,
@@ -555,7 +555,7 @@ impl Shell {
     /// stays empty beside it.
     pub(super) fn carry_over(
         &mut self,
-        ws: &Entity<Workspace>,
+        ws: &Entity<SessionView>,
         carry: Carry,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -615,7 +615,7 @@ fn start_failed(
     });
 }
 
-fn fail_in(ws: &WeakEntity<Workspace>, why: String, cx: &mut gpui_kit::AsyncApp) {
+fn fail_in(ws: &WeakEntity<SessionView>, why: String, cx: &mut gpui_kit::AsyncApp) {
     let _ = ws.update(cx, |ws, cx| ws.notice(why, cx));
 }
 

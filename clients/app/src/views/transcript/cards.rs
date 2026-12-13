@@ -30,7 +30,7 @@ use gpui_kit::{AnyElement, App, Context, FocusHandle, SharedString, Window};
 
 use super::diff::EditInfo;
 use crate::theme::Tokens;
-use crate::views::{Which, Workspace};
+use crate::views::{SessionView, Which};
 
 /// What the live area keeps between frames: the `!cmd` runs asking and saved,
 /// the aside, and who has the keyboard.
@@ -65,7 +65,7 @@ impl Cards {
             || self.runs.is_running()
     }
 
-    pub(super) fn new(cx: &mut Context<Workspace>) -> Self {
+    pub(super) fn new(cx: &mut Context<SessionView>) -> Self {
         Self {
             runs: Runs::default(),
             asides: Asides::default(),
@@ -94,10 +94,10 @@ impl Cards {
 /// shell card, the aside. Empty when none is up.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn live(
-    ws: &Workspace,
+    ws: &SessionView,
     t: &Tokens,
     mono: &SharedString,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> Vec<AnyElement> {
     let cards = &ws.transcript.cards;
     let mut out = Vec::new();
@@ -124,7 +124,7 @@ pub(super) fn live(
 }
 
 /// Whether the live area has a card to draw.
-pub(super) fn any(ws: &Workspace) -> bool {
+pub(super) fn any(ws: &SessionView) -> bool {
     ws.conversation.question.is_some()
         || ws.transcript.cards.runs.is_asking()
         || ws.transcript.cards.asides.is_open()
@@ -136,7 +136,7 @@ pub(super) fn any(ws: &Workspace) -> bool {
 /// text once it is gone. Whoever closes a surface hands the keyboard to the
 /// text; the next frame gives it to the card, so a question is never left
 /// with keys that do nothing. Before a frame is drawn.
-pub(super) fn sync(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
+pub(super) fn sync(ws: &mut SessionView, window: &mut Window, cx: &mut Context<SessionView>) {
     // A question is answered in the conversation, as the TUI's closes its
     // detail view for one: the pane gives way when a new one arrives. Under
     // the window's sheet it gives way without taking the keyboard.
@@ -182,7 +182,7 @@ pub(super) fn sync(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Wor
     }
 }
 
-impl Workspace {
+impl SessionView {
     // -- what is up -----------------------------------------------------
 
     /// The question the turn waits on.

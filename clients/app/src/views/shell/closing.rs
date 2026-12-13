@@ -38,7 +38,7 @@ use crate::icons::Glyph;
 use crate::theme::{tokens, Slot, Tokens, Type as _};
 use crate::views::popover::{overlay, Place as OverlayPlace};
 use crate::views::transcript::pill;
-use crate::views::Workspace;
+use crate::views::SessionView;
 
 /// The card's width.
 const WIDTH: f32 = 440.;
@@ -112,7 +112,7 @@ struct Losses {
 }
 
 impl Losses {
-    fn of(ws: &Workspace, cx: &gpui_kit::App) -> Self {
+    fn of(ws: &SessionView, cx: &gpui_kit::App) -> Self {
         Self {
             queued: ws.queued_messages().len(),
             drafts: usize::from(!ws.draft(cx).trim().is_empty()),

@@ -17,14 +17,14 @@ use gpui_kit::{
 use super::button::pill;
 use crate::icons::Glyph;
 use crate::theme::{Slot, Tokens, Type as _};
-use crate::views::{StepKey, Workspace};
+use crate::views::{SessionView, StepKey};
 
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn card(
     runs: &Runs,
     t: &Tokens,
     mono: &SharedString,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let t = *t;
     let output = runs.asking().last().map(Run::output).unwrap_or_default();
@@ -109,7 +109,7 @@ fn row(
     run: &Run,
     t: &Tokens,
     mono: &SharedString,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let t = *t;
     let glyph = if run.failed() {

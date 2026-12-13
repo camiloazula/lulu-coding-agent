@@ -80,7 +80,7 @@ launches (the tab the pane was on is).
   have to be a panel holding the transcript and the composer, and the window
   has nothing to drag. The pane is a 480 px column on the right (`sunk`, a
   1 px `line` on its left) that the window lays out beside the transcript at
-  every window width (`Workspace::pane_beside`), or in its place when it is
+  every window width (`SessionView::pane_beside`), or in its place when it is
   expanded. Its width is 480 px until its left edge is dragged (320 to 760 px); its width, whether it is open and its tab are kept between launches.
 - **Opening.** `⇧⌘O` toggles it on the tab it was on (Steps the first time),
   a click on a step row, a thought or a rejected draft opens that step (and
@@ -379,7 +379,7 @@ a paste and the wheel, and nothing else of what a terminal application does.
   been seen is the tab running on Windows (ConPTY's behaviour, `powershell`).
   Its look is the board `app-terminal` (§11, macOS like every board): a live
   shell is not a reference, so the board's grid is the emulator fed a fixed
-  byte fixture (`Workspace::feed_terminal`, which a scripted window calls and
+  byte fixture (`SessionView::feed_terminal`, which a scripted window calls and
   the app never does: a terminal with bytes fed starts no pty and no process
   as it first draws, at the size its grid fits, where a shell would start).
 - **Tests.** `theme/terminal.rs`: every preset in both modes; the 256-colour

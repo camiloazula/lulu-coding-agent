@@ -15,7 +15,7 @@ use tokio::sync::mpsc::error::TrySendError;
 
 use super::composer::Which;
 use super::settings;
-use super::Workspace;
+use super::SessionView;
 use crate::popover::Sheet;
 use crate::popovers;
 
@@ -27,7 +27,7 @@ enum Asked {
     Gone,
 }
 
-impl Workspace {
+impl SessionView {
     /// What the tray says instead of its facts now, if anything: what a
     /// command did (`Copied last response to clipboard (11 chars).`).
     #[must_use]

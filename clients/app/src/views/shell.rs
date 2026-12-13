@@ -2,7 +2,7 @@
 //! in front, the notifications of the others, and what is kept between
 //! launches.
 //!
-//! Each open session is a [`Workspace`] of its own with an agent of its own
+//! Each open session is a [`SessionView`] of its own with an agent of its own
 //! ([`Fleet`]), so what runs in one runs on while another is in front, and
 //! switching loses nothing: the queue, the pane, the composer's text, the
 //! facts and a question are all that session's. A session is still the memory
@@ -77,7 +77,7 @@ use gpui_kit::{
 };
 
 use self::search::Search;
-use super::{settings, sidebar, Link, Workspace};
+use super::{settings, sidebar, Link, SessionView};
 use crate::bridge::Bridge;
 use crate::clock::Clock;
 use crate::directory::{self, Group};
@@ -292,9 +292,9 @@ impl Shell {
     }
 
     /// A window over one scripted session, listed under its folder with the
-    /// saved sessions it was given ([`Workspace::set_sessions`]).
+    /// saved sessions it was given ([`SessionView::set_sessions`]).
     pub fn scripted(
-        workspace: Entity<Workspace>,
+        workspace: Entity<SessionView>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -308,7 +308,7 @@ impl Shell {
     }
 
     /// A window over one scripted session, as an entity: what a test opens.
-    pub fn over(workspace: Entity<Workspace>, window: &mut Window, cx: &mut App) -> Entity<Self> {
+    pub fn over(workspace: Entity<SessionView>, window: &mut Window, cx: &mut App) -> Entity<Self> {
         cx.new(|cx| Self::scripted(workspace, window, cx))
     }
 
@@ -665,7 +665,7 @@ impl Shell {
     /// front.
     pub fn adopt(
         &mut self,
-        ws: Entity<Workspace>,
+        ws: Entity<SessionView>,
         path: PathBuf,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -725,7 +725,7 @@ impl Shell {
     /// Take the session the app starts with: adopted, and given its starters.
     pub fn adopt_first(
         &mut self,
-        ws: Entity<Workspace>,
+        ws: Entity<SessionView>,
         path: PathBuf,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -1464,7 +1464,7 @@ impl Shell {
         };
         let front = self.sessions.front().map(|ws| ws.read(cx));
         let kept = self.keeper.kept();
-        let pane_width = front.map(Workspace::pane_width).or(kept.pane_width);
+        let pane_width = front.map(SessionView::pane_width).or(kept.pane_width);
         let (pane_open, pane_tab) = front.map_or((kept.pane_open, kept.pane_tab), |ws| {
             (ws.pane_open(), ws.pane_tab())
         });

@@ -173,7 +173,7 @@ mod macos {
     use gpui_kit::{px, size, AppContext as _, HeadlessAppContext};
     use lulu_app::facts::Facts;
     use lulu_app::sessions::SessionRow;
-    use lulu_app::views::Workspace;
+    use lulu_app::views::SessionView;
 
     fn context() -> HeadlessAppContext {
         let mut cx = HeadlessAppContext::with_platform(
@@ -264,7 +264,7 @@ mod macos {
                 size(px(lulu_app::WINDOW_SIZE.0), px(lulu_app::WINDOW_SIZE.1)),
                 |window, cx| {
                     let workspace = cx.new(|cx| {
-                        let mut ws = Workspace::new(
+                        let mut ws = SessionView::new(
                             None,
                             None,
                             facts,
@@ -359,7 +359,7 @@ mod macos {
             .open_window(size(px(1100.), px(640.)), |window, cx| {
                 let workspace = cx.new(|cx| {
                     let mut ws =
-                        Workspace::new(None, None, facts, PathBuf::from("/tmp/x"), window, cx);
+                        SessionView::new(None, None, facts, PathBuf::from("/tmp/x"), window, cx);
                     ws.begin_turn("read them", cx);
                     let mut events = vec![text(&"A line of the answer.\n\n".repeat(40))];
                     for (id, path) in [("a", "a.rs"), ("b", "b.rs"), ("c", "c.rs")] {
@@ -420,7 +420,7 @@ mod macos {
             .open_window(size(px(1100.), px(640.)), |window, cx| {
                 let workspace = cx.new(|cx| {
                     let mut ws =
-                        Workspace::new(None, None, facts, PathBuf::from("/tmp/x"), window, cx);
+                        SessionView::new(None, None, facts, PathBuf::from("/tmp/x"), window, cx);
                     ws.begin_turn("a long answer", cx);
                     ws.apply_events(vec![text(&"A line of the answer.\n\n".repeat(80))], cx);
                     ws

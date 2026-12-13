@@ -120,7 +120,7 @@ What the app adds is running several at once:
   and About. The shell, with no session in front to give an act to, lets it
   go on to the app's handler (`views::on_app_action`), which quits, closes the
   window or opens the sheet.
-- **Each session is a `Workspace` entity** with its own agent, conversation,
+- **Each session is a `SessionView` entity** with its own agent, conversation,
   transcript list, pane (and its width), composer text, queue, popovers, facts
   and question, so switching loses nothing and a turn goes on behind. `Shell`
   (`views/shell.rs`) is the window's root: it draws the sidebar and the
@@ -338,7 +338,7 @@ What the app adds is running several at once:
   is drawn from a cache (`Entity::cached`), so that a notice to the shell draws
   the sidebar and not the transcript, the composer and the pane again; the
   shell tells the session when what it hands it changes (the welcome's setup, the width of what sits left of it:
-  `Workspace::sidebar_width`, the docked sidebar's width, 0 where it is
+  `SessionView::sidebar_width`, the docked sidebar's width, 0 where it is
   hidden or floats, which the composer's rows, the
   tray's compact widths and the pane's drag limit all subtract).
 - **The git state of a row** (`views/shell/git.rs`, `agent::worktree::status`).

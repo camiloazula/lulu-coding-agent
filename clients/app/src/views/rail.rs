@@ -43,7 +43,7 @@ use gpui_kit::{
 
 use super::trace::geometry::{self, Pt, Rect, View, CAPTION_GAP};
 use super::trace::View as Shown;
-use super::Workspace;
+use super::SessionView;
 use crate::conversation::Conversation;
 use crate::theme::{space, tokens, Colour, Slot, TextSize, Tokens, Type as _};
 
@@ -736,7 +736,7 @@ impl RailState {
     }
 }
 
-impl Workspace {
+impl SessionView {
     /// The session's turn rail, as it stands.
     #[must_use]
     pub fn rail_state(&self) -> &RailState {
@@ -832,11 +832,11 @@ impl Workspace {
 /// [`LEAST`] turns.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
-    ws: &mut Workspace,
+    ws: &mut SessionView,
     seen: Option<Seen>,
     spot: Spot,
     recheck: Option<Recheck>,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
     // Not drawn at the frame before: no pointer is on it, whatever it
     // last heard.
@@ -931,7 +931,7 @@ pub(super) fn render(
 /// what the view shows against what the rail was drawn from: a change of
 /// either draws the rail once more. A turn the rail just went to takes the
 /// place the view came to as its own (`spot`, or what `recheck` says).
-fn measure(ws: &Workspace, drawn: Seen, spot: Spot, recheck: Option<Recheck>) -> AnyElement {
+fn measure(ws: &SessionView, drawn: Seen, spot: Spot, recheck: Option<Recheck>) -> AnyElement {
     let (area, aim) = (ws.rail.area.clone(), ws.rail.aim.clone());
     canvas(
         move |bounds, window, cx| {
@@ -977,7 +977,7 @@ fn dots(
     hovered: bool,
     m: &Metrics,
     t: &Tokens,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let zone = if hovered { layout.ground } else { layout.zone };
     let dots = layout.shown.clone().filter_map(|turn| {

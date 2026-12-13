@@ -35,7 +35,7 @@ use crate::conversation::Conversation;
 use crate::icons::Kind;
 use crate::theme::{highlight_theme, space, text_width, Colour, Slot, Tokens, Type as _};
 use crate::views::transcript::{DiffBlock, DiffRow};
-use crate::views::{TraceState, Workspace};
+use crate::views::{SessionView, TraceState};
 
 /// How many turns' traces the pane keeps read ([`PageReads::trace_turn`]).
 const TRACED: usize = 2;
@@ -543,13 +543,13 @@ impl FactsLayout {
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn fact_sections(
-    ws: &Workspace,
+    ws: &SessionView,
     word: &str,
     facts: &[Fact],
     width: f32,
     t: &Tokens,
     window: &Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> Vec<AnyElement> {
     let (lists, short): (Vec<&Fact>, Vec<&Fact>) =
         facts.iter().partition(|fact| !fact.items.is_empty());
@@ -765,7 +765,7 @@ fn calls(
     title: &'static str,
     rows: Vec<CallRow>,
     t: &Tokens,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> AnyElement {
     v_flex()
         .id("pane-calls")
@@ -798,7 +798,7 @@ pub(super) fn call_row(
     at: usize,
     row: CallRow,
     t: &Tokens,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let raised = t.raised;
     let key = row.key.clone();
@@ -864,7 +864,7 @@ fn views_bar(
     tabs: &'static [PageTab],
     shown: PageTab,
     t: &Tokens,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let t = *t;
     h_flex()
@@ -909,7 +909,7 @@ fn views_bar(
 /// on one opening the Prompt node that says it changed; then how it asked
 /// to be answered and what was added at its end.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn sent_part(sent: &SentWith, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
+fn sent_part(sent: &SentWith, t: &Tokens, cx: &mut Context<SessionView>) -> AnyElement {
     let name_w = names_width(t);
     let raised = t.raised;
     v_flex()
@@ -1017,11 +1017,11 @@ fn rows_of(text: &str) -> Vec<Row> {
 /// copied as a step's content), its calls or where its time went.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn tab(
-    ws: &mut Workspace,
+    ws: &mut SessionView,
     key: &StepKey,
     t: &Tokens,
     window: &Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let (pages, source) = ws.page_reads();
     let Some(page) = pages.page_view(key, &source) else {

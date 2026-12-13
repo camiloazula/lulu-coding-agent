@@ -116,14 +116,14 @@ lists have no filter of their own, and a section chosen starts
 unsearched. Every key and every command is
 built, so Keys marks no row and the sheet has no "not available" notice
 for a command, and a command with no arm in
-`Workspace::run_builtin` does not compile. The Help menu, the
+`SessionView::run_builtin` does not compile. The Help menu, the
 corner's Help button and `?` on an empty composer open it too (`?` is typed
 anywhere else). The list scrolls. A skill runs
 from the palette's Skills group or as `/name`.
 
 `/status`, `/skills`, `/clear`, `/copy`, `/title` and `/archive` do what the terminal does with
 them, reached through the SDK and the one dispatcher
-(`Workspace::run_builtin`, `views/sheets.rs`), from the composer and the
+(`SessionView::run_builtin`, `views/sheets.rs`), from the composer and the
 palette:
 
 - **`/title <words>`** names the session the sidebar lists: the
