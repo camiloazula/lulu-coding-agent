@@ -190,6 +190,61 @@ impl FrontHistory {
     }
 }
 
+impl Shell {
+    /// The keys of the open sessions, in the window's order.
+    fn open_keys(&self) -> Vec<u64> {
+        self.sessions.open.iter().map(|slot| slot.key).collect()
+    }
+
+    /// The places of the open sessions in the order they were last in front.
+    #[must_use]
+    pub fn recent_open_sessions(&self) -> Vec<usize> {
+        self.history
+            .keys(&self.open_keys())
+            .into_iter()
+            .filter_map(|key| self.sessions.of_key(key))
+            .collect()
+    }
+
+    /// `ctrl-tab` (`by` 1) or `ctrl-shift-tab` (`by` -1): the session `by`
+    /// places along the recent sessions comes to the front, and the chooser is
+    /// up until `ctrl` goes ([`FrontHistory::step`]).
+    pub fn cycle_recent(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_menu(cx);
+        let Some(key) = self.history.step(by, &self.open_keys()) else {
+            return;
+        };
+        if let Some(slot) = self.sessions.of_key(key) {
+            self.switch_to(slot, window, cx);
+        }
+        cx.notify();
+    }
+
+    /// `ctrl` was let go, or the window left the front: the chooser closes and
+    /// the session reached is the one last in front.
+    pub(in crate::views) fn end_cycle(&mut self, cx: &mut Context<Self>) {
+        if !self.history.end() {
+            return;
+        }
+        if let Some(key) = self.sessions.in_front().map(|slot| slot.key) {
+            self.history.touch(key);
+        }
+        cx.notify();
+    }
+
+    /// Back or Forward: the session one step `way` along the history comes to
+    /// the front ([`FrontHistory::walk`]). Nowhere to go does nothing.
+    pub fn go(&mut self, way: Way, window: &mut Window, cx: &mut Context<Self>) {
+        self.end_cycle(cx);
+        self.close_menu(cx);
+        let reached = self.history.walk(way, &self.open_keys());
+        match reached.and_then(|key| self.sessions.of_key(key)) {
+            Some(at) => self.switch_to(at, window, cx),
+            None => cx.notify(),
+        }
+    }
+}
+
 /// The chooser's rows: for each session in the order of the cycle, its
 /// title, its workspace and its state, and which one the cycle stands on.
 fn chooser_rows(shell_view: &Shell, cx: &gpui_kit::App) -> Option<(Vec<Chosen>, usize)> {

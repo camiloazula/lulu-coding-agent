@@ -206,6 +206,120 @@ impl GitReads {
     }
 }
 
+impl Shell {
+    /// Every folder a row can show the state of, each with the workspace whose
+    /// branch it is measured against when its branch has no upstream (none for
+    /// a workspace's own folder): the workspaces, the worktrees of the open
+    /// sessions and those of the saved ones.
+    fn git_folders(&self) -> Vec<Folder> {
+        let mut found: Vec<Folder> = Vec::new();
+        let mut add = |folder: &Path, workspace: Option<&Path>| {
+            if !found.iter().any(|(known, _)| known == folder) {
+                found.push((folder.to_path_buf(), workspace.map(Path::to_path_buf)));
+            }
+        };
+        for group in &self.lists.groups {
+            add(&group.path, None);
+        }
+        for group in &self.lists.groups {
+            for tree in group.saved.iter().filter_map(|row| row.tree.as_ref()) {
+                add(&tree.folder, Some(&group.path));
+            }
+        }
+        for slot in &self.sessions.open {
+            if let (Some(tree), Some(group)) = (&slot.tree, self.lists.groups.get(slot.group)) {
+                add(&tree.folder, Some(&group.path));
+            }
+        }
+        found
+    }
+
+    /// The folders the sidebar lists that have no state yet and are not being
+    /// read: a worktree whose row has just come into the list.
+    #[must_use]
+    pub fn unread_git_folders(&self) -> Vec<PathBuf> {
+        self.git
+            .unread(self.git_folders())
+            .into_iter()
+            .map(|(folder, _)| folder)
+            .collect()
+    }
+
+    /// The folder the open session `at` works in, as the sidebar lists it (its
+    /// worktree's, else its workspace's, in the spelling the list keeps).
+    #[must_use]
+    pub fn git_folder_of(&self, at: usize) -> Option<PathBuf> {
+        let slot = self.sessions.open.get(at)?;
+        slot.tree.as_ref().map_or_else(
+            || {
+                self.lists
+                    .groups
+                    .get(slot.group)
+                    .map(|group| group.path.clone())
+            },
+            |tree| Some(tree.folder.clone()),
+        )
+    }
+
+    /// Read every folder again.
+    pub(in crate::views) fn refresh_git(&mut self, cx: &mut Context<Self>) {
+        let folders = self.git_folders();
+        self.git.refresh(folders, self.env.as_ref(), cx);
+    }
+
+    /// Read the folders that have no state and are not being read
+    /// ([`GitReads::read_unread`]).
+    pub(in crate::views) fn read_unread_git(&mut self, cx: &mut Context<Self>) {
+        let folders = self.git_folders();
+        self.git.read_unread(folders, self.env.as_ref(), cx);
+    }
+
+    /// Read the folder `folder` again, when the sidebar lists it.
+    pub fn refresh_git_in(&mut self, folder: &Path, cx: &mut Context<Self>) {
+        let found = self
+            .git_folders()
+            .into_iter()
+            .find(|(known, _)| known == folder);
+        if let Some((folder, workspace)) = found {
+            self.git.read(folder, workspace, self.env.as_ref(), cx);
+        }
+    }
+
+    /// Read the folder of the open session `at` again: a turn began or ended in
+    /// it.
+    pub(in crate::views) fn refresh_git_of_open_session(
+        &mut self,
+        at: usize,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(folder) = self.git_folder_of(at) {
+            self.refresh_git_in(&folder, cx);
+        }
+    }
+
+    /// Read the folder of the session whose workspace entity is `session`
+    /// again: a commit was made in it. The session says who it is, not where:
+    /// the folder it names may be spelled otherwise than the sidebar's.
+    pub fn refresh_git_of_session(&mut self, session: gpui_kit::EntityId, cx: &mut Context<Self>) {
+        if let Some(at) = self
+            .sessions
+            .open
+            .iter()
+            .position(|slot| slot.ws.entity_id() == session)
+        {
+            self.refresh_git_of_open_session(at, cx);
+        }
+    }
+
+    /// `folder` stands as `status` says (none: it is not a repository, or is
+    /// gone). Whether that changed what the sidebar shows; for a scripted
+    /// window, which reads nothing, this is how a test gives a folder its
+    /// state.
+    pub fn set_git(&mut self, folder: &Path, status: Option<Status>) -> bool {
+        self.git.set(folder, status)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

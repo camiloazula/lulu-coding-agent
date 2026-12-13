@@ -8,9 +8,9 @@
 //! by hand: a workspace's sessions are listed by last activity, and the memory
 //! capability's order is the tie-break.
 
-use gpui_kit::{MouseButton, MouseMoveEvent};
+use gpui_kit::{Context, MouseButton, MouseMoveEvent, Window};
 
-use super::sidebar;
+use super::{sidebar, Shell};
 use crate::views::pane;
 use crate::window_state::WindowState;
 
@@ -201,6 +201,79 @@ impl Dock {
         if floats != self.floats {
             self.floats = floats;
             self.float_open = false;
+        }
+    }
+}
+
+impl Shell {
+    /// Close the floating sidebar, if it is open.
+    pub(in crate::views) fn close_float(&mut self, cx: &mut Context<Self>) {
+        if self.dock.close_float() {
+            cx.notify();
+        }
+    }
+
+    /// The sidebar's edge was pressed: a move now sets its width.
+    pub(in crate::views) fn hold_sidebar_edge(&mut self) {
+        self.dock.hold_edge();
+    }
+
+    /// Set the sidebar's width ([`Dock::drag_to`]), kept a moment later.
+    pub(super) fn set_sidebar_drag_width(&mut self, width: f32, room: f32, cx: &mut Context<Self>) {
+        if self.dock.drag_to(width, room) {
+            self.keep_soon(cx);
+            cx.notify();
+        }
+    }
+
+    /// The most the sidebar may be in this window ([`Dock::room`]), beside
+    /// the pane of the session in front.
+    fn sidebar_room(&self, window: &Window, cx: &Context<Self>) -> f32 {
+        let viewport = window.viewport_size().width.as_f32();
+        let pane = self
+            .sessions
+            .front()
+            .map(|ws| ws.read(cx))
+            .filter(|ws| ws.pane_beside())
+            .map_or(0., |ws| ws.pane_shown_width(viewport));
+        Dock::room(viewport, pane)
+    }
+
+    /// The edge was double clicked: the sidebar goes back to its own width,
+    /// or as near it as the room allows.
+    pub(in crate::views) fn reset_sidebar_width(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let room = self.sidebar_room(window, cx);
+        if self.dock.reset_width(room) {
+            self.keep_soon(cx);
+            cx.notify();
+        }
+    }
+
+    /// The pointer moved while the sidebar's edge is held
+    /// ([`Dock::drag_edge`]): the sidebar is as wide as the pointer is from
+    /// the window's left edge, leaving the transcript its room beside the
+    /// pane.
+    pub(super) fn drag_sidebar_edge(
+        &mut self,
+        event: &MouseMoveEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.dock.drag_edge(event) {
+            return;
+        }
+        let room = self.sidebar_room(window, cx);
+        self.set_sidebar_drag_width(event.position.x.as_f32(), room, cx);
+    }
+
+    /// The pointer was let go: the sidebar's edge is dropped.
+    pub(super) fn drop_sidebar_edge(&mut self, cx: &mut Context<Self>) {
+        if self.dock.drop_edge() {
+            cx.notify();
         }
     }
 }

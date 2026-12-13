@@ -9,8 +9,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use agent::capabilities_core::{SessionMeta, SEARCH_SCOPE};
-use gpui_kit::component::input::InputState;
-use gpui_kit::{Context, Entity, Task, Window};
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::{App, Context, Entity, Task, Window};
 
 use super::{Env, Shell};
 use crate::directory::{self, Group};
@@ -214,6 +214,79 @@ impl Search {
         self.query.clear();
         self.found.clear();
         self.waiting = None;
+    }
+}
+
+impl Shell {
+    /// `⇧⌘F`: the sidebar's search takes the keyboard.
+    pub fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.dock.show();
+        self.search.refresh_all(self.env.as_ref(), cx);
+        self.search.focus(window, cx);
+        cx.notify();
+    }
+
+    pub(super) fn on_search_input(
+        &mut self,
+        _: &Entity<InputState>,
+        event: &InputEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            InputEvent::Change => {
+                let query = self.search.input().read(cx).value().to_string();
+                self.set_query(query, window, cx);
+            }
+            InputEvent::PressEnter { .. } => {
+                if let Some(hit) = self.results(cx).first().cloned() {
+                    self.open_hit(&hit, window, cx);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The search is for `query` now: titles match at once, transcripts once
+    /// the typing pauses, and the selection goes.
+    pub fn set_query(&mut self, query: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.search.set_query(&query) {
+            self.clear_selection(cx);
+            self.search.refresh_all(self.env.as_ref(), cx);
+            self.search
+                .search_transcripts(query, self.env.as_ref(), window, cx);
+        }
+        cx.notify();
+    }
+
+    /// What the search lists ([`Search::results`]).
+    pub(in crate::views) fn results(&self, _cx: &App) -> Vec<Hit> {
+        self.search
+            .results(&self.lists.groups, self.clock.now_utc())
+    }
+
+    /// Open a match: its session, at the turn that holds the words.
+    pub(in crate::views) fn open_hit(
+        &mut self,
+        hit: &Hit,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let find = hit
+            .quote
+            .as_ref()
+            .map(|_| self.search.query().trim().to_string())
+            .filter(|query| !query.is_empty());
+        self.clear_search(window, cx);
+        self.open_session(&hit.id.clone(), find, window, cx);
+    }
+
+    /// Leave the search: the filter is emptied and the keyboard goes back to
+    /// the session.
+    pub fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search.clear(window, cx);
+        self.keyboard.give_back();
+        cx.notify();
     }
 }
 

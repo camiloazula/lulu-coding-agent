@@ -69,11 +69,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use agent::capabilities_core::SessionMemory;
-use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::TITLE_BAR_HEIGHT;
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, FocusHandle, MouseButton, MouseMoveEvent, Subscription,
-    Window,
+    App, AppContext as _, Context, Entity, FocusHandle, MouseButton, Subscription, Window,
 };
 
 use self::search::Search;
@@ -82,7 +81,6 @@ use crate::bridge::Bridge;
 use crate::clock::Clock;
 use crate::directory::{self, Group};
 use crate::fleet::{Fleet, Started};
-use crate::history::Way;
 use crate::keymap::{Act, Do};
 use crate::notify::{self, Action, Poster};
 use crate::project_dialog::Draft;
@@ -415,77 +413,6 @@ impl Shell {
     #[must_use]
     pub fn dock(&self) -> &Dock {
         &self.dock
-    }
-
-    /// Close the floating sidebar, if it is open.
-    pub(in crate::views) fn close_float(&mut self, cx: &mut Context<Self>) {
-        if self.dock.close_float() {
-            cx.notify();
-        }
-    }
-
-    /// The sidebar's edge was pressed: a move now sets its width.
-    pub(in crate::views) fn hold_sidebar_edge(&mut self) {
-        self.dock.hold_edge();
-    }
-
-    /// Set the sidebar's width ([`Dock::drag_to`]), kept a moment later.
-    fn set_sidebar_drag_width(&mut self, width: f32, room: f32, cx: &mut Context<Self>) {
-        if self.dock.drag_to(width, room) {
-            self.keep_soon(cx);
-            cx.notify();
-        }
-    }
-
-    /// The most the sidebar may be in this window ([`Dock::room`]), beside
-    /// the pane of the session in front.
-    fn sidebar_room(&self, window: &Window, cx: &Context<Self>) -> f32 {
-        let viewport = window.viewport_size().width.as_f32();
-        let pane = self
-            .sessions
-            .front()
-            .map(|ws| ws.read(cx))
-            .filter(|ws| ws.pane_beside())
-            .map_or(0., |ws| ws.pane_shown_width(viewport));
-        Dock::room(viewport, pane)
-    }
-
-    /// The edge was double clicked: the sidebar goes back to its own width,
-    /// or as near it as the room allows.
-    pub(in crate::views) fn reset_sidebar_width(
-        &mut self,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) {
-        let room = self.sidebar_room(window, cx);
-        if self.dock.reset_width(room) {
-            self.keep_soon(cx);
-            cx.notify();
-        }
-    }
-
-    /// The pointer moved while the sidebar's edge is held
-    /// ([`Dock::drag_edge`]): the sidebar is as wide as the pointer is from
-    /// the window's left edge, leaving the transcript its room beside the
-    /// pane.
-    fn drag_sidebar_edge(
-        &mut self,
-        event: &MouseMoveEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if !self.dock.drag_edge(event) {
-            return;
-        }
-        let room = self.sidebar_room(window, cx);
-        self.set_sidebar_drag_width(event.position.x.as_f32(), room, cx);
-    }
-
-    /// The pointer was let go: the sidebar's edge is dropped.
-    fn drop_sidebar_edge(&mut self, cx: &mut Context<Self>) {
-        if self.dock.drop_edge() {
-            cx.notify();
-        }
     }
 
     /// Put the workspace at `from` where the one at `to` is, the ones
@@ -963,245 +890,13 @@ impl Shell {
         &self.history
     }
 
-    /// The keys of the open sessions, in the window's order.
-    fn open_keys(&self) -> Vec<u64> {
-        self.sessions.open.iter().map(|slot| slot.key).collect()
-    }
-
-    /// The places of the open sessions in the order they were last in front.
-    #[must_use]
-    pub fn recent_open_sessions(&self) -> Vec<usize> {
-        self.history
-            .keys(&self.open_keys())
-            .into_iter()
-            .filter_map(|key| self.sessions.of_key(key))
-            .collect()
-    }
-
-    /// `ctrl-tab` (`by` 1) or `ctrl-shift-tab` (`by` -1): the session `by`
-    /// places along the recent sessions comes to the front, and the chooser is
-    /// up until `ctrl` goes ([`FrontHistory::step`]).
-    pub fn cycle_recent(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
-        self.close_menu(cx);
-        let Some(key) = self.history.step(by, &self.open_keys()) else {
-            return;
-        };
-        if let Some(slot) = self.sessions.of_key(key) {
-            self.switch_to(slot, window, cx);
-        }
-        cx.notify();
-    }
-
-    /// `ctrl` was let go, or the window left the front: the chooser closes and
-    /// the session reached is the one last in front.
-    pub(super) fn end_cycle(&mut self, cx: &mut Context<Self>) {
-        if !self.history.end() {
-            return;
-        }
-        if let Some(key) = self.sessions.in_front().map(|slot| slot.key) {
-            self.history.touch(key);
-        }
-        cx.notify();
-    }
-
-    /// Back or Forward: the session one step `way` along the history comes to
-    /// the front ([`FrontHistory::walk`]). Nowhere to go does nothing.
-    pub fn go(&mut self, way: Way, window: &mut Window, cx: &mut Context<Self>) {
-        self.end_cycle(cx);
-        self.close_menu(cx);
-        let reached = self.history.walk(way, &self.open_keys());
-        match reached.and_then(|key| self.sessions.of_key(key)) {
-            Some(at) => self.switch_to(at, window, cx),
-            None => cx.notify(),
-        }
-    }
-
     // -- where the folders stand with git --------------------------------
-
-    /// Every folder a row can show the state of, each with the workspace whose
-    /// branch it is measured against when its branch has no upstream (none for
-    /// a workspace's own folder): the workspaces, the worktrees of the open
-    /// sessions and those of the saved ones.
-    fn git_folders(&self) -> Vec<git::Folder> {
-        let mut found: Vec<git::Folder> = Vec::new();
-        let mut add = |folder: &Path, workspace: Option<&Path>| {
-            if !found.iter().any(|(known, _)| known == folder) {
-                found.push((folder.to_path_buf(), workspace.map(Path::to_path_buf)));
-            }
-        };
-        for group in &self.lists.groups {
-            add(&group.path, None);
-        }
-        for group in &self.lists.groups {
-            for tree in group.saved.iter().filter_map(|row| row.tree.as_ref()) {
-                add(&tree.folder, Some(&group.path));
-            }
-        }
-        for slot in &self.sessions.open {
-            if let (Some(tree), Some(group)) = (&slot.tree, self.lists.groups.get(slot.group)) {
-                add(&tree.folder, Some(&group.path));
-            }
-        }
-        found
-    }
-
-    /// The folders the sidebar lists that have no state yet and are not being
-    /// read: a worktree whose row has just come into the list.
-    #[must_use]
-    pub fn unread_git_folders(&self) -> Vec<PathBuf> {
-        self.git
-            .unread(self.git_folders())
-            .into_iter()
-            .map(|(folder, _)| folder)
-            .collect()
-    }
-
-    /// The folder the open session `at` works in, as the sidebar lists it (its
-    /// worktree's, else its workspace's, in the spelling the list keeps).
-    #[must_use]
-    pub fn git_folder_of(&self, at: usize) -> Option<PathBuf> {
-        let slot = self.sessions.open.get(at)?;
-        slot.tree.as_ref().map_or_else(
-            || {
-                self.lists
-                    .groups
-                    .get(slot.group)
-                    .map(|group| group.path.clone())
-            },
-            |tree| Some(tree.folder.clone()),
-        )
-    }
-
-    /// Read every folder again.
-    pub(super) fn refresh_git(&mut self, cx: &mut Context<Self>) {
-        let folders = self.git_folders();
-        self.git.refresh(folders, self.env.as_ref(), cx);
-    }
-
-    /// Read the folders that have no state and are not being read
-    /// ([`GitReads::read_unread`]).
-    pub(super) fn read_unread_git(&mut self, cx: &mut Context<Self>) {
-        let folders = self.git_folders();
-        self.git.read_unread(folders, self.env.as_ref(), cx);
-    }
-
-    /// Read the folder `folder` again, when the sidebar lists it.
-    pub fn refresh_git_in(&mut self, folder: &Path, cx: &mut Context<Self>) {
-        let found = self
-            .git_folders()
-            .into_iter()
-            .find(|(known, _)| known == folder);
-        if let Some((folder, workspace)) = found {
-            self.git.read(folder, workspace, self.env.as_ref(), cx);
-        }
-    }
-
-    /// Read the folder of the open session `at` again: a turn began or ended in
-    /// it.
-    pub(super) fn refresh_git_of_open_session(&mut self, at: usize, cx: &mut Context<Self>) {
-        if let Some(folder) = self.git_folder_of(at) {
-            self.refresh_git_in(&folder, cx);
-        }
-    }
-
-    /// Read the folder of the session whose workspace entity is `session`
-    /// again: a commit was made in it. The session says who it is, not where:
-    /// the folder it names may be spelled otherwise than the sidebar's.
-    pub fn refresh_git_of_session(&mut self, session: gpui_kit::EntityId, cx: &mut Context<Self>) {
-        if let Some(at) = self
-            .sessions
-            .open
-            .iter()
-            .position(|slot| slot.ws.entity_id() == session)
-        {
-            self.refresh_git_of_open_session(at, cx);
-        }
-    }
-
-    /// `folder` stands as `status` says (none: it is not a repository, or is
-    /// gone). Whether that changed what the sidebar shows; for a scripted
-    /// window, which reads nothing, this is how a test gives a folder its
-    /// state.
-    pub fn set_git(&mut self, folder: &Path, status: Option<agent::worktree::Status>) -> bool {
-        self.git.set(folder, status)
-    }
 
     // -- the sidebar's search --------------------------------------------
 
     /// The sidebar's search.
     pub(in crate::views) fn search(&self) -> &Search {
         &self.search
-    }
-
-    /// `⇧⌘F`: the sidebar's search takes the keyboard.
-    pub fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.dock.show();
-        self.search.refresh_all(self.env.as_ref(), cx);
-        self.search.focus(window, cx);
-        cx.notify();
-    }
-
-    fn on_search_input(
-        &mut self,
-        _: &Entity<InputState>,
-        event: &InputEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        match event {
-            InputEvent::Change => {
-                let query = self.search.input().read(cx).value().to_string();
-                self.set_query(query, window, cx);
-            }
-            InputEvent::PressEnter { .. } => {
-                if let Some(hit) = self.results(cx).first().cloned() {
-                    self.open_hit(&hit, window, cx);
-                }
-            }
-            _ => {}
-        }
-    }
-
-    /// The search is for `query` now: titles match at once, transcripts once
-    /// the typing pauses, and the selection goes.
-    pub fn set_query(&mut self, query: String, window: &mut Window, cx: &mut Context<Self>) {
-        if self.search.set_query(&query) {
-            self.clear_selection(cx);
-            self.search.refresh_all(self.env.as_ref(), cx);
-            self.search
-                .search_transcripts(query, self.env.as_ref(), window, cx);
-        }
-        cx.notify();
-    }
-
-    /// What the search lists ([`Search::results`]).
-    pub(in crate::views) fn results(&self, _cx: &App) -> Vec<Hit> {
-        self.search
-            .results(&self.lists.groups, self.clock.now_utc())
-    }
-
-    /// Open a match: its session, at the turn that holds the words.
-    pub(in crate::views) fn open_hit(
-        &mut self,
-        hit: &Hit,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let find = hit
-            .quote
-            .as_ref()
-            .map(|_| self.search.query().trim().to_string())
-            .filter(|query| !query.is_empty());
-        self.clear_search(window, cx);
-        self.open_session(&hit.id.clone(), find, window, cx);
-    }
-
-    /// Leave the search: the filter is emptied and the keyboard goes back to
-    /// the session.
-    pub fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.search.clear(window, cx);
-        self.keyboard.give_back();
-        cx.notify();
     }
 
     /// `⌘1…9`: the session in the sidebar's `n`th place, opened if it is
