@@ -9,6 +9,8 @@ mod redraw;
 mod sessions;
 mod sidebar;
 
+use std::time::Duration;
+
 use gpui::{TestAppContext, WindowHandle};
 use gpui_kit::component::Root;
 

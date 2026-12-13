@@ -15,13 +15,18 @@ use gpui_kit::{App, Context, Window};
 
 use agent::question::Choice;
 
-use super::{Glance, Shell, GLINT_REST};
+use super::{Glance, Shell};
 use crate::directory::{self, State};
 use crate::glint;
 use crate::notify::{self, Action, Kind, Notice, Poster};
 
 /// How long a finished turn's card stays up.
 const FINISHED_FOR: Duration = Duration::from_secs(8);
+
+/// The light on a running session's title moves a letter at each tick (80 ms);
+/// after it has crossed the title it rests this many ticks and one more (see
+/// `glint::head`), about three seconds, before it sweeps the title again.
+const GLINT_REST: usize = 40;
 
 /// A card in the window announcing a session that is not in front.
 pub(in crate::views) struct Toast {

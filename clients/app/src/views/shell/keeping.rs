@@ -3,12 +3,16 @@
 //! write that waits for a burst of changes to end.
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use gpui_kit::{Context, Task};
 
-use super::{Env, Shell, KEEP_AFTER};
+use super::{Env, Shell};
 use crate::views::{SessionView, Tab};
 use crate::window_state::WindowState;
+
+/// How long the window waits after a change before it keeps its state.
+const KEEP_AFTER: Duration = Duration::from_millis(400);
 
 /// The window's kept state, and when it is written next.
 pub(super) struct Keeper {

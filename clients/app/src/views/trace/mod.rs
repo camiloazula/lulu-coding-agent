@@ -13,25 +13,23 @@
 //! - [`ground`] paints the dot grid, the edges and the ports;
 //! - [`zoom`] draws the zoom control, Fit and the `Follow` chip, and turns a
 //!   pinch or `⌘` with the wheel into steps;
-//! - [`plane`] draws the view: the timeline, the plane and the live area.
-//!
+//! - [`plane`] draws the view: the timeline, the plane and the live area;
 //! - [`timeline`] draws the strip across the plane's top, the session by
 //!   time: a window on it marks what of the plane is in view, and a drag of
 //!   it, or a press on a bar, moves the plane. It takes the place the turn
-//!   rail has in the conversation.
+//!   rail has in the conversation;
+//! - [`caption`] draws the caption a node shows when the pointer rests on
+//!   it or the keyboard arrives on it, and the plane's `Search nodes` field.
 //!
 //! The state is the session's own ([`TraceState`], one per `SessionView`): which
 //! view is on, the zoom step, where the plane is, whether it follows the
 //! turn, the node or the turn chosen. Only this view reads the trace, so the
 //! transcript pays nothing for it, and only what is on screen is built.
-//! Its parts are owners, each in its file: [`choice`], what is chosen;
-//! [`hover`], the caption shown and the pointer's rest that brings one;
-//! [`gestures`], a press held and the gestures that zoom; [`plane_cache`],
-//! the turns that ended and their layouts, kept; [`placing`], where the
-//! plane was last drawn and how it was placed.
-//!
-//! - [`caption`] draws the caption a node shows when the pointer rests on
-//!   it or the keyboard arrives on it, and the plane's `Search nodes` field.
+//! Its parts, each in its file: [`choice`], what is chosen; [`hover`], the
+//! caption shown and the pointer's rest that brings one; [`gestures`], a
+//! press held and the gestures that zoom; [`plane_cache`], the turns that
+//! ended and their layouts, kept; [`placing`], where the plane was last drawn
+//! and how it was placed.
 //!
 //! Reading a node is the pane's Steps tab (`pane::page`): a node chosen opens
 //! there, its step or its page, with the SDK's facts over it. The node

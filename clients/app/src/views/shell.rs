@@ -66,14 +66,10 @@ pub use top_row::TopRow;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
 
 use agent::capabilities_core::SessionMemory;
 use gpui_kit::component::input::InputState;
-use gpui_kit::component::TITLE_BAR_HEIGHT;
-use gpui_kit::{
-    App, AppContext as _, Context, Entity, FocusHandle, MouseButton, Subscription, Window,
-};
+use gpui_kit::{App, AppContext as _, Context, Entity, FocusHandle, Subscription, Window};
 
 use self::search::Search;
 use super::{sidebar, Link, SessionView};
@@ -93,13 +89,6 @@ use crate::window_state::WindowState;
 /// logger's `level` asks for it: `info,lulu_app::pointer=debug` writes it to
 /// `~/.lulu/logs`.
 pub(crate) const POINTER_LOG: &str = "lulu_app::pointer";
-
-/// The light on a running session's title moves a letter at each tick (80 ms);
-/// after it has crossed the title it rests this many ticks and one more (see
-/// `glint::head`), about three seconds, before it sweeps the title again.
-const GLINT_REST: usize = 40;
-/// How long the window waits after a change before it keeps its state.
-const KEEP_AFTER: Duration = Duration::from_millis(400);
 
 /// What starts agents and reads sessions: absent in a window of scripted
 /// sessions (a test's).
@@ -339,28 +328,12 @@ impl Shell {
         self.activation(active, cx);
     }
 
-    // -- what is open ---------------------------------------------------
+    // -- what the window holds, for a reader ----------------------------
 
     /// The sessions open in the window.
     #[must_use]
     pub const fn sessions(&self) -> &OpenSessions {
         &self.sessions
-    }
-
-    /// The pane of the session in front opens on its Changes tab.
-    pub(super) fn open_front_changes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(front) = self.sessions.front().cloned() {
-            front.update(cx, |ws, cx| ws.open_changes(window, cx));
-        }
-    }
-
-    /// The workspace the session in front is listed under.
-    #[must_use]
-    pub fn front_group(&self) -> Option<&Group> {
-        self.sessions
-            .open
-            .get(self.sessions.front_index())
-            .and_then(|slot| self.lists.groups.get(slot.group))
     }
 
     /// What the sidebar lists, and how.
@@ -405,13 +378,80 @@ impl Shell {
         &self.top
     }
 
-    // -- the sidebar's place ---------------------------------------------
-
     /// Where the sidebar is and how wide.
     #[must_use]
     pub fn dock(&self) -> &Dock {
         &self.dock
     }
+
+    /// The views that follow the session in front.
+    #[must_use]
+    pub const fn views(&self) -> &FrontViews {
+        &self.views
+    }
+
+    /// How many times the shell has been drawn.
+    #[must_use]
+    pub const fn renders(&self) -> u64 {
+        self.renders
+    }
+
+    /// The sessions that were in front.
+    #[must_use]
+    pub fn history(&self) -> &FrontHistory {
+        &self.history
+    }
+
+    /// The sidebar's search.
+    pub(in crate::views) fn search(&self) -> &Search {
+        &self.search
+    }
+
+    // -- the session in front -------------------------------------------
+
+    /// The workspace the session in front is listed under.
+    #[must_use]
+    pub fn front_group(&self) -> Option<&Group> {
+        self.sessions
+            .open
+            .get(self.sessions.front_index())
+            .and_then(|slot| self.lists.groups.get(slot.group))
+    }
+
+    /// The folder `⌘N` and the `+` at the search row start a session in: the
+    /// one in front's, else the first workspace's; none with no workspace
+    /// open (a folder is asked for then).
+    #[must_use]
+    pub fn new_session_folder(&self, _cx: &App) -> Option<PathBuf> {
+        let front = self.sessions.in_front().map(|slot| slot.group);
+        self.lists.new_session_folder(front)
+    }
+
+    /// The branch the strip shows (`app.md` §5): the front session's own, a
+    /// worktree's, else its workspace's (the one the sidebar's header shows).
+    #[must_use]
+    pub fn front_branch(&self) -> Option<String> {
+        let slot = self.sessions.in_front()?;
+        match &slot.tree {
+            Some(tree) => tree.branch.clone(),
+            None => self.lists.groups.get(slot.group)?.branch.clone(),
+        }
+    }
+
+    /// The pane of the session in front opens on its Changes tab.
+    pub(super) fn open_front_changes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(front) = self.sessions.front().cloned() {
+            front.update(cx, |ws, cx| ws.open_changes(window, cx));
+        }
+    }
+
+    fn say(&mut self, text: &str, cx: &mut Context<Self>) {
+        if let Some(front) = self.sessions.front().cloned() {
+            front.update(cx, |ws, cx| ws.notice(text.to_string(), cx));
+        }
+    }
+
+    // -- what the sidebar shows -----------------------------------------
 
     /// The keyboard is on something the sidebar draws: a row, its search, or
     /// a row's title being edited.
@@ -520,39 +560,7 @@ impl Shell {
             .collect()
     }
 
-    // -- opening sessions -----------------------------------------------
-
-    /// The views that follow the session in front.
-    #[must_use]
-    pub const fn views(&self) -> &FrontViews {
-        &self.views
-    }
-
-    /// How many times the shell has been drawn.
-    #[must_use]
-    pub const fn renders(&self) -> u64 {
-        self.renders
-    }
-
-    /// The folder `⌘N` and the `+` at the search row start a session in: the
-    /// one in front's, else the first workspace's; none with no workspace
-    /// open (a folder is asked for then).
-    #[must_use]
-    pub fn new_session_folder(&self, _cx: &App) -> Option<PathBuf> {
-        let front = self.sessions.in_front().map(|slot| slot.group);
-        self.lists.new_session_folder(front)
-    }
-
-    /// The branch the strip shows (`app.md` §5): the front session's own, a
-    /// worktree's, else its workspace's (the one the sidebar's header shows).
-    #[must_use]
-    pub fn front_branch(&self) -> Option<String> {
-        let slot = self.sessions.in_front()?;
-        match &slot.tree {
-            Some(tree) => tree.branch.clone(),
-            None => self.lists.groups.get(slot.group)?.branch.clone(),
-        }
-    }
+    // -- the acts -------------------------------------------------------
 
     /// Open another folder as a project (`⌘O`, the sidebar's Open project…):
     /// the project dialog (`project.rs`) in its Open mode, with no folder
@@ -567,14 +575,6 @@ impl Shell {
             self.open_project_dialog(Draft::opening(), window, cx);
         }
     }
-
-    fn say(&mut self, text: &str, cx: &mut Context<Self>) {
-        if let Some(front) = self.sessions.front().cloned() {
-            front.update(cx, |ws, cx| ws.notice(text.to_string(), cx));
-        }
-    }
-
-    // -- the acts -------------------------------------------------------
 
     /// Do what a key, a menu item, the palette or a button asked for. Whether
     /// the window took it: with no session in front, an act only a session
@@ -654,21 +654,6 @@ impl Shell {
         true
     }
 
-    // -- the sessions that were in front --------------------------------
-
-    /// The sessions that were in front.
-    #[must_use]
-    pub fn history(&self) -> &FrontHistory {
-        &self.history
-    }
-
-    // -- the sidebar's search --------------------------------------------
-
-    /// The sidebar's search.
-    pub(in crate::views) fn search(&self) -> &Search {
-        &self.search
-    }
-
     /// `⌘1…9`: the session in the sidebar's `n`th place, opened if it is
     /// only saved.
     fn switch_nth(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -734,35 +719,6 @@ impl Shell {
             window.focus(self.keyboard.keys(), cx);
         }
         width
-    }
-
-    // -- the top rows' log ----------------------------------------------
-
-    /// Log a press or a release that lands on the window's top rows, with what
-    /// decides whether it is heard: a drag the window holds, the keyboard as
-    /// the last input (no hover then), a top row's press still held, and
-    /// whether the sidebar is hidden.
-    fn log_top_row(
-        &self,
-        what: &'static str,
-        button: MouseButton,
-        at: gpui_kit::Point<gpui_kit::Pixels>,
-        window: &Window,
-        cx: &App,
-    ) {
-        if at.y >= TITLE_BAR_HEIGHT {
-            return;
-        }
-        tracing::debug!(
-            target: POINTER_LOG,
-            ?button,
-            ?at,
-            dragging = cx.has_active_drag(),
-            keyboard_last = window.last_input_was_keyboard(),
-            top_pressed = self.top.pressed(),
-            sidebar_hidden = self.dock.is_hidden(),
-            "{what} on a top row"
-        );
     }
 }
 

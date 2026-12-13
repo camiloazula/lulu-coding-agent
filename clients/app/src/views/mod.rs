@@ -1,6 +1,8 @@
-//! The one window (`app.md` §7): the sidebar running to the top with the
-//! window controls, the transcript, and the composer with its tray. No
-//! header, no status line, no hint row.
+//! The app's views (`app.md` §7). `SessionView` is one open session's: its
+//! transcript, and the composer with its tray. The window's root,
+//! `shell::Shell`, draws the sidebar running to the top with the window
+//! controls, beside the session in front. No header, no status line, no hint
+//! row.
 
 mod add_menu;
 mod attention;
@@ -147,8 +149,8 @@ pub struct SessionView {
 }
 
 impl SessionView {
-    /// The window over `link`'s agent, applying what `events` brings; both
-    /// absent for a scripted window.
+    /// The session's view over `link`'s agent, applying what `events` brings;
+    /// both absent for a scripted session.
     pub fn new(
         link: Option<Link>,
         events: Option<crate::bridge::Receiver<AgentEvent>>,

@@ -40,9 +40,9 @@ pub(in crate::views) fn render(
 ) -> impl IntoElement {
     // The pane, beside, reads the steps from the transcript's frame.
     crate::views::transcript::keep_current(ws, cx);
-    let look = *tokens(cx);
+    let theme = *tokens(cx);
     let running = ws.conversation.running();
-    ws.trace.sync(&ws.conversation, running, look.size);
+    ws.trace.sync(&ws.conversation, running, theme.size);
     let view = ws
         .trace
         .placing

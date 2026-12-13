@@ -240,8 +240,8 @@ pub(crate) fn repo_dir() -> PathBuf {
     super::golden::scratch().join("lulu-coding-agent")
 }
 
-/// Play `beats` into the workspace, one render between each so the list
-/// has laid out what is there.
+/// Play `beats` into the session's view, one render between each so the
+/// list has laid out what is there.
 pub(crate) fn play(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,

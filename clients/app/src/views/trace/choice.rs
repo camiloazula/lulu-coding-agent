@@ -124,7 +124,9 @@ impl Choice {
     }
 
     /// The trace was read again as `turns`, laid out as `plane`, which draws
-    /// nodes: a node chosen that is no longer drawn is no longer chosen.
+    /// nodes: when the card chosen is no longer drawn, the choice moves to the
+    /// card the chosen stop now rides in; when the stop rides in no card
+    /// drawn, nothing is chosen.
     pub(super) fn keep_drawn(&mut self, plane: &Plane, turns: &[Rc<TraceTurn>]) {
         if self.chosen.is_some_and(|id| plane.rect_of(id).is_none()) {
             let again = self.stop.zip(self.chosen_in).and_then(|(id, turn)| {

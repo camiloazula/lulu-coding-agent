@@ -1,11 +1,13 @@
 //! The window's top rows, the strip and the sidebar's (`app.md` §5): a press
 //! there that moves moves the window, a double click zooms it. The window's
-//! own title bar never starts a move: the row takes the press first.
+//! own title bar never starts a move: the row takes the press first. A press
+//! or a release that lands there is logged under `POINTER_LOG`.
 
 use gpui_kit::base::InteractiveElementExt as _;
+use gpui_kit::component::TITLE_BAR_HEIGHT;
 use gpui_kit::{
-    ClickEvent, Context, Div, InteractiveElement as _, MouseButton, MouseDownEvent, MouseMoveEvent,
-    Stateful, Window, WindowControlArea,
+    App, ClickEvent, Context, Div, InteractiveElement as _, MouseButton, MouseDownEvent,
+    MouseMoveEvent, Stateful, Window, WindowControlArea,
 };
 
 use super::{Shell, POINTER_LOG};
@@ -114,6 +116,35 @@ impl TopRow {
     #[must_use]
     pub const fn move_requests(&self) -> u32 {
         self.moved
+    }
+}
+
+impl Shell {
+    /// Log a press or a release that lands on the window's top rows, with what
+    /// decides whether it is heard: a drag the window holds, the keyboard as
+    /// the last input (no hover then), a top row's press still held, and
+    /// whether the sidebar is hidden.
+    pub(super) fn log_top_row(
+        &self,
+        what: &'static str,
+        button: MouseButton,
+        at: gpui_kit::Point<gpui_kit::Pixels>,
+        window: &Window,
+        cx: &App,
+    ) {
+        if at.y >= TITLE_BAR_HEIGHT {
+            return;
+        }
+        tracing::debug!(
+            target: POINTER_LOG,
+            ?button,
+            ?at,
+            dragging = cx.has_active_drag(),
+            keyboard_last = window.last_input_was_keyboard(),
+            top_pressed = self.top.pressed(),
+            sidebar_hidden = self.dock.is_hidden(),
+            "{what} on a top row"
+        );
     }
 }
 

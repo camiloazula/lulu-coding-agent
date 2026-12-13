@@ -297,7 +297,7 @@ impl Shell {
         }
     }
 
-    /// Read the folder of the session whose workspace entity is `session`
+    /// Read the folder of the session whose `SessionView` entity is `session`
     /// again: a commit was made in it. The session says who it is, not where:
     /// the folder it names may be spelled otherwise than the sidebar's.
     pub fn refresh_git_of_session(&mut self, session: gpui_kit::EntityId, cx: &mut Context<Self>) {
