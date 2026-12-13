@@ -2,6 +2,7 @@
 //! rewrite is held to the answer it replaces (`runtime/bounce.rs`).
 
 use super::*;
+use capabilities_core::FinishHooks;
 
 const TURN6_DRAFT: &str = include_str!("bounced_answers/turn6_draft.txt");
 const TURN6_REWRITE: &str = include_str!("bounced_answers/turn6_rewrite.txt");
@@ -30,6 +31,16 @@ impl Capability for Vetoing {
     fn name(&self) -> &str {
         "grounding"
     }
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            finish: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl FinishHooks for Vetoing {
     async fn before_finish(&self, _ctx: &CapabilityContext, _output: &str) -> OutputVerdict {
         let left = self.vetoes.load(HookOrdering::SeqCst);
         if left == 0 {

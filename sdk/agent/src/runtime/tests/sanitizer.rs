@@ -4,6 +4,7 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::*;
+use capabilities_core::FinishHooks;
 use capability_io::LocalIo;
 use capability_permission::{Mode, PermissionCapability};
 
@@ -224,6 +225,16 @@ impl Capability for SeesAnswer {
     fn name(&self) -> &'static str {
         "sees-answer"
     }
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            finish: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl FinishHooks for SeesAnswer {
     async fn before_finish(&self, _ctx: &CapabilityContext, output: &str) -> OutputVerdict {
         self.0.lock().expect("seen lock").push(output.to_string());
         OutputVerdict::Accept

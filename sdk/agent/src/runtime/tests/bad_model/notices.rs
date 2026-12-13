@@ -9,7 +9,7 @@
 
 use super::*;
 use crate::NudgeKind;
-use capabilities_core::{RequestEdit, RequestHooks};
+use capabilities_core::{FinishHooks, RequestEdit, RequestHooks};
 
 const QUESTION: &str = "what is in notes.md?";
 const OPEN: &str = "<lulu_notice kind=\"";
@@ -23,6 +23,16 @@ impl Capability for SendsBack {
     fn name(&self) -> &'static str {
         "sends-back"
     }
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            finish: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl FinishHooks for SendsBack {
     async fn before_finish(&self, _ctx: &CapabilityContext, _output: &str) -> OutputVerdict {
         if self.0.swap(true, std::sync::atomic::Ordering::SeqCst) {
             OutputVerdict::Accept

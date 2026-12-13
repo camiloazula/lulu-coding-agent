@@ -4,7 +4,9 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::*;
-use capabilities_core::{Hooks, RequestHooks, ToolGates, ToolResultHooks, TurnAbort, TurnHooks};
+use capabilities_core::{
+    FinishHooks, Hooks, RequestHooks, ToolGates, ToolResultHooks, TurnAbort, TurnHooks,
+};
 use model::StopReason;
 use std::sync::atomic::AtomicU32 as HookU32;
 use std::sync::atomic::Ordering as HookOrdering;
@@ -642,6 +644,20 @@ impl Capability for RecordingCap {
     fn name(&self) -> &str {
         "recording"
     }
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            turn: Some(self),
+            request: Some(self),
+            gates: Some(self),
+            results: Some(self),
+            finish: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl FinishHooks for RecordingCap {
     async fn before_finish(&self, _ctx: &CapabilityContext, _output: &str) -> OutputVerdict {
         self.push("before_finish");
         let left = self.retries.load(HookOrdering::SeqCst);
@@ -654,15 +670,6 @@ impl Capability for RecordingCap {
     }
     async fn after_finish(&self, _ctx: &CapabilityContext, _answer: &mut String) {
         self.push("after_finish");
-    }
-    fn hooks(&self) -> Hooks<'_> {
-        Hooks {
-            turn: Some(self),
-            request: Some(self),
-            gates: Some(self),
-            results: Some(self),
-            ..Hooks::none()
-        }
     }
 }
 

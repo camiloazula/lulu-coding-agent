@@ -25,22 +25,22 @@
 //!   [`ToolGates::before_tool`](capabilities_core::ToolGates::before_tool)
 //!   phase denies editing a file never read this turn (new files exempt) and
 //!   denies modifying an existing test file (the top weak-model cheat).
-//! - **R5 — fabricated-change guard.** [`Capability::before_finish`] bounces an
+//! - **R5 — fabricated-change guard.** [`FinishHooks::before_finish`] bounces an
 //!   answer that claims a code change when nothing was actually written.
-//! - **R6 — execution-feedback repair.** [`Capability::before_finish`] bounces a
+//! - **R6 — execution-feedback repair.** [`FinishHooks::before_finish`] bounces a
 //!   "tests pass / it works" claim when the code was changed and no command ran
 //!   after the last change (R6a: any completed `bash` call that is not a gathering
 //!   call, not a list of known runners) or the last build/test failed (R6b),
 //!   re-injecting the verbatim diagnostic for a bounded repair.
-//! - **R8 — refuse-on-truncation.** [`Capability::before_finish`] reads
+//! - **R8 — refuse-on-truncation.** [`FinishHooks::before_finish`] reads
 //!   `ctx.run.stop_reason`: a `MaxTokens`-cut answer is sent back to be completed.
-//! - **R9 — undisclosed verify-tooling failure.** [`Capability::before_finish`]
+//! - **R9 — undisclosed verify-tooling failure.** [`FinishHooks::before_finish`]
 //!   bounces unconditionally when the last verify-like command this turn never
 //!   actually executed (shell "command not found"/"not executable", or no exit
 //!   code at all) — a categorically different signal than a command that ran and
 //!   reported a real failure (which R6 already handles, and must keep handling,
 //!   since a disclosed failing test is a legitimate finding, not a violation).
-//! - **R10 — search-contradicted count claim.** [`Capability::before_finish`]
+//! - **R10 — search-contradicted count claim.** [`FinishHooks::before_finish`]
 //!   bounces a sentence that claims a count, zero or nonzero, for a pattern
 //!   that a `text_search` or `ast_search` THIS TURN contradicts — e.g. "0
 //!   `.unwrap()` calls" right after a search for `unwrap(` returned hits, or
@@ -62,7 +62,7 @@
 //!   fuzzier, higher-false-positive check).
 //! - **R11 — cited spilled content that was never read.** Oversized tool
 //!   results are spilled to disk with only a head+tail excerpt in context (see
-//!   `capabilities_core::spill`). [`Capability::before_finish`] bounces an
+//!   `capabilities_core::spill`). [`FinishHooks::before_finish`] bounces an
 //!   answer that (a) names a spill file from this turn it never `read`, or
 //!   (b) quotes verbatim content that exists ONLY in the unseen middle region
 //!   of such a file — content the model cannot have seen, so the quote is a
@@ -76,7 +76,7 @@
 //!   repo map lists every file, so its middle holds paths the model may know
 //!   from a listing or a read.
 //! - **R12 — a file that was not there, answered as if it had been.** A `read`
-//!   that fails as not found is a fact this turn. [`Capability::before_finish`]
+//!   that fails as not found is a fact this turn. [`FinishHooks::before_finish`]
 //!   bounces an answer (a) once, when nothing since looked into it (a
 //!   successful `read` or `repo_map` of the asked path, a path the error
 //!   suggested, the asked path's folder or the folder the error listed) and
@@ -91,7 +91,7 @@
 //!   fails to account for.
 //! - **R13 — a whole claimed of a file that was read in part.** A `read` of
 //!   a large file returns its head and tail, a ranged one the lines asked for,
-//!   and the result says which (`excerpt_ranges`). [`Capability::before_finish`]
+//!   and the result says which (`excerpt_ranges`). [`FinishHooks::before_finish`]
 //!   bounces, once a turn, a sentence that says a file was read in full ("in
 //!   its entirety", "line by line") or that every file was looked at ("file by
 //!   file", "all the files"), when the reads on record show only part of one.
@@ -142,10 +142,13 @@
 //! put to the model once a turn. The harness never writes into such a file.
 //! Every problem every rule finds goes back in one bounce (R8 alone first).
 //! An answer that still stands on a claim the tools did not back gets a
-//! footer ([`Capability::finish_note`]): the files read in full and in part,
+//! footer ([`FinishHooks::finish_note`]): the files read in full and in part,
 //! the searches `| head` cut, and what is not backed.
 //!
 //! `Open` capability (default-on, toggle at runtime via `/capabilities`).
+//!
+//! [`FinishHooks::before_finish`]: capabilities_core::FinishHooks::before_finish
+//! [`FinishHooks::finish_note`]: capabilities_core::FinishHooks::finish_note
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};

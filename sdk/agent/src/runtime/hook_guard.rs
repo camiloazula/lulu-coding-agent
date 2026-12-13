@@ -268,7 +268,7 @@ pub(super) async fn after_tool(
 
 /// `cap`'s `before_finish`, through [`catch_hook`]: its
 /// [`FinishHooks`](capabilities_core::FinishHooks)' when named, else
-/// [`Capability::before_finish`]. `None` is a panic.
+/// [`OutputVerdict::Accept`]. `None` is a panic.
 pub(super) async fn before_finish(
     cap: &dyn Capability,
     ctx: &CapabilityContext,
@@ -277,7 +277,7 @@ pub(super) async fn before_finish(
     let hook = async {
         match cap.hooks().finish {
             Some(finish) => finish.before_finish(ctx, output).await,
-            None => cap.before_finish(ctx, output).await,
+            None => OutputVerdict::Accept,
         }
     };
     catch_hook(hook, cap.name(), "before_finish").await
@@ -290,9 +290,8 @@ pub(super) async fn after_finish(
     answer: &mut String,
 ) {
     let hook = async {
-        match cap.hooks().finish {
-            Some(finish) => finish.after_finish(ctx, answer).await,
-            None => cap.after_finish(ctx, answer).await,
+        if let Some(finish) = cap.hooks().finish {
+            finish.after_finish(ctx, answer).await;
         }
     };
     catch_hook(hook, cap.name(), "after_finish").await;
@@ -307,7 +306,7 @@ pub(super) async fn finish_note(
     let hook = async {
         match cap.hooks().finish {
             Some(finish) => finish.finish_note(ctx, answer).await,
-            None => cap.finish_note(ctx, answer).await,
+            None => None,
         }
     };
     catch_hook(hook, cap.name(), "finish_note").await

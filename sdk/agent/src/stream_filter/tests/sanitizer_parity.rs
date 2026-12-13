@@ -14,7 +14,11 @@ fn trimmed(text: &str) -> String {
 
 async fn sanitized(text: &str) -> String {
     let mut answer = text.to_string();
-    capability_sanitizer::register()
+    let sanitizer = capability_sanitizer::register();
+    sanitizer
+        .hooks()
+        .finish
+        .expect("the sanitizer names its finish hooks")
         .after_finish(
             &capabilities_core::CapabilityContext::detached(),
             &mut answer,

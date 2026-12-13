@@ -3,9 +3,9 @@ use std::path::{Path, PathBuf};
 use async_trait::async_trait;
 use capabilities_core::{
     budget::WindowPlan, classify_shell_line, history::shown_command, shell_cwd_now, Capability,
-    CapabilityContext, Hooks, Instruction, OutputVerdict, RequestEdit, RequestHooks, ShellLine,
-    ShellLineKind, ShellScope, ToolGate, ToolGates, ToolIdentity, ToolResultHooks, TurnAbort,
-    TurnHooks, WorkflowStep,
+    CapabilityContext, FinishHooks, Hooks, Instruction, OutputVerdict, RequestEdit, RequestHooks,
+    ShellLine, ShellLineKind, ShellScope, ToolGate, ToolGates, ToolIdentity, ToolResultHooks,
+    TurnAbort, TurnHooks, WorkflowStep,
 };
 use model::StopReason;
 use serde_json::Value;
@@ -62,6 +62,20 @@ impl Capability for GroundingCapability {
         inspect.chain(modify).chain(report).collect()
     }
 
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            turn: Some(self),
+            request: Some(self),
+            gates: Some(self),
+            results: Some(self),
+            finish: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait]
+impl FinishHooks for GroundingCapability {
     /// R8, R9, R5, R6, R10-R14: gate the final answer against truncation,
     /// fabricated edits, unverified success claims and claims the tools do not
     /// back. R8 sends the answer back alone (a cut answer is not one to
@@ -272,16 +286,6 @@ impl Capability for GroundingCapability {
             None => run_pass(input).await,
         };
         claims_pass::footer(&spans, cut_searches, stands, &issues)
-    }
-
-    fn hooks(&self) -> Hooks<'_> {
-        Hooks {
-            turn: Some(self),
-            request: Some(self),
-            gates: Some(self),
-            results: Some(self),
-            ..Hooks::none()
-        }
     }
 }
 

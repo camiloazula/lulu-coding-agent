@@ -241,7 +241,7 @@ pub struct RunScope {
     /// The current run iteration (turn step), starting at 1; `0` out-of-turn.
     pub step: u32,
     /// Why the model's most recent generation stopped, when known. Only
-    /// populated for [`crate::Capability::before_finish`] (the one hook that fires
+    /// populated for [`crate::FinishHooks::before_finish`] (the one hook that fires
     /// after a generation completes); `None` everywhere else and out-of-turn.
     /// `Some(StopReason::MaxTokens)` lets a grounding/abstention validator tell a
     /// truncated, likely-incomplete answer from a natural stop before trusting

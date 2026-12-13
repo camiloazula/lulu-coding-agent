@@ -1,7 +1,7 @@
 //! Dispatch tests of the turn and request hooks: registration order, and a panic or failure.
 
 use super::*;
-use capabilities_core::{Hooks, TurnAbort, TurnHooks};
+use capabilities_core::{FinishHooks, Hooks, TurnAbort, TurnHooks};
 
 fn system_text(messages: &[Message]) -> String {
     let first = messages.first().expect("request has a system message");
@@ -103,6 +103,16 @@ async fn a_panicking_or_empty_finish_note_is_no_note_and_skips_no_peer() {
         fn name(&self) -> &str {
             self.0
         }
+        fn hooks(&self) -> Hooks<'_> {
+            Hooks {
+                finish: Some(self),
+                ..Hooks::none()
+            }
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl FinishHooks for Notes {
         async fn finish_note(&self, _ctx: &CapabilityContext, _answer: &str) -> Option<String> {
             assert!(!self.2, "boom");
             self.1.map(str::to_string)
