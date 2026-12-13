@@ -1,3 +1,5 @@
+//! The web-fetch capability: its type, `impl Capability`, and the `web_fetch` tool.
+
 use capabilities_core::{Capability, CapabilityContext, CapabilityKind, ToolResponse};
 use model::Tool;
 use serde::{Deserialize, Serialize};
@@ -88,7 +90,6 @@ impl WebFetchCapability {
         deferred
     )]
     #[tracing::instrument(name = "tool.web_fetch", skip_all, fields(tool.url = %args.url))]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     async fn web_fetch(
         &self,
         ctx: CapabilityContext,
@@ -98,7 +99,9 @@ impl WebFetchCapability {
         // `WebFetchData`, a failure as `ToolResponse::error`.
         let envelope = match fetch(&args.url, &ctx.session.workspace_dirs).await {
             Ok(ok) => fetched(ok),
-            Err(e) => ToolResponse::<WebFetchData>::error("web_fetch failed", e.to_string()),
+            Err(error) => {
+                ToolResponse::<WebFetchData>::error("web_fetch failed", error.to_string())
+            }
         };
         Ok(envelope)
     }

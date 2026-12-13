@@ -23,18 +23,18 @@
 //! Togglable and swappable on its own through the slot system
 //! (`Slot("web-fetch")`).
 
+mod capability;
 mod content;
 mod fetch;
 #[cfg(test)]
 mod golden_schemas;
 mod ssrf;
-mod tools;
 
 use std::sync::Arc;
 
 use capabilities_core::Capability;
 
-pub use tools::{WebFetchCapability, WebFetchData};
+pub use capability::{WebFetchCapability, WebFetchData};
 
 /// The name this capability registers under: what its
 /// [`capabilities_core::Capability::name`] returns.
