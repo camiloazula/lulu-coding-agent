@@ -1048,7 +1048,8 @@ and of `JobStopped`, that it was recorded and not sent to the model
 (`NudgeKind::recorded_only`), and the log names the job (id, command, how it
 ended) and holds none of its output.
 `AgentOp::OneShot` marks a session whose process ends with its prompt (`lulu
--1`): a job still running when the turn ends is stopped with a notice.
+-1`): a job still running when the turn ends is stopped with a notice, however
+the turn ends, a failed one included (no next message will resume it).
 
 **The descriptions** are short and local: `bash` says "A command still running
 after the foreground limit (60 s by default) becomes a background job: then
