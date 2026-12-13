@@ -694,11 +694,11 @@ async fn a_detached_context_is_empty() {
     assert!(!ctx.dry_run);
     ctx.cleanup_tracker().wait().await;
 
-    assert_eq!(&*ctx.model_name, "");
-    assert!(ctx.provider.is_none());
-    assert!(ctx.model.is_none());
-    assert_eq!(ctx.limits, model::ModelLimits::UNKNOWN);
-    assert_eq!(ctx.engine_profile, model::EngineProfile::UNKNOWN);
+    assert_eq!(&*ctx.model.name, "");
+    assert!(ctx.model.provider.is_none());
+    assert!(ctx.model.handle.is_none());
+    assert_eq!(ctx.model.limits, model::ModelLimits::UNKNOWN);
+    assert_eq!(ctx.model.engine_profile, model::EngineProfile::UNKNOWN);
 
     assert_eq!(&*ctx.call.id, "");
     assert!(ctx.call.decision.is_none());

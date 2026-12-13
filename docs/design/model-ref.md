@@ -163,7 +163,7 @@ Request-time hooks need the *second*, so the model object answers two questions:
   value must be a string.
 - `Model::provider() -> Option<&ProviderName>` — the configured provider it was
   built for (`resolve_model` sets it), the key of per-provider state such as the
-  chosen effort. `CapabilityContext::provider` carries it.
+  chosen effort. `ModelScope::provider` carries it.
 
 `InstrumentedModel` wraps every production model and the trait requires decorators
 to forward default-bodied methods by hand, so a missed forward would make the

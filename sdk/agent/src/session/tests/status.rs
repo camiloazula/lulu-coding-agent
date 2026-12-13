@@ -89,7 +89,10 @@ impl capabilities_core::Capability for StatusRowCap {
     ) -> Vec<capabilities_core::StatusRow> {
         vec![capabilities_core::StatusRow::new(
             "seen provider",
-            ctx.provider.as_ref().map_or("none", ProviderName::as_str),
+            ctx.model
+                .provider
+                .as_ref()
+                .map_or("none", ProviderName::as_str),
         )]
     }
 }

@@ -35,7 +35,7 @@ impl Model for CapturingModel {
     }
 }
 
-/// The model a capability is handed through `CapabilityContext::model` is
+/// The model a capability is handed through `ModelScope::handle` is
 /// the redaction pass around the live client. This pins the seam itself, not
 /// the decorator: a request built by a capability and sent through the handle
 /// — the `auto` classifier's, `describe_image`'s — reaches the client scrubbed,
@@ -61,7 +61,7 @@ async fn the_capability_model_handle_scrubs_what_it_forwards() {
         "run",
     )
     .expect("a production adapter yields a context");
-    let handle = ctx.model.expect("the run's model is on the context");
+    let handle = ctx.model.handle.expect("the run's model is on the context");
     assert_eq!(
         handle.protocol(),
         Some(model::BackendProtocol::Anthropic),
@@ -94,7 +94,7 @@ async fn the_capability_model_handle_scrubs_what_it_forwards() {
 /// The context a tool HANDLER receives carries the live run state — the model
 /// handle above all, plus run id, step and model name — not just the caller's
 /// bare context with a call id stamped on. This drives a real tool call
-/// through the run loop, because the unit tests that set `ctx.model` by hand
+/// through the run loop, because the unit tests that set `ctx.model.handle` by hand
 /// let `describe_image` ship with `model: None` in production.
 #[tokio::test]
 async fn a_tool_handler_receives_the_run_enriched_context() {
@@ -119,9 +119,9 @@ async fn a_tool_handler_receives_the_run_enriched_context() {
             let seen = seen_for_tool.clone();
             async move {
                 *seen.lock().expect("seen lock") = Some(Seen {
-                    has_model: ctx.model.is_some(),
-                    model_name: ctx.model_name.to_string(),
-                    provider: ctx.provider,
+                    has_model: ctx.model.handle.is_some(),
+                    model_name: ctx.model.name.to_string(),
+                    provider: ctx.model.provider,
                     run_id_set: !ctx.run_id.is_empty(),
                     step: ctx.step,
                     tool_call_id: ctx.call.id.to_string(),

@@ -275,7 +275,7 @@ impl Capability for PermissionCapability {
         // into an allow, never a deny: the user stays the deny authority, at
         // the prompt.
         if stance == policy::Stance::Classify {
-            if let Some(model) = &ctx.model {
+            if let Some(model) = &ctx.model.handle {
                 if auto::classify(model, tool_name, args).await == auto::Verdict::Allow {
                     return ToolGate::Allow;
                 }

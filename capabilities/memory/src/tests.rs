@@ -74,7 +74,7 @@ fn session_ctx(cap: &MemoryCapability, workspace: &Path, session_id: &str) -> Ca
     ctx.session_id = Arc::from(session_id);
     ctx.workspace_dirs = Arc::from([workspace.to_path_buf()]);
     ctx.session_memory = Some(cap.handle());
-    ctx.limits = model::ModelLimits::with_window(100_000, model::LimitSource::Engine);
+    ctx.model.limits = model::ModelLimits::with_window(100_000, model::LimitSource::Engine);
     ctx
 }
 
@@ -195,7 +195,7 @@ async fn before_request_lists_as_many_spills_as_the_plan_says() {
         let workspace = workspace.path();
         async move {
             let mut ctx = session_ctx(cap, workspace, SESSION);
-            ctx.limits = model::ModelLimits::with_window(window, model::LimitSource::Engine);
+            ctx.model.limits = model::ModelLimits::with_window(window, model::LimitSource::Engine);
             let messages = run_before_request(cap, &ctx).await;
             messages[0].text_content().matches(".txt").count()
         }

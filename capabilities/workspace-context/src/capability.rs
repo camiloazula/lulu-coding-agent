@@ -191,7 +191,8 @@ impl Capability for WorkspaceContextCapability {
     async fn before_request(&self, ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
         let workspace_dirs = self.state.workspace_dirs_for(ctx);
         let project = self.state.project_for(ctx);
-        let guide_bytes = WindowPlan::compute(&ctx.limits, &ctx.engine_profile).guide_bytes;
+        let guide_bytes =
+            WindowPlan::compute(&ctx.model.limits, &ctx.model.engine_profile).guide_bytes;
         // The checkouts below the working directory are looked for once a turn
         // (a few file reads, off the runtime) and the line stays as it was for
         // every request of it, so an engine that reuses the start of the last

@@ -143,8 +143,8 @@ pub(super) fn hook_ctx<D: Deps>(
     ctx.run_id = Arc::from(run_id);
     ctx.step = step;
     ctx.usage = usage.clone();
-    ctx.model_name = Arc::from(runner.model.name().to_string());
-    ctx.provider = runner.model.provider().cloned();
+    ctx.model.name = Arc::from(runner.model.name().to_string());
+    ctx.model.provider = runner.model.provider().cloned();
     // The handle a capability gets is the redaction pass wrapped around
     // the live client, not the client itself. The agent's own requests are
     // scrubbed in the request cycle; a request a capability builds and
@@ -152,13 +152,13 @@ pub(super) fn hook_ctx<D: Deps>(
     // on the handle instead — every auxiliary caller is covered without
     // knowing it. Metadata (provider, settings, effort levels) is forwarded,
     // so the wrapped handle answers exactly as the client would.
-    ctx.model = Some(Arc::new(redaction::RedactingModel::new(
+    ctx.model.handle = Some(Arc::new(redaction::RedactingModel::new(
         runner.model.clone(),
     )));
     // The limits as the model reports them now: a window read again or a
     // limit learned mid-session reaches the next hook.
-    ctx.limits = runner.model.limits();
-    ctx.engine_profile = runner.model.engine_profile();
+    ctx.model.limits = runner.model.limits();
+    ctx.model.engine_profile = runner.model.engine_profile();
     Some(ctx)
 }
 

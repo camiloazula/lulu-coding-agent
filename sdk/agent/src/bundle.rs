@@ -429,10 +429,10 @@ impl AgentBundle {
         let mut ctx = CapabilityContext::detached();
         ctx.session_id = Arc::from(session_id);
         ctx.session_state = session_state;
-        ctx.model_name = Arc::from(model.name().to_string());
-        ctx.provider = model.provider().cloned();
-        ctx.limits = model.limits();
-        ctx.engine_profile = model.engine_profile();
+        ctx.model.name = Arc::from(model.name().to_string());
+        ctx.model.provider = model.provider().cloned();
+        ctx.model.limits = model.limits();
+        ctx.model.engine_profile = model.engine_profile();
         ctx.workspace_dirs = self.workspace_dirs.clone();
         ctx.session_memory.clone_from(&self.session_memory);
         ctx.history_maintainer.clone_from(&self.history_maintainer);

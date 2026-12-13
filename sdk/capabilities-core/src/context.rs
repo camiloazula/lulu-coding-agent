@@ -89,39 +89,8 @@ pub struct CapabilityContext {
     /// out-of-turn contexts. A context handed to a run with this already
     /// set names the run (the caller chose the id); empty, the run makes one.
     pub run_id: Arc<str>,
-    /// The active model's name. A BARE name (no `provider:` prefix) — and one
-    /// that may itself contain a colon, as local-server model ids routinely do
-    /// (`qwen2.5-14b-instruct-generic-gpu:4`). Never parse a provider out of
-    /// this; use [`Self::provider`], which the model reports authoritatively.
-    pub model_name: Arc<str>,
-    /// The configured provider serving this run (`Groq`, `Work OpenAI`), as
-    /// reported by the model itself (`Model::provider`) rather than guessed
-    /// from [`Self::model_name`]. `None` only when it is unknown — an
-    /// out-of-turn/detached context, or an out-of-tree model built outside a
-    /// configured provider. A capability that keys per-provider state off this
-    /// must do nothing when it is `None` rather than assume a default.
-    pub provider: Option<ProviderName>,
-    /// The live inference client for this run — the SAME handle the agent
-    /// sends its requests through (instrumented, settings-resolved), for
-    /// capabilities that need an auxiliary model call of their own (the
-    /// permission gate's `auto` classifier). A raw completion client: calling
-    /// it runs no tools and re-enters no agent loop. `None` for detached and
-    /// dry-run contexts — a capability must degrade (for the permission gate,
-    /// degrade to ASKING), never buffer work until a model appears.
-    pub model: Option<Arc<dyn Model>>,
-    /// The model's limits for this run: its window (already incorporating
-    /// its per-model `context_window` config), a separate input limit (an
-    /// engine's, or one learned from an out-of-memory refusal) and its output
-    /// cap, each with its source. A capability sizes its thresholds with
-    /// `WindowPlan::compute(&ctx.limits, &ctx.engine_profile)`; a size of one thing (a
-    /// result, a recall block) may stay on [`Self::context_window`]. Every
-    /// context the bundle builds carries them; a bare
-    /// [`Self::detached`] knows none.
-    pub limits: ModelLimits,
-    /// What lulu records about the model's engine, beside its limits: the
-    /// plan (`WindowPlan::compute(&ctx.limits, &ctx.engine_profile)`) reads
-    /// both. Unknown for a bare [`Self::detached`] context.
-    pub engine_profile: EngineProfile,
+    /// The model this run sends to: its name, provider, handle and limits.
+    pub model: ModelScope,
     /// Cumulative token usage so far this run (a snapshot, refreshed per fire).
     pub usage: Usage,
     /// The current run iteration (turn step), starting at 1; `0` out-of-turn.
@@ -179,11 +148,7 @@ impl CapabilityContext {
         Self {
             session_id: Arc::from(""),
             run_id: Arc::from(""),
-            model_name: Arc::from(""),
-            provider: None,
-            model: None,
-            limits: ModelLimits::UNKNOWN,
-            engine_profile: EngineProfile::UNKNOWN,
+            model: ModelScope::default(),
             usage: Usage::default(),
             step: 0,
             stop_reason: None,
@@ -203,7 +168,7 @@ impl CapabilityContext {
     /// The window in tokens, `0` when unknown ([`ModelLimits::window_tokens`]).
     #[must_use]
     pub fn context_window(&self) -> usize {
-        self.limits.window_tokens()
+        self.model.limits.window_tokens()
     }
 
     /// Where this session's workspace-local state lives. `None` without a
@@ -268,4 +233,56 @@ pub struct CallScope {
     /// handler; `None` outside a tool call and for a call made outside the run
     /// loop. A tool that has nothing to report ignores it.
     pub progress: Option<ToolProgress>,
+}
+
+/// The model a run sends its requests to, as a hook sees it
+/// ([`CapabilityContext::model`]). Empty for a detached context.
+#[derive(Clone)]
+pub struct ModelScope {
+    /// The active model's name. A BARE name (no `provider:` prefix) — and one
+    /// that may itself contain a colon, as local-server model ids routinely do
+    /// (`qwen2.5-14b-instruct-generic-gpu:4`). Never parse a provider out of
+    /// this; use [`Self::provider`], which the model reports authoritatively.
+    pub name: Arc<str>,
+    /// The configured provider serving this run (`Groq`, `Work OpenAI`), as
+    /// reported by the model itself (`Model::provider`) rather than guessed
+    /// from [`Self::name`]. `None` only when it is unknown — an
+    /// out-of-turn/detached context, or an out-of-tree model built outside a
+    /// configured provider. A capability that keys per-provider state off this
+    /// must do nothing when it is `None` rather than assume a default.
+    pub provider: Option<ProviderName>,
+    /// The live inference client for this run — the SAME handle the agent
+    /// sends its requests through (instrumented, settings-resolved), for
+    /// capabilities that need an auxiliary model call of their own (the
+    /// permission gate's `auto` classifier). A raw completion client: calling
+    /// it runs no tools and re-enters no agent loop. `None` for detached and
+    /// dry-run contexts — a capability must degrade (for the permission gate,
+    /// degrade to ASKING), never buffer work until a model appears.
+    pub handle: Option<Arc<dyn Model>>,
+    /// The model's limits for this run: its window (already incorporating
+    /// its per-model `context_window` config), a separate input limit (an
+    /// engine's, or one learned from an out-of-memory refusal) and its output
+    /// cap, each with its source. A capability sizes its thresholds with
+    /// `WindowPlan::compute(&ctx.model.limits, &ctx.model.engine_profile)`; a size of one thing (a
+    /// result, a recall block) may stay on [`CapabilityContext::context_window`]. Every
+    /// context the bundle builds carries them; a bare
+    /// [`CapabilityContext::detached`] knows none.
+    pub limits: ModelLimits,
+    /// What lulu records about the model's engine, beside its limits: the
+    /// plan (`WindowPlan::compute(&ctx.model.limits, &ctx.model.engine_profile)`) reads
+    /// both. Unknown for a bare [`CapabilityContext::detached`] context.
+    pub engine_profile: EngineProfile,
+}
+
+impl Default for ModelScope {
+    /// No model: no name, provider or handle, and unknown limits and engine.
+    fn default() -> Self {
+        Self {
+            name: Arc::from(""),
+            provider: None,
+            handle: None,
+            limits: ModelLimits::UNKNOWN,
+            engine_profile: EngineProfile::UNKNOWN,
+        }
+    }
 }

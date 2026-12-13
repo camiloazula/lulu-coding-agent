@@ -3,7 +3,7 @@
 //!
 //! The agent's own request is scrubbed at its serialization boundary in the
 //! run loop (`agent`'s request cycle). But a capability handed the live client
-//! through `CapabilityContext::model` — the permission gate's `auto`
+//! through `ModelScope::handle` — the permission gate's `auto`
 //! classifier, `describe_image`'s vision call — builds and sends a request the
 //! run loop never sees. Those requests carry agent-authored text (a tool's
 //! serialized arguments, a question about a screenshot) that can echo a secret

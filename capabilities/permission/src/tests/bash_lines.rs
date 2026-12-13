@@ -82,7 +82,7 @@ async fn auto_runs_a_safe_line_and_asks_on_a_risky_one() {
     let (provider, asked) = Recording::new(ApprovalDecision::Allow);
     let (mut ctx, _workspace) = guarded(provider, Mode::Auto);
     let classifier = Arc::new(AtomicUsize::new(0));
-    ctx.model = Some(Arc::new(ScriptedModel {
+    ctx.model.handle = Some(Arc::new(ScriptedModel {
         reply: "ALLOW",
         calls: classifier.clone(),
     }));
