@@ -23,6 +23,7 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{json, Map, Value};
 
+pub use crate::lifecycle::{SessionEndReason, SessionSource};
 use crate::{CapabilityContext, OutputVerdict, RequestEdit, ToolGate};
 
 /// The version of the contract this build speaks.
@@ -702,16 +703,6 @@ impl AfterTurnIn {
     }
 }
 
-/// What opened the session boundary.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum SessionSource {
-    /// A saved session is loaded.
-    Resume,
-    /// Every other boundary.
-    New,
-}
-
 /// Input of `session_start`. Told no session, as `Capability::reset_session` is.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct SessionStartIn {
@@ -730,17 +721,6 @@ impl SessionStartIn {
             source: SessionSource::Resume,
         }
     }
-}
-
-/// The boundary the dispatcher names when it shuts a capability down.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub enum SessionEndReason {
-    /// lulu exits.
-    #[serde(rename = "agent shutdown")]
-    AgentShutdown,
-    /// A rebuild drops the capability.
-    #[serde(rename = "bundle rebuild")]
-    BundleRebuild,
 }
 
 /// Input of `session_end`. Told no session, as `Capability::shutdown` is.
