@@ -950,8 +950,6 @@ long-file	sdk/providers/src/engine/adapter.rs	1
 long-file	sdk/providers/src/engine/effort_levels.rs	1
 long-file	sdk/providers/src/engine/effort_sweep.rs	1
 long-file	sdk/providers/src/engine/thinking.rs	1
-long-file	sdk/providers/src/engine/thinking_wire_tests.rs	1
-long-file	sdk/providers/src/engine/tier2_tests.rs	1
 long-file	sdk/providers/src/resolver.rs	1
 long-file	sdk/sessions/src/store/index.rs	1
 long-file	sdk/shell-jobs/src/jobs.rs	1
