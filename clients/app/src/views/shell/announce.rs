@@ -26,7 +26,7 @@ impl Shell {
         let glow = self.glow_of(at, cx);
         if glow != self.open[at].glow {
             self.open[at].glow = glow;
-            if self.sidebar_drawn() {
+            if self.dock.drawn() {
                 cx.notify();
             }
         }

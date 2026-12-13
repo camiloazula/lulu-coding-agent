@@ -17,7 +17,7 @@ use crate::directory;
 impl Shell {
     /// `⇧⌘F`: the sidebar's search takes the keyboard.
     pub fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.show_sidebar();
+        self.dock.show();
         self.refresh_all(cx);
         self.search
             .input

@@ -372,30 +372,27 @@ fn the_sidebar_docks_floats_and_hides(cx: &mut TestAppContext) {
     let opened = window_of(cx, &[&SAVED], &[(0, None), (0, None)]);
     opened.update(cx, |shell, window, cx| {
         let width = crate::views::sidebar::WIDTH;
-        shell.set_width(1_200.);
-        assert!(shell.sidebar_docked() && !shell.floats());
-        assert!((shell.sidebar_width() - width).abs() < 0.5);
-        shell.toggle_sidebar();
-        assert!(!shell.sidebar_drawn());
-        assert!(
-            shell.sidebar_width().abs() < 0.5,
-            "hidden, it takes no room"
-        );
-        shell.toggle_sidebar();
-        assert!(shell.sidebar_drawn());
+        shell.dock.set_width(1_200.);
+        assert!(shell.dock.docked() && !shell.dock.floats());
+        assert!((shell.dock.width() - width).abs() < 0.5);
+        shell.dock.toggle();
+        assert!(!shell.dock.drawn());
+        assert!(shell.dock.width().abs() < 0.5, "hidden, it takes no room");
+        shell.dock.toggle();
+        assert!(shell.dock.drawn());
         // Too narrow to dock: it floats, closed, and takes no room.
-        shell.set_width(800.);
-        assert!(shell.floats() && !shell.float_open() && !shell.sidebar_drawn());
-        assert!(shell.sidebar_width().abs() < 0.5);
-        shell.toggle_sidebar();
-        assert!(shell.float_open() && shell.sidebar_drawn());
+        shell.dock.set_width(800.);
+        assert!(shell.dock.floats() && !shell.dock.float_open() && !shell.dock.drawn());
+        assert!(shell.dock.width().abs() < 0.5);
+        shell.dock.toggle();
+        assert!(shell.dock.float_open() && shell.dock.drawn());
         // A session chosen closes it.
         shell.switch_to(0, window, cx);
-        assert!(!shell.float_open());
-        shell.toggle_sidebar();
+        assert!(!shell.dock.float_open());
+        shell.dock.toggle();
         // Wide again, it docks, and the float is closed.
-        shell.set_width(1_200.);
-        assert!(!shell.floats() && !shell.float_open() && shell.sidebar_docked());
+        shell.dock.set_width(1_200.);
+        assert!(!shell.dock.floats() && !shell.dock.float_open() && shell.dock.docked());
         // The edge, held and dragged: the width is kept within its range and
         // the room the window leaves.
         let viewport = window.viewport_size().width.as_f32();
@@ -415,7 +412,7 @@ fn the_sidebar_docks_floats_and_hides(cx: &mut TestAppContext) {
                 window,
                 cx,
             );
-            shell.sidebar_width()
+            shell.dock.width()
         };
         assert!(
             (drag(shell, 300., window, cx) - width).abs() < 0.5,

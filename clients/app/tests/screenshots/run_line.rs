@@ -478,12 +478,12 @@ pub(crate) fn the_toggles_answer_while_a_turn_runs(mut cx: HeadlessAppContext) {
     assert!(!cx.update(|cx| ws.read(cx).pane_open()), "and closes");
     click(&mut cx, "sidebar-toggle");
     assert!(
-        cx.update(|cx| shell.read(cx).sidebar_hidden()),
+        cx.update(|cx| shell.read(cx).dock().is_hidden()),
         "the sidebar hides"
     );
     click(&mut cx, "show-sidebar");
     assert!(
-        !cx.update(|cx| shell.read(cx).sidebar_hidden()),
+        !cx.update(|cx| shell.read(cx).dock().is_hidden()),
         "and shows"
     );
 
@@ -503,12 +503,12 @@ pub(crate) fn the_toggles_answer_while_a_turn_runs(mut cx: HeadlessAppContext) {
     );
     click(&mut cx, "sidebar-toggle");
     assert!(
-        cx.update(|cx| shell.read(cx).sidebar_hidden()),
+        cx.update(|cx| shell.read(cx).dock().is_hidden()),
         "the sidebar hides (waiting)"
     );
     click(&mut cx, "show-sidebar");
     assert!(
-        !cx.update(|cx| shell.read(cx).sidebar_hidden()),
+        !cx.update(|cx| shell.read(cx).dock().is_hidden()),
         "and shows (waiting)"
     );
 }

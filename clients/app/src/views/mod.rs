@@ -37,7 +37,7 @@ mod tray;
 
 pub use pane::{Pane, ShownFile, StepKey, Tab, MOST_BYTES};
 pub use setup::{Folder, Setup};
-pub use shell::{Env, Selection, Shell};
+pub use shell::{Dock, Env, Selection, Shell};
 pub use trace::{TraceState, View};
 pub use transcript::{ScrollerState, TranscriptState};
 

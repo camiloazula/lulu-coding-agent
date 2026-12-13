@@ -100,7 +100,7 @@ impl Shell {
             self.group_by = by;
         }
         self.keep_soon(cx);
-        self.show_sidebar();
+        self.dock.show();
         self.clear_search(window, cx);
         if view == View::Archived {
             self.refresh_groups(cx);

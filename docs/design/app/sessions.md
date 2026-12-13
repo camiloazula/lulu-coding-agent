@@ -316,9 +316,10 @@ What the app adds is running several at once:
   worktree's branch, shows each folder's git state, floats over the window where it does not
   dock (`shell::docks_in`, read from the window's width each time it is
   drawn) and marks a search's words (§7).
-  `views/shell/arranging.rs` holds the project moves (`move_workspace` moves
-  the open sessions' places with it; an agent on its way is named by its folder
-  and how many times it was closed, never its place). A session's tick
+  `views/shell/arranging.rs` holds where the sidebar is (`Dock`: docked,
+  floating or hidden, and its width); a project moved (`Shell::move_workspace`)
+  moves the open sessions' places with it (an agent on its way is named by its
+  folder and how many times it was closed, never its place). A session's tick
   (`Workspace::tick`) is read by its own transcript and pane, and by `Shell::changed`
   for the light on a running title (`glint`): the shell keeps for each open
   session the head of the light (`Slot::glow`, `None` at rest and while no turn

@@ -144,7 +144,7 @@ pub(crate) fn what_was_left_comes_back(context: impl Fn() -> HeadlessAppContext)
         assert!((ws.pane_width() - 600.).abs() < 0.5, "at the width it had");
     });
     cx.update(|cx| {
-        let width = shell.read(cx).sidebar_width();
+        let width = shell.read(cx).dock().width();
         assert!(
             (width - 300.).abs() < 0.5,
             "the sidebar at the width it was left: {width}"
@@ -188,7 +188,7 @@ pub(crate) fn a_closed_pane_stays_closed(context: impl Fn() -> HeadlessAppContex
             let ws = ws.read(cx);
             assert!(!ws.pane_open());
             assert_eq!(ws.pane_tab(), Tab::Changes);
-            let width = shell.read(cx).sidebar_width();
+            let width = shell.read(cx).dock().width();
             assert!((width - drawn).abs() < 0.5, "{kept} comes back as {width}");
         });
     }

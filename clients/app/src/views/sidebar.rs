@@ -169,10 +169,10 @@ pub(super) fn floating(
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
     let t = *tokens(cx);
-    let width = if shell.floats() {
-        shell.float_width()
+    let width = if shell.dock().floats() {
+        shell.dock().float_width()
     } else {
-        shell.sidebar_width()
+        shell.dock().width()
     };
     let searching = !shell.search.query.trim().is_empty();
     let body = if searching {

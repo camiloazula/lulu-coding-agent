@@ -120,7 +120,7 @@ pub(crate) fn boards(mut cx: HeadlessAppContext, out: &Path, dark: bool, narrow:
     render(&mut cx, rig.handle);
     click(&mut cx, rig.handle, "show-sidebar");
     render(&mut cx, rig.handle);
-    assert!(cx.update(|cx| rig.shell.read(cx).float_open()));
+    assert!(cx.update(|cx| rig.shell.read(cx).dock().float_open()));
     capture(
         &mut cx,
         rig.handle,
@@ -495,8 +495,11 @@ pub(crate) fn the_sidebar_floats_in_a_narrow_window(mut cx: HeadlessAppContext) 
     let shell = |cx: &mut HeadlessAppContext, read: fn(&Shell) -> bool| {
         cx.update(|cx| read(rig.shell.read(cx)))
     };
-    assert!(shell(&mut cx, Shell::floats));
-    assert!(!shell(&mut cx, Shell::float_open), "closed at first");
+    assert!(shell(&mut cx, |shell: &Shell| shell.dock().floats()));
+    assert!(
+        !shell(&mut cx, |shell: &Shell| shell.dock().float_open()),
+        "closed at first"
+    );
     assert!(!has(&mut cx, rig.handle, "sidebar"));
     assert!(
         has(&mut cx, rig.handle, "show-sidebar"),
@@ -510,7 +513,7 @@ pub(crate) fn the_sidebar_floats_in_a_narrow_window(mut cx: HeadlessAppContext) 
     // The toggle draws the whole sidebar over the session, which keeps its
     // width; it does not drag.
     click(&mut cx, rig.handle, "show-sidebar");
-    assert!(shell(&mut cx, Shell::float_open));
+    assert!(shell(&mut cx, |shell: &Shell| shell.dock().float_open()));
     assert!(has(&mut cx, rig.handle, "sidebar-float"));
     assert!(
         has(&mut cx, rig.handle, "search"),
@@ -521,26 +524,35 @@ pub(crate) fn the_sidebar_floats_in_a_narrow_window(mut cx: HeadlessAppContext) 
     // A session chosen in it closes it.
     click(&mut cx, rig.handle, ("session", 5_usize));
     assert_eq!(rig.front(&mut cx), 3);
-    assert!(!shell(&mut cx, Shell::float_open), "a choice closes it");
+    assert!(
+        !shell(&mut cx, |shell: &Shell| shell.dock().float_open()),
+        "a choice closes it"
+    );
     // `esc` closes it.
     press(&mut cx, rig.handle, "cmd-b");
-    assert!(shell(&mut cx, Shell::float_open), "`⌘B` opens it");
+    assert!(
+        shell(&mut cx, |shell: &Shell| shell.dock().float_open()),
+        "`⌘B` opens it"
+    );
     click(&mut cx, rig.handle, "search");
     press(&mut cx, rig.handle, "escape");
-    assert!(!shell(&mut cx, Shell::float_open), "`esc` closes it");
+    assert!(
+        !shell(&mut cx, |shell: &Shell| shell.dock().float_open()),
+        "`esc` closes it"
+    );
     // A press outside it closes it, and reaches nothing under it.
     click(&mut cx, rig.handle, "show-sidebar");
-    assert!(shell(&mut cx, Shell::float_open));
+    assert!(shell(&mut cx, |shell: &Shell| shell.dock().float_open()));
     click(&mut cx, rig.handle, "sidebar-float");
     assert!(
-        !shell(&mut cx, Shell::float_open),
+        !shell(&mut cx, |shell: &Shell| shell.dock().float_open()),
         "a press outside closes it"
     );
     assert_eq!(rig.front(&mut cx), 3, "and chose nothing");
     // The sidebar's own toggle closes it too.
     click(&mut cx, rig.handle, "show-sidebar");
     click(&mut cx, rig.handle, "sidebar-toggle");
-    assert!(!shell(&mut cx, Shell::float_open));
+    assert!(!shell(&mut cx, |shell: &Shell| shell.dock().float_open()));
     // A window wide enough docks it, beside the session.
     click(&mut cx, rig.handle, "show-sidebar");
     cx.update_window(rig.handle.into(), |_, window, _| {
@@ -548,9 +560,9 @@ pub(crate) fn the_sidebar_floats_in_a_narrow_window(mut cx: HeadlessAppContext) 
     })
     .unwrap();
     render(&mut cx, rig.handle);
-    assert!(!shell(&mut cx, Shell::floats));
+    assert!(!shell(&mut cx, |shell: &Shell| shell.dock().floats()));
     assert!(
-        !shell(&mut cx, Shell::float_open),
+        !shell(&mut cx, |shell: &Shell| shell.dock().float_open()),
         "docking closes the float"
     );
     assert!(has(&mut cx, rig.handle, "sidebar"));
@@ -562,7 +574,7 @@ pub(crate) fn the_sidebar_floats_in_a_narrow_window(mut cx: HeadlessAppContext) 
     })
     .unwrap();
     render(&mut cx, rig.handle);
-    assert!(shell(&mut cx, Shell::floats));
+    assert!(shell(&mut cx, |shell: &Shell| shell.dock().floats()));
     assert!(!has(&mut cx, rig.handle, "sidebar"));
 }
 
@@ -1122,7 +1134,7 @@ pub(crate) fn the_sidebar_edge_drags(mut cx: HeadlessAppContext) {
     let widths = |cx: &mut HeadlessAppContext| {
         cx.update(|cx| {
             (
-                rig.shell.read(cx).sidebar_width().round() as u32,
+                rig.shell.read(cx).dock().width().round() as u32,
                 rig.sessions[0].read(cx).sidebar_width().round() as u32,
             )
         })
@@ -2419,9 +2431,9 @@ pub(crate) fn a_top_row_moves_the_window_only_while_held(mut cx: HeadlessAppCont
 
     // The toggles in both rows still hear the mouse.
     click(&mut cx, handle, "sidebar-toggle");
-    assert!(cx.update(|cx| rig.shell.read(cx).sidebar_hidden()));
+    assert!(cx.update(|cx| rig.shell.read(cx).dock().is_hidden()));
     click(&mut cx, handle, "show-sidebar");
-    assert!(!cx.update(|cx| rig.shell.read(cx).sidebar_hidden()));
+    assert!(!cx.update(|cx| rig.shell.read(cx).dock().is_hidden()));
     click(&mut cx, handle, "pane-toggle");
     assert!(cx.update(|cx| rig.sessions[0].read(cx).pane_open()));
     assert!(!pressed(&mut cx), "a toggle's press is not its row's");
@@ -2439,11 +2451,11 @@ pub(crate) fn the_panel_toggles(mut cx: HeadlessAppContext) {
     assert_eq!(label_of(&mut cx, handle, "sidebar-toggle"), "Hide sidebar");
     assert_eq!(label_of(&mut cx, handle, "pane-toggle"), "Show Side Panel");
     click(&mut cx, handle, "sidebar-toggle");
-    assert!(cx.update(|cx| rig.shell.read(cx).sidebar_hidden()));
+    assert!(cx.update(|cx| rig.shell.read(cx).dock().is_hidden()));
     assert!(!has(&mut cx, handle, "sidebar-toggle"));
     assert_eq!(label_of(&mut cx, handle, "show-sidebar"), "Show sidebar");
     click(&mut cx, handle, "show-sidebar");
-    assert!(!cx.update(|cx| rig.shell.read(cx).sidebar_hidden()));
+    assert!(!cx.update(|cx| rig.shell.read(cx).dock().is_hidden()));
 
     // Hidden with the keyboard on it (its search, then a row), the sidebar
     // leaves the keyboard on nothing drawn: Show sidebar, which asks for what
@@ -2459,17 +2471,17 @@ pub(crate) fn the_panel_toggles(mut cx: HeadlessAppContext) {
                 .unwrap());
         }
         press(&mut cx, handle, "cmd-b");
-        assert!(cx.update(|cx| rig.shell.read(cx).sidebar_hidden()));
+        assert!(cx.update(|cx| rig.shell.read(cx).dock().is_hidden()));
         click(&mut cx, handle, "show-sidebar");
         assert!(
-            !cx.update(|cx| rig.shell.read(cx).sidebar_hidden()),
+            !cx.update(|cx| rig.shell.read(cx).dock().is_hidden()),
             "Show sidebar was heard (keyboard on a row: {row})"
         );
         press(&mut cx, handle, "cmd-shift-f");
         press(&mut cx, handle, "cmd-b");
         press(&mut cx, handle, "cmd-b");
         assert!(
-            !cx.update(|cx| rig.shell.read(cx).sidebar_hidden()),
+            !cx.update(|cx| rig.shell.read(cx).dock().is_hidden()),
             "⌘B was heard after the sidebar hid with the keyboard"
         );
     }
@@ -3005,7 +3017,7 @@ pub(crate) fn the_strip_says_where_you_are(mut cx: HeadlessAppContext) {
     // The title's menu is the session's: Rename edits it in the strip, with
     // the sidebar hidden too.
     press(&mut cx, handle, "cmd-b");
-    assert!(cx.update(|cx| rig.shell.read(cx).sidebar_hidden()));
+    assert!(cx.update(|cx| rig.shell.read(cx).dock().is_hidden()));
     click(&mut cx, handle, "strip-title");
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).menu_words()),
@@ -3789,7 +3801,7 @@ pub(crate) fn restoring_from_the_archived_view(mut cx: HeadlessAppContext) {
     wait_for(&mut cx, narrow.handle, "the archived list", |cx| {
         cx.update(|cx| narrow.shell.read(cx).groups()[0].archived.len() == 1)
     });
-    assert!(cx.update(|cx| narrow.shell.read(cx).float_open()));
+    assert!(cx.update(|cx| narrow.shell.read(cx).dock().float_open()));
     assert!(has(&mut cx, narrow.handle, "archived-back"));
 
     wait_for(&mut cx, handle, "the archived list", |cx| {
@@ -4414,7 +4426,7 @@ pub(crate) fn switching_to_by_time_and_back(mut cx: HeadlessAppContext) {
         render(&mut cx, narrow.handle);
         narrow
     };
-    assert!(cx.update(|cx| narrow.shell.read(cx).float_open()));
+    assert!(cx.update(|cx| narrow.shell.read(cx).dock().float_open()));
     assert!(has(&mut cx, narrow.handle, "search-new"));
 }
 

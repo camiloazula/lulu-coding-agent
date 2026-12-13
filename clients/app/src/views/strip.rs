@@ -64,7 +64,7 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
     let t = *tokens(cx);
     // No sidebar beside the session: hidden, or floating in a narrow window.
     // The window controls, the toggle, Back and Forward start the strip.
-    let hidden = !shell.sidebar_docked();
+    let hidden = !shell.dock().docked();
     let front = shell.front().cloned();
     let viewport = window.viewport_size().width.as_f32();
     // With the side panel beside the session the strip is two headers, the

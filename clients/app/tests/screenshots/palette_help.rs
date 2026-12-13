@@ -532,13 +532,13 @@ pub(crate) fn keys(mut cx: HeadlessAppContext) {
     // `⌘B` hides the sidebar and shows it again.
     press(&mut cx, handle, "cmd-b");
     let shell = cx.update(|cx| ws.read(cx).shell().expect("the window's shell"));
-    cx.update(|cx| assert!(shell.read(cx).sidebar_hidden()));
+    cx.update(|cx| assert!(shell.read(cx).dock().is_hidden()));
     cx.update_window(handle.into(), |_, window, _| {
         assert!(window.try_find("sidebar").is_none());
     })
     .unwrap();
     press(&mut cx, handle, "cmd-b");
-    cx.update(|cx| assert!(!shell.read(cx).sidebar_hidden()));
+    cx.update(|cx| assert!(!shell.read(cx).dock().is_hidden()));
 
     // `⌘N` is the window's: a window with no agents behind it says so, once.
     press(&mut cx, handle, "cmd-n");

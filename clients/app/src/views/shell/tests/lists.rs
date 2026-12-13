@@ -88,7 +88,7 @@ fn the_window_keeps_what_keep_now_writes(cx: &mut TestAppContext) {
         shell.set_pinned_collapsed(true, cx);
         shell.show_view(View::Time, window, cx);
         shell.set_sidebar_drag_width(300., 1_000., cx);
-        shell.toggle_sidebar();
+        shell.dock.toggle();
         shell.keep_now(cx);
         shell.kept.clone()
     });

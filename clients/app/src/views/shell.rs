@@ -31,6 +31,7 @@ mod sheet;
 mod trees;
 mod welcome;
 
+pub use arranging::Dock;
 pub(super) use rows::{
     archived_key, group_key, layer as menu_layer, mirror_key, Mirror, Renaming, BACK, NEW_BUTTON,
     PINNED_HEADER, STRIP_PROJECT, STRIP_TITLE, VIEW_MENU,
@@ -291,20 +292,8 @@ pub struct Shell {
     /// The pane as the last launch left it, for the first session adopted.
     pane_to_restore: Option<(bool, Tab)>,
     size: Option<(f32, f32)>,
-    sidebar_hidden: bool,
-    /// The sidebar's width as its edge was dragged ([`sidebar::WIDTH`] until
-    /// it is), kept between launches.
-    sidebar_dragged: f32,
-    /// The sidebar's edge is held: a move sets its width.
-    sidebar_resizing: bool,
-    /// The window is too narrow for the sidebar beside the session
-    /// ([`Shell::floats`]): it floats over the window when it is shown. Read
-    /// from the window each time it is drawn.
-    floats: bool,
-    /// The floating sidebar is shown over the window. It closes when a
-    /// session is chosen, on `esc`, on a press outside it, and when the window
-    /// is wide enough to dock it again.
-    float_open: bool,
+    /// Where the sidebar is and how wide (see [`arranging`]).
+    dock: Dock,
     /// The menu of a session's row, while it is open (see [`rows`]).
     menu: Option<rows::Menu>,
     /// The listener for the menu's keys, up while the menu is.
@@ -364,7 +353,6 @@ pub struct Shell {
 
 impl Shell {
     /// The window over nothing yet: sessions are adopted as they start.
-    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     pub fn new(
         env: Option<Env>,
         kept: WindowState,
@@ -421,13 +409,7 @@ impl Shell {
             })
             .collect();
         let mut this = Self {
-            sidebar_hidden: kept.sidebar_hidden,
-            sidebar_dragged: kept.sidebar_width.map_or(sidebar::WIDTH, |width| {
-                width.clamp(sidebar::WIDTH_RANGE.0, sidebar::WIDTH_RANGE.1)
-            }),
-            sidebar_resizing: false,
-            floats: false,
-            float_open: false,
+            dock: Dock::from_kept(&kept),
             sheet: None,
             menu: None,
             menu_keys: None,
@@ -654,7 +636,7 @@ impl Shell {
             dragging = cx.has_active_drag(),
             keyboard_last = window.last_input_was_keyboard(),
             top_pressed = self.top_pressed,
-            sidebar_hidden = self.sidebar_hidden,
+            sidebar_hidden = self.dock.is_hidden(),
             "{what} on a top row"
         );
     }
@@ -722,10 +704,105 @@ impl Shell {
         self.view
     }
 
-    /// `⌘B` hid the sidebar.
+    // -- the sidebar's place ---------------------------------------------
+
+    /// Where the sidebar is and how wide.
     #[must_use]
-    pub fn sidebar_hidden(&self) -> bool {
-        self.sidebar_hidden
+    pub fn dock(&self) -> &Dock {
+        &self.dock
+    }
+
+    /// Close the floating sidebar, if it is open.
+    pub(in crate::views) fn close_float(&mut self, cx: &mut Context<Self>) {
+        if self.dock.close_float() {
+            cx.notify();
+        }
+    }
+
+    /// The sidebar's edge was pressed: a move now sets its width.
+    pub(in crate::views) fn hold_sidebar_edge(&mut self) {
+        self.dock.hold_edge();
+    }
+
+    /// Set the sidebar's width ([`Dock::drag_to`]), kept a moment later.
+    fn set_sidebar_drag_width(&mut self, width: f32, room: f32, cx: &mut Context<Self>) {
+        if self.dock.drag_to(width, room) {
+            self.keep_soon(cx);
+            cx.notify();
+        }
+    }
+
+    /// The most the sidebar may be in this window ([`Dock::room`]), beside
+    /// the pane of the session in front.
+    fn sidebar_room(&self, window: &Window, cx: &Context<Self>) -> f32 {
+        let viewport = window.viewport_size().width.as_f32();
+        let pane = self
+            .front()
+            .map(|ws| ws.read(cx))
+            .filter(|ws| ws.pane_beside())
+            .map_or(0., |ws| ws.pane_shown_width(viewport));
+        Dock::room(viewport, pane)
+    }
+
+    /// The edge was double clicked: the sidebar goes back to its own width,
+    /// or as near it as the room allows.
+    pub(in crate::views) fn reset_sidebar_width(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let room = self.sidebar_room(window, cx);
+        if self.dock.reset_width(room) {
+            self.keep_soon(cx);
+            cx.notify();
+        }
+    }
+
+    /// The pointer moved while the sidebar's edge is held
+    /// ([`Dock::drag_edge`]): the sidebar is as wide as the pointer is from
+    /// the window's left edge, leaving the transcript its room beside the
+    /// pane.
+    fn drag_sidebar_edge(
+        &mut self,
+        event: &MouseMoveEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.dock.drag_edge(event) {
+            return;
+        }
+        let room = self.sidebar_room(window, cx);
+        self.set_sidebar_drag_width(event.position.x.as_f32(), room, cx);
+    }
+
+    /// The pointer was let go: the sidebar's edge is dropped.
+    fn drop_sidebar_edge(&mut self, cx: &mut Context<Self>) {
+        if self.dock.drop_edge() {
+            cx.notify();
+        }
+    }
+
+    /// Put the workspace at `from` where the one at `to` is, the ones
+    /// between moving over by one. The open sessions' places follow it; an
+    /// agent on its way is named by its folder, not its place.
+    pub fn move_workspace(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
+        let count = self.groups.len();
+        if from == to || from >= count || to >= count {
+            return;
+        }
+        let place = |at: usize| match at {
+            at if at == from => to,
+            at if from < to && (from + 1..=to).contains(&at) => at - 1,
+            at if to < from && (to..from).contains(&at) => at + 1,
+            at => at,
+        };
+        let group = self.groups.remove(from);
+        self.groups.insert(to, group);
+        for slot in &mut self.open {
+            slot.group = place(slot.group);
+        }
+        self.keep_soon(cx);
+        cx.notify();
     }
 
     /// The keyboard is on something the sidebar draws: a row, its search, or
@@ -1199,7 +1276,7 @@ impl Shell {
             return;
         }
         // A session chosen closes the floating sidebar it was chosen from.
-        self.float_open = false;
+        self.dock.close_float();
         self.front = at;
         if self.cycling.is_none() {
             let key = self.open[at].key;
@@ -1703,10 +1780,10 @@ impl Shell {
             Act::CloseSession => self.close_front_session(window, cx),
             Act::CloseWorkspace => self.close_front_workspace(window, cx),
             Act::ToggleSidebar => {
-                self.toggle_sidebar();
+                self.dock.toggle();
                 tracing::debug!(
                     target: POINTER_LOG,
-                    hidden = self.sidebar_hidden,
+                    hidden = self.dock.is_hidden(),
                     "the sidebar's toggle was heard"
                 );
                 self.keep_soon(cx);
@@ -2037,9 +2114,8 @@ impl Shell {
             pane_width,
             pane_open,
             pane_tab,
-            sidebar_hidden: self.sidebar_hidden,
-            sidebar_width: ((self.sidebar_dragged - sidebar::WIDTH).abs() > 0.5)
-                .then_some(self.sidebar_dragged),
+            sidebar_hidden: self.dock.is_hidden(),
+            sidebar_width: self.dock.kept_width(),
             workspaces: self.groups.iter().map(|group| group.path.clone()).collect(),
             collapsed: self
                 .groups
@@ -2177,13 +2253,13 @@ impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.renders += 1;
         let t = *tokens(cx);
-        self.set_width(window.bounds().size.width.as_f32());
-        let width = self.sidebar_width();
+        self.dock.set_width(window.bounds().size.width.as_f32());
+        let width = self.dock.width();
         // The sidebar went away with the keyboard on it: the keyboard is on
         // nothing drawn, so a key, or a button that asks for what a key does
         // (the strip's Show sidebar), would be heard by the window's root
         // alone, never by the shell. The session in front takes it back.
-        let stranded = !self.sidebar_drawn() && self.keyboard_in_sidebar(window, cx);
+        let stranded = !self.dock.drawn() && self.keyboard_in_sidebar(window, cx);
         self.refocus |= stranded;
         // A sheet has the keyboard: the session in front takes it back when
         // the sheet is gone.
@@ -2213,11 +2289,13 @@ impl Render for Shell {
             window.focus(&self.keys, cx);
         }
         let sidebar = self
-            .sidebar_docked()
+            .dock
+            .docked()
             .then(|| sidebar::render(self, window, cx));
         // Where the sidebar floats, it is drawn over everything but the menus
         // and the sheet.
         let float = self
+            .dock
             .float_open()
             .then(|| sidebar::floating(self, window, cx));
         let strip = strip::render(self, window, cx);
@@ -2369,7 +2447,7 @@ impl Render for Shell {
                     )
                     // Over both columns, so its half over the centre column
                     // is pressed as well as its half over the sidebar.
-                    .children(self.sidebar_edge_shown().then(|| sidebar::edge(width, cx)))
+                    .children(self.dock.edge_shown().then(|| sidebar::edge(width, cx)))
                     .children(float)
                     .children(toast::render(self, cx))
                     .children(closing::render(self, window, cx))

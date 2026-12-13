@@ -1872,7 +1872,7 @@ pub(crate) fn then_two_workspaces(
     let front = cx.update(|cx| shell.read(cx).front().cloned().unwrap());
     cx.update(|cx| front.update(cx, |ws, cx| ws.set_pane_width(600., cx)));
     press(cx_ref(cx), handle_of(handle), "cmd-b");
-    assert!(cx.update(|cx| shell.read(cx).sidebar_hidden()));
+    assert!(cx.update(|cx| shell.read(cx).dock().is_hidden()));
     cx.update(|cx| shell.update(cx, Shell::keep_now));
     // Written off the window's thread: it is there a moment later.
     wait_until(cx, handle, "the state to be written", |_| {
@@ -1887,7 +1887,7 @@ pub(crate) fn then_two_workspaces(
     assert!(kept.sidebar_hidden, "the sidebar was hidden");
     assert_eq!(kept.pane_width, Some(600.), "the pane's width");
     press(cx_ref(cx), handle_of(handle), "cmd-b");
-    assert!(!cx.update(|cx| shell.read(cx).sidebar_hidden()));
+    assert!(!cx.update(|cx| shell.read(cx).dock().is_hidden()));
     let size = WindowState {
         size: Some((1300., 840.)),
         ..WindowState::default()

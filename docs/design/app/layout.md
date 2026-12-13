@@ -812,9 +812,9 @@ by default.
     narrow. It closes when a session is chosen, on `esc` (a search that holds
     words has the field clear them first), on a press outside it (which
     reaches nothing under it), on its own toggle, and whenever the window
-    crosses the docking width either way (`Shell::set_width`). Choosing a
+    crosses the docking width either way (`Dock::set_width`). Choosing a
     view (Archived, By time) or `⇧⌘F` where it floats opens it on that view
-    (`Shell::show_sidebar`). `⌘1…9` counts the rows as drawn, as everywhere. A
+    (`Dock::show`). `⌘1…9` counts the rows as drawn, as everywhere. A
     floating sidebar has no edge to drag.
   - **Search finds the archived.** A result for an archived session ends its
     meta with `· archived` (`coco-mcp · 2h ago · archived`), and opening it
