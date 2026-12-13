@@ -251,10 +251,14 @@ expect-min_ident_chars	capabilities/web-fetch/src/ssrf.rs	2
 expect-min_ident_chars	capabilities/web-fetch/src/tests.rs	1
 expect-min_ident_chars	capabilities/workspace-context/src/context.rs	1
 expect-min_ident_chars	capabilities/workspace-context/src/tests.rs	1
-expect-min_ident_chars	clients/acp/src/protocol_tests.rs	15
+expect-min_ident_chars	clients/acp/src/protocol_tests.rs	5
+expect-min_ident_chars	clients/acp/src/protocol_tests/asides.rs	1
 expect-min_ident_chars	clients/acp/src/protocol_tests/cancel.rs	6
+expect-min_ident_chars	clients/acp/src/protocol_tests/command_output.rs	7
+expect-min_ident_chars	clients/acp/src/protocol_tests/commands.rs	1
 expect-min_ident_chars	clients/acp/src/protocol_tests/drafts.rs	2
 expect-min_ident_chars	clients/acp/src/protocol_tests/load.rs	4
+expect-min_ident_chars	clients/acp/src/protocol_tests/options.rs	1
 expect-min_ident_chars	clients/acp/src/protocol_tests/permission.rs	2
 expect-min_ident_chars	clients/acp/src/protocol_tests/retry.rs	3
 expect-min_ident_chars	clients/acp/src/protocol_tests/sessions.rs	2
