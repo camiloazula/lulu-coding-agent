@@ -1,5 +1,6 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
+use capabilities_core::{Hooks, TurnAbort, TurnHooks};
 
 #[tokio::test]
 async fn lifecycle_hooks_fire_in_turn_order() {
@@ -53,13 +54,6 @@ async fn capability_context_state_and_call_id_flow_into_tool() {
             OWNER
         }
 
-        async fn before_turn(&self, ctx: &CapabilityContext) -> Result<(), String> {
-            ctx.session
-                .state
-                .set(OWNER, VALUE, "from-before-turn".to_string());
-            Ok(())
-        }
-
         async fn before_tool(
             &self,
             ctx: &CapabilityContext,
@@ -74,6 +68,23 @@ async fn capability_context_state_and_call_id_flow_into_tool() {
                 .map(|v| v.as_str().to_string());
             assert_eq!(got.as_deref(), Some("from-before-turn"));
             ToolGate::Proceed
+        }
+
+        fn hooks(&self) -> Hooks<'_> {
+            Hooks {
+                turn: Some(self),
+                ..Hooks::none()
+            }
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl TurnHooks for StateCap {
+        async fn before_turn(&self, ctx: &CapabilityContext) -> Result<(), TurnAbort> {
+            ctx.session
+                .state
+                .set(OWNER, VALUE, "from-before-turn".to_string());
+            Ok(())
         }
     }
 

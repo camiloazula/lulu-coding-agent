@@ -15,7 +15,7 @@ use capabilities_core::{
     CanonicalTool, Capability, CapabilityContext, CapabilityKind, EgressProxy, EgressProxyHost,
     Lifecycle, OutputVerdict, PluginMcpServer, PluginMcpServers, PluginMcpTransport,
     PluginSkillRoot, PluginSkillRoots, Provided, RequestEdit, SlashCmd, SlashCommands,
-    SlashOutcome, StatusRow, ToolClaim, ToolClaims, ToolGate, WithheldTool,
+    SlashOutcome, StatusRow, ToolClaim, ToolClaims, ToolGate, TurnAbort, TurnHooks, WithheldTool,
 };
 use config::{Profile, StorageDirs};
 use serde::Serialize;
@@ -748,61 +748,6 @@ impl Capability for PluginsCapability {
         rows
     }
 
-    async fn before_turn(&self, ctx: &CapabilityContext) -> Result<(), String> {
-        // Each pinned project plugin's folder is looked at once this turn, at
-        // its first hook: a change made mid-turn counts from the next turn.
-        self.next_turn();
-        // A capability a rebuild created after the session began has not been
-        // told it: its plugins' `session_start` runs before their first turn.
-        if !self.state.started.swap(true, Ordering::SeqCst) {
-            self.session_start(SessionSource::New).await;
-        }
-        for active in self.active().iter() {
-            let Some(spec) = active.spec(HookPoint::BeforeTurn) else {
-                continue;
-            };
-            let input = BeforeTurnIn {
-                common: self.common(active, ctx),
-            };
-            let run = self.run_context(active, &ctx.session.id);
-            let _word = Self::word(active, HookPoint::BeforeTurn, ctx.run.hook_status.as_ref());
-            match run_hook::<BeforeTurnReply>(&run, HookPoint::BeforeTurn, spec, input).await {
-                Outcome::Reply(reply) => reply.into_result().map_err(|reason| {
-                    format!("plugin {}: {}", active.plugin.name, clean_reason(&reason))
-                })?,
-                // A broken hook is a panicking hook: it aborts the turn.
-                Outcome::Failed(_) => {
-                    return Err(format!(
-                        "the {} plugin's before_turn hook failed",
-                        active.plugin.name
-                    ));
-                }
-            }
-        }
-        Ok(())
-    }
-
-    async fn after_turn(&self, ctx: &CapabilityContext) {
-        for active in self.active().iter() {
-            let Some(spec) = active.spec(HookPoint::AfterTurn) else {
-                continue;
-            };
-            let input = capabilities_core::plugin_wire::AfterTurnIn {
-                common: self.common(active, ctx),
-            };
-            let run = self.run_context(active, &ctx.session.id);
-            self.observe(
-                active,
-                HookPoint::AfterTurn,
-                spec,
-                &run,
-                ctx.run.hook_status.as_ref(),
-                input,
-            )
-            .await;
-        }
-    }
-
     async fn before_request(&self, ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
         // The tools the plugins dropped from this request, for `add_tools`.
         let mut taken_off = Vec::new();
@@ -957,9 +902,69 @@ impl Capability for PluginsCapability {
 
     fn hooks(&self) -> capabilities_core::Hooks<'_> {
         capabilities_core::Hooks {
+            turn: Some(self),
             slash: Some(self),
             lifecycle: Some(self),
             ..capabilities_core::Hooks::none()
+        }
+    }
+}
+
+#[async_trait]
+impl TurnHooks for PluginsCapability {
+    async fn before_turn(&self, ctx: &CapabilityContext) -> Result<(), TurnAbort> {
+        // Each pinned project plugin's folder is looked at once this turn, at
+        // its first hook: a change made mid-turn counts from the next turn.
+        self.next_turn();
+        // A capability a rebuild created after the session began has not been
+        // told it: its plugins' `session_start` runs before their first turn.
+        if !self.state.started.swap(true, Ordering::SeqCst) {
+            self.session_start(SessionSource::New).await;
+        }
+        for active in self.active().iter() {
+            let Some(spec) = active.spec(HookPoint::BeforeTurn) else {
+                continue;
+            };
+            let input = BeforeTurnIn {
+                common: self.common(active, ctx),
+            };
+            let run = self.run_context(active, &ctx.session.id);
+            let _word = Self::word(active, HookPoint::BeforeTurn, ctx.run.hook_status.as_ref());
+            match run_hook::<BeforeTurnReply>(&run, HookPoint::BeforeTurn, spec, input).await {
+                Outcome::Reply(reply) => reply.into_result().map_err(|reason| {
+                    format!("plugin {}: {}", active.plugin.name, clean_reason(&reason))
+                })?,
+                // A broken hook is a panicking hook: it aborts the turn.
+                Outcome::Failed(_) => {
+                    return Err(format!(
+                        "the {} plugin's before_turn hook failed",
+                        active.plugin.name
+                    )
+                    .into());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    async fn after_turn(&self, ctx: &CapabilityContext) {
+        for active in self.active().iter() {
+            let Some(spec) = active.spec(HookPoint::AfterTurn) else {
+                continue;
+            };
+            let input = capabilities_core::plugin_wire::AfterTurnIn {
+                common: self.common(active, ctx),
+            };
+            let run = self.run_context(active, &ctx.session.id);
+            self.observe(
+                active,
+                HookPoint::AfterTurn,
+                spec,
+                &run,
+                ctx.run.hook_status.as_ref(),
+                input,
+            )
+            .await;
         }
     }
 }

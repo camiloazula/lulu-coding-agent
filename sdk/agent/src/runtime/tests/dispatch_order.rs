@@ -5,7 +5,9 @@
 
 use super::*;
 use crate::runtime::capability_set::{GateCall, GateOutcome, ShutdownBoundary};
-use capabilities_core::{SessionSource, SlashCmd, SlashCommandSpec, SlashOutcome, StatusRow};
+use capabilities_core::{
+    Hooks, SessionSource, SlashCmd, SlashCommandSpec, SlashOutcome, StatusRow, TurnAbort, TurnHooks,
+};
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::time::Duration;
 
@@ -49,13 +51,6 @@ impl Capability for OrderCap {
     fn name(&self) -> &str {
         self.tag
     }
-    async fn before_turn(&self, _ctx: &CapabilityContext) -> Result<(), String> {
-        self.push("before_turn");
-        Ok(())
-    }
-    async fn after_turn(&self, _ctx: &CapabilityContext) {
-        self.push("after_turn");
-    }
     async fn before_request(&self, _ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
         self.push("before_request");
         if !edit.system_suffix.is_empty() {
@@ -97,6 +92,23 @@ impl Capability for OrderCap {
     async fn finish_note(&self, _ctx: &CapabilityContext, answer: &str) -> Option<String> {
         self.push("finish_note");
         Some(format!("{} saw {answer}", self.tag))
+    }
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            turn: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl TurnHooks for OrderCap {
+    async fn before_turn(&self, _ctx: &CapabilityContext) -> Result<(), TurnAbort> {
+        self.push("before_turn");
+        Ok(())
+    }
+    async fn after_turn(&self, _ctx: &CapabilityContext) {
+        self.push("after_turn");
     }
 }
 

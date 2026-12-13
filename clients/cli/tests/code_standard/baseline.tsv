@@ -989,7 +989,6 @@ long-file	sdk/agent/src/turn/trace/saved.rs	1
 long-file	sdk/agent/src/turn/transcript.rs	1
 long-file	sdk/capabilities-core/src/budget.rs	1
 long-file	sdk/capabilities-core/src/canonical_tool.rs	1
-long-file	sdk/capabilities-core/src/capability.rs	1
 long-file	sdk/capabilities-core/src/history/state.rs	1
 long-file	sdk/capabilities-core/src/history/tests.rs	1
 long-file	sdk/capabilities-core/src/jobs.rs	1
@@ -1105,7 +1104,7 @@ string-error	sdk/agent/src/session/slash.rs	1
 string-error	sdk/agent/src/session_folder.rs	2
 string-error	sdk/agent/src/title.rs	1
 string-error	sdk/capabilities-core/src/canonical_tool.rs	4
-string-error	sdk/capabilities-core/src/capability.rs	3
+string-error	sdk/capabilities-core/src/capability.rs	2
 string-error	sdk/capabilities-core/src/code_intelligence.rs	3
 string-error	sdk/capabilities-core/src/mcp_user_server.rs	1
 string-error	sdk/capabilities-core/src/plugin_mcp_servers.rs	6

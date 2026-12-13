@@ -101,7 +101,21 @@ impl capabilities_core::Capability for TurnCleanupOrderingCap {
         "turn-cleanup-ordering"
     }
 
-    async fn before_turn(&self, _ctx: &capabilities_core::CapabilityContext) -> Result<(), String> {
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            turn: Some(self),
+            lifecycle: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl capabilities_core::TurnHooks for TurnCleanupOrderingCap {
+    async fn before_turn(
+        &self,
+        _ctx: &capabilities_core::CapabilityContext,
+    ) -> Result<(), capabilities_core::TurnAbort> {
         if let Some(started) = self.started.lock().recover_poisoned().take() {
             let _ = started.send(());
         }
@@ -112,13 +126,6 @@ impl capabilities_core::Capability for TurnCleanupOrderingCap {
         tokio::task::yield_now().await;
         self.cleaned
             .store(true, std::sync::atomic::Ordering::SeqCst);
-    }
-
-    fn hooks(&self) -> Hooks<'_> {
-        Hooks {
-            lifecycle: Some(self),
-            ..Hooks::none()
-        }
     }
 }
 
@@ -199,7 +206,21 @@ impl capabilities_core::Capability for BlockingTurnCleanupCap {
         "blocking-turn-cleanup"
     }
 
-    async fn before_turn(&self, _ctx: &capabilities_core::CapabilityContext) -> Result<(), String> {
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            turn: Some(self),
+            lifecycle: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl capabilities_core::TurnHooks for BlockingTurnCleanupCap {
+    async fn before_turn(
+        &self,
+        _ctx: &capabilities_core::CapabilityContext,
+    ) -> Result<(), capabilities_core::TurnAbort> {
         if let Some(started) = self.before_started.lock().recover_poisoned().take() {
             let _ = started.send(());
         }
@@ -213,13 +234,6 @@ impl capabilities_core::Capability for BlockingTurnCleanupCap {
         self.release_after.notified().await;
         self.cleaned
             .store(true, std::sync::atomic::Ordering::SeqCst);
-    }
-
-    fn hooks(&self) -> Hooks<'_> {
-        Hooks {
-            lifecycle: Some(self),
-            ..Hooks::none()
-        }
     }
 }
 

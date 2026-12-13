@@ -5,7 +5,7 @@
 //! change while a turn runs (the skills index, when a skill is discovered)
 //! freezes it at the turn's first request instead: the text the model sees
 //! then moves between turns, never inside one. The capability thaws it in
-//! [`crate::Capability::after_turn`], which runs on every way a turn ends.
+//! [`crate::TurnHooks::after_turn`], which runs on every way a turn ends.
 
 use std::sync::{Arc, Mutex};
 

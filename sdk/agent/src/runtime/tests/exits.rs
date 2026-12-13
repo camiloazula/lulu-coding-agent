@@ -19,6 +19,7 @@
 
 use super::*;
 use capabilities_core::jobs::JobBoard;
+use capabilities_core::{Hooks, TurnAbort, TurnHooks};
 use capability_io::LocalIo;
 
 /// The name of this file's capability, which the errors it causes carry.
@@ -50,13 +51,6 @@ impl Capability for ExitCap {
         CAPABILITY
     }
 
-    async fn before_turn(&self, _ctx: &CapabilityContext) -> Result<(), String> {
-        if self.meddle == Meddle::FailStart {
-            return Err("no".to_string());
-        }
-        Ok(())
-    }
-
     async fn before_request(&self, _ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
         match self.meddle {
             Meddle::ClearRequest => edit.messages.clear(),
@@ -76,6 +70,23 @@ impl Capability for ExitCap {
             return ToolGate::Defer(Vec::new());
         }
         ToolGate::Allow
+    }
+
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            turn: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl TurnHooks for ExitCap {
+    async fn before_turn(&self, _ctx: &CapabilityContext) -> Result<(), TurnAbort> {
+        if self.meddle == Meddle::FailStart {
+            return Err("no".to_string().into());
+        }
+        Ok(())
     }
 }
 

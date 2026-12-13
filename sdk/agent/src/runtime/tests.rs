@@ -4,6 +4,7 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::*;
+use capabilities_core::{Hooks, TurnAbort, TurnHooks};
 use model::StopReason;
 use std::sync::atomic::AtomicU32 as HookU32;
 use std::sync::atomic::Ordering as HookOrdering;
@@ -641,13 +642,6 @@ impl Capability for RecordingCap {
     fn name(&self) -> &str {
         "recording"
     }
-    async fn before_turn(&self, _ctx: &CapabilityContext) -> Result<(), String> {
-        self.push("before_turn");
-        Ok(())
-    }
-    async fn after_turn(&self, _ctx: &CapabilityContext) {
-        self.push("after_turn");
-    }
     async fn before_request(&self, _ctx: &CapabilityContext, _edit: &mut RequestEdit<'_>) {
         self.push("before_request");
     }
@@ -690,6 +684,23 @@ impl Capability for RecordingCap {
     }
     async fn after_finish(&self, _ctx: &CapabilityContext, _answer: &mut String) {
         self.push("after_finish");
+    }
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            turn: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl TurnHooks for RecordingCap {
+    async fn before_turn(&self, _ctx: &CapabilityContext) -> Result<(), TurnAbort> {
+        self.push("before_turn");
+        Ok(())
+    }
+    async fn after_turn(&self, _ctx: &CapabilityContext) {
+        self.push("after_turn");
     }
 }
 

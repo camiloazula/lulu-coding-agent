@@ -2,6 +2,7 @@
 //! session, run, model and call facts are set at which hook.
 
 use super::*;
+use capabilities_core::{Hooks, TurnAbort, TurnHooks};
 
 /// A capability that writes down, per run hook, what its context holds.
 struct ContextSeen(Log);
@@ -44,13 +45,6 @@ impl ContextSeen {
 impl Capability for ContextSeen {
     fn name(&self) -> &'static str {
         "context-seen"
-    }
-    async fn before_turn(&self, ctx: &CapabilityContext) -> Result<(), String> {
-        self.see("before_turn", ctx);
-        Ok(())
-    }
-    async fn after_turn(&self, ctx: &CapabilityContext) {
-        self.see("after_turn", ctx);
     }
     async fn before_request(&self, ctx: &CapabilityContext, _edit: &mut RequestEdit<'_>) {
         self.see("before_request", ctx);
@@ -108,6 +102,23 @@ impl Capability for ContextSeen {
     async fn finish_note(&self, ctx: &CapabilityContext, _answer: &str) -> Option<String> {
         self.see("finish_note", ctx);
         None
+    }
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            turn: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl TurnHooks for ContextSeen {
+    async fn before_turn(&self, ctx: &CapabilityContext) -> Result<(), TurnAbort> {
+        self.see("before_turn", ctx);
+        Ok(())
+    }
+    async fn after_turn(&self, ctx: &CapabilityContext) {
+        self.see("after_turn", ctx);
     }
 }
 

@@ -10,14 +10,15 @@ pub(crate) fn truncate_job_command(command: &str) -> String {
     truncate_for_history(command, JOB_COMMAND_CHARS)
 }
 
-/// Runs every capability's [`Capability::after_turn`] exactly once, on whatever
-/// path the turn ends. Normal exits call [`AfterTurnGuard::run`] (awaited, so
-/// teardown completes deterministically before the turn returns); if the run
-/// loop's task is dropped mid-await (cancellation), `Drop` registers the async
-/// teardown with the run-scoped cleanup tracker. The agent awaits that tracker
-/// before its next boundary or capability shutdown. Disarmed (empty) when no
-/// typed capability adapter was installed, so generic test agents incur
-/// nothing.
+/// Runs every capability's
+/// [`TurnHooks::after_turn`](capabilities_core::TurnHooks::after_turn) exactly
+/// once, on whatever path the turn ends. Normal exits call
+/// [`AfterTurnGuard::run`] (awaited, so teardown completes deterministically
+/// before the turn returns); if the run loop's task is dropped mid-await
+/// (cancellation), `Drop` registers the async teardown with the run-scoped
+/// cleanup tracker. The agent awaits that tracker before its next boundary or
+/// capability shutdown. Disarmed (empty) when no typed capability adapter was
+/// installed, so generic test agents incur nothing.
 pub(super) struct AfterTurnGuard {
     /// Boxed: the context is large, and the guard travels inside the
     /// turn-start result by value.

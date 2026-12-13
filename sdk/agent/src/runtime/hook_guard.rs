@@ -133,8 +133,7 @@ pub(super) fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
 
 /// `cap`'s `before_turn`, through [`catch_hook`]: its
 /// [`TurnHooks`](capabilities_core::TurnHooks)' when [`Capability::hooks`]
-/// names them, else [`Capability::before_turn`]. `None` is a panic, one in
-/// `hooks` too.
+/// names them, else `Ok`. `None` is a panic, one in `hooks` too.
 pub(super) async fn before_turn(
     cap: &dyn Capability,
     ctx: &CapabilityContext,
@@ -142,7 +141,7 @@ pub(super) async fn before_turn(
     let hook = async {
         match cap.hooks().turn {
             Some(turn) => turn.before_turn(ctx).await,
-            None => cap.before_turn(ctx).await.map_err(TurnAbort::from),
+            None => Ok(()),
         }
     };
     catch_hook(hook, cap.name(), "before_turn").await
@@ -152,9 +151,8 @@ pub(super) async fn before_turn(
 /// under `label`.
 pub(super) async fn after_turn(cap: &dyn Capability, ctx: &CapabilityContext, label: &str) {
     let hook = async {
-        match cap.hooks().turn {
-            Some(turn) => turn.after_turn(ctx).await,
-            None => cap.after_turn(ctx).await,
+        if let Some(turn) = cap.hooks().turn {
+            turn.after_turn(ctx).await;
         }
     };
     catch_hook(hook, cap.name(), label).await;

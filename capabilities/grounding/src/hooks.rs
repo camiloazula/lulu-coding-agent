@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 use async_trait::async_trait;
 use capabilities_core::{
     budget::WindowPlan, classify_shell_line, history::shown_command, shell_cwd_now, Capability,
-    CapabilityContext, Instruction, OutputVerdict, RequestEdit, ShellLine, ShellLineKind,
-    ShellScope, ToolGate, ToolIdentity, WorkflowStep,
+    CapabilityContext, Hooks, Instruction, OutputVerdict, RequestEdit, ShellLine, ShellLineKind,
+    ShellScope, ToolGate, ToolIdentity, TurnAbort, TurnHooks, WorkflowStep,
 };
 use model::StopReason;
 use serde_json::Value;
@@ -59,35 +59,6 @@ impl Capability for GroundingCapability {
         let modify = Instruction::lines(WorkflowStep::Modify, include_str!("prompts/MODIFY.md"));
         let report = Instruction::lines(WorkflowStep::Report, include_str!("prompts/REPORT.md"));
         inspect.chain(modify).chain(report).collect()
-    }
-
-    /// Start each turn with a clean ledger. Resetting here (not clearing in
-    /// `after_turn`) sidesteps the documented `after_turn`/`before_turn`
-    /// cancel-overlap: `before_turn` is the only writer of the reset.
-    async fn before_turn(&self, ctx: &CapabilityContext) -> Result<(), String> {
-        // A session resumed in this process starts its record of what the
-        // tools showed from its journal (R14).
-        rebuild_shown(ctx).await;
-        // Snapshot stable manifest identities BEFORE resetting, so R11 can
-        // attribute entries to this turn even if an append prunes old lines.
-        // Best-effort: no workspace or unreadable manifest is an empty set.
-        let workspace = ctx.session.workspace_dirs.first().cloned();
-        let session_layout = ctx.session_layout();
-        let baseline = match (workspace.as_ref(), session_layout.as_ref()) {
-            (Some(ws), Some(layout)) => manifest_entry_keys(ws, layout).await,
-            _ => std::collections::HashSet::new(),
-        };
-        let mut ledger = self.lock();
-        // What the last turn's reads covered stays: a turn that answers a
-        // question about them makes no read of its own.
-        let previous = std::mem::take(&mut *ledger);
-        ledger.carry_over(previous, &ctx.session.state);
-        ledger.workspace = workspace.unwrap_or_default();
-        ledger.roots = ctx.session.workspace_dirs.to_vec();
-        ledger.manifest_baseline = baseline;
-        ledger.session_layout = session_layout;
-        ledger.run_id = ctx.run.id.to_string();
-        Ok(())
     }
 
     /// Record the call's effective args + outcome into the ledger.
@@ -554,6 +525,45 @@ impl Capability for GroundingCapability {
             None => run_pass(input).await,
         };
         claims_pass::footer(&spans, cut_searches, stands, &issues)
+    }
+
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            turn: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait]
+impl TurnHooks for GroundingCapability {
+    /// Start each turn with a clean ledger. Resetting here (not clearing in
+    /// `after_turn`) sidesteps the documented `after_turn`/`before_turn`
+    /// cancel-overlap: `before_turn` is the only writer of the reset.
+    async fn before_turn(&self, ctx: &CapabilityContext) -> Result<(), TurnAbort> {
+        // A session resumed in this process starts its record of what the
+        // tools showed from its journal (R14).
+        rebuild_shown(ctx).await;
+        // Snapshot stable manifest identities BEFORE resetting, so R11 can
+        // attribute entries to this turn even if an append prunes old lines.
+        // Best-effort: no workspace or unreadable manifest is an empty set.
+        let workspace = ctx.session.workspace_dirs.first().cloned();
+        let session_layout = ctx.session_layout();
+        let baseline = match (workspace.as_ref(), session_layout.as_ref()) {
+            (Some(ws), Some(layout)) => manifest_entry_keys(ws, layout).await,
+            _ => std::collections::HashSet::new(),
+        };
+        let mut ledger = self.lock();
+        // What the last turn's reads covered stays: a turn that answers a
+        // question about them makes no read of its own.
+        let previous = std::mem::take(&mut *ledger);
+        ledger.carry_over(previous, &ctx.session.state);
+        ledger.workspace = workspace.unwrap_or_default();
+        ledger.roots = ctx.session.workspace_dirs.to_vec();
+        ledger.manifest_baseline = baseline;
+        ledger.session_layout = session_layout;
+        ledger.run_id = ctx.run.id.to_string();
+        Ok(())
     }
 }
 
