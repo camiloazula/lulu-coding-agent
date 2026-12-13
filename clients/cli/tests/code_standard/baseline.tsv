@@ -887,7 +887,6 @@ long-file	capabilities/io/src/tools/text_search.rs	1
 long-file	capabilities/io/src/tools/worktrees.rs	1
 long-file	capabilities/mcp/src/capability.rs	1
 long-file	capabilities/mcp/src/manager.rs	1
-long-file	capabilities/mcp/src/tests.rs	1
 long-file	capabilities/mcp/src/tests/names.rs	1
 long-file	capabilities/mcp/src/tests/secrets.rs	1
 long-file	capabilities/memory/src/tests.rs	1
