@@ -12,7 +12,8 @@ use capabilities_core::{
 
 use super::*;
 
-/// The nine singleton resources, in the order `build_agent` checks them.
+/// The nine singleton resources, in the order `build_agent` and
+/// `AgentBundle::new` check them.
 const NINE: [&str; 9] = [
     "workspace_dirs",
     "code_intelligence",
@@ -23,16 +24,6 @@ const NINE: [&str; 9] = [
     "working_set",
     "shell",
     "tool_claims",
-];
-
-/// The six of them `AgentBundle::new` checks, in its order.
-const SIX: [&str; 6] = [
-    "workspace_dirs",
-    "code_intelligence",
-    "history_maintainer",
-    "session_memory",
-    "working_set",
-    "shell",
 ];
 
 struct NoCode;
@@ -384,38 +375,32 @@ fn new_bundle(capabilities: Vec<Arc<dyn Capability>>) -> Result<AgentBundle, Bui
     )
 }
 
-/// `AgentBundle::new` refuses two owners of six of the nine resources and
-/// accepts two owners of the other three.
+/// `AgentBundle::new` refuses two owners of any one of the nine resources,
+/// as `build_agent` does, with the same error.
 #[test]
-fn agent_bundle_new_checks_six_resources_today() {
-    // `build_agent` checks all nine; this constructor checks six of them.
+fn agent_bundle_new_checks_every_resource() {
     let handles = Handles::new("/offered");
     for resource in NINE {
-        let built = new_bundle(vec![
+        let error = new_bundle(vec![
             Offers::arc("first-owner", &[resource], &handles),
             Offers::arc("second-owner", &[resource], &handles),
-        ]);
-        if SIX.contains(&resource) {
-            let error = built
-                .err()
-                .unwrap_or_else(|| panic!("two owners of {resource} must be refused"));
-            assert_eq!(
-                error.to_string(),
-                collision_text(resource, "first-owner", "second-owner")
-            );
-        } else {
-            assert!(built.is_ok(), "two owners of {resource} pass");
-        }
+        ])
+        .err()
+        .unwrap_or_else(|| panic!("two owners of {resource} must be refused"));
+        assert_eq!(
+            error.to_string(),
+            collision_text(resource, "first-owner", "second-owner")
+        );
     }
 }
 
-/// `AgentBundle::new` reports the collision it checks first, as
-/// [`two_collisions_at_once_report_the_one_checked_first`] does for
+/// `AgentBundle::new` reports the collision checked first, in the order
+/// [`two_collisions_at_once_report_the_one_checked_first`] pins for
 /// `build_agent`.
 #[test]
 fn agent_bundle_new_reports_the_collision_it_checks_first() {
     let handles = Handles::new("/offered");
-    for pair in SIX.windows(2) {
+    for pair in NINE.windows(2) {
         let (first, then) = (pair[0], pair[1]);
         let error = new_bundle(vec![
             Offers::arc("first-owner", &[then, first], &handles),

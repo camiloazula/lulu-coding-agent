@@ -631,10 +631,11 @@ impl Capability for NoClaimsCap {
     }
 }
 
-/// The chooser reads the claims of the first capability of the registry that
-/// offers them, whether or not the config has it on.
+/// The chooser reads the claims of the first loaded capability that offers
+/// them: one the config switches off is passed over, for listing and for
+/// choosing, as the bundle passes it over.
 #[test]
-fn the_web_search_chooser_reads_claims_off_any_status() {
+fn the_web_search_chooser_reads_claims_off_a_loaded_capability_only() {
     let registry = registry_with_claims();
     registry.register(|_| Arc::new(NoClaimsCap));
     let mut cfg = Config::default();
@@ -642,7 +643,16 @@ fn the_web_search_chooser_reads_claims_off_any_status() {
         .entry(CLAIMS.to_string())
         .or_default()
         .enabled = false;
-    let (members, _) = web_search_members(&cfg, &registry, &[]);
+    let (members, on) = web_search_members(&cfg, &registry, &[]);
     let ids: Vec<&str> = members.iter().map(|member| member.id.as_str()).collect();
-    assert_eq!(ids, ["plugin:keyed-like", "plugin:plain-like"]);
+    assert!(
+        ids.is_empty(),
+        "the switched-off capability's claims: {ids:?}"
+    );
+    assert!(!on);
+    assert!(
+        !apply_web_search_choice(&mut cfg, &registry, &[], "plugin:keyed-like"),
+        "the switched-off capability chooses nothing"
+    );
+    assert_eq!(on_plugins(&cfg), Vec::<String>::new());
 }

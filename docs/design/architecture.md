@@ -384,11 +384,13 @@ guard release first, then a version bump here.
   follows them). `~/.lulu`, or the `--home`/`LULU_HOME` override
   (`StorageDirs::lulu_home`), is a client's choice.
 - **Typed singleton resources are exclusive.** At most one loaded capability
-  may contribute workspace roots, code intelligence, a history maintainer, or
-  session memory; bundle assembly rejects ambiguous contributors. Alternative
-  providers share a `Slot`. A slot with alternatives gets one command and one
-  settings section, its providers' rows listed from the registry; no command
-  names one.
+  may offer each resource (the workspace roots, code intelligence, the history
+  maintainer, session memory and the rest, listed in
+  [capability-hooks.md](capability-hooks.md#resources-what-one-capability-offers-the-others));
+  bundle assembly (`build_agent` and `AgentBundle::new` alike) rejects
+  ambiguous contributors. Alternative providers share a `Slot`. A slot with
+  alternatives gets one command and one settings section, its providers' rows
+  listed from the registry; no command names one.
 - **A capability owns its config defaults** (`Capability::default_config`).
   Boot materializes the **global** doc only, and writes no project-scoped key
   back (`lulu_sdk::boot::write_capability_defaults`).

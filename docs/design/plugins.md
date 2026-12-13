@@ -583,8 +583,10 @@ canonical name, and lulu publishes it with the canonical contract.
   `capability_plugins::tool_claims`, and
   handed out as `capabilities_core::ToolClaims`: to the MCP capability (only
   the owner's server carries the alias), to bundle assembly and to
-  `/websearch`. While a plugin owns `web_search`, `/status` has a row `web
-  search: <plugin>`.
+  `/websearch`. Each reads it only from a loaded plugins capability: with
+  `capabilities: { plugins: { enabled: false } }` no plugin claims a name, and
+  `/websearch` lists no plugin and chooses none. While a plugin owns
+  `web_search`, `/status` has a row `web search: <plugin>`.
 - **No owner, no tool.** The alias is the only `web_search` there is. With no
   owner, no tool of that name stands: when the bundle collects its tools it
   withholds any tool of a canonical name no plugin owns, so an alias left from

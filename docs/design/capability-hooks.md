@@ -50,6 +50,8 @@ the shell, the plugins' skill roots, MCP servers and tool claims) does it in
 `Capability::provide`, one handle per `Resource`. A resource has at most one
 owner in a bundle: bundle assembly refuses a second, with an error that names
 both, so registration order never chooses between two providers silently.
+`build_agent` and `AgentBundle::new` (a bundle around a runner the caller
+built) check every resource, in the same order.
 When a bundle is wrong twice, the collision reported is the first in the
 assembly's check order (`agent`'s `CHECK_ORDER`: the workspace folders, code
 intelligence, the history maintainer, the plugins' skill roots and MCP
@@ -95,6 +97,17 @@ the dispatcher.
   (`before_tool`, `before_tool_interactive`, `before_tool_egress`) that value is
   a `Deny` that says the gate failed: a gate that panicked has not cleared the
   call, so a read-only call does not run past it either.
+- So is a panic in the two plain methods a running agent asks between builds.
+  `tools_generation` is read before every turn: a read where any capability's
+  call panics is unreadable, and an unreadable generation is not stale, so it
+  sets off no rebuild. A build that reads it keeps `0` for a panicked read, so
+  the first generation read whole after that differs and rebuilds. `provide`
+  is read when a frontend asks for the working set or the shell, in
+  registration order, and fails closed: the first capability whose `provide`
+  panics ends the search with none, even if a later one offers it. The
+  session goes on either way. A panic while a bundle is built (in `provide`,
+  `tools`, `bind_resources` or `configure`) fails that build instead: a
+  rebuild keeps the bundle it had.
 
 Registration order in `sdk/lulu-sdk/src/capabilities.rs` still decides the ordered pipelines. Its tests pin what depends on it: for `after_tool`,
 sanitizer, then redaction, then grounding; and `plugins` last. A new
