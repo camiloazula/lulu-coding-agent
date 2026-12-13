@@ -125,7 +125,13 @@ What the app adds is running several at once:
   and question, so switching loses nothing and a turn goes on behind. `Shell`
   (`views/shell.rs`) is the window's root: it draws the sidebar and the
   session in front, lists each project's saved sessions and branch, and
-  watches every session. The Settings sheet acts on the session in front; a
+  watches every session. Its state is in owners, each in the file that holds
+  what it does, with the handlers that call it: the open sessions
+  (`OpenSessions`, `views/shell/open.rs`, which adopts and switches), the lists
+  (`SessionLists`, `views/shell/lists.rs`, which folds, pins and reads the
+  branches), the dock (`arranging.rs`), the sessions that were in front
+  (`recent.rs`), git's reads (`git.rs`), the search (`search.rs`) and what is
+  kept between launches (`keeping.rs`). The Settings sheet acts on the session in front; a
   saved config is handed to every other agent too (`AgentOp::RefreshConfig`, so
   it rebuilds when idle, never under a turn) and a session's tray follows it
   when it comes to the front.

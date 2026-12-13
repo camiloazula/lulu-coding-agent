@@ -662,8 +662,6 @@ impl Shell {
         &self.history
     }
 
-    // -- where the folders stand with git --------------------------------
-
     // -- the sidebar's search --------------------------------------------
 
     /// The sidebar's search.
@@ -690,9 +688,7 @@ impl Shell {
         }
     }
 
-    // -- the sidebar's lists --------------------------------------------
-
-    // -- pins --------------------------------------------------------------
+    // -- before the draw ------------------------------------------------
 
     /// What the window writes before it draws, in this order: the count of
     /// its draws, the sidebar's width, the keyboard taken back from where it
@@ -740,7 +736,7 @@ impl Shell {
         width
     }
 
-    // -- what is kept between launches ------------------------------------
+    // -- the top rows' log ----------------------------------------------
 
     /// Log a press or a release that lands on the window's top rows, with what
     /// decides whether it is heard: a drag the window holds, the keyboard as
