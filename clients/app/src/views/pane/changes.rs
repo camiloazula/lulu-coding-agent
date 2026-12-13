@@ -38,14 +38,14 @@ pub(super) fn tab(
     t: &Tokens,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
-    let rows = ws.pane.rows.clone();
+    let rows = ws.pane.changes.rows().to_vec();
     if rows.is_empty() {
         return super::empty(
             "No files changed. The files this session's tools write or edit are listed here.",
             t,
         );
     }
-    let chosen = ws.pane.chosen.clone();
+    let chosen = ws.pane.changes.chosen().map(str::to_string);
     let mono = mono(cx);
     let words = ws.filter_words().map(str::to_string);
     let mut list = v_flex().id("changes").test_support().gap(px(2.));
@@ -60,11 +60,11 @@ pub(super) fn tab(
             continue;
         }
         shown += 1;
-        let open = ws.pane.expanded.contains(&row.path);
+        let open = ws.pane.changes.is_expanded(&row.path);
         let current = chosen.as_deref() == Some(row.path.as_str());
         list = list.child(file_row(ix, row, open, current, t, cx));
         if open {
-            let diff: AnyElement = match ws.pane.diffs.get(&row.path) {
+            let diff: AnyElement = match ws.pane.changes.diff(&row.path) {
                 Some(compared) => {
                     let block = drawn(compared, t, cx);
                     div()
@@ -141,7 +141,7 @@ pub(super) fn toolbar_buttons(
     t: &Tokens,
     cx: &mut Context<Workspace>,
 ) -> Vec<AnyElement> {
-    let count = ws.pane.rows.len();
+    let count = ws.pane.changes.rows().len();
     if count == 0 {
         return Vec::new();
     }
@@ -156,7 +156,8 @@ pub(super) fn toolbar_buttons(
                 let place = ws.filter_words().map(|words| {
                     let shown = ws
                         .pane
-                        .rows
+                        .changes
+                        .rows()
                         .iter()
                         .filter(|row| matches(&row.path, words))
                         .count();
@@ -179,7 +180,7 @@ pub(super) fn toolbar_buttons(
             },
         );
     let busy = ws.pane_run_blocked();
-    let queued = ws.pane.queued.as_ref();
+    let queued = ws.pane.changes.queued();
     let revert_label = if queued.is_some_and(Queued::is_revert) {
         "Revert queued"
     } else {
@@ -331,19 +332,20 @@ fn drawn(compared: &Compared, t: &Tokens, cx: &Context<Workspace>) -> Rc<DiffBlo
 /// also discard, and its two buttons.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn question(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<AnyElement> {
-    let asking = ws.pane.asking.as_ref()?;
+    let asking = ws.pane.changes.asking()?;
     let t = *t;
     let kind_of = |path: &str| {
         ws.pane
-            .rows
+            .changes
+            .rows()
             .iter()
             .find(|row| row.path == path)
             .map(|row| row.kind)
     };
     let discards = |path: &str| {
         ws.pane
-            .diffs
-            .get(path)
+            .changes
+            .diff(path)
             .and_then(|compared| crate::review::discards(compared.outside))
     };
     let (words, confirm, warnings): (String, String, Vec<String>) = match asking {
@@ -366,14 +368,15 @@ fn question(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<A
             )
         }
         Asking::All => {
-            let count = ws.pane.rows.len();
+            let count = ws.pane.changes.rows().len();
             let words = format!(
                 "Put {count} file{} back to what the session first saw? The files it created are removed.",
                 if count == 1 { "" } else { "s" }
             );
             let warnings = ws
                 .pane
-                .rows
+                .changes
+                .rows()
                 .iter()
                 .filter_map(|row| discards(&row.path).map(|words| format!("{}: {words}", row.path)))
                 .collect();
@@ -418,7 +421,7 @@ fn question(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<A
                         true,
                         &t,
                         cx.listener(|ws, _, _, cx| {
-                            ws.pane.asking = None;
+                            ws.pane.changes.close_asking();
                             cx.notify();
                         }),
                     )),
@@ -431,16 +434,17 @@ fn question(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<A
 /// the session deleted), Revert file… (or `Revert queued`) and Copy path.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn menu(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<AnyElement> {
-    let (path, at) = ws.pane.menu.clone()?;
+    let (path, at) = ws.pane.changes.menu().cloned()?;
     let t = *t;
     let kind = ws
         .pane
-        .rows
+        .changes
+        .rows()
         .iter()
         .find(|row| row.path == path)
         .map(|row| row.kind)?;
     let busy = ws.pane_run_blocked();
-    let revert_label = if ws.pane.queued.as_ref().is_some_and(Queued::is_revert) {
+    let revert_label = if ws.pane.changes.queued().is_some_and(Queued::is_revert) {
         "Revert queued"
     } else if kind == ChangeKind::Added {
         "Remove file…"
@@ -477,7 +481,7 @@ fn menu(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<AnyEl
                     .hover(move |row| row.bg(t.raised))
                     .on_click(cx.listener(move |ws, _, window, cx| {
                         cx.stop_propagation();
-                        ws.pane.menu = None;
+                        ws.pane.changes.close_menu();
                         on(ws, window, cx);
                     }))
             })

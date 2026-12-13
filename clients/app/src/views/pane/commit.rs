@@ -41,7 +41,7 @@ pub(in crate::views) fn render(
     window: &Window,
     cx: &mut Context<Workspace>,
 ) -> Option<AnyElement> {
-    let commit = ws.pane.commit.as_ref()?;
+    let commit = ws.pane.changes.commit()?;
     let t = *tokens(cx);
     let chosen = commit.files.iter().filter(|(_, checked)| *checked).count();
     let title = format!("Commit {chosen} file{}", if chosen == 1 { "" } else { "s" });

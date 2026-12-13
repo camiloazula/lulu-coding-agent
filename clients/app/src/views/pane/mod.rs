@@ -66,7 +66,6 @@ use super::transcript::DiffBlock;
 use super::Workspace;
 use crate::icons::Chrome;
 use crate::pictures::Picture;
-use crate::review::ChangeRow;
 use crate::theme::{space, text_width_in, tokens, Slot, TextSize, Tokens, Type as _};
 
 /// The pane's width beside the transcript (§7), until the person drags its
@@ -226,35 +225,10 @@ pub struct Pane {
     /// What the last key did, when it says so (a copy). `true` for a failure.
     notice: Option<(String, bool)>,
     drawn: Option<Drawn>,
-    rows: Vec<ChangeRow>,
-    /// The file the keys and the `…` menu act on.
-    chosen: Option<String>,
-    /// The files whose diff is open under their row, any number at once.
-    expanded: std::collections::HashSet<String>,
-    /// Each file's diff as last read, by path.
-    diffs: std::collections::HashMap<String, Compared>,
-    /// The file whose `…` menu is open, and where (window coordinates).
-    menu: Option<(String, gpui_kit::Point<gpui_kit::Pixels>)>,
-    /// The session whose record this pane follows: it asked to hear of each
-    /// change to it (`AgentOp::WatchChanges`) and read its list once.
-    followed: Option<String>,
-    /// Cold reads of the record in flight, and the changes heard while they
-    /// are: a read answers as of when it was taken, so they are told again
-    /// over it.
-    reads: u32,
-    heard: Vec<agent::capabilities_core::ChangeEvent>,
-    /// The revert being asked: of one file, or of every file.
-    asking: Option<Asking>,
-    /// The commit dialog, while it is open.
-    commit: Option<commit::Commit>,
-    /// A revert or a commit is with the agent.
-    busy: bool,
-    /// A revert or a commit asked during a model turn, held until it ends.
-    queued: Option<actions::Queued>,
-    /// Quit was asked while one was held, and said so.
-    quit_asked: bool,
-    /// Steps the window added itself, for their ids.
-    runs: u32,
+    /// The Changes tab: its rows, the file chosen, the diffs open, its menu,
+    /// question and commit dialog, and the revert or commit with the agent
+    /// (see [`actions`]).
+    changes: actions::Changes,
     /// How wide it is beside the transcript.
     width: f32,
     /// The edge is being dragged.
@@ -312,20 +286,7 @@ impl Pane {
             filter: None,
             notice: None,
             drawn: None,
-            rows: Vec::new(),
-            chosen: None,
-            expanded: std::collections::HashSet::new(),
-            diffs: std::collections::HashMap::new(),
-            menu: None,
-            followed: None,
-            reads: 0,
-            heard: Vec::new(),
-            asking: None,
-            commit: None,
-            busy: false,
-            queued: None,
-            quit_asked: false,
-            runs: 0,
+            changes: actions::Changes::default(),
             width: WIDTH,
             resizing: false,
             picture: None,
@@ -347,7 +308,7 @@ impl Pane {
     /// Follow the session's record again (`follow_changes`), as a session
     /// boundary ended the watch.
     pub(in crate::views) fn unfollow(&mut self) {
-        self.followed = None;
+        self.changes.unfollow();
     }
 
     /// The step the transcript marks as open in the pane.
@@ -359,9 +320,7 @@ impl Pane {
 
     /// Something in the pane takes `esc` before the pane itself does.
     fn has_layer(&self) -> bool {
-        self.commit.is_some()
-            || self.asking.is_some()
-            || self.menu.is_some()
+        self.changes.has_layer()
             || self
                 .find
                 .as_ref()
@@ -380,15 +339,7 @@ impl Pane {
         self.front = None;
         self.drawn = None;
         self.find = None;
-        self.rows.clear();
-        self.chosen = None;
-        self.expanded.clear();
-        self.diffs.clear();
-        self.menu = None;
-        self.followed = None;
-        self.heard.clear();
-        self.asking = None;
-        self.commit = None;
+        self.changes.reset();
         self.notice = None;
     }
 }
@@ -397,7 +348,7 @@ impl Workspace {
     /// A revert or a commit of the pane's waits on a question: `esc` and Stop
     /// cancel it (`AgentOp::Cancel` answers it `Denied`, nothing runs).
     pub(in crate::views) fn pane_run_waits(&self) -> bool {
-        self.pane.busy && self.conversation.waiting.is_some()
+        self.pane.changes.is_busy() && self.conversation.waiting.is_some()
     }
 
     /// The width the pane was dragged to: what the window keeps.
@@ -628,18 +579,18 @@ impl Workspace {
         // files stay in the Files tab.
         self.pane.picture = None;
         self.pane.find = None;
-        self.pane.asking = None;
-        self.pane.menu = None;
-        self.pane.commit = None;
+        self.pane.changes.close_asking();
+        self.pane.changes.close_menu();
+        self.pane.changes.close_commit();
         cx.notify();
     }
 
     /// Take away the pane's commit dialog or question, as `esc` does, and
     /// leave the keyboard where it is: the window's sheet opens over them.
     pub(in crate::views) fn close_pane_dialog_keeping_focus(&mut self, cx: &mut Context<Self>) {
-        if self.pane.commit.take().is_some()
-            || self.pane.asking.take().is_some()
-            || self.pane.menu.take().is_some()
+        if self.pane.changes.close_commit()
+            || self.pane.changes.close_asking()
+            || self.pane.changes.close_menu()
         {
             cx.notify();
         }
@@ -689,11 +640,8 @@ impl Workspace {
 
     /// `esc` and `⌘W`: the innermost thing the pane has open closes first.
     pub(super) fn close_pane_top(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let pane = &mut self.pane;
-        if pane.menu.take().is_some()
-            || pane.commit.take().is_some()
-            || pane.asking.take().is_some()
-        {
+        let changes = &mut self.pane.changes;
+        if changes.close_menu() || changes.close_commit() || changes.close_asking() {
             window.focus(&self.pane.focus, cx);
             cx.notify();
         } else if self.pane.tab == Tab::Changes
@@ -952,7 +900,7 @@ impl Workspace {
     ) {
         let keystroke = &event.keystroke;
         let modifiers = keystroke.modifiers;
-        if self.pane.commit.is_some()
+        if self.pane.changes.commit().is_some()
             || self.find_focused(window, cx)
             || modifiers.control
             || modifiers.alt
@@ -1040,7 +988,7 @@ impl Workspace {
                 true
             }
             (Tab::Changes, "enter") => {
-                if self.pane.asking.is_some() {
+                if self.pane.changes.asking().is_some() {
                     self.revert_asked(cx);
                 } else {
                     self.open_chosen(cx);
@@ -1069,7 +1017,7 @@ pub(super) fn render(
     let tick = ws.ticker().tick();
     let on_steps = ws.pane.tab == Tab::Steps;
     let step_count = ws.walk().len();
-    let change_count = ws.pane.rows.len();
+    let change_count = ws.pane.changes.rows().len();
 
     let body: AnyElement = if let Some(shown) = ws.pane.picture.clone().filter(|_| on_steps) {
         picture::tab(ws, &shown, &t, cx)
@@ -1103,7 +1051,7 @@ pub(super) fn render(
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|ws, _, window, cx| {
-                if ws.pane.commit.is_none() {
+                if ws.pane.changes.commit().is_none() {
                     window.focus(&ws.pane.focus, cx);
                 }
             }),
