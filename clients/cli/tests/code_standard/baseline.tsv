@@ -605,7 +605,6 @@ expect-min_ident_chars	sdk/capabilities-core/src/capability.rs	2
 expect-min_ident_chars	sdk/capabilities-core/src/defaults.rs	1
 expect-min_ident_chars	sdk/capabilities-core/src/held.rs	1
 expect-min_ident_chars	sdk/capabilities-core/src/hook_status.rs	1
-expect-min_ident_chars	sdk/capabilities-core/src/plugin_wire.rs	1
 expect-min_ident_chars	sdk/capabilities-core/src/sandbox.rs	2
 expect-min_ident_chars	sdk/capabilities-core/src/session_rule.rs	4
 expect-min_ident_chars	sdk/capabilities-core/src/tests.rs	1
@@ -984,7 +983,6 @@ long-file	clients/cli/src/panels/sheet/render.rs	1
 long-file	sdk/agent/src/turn/trace/record.rs	1
 long-file	sdk/agent/src/turn/trace/saved.rs	1
 long-file	sdk/agent/src/turn/transcript.rs	1
-long-file	sdk/capabilities-core/src/plugin_wire.rs	1
 long-file	sdk/capabilities-core/src/sandbox.rs	1
 long-file	sdk/capabilities-core/src/session_rule.rs	1
 long-file	sdk/config/src/credentials/tests.rs	1
@@ -1101,7 +1099,7 @@ string-error	sdk/agent/src/session_folder.rs	2
 string-error	sdk/agent/src/title.rs	1
 string-error	sdk/capabilities-core/src/capability.rs	2
 string-error	sdk/capabilities-core/src/code_intelligence.rs	3
-string-error	sdk/capabilities-core/src/plugin_wire.rs	1
+string-error	sdk/capabilities-core/src/plugin_wire/replies.rs	1
 string-error	sdk/integrations/src/canonical_tool.rs	4
 string-error	sdk/integrations/src/mcp_user_server.rs	1
 string-error	sdk/integrations/src/plugin_mcp_servers.rs	6

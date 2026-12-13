@@ -740,7 +740,7 @@ step that fails**, logging that step:
 ### The payloads are derived
 
 Each hook's input and reply is a Rust type in `capabilities-core`
-(`sdk/capabilities-core/src/plugin_wire.rs`) with `serde` and `schemars`. A
+(`sdk/capabilities-core/src/plugin_wire/`) with `serde` and `schemars`. A
 golden-schema test pins the JSON Schema of every type, and **that JSON is the
 plugin API**. [`sdk/capabilities-core/golden/plugin_wire/`](../../sdk/capabilities-core/golden/plugin_wire)
 holds one schema per input and per reply, the two envelopes, and under
