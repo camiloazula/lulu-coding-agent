@@ -22,6 +22,11 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
 - **Layers only point one way**, and a test enforces it. The app depends on
   `sdk/` and `capabilities/` only, never on `clients/cli`.
   [Architecture](docs/design/architecture.md#the-layers)
+- **A capability crate keeps one layout**: `lib.rs` a map, the type and its
+  impls in `capability.rs` (its hook and resource impls in `capability/*.rs`
+  when it would pass 800 lines), every hook trait it implements named in its
+  `hooks`; a test enforces it.
+  [Architecture](docs/design/architecture.md#a-capability-crate)
 - **The SDK picks no location**: a client chooses where files live.
   [Architecture](docs/design/architecture.md#capabilities-and-the-sdk)
 - **One capability may own each singleton resource**; alternatives share a

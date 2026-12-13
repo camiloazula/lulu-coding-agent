@@ -12,7 +12,10 @@ folders:
   editors over the Agent Client Protocol, and `app` is the desktop window.
 - `sdk/`: what a client builds on. `model` is the model interface,
   `providers` the HTTP backends, `agent` drives turns, and `capabilities-core`
-  is the contract every capability implements.
+  is the contract every capability implements. It is built on seven crates it
+  re-exports (`shell-syntax`, `tool-types`, `session-state`,
+  `workspace-files`, `shell-jobs`, `context-store`, `integrations`); `sessions`
+  is memory's file store, and `lulu-sdk` the umbrella a client builds on.
 - `capabilities/`: the features (`io`, `memory`, `permission`,
   `compaction` and more), each a `capability-*` crate in a folder named
   without the prefix.

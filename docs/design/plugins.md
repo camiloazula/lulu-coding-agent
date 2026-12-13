@@ -1305,15 +1305,15 @@ is short. It needs Node 20 or newer, which lulu does not ship. There is no
 DuckDuckGo plugin: DuckDuckGo answers the independent server that scraped its
 search page with a bot challenge, so every search came back empty, and
 keeping it working would mean keeping ahead of that detection. The rule for what
-becomes one: judge a capability by the `Capability` methods it overrides, not
-by its name. One that overrides only `tools` is a set of tools a plugin can
-wrap; one that overrides hooks, or binds a resource of lulu's, stays. Browsing
-and web search left on that test. `code` fails it (it binds `io`'s
-code-intelligence resource); `web-fetch` and `vision` pass it (each overrides
-only `tools`) and stay all the same: `web-fetch` for its SSRF policy, which
-the egress proxy cannot enforce because it sees hosts, not bodies, and
-`vision` because its tool makes its own model call, and a plugin has no model
-access and gets no provider key.
+becomes one: judge a capability by what it implements, not by its name. One
+that has tools, names no hook trait in its `hooks` and offers or binds no
+resource is a set of tools a plugin can wrap; one that has hooks, or binds a
+resource of lulu's, stays. Browsing and web search left on that test. `code`
+fails it (it binds `io`'s code-intelligence resource); `web-fetch` and
+`vision` pass it (each has tools and nothing else) and stay all the same:
+`web-fetch` for its SSRF policy, which the egress proxy cannot enforce
+because it sees hosts, not bodies, and `vision` because its tool makes its
+own model call, and a plugin has no model access and gets no provider key.
 
 Every plugin's one server is named like the plugin, so a browser's tools are
 `mcp__<plugin>__<tool>` ([Skills and servers](#skills-and-servers)), a search
