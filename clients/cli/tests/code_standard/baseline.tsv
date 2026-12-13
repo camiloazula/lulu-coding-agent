@@ -886,7 +886,6 @@ long-file	capabilities/io/src/tools/text_search.rs	1
 long-file	capabilities/io/src/tools/worktrees.rs	1
 long-file	capabilities/mcp/src/capability.rs	1
 long-file	capabilities/mcp/src/manager.rs	1
-long-file	capabilities/memory/src/tests.rs	1
 long-file	capabilities/permission/src/policy.rs	1
 long-file	capabilities/permission/src/policy/scripts/justfile.rs	1
 long-file	capabilities/plugins/src/egress.rs	1
@@ -964,8 +963,6 @@ long-file	sdk/providers/src/engine/thinking_wire_tests.rs	1
 long-file	sdk/providers/src/engine/tier2_tests.rs	1
 long-file	sdk/providers/src/resolver.rs	1
 long-file	sdk/sessions/src/store/index.rs	1
-long-file	sdk/sessions/src/store/tests.rs	1
-long-file	sdk/sessions/src/store/tests/indexed.rs	1
 long-file	sdk/shell-jobs/src/jobs.rs	1
 long-file	sdk/shell-syntax/src/shell_line.rs	1
 long-file	sdk/telemetry/src/lib.rs	1
