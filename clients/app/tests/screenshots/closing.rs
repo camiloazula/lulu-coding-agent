@@ -6,19 +6,17 @@
 
 use crate::Settle as _;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
 
 use agent::commands::Builtin;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{Entity, HeadlessAppContext};
-use lulu_app::fleet::Fleet;
 use lulu_app::keymap::{Act, Do};
-use lulu_app::settings::Saver;
 use lulu_app::views::{SessionView, Shell};
 use lulu_app::window_state::WindowState;
 
 use super::boards::{capture, has};
 use super::cards::{click, press, render};
+use super::live::LiveWindow;
 use super::sessions::{
     bridge_question, cx_ref, folder, handle_of, rig, say, session, wait_until, Rig,
 };
@@ -391,17 +389,15 @@ pub(crate) fn closing_a_workspace(mut cx: HeadlessAppContext) {
 /// its sessions, a third workspace with a `.lulu/config.yaml` of its own that
 /// chooses the model and sets what a project may not, a turn that closes
 /// mid-turn and asks, and the first session still answering.
-#[expect(clippy::too_many_arguments, reason = "one flow")]
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-pub(crate) fn then_close_and_own_config(
-    cx: &mut HeadlessAppContext,
-    handle: gpui_kit::AnyWindowHandle,
-    shell: &Entity<Shell>,
-    fleet: &Fleet,
-    saver: &Arc<Saver>,
-    state_path: &Path,
-    requests: &Arc<Mutex<Vec<String>>>,
-) {
+pub(crate) fn then_close_and_own_config(live: &mut LiveWindow<'_>) {
+    let cx = &mut *live.cx;
+    let handle = live.handle;
+    let shell = &live.shell;
+    let fleet = &live.fleet;
+    let saver = &live.saver;
+    let state_path = live.state_path.as_path();
+    let requests = &live.requests;
     let ws_at = |cx: &mut HeadlessAppContext, at: usize| -> Entity<SessionView> {
         cx.update(|cx| shell.read(cx).sessions().session(at).cloned().unwrap())
     };

@@ -718,8 +718,6 @@ expect-too_many_arguments	clients/app/src/views/transcript/cards/question.rs	1
 expect-too_many_arguments	clients/app/src/views/transcript/step.rs	1
 expect-too_many_arguments	clients/app/src/views/transcript/turn.rs	1
 expect-too_many_arguments	clients/app/tests/screenshots/boards.rs	1
-expect-too_many_arguments	clients/app/tests/screenshots/closing.rs	1
-expect-too_many_arguments	clients/app/tests/screenshots/sessions.rs	1
 expect-too_many_arguments	clients/cli/src/app/mod.rs	1
 expect-too_many_arguments	clients/cli/src/events/key_action.rs	1
 expect-too_many_arguments	clients/cli/src/events/pending_reply/start.rs	1
@@ -793,7 +791,7 @@ expect-too_many_lines	clients/app/tests/screenshots/pinned.rs	1
 expect-too_many_lines	clients/app/tests/screenshots/projects.rs	1
 expect-too_many_lines	clients/app/tests/screenshots/review.rs	2
 expect-too_many_lines	clients/app/tests/screenshots/run_line.rs	1
-expect-too_many_lines	clients/app/tests/screenshots/sessions.rs	2
+expect-too_many_lines	clients/app/tests/screenshots/sessions.rs	1
 expect-too_many_lines	clients/app/tests/screenshots/settings.rs	3
 expect-too_many_lines	clients/app/tests/screenshots/sheets.rs	4
 expect-too_many_lines	clients/app/tests/screenshots/sidebar.rs	12

@@ -10,11 +10,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use agent::capabilities_core::SessionMemory;
 use agent::turn::Block;
 use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{px, size, AppContext as _, HeadlessAppContext};
+use gpui_kit::{px, size, AnyWindowHandle, AppContext as _, Entity, HeadlessAppContext};
 use lulu_app::bridge::Bridge;
+use lulu_app::fleet::Fleet;
+use lulu_app::settings::Saver;
 use lulu_app::views::{Env, Link, SessionView, Shell};
 use lulu_app::window_state::WindowState;
 use serde_json::json;
@@ -190,6 +193,25 @@ fn home_for(home: &Path, base_url: &str) {
          capabilities: {{permission: {{enabled: true, configurations: {{mode: manual}}}}}}\n"
     );
     std::fs::write(home.join("config.yaml"), config).unwrap();
+}
+
+/// The window of the live turn and what the turn made: what each chapter
+/// after it (`then_*`, here and in the files of what they check) is given.
+pub(crate) struct LiveWindow<'a> {
+    pub cx: &'a mut HeadlessAppContext,
+    pub handle: AnyWindowHandle,
+    pub shell: Entity<Shell>,
+    pub ws: Entity<SessionView>,
+    /// The folder the first session runs in.
+    pub workspace: PathBuf,
+    pub memory: Arc<dyn SessionMemory>,
+    pub bridge: Bridge,
+    pub fleet: Fleet,
+    pub saver: Arc<Saver>,
+    /// Where the window keeps its state between launches.
+    pub state_path: PathBuf,
+    /// The bodies of the requests the fake server was sent.
+    pub requests: Arc<Mutex<Vec<String>>>,
 }
 
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
@@ -404,44 +426,41 @@ pub(crate) fn turn(mut cx: HeadlessAppContext) {
         report.capabilities
     );
 
-    then_choose_a_model_and_send_a_png(&mut cx, handle.into(), &ws, &workspace, &requests);
-    super::meter::compact_now(&mut cx, handle.into(), &ws, &bridge, &ops);
+    let mut live = LiveWindow {
+        cx: &mut cx,
+        handle: handle.into(),
+        shell,
+        ws,
+        workspace,
+        memory: memory_handle,
+        bridge: bridge.clone(),
+        fleet: fleet.clone(),
+        saver: kept_saver,
+        state_path,
+        requests,
+    };
+    then_choose_a_model_and_send_a_png(&mut live);
+    super::meter::compact_now(live.cx, live.handle, &live.ws, &live.bridge, &ops);
 
-    super::review::then_review_the_changes(&mut cx, handle.into(), &ws, &workspace);
-    super::review::then_queue_a_commit_during_a_turn(&mut cx, handle.into(), &ws, &workspace);
-    super::review::then_queue_a_revert_during_a_turn(&mut cx, handle.into(), &ws, &workspace);
-    super::review::then_see_a_command_print_before_it_ends(&mut cx, handle.into(), &ws);
+    super::review::then_review_the_changes(&mut live);
+    super::review::then_queue_a_commit_during_a_turn(&mut live);
+    super::review::then_queue_a_revert_during_a_turn(&mut live);
+    super::review::then_see_a_command_print_before_it_ends(&mut live);
 
-    super::files::then_pick_a_file_and_send(&mut cx, handle.into(), &ws, &workspace, &requests);
+    super::files::then_pick_a_file_and_send(&mut live);
 
     // The review flows chose `bypass`, which is saved as the default a new
     // agent starts at. The default goes back to `manual` (as if set in
     // Settings), so the second workspace's agent asks before its write, while
     // this session keeps the `bypass` it chose.
-    kept_saver.change(|cfg| {
+    live.saver.change(|cfg| {
         capability_permission::PermissionConfigExt::set_permission_mode(cfg, "manual");
     });
 
-    super::sessions::then_two_workspaces(
-        &mut cx,
-        handle.into(),
-        &shell,
-        &memory_handle,
-        &bridge,
-        &kept_saver,
-        &state_path,
-    );
-    super::commands::then_run_them_live(&mut cx, handle.into(), &shell, &ws);
+    super::sessions::then_two_workspaces(&mut live);
+    super::commands::then_run_them_live(&mut live);
 
-    super::closing::then_close_and_own_config(
-        &mut cx,
-        handle.into(),
-        &shell,
-        &fleet,
-        &kept_saver,
-        &state_path,
-        &requests,
-    );
+    super::closing::then_close_and_own_config(&mut live);
 
     bridge
         .block_on_for(DEADLINE, async move { fleet.shutdown().await })
@@ -452,13 +471,12 @@ pub(crate) fn turn(mut cx: HeadlessAppContext) {
 /// Choosing a model in the popover changes the tray and the next request; a
 /// dropped PNG reaches the model as the TUI's `[Image #N]` does: its chip in
 /// the words and an image part beside them.
-fn then_choose_a_model_and_send_a_png(
-    cx: &mut HeadlessAppContext,
-    handle: gpui_kit::AnyWindowHandle,
-    ws: &gpui_kit::Entity<SessionView>,
-    workspace: &Path,
-    requests: &Arc<Mutex<Vec<String>>>,
-) {
+fn then_choose_a_model_and_send_a_png(live: &mut LiveWindow<'_>) {
+    let cx = &mut *live.cx;
+    let handle = live.handle;
+    let ws = &live.ws;
+    let workspace = live.workspace.as_path();
+    let requests = &live.requests;
     let wait = |cx: &mut HeadlessAppContext,
                 what: &str,
                 mut ready: Box<dyn FnMut(&mut HeadlessAppContext) -> bool>| {

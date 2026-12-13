@@ -7,6 +7,7 @@ use crate::Settle as _;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use super::live::LiveWindow;
 use agent::commands::Builtin;
 use agent::{AgentEvent, StatusReport, StatusRow};
 use gpui_kit::component::Root;
@@ -805,12 +806,11 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
 /// shows the agent's own report, `/skills` opens Settings on its skills,
 /// `/copy` takes the answer its last turn streamed, and `/clear` resets the
 /// agent, so the next message is saved as a session of its own.
-pub(crate) fn then_run_them_live(
-    cx: &mut HeadlessAppContext,
-    handle: gpui_kit::AnyWindowHandle,
-    shell: &Entity<lulu_app::views::Shell>,
-    ws: &Entity<SessionView>,
-) {
+pub(crate) fn then_run_them_live(live: &mut LiveWindow<'_>) {
+    let cx = &mut *live.cx;
+    let handle = live.handle;
+    let shell = &live.shell;
+    let ws = &live.ws;
     let wait = |cx: &mut HeadlessAppContext,
                 what: &str,
                 ready: &dyn Fn(&mut HeadlessAppContext) -> bool| {

@@ -14,6 +14,7 @@ use lulu_app::facts::Facts;
 use lulu_app::views::SessionView;
 
 use super::composer::{board_config, save, window};
+use super::live::LiveWindow;
 
 fn entry(path: &str, is_dir: bool) -> FileEntry {
     FileEntry {
@@ -359,13 +360,12 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
 
 /// Against the real agent: `@` reads the workspace through the SDK's walk, a
 /// file picked with `enter` is the `@path` the model is sent the file behind.
-pub(crate) fn then_pick_a_file_and_send(
-    cx: &mut HeadlessAppContext,
-    handle: gpui_kit::AnyWindowHandle,
-    ws: &Entity<SessionView>,
-    workspace: &Path,
-    requests: &std::sync::Arc<std::sync::Mutex<Vec<String>>>,
-) {
+pub(crate) fn then_pick_a_file_and_send(live: &mut LiveWindow<'_>) {
+    let cx = &mut *live.cx;
+    let handle = live.handle;
+    let ws = &live.ws;
+    let workspace = live.workspace.as_path();
+    let requests = &live.requests;
     const MARKER: &str = "picker-marker-7731";
     std::fs::create_dir_all(workspace.join("notes")).unwrap();
     std::fs::write(

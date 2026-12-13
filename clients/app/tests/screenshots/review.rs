@@ -18,6 +18,7 @@ use gpui_kit::{AnyWindowHandle, Entity, HeadlessAppContext};
 use lulu_app::views::{SessionView, Tab};
 use serde_json::json;
 
+use super::live::LiveWindow;
 use super::live::DEADLINE;
 
 /// What the fake model does next in the review test.
@@ -241,12 +242,11 @@ fn click(cx: &mut HeadlessAppContext, handle: AnyWindowHandle, id: impl Into<gpu
 }
 
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-pub(crate) fn then_review_the_changes(
-    cx: &mut HeadlessAppContext,
-    handle: AnyWindowHandle,
-    ws: &Entity<SessionView>,
-    workspace: &Path,
-) {
+pub(crate) fn then_review_the_changes(live: &mut LiveWindow<'_>) {
+    let cx = &mut *live.cx;
+    let handle = live.handle;
+    let ws = &live.ws;
+    let workspace = live.workspace.as_path();
     // A repository holding two files the model will then change.
     git(workspace, &["init", "-q"]);
     // The commit the pane makes runs in this repository and uses its settings,
@@ -454,12 +454,11 @@ fn reverts(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> (usize, Opt
 /// and lands after the turn's footer as a step of its own, settled `Done`
 /// (a step added during the turn would have been settled as failed by it).
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-pub(crate) fn then_queue_a_revert_during_a_turn(
-    cx: &mut HeadlessAppContext,
-    handle: AnyWindowHandle,
-    ws: &Entity<SessionView>,
-    workspace: &Path,
-) {
+pub(crate) fn then_queue_a_revert_during_a_turn(live: &mut LiveWindow<'_>) {
+    let cx = &mut *live.cx;
+    let handle = live.handle;
+    let ws = &live.ws;
+    let workspace = live.workspace.as_path();
     // The commit left `d.txt` changed: the session wrote `y`, it first saw `x`.
     assert_eq!(
         std::fs::read_to_string(workspace.join("d.txt")).unwrap(),
@@ -654,11 +653,10 @@ fn pane_rows_with(cx: &mut HeadlessAppContext, handle: AnyWindowHandle, text: &s
 /// A line a command printed before it ended is in the pane while it still
 /// runs, and the result takes over when it ends: the real agent runs `echo
 /// first-line; sleep 4; echo last-line`.
-pub(crate) fn then_see_a_command_print_before_it_ends(
-    cx: &mut HeadlessAppContext,
-    handle: AnyWindowHandle,
-    ws: &Entity<SessionView>,
-) {
+pub(crate) fn then_see_a_command_print_before_it_ends(live: &mut LiveWindow<'_>) {
+    let cx = &mut *live.cx;
+    let handle = live.handle;
+    let ws = &live.ws;
     cx.update(|cx| ws.update(cx, |ws, cx| ws.set_mode(Mode::Bypass, cx)));
     settle(cx, handle);
     cx.update_window(handle, |_, window, cx| {
@@ -711,12 +709,11 @@ pub(crate) fn then_see_a_command_print_before_it_ends(
 /// A commit asked while a model turn runs is held: its button says `Commit
 /// queued`, and when the turn has ended it commits the files as they were
 /// reviewed, as a step after the turn's footer.
-pub(crate) fn then_queue_a_commit_during_a_turn(
-    cx: &mut HeadlessAppContext,
-    handle: AnyWindowHandle,
-    ws: &Entity<SessionView>,
-    workspace: &Path,
-) {
+pub(crate) fn then_queue_a_commit_during_a_turn(live: &mut LiveWindow<'_>) {
+    let cx = &mut *live.cx;
+    let handle = live.handle;
+    let ws = &live.ws;
+    let workspace = live.workspace.as_path();
     cx.update(|cx| ws.update(cx, |ws, cx| ws.set_mode(Mode::Bypass, cx)));
     settle(cx, handle);
     let turns = cx.update(|cx| ws.read(cx).conversation.turns().len());
