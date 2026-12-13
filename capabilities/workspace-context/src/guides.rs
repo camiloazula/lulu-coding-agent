@@ -251,3 +251,67 @@ pub(crate) fn is_guide(place: &Path) -> bool {
 pub(crate) fn spelled(primary: &Path, place: &Path) -> String {
     capabilities_core::workspace_fs::ToolSpelling::new(primary).of(place)
 }
+
+/// The root guides `profile` names from `workspace_dirs`, as a frontend shows
+/// them: the primary's by file name (`["CLAUDE.md"]`), a source folder's by its
+/// path, each source folder's only when `scope` is `all`. A folder with no guide
+/// has none; with `fallback` the other convention's file stands in for the
+/// profile's.
+#[must_use]
+pub fn guide_files(
+    workspace_dirs: &[PathBuf],
+    profile: Profile,
+    scope: GuideScope,
+    fallback: bool,
+) -> Vec<String> {
+    root_guides(workspace_dirs, scope, Rules { profile, fallback })
+        .iter()
+        .map(|guide| {
+            if guide.folder.primary {
+                guide.found.name.clone()
+            } else {
+                guide.found.path.display().to_string()
+            }
+        })
+        .collect()
+}
+
+/// Whether `cfg` falls back to the other convention's guide in a folder with
+/// none of the profile's (`capabilities.workspace-context.configurations.
+/// guide_fallback`, on unless set to `false`).
+#[must_use]
+pub fn guide_fallback(cfg: &config::Config) -> bool {
+    crate::capability::fallback_in(cfg)
+}
+
+/// The `guide` row of `/status`: the root guides the prompt names, and, when
+/// the project has source folders whose guides are not read, that they are not.
+pub(crate) fn guide_row(
+    project: &crate::state::ProjectContext,
+    workspace_dirs: &[PathBuf],
+    scope: GuideScope,
+    rules: Rules,
+) -> String {
+    let named: Vec<String> = project
+        .guides
+        .iter()
+        .map(|guide| {
+            if guide.folder.primary {
+                guide.found.name.clone()
+            } else {
+                guide.found.path.display().to_string()
+            }
+        })
+        .collect();
+    let mut row = if rules.is_off() {
+        "none (profile off)".to_string()
+    } else if named.is_empty() {
+        "none".to_string()
+    } else {
+        named.join(", ")
+    };
+    if !rules.is_off() && scope == GuideScope::Primary && workspace_dirs.len() > 1 {
+        row.push_str(" (sources' guides off)");
+    }
+    row
+}

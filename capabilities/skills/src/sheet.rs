@@ -390,7 +390,7 @@ mod tests {
     }
 
     fn entry_named(cfg: &Config, dirs: &[PathBuf], name: &str) -> Entry {
-        crate::scratch_home();
+        crate::tests::scratch_home();
         entries(cfg, config::DEFAULT_PROFILE, dirs, &[])
             .into_iter()
             .find(|entry| entry.skill.name == name)
@@ -498,7 +498,7 @@ mod tests {
 
     #[test]
     fn the_folder_rows_say_how_many_skills_each_folder_holds() {
-        crate::scratch_home();
+        crate::tests::scratch_home();
         let workspace = tempfile::tempdir().unwrap();
         write_skill(workspace.path(), ".lulu/skills", "one");
         write_skill(workspace.path(), ".lulu/skills", "two");
@@ -528,7 +528,7 @@ mod tests {
 
     #[test]
     fn project_skills_come_before_global_ones() {
-        crate::scratch_home();
+        crate::tests::scratch_home();
         let workspace = tempfile::tempdir().unwrap();
         write_skill(workspace.path(), ".agents/skills", "one");
         let found = entries(
@@ -559,7 +559,7 @@ mod tests {
     #[test]
     fn a_plugins_skills_are_listed_with_the_plugin_as_their_source() {
         // A global plugin: `<lulu home>/plugins/<folder>`.
-        let plugin = crate::scratch_home().join("plugins/sheet-notes");
+        let plugin = crate::tests::scratch_home().join("plugins/sheet-notes");
         let root = plugin_root(&plugin, "notes", &["one", "two"]);
         let dirs: [PathBuf; 0] = [];
         let found = entries(
@@ -658,10 +658,10 @@ mod tests {
     /// removal; lulu's own folders and a plugin's have neither.
     #[test]
     fn the_folder_rows_switch_and_the_ones_the_user_added_remove() {
-        crate::scratch_home();
+        crate::tests::scratch_home();
         let workspace = tempfile::tempdir().unwrap();
         write_skill(workspace.path(), "tools", "one");
-        let plugin = crate::scratch_home().join("plugins/row-notes");
+        let plugin = crate::tests::scratch_home().join("plugins/row-notes");
         let root = plugin_root(&plugin, "rows", &["two"]);
         let dirs = [workspace.path().to_path_buf()];
         let mut cfg = Config::default();

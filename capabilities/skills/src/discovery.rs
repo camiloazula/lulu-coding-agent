@@ -465,7 +465,7 @@ mod tests {
     /// and not its `.claude/skills`, which it lists as off.
     #[test]
     fn off_reads_lulus_folders_and_no_convention_folder() {
-        crate::scratch_home();
+        crate::tests::scratch_home();
         let workspace = tempfile::TempDir::new().unwrap();
         write_at(&workspace.path().join(".claude/skills"), "a");
         write_at(&workspace.path().join(".lulu/skills"), "b");
@@ -499,7 +499,7 @@ mod tests {
     /// in both is lulu's.
     #[test]
     fn a_lulu_skill_wins_a_name_clash_over_a_convention_skill() {
-        crate::scratch_home();
+        crate::tests::scratch_home();
         let workspace = tempfile::TempDir::new().unwrap();
         write_at(&workspace.path().join(".claude/skills"), "same");
         write_at(&workspace.path().join(".lulu/skills"), "same");
@@ -521,7 +521,7 @@ mod tests {
     /// of the real home is read.
     #[test]
     fn a_plugins_folder_comes_after_the_users_global_folders_and_before_the_projects() {
-        crate::scratch_home();
+        crate::tests::scratch_home();
         let workspace = tempfile::TempDir::new().unwrap();
         let plugin = PluginSkillRoot {
             plugin: "notes".to_string(),
@@ -569,7 +569,7 @@ mod tests {
 
     impl Fixture {
         fn new() -> Self {
-            crate::scratch_home();
+            crate::tests::scratch_home();
             let fixture = Self {
                 home: tempfile::TempDir::new().unwrap(),
                 workspace: tempfile::TempDir::new().unwrap(),

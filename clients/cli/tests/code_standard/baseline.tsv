@@ -837,7 +837,6 @@ expect-too_many_lines	sdk/shell-syntax/src/shell_line.rs	1
 expect-too_many_lines	sdk/tool-macro/src/lib.rs	1
 foreign-impl	capabilities/grounding::GroundingCapability	1
 foreign-impl	capabilities/mcp::McpCapability	2
-foreign-impl	capabilities/skills::SkillsCapability	3
 foreign-impl	clients/acp::AcpState	7
 foreign-impl	clients/app::Look	1
 foreign-impl	clients/app::Pane	1
@@ -1053,10 +1052,10 @@ string-error	capabilities/plugins/src/ops.rs	4
 string-error	capabilities/plugins/src/registry.rs	3
 string-error	capabilities/plugins/src/source.rs	3
 string-error	capabilities/plugins/src/trust.rs	1
+string-error	capabilities/skills/src/capability.rs	2
 string-error	capabilities/skills/src/folders.rs	2
 string-error	capabilities/skills/src/ops.rs	8
-string-error	capabilities/skills/src/policy.rs	1
-string-error	capabilities/skills/src/use_skill.rs	2
+string-error	capabilities/skills/src/use_skill.rs	1
 string-error	capabilities/vision/src/analyze.rs	1
 string-error	clients/acp/src/commands/catalog.rs	2
 string-error	clients/acp/src/settings.rs	5

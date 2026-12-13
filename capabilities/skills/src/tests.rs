@@ -973,7 +973,7 @@ async fn each_session_reads_its_own_profiles_skills() {
 /// is the default a session that chose none reads.
 #[test]
 fn configure_discovers_every_profile_and_keeps_the_configured_default() {
-    crate::scratch_home();
+    scratch_home();
     let workspace = tempfile::tempdir().unwrap();
     for (folder, name) in [
         (".agents/skills", "from-agents"),
@@ -1187,7 +1187,7 @@ async fn an_off_skill_is_in_no_index_command_or_tool() {
 async fn a_switch_written_to_the_config_reaches_the_agent() {
     use crate::ops::{run, Command, Place, Step};
 
-    crate::scratch_home();
+    scratch_home();
     let workspace = tempfile::tempdir().unwrap();
     let dirs = vec![workspace.path().to_path_buf()];
     let cap = SkillsCapability::default();
@@ -1311,7 +1311,7 @@ fn the_folders_setting_round_trips_in_the_config() {
 async fn a_folder_form_written_to_the_config_reaches_the_agent() {
     use crate::ops::{run, Command, Place, Step};
 
-    crate::scratch_home();
+    scratch_home();
     let workspace = tempfile::tempdir().unwrap();
     let dirs = vec![workspace.path().to_path_buf()];
     for (folder, name) in [
@@ -1379,4 +1379,14 @@ async fn a_folder_form_written_to_the_config_reaches_the_agent() {
     apply(Command::FolderRemove("tools/skills".to_string()), &mut cfg);
     assert!(!has("from-tools") && !has("later"));
     assert_eq!(cfg.skills_folders().len(), 1, "only the switch is left");
+}
+
+/// A Lulu home of the test process's own, so no test reads or writes the
+/// developer's `~/.lulu/skills`. Every test that discovers skills calls it
+/// first; the first call picks the folder for the whole process.
+pub(crate) fn scratch_home() -> &'static Path {
+    static HOME: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+    let home = HOME.get_or_init(|| tempfile::tempdir().unwrap());
+    let _ = config::StorageDirs::set_lulu_home_override(home.path());
+    home.path()
 }
