@@ -62,7 +62,7 @@ pub struct VisionCapability;
 
 impl Capability for VisionCapability {
     fn name(&self) -> &'static str {
-        "vision"
+        ID
     }
     fn description(&self) -> &'static str {
         "Reads images through a vision model"
@@ -194,6 +194,10 @@ fn short_name(path: &std::path::Path) -> String {
         |n| n.to_string_lossy().into(),
     )
 }
+
+/// The name this capability registers under: what its
+/// [`capabilities_core::Capability::name`] returns.
+pub const ID: &str = "vision";
 
 pub fn register() -> Arc<dyn Capability> {
     Arc::new(VisionCapability)

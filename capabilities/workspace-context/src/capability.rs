@@ -46,7 +46,7 @@ pub struct WorkspaceContextCapability {
 
 impl Capability for WorkspaceContextCapability {
     fn name(&self) -> &'static str {
-        "workspace-context"
+        crate::ID
     }
 
     fn description(&self) -> &'static str {

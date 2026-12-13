@@ -92,6 +92,10 @@ struct CatalogEntry {
 #[derive(Clone)]
 pub struct ToolSearchCapability;
 
+/// The name this capability registers under: what its
+/// [`capabilities_core::Capability::name`] returns.
+pub const ID: &str = "tool-search";
+
 #[must_use]
 pub fn register() -> Arc<dyn Capability> {
     Arc::new(ToolSearchCapability)
@@ -99,7 +103,7 @@ pub fn register() -> Arc<dyn Capability> {
 
 impl Capability for ToolSearchCapability {
     fn name(&self) -> &'static str {
-        "tool-search"
+        ID
     }
 
     fn description(&self) -> &'static str {

@@ -46,7 +46,7 @@ pub struct SanitizerCapability {}
 
 impl Capability for SanitizerCapability {
     fn name(&self) -> &'static str {
-        "sanitizer"
+        ID
     }
 
     fn kind(&self) -> CapabilityKind {
@@ -178,6 +178,10 @@ fn git_prints_file_text(rest: &[&str]) -> bool {
     FILE_PRINTING_GIT.contains(&subcommand)
         || (subcommand == "log" && words.any(|w| matches!(*w, "-p" | "-u" | "--patch")))
 }
+
+/// The name this capability registers under: what its
+/// [`capabilities_core::Capability::name`] returns.
+pub const ID: &str = "sanitizer";
 
 /// Build the sanitizer capability for the registry.
 #[must_use]

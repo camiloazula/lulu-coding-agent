@@ -15,7 +15,7 @@ use crate::backend::{BackendKind, MemoryHandle, Placement, CONFIG_BACKEND};
 use crate::recall::recall_block;
 
 /// The capability's registered name.
-pub const CAPABILITY_NAME: &str = "memory";
+pub const CAPABILITY_NAME: &str = crate::ID;
 
 static SETTINGS: [CapabilitySetting; 1] = [CapabilitySetting::text(
     CONFIG_BACKEND,
@@ -136,7 +136,7 @@ impl Capability for MemoryCapability {
     }
 
     fn name(&self) -> &'static str {
-        CAPABILITY_NAME
+        crate::ID
     }
 
     fn kind(&self) -> CapabilityKind {

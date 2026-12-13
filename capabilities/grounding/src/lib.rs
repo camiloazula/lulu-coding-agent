@@ -470,6 +470,10 @@ fn shown_name(name: &str) -> String {
     format!("…{}", &name[start..])
 }
 
+/// The name this capability registers under: what its
+/// [`capabilities_core::Capability::name`] returns.
+pub const ID: &str = "grounding";
+
 /// Build the grounding capability for the registry.
 #[must_use]
 pub fn register() -> Arc<dyn Capability> {

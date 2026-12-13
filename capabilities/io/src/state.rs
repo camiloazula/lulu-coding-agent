@@ -16,7 +16,7 @@ use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{CapabilityContext, ShellFlavor, ShellLine};
 
 pub(crate) use capabilities_core::jobs::{CWD_MARKER, PIPE_MARKER};
-pub(crate) const STATE_OWNER: &str = "io-local";
+pub(crate) const STATE_OWNER: &str = crate::ID;
 
 /// Largest file `read` returns whole when no line range is given, one number
 /// with the run loop's rerouting of a plain `cat` to `read`.

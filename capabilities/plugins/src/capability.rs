@@ -684,7 +684,7 @@ fn spawn_sandbox(
 
 impl Capability for PluginsCapability {
     fn name(&self) -> &'static str {
-        crate::config_access::CAPABILITY_ID
+        crate::ID
     }
 
     fn kind(&self) -> CapabilityKind {

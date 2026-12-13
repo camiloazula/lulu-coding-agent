@@ -19,7 +19,7 @@ pub struct RedactionCapability {}
 
 impl Capability for RedactionCapability {
     fn name(&self) -> &'static str {
-        "redaction"
+        ID
     }
 
     fn kind(&self) -> CapabilityKind {
@@ -84,6 +84,10 @@ pub fn configure_from(cfg: &config::Config) {
         phone: cfg.capability_config_str("redaction", "phone", "false") == "true",
     });
 }
+
+/// The name this capability registers under: what its
+/// [`capabilities_core::Capability::name`] returns.
+pub const ID: &str = "redaction";
 
 /// Build the redaction capability for the registry.
 #[must_use]

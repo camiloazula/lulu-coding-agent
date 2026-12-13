@@ -24,7 +24,7 @@ pub struct SkillsCapability {
 
 impl Capability for SkillsCapability {
     fn name(&self) -> &'static str {
-        "skills"
+        crate::ID
     }
 
     fn kind(&self) -> CapabilityKind {

@@ -152,7 +152,7 @@ impl PermissionCapability {
 
 impl Capability for PermissionCapability {
     fn name(&self) -> &'static str {
-        "permission"
+        ID
     }
 
     /// Mutually-exclusive `approval` slot: exactly one approval gate per
@@ -421,6 +421,10 @@ fn grant_approved(ctx: &CapabilityContext, tool_name: &str, args: &Value, risks:
         .unwrap_or_default();
     capabilities_core::sandbox::grant(ctx, &ctx.call.id, command, paths);
 }
+
+/// The name this capability registers under: what its
+/// [`capabilities_core::Capability::name`] returns.
+pub const ID: &str = "permission";
 
 /// Build the permission capability for the registry.
 #[must_use]
