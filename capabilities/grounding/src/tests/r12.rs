@@ -1,6 +1,6 @@
 use super::*;
 use crate::r12::{describes, listed_folders, parse_not_found, says_missing, Listed, NotFound};
-use capabilities_core::TurnHooks;
+use capabilities_core::{ToolGates, TurnHooks};
 use serde_json::json;
 
 // ── R12 ──────────────────────────────────────────────────────────────

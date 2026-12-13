@@ -19,7 +19,9 @@ use std::time::{Duration, Instant};
 
 use agent::AgentBundle;
 use capabilities_core::RecoverPoisonedLock;
-use capabilities_core::{Capability, CapabilityContext, Lifecycle, SlashCommands, ToolGate};
+use capabilities_core::{
+    Capability, CapabilityContext, Lifecycle, SlashCommands, ToolGate, ToolGates,
+};
 use capability_io::LocalIo;
 use capability_mcp::McpCapability;
 use capability_plugins::ops::{self, Change, Command, Place, Removal, Saved, Step};

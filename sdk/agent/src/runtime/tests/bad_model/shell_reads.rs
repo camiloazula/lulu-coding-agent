@@ -6,7 +6,7 @@
 
 use super::*;
 use crate::CallDecision;
-use capabilities_core::{RequestHooks, SessionLayout};
+use capabilities_core::{RequestHooks, SessionLayout, ToolGates};
 
 /// The calls that started, as `(tool, arguments)`, and the results the model
 /// was sent.
@@ -257,6 +257,16 @@ impl Capability for GuardsBashLines {
         "guards-bash-lines"
     }
 
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            gates: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl ToolGates for GuardsBashLines {
     async fn tool_hooks_skip(&self, _ctx: &CapabilityContext, from: &str, to: &str) -> bool {
         from == "bash" && to != "bash"
     }
@@ -380,6 +390,16 @@ impl Capability for AsksAboutReads {
         "asks-about-reads"
     }
 
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            gates: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl ToolGates for AsksAboutReads {
     async fn before_tool_interactive(
         &self,
         ctx: &CapabilityContext,

@@ -1,7 +1,7 @@
 //! Nested guides, the project's guide scope, the fallback to the other
 //! convention's file, and what the prompt says of them (issue 891).
 
-use capabilities_core::{Capability, CapabilityContext, Held, ToolGate};
+use capabilities_core::{Capability, CapabilityContext, Held, ToolGate, ToolGates};
 use config::{GuideScope, Profile};
 use serde_json::{json, Value};
 

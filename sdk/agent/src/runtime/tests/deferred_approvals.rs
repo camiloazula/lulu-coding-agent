@@ -6,6 +6,7 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::*;
+use capabilities_core::ToolGates;
 use capability_permission::{Mode, PermissionCapability};
 use model::{CallDecision, Decision, DeferredCall};
 
@@ -609,6 +610,16 @@ impl Capability for ArgsSeenGate {
         "args-seen"
     }
 
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            gates: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl ToolGates for ArgsSeenGate {
     async fn before_tool(
         &self,
         ctx: &CapabilityContext,

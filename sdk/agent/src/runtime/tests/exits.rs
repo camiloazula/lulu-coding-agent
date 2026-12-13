@@ -19,7 +19,7 @@
 
 use super::*;
 use capabilities_core::jobs::JobBoard;
-use capabilities_core::{Hooks, RequestHooks, TurnAbort, TurnHooks};
+use capabilities_core::{Hooks, RequestHooks, ToolGates, TurnAbort, TurnHooks};
 use capability_io::LocalIo;
 
 /// The name of this file's capability, which the errors it causes carry.
@@ -51,6 +51,18 @@ impl Capability for ExitCap {
         CAPABILITY
     }
 
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            turn: Some(self),
+            request: Some(self),
+            gates: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl ToolGates for ExitCap {
     async fn before_tool(
         &self,
         _ctx: &CapabilityContext,
@@ -62,14 +74,6 @@ impl Capability for ExitCap {
             return ToolGate::Defer(Vec::new());
         }
         ToolGate::Allow
-    }
-
-    fn hooks(&self) -> Hooks<'_> {
-        Hooks {
-            turn: Some(self),
-            request: Some(self),
-            ..Hooks::none()
-        }
     }
 }
 

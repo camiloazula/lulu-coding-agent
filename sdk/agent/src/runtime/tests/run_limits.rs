@@ -1,6 +1,7 @@
 //! Tests of the run's limits, one file per topic, and the fixtures two of them share.
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
+use capabilities_core::ToolGates;
 
 mod limits;
 mod max_tokens;
@@ -38,6 +39,16 @@ impl Capability for AllowEverything {
     fn name(&self) -> &'static str {
         "allow-everything"
     }
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            gates: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl ToolGates for AllowEverything {
     async fn before_tool_interactive(
         &self,
         _ctx: &CapabilityContext,

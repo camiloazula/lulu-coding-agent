@@ -1,6 +1,6 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
-use capabilities_core::{Hooks, TurnAbort, TurnHooks};
+use capabilities_core::{Hooks, ToolGates, TurnAbort, TurnHooks};
 
 #[tokio::test]
 async fn lifecycle_hooks_fire_in_turn_order() {
@@ -54,6 +54,17 @@ async fn capability_context_state_and_call_id_flow_into_tool() {
             OWNER
         }
 
+        fn hooks(&self) -> Hooks<'_> {
+            Hooks {
+                turn: Some(self),
+                gates: Some(self),
+                ..Hooks::none()
+            }
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl ToolGates for StateCap {
         async fn before_tool(
             &self,
             ctx: &CapabilityContext,
@@ -68,13 +79,6 @@ async fn capability_context_state_and_call_id_flow_into_tool() {
                 .map(|v| v.as_str().to_string());
             assert_eq!(got.as_deref(), Some("from-before-turn"));
             ToolGate::Proceed
-        }
-
-        fn hooks(&self) -> Hooks<'_> {
-            Hooks {
-                turn: Some(self),
-                ..Hooks::none()
-            }
         }
     }
 
@@ -343,6 +347,28 @@ async fn after_tool_sees_the_calls_id() {
         fn name(&self) -> &'static str {
             "ids"
         }
+        async fn after_tool(
+            &self,
+            ctx: &CapabilityContext,
+            _name: &str,
+            _args: &serde_json::Value,
+            _result: &mut String,
+        ) {
+            self.0
+                .lock()
+                .expect("ids lock")
+                .push(format!("result:{}", ctx.call.id));
+        }
+        fn hooks(&self) -> Hooks<'_> {
+            Hooks {
+                gates: Some(self),
+                ..Hooks::none()
+            }
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl ToolGates for IdCap {
         async fn before_tool(
             &self,
             ctx: &CapabilityContext,
@@ -355,18 +381,6 @@ async fn after_tool_sees_the_calls_id() {
                 .expect("ids lock")
                 .push(format!("gate:{}", ctx.call.id));
             ToolGate::Proceed
-        }
-        async fn after_tool(
-            &self,
-            ctx: &CapabilityContext,
-            _name: &str,
-            _args: &serde_json::Value,
-            _result: &mut String,
-        ) {
-            self.0
-                .lock()
-                .expect("ids lock")
-                .push(format!("result:{}", ctx.call.id));
         }
     }
 

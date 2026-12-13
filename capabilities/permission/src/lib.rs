@@ -100,7 +100,9 @@ use std::sync::{Arc, RwLock};
 
 use async_trait::async_trait;
 use capabilities_core::RecoverPoisonedLock;
-use capabilities_core::{Capability, CapabilityContext, CapabilityKind, LiveSetting, ToolGate};
+use capabilities_core::{
+    Capability, CapabilityContext, CapabilityKind, Hooks, LiveSetting, ToolGate, ToolGates,
+};
 use model::{ApprovalDecision, Decision, RiskFinding};
 use serde_json::Value;
 
@@ -194,6 +196,16 @@ impl Capability for PermissionCapability {
         vec![self.mode_setting()]
     }
 
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            gates: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait]
+impl ToolGates for PermissionCapability {
     async fn before_tool_interactive(
         &self,
         ctx: &CapabilityContext,

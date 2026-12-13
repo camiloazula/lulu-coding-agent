@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use capabilities_core::budget::WindowPlan;
 use capabilities_core::{
     Capability, CapabilityContext, CapabilitySetting, Hooks, Instruction, RequestEdit,
-    RequestHooks, StatusRow, ToolGate, TurnAbort, TurnFrozen, TurnHooks,
+    RequestHooks, StatusRow, ToolGate, ToolGates, TurnAbort, TurnFrozen, TurnHooks,
 };
 use config::Profile;
 use serde_json::Value;
@@ -102,31 +102,6 @@ impl Capability for WorkspaceContextCapability {
         self.state.set_projects(projects, cfg.profile());
     }
 
-    /// Refuse a change until the model has `read` the root guide of the file's
-    /// folder and the nearest guide above the file. A workspace with no guide
-    /// is unaffected.
-    async fn before_tool(
-        &self,
-        ctx: &CapabilityContext,
-        name: &str,
-        _read_only: bool,
-        args: &mut Value,
-    ) -> ToolGate {
-        let workspace_dirs = self.state.workspace_dirs_for(ctx);
-        let project = self.state.project_for(ctx);
-        guard::gate(
-            ctx,
-            name,
-            args,
-            &guard::Judging {
-                rules: self.state.rules_for(ctx),
-                scope: self.state.scope(),
-                workspace_dirs: &workspace_dirs,
-                roots: &project.guides,
-            },
-        )
-    }
-
     async fn after_tool(
         &self,
         ctx: &CapabilityContext,
@@ -185,8 +160,37 @@ impl Capability for WorkspaceContextCapability {
         Hooks {
             turn: Some(self),
             request: Some(self),
+            gates: Some(self),
             ..Hooks::none()
         }
+    }
+}
+
+#[async_trait]
+impl ToolGates for WorkspaceContextCapability {
+    /// Refuse a change until the model has `read` the root guide of the file's
+    /// folder and the nearest guide above the file. A workspace with no guide
+    /// is unaffected.
+    async fn before_tool(
+        &self,
+        ctx: &CapabilityContext,
+        name: &str,
+        _read_only: bool,
+        args: &mut Value,
+    ) -> ToolGate {
+        let workspace_dirs = self.state.workspace_dirs_for(ctx);
+        let project = self.state.project_for(ctx);
+        guard::gate(
+            ctx,
+            name,
+            args,
+            &guard::Judging {
+                rules: self.state.rules_for(ctx),
+                scope: self.state.scope(),
+                workspace_dirs: &workspace_dirs,
+                roots: &project.guides,
+            },
+        )
     }
 }
 

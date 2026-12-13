@@ -98,7 +98,7 @@ impl RequestEdit<'_> {
     }
 }
 
-/// A capability's verdict on a tool call from [`crate::Capability::before_tool`].
+/// A capability's verdict on a tool call from [`crate::ToolGates::before_tool`].
 ///
 /// The run loop combines verdicts across all capabilities (phase by phase, see
 /// "Hook ordering" on [`crate::Capability`]): any [`ToolGate::Deny`]

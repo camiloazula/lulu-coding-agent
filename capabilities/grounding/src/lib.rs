@@ -21,9 +21,9 @@
 //!   [`TurnHooks::before_turn`](capabilities_core::TurnHooks::before_turn)
 //!   resets it.
 //! - **R4 — read-before-edit + read-only-test gates.** The pure
-//!   [`Capability::before_tool`] phase denies editing a file never read this
-//!   turn (new files exempt) and denies modifying an existing test file (the top
-//!   weak-model cheat).
+//!   [`ToolGates::before_tool`](capabilities_core::ToolGates::before_tool)
+//!   phase denies editing a file never read this turn (new files exempt) and
+//!   denies modifying an existing test file (the top weak-model cheat).
 //! - **R5 — fabricated-change guard.** [`Capability::before_finish`] bounces an
 //!   answer that claims a code change when nothing was actually written.
 //! - **R6 — execution-feedback repair.** [`Capability::before_finish`] bounces a
