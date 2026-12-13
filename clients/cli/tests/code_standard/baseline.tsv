@@ -758,7 +758,7 @@ expect-too_many_lines	capabilities/plugins/tests/live_browsers.rs	1
 expect-too_many_lines	capabilities/plugins/tests/live_chrome.rs	1
 expect-too_many_lines	capabilities/plugins/tests/mcp/listing.rs	1
 expect-too_many_lines	capabilities/plugins/tests/parity_search_plugin.rs	1
-expect-too_many_lines	capabilities/skills/src/ops.rs	1
+expect-too_many_lines	capabilities/skills/src/ops/tests.rs	1
 expect-too_many_lines	clients/acp/src/commands/handlers.rs	1
 expect-too_many_lines	clients/acp/src/server.rs	1
 expect-too_many_lines	clients/acp/src/tests.rs	1
@@ -876,10 +876,8 @@ inline-tests	capabilities/compaction/src/compact.rs	1
 inline-tests	capabilities/compaction/src/compactor.rs	1
 inline-tests	capabilities/compaction/src/maintainer.rs	1
 inline-tests	capabilities/grounding/src/citations.rs	1
-inline-tests	capabilities/grounding/src/read_claims.rs	1
 inline-tests	capabilities/grounding/src/shell_looked.rs	1
 inline-tests	capabilities/grounding/src/shell_search.rs	1
-inline-tests	capabilities/grounding/src/shown.rs	1
 inline-tests	capabilities/io/src/format.rs	1
 inline-tests	capabilities/io/src/search/language.rs	1
 inline-tests	capabilities/io/src/search/searcher.rs	1
@@ -899,16 +897,11 @@ inline-tests	capabilities/memory/src/identity.rs	1
 inline-tests	capabilities/memory/src/lookup.rs	1
 inline-tests	capabilities/permission/src/auto.rs	1
 inline-tests	capabilities/permission/src/policy/summary.rs	1
-inline-tests	capabilities/plugins/src/egress.rs	1
 inline-tests	capabilities/plugins/src/registry.rs	1
-inline-tests	capabilities/plugins/src/runner.rs	1
-inline-tests	capabilities/plugins/src/sheet.rs	1
 inline-tests	capabilities/plugins/src/source.rs	1
 inline-tests	capabilities/sanitizer/src/answer.rs	1
 inline-tests	capabilities/sanitizer/src/clean.rs	1
-inline-tests	capabilities/skills/src/discovery.rs	1
 inline-tests	capabilities/skills/src/folders.rs	1
-inline-tests	capabilities/skills/src/ops.rs	1
 inline-tests	capabilities/skills/src/sheet.rs	1
 inline-tests	capabilities/skills/src/skill.rs	1
 inline-tests	capabilities/vision/src/analyze.rs	1
@@ -1064,7 +1057,6 @@ inner-allow	clients/app/tests/screenshots.rs	1
 inner-allow	clients/cli/tests/common/mod.rs	1
 long-file	capabilities/grounding/src/ledger.rs	1
 long-file	capabilities/grounding/src/read_claims.rs	1
-long-file	capabilities/grounding/src/shown.rs	1
 long-file	capabilities/io/src/changes.rs	1
 long-file	capabilities/io/src/sandbox.rs	1
 long-file	capabilities/io/src/state.rs	1
@@ -1073,12 +1065,9 @@ long-file	capabilities/mcp/src/capability.rs	1
 long-file	capabilities/mcp/src/manager.rs	1
 long-file	capabilities/permission/src/policy.rs	1
 long-file	capabilities/permission/src/policy/scripts/justfile.rs	1
-long-file	capabilities/plugins/src/egress.rs	1
 long-file	capabilities/plugins/src/hooks.rs	1
 long-file	capabilities/plugins/src/install.rs	1
-long-file	capabilities/plugins/src/runner.rs	1
 long-file	capabilities/plugins/src/sheet.rs	1
-long-file	capabilities/skills/src/discovery.rs	1
 long-file	capabilities/skills/src/ops.rs	1
 long-file	clients/acp/src/commands/handlers.rs	1
 long-file	clients/acp/src/history.rs	1
@@ -1193,7 +1182,8 @@ rule-number	capabilities/grounding/src/feedback.rs	2
 rule-number	capabilities/grounding/src/lib.rs	3
 rule-number	capabilities/grounding/src/r11.rs	10
 rule-number	capabilities/grounding/src/r12.rs	2
-rule-number	capabilities/grounding/src/read_claims.rs	35
+rule-number	capabilities/grounding/src/read_claims.rs	2
+rule-number	capabilities/grounding/src/read_claims/tests.rs	33
 rule-number	capabilities/grounding/src/spill_evidence.rs	5
 rule-number	capabilities/grounding/src/tests.rs	2
 rule-number	capabilities/grounding/src/tests/finish_gates/partial_reads.rs	8
