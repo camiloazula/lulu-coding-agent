@@ -198,9 +198,9 @@ impl CapabilitySet {
     }
 
     /// The three tool-gate phases, in control-flow order: every capability's
-    /// pure [`Capability::before_tool`], then every
-    /// [`Capability::before_tool_interactive`], then every
-    /// [`Capability::before_tool_egress`]. Within and across phases the first
+    /// pure [`ToolGates::before_tool`], then every
+    /// [`ToolGates::before_tool_interactive`], then every
+    /// [`ToolGates::before_tool_egress`]. Within and across phases the first
     /// `Deny` or `Defer` wins and stops the walk. `Allow` authorizes;
     /// `Proceed` abstains. A panic in a gate hook is a `Deny`: a gate that
     /// failed has not cleared the call, and an abstention would let a
@@ -214,6 +214,10 @@ impl CapabilitySet {
     /// not ends [`GateOutcome::Undecodable`], so nobody is asked about it. This
     /// plain `gate` has no such check (a frontend's own shell run and revert
     /// build their arguments themselves).
+    ///
+    /// [`ToolGates::before_tool`]: capabilities_core::ToolGates::before_tool
+    /// [`ToolGates::before_tool_interactive`]: capabilities_core::ToolGates::before_tool_interactive
+    /// [`ToolGates::before_tool_egress`]: capabilities_core::ToolGates::before_tool_egress
     pub(crate) async fn gate(
         &self,
         ctx: &CapabilityContext,
@@ -359,8 +363,9 @@ impl CapabilitySet {
         }
     }
 
-    /// One walk of every capability's pure [`Capability::before_tool`], in
-    /// registration order. `Some` is the verdict that ends the call; `None`
+    /// One walk of every capability's pure
+    /// [`ToolGates::before_tool`](capabilities_core::ToolGates::before_tool),
+    /// in registration order. `Some` is the verdict that ends the call; `None`
     /// means every gate abstained or allowed.
     ///
     /// Two holds that each ask the model to read something first (the guide
@@ -463,9 +468,10 @@ impl CapabilitySet {
         None
     }
 
-    /// [`Capability::tool_hooks_skip`]: whether any capability has a tool hook
-    /// that the call `from` meets and the call `to` would not. A panic counts
-    /// as `true`: the call is left as the model made it.
+    /// [`ToolGates::tool_hooks_skip`](capabilities_core::ToolGates::tool_hooks_skip):
+    /// whether any capability has a tool hook that the call `from` meets and
+    /// the call `to` would not. A panic counts as `true`: the call is left as
+    /// the model made it.
     pub(crate) async fn tool_hooks_skip(
         &self,
         ctx: &CapabilityContext,

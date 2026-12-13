@@ -818,7 +818,7 @@ What follows from the outcome:
   refused reroute reads nothing. Any other line, a `background` call,
   a run whose request did not offer `read` (a plugin may drop it), and a run
   with an active plugin hook that is asked about `bash` and not about `read`
-  (`Capability::tool_hooks_skip`: a `matcher: "bash"` guard would never see
+  (`ToolGates::tool_hooks_skip`: a `matcher: "bash"` guard would never see
   the call) stay shell lines (and get the hint above). The check runs on the
   arguments the call runs with: a caller's edited approval is judged as edited.
   A resumed run makes no request, so what a plugin took off the request the

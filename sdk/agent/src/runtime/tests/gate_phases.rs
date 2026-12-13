@@ -1,5 +1,6 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
+use capabilities_core::ToolGates;
 
 #[tokio::test]
 async fn pure_gate_deny_skips_interactive_and_egress_phases() {
@@ -13,6 +14,16 @@ async fn pure_gate_deny_skips_interactive_and_egress_phases() {
             "pure-deny"
         }
 
+        fn hooks(&self) -> Hooks<'_> {
+            Hooks {
+                gates: Some(self),
+                ..Hooks::none()
+            }
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl ToolGates for PureDenyCap {
         async fn before_tool(
             &self,
             _ctx: &CapabilityContext,
@@ -35,6 +46,16 @@ async fn pure_gate_deny_skips_interactive_and_egress_phases() {
             "counting-phase"
         }
 
+        fn hooks(&self) -> Hooks<'_> {
+            Hooks {
+                gates: Some(self),
+                ..Hooks::none()
+            }
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl ToolGates for CountingPhaseCap {
         async fn before_tool_interactive(
             &self,
             _ctx: &CapabilityContext,
@@ -110,6 +131,16 @@ async fn interactive_deny_skips_egress_phase() {
             "interactive-deny"
         }
 
+        fn hooks(&self) -> Hooks<'_> {
+            Hooks {
+                gates: Some(self),
+                ..Hooks::none()
+            }
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl ToolGates for InteractiveDenyCap {
         async fn before_tool_interactive(
             &self,
             _ctx: &CapabilityContext,
@@ -132,6 +163,16 @@ async fn interactive_deny_skips_egress_phase() {
             "egress"
         }
 
+        fn hooks(&self) -> Hooks<'_> {
+            Hooks {
+                gates: Some(self),
+                ..Hooks::none()
+            }
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl ToolGates for EgressCap {
         async fn before_tool_egress(
             &self,
             _ctx: &CapabilityContext,
@@ -207,6 +248,16 @@ async fn gate_phases_are_grouped_before_capability_order_advances_phase() {
             self.name
         }
 
+        fn hooks(&self) -> Hooks<'_> {
+            Hooks {
+                gates: Some(self),
+                ..Hooks::none()
+            }
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl ToolGates for LogPhaseCap {
         async fn before_tool(
             &self,
             _ctx: &CapabilityContext,
@@ -301,6 +352,16 @@ impl Capability for DeferringCap {
         "deferring"
     }
 
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            gates: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl ToolGates for DeferringCap {
     async fn before_tool_interactive(
         &self,
         _ctx: &CapabilityContext,
@@ -364,6 +425,16 @@ async fn a_pure_deny_wins_over_a_later_interactive_defer() {
             "pure-deny"
         }
 
+        fn hooks(&self) -> Hooks<'_> {
+            Hooks {
+                gates: Some(self),
+                ..Hooks::none()
+            }
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl ToolGates for PureDenyCap {
         async fn before_tool(
             &self,
             _ctx: &CapabilityContext,
@@ -419,6 +490,16 @@ async fn a_refused_calls_findings_are_journalled() {
             "refusing"
         }
 
+        fn hooks(&self) -> Hooks<'_> {
+            Hooks {
+                gates: Some(self),
+                ..Hooks::none()
+            }
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl ToolGates for RefusingCap {
         async fn before_tool_interactive(
             &self,
             _ctx: &CapabilityContext,

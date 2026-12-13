@@ -176,7 +176,7 @@ pub(super) async fn before_request(
 
 /// `cap`'s `before_tool`, through [`catch_hook`]: its
 /// [`ToolGates`](capabilities_core::ToolGates)' when named, else
-/// [`Capability::before_tool`]. `None` is a panic.
+/// [`ToolGate::Proceed`] (abstain). `None` is a panic.
 pub(super) async fn before_tool(
     cap: &dyn Capability,
     ctx: &CapabilityContext,
@@ -187,7 +187,7 @@ pub(super) async fn before_tool(
     let hook = async {
         match cap.hooks().gates {
             Some(gates) => gates.before_tool(ctx, name, read_only, args).await,
-            None => cap.before_tool(ctx, name, read_only, args).await,
+            None => ToolGate::Proceed,
         }
     };
     catch_hook(hook, cap.name(), "before_tool").await
@@ -208,10 +208,7 @@ pub(super) async fn before_tool_interactive(
                     .before_tool_interactive(ctx, name, read_only, args)
                     .await
             }
-            None => {
-                cap.before_tool_interactive(ctx, name, read_only, args)
-                    .await
-            }
+            None => ToolGate::Proceed,
         }
     };
     catch_hook(hook, cap.name(), "before_tool_interactive").await
@@ -228,13 +225,14 @@ pub(super) async fn before_tool_egress(
     let hook = async {
         match cap.hooks().gates {
             Some(gates) => gates.before_tool_egress(ctx, name, read_only, args).await,
-            None => cap.before_tool_egress(ctx, name, read_only, args).await,
+            None => ToolGate::Proceed,
         }
     };
     catch_hook(hook, cap.name(), "before_tool_egress").await
 }
 
-/// `cap`'s `tool_hooks_skip`, as [`before_tool`] asks it.
+/// `cap`'s `tool_hooks_skip`, as [`before_tool`] asks it; `false` when
+/// `hooks()` names no gates.
 pub(super) async fn tool_hooks_skip(
     cap: &dyn Capability,
     ctx: &CapabilityContext,
@@ -244,7 +242,7 @@ pub(super) async fn tool_hooks_skip(
     let hook = async {
         match cap.hooks().gates {
             Some(gates) => gates.tool_hooks_skip(ctx, from, to).await,
-            None => cap.tool_hooks_skip(ctx, from, to).await,
+            None => false,
         }
     };
     catch_hook(hook, cap.name(), "tool_hooks_skip").await

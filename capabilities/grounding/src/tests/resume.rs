@@ -8,7 +8,7 @@ use super::*;
 use async_trait::async_trait;
 use capabilities_core::history::{self, HistoryEvent, HistoryKind, ReadCoverage};
 use capabilities_core::{
-    MemoryError, SessionLayout, SessionMemory, SessionMeta, SessionState, TurnHooks,
+    MemoryError, SessionLayout, SessionMemory, SessionMeta, SessionState, ToolGates, TurnHooks,
 };
 use model::Message;
 use serde_json::json;

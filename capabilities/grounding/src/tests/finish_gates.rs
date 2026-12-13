@@ -1,6 +1,6 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
-use capabilities_core::TurnHooks;
+use capabilities_core::{ToolGates, TurnHooks};
 use serde_json::json;
 
 #[tokio::test]

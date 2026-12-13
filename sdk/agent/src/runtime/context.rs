@@ -196,7 +196,7 @@ pub(super) fn last_sent_for<D: Deps>(
 
 /// Ask every capability whether a call sent to the tool `to` in place of
 /// the tool `from` would miss a tool hook the call as made would meet
-/// ([`Capability::tool_hooks_skip`](capabilities_core::Capability::tool_hooks_skip)).
+/// ([`ToolGates::tool_hooks_skip`](capabilities_core::ToolGates::tool_hooks_skip)).
 /// With no capabilities there is no hook to miss.
 pub(super) async fn tool_hooks_skip<D: Deps>(run: &OpenRun<'_, D>, from: &str, to: &str) -> bool {
     match run.hook_ctx() {

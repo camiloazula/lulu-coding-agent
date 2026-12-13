@@ -4,7 +4,7 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::*;
-use capabilities_core::{Hooks, RequestHooks, TurnAbort, TurnHooks};
+use capabilities_core::{Hooks, RequestHooks, ToolGates, TurnAbort, TurnHooks};
 use model::StopReason;
 use std::sync::atomic::AtomicU32 as HookU32;
 use std::sync::atomic::Ordering as HookOrdering;
@@ -642,24 +642,6 @@ impl Capability for RecordingCap {
     fn name(&self) -> &str {
         "recording"
     }
-    async fn before_tool(
-        &self,
-        _ctx: &CapabilityContext,
-        name: &str,
-        _read_only: bool,
-        args: &mut serde_json::Value,
-    ) -> ToolGate {
-        self.push(format!("before_tool:{name}"));
-        if self.inject_arg {
-            if let Some(obj) = args.as_object_mut() {
-                obj.insert("injected".to_string(), serde_json::json!(true));
-            }
-        }
-        if self.deny_tool == Some(name) {
-            return ToolGate::deny("blocked by test");
-        }
-        ToolGate::Proceed
-    }
     async fn after_tool(
         &self,
         _ctx: &CapabilityContext,
@@ -686,8 +668,31 @@ impl Capability for RecordingCap {
         Hooks {
             turn: Some(self),
             request: Some(self),
+            gates: Some(self),
             ..Hooks::none()
         }
+    }
+}
+
+#[async_trait::async_trait]
+impl ToolGates for RecordingCap {
+    async fn before_tool(
+        &self,
+        _ctx: &CapabilityContext,
+        name: &str,
+        _read_only: bool,
+        args: &mut serde_json::Value,
+    ) -> ToolGate {
+        self.push(format!("before_tool:{name}"));
+        if self.inject_arg {
+            if let Some(obj) = args.as_object_mut() {
+                obj.insert("injected".to_string(), serde_json::json!(true));
+            }
+        }
+        if self.deny_tool == Some(name) {
+            return ToolGate::deny("blocked by test");
+        }
+        ToolGate::Proceed
     }
 }
 

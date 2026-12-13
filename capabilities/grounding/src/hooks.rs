@@ -4,7 +4,8 @@ use async_trait::async_trait;
 use capabilities_core::{
     budget::WindowPlan, classify_shell_line, history::shown_command, shell_cwd_now, Capability,
     CapabilityContext, Hooks, Instruction, OutputVerdict, RequestEdit, RequestHooks, ShellLine,
-    ShellLineKind, ShellScope, ToolGate, ToolIdentity, TurnAbort, TurnHooks, WorkflowStep,
+    ShellLineKind, ShellScope, ToolGate, ToolGates, ToolIdentity, TurnAbort, TurnHooks,
+    WorkflowStep,
 };
 use model::StopReason;
 use serde_json::Value;
@@ -254,48 +255,6 @@ impl Capability for GroundingCapability {
         }
     }
 
-    /// R4 (edit/write read-before-edit + read-only-test ACL). Abstains
-    /// (`Proceed`) otherwise — and NEVER returns `Allow` (that would usurp the
-    /// permission capability's authorization of writable tools); first-Deny-wins
-    /// composition means a grounding `Deny` still stacks correctly with the
-    /// permission gate.
-    async fn before_tool(
-        &self,
-        ctx: &CapabilityContext,
-        name: &str,
-        _read_only: bool,
-        args: &mut Value,
-    ) -> ToolGate {
-        self.snapshot_prose(ctx, name, args).await;
-        match ToolIdentity::parse(name) {
-            Some(tool) if tool.writes_file() => self.gate_write(
-                tool,
-                args,
-                ctx.session
-                    .workspace_dirs
-                    .first()
-                    .map_or(Path::new(""), PathBuf::as_path),
-            ),
-            _ => ToolGate::Proceed,
-        }
-    }
-
-    /// R7 (bash install slopsquat check). This can hit package registries, so
-    /// it runs in the egress phase after deterministic gates and writable-tool
-    /// approval have already succeeded.
-    async fn before_tool_egress(
-        &self,
-        ctx: &CapabilityContext,
-        name: &str,
-        _read_only: bool,
-        args: &mut Value,
-    ) -> ToolGate {
-        match ToolIdentity::parse(name) {
-            Some(ToolIdentity::Bash) => self.gate_install(ctx, args).await,
-            _ => ToolGate::Proceed,
-        }
-    }
-
     /// R8, R9, R5, R6, R10-R14: gate the final answer against truncation,
     /// fabricated edits, unverified success claims and claims the tools do not
     /// back. R8 sends the answer back alone (a cut answer is not one to
@@ -512,7 +471,53 @@ impl Capability for GroundingCapability {
         Hooks {
             turn: Some(self),
             request: Some(self),
+            gates: Some(self),
             ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait]
+impl ToolGates for GroundingCapability {
+    /// R4 (edit/write read-before-edit + read-only-test ACL). Abstains
+    /// (`Proceed`) otherwise — and NEVER returns `Allow` (that would usurp the
+    /// permission capability's authorization of writable tools); first-Deny-wins
+    /// composition means a grounding `Deny` still stacks correctly with the
+    /// permission gate.
+    async fn before_tool(
+        &self,
+        ctx: &CapabilityContext,
+        name: &str,
+        _read_only: bool,
+        args: &mut Value,
+    ) -> ToolGate {
+        self.snapshot_prose(ctx, name, args).await;
+        match ToolIdentity::parse(name) {
+            Some(tool) if tool.writes_file() => self.gate_write(
+                tool,
+                args,
+                ctx.session
+                    .workspace_dirs
+                    .first()
+                    .map_or(Path::new(""), PathBuf::as_path),
+            ),
+            _ => ToolGate::Proceed,
+        }
+    }
+
+    /// R7 (bash install slopsquat check). This can hit package registries, so
+    /// it runs in the egress phase after deterministic gates and writable-tool
+    /// approval have already succeeded.
+    async fn before_tool_egress(
+        &self,
+        ctx: &CapabilityContext,
+        name: &str,
+        _read_only: bool,
+        args: &mut Value,
+    ) -> ToolGate {
+        match ToolIdentity::parse(name) {
+            Some(ToolIdentity::Bash) => self.gate_install(ctx, args).await,
+            _ => ToolGate::Proceed,
         }
     }
 }

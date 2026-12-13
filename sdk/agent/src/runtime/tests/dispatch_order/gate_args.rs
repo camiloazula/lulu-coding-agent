@@ -1,6 +1,7 @@
 //! Dispatch tests of rewritten and undecodable arguments in the gate's phases.
 
 use super::*;
+use capabilities_core::ToolGates;
 
 /// A gate capability that logs the arguments each `before_tool` pass reads
 /// and then edits them with `edit`.
@@ -27,6 +28,16 @@ impl Capability for ArgsCap {
     fn name(&self) -> &'static str {
         "args"
     }
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            gates: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl ToolGates for ArgsCap {
     async fn before_tool(
         &self,
         _ctx: &CapabilityContext,

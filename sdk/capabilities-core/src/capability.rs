@@ -2,7 +2,6 @@
 
 use crate::{
     CapabilityContext, CapabilityResources, Hooks, LiveSetting, OutputVerdict, Provided, StatusRow,
-    ToolGate,
 };
 use async_trait::async_trait;
 use config::Config;
@@ -423,9 +422,9 @@ impl std::error::Error for SettingInputError {}
 /// |---|---|---|---|
 /// | [`before_turn`](crate::TurnHooks::before_turn) | registration | first `Err` aborts the turn; later capabilities are not started | `Err` |
 /// | [`before_request`](crate::RequestHooks::before_request) | registration | pipeline: each edits the same working copy and sees earlier edits | no-op |
-/// | [`before_tool`](Self::before_tool), [`before_tool_interactive`](Self::before_tool_interactive), [`before_tool_egress`](Self::before_tool_egress) | phase, then registration | all capabilities finish one phase before the next starts; the first `Deny` or `Defer` wins and stops every phase (`Defer` ends the run with the call deferred; nothing after it in the batch runs or is gated, and each later call is listed with it, except one the caller denied, which gets its refusal); `Allow` authorizes; egress runs only for read-only or authorized calls; if nobody decides, read-only runs and writable is denied; when any `before_tool` gate changed the arguments, the whole `before_tool` phase runs once more on the new ones, and a change in that second pass denies the call | `Deny` (the gate failed; the call does not run) |
+/// | [`before_tool`](crate::ToolGates::before_tool), [`before_tool_interactive`](crate::ToolGates::before_tool_interactive), [`before_tool_egress`](crate::ToolGates::before_tool_egress) | phase, then registration | all capabilities finish one phase before the next starts; the first `Deny` or `Defer` wins and stops every phase (`Defer` ends the run with the call deferred; nothing after it in the batch runs or is gated, and each later call is listed with it, except one the caller denied, which gets its refusal); `Allow` authorizes; egress runs only for read-only or authorized calls; if nobody decides, read-only runs and writable is denied; when any `before_tool` gate changed the arguments, the whole `before_tool` phase runs once more on the new ones, and a change in that second pass denies the call | `Deny` (the gate failed; the call does not run) |
 /// | [`after_tool`](Self::after_tool) | registration | pipeline over the same result | no-op |
-/// | [`tool_hooks_skip`](Self::tool_hooks_skip) | registration | any `true` leaves a `bash` line that only reads a file as the model made it; asked once per such call, before it is rerouted to `read` | `true` (not rerouted) |
+/// | [`tool_hooks_skip`](crate::ToolGates::tool_hooks_skip) | registration | any `true` leaves a `bash` line that only reads a file as the model made it; asked once per such call, before it is rerouted to `read` | `true` (not rerouted) |
 /// | [`before_finish`](Self::before_finish) | registration | first `Retry` wins; later validators are not asked | `Accept` |
 /// | [`after_finish`](Self::after_finish) | registration | pipeline over the accepted text answer, after every `before_finish` | no-op |
 /// | [`finish_note`](Self::finish_note) | registration | each note is added under the accepted text answer, after every `after_finish`, as text the answer streams | no note |
@@ -541,63 +540,6 @@ pub trait Capability: Send + Sync + 'static {
     // strict `before_`/`after_` convention keyed to the three nested scopes
     // (turn → request → tool), so a hook's position in the turn is unambiguous.
 
-    /// Pure gate phase for a tool call before it is dispatched: inspect it,
-    /// rewrite its `args` in place, or veto it without prompting or making
-    /// network calls. Every capability sees every call (it self-filters by
-    /// `name`); the run loop combines the [`ToolGate`] verdicts. Receives the
-    /// tool's `read_only` bit so a gate can decide without its own tool registry.
-    /// Default: [`ToolGate::Proceed`] (abstain).
-    async fn before_tool(
-        &self,
-        _ctx: &CapabilityContext,
-        _name: &str,
-        _read_only: bool,
-        _args: &mut Value,
-    ) -> ToolGate {
-        ToolGate::Proceed
-    }
-
-    /// Interactive approval gate phase. Runs only after every pure gate has
-    /// abstained or allowed, so deterministic denies can block a call before
-    /// the user is prompted. A gate that needs the user and finds no channel
-    /// to reach them answers [`ToolGate::Defer`]; in a resumed run the
-    /// caller's answer arrives as [`CallScope::decision`](crate::CallScope::decision).
-    /// Default: [`ToolGate::Proceed`] (abstain).
-    async fn before_tool_interactive(
-        &self,
-        _ctx: &CapabilityContext,
-        _name: &str,
-        _read_only: bool,
-        _args: &mut Value,
-    ) -> ToolGate {
-        ToolGate::Proceed
-    }
-
-    /// Egress gate phase. Runs after a read-only call has passed pure gates, or
-    /// after a writable call has been authorized by the interactive phase.
-    /// Network-backed checks that should never preempt deterministic local
-    /// denies belong here. Default: [`ToolGate::Proceed`] (abstain).
-    async fn before_tool_egress(
-        &self,
-        _ctx: &CapabilityContext,
-        _name: &str,
-        _read_only: bool,
-        _args: &mut Value,
-    ) -> ToolGate {
-        ToolGate::Proceed
-    }
-
-    /// Whether a call the harness would send to the tool `to` in place of the
-    /// tool `from` (a `bash` line that only reads one file, served by `read`)
-    /// would miss a tool hook of this capability that the call as the model
-    /// made it would meet: a hook that is asked about `from` and not about
-    /// `to` (a plugin's `matcher: "bash"` guarding shell lines). The harness
-    /// then leaves the call as the model made it. Default: `false`, no tool
-    /// hook of this capability tells the two apart.
-    async fn tool_hooks_skip(&self, _ctx: &CapabilityContext, _from: &str, _to: &str) -> bool {
-        false
-    }
-
     /// Transform or observe a tool's result before it enters history and the
     /// model's next turn (redact secrets, attach provenance, summarize a large
     /// body, or accumulate an evidence ledger of what the run has observed).
@@ -605,7 +547,7 @@ pub trait Capability: Send + Sync + 'static {
     /// `before_tool` rewrite) so a grounding/observation hook can correlate the
     /// call's inputs with its result without re-parsing the envelope. Mutate
     /// `result` in place to annotate it; this hook cannot veto (use
-    /// [`Capability::before_tool`] to block, [`Capability::before_finish`] to
+    /// [`ToolGates::before_tool`](crate::ToolGates::before_tool) to block, [`Capability::before_finish`] to
     /// bounce the final answer). Default: no-op.
     async fn after_tool(
         &self,

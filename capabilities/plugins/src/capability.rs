@@ -15,8 +15,8 @@ use capabilities_core::{
     CanonicalTool, Capability, CapabilityContext, CapabilityKind, EgressProxy, EgressProxyHost,
     Lifecycle, OutputVerdict, PluginMcpServer, PluginMcpServers, PluginMcpTransport,
     PluginSkillRoot, PluginSkillRoots, Provided, RequestEdit, RequestHooks, SlashCmd,
-    SlashCommands, SlashOutcome, StatusRow, ToolClaim, ToolClaims, ToolGate, TurnAbort, TurnHooks,
-    WithheldTool,
+    SlashCommands, SlashOutcome, StatusRow, ToolClaim, ToolClaims, ToolGate, ToolGates, TurnAbort,
+    TurnHooks, WithheldTool,
 };
 use config::{Profile, StorageDirs};
 use serde::Serialize;
@@ -749,28 +749,6 @@ impl Capability for PluginsCapability {
         rows
     }
 
-    async fn before_tool(
-        &self,
-        ctx: &CapabilityContext,
-        name: &str,
-        read_only: bool,
-        args: &mut Value,
-    ) -> ToolGate {
-        self.gate(HookPoint::BeforeTool, ctx, name, read_only, args)
-            .await
-    }
-
-    async fn before_tool_egress(
-        &self,
-        ctx: &CapabilityContext,
-        name: &str,
-        read_only: bool,
-        args: &mut Value,
-    ) -> ToolGate {
-        self.gate(HookPoint::BeforeToolEgress, ctx, name, read_only, args)
-            .await
-    }
-
     async fn after_tool(
         &self,
         ctx: &CapabilityContext,
@@ -839,27 +817,6 @@ impl Capability for PluginsCapability {
         OutputVerdict::Accept
     }
 
-    /// A plugin hook on a tool point (`before_tool`, `before_tool_egress`,
-    /// `after_tool`) whose matcher names `from` and not `to` would be skipped
-    /// by a call sent to `to` in its place: a `matcher: "bash"` hook that
-    /// guards shell lines does not see the `read` the harness serves a plain
-    /// file read with.
-    async fn tool_hooks_skip(&self, ctx: &CapabilityContext, from: &str, to: &str) -> bool {
-        self.active().iter().any(|active| {
-            [
-                HookPoint::BeforeTool,
-                HookPoint::BeforeToolEgress,
-                HookPoint::AfterTool,
-            ]
-            .into_iter()
-            .filter_map(|point| active.spec(point))
-            .any(|spec| {
-                Self::asked_about(spec, ctx, &active.plugin.name, from)
-                    && !Self::asked_about(spec, ctx, &active.plugin.name, to)
-            })
-        })
-    }
-
     async fn after_finish(&self, ctx: &CapabilityContext, answer: &mut String) {
         for active in self.active().iter() {
             let Some(spec) = active.spec(HookPoint::AfterFinish) else {
@@ -883,10 +840,57 @@ impl Capability for PluginsCapability {
         capabilities_core::Hooks {
             turn: Some(self),
             request: Some(self),
+            gates: Some(self),
             slash: Some(self),
             lifecycle: Some(self),
             ..capabilities_core::Hooks::none()
         }
+    }
+}
+
+#[async_trait]
+impl ToolGates for PluginsCapability {
+    async fn before_tool(
+        &self,
+        ctx: &CapabilityContext,
+        name: &str,
+        read_only: bool,
+        args: &mut Value,
+    ) -> ToolGate {
+        self.gate(HookPoint::BeforeTool, ctx, name, read_only, args)
+            .await
+    }
+
+    async fn before_tool_egress(
+        &self,
+        ctx: &CapabilityContext,
+        name: &str,
+        read_only: bool,
+        args: &mut Value,
+    ) -> ToolGate {
+        self.gate(HookPoint::BeforeToolEgress, ctx, name, read_only, args)
+            .await
+    }
+
+    /// A plugin hook on a tool point (`before_tool`, `before_tool_egress`,
+    /// `after_tool`) whose matcher names `from` and not `to` would be skipped
+    /// by a call sent to `to` in its place: a `matcher: "bash"` hook that
+    /// guards shell lines does not see the `read` the harness serves a plain
+    /// file read with.
+    async fn tool_hooks_skip(&self, ctx: &CapabilityContext, from: &str, to: &str) -> bool {
+        self.active().iter().any(|active| {
+            [
+                HookPoint::BeforeTool,
+                HookPoint::BeforeToolEgress,
+                HookPoint::AfterTool,
+            ]
+            .into_iter()
+            .filter_map(|point| active.spec(point))
+            .any(|spec| {
+                Self::asked_about(spec, ctx, &active.plugin.name, from)
+                    && !Self::asked_about(spec, ctx, &active.plugin.name, to)
+            })
+        })
     }
 }
 

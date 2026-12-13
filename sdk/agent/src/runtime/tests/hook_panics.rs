@@ -1,6 +1,6 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
-use capabilities_core::{Hooks, RequestHooks, TurnAbort, TurnHooks};
+use capabilities_core::{Hooks, RequestHooks, ToolGates, TurnAbort, TurnHooks};
 
 /// A capability that panics in exactly one named hook (and behaves normally
 /// in the others) — used to prove a hook panic is isolated, not fatal.
@@ -16,6 +16,34 @@ impl Capability for PanickyCap {
     fn name(&self) -> &str {
         "panicky"
     }
+    async fn after_tool(
+        &self,
+        _ctx: &CapabilityContext,
+        _n: &str,
+        _a: &serde_json::Value,
+        _r: &mut String,
+    ) {
+        assert!(self.at != "after_tool", "boom");
+    }
+    async fn before_finish(&self, _ctx: &CapabilityContext, _o: &str) -> OutputVerdict {
+        assert!(self.at != "before_finish", "boom");
+        OutputVerdict::Accept
+    }
+    async fn after_finish(&self, _ctx: &CapabilityContext, _a: &mut String) {
+        assert!(self.at != "after_finish", "boom");
+    }
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            turn: Some(self),
+            request: Some(self),
+            gates: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl ToolGates for PanickyCap {
     async fn before_tool(
         &self,
         _ctx: &CapabilityContext,
@@ -45,29 +73,6 @@ impl Capability for PanickyCap {
     ) -> ToolGate {
         assert!(self.at != "before_tool_egress", "boom");
         ToolGate::Proceed
-    }
-    async fn after_tool(
-        &self,
-        _ctx: &CapabilityContext,
-        _n: &str,
-        _a: &serde_json::Value,
-        _r: &mut String,
-    ) {
-        assert!(self.at != "after_tool", "boom");
-    }
-    async fn before_finish(&self, _ctx: &CapabilityContext, _o: &str) -> OutputVerdict {
-        assert!(self.at != "before_finish", "boom");
-        OutputVerdict::Accept
-    }
-    async fn after_finish(&self, _ctx: &CapabilityContext, _a: &mut String) {
-        assert!(self.at != "after_finish", "boom");
-    }
-    fn hooks(&self) -> Hooks<'_> {
-        Hooks {
-            turn: Some(self),
-            request: Some(self),
-            ..Hooks::none()
-        }
     }
 }
 

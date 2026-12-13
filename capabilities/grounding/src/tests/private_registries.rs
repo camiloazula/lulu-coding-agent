@@ -6,6 +6,7 @@ use crate::private_registry::{
     config_names_a_private_registry, names_a_private_registry_within, private_ecosystems_in, Places,
 };
 use async_trait::async_trait;
+use capabilities_core::ToolGates;
 use serde_json::json;
 use std::time::Duration;
 

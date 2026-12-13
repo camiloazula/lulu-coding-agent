@@ -1262,7 +1262,7 @@ fn the_read_the_guide_instruction_is_per_session_not_static() {
 }
 
 mod guide_guard {
-    use capabilities_core::{Capability, CapabilityContext, ToolGate};
+    use capabilities_core::{Capability, CapabilityContext, ToolGate, ToolGates};
     use serde_json::{json, Value};
 
     use super::TEST_GUIDE_FILE;
@@ -1479,7 +1479,7 @@ mod guide_guard {
 }
 
 mod off_profile {
-    use capabilities_core::{profile_setting, Capability, CapabilityContext, ToolGate};
+    use capabilities_core::{profile_setting, Capability, CapabilityContext, ToolGate, ToolGates};
     use serde_json::json;
 
     use super::TEST_GUIDE_FILE;

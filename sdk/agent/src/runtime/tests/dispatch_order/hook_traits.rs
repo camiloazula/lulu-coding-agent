@@ -42,36 +42,6 @@ impl Capability for TraitCap {
             lifecycle: Some(self),
         }
     }
-    async fn before_tool(
-        &self,
-        _ctx: &CapabilityContext,
-        _name: &str,
-        _read_only: bool,
-        _args: &mut serde_json::Value,
-    ) -> ToolGate {
-        panic!("{OLD}");
-    }
-    async fn before_tool_interactive(
-        &self,
-        _ctx: &CapabilityContext,
-        _name: &str,
-        _read_only: bool,
-        _args: &mut serde_json::Value,
-    ) -> ToolGate {
-        panic!("{OLD}");
-    }
-    async fn before_tool_egress(
-        &self,
-        _ctx: &CapabilityContext,
-        _name: &str,
-        _read_only: bool,
-        _args: &mut serde_json::Value,
-    ) -> ToolGate {
-        panic!("{OLD}");
-    }
-    async fn tool_hooks_skip(&self, _ctx: &CapabilityContext, _from: &str, _to: &str) -> bool {
-        panic!("{OLD}");
-    }
     async fn after_tool(
         &self,
         _ctx: &CapabilityContext,

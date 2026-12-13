@@ -7,7 +7,7 @@ use super::*;
 use crate::runtime::capability_set::{GateCall, GateOutcome, ShutdownBoundary};
 use capabilities_core::{
     Hooks, RequestHooks, SessionSource, SlashCmd, SlashCommandSpec, SlashOutcome, StatusRow,
-    TurnAbort, TurnHooks,
+    ToolGates, TurnAbort, TurnHooks,
 };
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::time::Duration;
@@ -52,16 +52,6 @@ impl Capability for OrderCap {
     fn name(&self) -> &str {
         self.tag
     }
-    async fn before_tool(
-        &self,
-        _ctx: &CapabilityContext,
-        _name: &str,
-        _read_only: bool,
-        _args: &mut serde_json::Value,
-    ) -> ToolGate {
-        self.push("before_tool");
-        ToolGate::Proceed
-    }
     async fn after_tool(
         &self,
         _ctx: &CapabilityContext,
@@ -89,8 +79,23 @@ impl Capability for OrderCap {
         Hooks {
             turn: Some(self),
             request: Some(self),
+            gates: Some(self),
             ..Hooks::none()
         }
+    }
+}
+
+#[async_trait::async_trait]
+impl ToolGates for OrderCap {
+    async fn before_tool(
+        &self,
+        _ctx: &CapabilityContext,
+        _name: &str,
+        _read_only: bool,
+        _args: &mut serde_json::Value,
+    ) -> ToolGate {
+        self.push("before_tool");
+        ToolGate::Proceed
     }
 }
 
@@ -152,6 +157,16 @@ impl Capability for PhaseCap {
     fn name(&self) -> &'static str {
         "phase"
     }
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            gates: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl ToolGates for PhaseCap {
     async fn before_tool(
         &self,
         _ctx: &CapabilityContext,
