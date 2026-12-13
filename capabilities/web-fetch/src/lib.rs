@@ -23,18 +23,18 @@
 //! Togglable and swappable on its own through the slot system
 //! (`Slot("web-fetch")`).
 
+mod capability;
 mod content;
 mod fetch;
 #[cfg(test)]
 mod golden_schemas;
 mod ssrf;
-mod tools;
 
 use std::sync::Arc;
 
 use capabilities_core::Capability;
 
-pub use tools::{WebFetchCapability, WebFetchData};
+pub use capability::{WebFetchCapability, WebFetchData};
 
 /// The name this capability registers under: what its
 /// [`capabilities_core::Capability::name`] returns.
@@ -43,15 +43,6 @@ pub const ID: &str = "web-fetch-direct";
 pub fn register() -> Arc<dyn Capability> {
     Arc::new(WebFetchCapability)
 }
-
-#[cfg(test)]
-use capabilities_core::ToolResponse;
-#[cfg(test)]
-use content::{cap_and_clean, dispatch, strip_blocks};
-#[cfg(test)]
-use fetch::{FetchError, DEFAULT_MAX_CHARS};
-#[cfg(test)]
-use ssrf::validate_url;
 
 #[cfg(test)]
 mod tests;

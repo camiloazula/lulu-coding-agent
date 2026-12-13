@@ -12,7 +12,7 @@ use capabilities_core::{check_golden, model_schema, render_golden, ToolResponse}
 use capability_io::{AstSearchData, LanguagesData, RepoMapData};
 use serde_json::json;
 
-use crate::{AstSearchArgs, DetectLanguagesArgs, RepoMapArgs};
+use crate::tools::{AstSearchArgs, DetectLanguagesArgs, RepoMapArgs};
 
 /// The snapshot, rendered the way every capability's snapshot is. The results
 /// are the envelopes `capability-io` serializes for the backend to return.
