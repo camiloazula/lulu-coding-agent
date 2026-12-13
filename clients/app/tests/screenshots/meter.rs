@@ -20,7 +20,7 @@ use lulu_app::facts::Facts;
 use lulu_app::meter::Card;
 use lulu_app::sessions::SessionRow;
 use lulu_app::theme::Role;
-use lulu_app::views::Workspace;
+use lulu_app::views::SessionView;
 
 /// The reference's count: 39.1K of a 262K window, 14%.
 const SPLIT: ContextSplit = ContextSplit {
@@ -34,7 +34,7 @@ fn window(
     cx: &mut HeadlessAppContext,
     facts: Facts,
     dark: bool,
-) -> (AnyWindowHandle, Entity<Workspace>) {
+) -> (AnyWindowHandle, Entity<SessionView>) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
@@ -42,7 +42,7 @@ fn window(
     let handle = cx
         .open_window(size(px(1440.), px(900.)), |window, cx| {
             let workspace = cx.new(|cx| {
-                let mut ws = Workspace::new(
+                let mut ws = SessionView::new(
                     None,
                     None,
                     facts,
@@ -83,7 +83,7 @@ fn board_facts() -> Facts {
     Facts::new(config, model)
 }
 
-fn counted(ws: &Entity<Workspace>, cx: &mut HeadlessAppContext) {
+fn counted(ws: &Entity<SessionView>, cx: &mut HeadlessAppContext) {
     cx.update(|cx| {
         ws.update(cx, |ws, cx| {
             ws.apply_events(
@@ -331,7 +331,7 @@ fn report_of(
 pub(crate) fn compact_now(
     cx: &mut HeadlessAppContext,
     handle: AnyWindowHandle,
-    ws: &Entity<Workspace>,
+    ws: &Entity<SessionView>,
     bridge: &lulu_app::bridge::Bridge,
     ops: &tokio::sync::mpsc::Sender<agent::AgentOp>,
 ) {

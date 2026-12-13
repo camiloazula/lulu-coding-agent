@@ -162,8 +162,12 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
 - **A file is at most 800 lines, tests included** *(ratchet: `long-file`,
   the set of files over it)*.
 - **A struct has at most 20 named fields** *(ratchet: `wide-struct`)*.
-- **A type's inherent `impl` lives in the file that declares it**: a file
-  that wants behaviour on another type declares a smaller type of its own
+- **A type's inherent `impl` lives in the file that declares it, or in the
+  file that declares one of its parts**: a file that wants behaviour on
+  another type declares a smaller type of its own (a struct with named
+  fields, or an enum). When the type holds that smaller type by value in a
+  field, the file that declares the part may hold the `impl` that ties the
+  part to the whole; what changes only the part is the part's method
   *(ratchet: `foreign-impl`, production code)*.
 - **File names and type names are unique within a package**, apart from
   `mod.rs`, `lib.rs`, `main.rs`, `tests.rs` and `build.rs` *(ratchet:
@@ -178,6 +182,11 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
 - **The app matches keys only in its keymap** (`clients/app/src/keymap.rs`):
   no `.key.as_str()`, `.key == "…"` or `.key_char` elsewhere *(ratchet:
   `raw-key`, production code)*.
+- **A function that draws takes no view by `&mut`**: in the app, a function
+  or method returning an element takes `&` a type with `impl Render` (`&self`
+  for its own methods), so a draw reads what an update wrote; only the
+  `render` of `impl Render` and `impl RenderOnce` is exempt *(ratchet:
+  `mutable-draw`, production code)*.
 - **One helper per decision**: a poisoned lock taken back by hand and an
   `is_char_boundary` call are counted, to be routed through one helper each
   *(ratchet: `poison-recovery`, `char-boundary`)*.

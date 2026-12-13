@@ -21,7 +21,7 @@ use gpui_kit::{
 use super::super::diff::{self, EditInfo};
 use crate::icons::Glyph;
 use crate::theme::{highlight_theme, Slot, Tokens, Type as _};
-use crate::views::Workspace;
+use crate::views::SessionView;
 
 /// The letter a choice is answered with.
 pub(super) const fn letter(choice: Choice) -> &'static str {
@@ -88,7 +88,7 @@ pub(super) fn card(
     mode: Mode,
     t: &Tokens,
     mono: &SharedString,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let t = *t;
     let title = prompt.title();
@@ -151,7 +151,7 @@ fn head(
     title: &str,
     reason: Option<&str>,
     t: &Tokens,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> impl gpui_kit::IntoElement {
     let t = *t;
     h_flex()
@@ -198,7 +198,7 @@ fn body(
     whole: bool,
     t: &Tokens,
     mono: &SharedString,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let t = *t;
     match &prompt.preview {
@@ -277,7 +277,11 @@ fn body(
 /// The choices, one under the other: the label, its letter on the right, the
 /// focused one bold on `raised`.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn choices(prompt: &Prompt, t: &Tokens, cx: &mut Context<Workspace>) -> impl gpui_kit::IntoElement {
+fn choices(
+    prompt: &Prompt,
+    t: &Tokens,
+    cx: &mut Context<SessionView>,
+) -> impl gpui_kit::IntoElement {
     let t = *t;
     let focused = prompt.focused();
     v_flex()
@@ -317,7 +321,7 @@ fn choices(prompt: &Prompt, t: &Tokens, cx: &mut Context<Workspace>) -> impl gpu
         )
 }
 
-impl Workspace {
+impl SessionView {
     /// A key pressed while the question's card has the keyboard.
     pub(in crate::views) fn question_key(
         &mut self,

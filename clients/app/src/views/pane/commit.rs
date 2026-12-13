@@ -20,7 +20,7 @@ use crate::icons;
 use crate::keymap;
 use crate::theme::{mono, tokens, Slot, Type as _};
 use crate::views::popover::{overlay, shell, Place};
-use crate::views::Workspace;
+use crate::views::SessionView;
 
 /// The dialog's width.
 const WIDTH: f32 = 520.;
@@ -37,11 +37,11 @@ pub(super) struct Commit {
 /// The dialog over a scrim, while it is open.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(in crate::views) fn render(
-    ws: &Workspace,
+    ws: &SessionView,
     window: &Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
-    let commit = ws.pane.commit.as_ref()?;
+    let commit = ws.pane.changes.commit()?;
     let t = *tokens(cx);
     let chosen = commit.files.iter().filter(|(_, checked)| *checked).count();
     let title = format!("Commit {chosen} file{}", if chosen == 1 { "" } else { "s" });

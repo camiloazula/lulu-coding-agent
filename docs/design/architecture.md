@@ -272,8 +272,27 @@ The seam to understand first is **agent -> capabilities**.
     the SDK as the TUI does.
   - `fleet.rs` is one `Agent` per open session, so two sessions in two
     workspaces run at once; `views/shell.rs` is the window's root (the sidebar
-    and the session in front, each a `Workspace` entity), with `directory.rs`,
+    and the session in front, each a `SessionView` entity), with `directory.rs`,
     `notify.rs`, `starters.rs` and `window_state.rs` (`app-state.json`) behind it.
+  - The two views hold their state in parts: a part is a plain struct, declared
+    in the file that holds its behaviour, whose fields only that file writes,
+    with two exceptions. `OpenSessions.open` and `SessionLists.groups` stay
+    `pub(super)`, and `Shell`'s methods in other files (`closing.rs`,
+    `announce.rs`, `archiving.rs`, `rows.rs` and more) write them too. `Shell`
+    holds the open sessions (`OpenSessions`, `views/shell/open.rs`), what the
+    sidebar lists (`SessionLists`, `lists.rs`), the sessions that were in front,
+    git's reads, the announcements, the close that waits, the project dialog,
+    the rows with their selection and menus, the search, the dock, the top rows,
+    what is kept between launches and the views that follow the session in
+    front. `SessionView` (`views/mod.rs`) holds the session's conversation,
+    transcript, trace, pane and composer, its tick, attention, palette and
+    welcome; the trace (`TraceState`), the pane (`Pane`) and the composer have
+    parts of their own. What changes one part is its method, and the handler
+    that calls it, keeps and redraws is a method of the view in the part's file,
+    which ties the part to the view; what changes two is a flow, a method of the
+    view in a file of flows (`closing.rs`, `archiving.rs`, `starting.rs`). A
+    function that draws takes the view by `&` and reads it through the parts;
+    the `mutable-draw` ratchet holds the exceptions that remain.
   - `theme.rs` and `theme/` are the one place a colour is named and `icons.rs`
     the one place an icon is; `keymap.rs` is the one table of keys, read by the menu bar
     (`menus.rs`), the palette and Help.

@@ -24,7 +24,7 @@ use gpui_kit::{
     TestSupportExt as _, Window,
 };
 
-use super::shell::{Shell, STRIP_PROJECT, STRIP_TITLE};
+use super::shell::{Shell, TopRow, STRIP_PROJECT, STRIP_TITLE};
 use super::sidebar::{corner_button, corner_choice, panel_toggle, title_buttons};
 use super::View;
 use crate::icons::{Chrome, Glyph};
@@ -64,8 +64,8 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
     let t = *tokens(cx);
     // No sidebar beside the session: hidden, or floating in a narrow window.
     // The window controls, the toggle, Back and Forward start the strip.
-    let hidden = !shell.sidebar_docked();
-    let front = shell.front().cloned();
+    let hidden = !shell.dock().docked();
+    let front = shell.sessions().front().cloned();
     let viewport = window.viewport_size().width.as_f32();
     // With the side panel beside the session the strip is two headers, the
     // session's and the panel's, with a `line` rule between them (as the rule
@@ -79,7 +79,11 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
         .map(|ws| view_switch(ws, ws.read(cx).view(), &t));
     let title = front
         .as_ref()
-        .map(|_| shell.title_of_slot(shell.front_index(), cx))
+        .map(|_| {
+            shell
+                .sessions()
+                .title_of(shell.sessions().front_index(), shell.lists(), cx)
+        })
         .unwrap_or_default();
     // The project's name, with how many other folders it has, and the branch
     // of the session in front: its own when it works in a worktree, else the
@@ -93,6 +97,7 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
         .is_none_or(|ws| ws.read(cx).column_width(viewport) >= ROOMY);
     let front_id = front.as_ref().and_then(|ws| ws.read(cx).current.clone());
     let editing = shell
+        .rows()
         .renaming()
         .filter(|renaming| renaming.in_strip() && front_id.as_deref() == Some(renaming.id()));
     let pane_open = front.as_ref().is_some_and(|ws| ws.read(cx).pane_open());
@@ -150,7 +155,7 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
         .border_b_1()
         .border_color(t.line)
         .when(welcome, |row| row.bg(t.sunk));
-    let strip = Shell::moves_window(row, cx)
+    let strip = TopRow::moves_window(row, cx)
         // After `on_double_click`, which is implemented for `Stateful` only.
         .test_support();
     let gutter = h_flex()
@@ -250,7 +255,7 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
 /// names itself in its tooltip.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn expand_button(
-    ws: &gpui_kit::Entity<super::Workspace>,
+    ws: &gpui_kit::Entity<super::SessionView>,
     expanded: bool,
     t: &Tokens,
 ) -> AnyElement {
@@ -271,7 +276,7 @@ fn expand_button(
 /// icon in `accent`; the other is `hint`, `text` under the pointer. Each
 /// names itself in its tooltip and its label, never its key.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn view_switch(ws: &gpui_kit::Entity<super::Workspace>, current: View, t: &Tokens) -> AnyElement {
+fn view_switch(ws: &gpui_kit::Entity<super::SessionView>, current: View, t: &Tokens) -> AnyElement {
     let part = |view: View, chrome: Chrome, id: &'static str| {
         let on = view == current;
         let ws = ws.clone();
@@ -351,7 +356,7 @@ fn title_button(
     let (raised, text) = (t.raised, t.text);
     let bounds = {
         // Where the title is laid out, for the menu to hang from.
-        let map = shell.row_bounds();
+        let map = shell.rows().bounds();
         gpui_kit::canvas(
             move |title, _, _| {
                 map.borrow_mut().insert(STRIP_TITLE.to_string(), title);
@@ -450,7 +455,7 @@ fn project_chip(
     let (raised, muted, text) = (t.raised, t.muted, t.text);
     let bounds = {
         // Where the chip is laid out, for the menu to hang from.
-        let map = shell.row_bounds();
+        let map = shell.rows().bounds();
         gpui_kit::canvas(
             move |chip, _, _| {
                 map.borrow_mut().insert(STRIP_PROJECT.to_string(), chip);

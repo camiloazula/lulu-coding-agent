@@ -420,7 +420,7 @@ window, that each icon is 14 px wide and high.
   for frames: it is a view of its own (`views::live_mark::LiveMark`), mounted
   cached in the shell over the session, which paints the scene into the box
   the session laid out for it (the session reports the box's place as the line
-  is laid out, `Workspace::live_slot`, and takes it away as it is drawn again;
+  is laid out, `SessionView::live_slot`, and takes it away as it is drawn again;
   a box laid out somewhere other than where the critter was last painted asks
   the view to paint again),
   so a frame of the critter draws it and the shell around it and never the
@@ -436,7 +436,7 @@ window, that each icon is 14 px wide and high.
   the row's ground (`bg`), props in `text` and furniture in `muted`, so it reads
   in every preset, light and dark.
 - **The ring turns with the window's tick**, not with an animation of its
-  own: one turn in eight ticks of 80 ms (`Workspace::tick`, as the TUI's
+  own: one turn in eight ticks of 80 ms (`Ticker::tick`, as the TUI's
   spinner), only while a turn runs, because a library animation asks for a
   frame at the display's rate and draws the whole window each time. On a held
   clock or in a card that is only drawn, it stands still. A session's row in

@@ -1,5 +1,5 @@
 //! Settings › Context (`app.md` §10) and the meter card's `Context details…`
-//! row (§9.19), headless. The window is a real `Workspace` over a link whose
+//! row (§9.19), headless. The window is a real `SessionView` over a link whose
 //! agent end is a few lines of the test: it answers the context report with
 //! the reference's figures, `Compact` with a count and `ReloadConfig` with the
 //! model it was given, and remembers what it was asked. Everything else is
@@ -30,7 +30,7 @@ use lulu_app::sections::Section;
 use lulu_app::sessions::SessionRow;
 use lulu_app::settings::Saver;
 use lulu_app::views::settings::{self, kit, SettingsSheet, Show};
-use lulu_app::views::{Link, Workspace};
+use lulu_app::views::{Link, SessionView};
 
 use super::settings::{board_config, frame, type_into, wait_until, with_registry};
 
@@ -132,7 +132,7 @@ impl Setup {
 
 struct Rig {
     handle: WindowHandle<Root>,
-    workspace: Entity<Workspace>,
+    workspace: Entity<SessionView>,
     saver: Arc<Saver>,
     seen: Arc<Seen>,
     model: ModelRef,
@@ -192,7 +192,7 @@ fn rig(cx: &mut HeadlessAppContext, setup: &Setup) -> (Rig, settings::Backend) {
     let handle = cx
         .open_window(size(px(1280.), px(820.)), |window, cx| {
             let workspace = cx.new(|cx| {
-                let mut ws = Workspace::new(
+                let mut ws = SessionView::new(
                     setup.linked.then_some(link),
                     None,
                     facts,

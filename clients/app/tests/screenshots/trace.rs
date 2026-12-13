@@ -16,7 +16,7 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{px, Entity, HeadlessAppContext, WindowHandle};
 use lulu_app::views::trace::geometry::Zoom;
 use lulu_app::views::trace::Target;
-use lulu_app::views::{StepKey, View, Workspace};
+use lulu_app::views::{SessionView, StepKey, View};
 use serde_json::json;
 
 use super::boards::{
@@ -311,7 +311,7 @@ fn card(id: NodeId) -> (&'static str, usize) {
 /// The id of the only node of the last turn `pick` says.
 fn node_of(
     cx: &mut HeadlessAppContext,
-    ws: &Entity<Workspace>,
+    ws: &Entity<SessionView>,
     pick: impl Fn(&TraceNode) -> bool,
 ) -> NodeId {
     cx.update(|cx| {
@@ -339,7 +339,7 @@ fn trace_of(
     width: f32,
     prompt: &str,
     beats: Vec<Beat>,
-) -> (WindowHandle<Root>, Entity<Workspace>) {
+) -> (WindowHandle<Root>, Entity<SessionView>) {
     trace_sized(cx, width, 900., prompt, beats)
 }
 
@@ -350,7 +350,7 @@ fn trace_sized(
     height: f32,
     prompt: &str,
     beats: Vec<Beat>,
-) -> (WindowHandle<Root>, Entity<Workspace>) {
+) -> (WindowHandle<Root>, Entity<SessionView>) {
     let mut ws = None;
     let handle = open_sized(cx, width, height, repo(), &mut ws);
     let ws = ws.unwrap();
@@ -513,7 +513,10 @@ fn fan_turn_after() -> Vec<Beat> {
 
 /// Play [`fan_turn`], allow the run, play the rest: in a window `width`
 /// wide, on the Trace view.
-fn fan_session(cx: &mut HeadlessAppContext, width: f32) -> (WindowHandle<Root>, Entity<Workspace>) {
+fn fan_session(
+    cx: &mut HeadlessAppContext,
+    width: f32,
+) -> (WindowHandle<Root>, Entity<SessionView>) {
     fan_sized(cx, width, 900.)
 }
 
@@ -523,7 +526,7 @@ fn fan_sized(
     cx: &mut HeadlessAppContext,
     width: f32,
     height: f32,
-) -> (WindowHandle<Root>, Entity<Workspace>) {
+) -> (WindowHandle<Root>, Entity<SessionView>) {
     let (handle, ws) = trace_sized(
         cx,
         width,
@@ -947,7 +950,7 @@ fn shapes_turn_after() -> Vec<Beat> {
 fn shapes_session(
     cx: &mut HeadlessAppContext,
     width: f32,
-) -> (WindowHandle<Root>, Entity<Workspace>) {
+) -> (WindowHandle<Root>, Entity<SessionView>) {
     let (handle, ws) = trace_of(cx, width, "make every card say skip", shapes_turn());
     cx.update_window(handle.into(), |_, window, cx| {
         window.click(("choice", 0usize), cx);
@@ -1042,7 +1045,7 @@ pub(crate) fn calls_turn() -> Vec<Beat> {
 fn sessions_of(
     cx: &mut HeadlessAppContext,
     played: Vec<(&str, Vec<Beat>)>,
-) -> (WindowHandle<Root>, Entity<Workspace>) {
+) -> (WindowHandle<Root>, Entity<SessionView>) {
     sessions_sized(cx, 900., played)
 }
 
@@ -1051,7 +1054,7 @@ fn sessions_sized(
     cx: &mut HeadlessAppContext,
     height: f32,
     played: Vec<(&str, Vec<Beat>)>,
-) -> (WindowHandle<Root>, Entity<Workspace>) {
+) -> (WindowHandle<Root>, Entity<SessionView>) {
     let mut ws = None;
     let handle = open_sized(cx, 1440., height, repo(), &mut ws);
     let ws = ws.unwrap();
@@ -1631,7 +1634,7 @@ const FRAME_LIMIT: Duration = Duration::from_millis(25);
 fn assert_only_the_view_is_built(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
-    ws: &Entity<Workspace>,
+    ws: &Entity<SessionView>,
 ) {
     type Key = (&'static str, usize);
     let (all, shown) = cx.update(|cx| {
@@ -1679,7 +1682,7 @@ fn assert_only_the_view_is_built(
 
 /// Forty turns of thirty nodes in a window 1440 px wide, all ended, each with a slow
 /// hook aside its first row.
-fn forty_turns(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Entity<Workspace>) {
+fn forty_turns(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Entity<SessionView>) {
     let mut ws = None;
     let handle = open(cx, 1440., repo(), &mut ws);
     let ws = ws.unwrap();
@@ -1845,13 +1848,13 @@ pub(crate) fn mid_board_large(mut cx: HeadlessAppContext, out: &Path, dark: bool
 }
 
 /// The text in the composer.
-pub(crate) fn draft(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> String {
+pub(crate) fn draft(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> String {
     cx.update(|cx| ws.read(cx).composer_text(cx))
 }
 
 /// A session of three turns that ended, half a message typed in the
 /// composer (which has the keyboard), on the Trace view.
-fn typed_session(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Entity<Workspace>) {
+fn typed_session(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Entity<SessionView>) {
     let mut ws = None;
     let handle = open(cx, 1440., repo(), &mut ws);
     let ws = ws.unwrap();
@@ -1883,10 +1886,10 @@ fn typed_session(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Entity<Wor
 /// and types nothing.
 pub(crate) fn a_press_on_the_plane_takes_the_keys_from_the_composer(mut cx: HeadlessAppContext) {
     cx.update(lulu_app::keymap::bind);
-    let zoom = |cx: &mut HeadlessAppContext, ws: &Entity<Workspace>| {
+    let zoom = |cx: &mut HeadlessAppContext, ws: &Entity<SessionView>| {
         cx.update(|cx| ws.read(cx).trace_state().zoom())
     };
-    let turns = |cx: &mut HeadlessAppContext, ws: &Entity<Workspace>| {
+    let turns = |cx: &mut HeadlessAppContext, ws: &Entity<SessionView>| {
         cx.update(|cx| ws.read(cx).conversation.turn_count())
     };
     // The control, then a block at Far, then `enter`.
@@ -1936,15 +1939,15 @@ pub(crate) fn a_press_on_the_plane_takes_the_keys_from_the_composer(mut cx: Head
 // ── Reading a node ────────────────────────────────────────────────────
 
 /// The step the pane shows, if it is on the Steps tab.
-fn pane_step(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> Option<StepKey> {
+fn pane_step(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> Option<StepKey> {
     cx.update(|cx| ws.read(cx).pane_step())
 }
 
-fn chosen(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> Option<NodeId> {
+fn chosen(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> Option<NodeId> {
     cx.update(|cx| ws.read(cx).trace_state().chosen())
 }
 
-fn caption_on(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> Option<Target> {
+fn caption_on(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> Option<Target> {
     cx.update(|cx| ws.read(cx).trace_state().caption())
 }
 
@@ -1988,7 +1991,7 @@ pub(crate) fn reading_a_node(mut cx: HeadlessAppContext) {
     cx.update(lulu_app::keymap::bind);
     // As tall as the turn, so every card it presses is in view.
     let (handle, ws) = fan_sized(&mut cx, 1440., 1080.);
-    let zoom = |cx: &mut HeadlessAppContext, ws: &Entity<Workspace>| {
+    let zoom = |cx: &mut HeadlessAppContext, ws: &Entity<SessionView>| {
         cx.update(|cx| ws.read(cx).trace_state().zoom())
     };
 
@@ -2131,7 +2134,7 @@ pub(crate) fn reading_a_node(mut cx: HeadlessAppContext) {
         assert_eq!(value_of(&mut cx, handle, "trace-find-place"), place);
         assert_eq!(chosen(&mut cx, &ws), Some(hit), "{place}");
         cx.update_window(handle.into(), |_, _, cx| {
-            ws.update(cx, Workspace::next_trace_hit);
+            ws.update(cx, SessionView::next_trace_hit);
         })
         .unwrap();
         render(&mut cx, handle);
@@ -2389,7 +2392,7 @@ pub(crate) fn asides_far_search_and_gone(mut cx: HeadlessAppContext) {
 // ── One walk, one selection ───────────────────────────────────────────
 
 /// The stop the pane holds (shown or not), as the trace's walk has it.
-fn pane_stop(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> Stop {
+fn pane_stop(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> Stop {
     cx.update(|cx| {
         let ws = ws.read(cx);
         let key = ws.pane_shown().expect("a stop in the pane");
@@ -2404,7 +2407,7 @@ fn pane_stop(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> Stop {
 
 /// The pane's stop and the plane's choice are one: the node chosen is the
 /// card drawn for the stop, and the stop chosen is it. The stop, for more.
-fn one_selection(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> Stop {
+fn one_selection(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> Stop {
     let stop = pane_stop(cx, ws);
     cx.update(|cx| {
         let state = ws.read(cx).trace_state();
@@ -2848,7 +2851,7 @@ fn updated_turn() -> Vec<Beat> {
 
 /// A session of two turns this launch ran: a short one, then one whose
 /// request was sent another system prompt and tool set.
-fn prompt_session(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Entity<Workspace>) {
+fn prompt_session(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Entity<SessionView>) {
     let mut ws = None;
     let handle = open(cx, 1440., repo(), &mut ws);
     let ws = ws.unwrap();
@@ -2869,7 +2872,7 @@ fn prompt_session(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Entity<Wo
 fn open_node(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
-    ws: &Entity<Workspace>,
+    ws: &Entity<SessionView>,
     turn: usize,
     id: NodeId,
 ) {
@@ -2883,7 +2886,7 @@ fn open_node(
 }
 
 /// The id of the Prompt node of turn `turn` (from 0).
-fn prompt_of(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>, turn: usize) -> NodeId {
+fn prompt_of(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>, turn: usize) -> NodeId {
     cx.update(|cx| {
         let trace = ws.read(cx).conversation.trace();
         trace.turns[turn]
@@ -3480,7 +3483,7 @@ pub(crate) fn nudge_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 
 /// Two turns, and between them the model switched and the web search tool
 /// turned off: drawn after the end of the turn they followed.
-fn settings_session(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Entity<Workspace>) {
+fn settings_session(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Entity<SessionView>) {
     let mut ws = None;
     let handle = open(cx, 1440., repo(), &mut ws);
     let ws = ws.unwrap();
@@ -3889,7 +3892,7 @@ fn recorded_session(
     cx: &mut HeadlessAppContext,
     width: f32,
     height: f32,
-) -> (WindowHandle<Root>, Entity<Workspace>) {
+) -> (WindowHandle<Root>, Entity<SessionView>) {
     let mut scratch = agent::turn::Transcript::new();
     let t0 = Instant::now();
     scratch.set_clock_origin(

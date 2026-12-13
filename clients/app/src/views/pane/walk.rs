@@ -11,11 +11,11 @@
 
 use std::rc::Rc;
 
-use agent::turn::trace::{stop_place, Opens, Outcome, StepRef, Stop};
+use agent::turn::trace::{stop_place, Outcome, Stop};
 use gpui_kit::{Context, ScrollHandle, Window};
 
 use super::{StepKey, Tab};
-use crate::views::Workspace;
+use crate::views::SessionView;
 
 /// The conversation's stops, a turn at a time.
 pub(in crate::views) struct Walk {
@@ -93,43 +93,6 @@ pub(super) struct Walked {
     found: Option<(StepKey, Option<usize>)>,
 }
 
-impl StepKey {
-    /// What the pane shows for `stop`.
-    #[must_use]
-    pub fn of_stop(stop: &Stop) -> Self {
-        match &stop.opens {
-            Opens::Step(StepRef::Call(call)) => Self::Call(call.clone()),
-            Opens::Step(StepRef::Block { turn, at }) => Self::Block(*turn, *at),
-            Opens::Page => Self::Node {
-                turn: stop.turn,
-                id: stop.node,
-            },
-            Opens::Turn => Self::Turn(stop.turn),
-        }
-    }
-
-    /// Whether this is what `stop` opens.
-    fn is(&self, stop: &Stop) -> bool {
-        match (self, &stop.opens) {
-            (Self::Call(call), Opens::Step(StepRef::Call(other))) => call == other,
-            (Self::Block(turn, at), Opens::Step(StepRef::Block { turn: of, at: was })) => {
-                turn == of && at == was
-            }
-            (Self::Node { turn, id }, Opens::Page) => *turn == stop.turn && *id == stop.node,
-            (Self::Turn(turn), Opens::Turn) => *turn == stop.turn,
-            _ => false,
-        }
-    }
-
-    /// The turn it is of.
-    const fn turn(&self) -> usize {
-        match self {
-            Self::Block(turn, _) | Self::Node { turn, .. } | Self::Turn(turn) => *turn,
-            Self::Call(call) => call.turn,
-        }
-    }
-}
-
 /// What a choice does with the pane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::views) enum Showing {
@@ -172,7 +135,7 @@ impl Choosing {
     };
 }
 
-impl Workspace {
+impl SessionView {
     /// The conversation's walk, read again only when it moved on.
     pub(in crate::views) fn walk(&mut self) -> Rc<Walk> {
         let revision = self.transcript.revision();
@@ -187,7 +150,8 @@ impl Workspace {
         }
         let mut turns = self.pane.walked.kept.clone();
         for at in turns.len()..count {
-            let Some(read) = self.pane_trace_turn(at) else {
+            let (pages, source) = self.page_reads();
+            let Some(read) = pages.trace_turn(at, &source) else {
                 break;
             };
             let stops = Rc::new(read.walk());
@@ -334,7 +298,7 @@ impl Workspace {
     /// The page of turn `turn`, which has no end yet (a block at Far): the
     /// pane shows it beside the plane.
     pub(in crate::views) fn show_turn_page(&mut self, turn: usize, cx: &mut Context<Self>) {
-        self.choose_step(StepKey::Turn(turn));
+        self.pane.choose_step(StepKey::Turn(turn));
         self.show_pane(Tab::Steps, cx);
     }
 
@@ -361,7 +325,7 @@ impl Workspace {
             self.choose_stop(&stop, Choosing::OPEN, Some(window), cx);
         } else {
             self.trace.choose(None);
-            self.choose_step(key);
+            self.pane.choose_step(key);
             self.open_pane(Tab::Steps, window, cx);
         }
     }
@@ -381,11 +345,11 @@ impl Workspace {
         let key = StepKey::of_stop(stop);
         self.trace.choose_stop(stop, how.caption || stop.rides());
         if how.rail {
-            self.rail_marks(stop.turn);
+            self.rail.mark(stop.turn);
         }
         match how.pane {
             Showing::Open | Showing::Show => {
-                self.choose_step(key);
+                self.pane.choose_step(key);
                 match window.filter(|_| how.pane == Showing::Open) {
                     Some(window) => self.open_pane(Tab::Steps, window, cx),
                     None => self.show_pane(Tab::Steps, cx),

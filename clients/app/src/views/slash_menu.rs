@@ -22,7 +22,7 @@ use gpui_kit::{
 };
 
 use super::palette::marked;
-use super::{composer_list, Workspace};
+use super::{composer_list, SessionView};
 use crate::palette::{matching, Entry, Group, Row, Scope};
 use crate::theme::{tokens, Slot, Tokens, Type as _};
 
@@ -80,7 +80,7 @@ fn with_command(text: &str, command: &str) -> String {
     format!("{command}{}", rest.trim_start())
 }
 
-impl Workspace {
+impl SessionView {
     /// The list is up: the caret is in a command word that something matches.
     #[must_use]
     pub fn slash_open(&self) -> bool {
@@ -114,7 +114,7 @@ impl Workspace {
     /// Whether the list may come up now: nothing else is over the composer
     /// and no question waits.
     fn slash_free(&self) -> bool {
-        self.palette.is_none() && !self.files_open() && self.conversation.waiting.is_none()
+        !self.palette.is_open() && !self.files_open() && self.conversation.waiting.is_none()
     }
 
     /// Bring the list up for the word the caret is in.
@@ -240,9 +240,9 @@ impl Workspace {
 /// The list over the composer, while it is up.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
-    ws: &Workspace,
+    ws: &SessionView,
     window: &Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
     let menu = ws
         .composer
@@ -267,7 +267,7 @@ fn row_of(
     at: usize,
     focused: bool,
     t: &Tokens,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let right = match row.group {
         Group::Skills => Some("Skill".to_string()),

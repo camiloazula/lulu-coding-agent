@@ -10,23 +10,25 @@
 //! |---|---|---|
 //! | `long-file`: a file over 800 lines, tests included | file | 1 |
 //! | `wide-struct`: a struct with more than 20 named fields | `file:Type` | fields |
-//! | `foreign-impl`: an inherent `impl` outside the file declaring the type | `package::Type` | files |
+//! | `foreign-impl`: an inherent `impl` outside the file declaring the type, except in a file that alone in the package declares a part the type holds by value: a struct with named fields, or an enum, in one of its named fields (read through `Option`, `Vec` and `Box` only); a type declared twice in the package has no part | `package::Type` | files |
 //! | `duplicate-file-name`: a file name used twice in a package, but [`SHARED_FILE_NAMES`] | `package::name.rs` | files |
 //! | `duplicate-type-name`: a struct, enum, union or trait name declared in two files of a package | `package::Name` | files |
 //! | `audit-tag`: an audit tag, `C`, `H`, `M` or `L` and a number in brackets | file | tags |
 //! | `rule-number`: a rule number in a name (`r11_feedback`, `mod r12`, `r11.rs`) | file | names |
 //! | `string-error`: a function visible beyond its module (or a method of a visible trait) with `Result<_, String>` in its signature | file | functions |
 //! | `raw-key`: a key matched outside `clients/app/src/keymap.rs` | file | reads |
+//! | `mutable-draw`: a function or method of `clients/app` that returns an element (`IntoElement`, `Element`, `AnyElement`, `AnyView`, `Div`, `Stateful`, also in an `Option` or a `Vec`) and takes `&mut` (`&mut self` too) a type the package writes `impl Render for`, or an alias of one; but the `render` of `impl Render` and `impl RenderOnce` | file | functions |
 //! | `poison-recovery`: a poisoned lock taken back by hand | file | sites |
 //! | `char-boundary`: an `is_char_boundary` call | file | calls |
 //! | `inner-allow`: an inner `#![allow(…)]` | file | attributes |
 //! | `expect-<lint>`: a limit silenced with an `expect` or `allow` (also inside `cfg_attr`) | file | lints |
 //!
-//! `foreign-impl`, `duplicate-*`, `string-error` and `raw-key` read production
-//! code only: not a test file and not a `#[cfg(test)]` item. A test file is
-//! one the source scans' rule names (`src/source_scan.rs`: `tests.rs`,
-//! `*_tests.rs`, under a `tests` or `*_tests` folder), `#![cfg(test)]`, the
-//! file of an out-of-line `#[cfg(test)] mod`, or in the folder of one.
+//! `foreign-impl`, `duplicate-*`, `string-error`, `raw-key` and
+//! `mutable-draw` read production code only: not a test file and not a
+//! `#[cfg(test)]` item. A test file is one the source scans' rule names
+//! (`src/source_scan.rs`: `tests.rs`, `*_tests.rs`, under a `tests` or
+//! `*_tests` folder), `#![cfg(test)]`, the file of an out-of-line
+//! `#[cfg(test)] mod`, or in the folder of one.
 //! The other rules count test code too.
 //!
 //! `UPDATE_CODE_STANDARD=1 cargo test -p lulu --test code_standard` rewrites
@@ -77,6 +79,9 @@ const SHARED_FILE_NAMES: &[&str] = &["mod.rs", "lib.rs", "main.rs", "tests.rs", 
 /// The one file that may match raw keys.
 const KEYMAP: &str = "clients/app/src/keymap.rs";
 
+/// The package whose drawing functions `mutable-draw` reads.
+const APP: &str = "clients/app";
+
 /// A Rust file, its path and package folder relative to the repository root,
 /// with `/` between folders.
 pub(crate) struct SourceFile {
@@ -97,7 +102,12 @@ struct FileReport {
     test_only: bool,
     test_modules: Vec<TestModule>,
     declared: Vec<String>,
+    parts: Vec<String>,
     inherent_impls: Vec<String>,
+    held: Vec<(String, Vec<String>)>,
+    renders: Vec<String>,
+    mutable_draws: Vec<Vec<String>>,
+    aliases: Vec<(String, String)>,
 }
 
 /// What the scan found: the rows, and the files behind each package-wide row.
@@ -190,6 +200,11 @@ pub(crate) fn observe(files: &[SourceFile]) -> Result<Observed, Vec<String>> {
         for (rule, key, count) in &report.rows {
             observed.rows.insert((rule.clone(), key.clone()), *count);
         }
+    }
+    for (key, count) in mutable_draws(&parsed) {
+        observed
+            .rows
+            .insert(("mutable-draw".to_string(), key), count);
     }
     for (rule, key, involved) in package_rows(&parsed) {
         observed
@@ -294,14 +309,19 @@ fn file_report(file: &SourceFile) -> Result<FileReport, String> {
     // files only their code names as test code.
     let test_file = is_test_file(Path::new(&file.path));
     let facts = items::facts(&syntax, test_file);
-    let app_production = file.package == "clients/app" && !test_file && file.path != KEYMAP;
+    let app_production = file.package == APP && !test_file && file.path != KEYMAP;
     let counts = tokens::count(&stream, app_production);
     let mut report = FileReport {
         production: !test_file,
         test_only: facts.test_only,
         test_modules: facts.test_modules,
         declared: facts.declared,
+        parts: facts.parts,
         inherent_impls: facts.inherent_impls,
+        held: facts.held,
+        renders: facts.renders,
+        mutable_draws: facts.mutable_draws,
+        aliases: facts.aliases,
         ..FileReport::default()
     };
     let mut row = |rule: &str, count: usize| {
@@ -363,6 +383,55 @@ pub(crate) fn audit_tags(text: &str) -> usize {
         .count()
 }
 
+/// The `mutable-draw` rows, `(file, functions)`, over the production files of
+/// [`APP`]: a function or method that draws takes no view by `&mut`, so that
+/// drawing reads what an update wrote. A `type` alias the package declares is
+/// read as the type it names.
+fn mutable_draws(parsed: &[(&SourceFile, FileReport)]) -> Vec<(String, usize)> {
+    let app: Vec<(&SourceFile, &FileReport)> = parsed
+        .iter()
+        .filter(|(file, report)| file.package == APP && report.production)
+        .map(|(file, report)| (*file, report))
+        .collect();
+    let aliases: BTreeMap<&str, &str> = app
+        .iter()
+        .flat_map(|(_, report)| &report.aliases)
+        .map(|(alias, aliased)| (alias.as_str(), aliased.as_str()))
+        .collect();
+    let views: BTreeSet<&str> = app
+        .iter()
+        .flat_map(|(_, report)| &report.renders)
+        .map(|name| resolve(&aliases, name))
+        .collect();
+    app.iter()
+        .map(|(file, report)| {
+            let count = report
+                .mutable_draws
+                .iter()
+                .filter(|taken| {
+                    taken
+                        .iter()
+                        .any(|name| views.contains(resolve(&aliases, name)))
+                })
+                .count();
+            (file.path.clone(), count)
+        })
+        .filter(|(_, count)| *count > 0)
+        .collect()
+}
+
+/// The type `name` stands for, through `aliases`; bounded, so that an alias
+/// cycle ends.
+fn resolve<'a>(aliases: &BTreeMap<&'a str, &'a str>, mut name: &'a str) -> &'a str {
+    for _ in 0..=aliases.len() {
+        match aliases.get(name) {
+            Some(aliased) => name = aliased,
+            None => break,
+        }
+    }
+    name
+}
+
 /// The package-wide rows over production files, each `(rule, key, files)`:
 /// `foreign-impl`, `duplicate-file-name` and `duplicate-type-name`.
 fn package_rows(parsed: &[(&SourceFile, FileReport)]) -> Vec<(String, String, Vec<String>)> {
@@ -388,12 +457,41 @@ fn package_rows(parsed: &[(&SourceFile, FileReport)]) -> Vec<(String, String, Ve
                 homes.entry(declared).or_default().insert(&file.path);
             }
         }
+        let mut held: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        let mut parts: BTreeSet<&str> = BTreeSet::new();
+        for (_, report) in &files {
+            for (whole, fields) in &report.held {
+                held.entry(whole)
+                    .or_default()
+                    .extend(fields.iter().map(String::as_str));
+            }
+            parts.extend(report.parts.iter().map(String::as_str));
+        }
+        // One declaration of a name, in `path`.
+        let alone_in = |name: &str, path: &str| {
+            homes
+                .get(name)
+                .is_some_and(|home| home.len() == 1 && home.contains(path))
+        };
+        // A file that alone declares a struct with named fields, or an enum,
+        // that the target holds in a field holds one of its parts, and may
+        // tie the part to the whole. A target declared twice in the package
+        // exempts nothing: which of the two holds the part is not known.
+        let holds_a_part = |target: &str, path: &str| {
+            homes.get(target).is_some_and(|home| home.len() == 1)
+                && held.get(target).is_some_and(|fields| {
+                    fields
+                        .iter()
+                        .any(|field| parts.contains(field) && alone_in(field, path))
+                })
+        };
         let mut foreign: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
         for (file, report) in &files {
             for target in &report.inherent_impls {
                 if homes
                     .get(target.as_str())
                     .is_some_and(|home| !home.contains(file.path.as_str()))
+                    && !holds_a_part(target, &file.path)
                 {
                     foreign.entry(target).or_default().insert(&file.path);
                 }

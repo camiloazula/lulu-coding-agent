@@ -2,8 +2,9 @@
 //! after the other, and the cursor that Back and Forward move along it, as a
 //! browser's does.
 //!
-//! No window types here: the shell keeps a `History<u64>` of its slots' keys
-//! and this is the logic that does not need a window to be tested.
+//! No window types here: the shell keeps a `History<u64>` of its open
+//! sessions' keys and this is the logic that does not need a window to be
+//! tested.
 
 /// Which way along the history.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

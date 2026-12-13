@@ -15,7 +15,7 @@ use gpui_kit::{px, size, AppContext as _, Entity, HeadlessAppContext, WindowHand
 use lulu_app::facts::Facts;
 use lulu_app::scene::{self, Scene, Tool};
 use lulu_app::views::run_line::{Look, HEIGHT};
-use lulu_app::views::{Shell, Tab, View, Workspace};
+use lulu_app::views::{SessionView, Shell, Tab, View};
 
 use super::boards::{capture, play, read, read_end, repo, text, thought, wait, Beat};
 use super::cards::{approval, SHELL_RS};
@@ -28,7 +28,7 @@ fn window(
     width: f32,
     still: bool,
     rows: Vec<lulu_app::sessions::SessionRow>,
-) -> (WindowHandle<Root>, Entity<Workspace>, Entity<Shell>) {
+) -> (WindowHandle<Root>, Entity<SessionView>, Entity<Shell>) {
     let model: agent::ModelRef = "omlx:nemotron-3.5-lightning".parse().unwrap();
     let facts = Facts::new(agent::Config::default(), Some(model));
     let folder = repo();
@@ -36,7 +36,7 @@ fn window(
     let handle = cx
         .open_window(size(px(width), px(900.)), |window, cx| {
             let workspace = cx.new(|cx| {
-                let mut ws = Workspace::new(None, None, facts, folder, window, cx);
+                let mut ws = SessionView::new(None, None, facts, folder, window, cx);
                 if still {
                     ws.hold_clock_still();
                 }
@@ -69,7 +69,7 @@ fn line(
     handle: WindowHandle<Root>,
     shell: &Entity<Shell>,
 ) -> (Look, gpui_kit::Bounds<gpui_kit::Pixels>) {
-    let look = cx.update(|cx| shell.read(cx).run_line().read(cx).shown());
+    let look = cx.update(|cx| shell.read(cx).views().run_line().read(cx).shown());
     let bounds = cx
         .update_window(handle.into(), |_, window, _| {
             window.find("run-line").bounds()
@@ -285,7 +285,7 @@ pub(crate) fn failed_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     assert_over_the_rule(bounds, sidebar, 1100. - sidebar);
     assert_drawn_over_the_rule(&mut cx, handle, look, sidebar, 1100. - sidebar, false);
     assert_eq!(
-        cx.update(|cx| shell.read(cx).run_line().read(cx).wakes_at()),
+        cx.update(|cx| shell.read(cx).views().run_line().read(cx).wakes_at()),
         None,
         "a held clock is never woken"
     );
@@ -478,12 +478,12 @@ pub(crate) fn the_toggles_answer_while_a_turn_runs(mut cx: HeadlessAppContext) {
     assert!(!cx.update(|cx| ws.read(cx).pane_open()), "and closes");
     click(&mut cx, "sidebar-toggle");
     assert!(
-        cx.update(|cx| shell.read(cx).sidebar_hidden()),
+        cx.update(|cx| shell.read(cx).dock().is_hidden()),
         "the sidebar hides"
     );
     click(&mut cx, "show-sidebar");
     assert!(
-        !cx.update(|cx| shell.read(cx).sidebar_hidden()),
+        !cx.update(|cx| shell.read(cx).dock().is_hidden()),
         "and shows"
     );
 
@@ -503,12 +503,12 @@ pub(crate) fn the_toggles_answer_while_a_turn_runs(mut cx: HeadlessAppContext) {
     );
     click(&mut cx, "sidebar-toggle");
     assert!(
-        cx.update(|cx| shell.read(cx).sidebar_hidden()),
+        cx.update(|cx| shell.read(cx).dock().is_hidden()),
         "the sidebar hides (waiting)"
     );
     click(&mut cx, "show-sidebar");
     assert!(
-        !cx.update(|cx| shell.read(cx).sidebar_hidden()),
+        !cx.update(|cx| shell.read(cx).dock().is_hidden()),
         "and shows (waiting)"
     );
 }
@@ -536,7 +536,7 @@ pub(crate) fn the_red_goes_out_and_the_line_follows_the_front(mut cx: HeadlessAp
             let model: agent::ModelRef = "omlx:nemotron-3.5-lightning".parse().unwrap();
             let facts = Facts::new(agent::Config::default(), Some(model));
             let folder = super::boards::repo_dir();
-            let b = cx.new(|cx| Workspace::new(None, None, facts, folder.clone(), window, cx));
+            let b = cx.new(|cx| SessionView::new(None, None, facts, folder.clone(), window, cx));
             shell.update(cx, |shell, cx| {
                 shell.adopt(b.clone(), folder, window, cx);
                 shell.switch_to(0, window, cx);
@@ -556,10 +556,10 @@ pub(crate) fn the_red_goes_out_and_the_line_follows_the_front(mut cx: HeadlessAp
     }
     render(&mut cx, handle);
     assert_eq!(line(&mut cx, handle, &shell).0, Look::Failed, "a's red");
-    let goes_out = cx.update(|cx| a.read(cx).signal_goes_out_at());
+    let goes_out = cx.update(|cx| a.read(cx).ticker().goes_out_at());
     assert!(goes_out.is_some());
     assert_eq!(
-        cx.update(|cx| shell.read(cx).run_line().read(cx).wakes_at()),
+        cx.update(|cx| shell.read(cx).views().run_line().read(cx).wakes_at()),
         goes_out
     );
 
@@ -569,12 +569,12 @@ pub(crate) fn the_red_goes_out_and_the_line_follows_the_front(mut cx: HeadlessAp
     cx.advance_clock(five);
     cx.settle();
     assert_eq!(
-        cx.update(|cx| shell.read(cx).run_line().read(cx).shown()),
+        cx.update(|cx| shell.read(cx).views().run_line().read(cx).shown()),
         Look::Nothing,
         "the wake drew the line without its red"
     );
     assert_eq!(
-        cx.update(|cx| shell.read(cx).run_line().read(cx).wakes_at()),
+        cx.update(|cx| shell.read(cx).views().run_line().read(cx).wakes_at()),
         None,
         "the wake forgot its moment"
     );
@@ -607,9 +607,13 @@ pub(crate) fn the_red_goes_out_and_the_line_follows_the_front(mut cx: HeadlessAp
     .unwrap();
     cx.settle();
     render(&mut cx, handle);
-    assert_eq!(cx.update(|cx| shell.read(cx).open_count()), 0, "all closed");
+    assert_eq!(
+        cx.update(|cx| shell.read(cx).sessions().count()),
+        0,
+        "all closed"
+    );
     assert!(
-        !cx.update(|cx| shell.read(cx).run_line().read(cx).follows()),
+        !cx.update(|cx| shell.read(cx).views().run_line().read(cx).follows()),
         "the line holds no session"
     );
     assert!(
@@ -640,13 +644,13 @@ struct Cost {
 fn cost(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
-    ws: &Entity<Workspace>,
+    ws: &Entity<SessionView>,
     shell: &Entity<Shell>,
     frames: u32,
     hz: u32,
 ) -> Cost {
-    let line_entity = cx.update(|cx| shell.read(cx).run_line().clone());
-    let mark_entity = cx.update(|cx| shell.read(cx).live_mark().clone());
+    let line_entity = cx.update(|cx| shell.read(cx).views().run_line().clone());
+    let mark_entity = cx.update(|cx| shell.read(cx).views().live_mark().clone());
     let counts = |cx: &mut HeadlessAppContext| {
         cx.update(|cx| {
             (
@@ -737,7 +741,7 @@ pub(crate) fn only_the_line_asks_for_frames(mut cx: HeadlessAppContext) {
     play(&mut cx, handle, &ws, reading());
     render(&mut cx, handle);
     assert!(
-        cx.update(|cx| ws.read(cx).is_looking()),
+        cx.update(|cx| ws.read(cx).attention().is_looking()),
         "in front of the active window"
     );
     assert_eq!(line(&mut cx, handle, &shell).0, Look::Band);
@@ -842,10 +846,10 @@ pub(crate) fn only_the_line_asks_for_frames(mut cx: HeadlessAppContext) {
     });
     render(&mut cx, handle);
     assert_eq!(line(&mut cx, handle, &shell).0, Look::Failed);
-    let goes_out = cx.update(|cx| ws.read(cx).signal_goes_out_at());
+    let goes_out = cx.update(|cx| ws.read(cx).ticker().goes_out_at());
     assert!(goes_out.is_some());
     assert_eq!(
-        cx.update(|cx| shell.read(cx).run_line().read(cx).wakes_at()),
+        cx.update(|cx| shell.read(cx).views().run_line().read(cx).wakes_at()),
         goes_out,
         "one wake-up, at the failure's end"
     );
@@ -860,7 +864,7 @@ fn mark(
     shell: &Entity<Shell>,
 ) -> Option<lulu_app::views::live_mark::Shown> {
     render(cx, handle);
-    cx.update(|cx| shell.read(cx).live_mark().read(cx).shown().cloned())
+    cx.update(|cx| shell.read(cx).views().live_mark().read(cx).shown().cloned())
 }
 
 /// One frame of a display at 120 Hz, as the window asks for it.
@@ -878,7 +882,7 @@ fn frame(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
 fn scene_after(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
-    ws: &Entity<Workspace>,
+    ws: &Entity<SessionView>,
     shell: &Entity<Shell>,
     events: Vec<AgentEvent>,
 ) -> Scene {
@@ -1111,8 +1115,8 @@ pub(crate) fn the_live_mark_moves_with_the_clock_and_stands_still_without_it(
     // where the critter was painted.
     let slot = cx.update(|cx| ws.read(cx).live_slot());
     let at = slot.peek().expect("the line is drawn");
-    let mark_view = cx.update(|cx| shell.read(cx).live_mark().clone());
-    // The view is told it has to paint again by a notice to it.
+    let mark_view = cx.update(|cx| shell.read(cx).views().live_mark().clone());
+    // The view is told it has to paint again by a notify to it.
     let told = std::rc::Rc::new(std::cell::Cell::new(0_u32));
     let counter = told.clone();
     let _watch = cx.update(|cx| cx.observe(&mark_view, move |_, _| counter.set(counter.get() + 1)));

@@ -206,7 +206,7 @@ by default.
   drawn over the rule and the row of the strip above it (the last child of the
   column under the strip, so it is painted after the rule), so nothing moves
   when it comes or goes; it takes no press, and it spans the column from the
-  sidebar's edge to the pane's (`Workspace::column_width`); where the pane is
+  sidebar's edge to the pane's (`SessionView::column_width`); where the pane is
   the column (expanded) it spans the pane, and the sidebar
   and a pane beside the column keep their plain rule. It shows under Chat and
   under Trace alike. What it shows is the terminal's progress bar
@@ -632,7 +632,7 @@ by default.
     worktree is the unit, not the session**: another session in it, saved and
     not archived
     (`used_elsewhere`, asked of the memory capability, not of the sidebar's
-    fifty rows) or open in the window (`Shell::open_trees`, saved or not: after
+    fifty rows) or open in the window (`OpenSessions::trees`, saved or not: after
     `/clear` the agent is still in it), keeps it where it is whatever it holds,
     nothing is asked, and the notice says so (`The worktree stays: another
     session still works in it.`). Otherwise, archiving or deleting a session
@@ -761,7 +761,7 @@ by default.
     trackpad swipe reaches it as a scroll and is not.
   - **`⌃⇥` and `⌃⇧⇥` cycle the recent sessions**. The window keeps the
     open sessions in the order they were last in front, the one in front first
-    (`Shell::recent`, by the key of each session's slot, so a close or a move of
+    (`FrontHistory`, by the key of each open session, so a close or a move of
     a project does not disturb it). `⌃⇥` brings the session before this one
     to the front, across projects, and puts up the **chooser**: the overlay
     shell of §9.12, centred in the window, 420 px, a `RECENT SESSIONS`
@@ -812,9 +812,9 @@ by default.
     narrow. It closes when a session is chosen, on `esc` (a search that holds
     words has the field clear them first), on a press outside it (which
     reaches nothing under it), on its own toggle, and whenever the window
-    crosses the docking width either way (`Shell::set_width`). Choosing a
+    crosses the docking width either way (`Dock::set_width`). Choosing a
     view (Archived, By time) or `⇧⌘F` where it floats opens it on that view
-    (`Shell::show_sidebar`). `⌘1…9` counts the rows as drawn, as everywhere. A
+    (`Dock::show`). `⌘1…9` counts the rows as drawn, as everywhere. A
     floating sidebar has no edge to drag.
   - **Search finds the archived.** A result for an archived session ends its
     meta with `· archived` (`coco-mcp · 2h ago · archived`), and opening it
@@ -827,20 +827,20 @@ by default.
     (`TranscriptHit::matched`, from `quote_around`, the one matcher), never
     searched for again in the app.
 - **Centre**: the transcript (§9.4), the live area, the composer with its
-  attachments, its text and its tray, the composer at the bottom of the
-  column in every state but the empty session, whose welcome (§9.16) has it
-  in the middle of the column under a setup row, in a block 760 px wide. The
-  transcript, the live area and the composer share one measure: 760 px at
-  most (`views::MEASURE`, the welcome's block, so the composer keeps its width
-  when the first message is sent), centred in the column. In a column
+  attachments, its text and its tray, the composer at the bottom of the column
+  in every state but the empty session, whose welcome (§9.16) has it in the
+  middle of the column under a setup row, in a block 760 px wide. The
+  transcript, the live area and the composer share one measure: 760 px at most
+  (`views::column::MEASURE`, the welcome's block, so the composer keeps its
+  width when the first message is sent), centred in the column. In a column
   narrower than 760 px and its two margins nothing is capped: the composer's
   side margin (16 px, `COLUMN_MARGIN`) in from the column's left edge, as
-  before. The same holds under the Trace view (§16): the plane takes the
-  whole column, but the composer under it is capped at 760 px and centred in
-  the column, as under the transcript, so the box does not change width when
-  the view is switched. The message's bubble, the work row, the answer, the steps, the
-  live area and the composer's box start on the same line
-  (`views::column_side`), at every window width. The live area and the
+  before. The same holds under the Trace view (§16): the plane takes the whole
+  column, but the composer under it is capped at 760 px and centred in the
+  column, as under the transcript, so the box does not change width when the
+  view is switched. The message's bubble, the work row, the answer, the steps,
+  the live area and the composer's box start on the same line
+  (`views::column::column_side`), at every window width. The live area and the
   composer's box end on the same line too; the transcript's rows end at the
   same place, or earlier, at the turn rail's gutter (66 px from the column's
   right edge at the default text size, more with the text:
@@ -930,11 +930,11 @@ Widths: the window is 680 px wide at least (and 640 high): the transcript's
 The sidebar is 260 px or as its edge was dragged (200 to 420 px), or hidden
 with `⌘B`, and floats where it does not dock (above). The pane is beside the
 session when it is open and not expanded, at every window width
-(`Workspace::pane_beside`), as wide as it was dragged, less what the transcript
+(`SessionView::pane_beside`), as wide as it was dragged, less what the transcript
 needs for its 360 px, never under 320; only Expand Side Panel puts it in the
 session's place. The tray and the composer measure the centre column, the
 window less the docked sidebar and a pane beside it
-(`Workspace::column_width`): the tray drops the profile when the column is
+(`SessionView::column_width`): the tray drops the profile when the column is
 under 760 px and shortens the model to its short name under
 620 px (`agent::present::short_model_name`: the last path component of its
 id, cut at its first `-` or `:`, as the TUI's status row does), so a pane

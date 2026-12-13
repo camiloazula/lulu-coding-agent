@@ -9,12 +9,10 @@ use std::time::Duration;
 use agent::capabilities_core::{SessionMeta, SlashOutcome, SEARCH_SCOPE};
 use agent::commands::Builtin;
 use agent::AgentOp;
-use gpui_kit::{
-    App, AppContext as _, Context, Entity, Focusable as _, KeyDownEvent, WeakEntity, Window,
-};
+use gpui_kit::{App, AppContext as _, Context, Entity, Focusable as _, KeyDownEvent, Window};
 
 use super::palette::{Palette, PaletteEvent};
-use super::{help, settings, Which, Workspace};
+use super::{help, settings, SessionView, Which};
 use crate::catalog::Catalog;
 use crate::help::Section as HelpSection;
 use crate::keymap::{Act, Do};
@@ -24,11 +22,11 @@ use crate::sections::{opens_settings, Section};
 /// How long the filter waits after a keystroke before it searches transcripts.
 const SEARCH_PAUSE: Duration = Duration::from_millis(150);
 
-impl Workspace {
+impl SessionView {
     /// The palette, while it is open.
     #[must_use]
     pub fn palette(&self) -> Option<&Entity<Palette>> {
-        self.palette.as_ref()
+        self.palette.shown()
     }
 
     /// What the composer holds.
@@ -58,7 +56,7 @@ impl Workspace {
     /// Give the palette the saved sessions of every workspace; for a
     /// scripted window.
     pub fn set_all_sessions(&mut self, sessions: Vec<SessionMeta>, cx: &mut Context<Self>) {
-        self.all_sessions = sessions;
+        self.palette.set_sessions(sessions);
         self.refresh_palette(cx);
     }
 
@@ -85,8 +83,7 @@ impl Workspace {
     /// cannot be read here, since the palette opens inside the shell's own
     /// update.
     pub(super) fn set_pinned(&mut self, pinned: Option<bool>, cx: &mut Context<Self>) {
-        if self.pinned != pinned {
-            self.pinned = pinned;
+        if self.palette.set_pinned(pinned) {
             self.refresh_palette(cx);
         }
     }
@@ -124,9 +121,10 @@ impl Workspace {
             &crate::settings::home_label(),
             self.settings_front(),
         );
-        let now = self.clock.now_utc();
+        let now = self.ticker.clock().now_utc();
         let whens = self
-            .all_sessions
+            .palette
+            .sessions()
             .iter()
             .map(|meta| {
                 (
@@ -140,8 +138,8 @@ impl Workspace {
                 &catalog,
                 &values,
                 &settings,
-                &self.all_sessions,
-                self.pinned,
+                self.palette.sessions(),
+                self.palette.pinned(),
             ),
             whens,
         )
@@ -150,7 +148,7 @@ impl Workspace {
     /// Open the palette over the window (`⌘K`); the sessions it lists are
     /// read again each time.
     pub fn open_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.palette.is_some() {
+        if self.palette.is_open() {
             return;
         }
         // One overlay at a time: the palette takes the place of a popover or
@@ -158,15 +156,15 @@ impl Workspace {
         self.close_popover_keeping_focus(cx);
         let (entries, whens) = self.palette_entries(cx);
         let palette = cx.new(|cx| Palette::new(entries, whens, window, cx));
-        self.palette_events = Some(cx.subscribe_in(&palette, window, Self::on_palette_event));
-        self.palette = Some(palette);
+        let events = cx.subscribe_in(&palette, window, Self::on_palette_event);
+        self.palette.opened(palette, events);
         self.refresh_all_sessions(cx);
         cx.notify();
     }
 
     /// Hand the open palette what it lists now.
     fn refresh_palette(&mut self, cx: &mut Context<Self>) {
-        let Some(palette) = self.palette.clone() else {
+        let Some(palette) = self.palette.shown().cloned() else {
             return;
         };
         let (entries, whens) = self.palette_entries(cx);
@@ -177,45 +175,44 @@ impl Workspace {
     /// typing has paused, through the memory capability's search; the
     /// palette shows what it finds under Sessions.
     fn search_transcripts(&mut self, query: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.search = None;
+        self.palette.search(None);
         let Some(link) = self.link.clone() else {
             return;
         };
         if query.trim().is_empty() {
             return;
         }
-        self.search = Some(cx.spawn_in(window, async move |this, cx| {
-            cx.background_executor().timer(SEARCH_PAUSE).await;
-            let memory = Arc::clone(&link.memory);
-            let wanted = query.clone();
-            let found = link
-                .bridge
-                .run(async move {
-                    memory
-                        .search_transcripts(&wanted, listing::FOUND_SESSIONS)
-                        .await
-                })
-                .await;
-            let Ok(hits) = found else {
-                return;
-            };
-            let _ = this.update(cx, |ws, cx| {
-                if let Some(palette) = ws.palette.clone() {
-                    let quotes = hits
-                        .into_iter()
-                        .map(|hit| (hit.meta.id, hit.quote))
-                        .collect();
-                    palette.update(cx, |palette, cx| palette.set_quotes(&query, quotes, cx));
-                }
-            });
-        }));
+        self.palette
+            .search(Some(cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(SEARCH_PAUSE).await;
+                let memory = Arc::clone(&link.memory);
+                let wanted = query.clone();
+                let found = link
+                    .bridge
+                    .run(async move {
+                        memory
+                            .search_transcripts(&wanted, listing::FOUND_SESSIONS)
+                            .await
+                    })
+                    .await;
+                let Ok(hits) = found else {
+                    return;
+                };
+                let _ = this.update(cx, |ws, cx| {
+                    if let Some(palette) = ws.palette.shown().cloned() {
+                        let quotes = hits
+                            .into_iter()
+                            .map(|hit| (hit.meta.id, hit.quote))
+                            .collect();
+                        palette.update(cx, |palette, cx| palette.set_quotes(&query, quotes, cx));
+                    }
+                });
+            })));
     }
 
     /// Take the palette away and give the composer the keyboard back.
     pub(super) fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.palette = None;
-        self.palette_events = None;
-        self.search = None;
+        self.palette.close();
         self.composer
             .editor
             .update(cx, |state, cx| state.focus(window, cx));
@@ -229,7 +226,7 @@ impl Workspace {
     /// opens over all of them and takes the keyboard, so one left up would be
     /// stranded behind it.
     pub(in crate::views) fn close_overlays(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.palette.is_some() {
+        if self.palette.is_open() {
             self.close_palette(window, cx);
         }
         self.close_slash(cx);
@@ -437,7 +434,7 @@ impl Workspace {
                 ws.notice(said.unwrap_or_else(|why| why), cx);
                 if named {
                     // The sidebar lists the session again, under its name.
-                    ws.saves += 1;
+                    ws.listed.saved_again();
                     cx.notify();
                 }
             });
@@ -565,7 +562,7 @@ impl Workspace {
             }
             // The palette, the `/` list, then the popover, then the pane, then the session
             // and last the window (§6, §13).
-            Act::CloseTop if self.palette.is_some() => self.close_palette(window, cx),
+            Act::CloseTop if self.palette.is_open() => self.close_palette(window, cx),
             Act::CloseTop if self.slash_open() => self.close_slash(cx),
             Act::CloseTop if self.meter_card_open() => self.close_meter_card(cx),
             Act::CloseTop if self.files_open() => self.close_files(cx),
@@ -649,13 +646,13 @@ impl Workspace {
     /// Whether the window is asking whether to close a session or a workspace.
     fn shell_asks(&self, cx: &Context<Self>) -> bool {
         self.shell()
-            .is_some_and(|shell| shell.read(cx).is_asking_to_close())
+            .is_some_and(|shell| shell.read(cx).closing().is_up())
     }
 
     /// Ask the window this session is one of to do `act`, once this update is
     /// over (it updates the sessions, this one among them).
     pub(super) fn ask_shell(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(shell) = self.shell.as_ref().and_then(WeakEntity::upgrade) else {
+        let Some(shell) = self.shell() else {
             self.unavailable(&act.name(), cx);
             return;
         };
@@ -671,7 +668,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(shell) = self.shell.as_ref().and_then(WeakEntity::upgrade) else {
+        let Some(shell) = self.shell() else {
             self.unavailable("Sessions", cx);
             return;
         };
@@ -712,7 +709,7 @@ impl Workspace {
     ) {
         let keystroke = &event.keystroke;
         let modifiers = keystroke.modifiers;
-        if self.palette.is_some() || modifiers.control || modifiers.alt || modifiers.platform {
+        if self.palette.is_open() || modifiers.control || modifiers.alt || modifiers.platform {
             return;
         }
         if keystroke.key_char.as_deref() != Some("?") {

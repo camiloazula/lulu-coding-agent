@@ -149,7 +149,7 @@ lulu's own log when `logger.enabled` is on in the config
 | | Built | Tested | Audited (`just deny`, `just notices`) |
 |---|---|---|---|
 | macOS (`aarch64-apple-darwin`; `x86_64-apple-darwin` is audited only) | everything, `lulu` and the app | everything: `just verify`, the screenshot boards, the bundle | yes |
-| Linux (`x86_64-unknown-linux-gnu`) | everything, `lulu` and the app | clippy and every test (`just lint`, `just test`) | yes |
+| Linux (`x86_64-unknown-linux-gnu`) | everything, `lulu` and the app | clippy and every test (`just lint`, `just test`); the screenshot boards are built and checked by clippy, not run | yes |
 | Windows (`x86_64-pc-windows-msvc`) | everything, `lulu` and the app, and every test | clippy only: the tests are built, not run ([#924](https://github.com/camiloazula/lulu-coding-agent/issues/924)) | yes |
 
 CI (`.github/workflows/ci.yml`) checks every pull request on all three, and

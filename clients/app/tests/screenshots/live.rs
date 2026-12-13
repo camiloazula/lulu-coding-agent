@@ -15,7 +15,7 @@ use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{px, size, AppContext as _, HeadlessAppContext};
 use lulu_app::bridge::Bridge;
-use lulu_app::views::{Env, Link, Shell, Workspace};
+use lulu_app::views::{Env, Link, SessionView, Shell};
 use lulu_app::window_state::WindowState;
 use serde_json::json;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
@@ -271,7 +271,7 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
                 let folder_path = folder.clone();
                 let ws = cx.new(|cx| {
                     let mut ws =
-                        Workspace::new(Some(link), Some(events), facts, folder, window, cx);
+                        SessionView::new(Some(link), Some(events), facts, folder, window, cx);
                     // The footer's time and the sidebar's `when` read the
                     // same on every run.
                     ws.hold_clock_still();
@@ -314,7 +314,7 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
             let state = ws.read(cx);
             !state.conversation.running()
                 && state.current.is_some()
-                && !shell.read(cx).groups()[0].saved.is_empty()
+                && !shell.read(cx).lists().groups()[0].saved.is_empty()
         });
         if done {
             break;
@@ -348,7 +348,7 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
                 .any(|block| matches!(block, Block::Stats { .. })),
             "the turn's footer"
         );
-        let saved = &shell.read(cx).groups()[0].saved;
+        let saved = &shell.read(cx).lists().groups()[0].saved;
         assert_eq!(
             saved[0].title, "say hello",
             "the saved session is listed under its first message"
@@ -455,7 +455,7 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
 fn then_choose_a_model_and_send_a_png(
     cx: &mut HeadlessAppContext,
     handle: gpui_kit::AnyWindowHandle,
-    ws: &gpui_kit::Entity<Workspace>,
+    ws: &gpui_kit::Entity<SessionView>,
     workspace: &Path,
     requests: &Arc<Mutex<Vec<String>>>,
 ) {

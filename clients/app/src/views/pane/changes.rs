@@ -23,7 +23,7 @@ use crate::icons::{Chrome, Glyph};
 use crate::review::ChangeRow;
 use crate::theme::{highlight_theme, mono, space, Slot, Tokens, Type as _};
 use crate::views::transcript::{render_diff, DiffBlock};
-use crate::views::Workspace;
+use crate::views::SessionView;
 
 use agent::turn::diff::Extent;
 
@@ -33,21 +33,21 @@ const MENU_WIDTH: f32 = 180.;
 /// The tab's body: the question of a revert, then the files.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn tab(
-    ws: &mut Workspace,
+    ws: &mut SessionView,
     _window: &mut Window,
     t: &Tokens,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> AnyElement {
-    let rows = ws.pane.rows.clone();
+    let rows = ws.pane.changes.rows().to_vec();
     if rows.is_empty() {
         return super::empty(
             "No files changed. The files this session's tools write or edit are listed here.",
             t,
         );
     }
-    let chosen = ws.pane.chosen.clone();
+    let chosen = ws.pane.changes.chosen().map(str::to_string);
     let mono = mono(cx);
-    let words = ws.filter_words().map(str::to_string);
+    let words = ws.pane.filter_words().map(str::to_string);
     let mut list = v_flex().id("changes").test_support().gap(px(2.));
     let mut shown = 0;
     // A row keeps its place in the whole list as its id, so a filter never
@@ -60,11 +60,11 @@ pub(super) fn tab(
             continue;
         }
         shown += 1;
-        let open = ws.pane.expanded.contains(&row.path);
+        let open = ws.pane.changes.is_expanded(&row.path);
         let current = chosen.as_deref() == Some(row.path.as_str());
         list = list.child(file_row(ix, row, open, current, t, cx));
         if open {
-            let diff: AnyElement = match ws.pane.diffs.get(&row.path) {
+            let diff: AnyElement = match ws.pane.changes.diff(&row.path) {
                 Some(compared) => {
                     let block = drawn(compared, t, cx);
                     div()
@@ -137,11 +137,11 @@ fn matches(path: &str, words: &str) -> bool {
 /// end of the turn. Those two act on every file, the filter or not.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn toolbar_buttons(
-    ws: &Workspace,
+    ws: &SessionView,
     t: &Tokens,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> Vec<AnyElement> {
-    let count = ws.pane.rows.len();
+    let count = ws.pane.changes.rows().len();
     if count == 0 {
         return Vec::new();
     }
@@ -153,10 +153,11 @@ pub(super) fn toolbar_buttons(
         .map_or_else(
             || div().flex_1().into_any_element(),
             |(input, query)| {
-                let place = ws.filter_words().map(|words| {
+                let place = ws.pane.filter_words().map(|words| {
                     let shown = ws
                         .pane
-                        .rows
+                        .changes
+                        .rows()
                         .iter()
                         .filter(|row| matches(&row.path, words))
                         .count();
@@ -173,13 +174,13 @@ pub(super) fn toolbar_buttons(
                     place,
                     t,
                     cx.listener(|ws, _: &gpui_kit::component::input::Escape, window, cx| {
-                        ws.clear_filter(window, cx);
+                        ws.pane.clear_filter(window, cx);
                     }),
                 )
             },
         );
     let busy = ws.pane_run_blocked();
-    let queued = ws.pane.queued.as_ref();
+    let queued = ws.pane.changes.queued();
     let revert_label = if queued.is_some_and(Queued::is_revert) {
         "Revert queued"
     } else {
@@ -228,7 +229,7 @@ fn file_row(
     open: bool,
     current: bool,
     t: &Tokens,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let t = *t;
     let colour = match row.kind {
@@ -311,7 +312,7 @@ fn file_row(
 
 /// A file's diff for the theme in force, built once.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn drawn(compared: &Compared, t: &Tokens, cx: &Context<Workspace>) -> Rc<DiffBlock> {
+fn drawn(compared: &Compared, t: &Tokens, cx: &Context<SessionView>) -> Rc<DiffBlock> {
     if let Some((dark, block)) = &*compared.drawn.borrow() {
         if *dark == t.dark {
             return block.clone();
@@ -330,20 +331,21 @@ fn drawn(compared: &Compared, t: &Tokens, cx: &Context<Workspace>) -> Rc<DiffBlo
 /// The question of a revert, over the list: what it puts back, what it would
 /// also discard, and its two buttons.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn question(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<AnyElement> {
-    let asking = ws.pane.asking.as_ref()?;
+fn question(ws: &SessionView, t: &Tokens, cx: &mut Context<SessionView>) -> Option<AnyElement> {
+    let asking = ws.pane.changes.asking()?;
     let t = *t;
     let kind_of = |path: &str| {
         ws.pane
-            .rows
+            .changes
+            .rows()
             .iter()
             .find(|row| row.path == path)
             .map(|row| row.kind)
     };
     let discards = |path: &str| {
         ws.pane
-            .diffs
-            .get(path)
+            .changes
+            .diff(path)
             .and_then(|compared| crate::review::discards(compared.outside))
     };
     let (words, confirm, warnings): (String, String, Vec<String>) = match asking {
@@ -366,14 +368,15 @@ fn question(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<A
             )
         }
         Asking::All => {
-            let count = ws.pane.rows.len();
+            let count = ws.pane.changes.rows().len();
             let words = format!(
                 "Put {count} file{} back to what the session first saw? The files it created are removed.",
                 if count == 1 { "" } else { "s" }
             );
             let warnings = ws
                 .pane
-                .rows
+                .changes
+                .rows()
                 .iter()
                 .filter_map(|row| discards(&row.path).map(|words| format!("{}: {words}", row.path)))
                 .collect();
@@ -418,7 +421,7 @@ fn question(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<A
                         true,
                         &t,
                         cx.listener(|ws, _, _, cx| {
-                            ws.pane.asking = None;
+                            ws.pane.changes.close_asking();
                             cx.notify();
                         }),
                     )),
@@ -430,17 +433,18 @@ fn question(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<A
 /// The `…` menu of a file, over the window: Open in editor (not for a file
 /// the session deleted), Revert file… (or `Revert queued`) and Copy path.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn menu(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<AnyElement> {
-    let (path, at) = ws.pane.menu.clone()?;
+fn menu(ws: &SessionView, t: &Tokens, cx: &mut Context<SessionView>) -> Option<AnyElement> {
+    let (path, at) = ws.pane.changes.menu().cloned()?;
     let t = *t;
     let kind = ws
         .pane
-        .rows
+        .changes
+        .rows()
         .iter()
         .find(|row| row.path == path)
         .map(|row| row.kind)?;
     let busy = ws.pane_run_blocked();
-    let revert_label = if ws.pane.queued.as_ref().is_some_and(Queued::is_revert) {
+    let revert_label = if ws.pane.changes.queued().is_some_and(Queued::is_revert) {
         "Revert queued"
     } else if kind == ChangeKind::Added {
         "Remove file…"
@@ -452,7 +456,7 @@ fn menu(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<AnyEl
                 label: &'static str,
                 enabled: bool,
                 danger: bool,
-                on: fn(&mut Workspace, &mut Window, &mut Context<Workspace>)| {
+                on: fn(&mut SessionView, &mut Window, &mut Context<SessionView>)| {
         let paint = if !enabled {
             t.hint
         } else if danger {
@@ -477,7 +481,7 @@ fn menu(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<AnyEl
                     .hover(move |row| row.bg(t.raised))
                     .on_click(cx.listener(move |ws, _, window, cx| {
                         cx.stop_propagation();
-                        ws.pane.menu = None;
+                        ws.pane.changes.close_menu();
                         on(ws, window, cx);
                     }))
             })

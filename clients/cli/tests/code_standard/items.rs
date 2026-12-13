@@ -1,10 +1,12 @@
 //! The rules read from a file's items, parsed with `syn`: struct sizes, the
 //! types a file declares and the inherent `impl`s it writes, the signatures
-//! that fail with a `String`, and which of its modules are test code.
+//! that fail with a `String`, the views it draws, the drawing functions and
+//! methods that take a `&mut`, its type aliases, and which of its modules are
+//! test code.
 
 use syn::{
-    Attribute, Expr, Fields, FnArg, GenericArgument, GenericParam, ImplItem, Item, Lit, Meta,
-    PathArguments, ReturnType, Signature, TraitItem, Type, TypeParamBound, Visibility,
+    Attribute, Expr, Fields, FnArg, GenericArgument, GenericParam, ImplItem, Item, ItemImpl, Lit,
+    Meta, PathArguments, ReturnType, Signature, TraitItem, Type, TypeParamBound, Visibility,
     WherePredicate,
 };
 
@@ -19,11 +21,28 @@ pub(crate) struct ItemFacts {
     pub(crate) wide_structs: Vec<(String, usize)>,
     /// The structs, enums, unions and traits production code declares.
     pub(crate) declared: Vec<String>,
+    /// The structs with named fields and the enums production code declares:
+    /// the types that may be a part. A tuple or newtype struct (`NodeId(u64)`)
+    /// is an id, and a unit struct holds nothing.
+    pub(crate) parts: Vec<String>,
     /// The types production code writes an inherent `impl` for.
     pub(crate) inherent_impls: Vec<String>,
+    /// `(struct, the types of its named fields)` for each production struct,
+    /// each type by its last name ([`held_type`]).
+    pub(crate) held: Vec<(String, Vec<String>)>,
     /// Production functions, visible beyond their module, with
     /// `Result<_, String>` in their signature.
     pub(crate) string_errors: usize,
+    /// The types production code writes `impl Render for`.
+    pub(crate) renders: Vec<String>,
+    /// For each production function or method that returns an element (but
+    /// a `render` of `impl Render` or `impl RenderOnce`), the types it takes
+    /// by `&mut`, `&mut self` as its `impl`'s type; the package's views among
+    /// them make it a `mutable-draw`.
+    pub(crate) mutable_draws: Vec<Vec<String>>,
+    /// `(alias, aliased)` for each production `type` alias of a path, by
+    /// their last names: a view taken by an alias is still a view.
+    pub(crate) aliases: Vec<(String, String)>,
     /// The file is `#![cfg(test)]`.
     pub(crate) test_only: bool,
     /// The out-of-line modules the file declares as test code.
@@ -56,20 +75,41 @@ fn walk(items: &[Item], within: &[String], in_test: bool, facts: &mut ItemFacts)
     for item in items {
         match item {
             Item::Struct(item) => {
+                let test = in_test || is_cfg_test(&item.attrs);
                 if let Fields::Named(fields) = &item.fields {
                     if fields.named.len() > MAX_FIELDS {
                         facts
                             .wide_structs
                             .push((item.ident.to_string(), fields.named.len()));
                     }
+                    if !test {
+                        let held = fields.named.iter().filter_map(|field| held_type(&field.ty));
+                        facts.held.push((item.ident.to_string(), held.collect()));
+                        facts.parts.push(item.ident.to_string());
+                    }
                 }
-                declare(facts, in_test || is_cfg_test(&item.attrs), &item.ident);
+                declare(facts, test, &item.ident);
             }
-            Item::Enum(item) => declare(facts, in_test || is_cfg_test(&item.attrs), &item.ident),
+            Item::Enum(item) => {
+                let test = in_test || is_cfg_test(&item.attrs);
+                if !test {
+                    facts.parts.push(item.ident.to_string());
+                }
+                declare(facts, test, &item.ident);
+            }
             Item::Union(item) => declare(facts, in_test || is_cfg_test(&item.attrs), &item.ident),
             Item::Trait(item) => {
                 let test = in_test || is_cfg_test(&item.attrs);
                 declare(facts, test, &item.ident);
+                if !test {
+                    for member in &item.items {
+                        if let TraitItem::Fn(method) = member {
+                            if !is_cfg_test(&method.attrs) {
+                                draw(facts, &method.sig, None);
+                            }
+                        }
+                    }
+                }
                 if !test && is_visible(&item.vis) {
                     facts.string_errors += item
                         .items
@@ -86,6 +126,16 @@ fn walk(items: &[Item], within: &[String], in_test: bool, facts: &mut ItemFacts)
                 if production && is_visible(&item.vis) && has_string_error(&item.sig) {
                     facts.string_errors += 1;
                 }
+                if production {
+                    draw(facts, &item.sig, None);
+                }
+            }
+            Item::Type(item) => {
+                if !in_test && !is_cfg_test(&item.attrs) {
+                    if let Some(aliased) = last_ident(&item.ty) {
+                        facts.aliases.push((item.ident.to_string(), aliased));
+                    }
+                }
             }
             Item::Impl(item) if item.trait_.is_none() => {
                 if in_test || is_cfg_test(&item.attrs) {
@@ -96,6 +146,7 @@ fn walk(items: &[Item], within: &[String], in_test: bool, facts: &mut ItemFacts)
                         facts.inherent_impls.push(last.ident.to_string());
                     }
                 }
+                impl_draws(item, facts);
                 facts.string_errors += item
                     .items
                     .iter()
@@ -106,6 +157,15 @@ fn walk(items: &[Item], within: &[String], in_test: bool, facts: &mut ItemFacts)
                                 && has_string_error(&method.sig))
                     })
                     .count();
+            }
+            Item::Impl(item) => {
+                if in_test || is_cfg_test(&item.attrs) {
+                    continue;
+                }
+                if trait_is(item, &["Render"]) {
+                    facts.renders.extend(last_ident(&item.self_ty));
+                }
+                impl_draws(item, facts);
             }
             Item::Mod(item) => module(item, within, in_test, facts),
             _ => {}
@@ -129,6 +189,40 @@ fn module(item: &syn::ItemMod, within: &[String], in_test: bool, facts: &mut Ite
             path: path_attribute(&item.attrs),
         }),
         None => {}
+    }
+}
+
+/// The draws of an `impl`'s methods, all but the `render` that `impl Render`
+/// and `impl RenderOnce` must write.
+fn impl_draws(item: &ItemImpl, facts: &mut ItemFacts) {
+    let drawing = trait_is(item, &["Render", "RenderOnce"]);
+    let self_name = last_ident(&item.self_ty);
+    for member in &item.items {
+        if let ImplItem::Fn(method) = member {
+            let exempt = drawing && method.sig.ident == "render";
+            if !exempt && !is_cfg_test(&method.attrs) {
+                draw(facts, &method.sig, self_name.as_deref());
+            }
+        }
+    }
+}
+
+/// Whether `item` implements a trait named, by its last name, in `names`.
+fn trait_is(item: &ItemImpl, names: &[&str]) -> bool {
+    item.trait_.as_ref().is_some_and(|(_, path, _)| {
+        path.segments
+            .last()
+            .is_some_and(|last| names.contains(&last.ident.to_string().as_str()))
+    })
+}
+
+/// Records a function that returns an element, with what it takes by `&mut`;
+/// `Self` is `self_name`.
+fn draw(facts: &mut ItemFacts, signature: &Signature, self_name: Option<&str>) {
+    if returns_element(&signature.output) {
+        facts
+            .mutable_draws
+            .push(mutable_types(signature, self_name));
     }
 }
 
@@ -273,4 +367,95 @@ fn is_string_result(path: &syn::Path) -> bool {
         && matches!(types[1], Type::Path(error) if error.path.segments.last().is_some_and(
             |last| last.ident == "String" && last.arguments.is_none()
         ))
+}
+
+/// The types an element is drawn as: a function returning one of them, also
+/// in an `Option` or a `Vec`, draws.
+const ELEMENTS: &[&str] = &[
+    "IntoElement",
+    "Element",
+    "AnyElement",
+    "AnyView",
+    "Div",
+    "Stateful",
+];
+
+/// Whether a function's result names an element ([`ELEMENTS`]).
+fn returns_element(output: &ReturnType) -> bool {
+    match output {
+        ReturnType::Type(_, returned) => names_element(returned),
+        ReturnType::Default => false,
+    }
+}
+
+fn names_element(written: &Type) -> bool {
+    match written {
+        Type::Path(path) => path.path.segments.last().is_some_and(|last| {
+            ELEMENTS.contains(&last.ident.to_string().as_str())
+                || ((last.ident == "Option" || last.ident == "Vec")
+                    && matches!(&last.arguments, PathArguments::AngleBracketed(arguments)
+                        if arguments.args.iter().any(|argument| matches!(argument,
+                            GenericArgument::Type(inner) if names_element(inner)))))
+        }),
+        Type::ImplTrait(bounds) => bounds.bounds.iter().any(|bound| {
+            matches!(bound, TypeParamBound::Trait(bound)
+                if bound.path.segments.last().is_some_and(
+                    |last| ELEMENTS.contains(&last.ident.to_string().as_str())))
+        }),
+        Type::Paren(inner) => names_element(&inner.elem),
+        Type::Group(inner) => names_element(&inner.elem),
+        _ => false,
+    }
+}
+
+/// The types a signature's parameters take by `&mut`, by their last name,
+/// `&mut self` included; `Self` is `self_name`.
+fn mutable_types(signature: &Signature, self_name: Option<&str>) -> Vec<String> {
+    signature
+        .inputs
+        .iter()
+        .filter_map(|input| {
+            let written = match input {
+                FnArg::Typed(typed) => &*typed.ty,
+                FnArg::Receiver(receiver) => &*receiver.ty,
+            };
+            match written {
+                Type::Reference(reference) if reference.mutability.is_some() => {
+                    match last_ident(&reference.elem) {
+                        Some(name) if name == "Self" => self_name.map(str::to_string),
+                        name => name,
+                    }
+                }
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+/// The type a field holds, by its last name, read through `Option`, `Vec`
+/// and `Box` only: `Dock` of `Option<Box<dock::Dock>>`, but `Rc` of
+/// `Rc<Dock>` and `Entity` of `Entity<Dock>`, for a handle holds no part.
+fn held_type(written: &Type) -> Option<String> {
+    let Type::Path(path) = written else {
+        return None;
+    };
+    let last = path.path.segments.last()?;
+    if !matches!(last.ident.to_string().as_str(), "Option" | "Vec" | "Box") {
+        return Some(last.ident.to_string());
+    }
+    match &last.arguments {
+        PathArguments::AngleBracketed(arguments) => match arguments.args.first() {
+            Some(GenericArgument::Type(inner)) => held_type(inner),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The last name of a type written as a path: `Shell` of `super::Shell`.
+fn last_ident(written: &Type) -> Option<String> {
+    match written {
+        Type::Path(path) => path.path.segments.last().map(|last| last.ident.to_string()),
+        _ => None,
+    }
 }

@@ -10,7 +10,7 @@
     reason = "each PNG written, or the skip, is reported on stderr"
 )]
 #![cfg_attr(
-    target_os = "macos",
+    unix,
     expect(
         clippy::unwrap_used,
         clippy::expect_used,
@@ -21,132 +21,132 @@
 // unwind table in a debug build.
 #![allow(linker_messages, reason = "ld notes the size of GPUI's unwind table")]
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 #[path = "screenshots/add_menu.rs"]
 mod add_menu;
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 #[path = "screenshots/commands.rs"]
 mod commands;
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 #[path = "screenshots/context.rs"]
 mod context_page;
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 #[path = "screenshots/files.rs"]
 mod files;
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 #[path = "screenshots/live.rs"]
 mod live;
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 #[path = "screenshots/markdown.rs"]
 mod markdown;
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 #[path = "screenshots/meter.rs"]
 mod meter;
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 #[path = "screenshots/overlays.rs"]
 mod overlays;
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 #[path = "screenshots/palette_help.rs"]
 mod palette_help;
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 #[path = "screenshots/review.rs"]
 mod review;
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 #[path = "screenshots/sidebar.rs"]
 mod sidebar;
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 #[path = "screenshots/viewer.rs"]
 mod viewer;
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 #[path = "screenshots/pinned.rs"]
 mod pinned;
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 #[path = "screenshots/worktrees.rs"]
 mod worktrees;
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 #[path = "screenshots/boards.rs"]
 mod boards;
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 #[path = "screenshots/golden.rs"]
 mod golden;
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 #[path = "screenshots/theme.rs"]
 mod theme;
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 #[path = "screenshots/composer.rs"]
 mod composer;
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 #[path = "screenshots/settings.rs"]
 mod settings;
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 #[path = "screenshots/appearance.rs"]
 mod appearance;
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 #[path = "screenshots/sheets.rs"]
 mod sheets;
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 #[path = "screenshots/kept.rs"]
 mod kept;
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 #[path = "screenshots/cards.rs"]
 mod cards;
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 #[path = "screenshots/sessions.rs"]
 mod sessions;
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 #[path = "screenshots/closing.rs"]
 mod closing;
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 #[path = "screenshots/projects.rs"]
 mod projects;
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 #[path = "screenshots/trace.rs"]
 mod trace;
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 #[path = "screenshots/run_line.rs"]
 mod run_line;
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 #[path = "screenshots/neurons.rs"]
 mod neurons;
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 #[path = "screenshots/welcome.rs"]
 mod welcome;
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 #[path = "screenshots/rail.rs"]
 mod rail;
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 #[path = "screenshots/terminal_tab.rs"]
 mod terminal_tab;
 
 /// `run_until_parked` with what the agent's runtime sent the window
 /// meanwhile delivered on this thread (`lulu_app::bridge::settle`): how every
 /// board waits for the window.
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 trait Settle {
     fn settle(&self);
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 impl Settle for gpui_kit::HeadlessAppContext {
     #[expect(
         clippy::disallowed_methods,
@@ -157,7 +157,7 @@ impl Settle for gpui_kit::HeadlessAppContext {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 mod macos {
     use super::{
         add_menu, appearance, boards, cards, closing, commands, composer, context_page, files,
@@ -173,7 +173,7 @@ mod macos {
     use gpui_kit::{px, size, AppContext as _, HeadlessAppContext};
     use lulu_app::facts::Facts;
     use lulu_app::sessions::SessionRow;
-    use lulu_app::views::Workspace;
+    use lulu_app::views::SessionView;
 
     fn context() -> HeadlessAppContext {
         let mut cx = HeadlessAppContext::with_platform(
@@ -264,7 +264,7 @@ mod macos {
                 size(px(lulu_app::WINDOW_SIZE.0), px(lulu_app::WINDOW_SIZE.1)),
                 |window, cx| {
                     let workspace = cx.new(|cx| {
-                        let mut ws = Workspace::new(
+                        let mut ws = SessionView::new(
                             None,
                             None,
                             facts,
@@ -359,7 +359,7 @@ mod macos {
             .open_window(size(px(1100.), px(640.)), |window, cx| {
                 let workspace = cx.new(|cx| {
                     let mut ws =
-                        Workspace::new(None, None, facts, PathBuf::from("/tmp/x"), window, cx);
+                        SessionView::new(None, None, facts, PathBuf::from("/tmp/x"), window, cx);
                     ws.begin_turn("read them", cx);
                     let mut events = vec![text(&"A line of the answer.\n\n".repeat(40))];
                     for (id, path) in [("a", "a.rs"), ("b", "b.rs"), ("c", "c.rs")] {
@@ -420,7 +420,7 @@ mod macos {
             .open_window(size(px(1100.), px(640.)), |window, cx| {
                 let workspace = cx.new(|cx| {
                     let mut ws =
-                        Workspace::new(None, None, facts, PathBuf::from("/tmp/x"), window, cx);
+                        SessionView::new(None, None, facts, PathBuf::from("/tmp/x"), window, cx);
                     ws.begin_turn("a long answer", cx);
                     ws.apply_events(vec![text(&"A line of the answer.\n\n".repeat(80))], cx);
                     ws
@@ -1159,8 +1159,15 @@ fn main() {
     // First, as in the app's own `main`: the review pane's commit runs in the
     // OS sandbox, whose launcher is this binary (`docs/design/sandbox.md`).
     lulu_sdk::capabilities::io::sandbox::enter();
-    #[cfg(target_os = "macos")]
-    macos::run();
-    #[cfg(not(target_os = "macos"))]
-    eprintln!("screenshots: skipped; no headless renderer on this platform");
+    // Built on every Unix, so that a method the boards call is checked on
+    // Linux too, and run on macOS alone, where the references are drawn.
+    #[cfg(unix)]
+    let boards = macos::run;
+    #[cfg(not(unix))]
+    let boards = || {};
+    if cfg!(target_os = "macos") {
+        boards();
+    } else {
+        eprintln!("screenshots: skipped; no headless renderer on this platform");
+    }
 }

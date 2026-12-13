@@ -28,7 +28,7 @@ use gpui_kit::{
     Task, WeakEntity, Window,
 };
 
-use super::{empty, Workspace};
+use super::{empty, SessionView};
 use crate::neurons::{fan, At, Field, DEPTHS, GLOW, PRESENCE, SPEED};
 use crate::theme::neurons::Look;
 use crate::theme::tokens;
@@ -63,7 +63,7 @@ const POKE_EVERY: Duration = Duration::from_millis(160);
 
 /// Whether the field lies under `ws`: it is drawn as the empty session.
 #[must_use]
-pub fn shows(ws: &Workspace) -> bool {
+pub fn shows(ws: &SessionView) -> bool {
     empty::applies(ws) && !ws.pane_expanded()
 }
 
@@ -220,7 +220,7 @@ pub struct Neurons {
     /// The drift the resting cells were last given.
     drift: Drift,
     /// The session in front, held weakly.
-    front: Option<WeakEntity<Workspace>>,
+    front: Option<WeakEntity<SessionView>>,
     watch: Option<Subscription>,
     /// The composer's count of edits last seen: a new one is a key typed.
     edits: u64,
@@ -259,14 +259,14 @@ impl Neurons {
 
     /// Follow `front`, the session now in front: what it does decides
     /// whether the field moves, and a key typed in its composer lights it.
-    pub fn follow(&mut self, front: Option<Entity<Workspace>>, cx: &mut Context<Self>) {
+    pub fn follow(&mut self, front: Option<Entity<SessionView>>, cx: &mut Context<Self>) {
         if self.front.as_ref().map(|ws| ws.entity_id()) == front.as_ref().map(Entity::entity_id) {
             return;
         }
-        self.edits = front.as_ref().map_or(0, |ws| ws.read(cx).composer_edits());
+        self.edits = front.as_ref().map_or(0, |ws| ws.read(cx).welcome().edits());
         self.watch = front.as_ref().map(|ws| {
             cx.observe(ws, |neurons, ws, cx| {
-                let edits = ws.read(cx).composer_edits();
+                let edits = ws.read(cx).welcome().edits();
                 if edits != neurons.edits {
                     neurons.edits = edits;
                     if neurons.moving {
@@ -326,7 +326,7 @@ impl Neurons {
                 .and_then(WeakEntity::upgrade)
                 .is_some_and(|ws| {
                     let ws = ws.read(cx);
-                    shows(ws) && ws.is_looking() && !ws.is_clock_still()
+                    shows(ws) && ws.attention().is_looking() && !ws.ticker().is_still()
                 })
     }
 

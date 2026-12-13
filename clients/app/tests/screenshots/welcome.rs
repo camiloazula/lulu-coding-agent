@@ -14,7 +14,7 @@ use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{px, size, AppContext as _, Entity, HeadlessAppContext, WindowHandle};
 use lulu_app::facts::Facts;
-use lulu_app::views::{Shell, Which, Workspace};
+use lulu_app::views::{SessionView, Shell, Which};
 
 use super::boards::{capture, has};
 use super::cards::{click, press, render, wait_for};
@@ -27,7 +27,7 @@ use crate::Settle as _;
 fn window_of(
     cx: &mut HeadlessAppContext,
     height: f32,
-) -> (WindowHandle<Root>, Entity<Workspace>, Entity<Shell>) {
+) -> (WindowHandle<Root>, Entity<SessionView>, Entity<Shell>) {
     let model: agent::ModelRef = "omlx:nemotron-3.5-lightning".parse().unwrap();
     let facts = Facts::new(agent::Config::default(), Some(model));
     let folder = super::boards::repo();
@@ -35,7 +35,7 @@ fn window_of(
     let handle = cx
         .open_window(size(px(1440.), px(height)), |window, cx| {
             let workspace = cx.new(|cx| {
-                let mut ws = Workspace::new(None, None, facts, folder, window, cx);
+                let mut ws = SessionView::new(None, None, facts, folder, window, cx);
                 ws.hold_clock_still();
                 ws
             });
@@ -202,6 +202,7 @@ pub(crate) fn the_welcome_stays_beside_the_pane(mut cx: HeadlessAppContext) {
     let field = cx.update(|cx| {
         shell
             .read(cx)
+            .views()
             .neurons()
             .read(cx)
             .field()
@@ -368,8 +369,9 @@ pub(crate) fn choosing_another_workspace_moves_the_empty_session(mut cx: Headles
         |cx| {
             cx.update(|cx| {
                 let shell = rig.shell.read(cx);
-                shell.open_count() == 1
+                shell.sessions().count() == 1
                     && shell
+                        .sessions()
                         .front()
                         .is_some_and(|ws| ws.read(cx).folder() == other.as_path())
             })
@@ -377,7 +379,7 @@ pub(crate) fn choosing_another_workspace_moves_the_empty_session(mut cx: Headles
     );
     cx.update(|cx| {
         let shell = rig.shell.read(cx);
-        let front = shell.front().unwrap().read(cx);
+        let front = shell.sessions().front().unwrap().read(cx);
         assert_eq!(
             front.draft(cx),
             "fix the strip",
@@ -385,7 +387,7 @@ pub(crate) fn choosing_another_workspace_moves_the_empty_session(mut cx: Headles
         );
         assert!(front.is_empty() && front.current.is_none());
         assert_eq!(
-            shell.open_count(),
+            shell.sessions().count(),
             1,
             "the empty session left behind is closed"
         );
@@ -403,15 +405,23 @@ pub(crate) fn choosing_another_workspace_moves_the_empty_session(mut cx: Headles
         |cx| {
             cx.update(|cx| {
                 let shell = rig.shell.read(cx);
-                shell.open_count() == 1
+                shell.sessions().count() == 1
                     && shell
+                        .sessions()
                         .front()
                         .is_some_and(|ws| ws.read(cx).folder() == fx.repo.as_path())
             })
         },
     );
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).front().unwrap().read(cx).draft(cx)),
+        cx.update(|cx| rig
+            .shell
+            .read(cx)
+            .sessions()
+            .front()
+            .unwrap()
+            .read(cx)
+            .draft(cx)),
         "fix the strip"
     );
 }
@@ -437,6 +447,7 @@ pub(crate) fn ticking_new_worktree_moves_the_session_into_one_and_back(mut cx: H
         cx.update(|cx| {
             let shell = rig.shell.read(cx);
             shell
+                .sessions()
                 .front()
                 .is_some_and(|ws| agent::worktree::of_cwd(ws.read(cx).folder()).is_some())
         })
@@ -444,12 +455,19 @@ pub(crate) fn ticking_new_worktree_moves_the_session_into_one_and_back(mut cx: H
     assert!(!in_tree(&mut cx, &rig));
     click(&mut cx, handle, "setup-worktree");
     wait_for(&mut cx, handle, "the session in a worktree", |cx| {
-        in_tree(cx, &rig) && cx.update(|cx| rig.shell.read(cx).open_count()) == 1
+        in_tree(cx, &rig) && cx.update(|cx| rig.shell.read(cx).sessions().count()) == 1
     });
     let trees = agent::worktree::list(&fx.repo);
     assert_eq!(trees.len(), 1, "{trees:?}");
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).front().unwrap().read(cx).draft(cx)),
+        cx.update(|cx| rig
+            .shell
+            .read(cx)
+            .sessions()
+            .front()
+            .unwrap()
+            .read(cx)
+            .draft(cx)),
         "wrap the chips",
         "what was typed went along"
     );
@@ -465,10 +483,17 @@ pub(crate) fn ticking_new_worktree_moves_the_session_into_one_and_back(mut cx: H
 
     click(&mut cx, handle, "setup-worktree");
     wait_for(&mut cx, handle, "the session in the folder again", |cx| {
-        !in_tree(cx, &rig) && cx.update(|cx| rig.shell.read(cx).open_count()) == 1
+        !in_tree(cx, &rig) && cx.update(|cx| rig.shell.read(cx).sessions().count()) == 1
     });
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).front().unwrap().read(cx).draft(cx)),
+        cx.update(|cx| rig
+            .shell
+            .read(cx)
+            .sessions()
+            .front()
+            .unwrap()
+            .read(cx)
+            .draft(cx)),
         "wrap the chips"
     );
     // Closing the empty worktree session abandoned its clean worktree, and
@@ -499,7 +524,7 @@ pub(crate) fn outside_a_repository_the_box_is_disabled(mut cx: HeadlessAppContex
     std::thread::sleep(Duration::from_millis(300));
     cx.settle();
     render(&mut cx, handle);
-    assert_eq!(cx.update(|cx| rig.shell.read(cx).open_count()), 1);
+    assert_eq!(cx.update(|cx| rig.shell.read(cx).sessions().count()), 1);
     assert!(!fx.repo.join(".lulu").exists(), "no worktree was made");
 }
 
@@ -536,8 +561,8 @@ fn sessions_open(
 ) -> Vec<(PathBuf, String)> {
     cx.update(|cx| {
         let shell = rig.shell.read(cx);
-        (0..shell.open_count())
-            .filter_map(|at| shell.session(at))
+        (0..shell.sessions().count())
+            .filter_map(|at| shell.sessions().session(at))
             .map(|ws| (ws.read(cx).folder().to_path_buf(), ws.read(cx).draft(cx)))
             .collect()
     })
@@ -553,6 +578,7 @@ fn wait_in(
         cx.update(|cx| {
             rig.shell
                 .read(cx)
+                .sessions()
                 .front()
                 .is_some_and(|ws| ws.read(cx).folder() == folder)
         })
@@ -642,16 +668,16 @@ pub(crate) fn a_session_used_while_the_start_is_pending_is_left_as_it_is(
         rig.sessions[0].update(cx, |ws, cx| ws.begin_turn("hello", cx));
     });
     wait_for(&mut cx, handle, "the new session", |cx| {
-        cx.update(|cx| rig.shell.read(cx).open_count()) == 2
+        cx.update(|cx| rig.shell.read(cx).sessions().count()) == 2
     });
     cx.update(|cx| {
         let shell = rig.shell.read(cx);
         assert_eq!(
-            shell.front(),
+            shell.sessions().front(),
             Some(&rig.sessions[0]),
             "the person's session keeps the front"
         );
-        let new = shell.session(1).unwrap().read(cx);
+        let new = shell.sessions().session(1).unwrap().read(cx);
         assert!(new.folder() == other.as_path() && new.is_empty());
         assert_eq!(new.draft(cx), "", "nothing was taken from the used one");
     });
@@ -682,6 +708,7 @@ pub(crate) fn one_move_is_on_its_way_at_a_time(mut cx: HeadlessAppContext) {
         cx.update(|cx| {
             rig.shell
                 .read(cx)
+                .sessions()
                 .front()
                 .is_some_and(|ws| agent::worktree::of_cwd(ws.read(cx).folder()).is_some())
         })
@@ -698,6 +725,7 @@ pub(crate) fn one_move_is_on_its_way_at_a_time(mut cx: HeadlessAppContext) {
         cx.update(|cx| {
             rig.shell
                 .read(cx)
+                .sessions()
                 .front()
                 .is_some_and(|ws| ws.read(cx).draft(cx).is_empty())
         })
@@ -731,7 +759,7 @@ pub(crate) fn an_empty_session_with_a_draft_is_not_reused(mut cx: HeadlessAppCon
         sessions_open(cx, &rig)
             .iter()
             .any(|(_, draft)| draft == "mine")
-            && cx.update(|cx| rig.shell.read(cx).open_count()) == 2
+            && cx.update(|cx| rig.shell.read(cx).sessions().count()) == 2
     });
     let mut drafts: Vec<String> = sessions_open(&mut cx, &rig)
         .into_iter()
@@ -821,7 +849,7 @@ pub(crate) fn the_project_chip_is_a_menu_of_the_project(mut cx: HeadlessAppConte
     let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
     let rig = two_workspaces(&mut cx, (&lulu, &coco));
     let handle = rig.handle;
-    let words = |cx: &mut HeadlessAppContext| cx.update(|cx| rig.shell.read(cx).menu_words());
+    let words = |cx: &mut HeadlessAppContext| cx.update(|cx| rig.shell.read(cx).menus().words());
     let chip = |cx: &mut HeadlessAppContext| label_of(cx, handle, "strip-project");
 
     // The name alone for a project with the primary only, then with its
@@ -851,37 +879,37 @@ pub(crate) fn the_project_chip_is_a_menu_of_the_project(mut cx: HeadlessAppConte
 
     // The menu: three items, none disabled on a session that said nothing.
     click(&mut cx, handle, "strip-project");
-    assert!(cx.update(|cx| rig.shell.read(cx).is_project_menu_open()));
+    assert!(cx.update(|cx| rig.shell.read(cx).menus().is_for_project()));
     assert_eq!(
         words(&mut cx),
         ["Switch project", "Edit project…", "Reveal folder"]
     );
     assert!(cx
-        .update(|cx| rig.shell.read(cx).menu_disabled())
+        .update(|cx| rig.shell.read(cx).menus().disabled())
         .is_empty());
 
     // Switch project: the project list of the welcome's setup row, with Open
     // project… in it (the dialog of `⌘O`).
     click(&mut cx, handle, ("menu-item", 0_usize));
-    assert!(!cx.update(|cx| rig.shell.read(cx).is_menu_open()));
+    assert!(!cx.update(|cx| rig.shell.read(cx).menus().is_open()));
     assert!(has(&mut cx, handle, "popover"), "the project list is up");
     assert!(has(&mut cx, handle, row_of(&lulu)));
     assert!(has(&mut cx, handle, row_of(&coco)));
     click(&mut cx, handle, "popover-row-open-folder");
     assert!(
-        cx.update(|cx| rig.shell.read(cx).opening_project()),
+        cx.update(|cx| rig.shell.read(cx).project_dialog().opening()),
         "Open project… is the dialog of ⌘O"
     );
     press(&mut cx, handle, "escape");
     assert!(cx
-        .update(|cx| rig.shell.read(cx).project_draft(cx))
+        .update(|cx| rig.shell.read(cx).project_dialog().draft(cx))
         .is_none());
 
     // Edit project…: Create project, for a folder no project has.
     click(&mut cx, handle, "strip-project");
     click(&mut cx, handle, ("menu-item", 1_usize));
     let draft = cx
-        .update(|cx| rig.shell.read(cx).project_draft(cx))
+        .update(|cx| rig.shell.read(cx).project_dialog().draft(cx))
         .expect("the dialog is up");
     assert_eq!(
         (draft.title(), draft.confirm()),
@@ -924,7 +952,7 @@ pub(crate) fn the_project_chip_is_a_menu_of_the_project(mut cx: HeadlessAppConte
         ["Switch project", "Edit project…", "Reveal folder"]
     );
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).menu_disabled()),
+        cx.update(|cx| rig.shell.read(cx).menus().disabled()),
         [(
             "Switch project".to_string(),
             "only before the first message".to_string()
@@ -932,7 +960,7 @@ pub(crate) fn the_project_chip_is_a_menu_of_the_project(mut cx: HeadlessAppConte
     );
     click(&mut cx, handle, ("menu-item", 0_usize));
     assert!(
-        cx.update(|cx| rig.shell.read(cx).is_project_menu_open()),
+        cx.update(|cx| rig.shell.read(cx).menus().is_for_project()),
         "a disabled item leaves the menu up"
     );
     assert!(!has(&mut cx, handle, "popover"), "and opens no list");

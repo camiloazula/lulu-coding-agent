@@ -8,42 +8,20 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     div, img, px, AnyElement, Context, InteractiveElement as _, IntoElement as _, ObjectFit,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
-    TestSupportExt as _, Window,
+    TestSupportExt as _,
 };
 
-use super::Tab;
 use crate::pictures::{Picture, Size, Slot};
 use crate::theme::{self, Tokens, Type as _};
-use crate::views::Workspace;
-
-impl Workspace {
-    /// A click on a thumbnail: the pane on that image.
-    pub(in crate::views) fn open_picture(
-        &mut self,
-        picture: Picture,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.open_pane(Tab::Steps, window, cx);
-        self.pane.picture = Some(picture);
-        self.pane.find = None;
-        cx.notify();
-    }
-
-    /// The image the pane shows, if it is on one.
-    #[must_use]
-    pub fn pane_picture(&self) -> Option<&Picture> {
-        self.pane.picture.as_ref().filter(|_| self.pane.open)
-    }
-}
+use crate::views::SessionView;
 
 /// The tab's body while an image is open.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn tab(
-    ws: &mut Workspace,
+    ws: &mut SessionView,
     picture: &Picture,
     t: &Tokens,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let t = *t;
     let slot = ws

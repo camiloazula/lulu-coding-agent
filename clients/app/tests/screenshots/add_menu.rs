@@ -16,7 +16,7 @@ use gpui_kit::{
 };
 use lulu_app::facts::Facts;
 use lulu_app::platform::{Choose, Choosers};
-use lulu_app::views::{Submenu, Workspace};
+use lulu_app::views::{SessionView, Submenu};
 use lulu_sdk::capabilities::plugins::PluginsConfigExt as _;
 
 use super::composer::{board_config, park_pointer, png, save, window};
@@ -58,7 +58,7 @@ fn global_skill(name: &str, description: &str) {
 fn setup(
     cx: &mut HeadlessAppContext,
     dark: bool,
-) -> (AnyWindowHandle, Entity<Workspace>, Choosers) {
+) -> (AnyWindowHandle, Entity<SessionView>, Choosers) {
     super::sheets::plugins_home();
     for (name, description) in PLUGINS {
         super::sheets::global_plugin(name, description);
@@ -162,18 +162,18 @@ fn drawn(cx: &mut HeadlessAppContext, handle: AnyWindowHandle, id: &str) -> bool
 fn submenu(
     cx: &mut HeadlessAppContext,
     handle: AnyWindowHandle,
-    ws: &Entity<Workspace>,
+    ws: &Entity<SessionView>,
 ) -> Option<(Submenu, bool)> {
     cx.update_window(handle, |_, window, cx| ws.read(cx).add_submenu(window))
         .unwrap()
 }
 
 /// The rows of the menu and of its submenu that show the focus.
-fn lit(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> (Option<String>, Option<String>) {
+fn lit(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> (Option<String>, Option<String>) {
     cx.update(|cx| ws.read(cx).add_menu_focus())
 }
 
-fn open(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> bool {
+fn open(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> bool {
     cx.update(|cx| ws.read(cx).add_menu_open())
 }
 

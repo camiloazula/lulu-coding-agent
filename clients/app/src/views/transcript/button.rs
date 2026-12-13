@@ -15,7 +15,7 @@ use gpui_kit::{
 use crate::icons::Chrome;
 use crate::platform::{run_in, Platform};
 use crate::theme::Tokens;
-use crate::views::Workspace;
+use crate::views::SessionView;
 
 /// A 22 px icon-only button: `raised` under the pointer, a tooltip and an
 /// accessible label that say what it does.
@@ -61,7 +61,7 @@ const COPIED_FOR: std::time::Duration = std::time::Duration::from_millis(1500);
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) struct Copier {
     pub t: Tokens,
-    pub view: WeakEntity<Workspace>,
+    pub view: WeakEntity<SessionView>,
     /// The part that was just copied, by its key.
     pub copied: Option<SharedString>,
 }

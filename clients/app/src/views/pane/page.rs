@@ -31,12 +31,13 @@ use gpui_kit::{
 
 use super::sections::{self, Section};
 use super::{Drawn, StepKey};
+use crate::conversation::Conversation;
 use crate::icons::Kind;
 use crate::theme::{highlight_theme, space, text_width, Colour, Slot, Tokens, Type as _};
 use crate::views::transcript::{DiffBlock, DiffRow};
-use crate::views::{View, Workspace};
+use crate::views::{SessionView, TraceState};
 
-/// How many turns' traces the pane keeps read ([`Workspace::pane_trace_turn`]).
+/// How many turns' traces the pane keeps read ([`PageReads::trace_turn`]).
 const TRACED: usize = 2;
 
 /// A call a page lists: a row that opens its step.
@@ -80,7 +81,7 @@ pub(super) struct PageView {
 /// kept. A Prompt page's Diff runs a line diff and its Tools lay out every
 /// schema; the pane is drawn on every streamed delta.
 fn kept_read(
-    kept: &mut Option<super::PageReadKept>,
+    kept: &mut Option<PageReadKept>,
     key: &StepKey,
     tab: PageTab,
     transcript: &agent::turn::Transcript,
@@ -94,7 +95,7 @@ fn kept_read(
         return Some(was.read.clone());
     }
     let read = Rc::new(read()?);
-    *kept = Some(super::PageReadKept {
+    *kept = Some(PageReadKept {
         key: key.clone(),
         tab,
         generation,
@@ -139,7 +140,98 @@ fn call_rows<'a>(
         .collect()
 }
 
-impl Workspace {
+/// What the pane's pages read: the conversation, the Trace view's plane
+/// while the Trace view is shown and the plane has read the conversation as
+/// it is now, and the transcript's revision and the window's tick they are
+/// read at.
+pub(super) struct PageSource<'a> {
+    conversation: &'a Conversation,
+    plane: Option<&'a TraceState>,
+    revision: u64,
+    tick: u32,
+}
+
+impl<'a> PageSource<'a> {
+    /// What the pages read: the `conversation`, the `plane` while the Trace
+    /// view is shown and it has read the conversation as it is now, and the
+    /// `revision` and the `tick` they are read at.
+    pub(super) const fn new(
+        conversation: &'a Conversation,
+        plane: Option<&'a TraceState>,
+        revision: u64,
+        tick: u32,
+    ) -> Self {
+        Self {
+            conversation,
+            plane,
+            revision,
+            tick,
+        }
+    }
+}
+
+/// A turn's trace as the Steps tab last read it for its facts.
+struct Traced {
+    turn: usize,
+    /// It had ended, and so never changes.
+    ended: bool,
+    /// The conversation's revision and the window's tick it was read at.
+    revision: u64,
+    tick: u32,
+    read: Rc<TraceTurn>,
+}
+
+/// A view of a page as it was read, for the page, view and state of what
+/// the requests were sent it was read at.
+struct PageReadKept {
+    key: StepKey,
+    tab: PageTab,
+    generation: u64,
+    read: Rc<PageRead>,
+}
+
+/// The traces and the page views the Steps tab read, kept, and the view a
+/// page of each kind shows.
+pub(super) struct PageReads {
+    /// The trace of the turn the Steps tab last read for its facts, by
+    /// turn, with whether that turn had ended (and so is read once).
+    traced: Vec<Traced>,
+    /// The view a Prompt node's page shows, and a request's: kept from one
+    /// page of the kind to the next, so a walk compares like with like.
+    prompt_tab: PageTab,
+    request_tab: PageTab,
+    /// The view of a page last read ([`PageView::read`]).
+    read: Option<PageReadKept>,
+}
+
+impl Default for PageReads {
+    fn default() -> Self {
+        Self {
+            traced: Vec::new(),
+            prompt_tab: PageTab::Diff,
+            request_tab: PageTab::Reply,
+            read: None,
+        }
+    }
+}
+
+impl PageReads {
+    /// Forget the turns and the page read of the conversation that was
+    /// cleared.
+    pub(super) fn reset(&mut self) {
+        self.traced.clear();
+        self.read = None;
+    }
+
+    /// A page of its kind shows the view `tab` from now on.
+    fn show_tab(&mut self, tab: PageTab) {
+        if PageTab::PROMPT.contains(&tab) {
+            self.prompt_tab = tab;
+        } else {
+            self.request_tab = tab;
+        }
+    }
+
     /// The trace of turn `turn` as the pane reads it: the Trace view's when
     /// it is on and has read it, else read here once per change of the
     /// conversation (its revision, and the tick while it runs, which moves
@@ -147,27 +239,31 @@ impl Workspace {
     /// never changes). The last [`TRACED`] turns read are kept: the turn
     /// that runs (the walk's) and the one the step shown is of (its facts')
     /// are read once each, not each in turn.
-    pub(super) fn pane_trace_turn(&mut self, turn: usize) -> Option<Rc<TraceTurn>> {
+    pub(super) fn trace_turn(
+        &mut self,
+        turn: usize,
+        source: &PageSource<'_>,
+    ) -> Option<Rc<TraceTurn>> {
         // The plane's read, once it has read the conversation as it is now.
-        if self.view() == View::Trace && self.trace.is_current() {
-            if let Some(read) = self.trace.turn(turn) {
+        if let Some(plane) = source.plane {
+            if let Some(read) = plane.turn(turn) {
                 return Some(read);
             }
         }
-        let (revision, tick) = (self.transcript.revision(), self.tick());
-        let kept = self.pane.traced.iter().position(|kept| kept.turn == turn);
-        if let Some(kept) = kept.map(|at| &self.pane.traced[at]) {
+        let (revision, tick) = (source.revision, source.tick);
+        let kept = self.traced.iter().position(|kept| kept.turn == turn);
+        if let Some(kept) = kept.map(|at| &self.traced[at]) {
             if kept.ended || (kept.revision, kept.tick) == (revision, tick) {
                 return Some(kept.read.clone());
             }
         }
-        let read = Rc::new(self.conversation.trace_turn(turn)?);
+        let read = Rc::new(source.conversation.trace_turn(turn)?);
         if let Some(at) = kept {
-            self.pane.traced.remove(at);
-        } else if self.pane.traced.len() >= TRACED {
-            self.pane.traced.remove(0);
+            self.traced.remove(at);
+        } else if self.traced.len() >= TRACED {
+            self.traced.remove(0);
         }
-        self.pane.traced.push(super::Traced {
+        self.traced.push(Traced {
             turn,
             ended: read.outcome != Outcome::Running,
             revision,
@@ -180,11 +276,16 @@ impl Workspace {
     /// The facts block over the step `key` of turn `turn`: its node's type
     /// and facts. Nothing for a step the trace has no node for (your own
     /// `!cmd`).
-    pub(super) fn step_facts(&mut self, turn: usize, key: &StepKey) -> Option<StepFacts> {
+    pub(super) fn step_facts(
+        &mut self,
+        turn: usize,
+        key: &StepKey,
+        source: &PageSource<'_>,
+    ) -> Option<StepFacts> {
         let step = key.step_ref()?;
-        let read = self.pane_trace_turn(turn)?;
+        let read = self.trace_turn(turn, source)?;
         let node = read.node_of_step(&step)?;
-        let offset = self.conversation.clock().offset();
+        let offset = source.conversation.clock().offset();
         Some(StepFacts {
             word: read.words(node).word,
             facts: read.facts(node, offset),
@@ -193,11 +294,11 @@ impl Workspace {
 
     /// The page `key` opens, read; `None` when it is no page, or its node is
     /// no longer in its turn.
-    pub(super) fn page_view(&mut self, key: &StepKey) -> Option<PageView> {
-        let offset = self.conversation.clock().offset();
+    pub(super) fn page_view(&mut self, key: &StepKey, source: &PageSource<'_>) -> Option<PageView> {
+        let offset = source.conversation.clock().offset();
         match key {
             StepKey::Turn(turn) => {
-                let read = self.pane_trace_turn(*turn)?;
+                let read = self.trace_turn(*turn, source)?;
                 let caption = read.turn_caption();
                 Some(PageView {
                     kind: Kind::of(&NodeKind::End(read.outcome)),
@@ -216,13 +317,13 @@ impl Workspace {
                 })
             }
             StepKey::Node { turn, id } => {
-                let read = self.pane_trace_turn(*turn)?;
+                let read = self.trace_turn(*turn, source)?;
                 let node = read.node(*id)?;
                 let words = read.words(node);
                 let mut calls_title = present::CALLS_MADE;
                 let (mut tabs, mut tab, mut read_view, mut sent): (&'static [PageTab], _, _, _) =
                     (&[], None, None, None);
-                let transcript = self.conversation.transcript();
+                let transcript = source.conversation.transcript();
                 let (text, calls) = match &node.kind {
                     NodeKind::Prompt(facts) => {
                         // The first has nothing to compare with: no Diff.
@@ -231,9 +332,9 @@ impl Workspace {
                         } else {
                             &PageTab::PROMPT
                         };
-                        tab = tab_of(tabs, self.pane.prompt_tab);
+                        tab = tab_of(tabs, self.prompt_tab);
                         read_view = tab.and_then(|tab| {
-                            kept_read(&mut self.pane.page_read, key, tab, transcript, || {
+                            kept_read(&mut self.read, key, tab, transcript, || {
                                 transcript.prompt_page(*turn, *id, tab)
                             })
                         });
@@ -242,31 +343,29 @@ impl Workspace {
                     NodeKind::Request(facts) => {
                         sent = transcript.sent_with(*turn, facts.n);
                         tabs = PageTab::request(read.thought_in(*id), sent.is_some());
-                        tab = tab_of(tabs, self.pane.request_tab);
+                        tab = tab_of(tabs, self.request_tab);
                         if tab == Some(PageTab::Thinking) {
                             (
-                                self.conversation.request_thought(*turn, facts.n),
+                                source.conversation.request_thought(*turn, facts.n),
                                 Vec::new(),
                             )
                         } else if tab == Some(PageTab::Sent) {
-                            read_view = kept_read(
-                                &mut self.pane.page_read,
-                                key,
-                                PageTab::Sent,
-                                transcript,
-                                || transcript.sent_tail(*turn, facts.n),
-                            );
+                            read_view =
+                                kept_read(&mut self.read, key, PageTab::Sent, transcript, || {
+                                    transcript.sent_tail(*turn, facts.n)
+                                });
                             (None, Vec::new())
                         } else {
-                            match self.conversation.request_text(*turn, facts.n) {
+                            match source.conversation.request_text(*turn, facts.n) {
                                 Some(text) => (Some(text), Vec::new()),
                                 None => (None, call_rows(&read, read.calls_of(facts.n))),
                             }
                         }
                     }
-                    NodeKind::You => (self.conversation.message_of(*turn), Vec::new()),
+                    NodeKind::You => (source.conversation.message_of(*turn), Vec::new()),
                     NodeKind::Text { answer: true } => (
-                        self.conversation
+                        source
+                            .conversation
                             .answer_of(*turn)
                             .or_else(|| Some(node.label.clone())),
                         Vec::new(),
@@ -464,13 +563,13 @@ impl FactsLayout {
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn fact_sections(
-    ws: &Workspace,
+    ws: &SessionView,
     word: &str,
     facts: &[Fact],
     width: f32,
     t: &Tokens,
     window: &Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> Vec<AnyElement> {
     let (lists, short): (Vec<&Fact>, Vec<&Fact>) =
         facts.iter().partition(|fact| !fact.items.is_empty());
@@ -686,7 +785,7 @@ fn calls(
     title: &'static str,
     rows: Vec<CallRow>,
     t: &Tokens,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> AnyElement {
     v_flex()
         .id("pane-calls")
@@ -719,7 +818,7 @@ pub(super) fn call_row(
     at: usize,
     row: CallRow,
     t: &Tokens,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let raised = t.raised;
     let key = row.key.clone();
@@ -785,7 +884,7 @@ fn views_bar(
     tabs: &'static [PageTab],
     shown: PageTab,
     t: &Tokens,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let t = *t;
     h_flex()
@@ -816,11 +915,7 @@ fn views_bar(
                 .text_color(if on { t.text } else { t.muted })
                 .emphasis(on)
                 .on_click(cx.listener(move |ws, _, _, cx| {
-                    if PageTab::PROMPT.contains(&tab) {
-                        ws.pane.prompt_tab = tab;
-                    } else {
-                        ws.pane.request_tab = tab;
-                    }
+                    ws.pane.pages.show_tab(tab);
                     ws.pane.scroll = gpui_kit::ScrollHandle::new();
                     cx.notify();
                 }))
@@ -834,7 +929,7 @@ fn views_bar(
 /// on one opening the Prompt node that says it changed; then how it asked
 /// to be answered and what was added at its end.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn sent_part(sent: &SentWith, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
+fn sent_part(sent: &SentWith, t: &Tokens, cx: &mut Context<SessionView>) -> AnyElement {
     let name_w = names_width(t);
     let raised = t.raised;
     v_flex()
@@ -942,13 +1037,14 @@ fn rows_of(text: &str) -> Vec<Row> {
 /// copied as a step's content), its calls or where its time went.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn tab(
-    ws: &mut Workspace,
+    ws: &mut SessionView,
     key: &StepKey,
     t: &Tokens,
     window: &Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> AnyElement {
-    let Some(page) = ws.page_view(key) else {
+    let (pages, source) = ws.page_reads();
+    let Some(page) = pages.page_view(key, &source) else {
         // Nothing of the step shown before stays to be searched or copied.
         ws.pane.drawn = None;
         return super::empty(present::NODE_GONE, t);
@@ -1063,6 +1159,18 @@ pub(super) fn upper_most(window: &Window) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A Prompt node's view and a request's are kept apart.
+    #[test]
+    fn a_view_chosen_is_kept_for_its_kind_of_page() {
+        let mut pages = PageReads::default();
+        pages.show_tab(PageTab::Sent);
+        pages.show_tab(PageTab::PROMPT[1]);
+        assert_eq!(
+            (pages.prompt_tab, pages.request_tab),
+            (PageTab::PROMPT[1], PageTab::Sent)
+        );
+    }
 
     fn fact(name: &'static str, value: &str) -> Fact {
         Fact {

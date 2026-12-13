@@ -21,11 +21,11 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, StyledText, Window,
 };
 
-use super::{composer_list, Workspace};
+use super::{composer_list, SessionView};
 use crate::icons::Chrome;
 use crate::theme::{mono, tokens, Slot, Tokens, Type as _, STRONG};
 
-impl Workspace {
+impl SessionView {
     /// Whether the list shows now.
     pub fn files_open(&self) -> bool {
         self.composer.files.is_open()
@@ -78,7 +78,7 @@ impl Workspace {
     /// found.
     pub(super) fn files_follow(&mut self, cx: &mut Context<Self>) {
         let free = self.composer.open.is_none()
-            && self.palette.is_none()
+            && !self.palette.is_open()
             && !self.meter_card_open()
             && !self.lightbox_open()
             && !self.slash_open()
@@ -100,7 +100,7 @@ impl Workspace {
     /// project off the window's thread (the SDK's walk, the one place files
     /// are listed) and hand them to the list.
     fn scan_files(&mut self, cx: &mut Context<Self>) {
-        let root: PathBuf = self.workspace.clone();
+        let root: PathBuf = self.folder().to_path_buf();
         let folders = self.project_folders();
         cx.spawn(async move |this, cx| {
             let scan = cx
@@ -118,15 +118,15 @@ impl Workspace {
     /// have. The workspace alone for a window with no agent behind it, and
     /// for one whose folders were not handed over.
     fn project_folders(&self) -> Vec<PathBuf> {
-        if self.link.is_none() || self.run_folders.is_empty() {
-            return vec![self.workspace.clone()];
+        if self.link.is_none() || self.folders.run_folders().is_empty() {
+            return vec![self.folder().to_path_buf()];
         }
-        self.run_folders.clone()
+        self.folders.run_folders().to_vec()
     }
 
     /// The folders the session's agent started with, the workspace first.
     pub fn set_run_folders(&mut self, folders: Vec<PathBuf>) {
-        self.run_folders = folders;
+        self.folders.set_run_folders(folders);
     }
 
     /// `↑` (negative) or `↓` while the list is up.
@@ -203,9 +203,9 @@ fn position_of(done: &Completion) -> Position {
 /// The list over the composer, while it is up.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
-    ws: &Workspace,
+    ws: &SessionView,
     window: &Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
     if !ws.files_open() {
         return None;
@@ -238,7 +238,7 @@ fn row(
     at: usize,
     focused: bool,
     t: &Tokens,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let icon = if pick.is_dir {
         Chrome::Folder

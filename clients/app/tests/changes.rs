@@ -17,7 +17,7 @@ use gpui::{AppContext as _, TestAppContext};
 use lulu_app::bridge::Bridge;
 use lulu_app::facts::Facts;
 use lulu_app::settings::Saver;
-use lulu_app::views::{Link, Shell, Tab, Workspace};
+use lulu_app::views::{Link, SessionView, Shell, Tab};
 use lulu_app::window_state::WindowState;
 
 /// What the stand-in agent was asked.
@@ -103,7 +103,7 @@ fn settle(cx: &TestAppContext) {
 }
 
 struct Window {
-    ws: gpui::Entity<Workspace>,
+    ws: gpui::Entity<SessionView>,
     window: gpui::WindowHandle<Shell>,
     asked: Arc<Asked>,
     _bridge: Bridge,
@@ -129,7 +129,7 @@ fn open(
         let mut shell = Shell::new(None, WindowState::default(), window, cx);
         let ws = cx.new(|cx| {
             let facts = Facts::new(agent::Config::default(), Some(model));
-            Workspace::new(Some(link), None, facts, folder.clone(), window, cx)
+            SessionView::new(Some(link), None, facts, folder.clone(), window, cx)
         });
         shell.adopt(ws.clone(), folder, window, cx);
         entity = Some(ws);

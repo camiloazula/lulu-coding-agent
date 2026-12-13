@@ -21,7 +21,7 @@ use lulu_app::bridge::Bridge;
 use lulu_app::facts::Facts;
 use lulu_app::settings::Saver;
 use lulu_app::theme::Role;
-use lulu_app::views::{Link, Workspace};
+use lulu_app::views::{Link, SessionView};
 use serde_json::json;
 
 use super::boards::{
@@ -418,7 +418,7 @@ enum Seen {
 /// reservation and the compaction and writes down everything else.
 struct Linked {
     handle: WindowHandle<Root>,
-    ws: Entity<Workspace>,
+    ws: Entity<SessionView>,
     seen: Arc<Mutex<Vec<Seen>>>,
     _bridge: Bridge,
     _dir: tempfile::TempDir,
@@ -475,7 +475,7 @@ fn linked(cx: &mut HeadlessAppContext, workspace: PathBuf) -> Linked {
     let handle = cx
         .open_window(size(px(1100.), px(900.)), |window, cx| {
             let ws = cx.new(|cx| {
-                let mut ws = Workspace::new(Some(link), None, facts, workspace, window, cx);
+                let mut ws = SessionView::new(Some(link), None, facts, workspace, window, cx);
                 ws.hold_clock_still();
                 ws
             });

@@ -52,7 +52,8 @@ use gpui_kit::{
 use agent::worktree::Status;
 
 use super::shell::{
-    archived_key, mirror_key, Hit, Mirror, Shell, BACK, NEW_BUTTON, PINNED_HEADER, VIEW_MENU,
+    archived_key, mirror_key, Hit, Mirror, Shell, TopRow, BACK, NEW_BUTTON, PINNED_HEADER,
+    VIEW_MENU,
 };
 use crate::directory::{ArchivedRow, Day, Entry, Listing, State, View};
 use crate::glint;
@@ -103,7 +104,7 @@ const CONTROLS_ROOM: f32 = if cfg!(target_os = "macos") { 80. } else { 12. };
 /// The sidebar's top row: `TitleBar`, for the window controls, holding a row
 /// that takes every press on it, the controls' room included, so `TitleBar`'s
 /// own window move never starts; the shell's does, only while the press is
-/// held (`Shell::moves_window`). The row runs from the window's edge to the
+/// held (`TopRow::moves_window`). The row runs from the window's edge to the
 /// sidebar's.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn top_row(id: &'static str, content: AnyElement, t: &Tokens, cx: &mut Context<Shell>) -> TitleBar {
@@ -117,7 +118,7 @@ fn top_row(id: &'static str, content: AnyElement, t: &Tokens, cx: &mut Context<S
     TitleBar::new()
         .bg(t.sunk)
         .border_b_0()
-        .child(Shell::moves_window(row, cx).test_support().child(content))
+        .child(TopRow::moves_window(row, cx).test_support().child(content))
 }
 
 /// The sidebar floating over the window (§7), where the window is too narrow
@@ -129,7 +130,7 @@ pub(super) fn floating(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
-    let searching = !shell.search.query.trim().is_empty();
+    let searching = !shell.search().query().trim().is_empty();
     div()
         .id("sidebar-float")
         .test_support()
@@ -169,17 +170,17 @@ pub(super) fn floating(
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> AnyElement {
     let t = *tokens(cx);
-    let width = if shell.floats() {
-        shell.float_width()
+    let width = if shell.dock().floats() {
+        shell.dock().float_width()
     } else {
-        shell.sidebar_width()
+        shell.dock().width()
     };
-    let searching = !shell.search.query.trim().is_empty();
+    let searching = !shell.search().query().trim().is_empty();
     let body = if searching {
         results(shell, &t, cx)
-    } else if shell.archived_shown() {
+    } else if shell.lists().archived_shown() {
         archived_view(shell, window, &t, cx)
-    } else if shell.time_shown() {
+    } else if shell.lists().time_shown() {
         time_view(shell, window, &t, cx)
     } else {
         groups(shell, window, &t, cx)
@@ -264,14 +265,19 @@ fn search_field(
                 .child(Chrome::Search.painted(t.hint))
                 .child(
                     div().flex_1().min_w_0().child(
-                        Input::new(&shell.search.input)
+                        Input::new(shell.search().input())
                             .appearance(false)
                             .bordered(false)
                             .aria_label("Search sessions"),
                     ),
                 ),
         )
-        .children(shell.time_shown().then(|| new_button(shell, window, t, cx)))
+        .children(
+            shell
+                .lists()
+                .time_shown()
+                .then(|| new_button(shell, window, t, cx)),
+        )
         .child(view_button(shell, window, t, cx))
         // Open workspace adds a workspace to this list, so it is the list's,
         // not the window corner's.
@@ -298,7 +304,7 @@ fn new_button(
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
     let (raised, muted, text) = (t.raised, t.hint, t.text);
-    let handle = shell.row_handle(NEW_BUTTON).cloned();
+    let handle = shell.rows().row_handle(NEW_BUTTON).cloned();
     let focused = handle
         .as_ref()
         .is_some_and(|handle| handle.is_focused(window));
@@ -366,11 +372,12 @@ fn view_button(
 ) -> impl IntoElement {
     let (raised, muted, text) = (t.raised, t.hint, t.text);
     let focused = shell
+        .rows()
         .row_handle(VIEW_MENU)
         .is_some_and(|handle| handle.is_focused(window));
-    let open = shell.menu_is_for_view() || focused;
-    let away = shell.view() != View::Workspaces;
-    let handle = shell.row_handle(VIEW_MENU).cloned();
+    let open = shell.menus().is_for_view() || focused;
+    let away = shell.lists().view() != View::Workspaces;
+    let handle = shell.rows().row_handle(VIEW_MENU).cloned();
     div()
         .id("view-menu")
         .test_support()
@@ -386,7 +393,7 @@ fn view_button(
         .when(open, |button| button.bg(raised).text_color(text))
         .hover(move |button| button.bg(raised).text_color(text))
         .aria_label("View")
-        .aria_value(SharedString::from(shell.view().words()))
+        .aria_value(SharedString::from(shell.lists().view().words()))
         // A tab stop among the rows: `⇥` or `↓` from the search field reaches
         // it, `⏎` or space opens its menu, `↓` goes on to the rows.
         .when_some(handle, |button, handle| {
@@ -414,7 +421,7 @@ fn view_button(
         .child(
             gpui_kit::canvas(
                 {
-                    let bounds = shell.row_bounds();
+                    let bounds = shell.rows().bounds();
                     move |button, _, _| {
                         bounds.borrow_mut().insert(VIEW_MENU.to_string(), button);
                     }
@@ -456,7 +463,7 @@ fn groups(shell: &Shell, window: &Window, t: &Tokens, cx: &mut Context<Shell>) -
     let mut number = 0_usize;
     for (at, listing) in &sidebar.groups {
         let at = *at;
-        let group = &shell.groups()[at];
+        let group = &shell.lists().groups()[at];
         out.push(header(at, group, out.is_empty(), shell, window, t, cx).into_any_element());
         // A collapsed workspace is its header alone: no rows, no fold row.
         let rows = if group.collapsed {
@@ -522,7 +529,7 @@ fn pinned_section(
     t: &Tokens,
     cx: &mut Context<Shell>,
 ) -> Vec<AnyElement> {
-    let collapsed = shell.pinned_collapsed();
+    let collapsed = shell.lists().pinned_collapsed();
     let heading = pinned_heading(rows.len(), collapsed, first, shell, window, t, cx);
     let mut out = vec![heading.into_any_element()];
     if collapsed {
@@ -556,7 +563,7 @@ fn pinned_heading(
     t: &Tokens,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
-    let handle = shell.row_handle(PINNED_HEADER).cloned();
+    let handle = shell.rows().row_handle(PINNED_HEADER).cloned();
     let raised = t.raised;
     let focused = handle
         .as_ref()
@@ -739,8 +746,8 @@ fn header(
     let (raised, muted, text) = (t.raised, t.muted, t.text);
     let ghost: SharedString = name.clone().into();
     let key = super::shell::group_key(at);
-    let handle = shell.row_handle(&key).cloned();
-    let menu_here = shell.menu_is_for_group(at);
+    let handle = shell.rows().row_handle(&key).cloned();
+    let menu_here = shell.menus().is_for_group(at);
     let collapsed = group.collapsed;
     // The workspace the session in front belongs to: its folder in `accent`,
     // its name in `text` (§7).
@@ -750,7 +757,7 @@ fn header(
     let shown = handle
         .as_ref()
         .is_some_and(|handle| handle.is_focused(window))
-        || shell.is_hovered(&key)
+        || shell.rows().is_hovered(&key)
         || menu_here;
     h_flex()
         .id(("group", at))
@@ -819,7 +826,7 @@ fn header(
         .child(
             gpui_kit::canvas(
                 {
-                    let (bounds, key) = (shell.row_bounds(), key);
+                    let (bounds, key) = (shell.rows().bounds(), key);
                     move |header, _, _| {
                         bounds.borrow_mut().insert(key, header);
                     }
@@ -920,7 +927,7 @@ fn archived_view(
     cx: &mut Context<Shell>,
 ) -> Vec<AnyElement> {
     let mut out = vec![back_row(shell, window, t, cx).into_any_element()];
-    let days = shell.archived_view();
+    let days = shell.lists().archived_view();
     if days.is_empty() {
         out.push(
             div()
@@ -1052,7 +1059,7 @@ fn back_row(
     t: &Tokens,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
-    let handle = shell.row_handle(BACK).cloned();
+    let handle = shell.rows().row_handle(BACK).cloned();
     let (raised, muted, text) = (t.raised, t.muted, t.text);
     h_flex()
         .id("archived-back")
@@ -1116,16 +1123,16 @@ fn archived_row(
 ) -> impl IntoElement {
     let key = archived_key(row);
     let click_key = key.clone();
-    let handle = shell.row_handle(&key).cloned();
+    let handle = shell.rows().row_handle(&key).cloned();
     let shown = handle
         .as_ref()
         .is_some_and(|handle| handle.is_focused(window))
-        || shell.is_hovered(&key)
-        || shell.menu_is_for(&key);
-    let menu_here = shell.menu_is_for(&key);
+        || shell.rows().is_hovered(&key)
+        || shell.menus().is_for(&key);
+    let menu_here = shell.menus().is_for(&key);
     let raised = t.raised;
     let accent_soft = t.accent_soft;
-    let selected = shell.is_selected(Some(&row.id));
+    let selected = shell.rows().selection().holds(Some(&row.id));
     let (opened, menu_row, keyed) = (row.clone(), row.clone(), row.clone());
     h_flex()
         .id(("archived-session", number))
@@ -1195,7 +1202,7 @@ fn archived_row(
         .child(
             gpui_kit::canvas(
                 {
-                    let (bounds, key) = (shell.row_bounds(), key);
+                    let (bounds, key) = (shell.rows().bounds(), key);
                     move |bounds_of_row, _, _| {
                         bounds.borrow_mut().insert(key, bounds_of_row);
                     }
@@ -1513,18 +1520,20 @@ fn session(
     let click_key = key.clone();
     let renaming = mirror.is_none()
         && shell
+            .rows()
             .renaming()
             .is_some_and(|renaming| id.as_deref() == Some(renaming.id()) && !renaming.in_strip());
-    let handle = shell.row_handle(&key).cloned();
+    let handle = shell.rows().row_handle(&key).cloned();
     let acts_shown = handle
         .as_ref()
         .is_some_and(|handle| handle.is_focused(window))
-        || shell.is_hovered(&key)
-        || shell.menu_is_for(&key);
-    let menu_here = shell.menu_is_for(&key);
-    let selected = shell.is_selected(id.as_deref());
+        || shell.rows().is_hovered(&key)
+        || shell.menus().is_for(&key);
+    let menu_here = shell.menus().is_for(&key);
+    let selected = shell.rows().selection().holds(id.as_deref());
     let title = if renaming {
         shell
+            .rows()
             .renaming()
             .map(|renaming| rename_field(number, renaming, t, cx).into_any_element())
     } else {
@@ -1587,7 +1596,7 @@ fn session(
                     let (key, entry) = (key.clone(), entry.clone());
                     move |shell, event: &KeyDownEvent, window, cx| {
                         // The field has its own keys.
-                        if shell.renaming().is_some() {
+                        if shell.rows().renaming().is_some() {
                             return;
                         }
                         let stroke = &event.keystroke;
@@ -1635,7 +1644,7 @@ fn session(
         .child(
             gpui_kit::canvas(
                 {
-                    let (bounds, key) = (shell.row_bounds(), key);
+                    let (bounds, key) = (shell.rows().bounds(), key);
                     move |row, _, _| {
                         bounds.borrow_mut().insert(key, row);
                     }
@@ -1676,6 +1685,7 @@ fn session(
         .on_click(cx.listener(move |shell, event: &ClickEvent, window, cx| {
             if event.is_right_click()
                 || shell
+                    .rows()
                     .renaming()
                     .is_some_and(|r| id.as_deref() == Some(r.id()))
             {
@@ -2104,7 +2114,7 @@ fn history_button(shell: &Shell, way: Way, t: &Tokens) -> impl IntoElement {
         chrome.icon(),
         way.words(),
         way.words().to_string(),
-        if shell.can_go(way) {
+        if shell.history().can_go(way) {
             Corner::Button
         } else {
             Corner::Dead

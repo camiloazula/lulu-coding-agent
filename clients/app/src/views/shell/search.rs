@@ -6,28 +6,82 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
-use agent::capabilities_core::SEARCH_SCOPE;
+use agent::capabilities_core::{SessionMeta, SEARCH_SCOPE};
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::{App, Context, Entity, Window};
+use gpui_kit::{App, Context, Entity, Task, Window};
 
-use super::{title_of, Hit, Shell, RESULTS, SEARCH_PAUSE};
-use crate::directory;
+use super::{Env, Shell};
+use crate::directory::{self, Group};
 
-impl Shell {
-    /// `⇧⌘F`: the sidebar's search takes the keyboard.
-    pub fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.show_sidebar();
-        self.refresh_all(cx);
-        self.search
-            .input
-            .update(cx, |state, cx| state.focus(window, cx));
-        cx.notify();
+/// How long the search waits after a keystroke before it reads transcripts.
+const SEARCH_PAUSE: Duration = Duration::from_millis(150);
+/// The most results the search lists.
+const RESULTS: usize = 20;
+
+/// A match of the search.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::views) struct Hit {
+    pub id: String,
+    pub title: String,
+    pub cwd: PathBuf,
+    /// The folder, resolved when the hit was read (off the window's thread):
+    /// what the groups are compared by.
+    pub key: PathBuf,
+    /// The words around the match in the transcript; none for a title.
+    pub quote: Option<String>,
+    /// The match in [`Self::quote`], in bytes: the capability's own, marked in
+    /// the sidebar. Empty for a title.
+    pub matched: std::ops::Range<usize>,
+    pub when: String,
+    /// The session is archived: the result says so, and opening it restores it.
+    pub archived: bool,
+}
+
+/// The sidebar's search.
+pub(in crate::views) struct Search {
+    input: Entity<InputState>,
+    /// The filter as typed.
+    query: String,
+    /// The newest sessions of every workspace with their folders resolved,
+    /// for matching titles.
+    all: Vec<(SessionMeta, PathBuf)>,
+    /// Transcript matches for [`Self::query`].
+    found: Vec<Hit>,
+    waiting: Option<Task<()>>,
+}
+
+impl Search {
+    /// An empty search over the field `input`.
+    pub(super) fn new(input: Entity<InputState>) -> Self {
+        Self {
+            input,
+            query: String::new(),
+            all: Vec::new(),
+            found: Vec::new(),
+            waiting: None,
+        }
+    }
+
+    /// The search's field.
+    pub(in crate::views) fn input(&self) -> &Entity<InputState> {
+        &self.input
+    }
+
+    /// The filter as typed.
+    pub(in crate::views) fn query(&self) -> &str {
+        &self.query
+    }
+
+    /// The field takes the keyboard.
+    pub(super) fn focus(&self, window: &mut Window, cx: &mut Context<Shell>) {
+        self.input.update(cx, |state, cx| state.focus(window, cx));
     }
 
     /// Read the newest sessions of every workspace again, to match titles.
-    fn refresh_all(&mut self, cx: &mut Context<Self>) {
-        let Some(env) = self.env.clone() else {
+    pub(super) fn refresh_all(&self, env: Option<&Env>, cx: &mut Context<Shell>) {
+        let Some(env) = env.cloned() else {
             return;
         };
         let memory = Arc::clone(&env.memory);
@@ -51,46 +105,30 @@ impl Shell {
         .detach();
     }
 
-    pub(super) fn on_search_input(
+    /// The search is for `query` now, and what was found for the one before
+    /// is gone. Whether it holds words: then the titles match at once and the
+    /// transcripts once the typing pauses ([`Self::search_transcripts`]).
+    pub(super) fn set_query(&mut self, query: &str) -> bool {
+        self.waiting = None;
+        self.found.clear();
+        self.query = query.to_string();
+        !query.trim().is_empty()
+    }
+
+    /// Read the transcripts that hold `query` once the typing pauses; the
+    /// hits land when the search is still for it, dated by the window's
+    /// clock.
+    pub(super) fn search_transcripts(
         &mut self,
-        _: &Entity<InputState>,
-        event: &InputEvent,
+        query: String,
+        env: Option<&Env>,
         window: &mut Window,
-        cx: &mut Context<Self>,
+        cx: &mut Context<Shell>,
     ) {
-        match event {
-            InputEvent::Change => {
-                let query = self.search.input.read(cx).value().to_string();
-                self.set_query(query, window, cx);
-            }
-            InputEvent::PressEnter { .. } => {
-                if let Some(hit) = self.results(cx).first().cloned() {
-                    self.open_hit(&hit, window, cx);
-                }
-            }
-            _ => {}
-        }
-    }
-
-    /// The search is for `query` now: titles match at once, transcripts once
-    /// the typing pauses.
-    pub fn set_query(&mut self, query: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.search.waiting = None;
-        self.search.found.clear();
-        self.search.query.clone_from(&query);
-        if !query.trim().is_empty() {
-            self.clear_selection(cx);
-            self.refresh_all(cx);
-            self.search_transcripts(query, window, cx);
-        }
-        cx.notify();
-    }
-
-    fn search_transcripts(&mut self, query: String, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(env) = self.env.clone() else {
+        let Some(env) = env.cloned() else {
             return;
         };
-        self.search.waiting = Some(cx.spawn_in(window, async move |this, cx| {
+        self.waiting = Some(cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(SEARCH_PAUSE).await;
             let memory = Arc::clone(&env.memory);
             let wanted = query.clone();
@@ -134,17 +172,16 @@ impl Shell {
         }));
     }
 
-    /// What the search lists: sessions of the open workspaces whose title
-    /// holds the filter, then those whose transcript does.
-    pub(in crate::views) fn results(&self, _cx: &App) -> Vec<Hit> {
-        let query = self.search.query.trim().to_lowercase();
+    /// What the search lists: sessions of the open workspaces, `groups`,
+    /// whose title holds the filter, then those whose transcript does, dated
+    /// from `now`.
+    pub(super) fn results(&self, groups: &[Group], now: chrono::DateTime<chrono::Utc>) -> Vec<Hit> {
+        let query = self.query.trim().to_lowercase();
         if query.is_empty() {
             return Vec::new();
         }
-        let now = self.clock.now_utc();
-        let in_open_workspace = |key: &Path| directory::position_of(&self.groups, key).is_some();
+        let in_open_workspace = |key: &Path| directory::position_of(groups, key).is_some();
         let mut hits: Vec<Hit> = self
-            .search
             .all
             .iter()
             .filter(|(meta, _)| title_of(meta).to_lowercase().contains(&query))
@@ -160,13 +197,72 @@ impl Shell {
                 archived: meta.archived,
             })
             .collect();
-        for hit in &self.search.found {
+        for hit in &self.found {
             if !hits.iter().any(|seen| seen.id == hit.id) && in_open_workspace(&hit.key) {
                 hits.push(hit.clone());
             }
         }
         hits.truncate(RESULTS);
         hits
+    }
+
+    /// Empty the filter, and what was found for it.
+    pub(super) fn clear(&mut self, window: &mut Window, cx: &mut Context<Shell>) {
+        self.input.update(cx, |state, cx| {
+            state.set_value("", window, cx);
+        });
+        self.query.clear();
+        self.found.clear();
+        self.waiting = None;
+    }
+}
+
+impl Shell {
+    /// `⇧⌘F`: the sidebar's search takes the keyboard.
+    pub fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.dock.show();
+        self.search.refresh_all(self.env.as_ref(), cx);
+        self.search.focus(window, cx);
+        cx.notify();
+    }
+
+    pub(super) fn on_search_input(
+        &mut self,
+        _: &Entity<InputState>,
+        event: &InputEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            InputEvent::Change => {
+                let query = self.search.input().read(cx).value().to_string();
+                self.set_query(query, window, cx);
+            }
+            InputEvent::PressEnter { .. } => {
+                if let Some(hit) = self.results(cx).first().cloned() {
+                    self.open_hit(&hit, window, cx);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The search is for `query` now: titles match at once, transcripts once
+    /// the typing pauses, and the selection goes.
+    pub fn set_query(&mut self, query: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.search.set_query(&query) {
+            self.clear_selection(cx);
+            self.search.refresh_all(self.env.as_ref(), cx);
+            self.search
+                .search_transcripts(query, self.env.as_ref(), window, cx);
+        }
+        cx.notify();
+    }
+
+    /// What the search lists ([`Search::results`]).
+    pub(in crate::views) fn results(&self, _cx: &App) -> Vec<Hit> {
+        self.search
+            .results(&self.lists.groups, self.clock.now_utc())
     }
 
     /// Open a match: its session, at the turn that holds the words.
@@ -179,7 +275,7 @@ impl Shell {
         let find = hit
             .quote
             .as_ref()
-            .map(|_| self.search.query.trim().to_string())
+            .map(|_| self.search.query().trim().to_string())
             .filter(|query| !query.is_empty());
         self.clear_search(window, cx);
         self.open_session(&hit.id.clone(), find, window, cx);
@@ -188,13 +284,16 @@ impl Shell {
     /// Leave the search: the filter is emptied and the keyboard goes back to
     /// the session.
     pub fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.search.input.update(cx, |state, cx| {
-            state.set_value("", window, cx);
-        });
-        self.search.query.clear();
-        self.search.found.clear();
-        self.search.waiting = None;
-        self.refocus = true;
+        self.search.clear(window, cx);
+        self.keyboard.give_back();
         cx.notify();
     }
+}
+
+/// A session's name for a list: its title, else `New session`.
+fn title_of(meta: &SessionMeta) -> String {
+    meta.title
+        .clone()
+        .filter(|title| !title.trim().is_empty())
+        .unwrap_or_else(|| "New session".to_string())
 }

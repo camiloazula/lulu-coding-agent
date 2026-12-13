@@ -8,7 +8,7 @@
 //! live area (`live`).
 //!
 //! Content starts where the composer's box does, and is held to the same
-//! centred measure (`super::column_side`, `app.md` §15 "The column"): the
+//! centred measure (`super::column::column_side`, `app.md` §15 "The column"): the
 //! composer's side margin (`COLUMN_MARGIN`) in a narrow column, and ends at
 //! the turn rail's gutter (`rail::Metrics::gutter`) at the most, so no dot of
 //! the rail lands on a row's words, at every window width.
@@ -54,7 +54,7 @@ use self::prose::Linked;
 use self::scroller::Scroller;
 pub use self::scroller::ScrollerState;
 use super::pane::StepKey;
-use super::{rail, Workspace};
+use super::{rail, SessionView};
 use crate::conversation::Conversation;
 use crate::icons::Glyph;
 use crate::pictures::{Picture, Pictures};
@@ -101,7 +101,7 @@ pub struct TranscriptState {
 }
 
 impl TranscriptState {
-    pub(super) fn new(cx: &mut Context<Workspace>) -> Self {
+    pub(super) fn new(cx: &mut Context<SessionView>) -> Self {
         let pictures = crate::pictures::shared(cx);
         // A decode that ends draws the window again.
         cx.observe(&pictures, |_, _, cx| cx.notify()).detach();
@@ -129,7 +129,7 @@ impl TranscriptState {
     /// again: the list keeps the height of a row it has measured, and keeps
     /// the reader's place in the row at its top as pixels, where the row's
     /// height has changed.
-    fn measured_at(&mut self, size: TextSize, family: SharedString, cx: &mut Context<Workspace>) {
+    fn measured_at(&mut self, size: TextSize, family: SharedString, cx: &mut Context<SessionView>) {
         let now = (size, family);
         if self.measured.as_ref() == Some(&now) {
             return;
@@ -201,7 +201,7 @@ impl TranscriptState {
         conversation: &Conversation,
         workspace: &Path,
         notices: usize,
-        cx: &mut Context<Workspace>,
+        cx: &mut Context<SessionView>,
     ) {
         if !self.stale {
             return;
@@ -250,7 +250,7 @@ impl TranscriptState {
 
     /// Scroll to turn `turn`'s first row, its message, and stop following the
     /// end: the turn rail's press. Nothing is opened.
-    pub(in crate::views) fn go_to_turn(&self, turn: usize, cx: &mut Context<Workspace>) {
+    pub(in crate::views) fn go_to_turn(&self, turn: usize, cx: &mut Context<SessionView>) {
         if let Some(first) = self.first_row_of(turn) {
             self.list
                 .update(cx, |list, cx| list.scroll_to_item(first, cx));
@@ -310,7 +310,7 @@ impl TranscriptState {
     }
 
     /// Show the end of the conversation and follow it again.
-    pub(super) fn follow(&self, cx: &mut Context<Workspace>) {
+    pub(super) fn follow(&self, cx: &mut Context<SessionView>) {
         self.list.update(cx, ScrollerState::scroll_to_end);
     }
 
@@ -430,9 +430,9 @@ fn seen_in(list: &ScrollerState, rows: &[Row]) -> (Option<rail::Seen>, rail::Spo
 /// Bring the transcript's frame up to the conversation without drawing the
 /// list: the pane reads the steps from it, and it is drawn in the transcript's
 /// place when the window is narrow.
-pub(super) fn keep_current(ws: &mut Workspace, cx: &mut Context<Workspace>) {
+pub(super) fn keep_current(ws: &mut SessionView, cx: &mut Context<SessionView>) {
     ws.transcript
-        .sync(&ws.conversation, &ws.workspace, ws.notices.len(), cx);
+        .sync(&ws.conversation, ws.folders.folder(), ws.notices.len(), cx);
 }
 
 /// What a row needs to be drawn, taken once per frame.
@@ -442,7 +442,7 @@ pub(super) struct Paint {
     mono: SharedString,
     sans: SharedString,
     workspace: PathBuf,
-    view: WeakEntity<Workspace>,
+    view: WeakEntity<SessionView>,
     frame: Rc<Frame>,
     opened: Rc<Opened>,
     notices: Rc<Vec<String>>,
@@ -543,15 +543,15 @@ impl Paint {
 
 /// Before a frame: the question's preview, and who has the keyboard. Drawn
 /// whether the transcript is or the pane has taken its place.
-pub(super) fn sync_cards(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
+pub(super) fn sync_cards(ws: &mut SessionView, window: &mut Window, cx: &mut Context<SessionView>) {
     cards::sync(ws, window, cx);
 }
 
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
-    ws: &mut Workspace,
+    ws: &mut SessionView,
     window: &Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> impl IntoElement {
     keep_current(ws, cx);
     let t = *tokens(cx);
@@ -559,7 +559,7 @@ pub(super) fn render(
     // centred; at the right the rows end at the composer's too, or at the
     // rail's gutter where that is further in.
     let column = ws.column_width(window.viewport_size().width.as_f32());
-    let side = super::column_side(column);
+    let side = super::column::column_side(column);
     let right = side.max(rail::Metrics::at(t.size).gutter());
     let measure = (column - side - right).max(0.);
     ws.transcript.measured_at(t.size, theme::sans(cx), cx);
@@ -569,7 +569,7 @@ pub(super) fn render(
         t,
         mono: mono.clone(),
         sans: theme::sans(cx),
-        workspace: ws.workspace.clone(),
+        workspace: ws.folder().to_path_buf(),
         view: cx.weak_entity(),
         frame: ws.transcript.frame.clone(),
         opened: ws.transcript.opened.clone(),
@@ -583,7 +583,7 @@ pub(super) fn render(
             .then(|| cards::problem::latest(&ws.transcript.frame))
             .flatten(),
         running,
-        tick: ws.tick(),
+        tick: ws.ticker().tick(),
         linked: ws.transcript.linked.clone(),
         edits: ws.transcript.edits.clone(),
         highlight: theme::highlight_theme(cx),
@@ -630,7 +630,7 @@ pub(super) fn render(
 /// messages): what the Trace view keeps under its plane, as the transcript
 /// keeps it under its list.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn live_area(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement> {
+pub(super) fn live_area(ws: &SessionView, cx: &mut Context<SessionView>) -> Option<AnyElement> {
     let t = *tokens(cx);
     let mono = theme::mono(cx);
     live::area(ws, &t, &mono, cx)

@@ -15,7 +15,7 @@ use agent::turn::{Block, ToolStatus};
 use capability_permission::Mode;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, Entity, HeadlessAppContext};
-use lulu_app::views::{Tab, Workspace};
+use lulu_app::views::{SessionView, Tab};
 use serde_json::json;
 
 use super::live::DEADLINE;
@@ -125,7 +125,7 @@ fn wait(
     cx: &mut HeadlessAppContext,
     handle: AnyWindowHandle,
     what: &str,
-    ws: &Entity<Workspace>,
+    ws: &Entity<SessionView>,
     mut ready: impl FnMut(&mut HeadlessAppContext) -> bool,
 ) {
     let started = Instant::now();
@@ -143,7 +143,7 @@ fn wait(
 }
 
 /// What the transcript and the record hold, for a timeout to say.
-fn describe(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> String {
+fn describe(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> String {
     cx.update(|cx| {
         let state = ws.read(cx);
         let turns = state.conversation.turns();
@@ -183,7 +183,7 @@ fn describe(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> String {
 /// The last step the transcript holds named `name`, with its status.
 fn step_named(
     cx: &mut HeadlessAppContext,
-    ws: &Entity<Workspace>,
+    ws: &Entity<SessionView>,
     name: &str,
 ) -> Option<ToolStatus> {
     cx.update(|cx| {
@@ -218,7 +218,7 @@ fn settle(cx: &mut HeadlessAppContext, handle: AnyWindowHandle) {
 fn menu_of(
     cx: &mut HeadlessAppContext,
     handle: AnyWindowHandle,
-    ws: &Entity<Workspace>,
+    ws: &Entity<SessionView>,
     path: &str,
 ) {
     cx.update(|cx| {
@@ -244,7 +244,7 @@ fn click(cx: &mut HeadlessAppContext, handle: AnyWindowHandle, id: impl Into<gpu
 pub(crate) fn then_review_the_changes(
     cx: &mut HeadlessAppContext,
     handle: AnyWindowHandle,
-    ws: &Entity<Workspace>,
+    ws: &Entity<SessionView>,
     workspace: &Path,
 ) {
     // A repository holding two files the model will then change.
@@ -432,7 +432,7 @@ pub(crate) fn then_review_the_changes(
 }
 
 /// How many `revert` steps the transcript holds, and the status of the last.
-fn reverts(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> (usize, Option<ToolStatus>) {
+fn reverts(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> (usize, Option<ToolStatus>) {
     cx.update(|cx| {
         let steps: Vec<ToolStatus> = ws
             .read(cx)
@@ -457,7 +457,7 @@ fn reverts(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> (usize, Optio
 pub(crate) fn then_queue_a_revert_during_a_turn(
     cx: &mut HeadlessAppContext,
     handle: AnyWindowHandle,
-    ws: &Entity<Workspace>,
+    ws: &Entity<SessionView>,
     workspace: &Path,
 ) {
     // The commit left `d.txt` changed: the session wrote `y`, it first saw `x`.
@@ -502,7 +502,7 @@ pub(crate) fn then_queue_a_revert_during_a_turn(
     })
     .unwrap();
     cx.update(|cx| {
-        let (_, body) = shell.read(cx).close_asked().expect("it asks");
+        let (_, body) = shell.read(cx).closing().asked().expect("it asks");
         assert!(
             body.ends_with("It also drops the queued Revert d.txt."),
             "{body}"
@@ -657,7 +657,7 @@ fn pane_rows_with(cx: &mut HeadlessAppContext, handle: AnyWindowHandle, text: &s
 pub(crate) fn then_see_a_command_print_before_it_ends(
     cx: &mut HeadlessAppContext,
     handle: AnyWindowHandle,
-    ws: &Entity<Workspace>,
+    ws: &Entity<SessionView>,
 ) {
     cx.update(|cx| ws.update(cx, |ws, cx| ws.set_mode(Mode::Bypass, cx)));
     settle(cx, handle);
@@ -714,7 +714,7 @@ pub(crate) fn then_see_a_command_print_before_it_ends(
 pub(crate) fn then_queue_a_commit_during_a_turn(
     cx: &mut HeadlessAppContext,
     handle: AnyWindowHandle,
-    ws: &Entity<Workspace>,
+    ws: &Entity<SessionView>,
     workspace: &Path,
 ) {
     cx.update(|cx| ws.update(cx, |ws, cx| ws.set_mode(Mode::Bypass, cx)));

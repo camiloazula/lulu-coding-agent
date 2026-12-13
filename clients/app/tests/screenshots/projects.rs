@@ -26,7 +26,7 @@ fn two_workspaces(cx: &mut HeadlessAppContext, lulu: &Path, coco: &Path) -> Rig 
 }
 
 fn draft(cx: &mut HeadlessAppContext, rig: &Rig) -> Option<Draft> {
-    cx.update(|cx| rig.shell.read(cx).project_draft(cx))
+    cx.update(|cx| rig.shell.read(cx).project_dialog().draft(cx))
 }
 
 fn ask(cx: &mut HeadlessAppContext, rig: &Rig, act: Act) {
@@ -121,11 +121,12 @@ pub(crate) fn open_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 pub(crate) fn open_project_shows_the_dialog_before_any_chooser(mut cx: HeadlessAppContext) {
     let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
     let rig = two_workspaces(&mut cx, &lulu, &coco);
-    let choosing =
-        |cx: &mut HeadlessAppContext| cx.update(|cx| rig.shell.read(cx).project_choosing());
+    let choosing = |cx: &mut HeadlessAppContext| {
+        cx.update(|cx| rig.shell.read(cx).project_dialog().choosing())
+    };
     let on_choose = |cx: &mut HeadlessAppContext| {
         cx.update_window(rig.handle.into(), |_, window, cx| {
-            rig.shell.read(cx).project_choose_focused(window)
+            rig.shell.read(cx).project_dialog().choose_focused(window)
         })
         .unwrap()
     };
@@ -157,7 +158,7 @@ pub(crate) fn open_project_shows_the_dialog_before_any_chooser(mut cx: HeadlessA
     assert!(choosing(&mut cx));
     cx.update_window(rig.handle.into(), |_, window, cx| {
         rig.shell.update(cx, |shell, cx| {
-            let generation = shell.project_generation().unwrap();
+            let generation = shell.project_dialog().generation().unwrap();
             shell.chosen_project_folder(generation, Some(coco.clone()), window, cx);
         });
     })
@@ -171,7 +172,7 @@ pub(crate) fn open_project_shows_the_dialog_before_any_chooser(mut cx: HeadlessA
     assert!(!has(&mut cx, rig.handle, "project-main-empty"));
     assert!(
         cx.update_window(rig.handle.into(), |_, window, cx| {
-            rig.shell.read(cx).project_name_focused(window, cx)
+            rig.shell.read(cx).project_dialog().name_focused(window, cx)
         })
         .unwrap(),
         "the name has the keyboard: enter opens"
@@ -237,14 +238,14 @@ pub(crate) fn the_acts_reach_the_dialog(mut cx: HeadlessAppContext) {
     );
     let focused = cx
         .update_window(rig.handle.into(), |_, window, cx| {
-            rig.shell.read(cx).project_name_focused(window, cx)
+            rig.shell.read(cx).project_dialog().name_focused(window, cx)
         })
         .unwrap();
     assert!(focused, "the name has the keyboard");
     // A chooser that answers for a dialog since closed adds nothing to the
     // one up now.
     let stale = cx
-        .update(|cx| rig.shell.read(cx).project_generation())
+        .update(|cx| rig.shell.read(cx).project_dialog().generation())
         .unwrap();
     press(&mut cx, rig.handle, "escape");
     ask(&mut cx, &rig, Act::CreateProject);
@@ -299,7 +300,7 @@ pub(crate) fn the_acts_reach_the_dialog(mut cx: HeadlessAppContext) {
     assert_eq!(draft(&mut cx, &rig), None, "saved and gone");
     let name = cx.update(|cx| {
         let shell = rig.shell.read(cx);
-        shell.groups()[0].name.clone()
+        shell.lists().groups()[0].name.clone()
     });
     assert_eq!(name, "lulu", "the workspace is named by its project");
     assert_eq!(
@@ -325,14 +326,14 @@ struct Live {
 
 impl Live {
     fn draft(&self, cx: &mut HeadlessAppContext) -> Option<Draft> {
-        cx.update(|cx| self.shell.read(cx).project_draft(cx))
+        cx.update(|cx| self.shell.read(cx).project_dialog().draft(cx))
     }
 
     /// The chooser of the dialog up answered `folder`.
     fn choose(&self, cx: &mut HeadlessAppContext, folder: &Path) {
         cx.update_window(self.handle.into(), |_, window, cx| {
             self.shell.update(cx, |shell, cx| {
-                let generation = shell.project_generation().unwrap();
+                let generation = shell.project_dialog().generation().unwrap();
                 shell.chosen_project_folder(generation, Some(folder.to_path_buf()), window, cx);
             });
         })
@@ -352,7 +353,7 @@ impl Live {
 /// in `lulu`.
 fn live(cx: &mut HeadlessAppContext, lulu: &Path, store: &Path, file: &Path) -> Live {
     use gpui_kit::AppContext as _;
-    use lulu_app::views::{Env, Link, Shell, Workspace};
+    use lulu_app::views::{Env, Link, SessionView, Shell};
     use std::sync::Arc;
 
     let global = agent::config::load_config_files(file, None).unwrap();
@@ -406,7 +407,7 @@ fn live(cx: &mut HeadlessAppContext, lulu: &Path, store: &Path, file: &Path) -> 
             gpui_kit::size(gpui_kit::px(1440.), gpui_kit::px(900.)),
             |window, cx| {
                 let ws = cx.new(|cx| {
-                    Workspace::new(Some(link), Some(events), facts, folder.clone(), window, cx)
+                    SessionView::new(Some(link), Some(events), facts, folder.clone(), window, cx)
                 });
                 let shell = cx.new(|cx| {
                     let mut shell = Shell::new(
@@ -479,11 +480,12 @@ pub(crate) fn a_save_reaches_the_file_the_sidebar_and_new_agents(mut cx: Headles
         fleet,
         bridge,
     } = live(&mut cx, &lulu, &store, &file);
-    let up = |cx: &mut HeadlessAppContext| cx.update(|cx| shell.read(cx).project_draft(cx));
+    let up =
+        |cx: &mut HeadlessAppContext| cx.update(|cx| shell.read(cx).project_dialog().draft(cx));
     let choose = |cx: &mut HeadlessAppContext, folder: &Path| {
         cx.update_window(handle.into(), |_, window, cx| {
             shell.update(cx, |shell, cx| {
-                let generation = shell.project_generation().unwrap();
+                let generation = shell.project_dialog().generation().unwrap();
                 shell.chosen_project_folder(generation, Some(folder.to_path_buf()), window, cx);
             });
         })
@@ -494,8 +496,8 @@ pub(crate) fn a_save_reaches_the_file_the_sidebar_and_new_agents(mut cx: Headles
     let said = |cx: &mut HeadlessAppContext| {
         cx.update(|cx| {
             let shell = shell.read(cx);
-            (0..shell.open_count())
-                .filter_map(|at| shell.session(at))
+            (0..shell.sessions().count())
+                .filter_map(|at| shell.sessions().session(at))
                 .flat_map(|ws| ws.read(cx).notices.clone())
                 .filter(|notice| notice.starts_with("Saved project"))
                 .count()
@@ -519,7 +521,7 @@ pub(crate) fn a_save_reaches_the_file_the_sidebar_and_new_agents(mut cx: Headles
         (name.as_str(), 2)
     );
     assert_eq!(
-        cx.update(|cx| shell.read(cx).groups()[0].name.clone()),
+        cx.update(|cx| shell.read(cx).lists().groups()[0].name.clone()),
         name,
         "the workspace is named by its project"
     );
@@ -556,8 +558,9 @@ pub(crate) fn a_save_reaches_the_file_the_sidebar_and_new_agents(mut cx: Headles
         up(cx).is_none()
             && cx.update(|cx| {
                 let shell = shell.read(cx);
-                lulu_app::directory::position(shell.groups(), &other).is_some()
+                lulu_app::directory::position(shell.lists().groups(), &other).is_some()
                     && shell
+                        .sessions()
                         .front()
                         .is_some_and(|ws| ws.read(cx).folder() == other)
             })
@@ -648,6 +651,7 @@ pub(crate) fn open_project_writes_a_record_only_when_one_is_asked_for(mut cx: He
         cx.update(|cx| {
             live.shell
                 .read(cx)
+                .sessions()
                 .front()
                 .map(|ws| ws.read(cx).folder().to_path_buf())
         })
@@ -660,8 +664,8 @@ pub(crate) fn open_project_writes_a_record_only_when_one_is_asked_for(mut cx: He
     let asked = live.draft(&mut cx).expect("Open project is up");
     assert_eq!((asked.title(), asked.confirm()), ("Open project", "Open"));
     assert!(asked.folders.is_empty() && !asked.editing && !asked.can_confirm());
-    assert!(cx.update(|cx| live.shell.read(cx).opening_project()));
-    assert!(!cx.update(|cx| live.shell.read(cx).project_choosing()));
+    assert!(cx.update(|cx| live.shell.read(cx).project_dialog().opening()));
+    assert!(!cx.update(|cx| live.shell.read(cx).project_dialog().choosing()));
     click(&mut cx, handle, "project-save");
     assert_eq!(
         live.draft(&mut cx).unwrap().error,
@@ -671,18 +675,21 @@ pub(crate) fn open_project_writes_a_record_only_when_one_is_asked_for(mut cx: He
     // `enter` is Choose… on a dialog with no folder, and `⌘O` is Choose… on
     // one that is up.
     press(&mut cx, handle, "enter");
-    assert!(cx.update(|cx| live.shell.read(cx).project_choosing()));
+    assert!(cx.update(|cx| live.shell.read(cx).project_dialog().choosing()));
     live.choose(&mut cx, &lulu);
     assert!(
         cx.update_window(handle.into(), |_, window, cx| {
-            live.shell.read(cx).project_name_focused(window, cx)
+            live.shell
+                .read(cx)
+                .project_dialog()
+                .name_focused(window, cx)
         })
         .unwrap(),
         "the name has the keyboard: enter opens"
     );
     ask_on(&mut cx, handle, Act::OpenWorkspace);
     assert!(
-        cx.update(|cx| live.shell.read(cx).project_choosing()),
+        cx.update(|cx| live.shell.read(cx).project_dialog().choosing()),
         "⌘O on the dialog asks for the main folder"
     );
     live.choose(&mut cx, &plain);
@@ -703,7 +710,7 @@ pub(crate) fn open_project_writes_a_record_only_when_one_is_asked_for(mut cx: He
     assert_eq!(bytes(), before, "no config was written");
     assert!(!on_disk(&file, &plain).defined, "an implicit project");
     assert_eq!(
-        cx.update(|cx| lulu_app::directory::position(live.shell.read(cx).groups(), &plain)),
+        cx.update(|cx| lulu_app::directory::position(live.shell.read(cx).lists().groups(), &plain)),
         Some(1),
         "in the sidebar"
     );
@@ -725,8 +732,8 @@ pub(crate) fn open_project_writes_a_record_only_when_one_is_asked_for(mut cx: He
     assert_eq!(
         cx.update(|cx| {
             let shell = live.shell.read(cx);
-            let at = lulu_app::directory::position(shell.groups(), &named).unwrap();
-            shell.groups()[at].name.clone()
+            let at = lulu_app::directory::position(shell.lists().groups(), &named).unwrap();
+            shell.lists().groups()[at].name.clone()
         }),
         saved.name,
         "the sidebar names it by its project"
@@ -788,7 +795,7 @@ pub(crate) fn the_at_picker_lists_every_folder_of_the_project(mut cx: HeadlessAp
     .unwrap();
     let live = live(&mut cx, &lulu, &store, &file);
     let handle = live.handle;
-    let front = cx.update(|cx| live.shell.read(cx).front().cloned().unwrap());
+    let front = cx.update(|cx| live.shell.read(cx).sessions().front().cloned().unwrap());
     // The folders the agent started with (the fleet hands them over).
     cx.update(|cx| {
         front.update(cx, |ws, _| {

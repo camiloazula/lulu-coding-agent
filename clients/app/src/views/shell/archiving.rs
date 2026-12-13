@@ -51,6 +51,47 @@ pub(super) fn many_words(
     }
 }
 
+/// How many titles the Delete ask names before `and N more`.
+const NAMED: usize = 3;
+
+/// What Close says when it is done: how many closed and how many stay.
+pub(super) fn closed_words(closed: usize, staying: usize) -> String {
+    match (closed, staying) {
+        (0, staying) => in_use_stay(staying),
+        (closed, 0) => format!("Closed {}", sessions(closed)),
+        (closed, staying) => format!("Closed {}; {}", sessions(closed), in_use_stay(staying)),
+    }
+}
+
+/// The words under the title of the Delete ask: the first few titles, then how
+/// many more, and how many sessions in use stay.
+pub(super) fn delete_body(titles: &[String], staying: usize) -> String {
+    let mut body = titles
+        .iter()
+        .take(NAMED)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(", ");
+    if titles.len() > NAMED {
+        let _ = write!(body, " and {} more", titles.len() - NAMED);
+    }
+    if staying > 0 {
+        let _ = write!(body, ". {}", in_use_stay(staying));
+    }
+    body
+}
+
+/// What many deletes came to, in one line: the SDK's own words for one
+/// session, how many for several, and the first thing that went wrong when
+/// something did.
+pub(super) fn deleted_words(outcomes: &[agent::sessions::Outcome]) -> String {
+    many_words(
+        outcomes,
+        |outcome| matches!(outcome, agent::sessions::Outcome::Deleted(_)),
+        "Deleted",
+    )
+}
+
 /// The sessions of a batch that leaves the window (archived, or deleted) and
 /// what it needs once they are gone.
 pub(super) struct Leaving {
@@ -65,17 +106,6 @@ pub(super) struct Leaving {
 }
 
 impl Shell {
-    /// The Archived view is the one drawn: it is the chosen view, and the
-    /// sidebar draws it.
-    pub(in crate::views) fn archived_shown(&self) -> bool {
-        self.view == View::Archived
-    }
-
-    /// The By time view is the one drawn.
-    pub(in crate::views) fn time_shown(&self) -> bool {
-        self.view == View::Time
-    }
-
     /// Show `view` in the sidebar's column. Every view brings the sidebar back
     /// if it was hidden and leaves the search, whose results would hide it; the
     /// Archived view reads its lists. A way of grouping is kept between
@@ -85,22 +115,19 @@ impl Shell {
     pub fn show_view(&mut self, view: View, window: &mut Window, cx: &mut Context<Self>) {
         self.close_menu(cx);
         self.clear_selection(cx);
-        if view == View::Workspaces && self.view != View::Workspaces {
-            let front = self.open.get(self.front);
+        if view == View::Workspaces && self.lists.view() != View::Workspaces {
+            let front = self.sessions.in_front();
             let pinned = front
                 .and_then(|slot| slot.ws.read(cx).current.clone())
-                .is_some_and(|id| self.is_pinned(&id));
+                .is_some_and(|id| self.lists.is_pinned(&id));
             // A pinned session's row is in Pinned, not in its workspace.
             if let Some(group) = front.map(|slot| slot.group).filter(|_| !pinned) {
-                self.reveal_group(group);
+                self.lists.reveal_group(group);
             }
         }
-        self.view = view;
-        if let Some(by) = view.group_by() {
-            self.group_by = by;
-        }
+        self.lists.set_view(view);
         self.keep_soon(cx);
-        self.show_sidebar();
+        self.dock.show();
         self.clear_search(window, cx);
         if view == View::Archived {
             self.refresh_groups(cx);
@@ -113,26 +140,21 @@ impl Shell {
     /// and the keyboard goes back to the session.
     pub fn leave_archived(&mut self, cx: &mut Context<Self>) {
         self.clear_selection(cx);
-        self.view = View::of(self.group_by);
+        self.lists.back_from_archived();
         self.leave_rows(cx);
     }
 
     /// `⇧⌘A`: the session in front is put away.
     pub fn archive_front(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let id = self.front().and_then(|ws| ws.read(cx).current.clone());
+        let id = self
+            .sessions
+            .front()
+            .and_then(|ws| ws.read(cx).current.clone());
         match id {
             Some(id) => self.archive_session(&id, window, cx),
             // Nothing is saved to put away yet: the SDK's words.
             None => self.say(agent::present::ARCHIVE_NOTHING_SAVED, cx),
         }
-    }
-
-    /// Whether the session `id` is in one of the lists the window has read.
-    fn is_listed(&self, id: &str) -> bool {
-        self.groups
-            .iter()
-            .flat_map(|group| group.saved.iter().chain(&group.archived))
-            .any(|row| row.id == id)
     }
 
     /// Archive the saved session `id`. Refused, with the SDK's notice, while a
@@ -164,7 +186,7 @@ impl Shell {
             return;
         };
         let in_use = self.session_in_use(id, cx);
-        if in_use || self.is_listed(id) {
+        if in_use || self.lists.is_listed(id) {
             self.archive_now(id, in_use, removal, window, cx);
             return;
         }
@@ -202,18 +224,12 @@ impl Shell {
         let ids = [id.to_string()];
         let mut stops = Vec::new();
         if !in_use {
-            self.begin_change(&ids);
-            if let Some(at) = self.slot_of_id(id, cx) {
+            self.lists.begin_change(&ids);
+            if let Some(at) = self.sessions.of_id(id, cx) {
                 stops = self.leave_session(at, window, cx);
             }
-            if self
-                .renaming
-                .as_ref()
-                .is_some_and(|renaming| renaming.id() == id)
-            {
-                self.renaming = None;
-            }
-            self.away(&ids);
+            self.rows.drop_rename_of(&ids);
+            self.lists.away(&ids);
         }
         let (fleet, memory, wanted) = (env.fleet.clone(), Arc::clone(&env.memory), id.to_string());
         let archived = env.bridge.run(async move {
@@ -241,7 +257,7 @@ impl Shell {
                 ),
             };
             let _ = this.update(cx, |shell, cx| {
-                shell.end_change(&ids);
+                shell.lists.end_change(&ids);
                 shell.say(&said, cx);
                 if let Some(freed) = freed {
                     shell.say(&freed, cx);
@@ -250,14 +266,6 @@ impl Shell {
             });
         })
         .detach();
-    }
-
-    /// Take the sessions `ids` out of the column now: the lists meanwhile
-    /// leave them out until the change is made.
-    fn away(&mut self, ids: &[String]) {
-        for group in &mut self.groups {
-            group.saved.retain(|row| !ids.contains(&row.id));
-        }
     }
 
     /// Restore the archived session `id`: back in its workspace's list. The
@@ -273,8 +281,8 @@ impl Shell {
         let Some(env) = self.env.clone() else {
             return;
         };
-        self.begin_change(ids);
-        for group in &mut self.groups {
+        self.lists.begin_change(ids);
+        for group in &mut self.lists.groups {
             group.archived.retain(|row| !ids.contains(&row.id));
         }
         cx.notify();
@@ -296,7 +304,7 @@ impl Shell {
                 Err(failed) => agent::present::session_archive_failed(false, &failed.to_string()),
             };
             let _ = this.update(cx, |shell, cx| {
-                shell.end_change(&ids);
+                shell.lists.end_change(&ids);
                 shell.say(&said, cx);
                 shell.refresh_groups(cx);
             });
@@ -307,7 +315,7 @@ impl Shell {
     /// Open a row of the Archived view: the column lists the sessions again
     /// and the session opens, which restores it (and says so).
     pub fn open_archived(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.view = View::of(self.group_by);
+        self.lists.back_from_archived();
         self.open_session(id, None, window, cx);
         cx.notify();
     }
@@ -322,7 +330,7 @@ impl Shell {
         cx: &Context<Self>,
     ) -> Option<gpui_kit::Task<Option<Vec<SessionRow>>>> {
         let env = self.env.clone()?;
-        let path = self.groups.get(group)?.path.clone();
+        let path = self.lists.groups.get(group)?.path.clone();
         let (memory, wanted) = (Arc::clone(&env.memory), path);
         let listed = env.bridge.run(async move {
             agent::sessions::workspace_sessions_up_to(
@@ -342,17 +350,18 @@ impl Shell {
     /// The sessions of the workspace at `group` as the sidebar would list them
     /// if it listed every one: `rows` with what is open in it.
     fn every_entry(&self, group: usize, rows: &[SessionRow], cx: &App) -> Vec<directory::Entry> {
-        let opens = self.opens(cx);
+        let opens = self.sessions.opens(&self.lists, cx);
         let folder = self
+            .lists
             .groups
             .get(group)
             .map_or(Path::new(""), |found| found.path.as_path());
         directory::entries(
             folder,
-            &self.git,
+            self.git.states(),
             rows,
-            &self.opens_in(&opens, group),
-            Some(self.front),
+            &self.sessions.opens_in(&opens, group),
+            Some(self.sessions.front_index()),
         )
     }
 
@@ -360,7 +369,7 @@ impl Shell {
     /// on the Close ask's card, how many of its sessions are idle (running or
     /// waiting ones stay) and archives them on the answer.
     pub fn archive_all_done(&mut self, group: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(found) = self.groups.get(group) else {
+        let Some(found) = self.lists.groups.get(group) else {
             return;
         };
         let key = found.key.clone();
@@ -385,10 +394,10 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(group) = directory::position_of(&self.groups, key) else {
+        let Some(group) = directory::position_of(&self.lists.groups, key) else {
             return;
         };
-        let name = self.groups[group].name.clone();
+        let name = self.lists.groups[group].name.clone();
         let entries = self.every_entry(group, rows, cx);
         let count = directory::archivable(&entries).len();
         if count == 0 {
@@ -406,7 +415,7 @@ impl Shell {
             yes: "Archive",
             no: "Keep",
         };
-        self.put_up(ask, window, cx);
+        self.closing.put_up(ask, window, cx);
     }
 
     /// The answer was Archive: the workspace's sessions are read again (a turn
@@ -419,7 +428,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(group) = directory::position_of(&self.groups, key) else {
+        let Some(group) = directory::position_of(&self.lists.groups, key) else {
             return;
         };
         let Some(read) = self.read_every_session(group, cx) else {
@@ -444,7 +453,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(group) = directory::position_of(&self.groups, key) else {
+        let Some(group) = directory::position_of(&self.lists.groups, key) else {
             return;
         };
         let entries = self.every_entry(group, rows, cx);
@@ -518,7 +527,7 @@ impl Shell {
                 ),
             };
             let _ = this.update(cx, |shell, cx| {
-                shell.end_change(&ids);
+                shell.lists.end_change(&ids);
                 shell.say(&said, cx);
                 if let Some(trouble) = trouble {
                     shell.say(&trouble, cx);
@@ -548,27 +557,26 @@ impl Shell {
         trees.dedup();
         let mut places: Vec<usize> = ids
             .iter()
-            .filter_map(|id| self.slot_of_id(id, cx))
+            .filter_map(|id| self.sessions.of_id(id, cx))
             .collect();
         places.sort_unstable();
-        let front_goes = places.contains(&self.front);
-        let landing_group = self.open.get(self.front).map(|slot| slot.group);
+        let front_goes = places.contains(&self.sessions.front_index());
+        let landing_group = self.sessions.in_front().map(|slot| slot.group);
         let landing = landing_group
-            .and_then(|group| self.groups.get(group))
+            .and_then(|group| self.lists.groups.get(group))
             .map(|group| group.path.clone());
         // Which workspaces are collapsed is the person's: the one the window
         // lands in opens, and no other does for the session that is in front
         // on the way there.
-        let collapsed: Vec<bool> = self.groups.iter().map(|group| group.collapsed).collect();
-        self.begin_change(ids);
-        if self
-            .renaming
-            .as_ref()
-            .is_some_and(|renaming| ids.iter().any(|id| id == renaming.id()))
-        {
-            self.renaming = None;
-        }
-        self.away(ids);
+        let collapsed: Vec<bool> = self
+            .lists
+            .groups
+            .iter()
+            .map(|group| group.collapsed)
+            .collect();
+        self.lists.begin_change(ids);
+        self.rows.drop_rename_of(ids);
+        self.lists.away(ids);
         let stops = if places.is_empty() {
             Vec::new()
         } else {
@@ -578,7 +586,7 @@ impl Shell {
             self.new_session(path, window, cx);
             for (at, was) in collapsed.into_iter().enumerate() {
                 if Some(at) != landing_group {
-                    if let Some(group) = self.groups.get_mut(at) {
+                    if let Some(group) = self.lists.groups.get_mut(at) {
                         group.collapsed = was;
                     }
                 }
@@ -588,13 +596,48 @@ impl Shell {
         self.after_close(cx);
         // The sessions still open (a running one stays) keep the worktrees they
         // work in.
-        let open = self.open_trees(None);
+        let open = self.sessions.trees(None);
         Leaving {
             ids: ids.to_vec(),
             stops,
             trees,
             open,
         }
+    }
+
+    /// The worktrees the sessions `ids` are in, as `(workspace, name)`;
+    /// `leave_window` takes each once.
+    pub(super) fn trees_of(&self, ids: &[String], cx: &App) -> Vec<(PathBuf, String)> {
+        ids.iter()
+            .filter_map(|id| self.worktree_of(id, cx))
+            .collect()
+    }
+
+    /// Of `ids`, the sessions a turn runs or waits in, and the others.
+    pub(super) fn split_in_use(&self, ids: &[String], cx: &App) -> (Vec<String>, usize) {
+        let (busy, idle): (Vec<&String>, Vec<&String>) =
+            ids.iter().partition(|id| self.session_in_use(id, cx));
+        (idle.into_iter().cloned().collect(), busy.len())
+    }
+
+    /// Archive N: nothing is asked (Archived brings them back). A session in
+    /// use stays and is counted; the others go as Archive all done sends them.
+    pub(super) fn archive_many(
+        &mut self,
+        ids: Vec<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.clear_selection(cx);
+        let (idle, staying) = self.split_in_use(&ids, cx);
+        let trees = self.trees_of(&idle, cx);
+        self.archive_batch(idle, trees, staying, window, cx);
+    }
+
+    /// Restore N, in the Archived view: each is back in its workspace's list.
+    pub(super) fn restore_many(&mut self, ids: &[String], cx: &mut Context<Self>) {
+        self.clear_selection(cx);
+        self.restore_sessions(ids, cx);
     }
 }
 
@@ -642,5 +685,50 @@ mod tests {
             Outcome::Said("Session c not found".into()),
         ];
         assert_eq!(archived_words(&outcomes), "Could not archive b: disk full");
+    }
+
+    #[test]
+    fn close_says_how_many_closed_and_how_many_in_use_stay() {
+        assert_eq!(closed_words(2, 0), "Closed 2 sessions");
+        assert_eq!(closed_words(1, 0), "Closed 1 session");
+        assert_eq!(
+            closed_words(2, 1),
+            "Closed 2 sessions; 1 session in use stays."
+        );
+        assert_eq!(
+            closed_words(1, 2),
+            "Closed 1 session; 2 sessions in use stay."
+        );
+        assert_eq!(closed_words(0, 2), "2 sessions in use stay.");
+    }
+
+    #[test]
+    fn the_delete_ask_names_three_titles_and_counts_the_rest() {
+        let titles: Vec<String> = ["A", "B", "C", "D", "E"]
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        assert_eq!(delete_body(&titles[..2], 0), "A, B");
+        assert_eq!(delete_body(&titles[..3], 0), "A, B, C");
+        assert_eq!(delete_body(&titles, 0), "A, B, C and 2 more");
+        assert_eq!(
+            delete_body(&titles[..2], 1),
+            "A, B. 1 session in use stays."
+        );
+    }
+
+    #[test]
+    fn many_deletes_say_how_many_and_the_first_thing_that_went_wrong() {
+        let two = [
+            Outcome::Deleted("Session a deleted".into()),
+            Outcome::Deleted("Session b deleted".into()),
+        ];
+        assert_eq!(deleted_words(&two), "Deleted 2 sessions");
+        assert_eq!(deleted_words(&two[..1]), "Session a deleted");
+        let trouble = [
+            Outcome::Deleted("Session a deleted".into()),
+            Outcome::Failed("Could not delete b".into()),
+        ];
+        assert_eq!(deleted_words(&trouble), "Could not delete b");
     }
 }

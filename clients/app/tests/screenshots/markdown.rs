@@ -8,7 +8,7 @@ use std::path::Path;
 use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{px, size, AppContext as _, HeadlessAppContext, WindowHandle};
-use lulu_app::views::Workspace;
+use lulu_app::views::SessionView;
 
 use super::boards::{capture, done, play, read, read_end, repo, rows_of, text, wait, Beat};
 
@@ -39,7 +39,7 @@ pub(crate) fn open(
     width: f32,
     height: f32,
     events: Vec<Beat>,
-) -> (WindowHandle<Root>, gpui_kit::Entity<Workspace>) {
+) -> (WindowHandle<Root>, gpui_kit::Entity<SessionView>) {
     let model: agent::ModelRef = "omlx:nemotron-3.5-lightning".parse().unwrap();
     let facts = lulu_app::facts::Facts::new(agent::Config::default(), Some(model));
     let folder = repo();
@@ -47,7 +47,7 @@ pub(crate) fn open(
     let handle = cx
         .open_window(size(px(width), px(height)), |window, cx| {
             let workspace = cx.new(|cx| {
-                let mut ws = Workspace::new(None, None, facts, folder, window, cx);
+                let mut ws = SessionView::new(None, None, facts, folder, window, cx);
                 ws.hold_clock_still();
                 ws.set_sessions(super::boards::sessions(), Some("s-0".to_string()));
                 ws

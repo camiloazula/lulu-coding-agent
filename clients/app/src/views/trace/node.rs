@@ -16,7 +16,7 @@ use super::geometry::{ChipPlace, FramePlace, Metrics, NodePlace, Pan, Rect, Zoom
 use super::Target;
 use crate::icons::{self, Glyph, Kind};
 use crate::theme::{space, Colour, Slot, Tokens, Type as _};
-use crate::views::Workspace;
+use crate::views::SessionView;
 
 /// A card's corners: the transcript's cards'.
 const RADIUS: f32 = 10.;
@@ -36,7 +36,7 @@ pub(super) struct Look {
     /// The window's 80 ms tick: what turns the ring of a running node.
     pub tick: u32,
     pub chosen: Option<NodeId>,
-    pub view: WeakEntity<Workspace>,
+    pub view: WeakEntity<SessionView>,
     /// The session's folder: a path in a title is shown from it.
     pub workspace: std::path::PathBuf,
 }

@@ -18,7 +18,7 @@ use gpui_kit::{
 };
 
 use super::composer::{FactBounds, Which};
-use super::Workspace;
+use super::SessionView;
 use crate::icons::{self, Chrome, Glyph, Page};
 use crate::sections::Section;
 use crate::theme::{tokens, Slot, Tokens, Type as _};
@@ -58,9 +58,9 @@ fn least(marks: u8) -> f32 {
 
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
-    ws: &Workspace,
+    ws: &SessionView,
     window: &Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> impl IntoElement {
     let t = *tokens(cx);
     let facts = &ws.facts;
@@ -136,11 +136,11 @@ pub(super) fn render(
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn facts_row(
-    ws: &Workspace,
+    ws: &SessionView,
     t: &Tokens,
     centre: f32,
     open: Option<Which>,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let facts = &ws.facts;
     let mode = facts.mode();
@@ -291,7 +291,7 @@ fn fact(
     open: Option<Which>,
     bounds: &FactBounds,
     t: &Tokens,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> impl StatefulInteractiveElement + ParentElement + Styled + IntoElement {
     let pressed = open == Some(which);
     let raised = t.raised;

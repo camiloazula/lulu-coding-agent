@@ -17,7 +17,7 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{px, size, AppContext as _, Entity, HeadlessAppContext};
 use lulu_app::facts::Facts;
 use lulu_app::sessions::SessionRow;
-use lulu_app::views::Workspace;
+use lulu_app::views::SessionView;
 
 /// A PNG of `width` × `height` whose pixels `colour` picks, written with
 /// stored (uncompressed) deflate blocks so the test needs no encoder.
@@ -110,7 +110,7 @@ pub(crate) fn window(
     cx: &mut HeadlessAppContext,
     facts: Facts,
     dark: bool,
-) -> (gpui_kit::AnyWindowHandle, Entity<Workspace>) {
+) -> (gpui_kit::AnyWindowHandle, Entity<SessionView>) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
@@ -118,7 +118,7 @@ pub(crate) fn window(
     let handle = cx
         .open_window(size(px(1440.), px(900.)), |window, cx| {
             let workspace = cx.new(|cx| {
-                let mut ws = Workspace::new(
+                let mut ws = SessionView::new(
                     None,
                     None,
                     facts,

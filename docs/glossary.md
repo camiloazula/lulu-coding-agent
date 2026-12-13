@@ -197,9 +197,11 @@ the app's Settings or Help page, `Sheet`
 
 **slot**: a mutually exclusive place in the capability set:
 `CapabilityKind::Slot` (`sdk/capabilities-core/src/capability.rs`).
-Also used for: the app's text size (`Slot`, `clients/app/src/theme.rs`) and open
-session (`Slot`, `clients/app/src/views/shell.rs`); the TUI's hint
-(`Slot`, `clients/cli/src/keymap.rs`).
+Also used for: the app's text size (`Slot`, `clients/app/src/theme.rs`);
+where the app paints the running line's critter (`Slot`,
+`clients/app/src/views/live_mark.rs`); what the app's picture cache holds for
+a size (`Slot`, `clients/app/src/pictures.rs`); the TUI's hint (`Slot`,
+`clients/cli/src/keymap.rs`).
 
 **step**: one tool call as a turn shows it, `Block::ToolCall`, or several
 folded, `Block::Steps` (`sdk/agent/src/turn/block.rs`).
@@ -233,7 +235,9 @@ Also used for: the stored conversation, "the transcript store"
 Also used for: one `POST /turn` to a stateless host
 (`TurnRequest`, `examples/http-host/src/wire.rs`).
 
-**view**: what draws part of the app's window (`clients/app/src/views`).
+**view**: what draws part of the app's window (`clients/app/src/views`): the
+window's root, `Shell` (`clients/app/src/views/shell.rs`), and one open
+session's, `SessionView` (`clients/app/src/views/mod.rs`).
 Also used for: three types named `View`: the sidebar's list
 (`clients/app/src/directory.rs`), chat or trace
 (`clients/app/src/views/trace/mod.rs`), the trace plane's size
@@ -250,6 +254,4 @@ of a window", `Asides`, `sdk/agent/src/aside/card.rs`).
 them offers as the `WorkspaceDirs` resource
 (`sdk/capabilities-core/src/resources.rs`).
 Also used for: the Cargo workspace (`docs/design/architecture.md` "The
-layers"); a sidebar group, `Group` (`clients/app/src/directory.rs`); a
-session's view in the app, `Workspace` (`docs/design/architecture.md` "The
-crates", under `app`).
+layers"); a sidebar group, `Group` (`clients/app/src/directory.rs`).

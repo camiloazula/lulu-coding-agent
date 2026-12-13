@@ -273,7 +273,7 @@ places and draws them (`views/trace/`).
   calls `call_0`, `call_1` in every reply never has a press, the walk, the
   pane or a row of the conversation land on another turn's call. A request's text and its thoughts are read on its page and are no
   stops of their own, and a turn saved without a record is its two nodes. The node the plane has chosen and the stop the
-  pane shows are one selection, set in one place (`Workspace::choose_stop`)
+  pane shows are one selection, set in one place (`SessionView::choose_stop`)
   by a press on the plane, its arrows, `enter`, a search hit, a row of the
   conversation or of a page, and the pane's previous and next: the plane
   chooses the card drawn for the stop and brings it into the safe part, and

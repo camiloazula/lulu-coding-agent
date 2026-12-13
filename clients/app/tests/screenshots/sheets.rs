@@ -17,7 +17,7 @@ use lulu_app::sections::Section;
 use lulu_app::settings::Saver;
 use lulu_app::views::help as help_sheet;
 use lulu_app::views::settings::{self, Show};
-use lulu_app::views::{Link, Shell, Workspace};
+use lulu_app::views::{Link, SessionView, Shell};
 
 use super::settings::{backend, board_config};
 
@@ -25,9 +25,9 @@ use super::settings::{backend, board_config};
 /// Settings has the app to reach), and the folder it keeps its files in.
 struct Rig {
     handle: WindowHandle<Root>,
-    ws: Entity<Workspace>,
+    ws: Entity<SessionView>,
     /// A second session, in front, when the rig has two.
-    _other: Option<Entity<Workspace>>,
+    _other: Option<Entity<SessionView>>,
     shell: Entity<Shell>,
     saver: std::sync::Arc<Saver>,
     /// The workspace's folder (or the one it is made in), kept while the rig
@@ -84,7 +84,7 @@ fn build(
     let handle = cx
         .open_window(size(px(1280.), px(820.)), |window, cx| {
             let ws = cx.new(|cx| {
-                Workspace::new(
+                SessionView::new(
                     Some(link),
                     None,
                     Facts::new(board_config(), None),
@@ -96,7 +96,7 @@ fn build(
             let shell = Shell::over(ws.clone(), window, cx);
             let other = two.then(|| {
                 let other = cx.new(|cx| {
-                    Workspace::new(
+                    SessionView::new(
                         Some(second_link),
                         None,
                         Facts::new(board_config(), None),
@@ -319,11 +319,15 @@ const NO_AGENTS_TO_START_WITH: &str = "Sessions start with the app's agents; thi
 fn changes_of(rig: &Rig, cx: &mut HeadlessAppContext) -> (usize, usize, Vec<Vec<String>>) {
     cx.update(|cx| {
         let shell = rig.shell.read(cx);
-        let notices = (0..shell.open_count())
-            .filter_map(|at| shell.session(at))
+        let notices = (0..shell.sessions().count())
+            .filter_map(|at| shell.sessions().session(at))
             .map(|ws| ws.read(cx).notices.clone())
             .collect();
-        (shell.front_index(), shell.open_count(), notices)
+        (
+            shell.sessions().front_index(),
+            shell.sessions().count(),
+            notices,
+        )
     })
 }
 
@@ -359,8 +363,11 @@ fn the_windows_chords_are_not_heard_under_a_sheet(mut cx: HeadlessAppContext) {
     );
     cx.update(|cx| {
         assert!(rig.ws.read(cx).palette().is_none(), "⌘K opened no palette");
-        assert!(!rig.shell.read(cx).sidebar_hidden(), "⌘B hid nothing");
-        assert!(!rig.shell.read(cx).opening_project(), "⌘O opened no dialog");
+        assert!(!rig.shell.read(cx).dock().is_hidden(), "⌘B hid nothing");
+        assert!(
+            !rig.shell.read(cx).project_dialog().opening(),
+            "⌘O opened no dialog"
+        );
     });
     // `⌘,` asked for again shows Settings again; `⌘W` closes it.
     rig.press(&mut cx, "cmd-,");
@@ -396,11 +403,11 @@ fn the_windows_chords_are_not_heard_under_a_sheet(mut cx: HeadlessAppContext) {
         );
     });
     rig.press(&mut cx, "cmd-b");
-    cx.update(|cx| assert!(rig.shell.read(cx).sidebar_hidden()));
+    cx.update(|cx| assert!(rig.shell.read(cx).dock().is_hidden()));
     rig.press(&mut cx, "cmd-o");
     cx.update(|cx| {
         assert!(
-            rig.shell.read(cx).opening_project(),
+            rig.shell.read(cx).project_dialog().opening(),
             "⌘O opens Open project"
         );
     });
@@ -516,8 +523,9 @@ fn a_sheet_closes_the_overlays_of_the_session_first(mut cx: HeadlessAppContext) 
 /// and a Close ask, which is answered as `esc` answers it: keep.
 fn a_sheet_closes_the_windows_transients_first(mut cx: HeadlessAppContext) {
     let rig = rig_of_two(&mut cx);
-    let front =
-        |cx: &mut HeadlessAppContext| cx.update(|cx| rig.shell.read(cx).front().cloned().unwrap());
+    let front = |cx: &mut HeadlessAppContext| {
+        cx.update(|cx| rig.shell.read(cx).sessions().front().cloned().unwrap())
+    };
 
     // A row's menu: a right click on the workspace's header.
     cx.update_window(rig.handle.into(), |_, window, cx| {
@@ -525,19 +533,24 @@ fn a_sheet_closes_the_windows_transients_first(mut cx: HeadlessAppContext) {
     })
     .unwrap();
     rig.frame(&mut cx);
-    cx.update(|cx| assert!(rig.shell.read(cx).is_menu_open()));
+    cx.update(|cx| assert!(rig.shell.read(cx).menus().is_open()));
     rig.press(&mut cx, "cmd-,");
     assert!(rig.settings_up(&mut cx));
-    cx.update(|cx| assert!(!rig.shell.read(cx).is_menu_open(), "the menu went"));
+    cx.update(|cx| assert!(!rig.shell.read(cx).menus().is_open(), "the menu went"));
     rig.press(&mut cx, "escape");
     assert!(!rig.up(&mut cx));
 
     // The chooser of the recent sessions.
     rig.press(&mut cx, "ctrl-tab");
-    cx.update(|cx| assert!(rig.shell.read(cx).is_cycling()));
+    cx.update(|cx| assert!(rig.shell.read(cx).history().is_cycling()));
     rig.press(&mut cx, "cmd-,");
     assert!(rig.settings_up(&mut cx));
-    cx.update(|cx| assert!(!rig.shell.read(cx).is_cycling(), "the chooser went"));
+    cx.update(|cx| {
+        assert!(
+            !rig.shell.read(cx).history().is_cycling(),
+            "the chooser went"
+        );
+    });
     rig.press(&mut cx, "escape");
     assert!(!rig.up(&mut cx));
 
@@ -546,18 +559,18 @@ fn a_sheet_closes_the_windows_transients_first(mut cx: HeadlessAppContext) {
     cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("work", cx)));
     rig.frame(&mut cx);
     rig.press(&mut cx, "cmd-w");
-    cx.update(|cx| assert!(rig.shell.read(cx).close_asked().is_some(), "it asks"));
+    cx.update(|cx| assert!(rig.shell.read(cx).closing().asked().is_some(), "it asks"));
     rig.press(&mut cx, "cmd-,");
     assert!(rig.settings_up(&mut cx));
     cx.update(|cx| {
         let shell = rig.shell.read(cx);
-        assert!(shell.close_asked().is_none(), "the ask went");
-        assert_eq!(shell.open_count(), 2, "and kept the session");
+        assert!(shell.closing().asked().is_none(), "the ask went");
+        assert_eq!(shell.sessions().count(), 2, "and kept the session");
     });
     assert!(!rig.has(&mut cx, "close-ask"), "and is not drawn");
     rig.press(&mut cx, "escape");
     assert!(!rig.up(&mut cx));
-    cx.update(|cx| assert_eq!(rig.shell.read(cx).open_count(), 2));
+    cx.update(|cx| assert_eq!(rig.shell.read(cx).sessions().count(), 2));
 }
 
 /// A title being renamed in its row is left when a sheet opens, and the row

@@ -18,7 +18,7 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{px, size, AppContext as _, Entity, HeadlessAppContext, WindowHandle};
 use lulu_app::facts::Facts;
 use lulu_app::sessions::SessionRow;
-use lulu_app::views::Workspace;
+use lulu_app::views::SessionView;
 use serde_json::json;
 
 /// A step of a script: what the agent sends, or time passing.
@@ -240,12 +240,12 @@ pub(crate) fn repo_dir() -> PathBuf {
     super::golden::scratch().join("lulu-coding-agent")
 }
 
-/// Play `beats` into the workspace, one render between each so the list
-/// has laid out what is there.
+/// Play `beats` into the session's view, one render between each so the
+/// list has laid out what is there.
 pub(crate) fn play(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
-    ws: &Entity<Workspace>,
+    ws: &Entity<SessionView>,
     beats: Vec<Beat>,
 ) {
     for beat in beats {
@@ -265,7 +265,7 @@ pub(crate) fn open(
     cx: &mut HeadlessAppContext,
     width: f32,
     folder: PathBuf,
-    ws_out: &mut Option<Entity<Workspace>>,
+    ws_out: &mut Option<Entity<SessionView>>,
 ) -> WindowHandle<Root> {
     open_sized(cx, width, 900., folder, ws_out)
 }
@@ -276,13 +276,13 @@ pub(crate) fn open_sized(
     width: f32,
     height: f32,
     folder: PathBuf,
-    ws_out: &mut Option<Entity<Workspace>>,
+    ws_out: &mut Option<Entity<SessionView>>,
 ) -> WindowHandle<Root> {
     let model: agent::ModelRef = "omlx:nemotron-3.5-lightning".parse().unwrap();
     let facts = Facts::new(agent::Config::default(), Some(model));
     cx.open_window(size(px(width), px(height)), |window, cx| {
         let workspace = cx.new(|cx| {
-            let mut ws = Workspace::new(None, None, facts, folder, window, cx);
+            let mut ws = SessionView::new(None, None, facts, folder, window, cx);
             ws.hold_clock_still();
             ws.set_sessions(sessions(), Some("s-0".to_string()));
             ws
@@ -315,7 +315,7 @@ pub(crate) const BOARD_WIDTH: f32 = 1288.;
 pub(crate) fn session(
     cx: &mut HeadlessAppContext,
     rest: Vec<Beat>,
-) -> (WindowHandle<Root>, Entity<Workspace>) {
+) -> (WindowHandle<Root>, Entity<SessionView>) {
     session_at(cx, BOARD_WIDTH, repo(), rest, &[])
 }
 
@@ -324,7 +324,7 @@ pub(crate) fn session_in(
     cx: &mut HeadlessAppContext,
     folder: PathBuf,
     rest: Vec<Beat>,
-) -> (WindowHandle<Root>, Entity<Workspace>) {
+) -> (WindowHandle<Root>, Entity<SessionView>) {
     session_at(cx, BOARD_WIDTH, folder, rest, &[])
 }
 
@@ -356,7 +356,7 @@ pub(crate) fn card_png() -> agent::model::Part {
 pub(crate) fn session_with_image(
     cx: &mut HeadlessAppContext,
     rest: Vec<Beat>,
-) -> (WindowHandle<Root>, Entity<Workspace>) {
+) -> (WindowHandle<Root>, Entity<SessionView>) {
     session_at(cx, BOARD_WIDTH, repo(), rest, &[card_png()])
 }
 
@@ -368,7 +368,7 @@ pub(crate) fn session_at(
     folder: PathBuf,
     rest: Vec<Beat>,
     images: &[agent::model::Part],
-) -> (WindowHandle<Root>, Entity<Workspace>) {
+) -> (WindowHandle<Root>, Entity<SessionView>) {
     let mut ws = None;
     let handle = open(cx, width, folder, &mut ws);
     let ws = ws.unwrap();
@@ -438,7 +438,7 @@ pub(crate) fn rows_of(
 pub(crate) fn rows_anywhere(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
-    ws: &Entity<Workspace>,
+    ws: &Entity<SessionView>,
     name: &'static str,
     count: usize,
 ) -> Vec<usize> {
@@ -452,7 +452,7 @@ pub(crate) fn rows_anywhere(
 pub(crate) fn found_anywhere(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
-    ws: &Entity<Workspace>,
+    ws: &Entity<SessionView>,
     count: usize,
     mut find: impl FnMut(&mut HeadlessAppContext) -> Vec<usize>,
 ) -> Vec<usize> {
@@ -618,7 +618,7 @@ pub(crate) fn working(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 fn clicks(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
-    ws: &Entity<Workspace>,
+    ws: &Entity<SessionView>,
     count: usize,
     works: &[usize],
     out: &Path,
@@ -751,7 +751,7 @@ pub(crate) fn done_board(mut cx: HeadlessAppContext, out: &Path, dark: bool, dif
 fn the_last_turns_work_opens_and_shuts(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
-    ws: &Entity<Workspace>,
+    ws: &Entity<SessionView>,
 ) {
     let rows = |cx: &mut HeadlessAppContext| cx.update(|cx| ws.read(cx).transcript.row_count());
     let count = rows(cx);
@@ -799,7 +799,7 @@ fn done_scene(
     dark: bool,
     diff_inline: bool,
     board: &str,
-) -> (WindowHandle<Root>, Entity<Workspace>) {
+) -> (WindowHandle<Root>, Entity<SessionView>) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
@@ -909,7 +909,7 @@ fn done_scene(
 fn the_image_opens_in_the_pane(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
-    ws: &Entity<Workspace>,
+    ws: &Entity<SessionView>,
     out: &Path,
     dark: bool,
 ) {

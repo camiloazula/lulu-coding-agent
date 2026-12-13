@@ -20,7 +20,7 @@ use gpui_kit::{
 };
 
 use super::popover::Side;
-use super::{settings, Link, Workspace};
+use super::{settings, Link, SessionView};
 use crate::icons::Chrome;
 use crate::meter::Card;
 use crate::sections::Section;
@@ -65,11 +65,11 @@ fn ask<T: Send + 'static>(
     async move { asked.await.map_err(|failed| failed.to_string())? }
 }
 
-impl Workspace {
+impl SessionView {
     /// Whether the meter's card is open.
     #[must_use]
     pub fn meter_card_open(&self) -> bool {
-        self.composer.meter_open
+        self.composer.meter.is_open()
     }
 
     /// What the meter's card says now.
@@ -85,7 +85,7 @@ impl Workspace {
         self.close_popover_keeping_focus(cx);
         self.composer_takes_keyboard(window, cx);
         self.composer.esc_armed = None;
-        self.composer.meter_open = true;
+        self.composer.meter.open();
         cx.notify();
     }
 
@@ -120,7 +120,7 @@ impl Workspace {
 
     /// Take the card away.
     pub(super) fn close_meter_card(&mut self, cx: &mut Context<Self>) {
-        if std::mem::take(&mut self.composer.meter_open) {
+        if self.composer.meter.close() {
             cx.notify();
         }
     }
@@ -128,7 +128,7 @@ impl Workspace {
     /// A press on the meter: open the card, or close it when it is open. A
     /// press that closed it from outside is the same press: it opens nothing.
     pub(super) fn toggle_meter_card(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if std::mem::take(&mut self.composer.meter_shut_by_press) {
+        if self.composer.meter.take_shut_by_press() {
             return;
         }
         if self.meter_card_open() {
@@ -183,9 +183,9 @@ impl Workspace {
 /// The card, while it is open.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
-    ws: &Workspace,
+    ws: &SessionView,
     window: &Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
     if !ws.meter_card_open() {
         return None;
@@ -223,7 +223,7 @@ pub(super) fn render(
         // A press outside closes it; when that press is on the meter, the
         // meter's click does not open it again.
         .on_mouse_down_out(cx.listener(move |ws, event: &MouseDownEvent, _, cx| {
-            ws.composer.meter_shut_by_press = meter.contains(&event.position);
+            ws.composer.meter.shut_by(meter.contains(&event.position));
             ws.close_meter_card(cx);
         }));
     let above = meter.top().as_f32() - GAP - MARGIN;
@@ -324,7 +324,7 @@ pub(super) fn bar(card: &Card, t: &Tokens, id: &'static str) -> impl IntoElement
 /// `raised` under the pointer, as the provider menu's `Providers…` is (§9.12),
 /// inset `FOOT` from the card's sides and foot as a menu item is.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn details(card: &Card, t: &Tokens, cx: &mut Context<Workspace>) -> impl IntoElement {
+fn details(card: &Card, t: &Tokens, cx: &mut Context<SessionView>) -> impl IntoElement {
     let raised = t.raised;
     v_flex()
         .id("meter-card-footer")

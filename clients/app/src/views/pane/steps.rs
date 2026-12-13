@@ -35,7 +35,7 @@ use crate::icons::Kind;
 use crate::icons::{self, Glyph};
 use crate::theme::{highlight_theme, mono, space, Slot, TextSize, Tokens, Type, STRONG};
 use crate::views::transcript::{render_diff, DiffBlock, DiffRow, Marks};
-use crate::views::Workspace;
+use crate::views::SessionView;
 
 /// Chars before the code in a diff's row of content: the sign and a space.
 const PREFIX: usize = 2;
@@ -46,12 +46,12 @@ const TAB: usize = 4;
 /// the lower rule; a page of the Trace view in place of a step.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn tab(
-    ws: &mut Workspace,
+    ws: &mut SessionView,
     running: &[(String, u64)],
     tick: u32,
     t: &Tokens,
     window: &Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> AnyElement {
     if let Some(key) = ws.pane.shown.clone().filter(StepKey::is_page) {
         return super::page::tab(ws, &key, t, window, cx);
@@ -67,9 +67,10 @@ pub(super) fn tab(
             .or_else(|| steps.last())
             .map(|(turn, key, _)| (*turn, key.clone()))
     };
-    let facts = shown
-        .clone()
-        .and_then(|(turn, key)| ws.step_facts(turn, &key));
+    let facts = shown.clone().and_then(|(turn, key)| {
+        let (pages, source) = ws.page_reads();
+        pages.step_facts(turn, &key, &source)
+    });
     let place = shown.map_or_else(String::new, |(turn, key)| ws.place_of(&key, Some(turn)));
     let width = ws.pane_room(window);
     let upper = facts.map(|facts| {
@@ -82,7 +83,7 @@ pub(super) fn tab(
             &ws.pane.upper_scroll,
         )
     });
-    let Workspace {
+    let SessionView {
         transcript,
         pane,
         conversation,
@@ -143,7 +144,7 @@ pub(super) fn tab(
 /// matches marked in either, in a scrolled box.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn content(pane: &mut Pane, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
+pub(super) fn content(pane: &mut Pane, t: &Tokens, cx: &mut Context<SessionView>) -> AnyElement {
     let Some(drawn) = pane.drawn.as_ref() else {
         return div().into_any_element();
     };
@@ -342,7 +343,7 @@ fn fold_head(
     open: bool,
     summary: &str,
     t: &Tokens,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let name = row.text.clone();
     let raised = t.raised;
@@ -400,7 +401,7 @@ fn group_head(
     names: Vec<String>,
     all_open: bool,
     t: &Tokens,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let raised = t.raised;
     let words = if all_open { "Fold all" } else { "Expand all" };
@@ -487,7 +488,7 @@ fn job_links(
     link: &JobLink,
     steps: &[(StepKey, &Block)],
     t: &Tokens,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
     let row = |call: &agent::turn::trace::CallRef| -> Option<CallRow> {
         let key = StepKey::Call(call.clone());

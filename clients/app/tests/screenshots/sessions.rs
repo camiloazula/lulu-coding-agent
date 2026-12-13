@@ -23,7 +23,7 @@ use lulu_app::facts::Facts;
 use lulu_app::notify::{Kind, Record, Recorder};
 use lulu_app::sessions::SessionRow;
 use lulu_app::settings::Saver;
-use lulu_app::views::{Env, Link, Shell, Workspace};
+use lulu_app::views::{Env, Link, SessionView, Shell};
 use lulu_app::window_state::WindowState;
 use serde_json::json;
 
@@ -119,9 +119,9 @@ pub(crate) fn session(
     path: &Path,
     id: Option<&str>,
     link: Option<Link>,
-) -> Entity<Workspace> {
+) -> Entity<SessionView> {
     cx.new(|cx| {
-        let mut ws = Workspace::new(link, None, facts(), path.to_path_buf(), window, cx);
+        let mut ws = SessionView::new(link, None, facts(), path.to_path_buf(), window, cx);
         ws.hold_clock_still();
         ws.set_sessions(Vec::new(), id.map(str::to_string));
         ws
@@ -215,7 +215,7 @@ pub(crate) fn bridge_question(approval_id: u64) -> Vec<AgentEvent> {
 pub(crate) struct Rig {
     pub(crate) handle: WindowHandle<Root>,
     pub(crate) shell: Entity<Shell>,
-    pub(crate) sessions: Vec<Entity<Workspace>>,
+    pub(crate) sessions: Vec<Entity<SessionView>>,
     pub(crate) record: Rc<RefCell<Record>>,
 }
 
@@ -227,7 +227,7 @@ pub(crate) fn rig(
     front: usize,
     active: bool,
     real: Option<Env>,
-    wire: impl FnOnce(&mut Window, &mut App) -> Vec<Entity<Workspace>>,
+    wire: impl FnOnce(&mut Window, &mut App) -> Vec<Entity<SessionView>>,
 ) -> Rig {
     let recorder = Recorder::default();
     let record = Rc::clone(&recorder.0);
@@ -316,7 +316,7 @@ impl Rig {
     }
 
     pub(crate) fn front(&self, cx: &mut HeadlessAppContext) -> usize {
-        cx.update(|cx| self.shell.read(cx).front_index())
+        cx.update(|cx| self.shell.read(cx).sessions().front_index())
     }
 
     /// The row at `at` of the Needs you section: its title and its meta.
@@ -451,13 +451,13 @@ pub(crate) fn empty_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     wait_for(&mut cx, rig.handle, "the lists and the starters", |cx| {
         cx.update(|cx| {
             let shell = rig.shell.read(cx);
-            shell.groups().len() == 2
-                && shell.groups()[0].saved.len() == 3
-                && shell.groups()[1].saved.len() == 2
-                && rig.sessions[0].read(cx).starters.chips.len() == 1
+            shell.lists().groups().len() == 2
+                && shell.lists().groups()[0].saved.len() == 3
+                && shell.lists().groups()[1].saved.len() == 2
+                && rig.sessions[0].read(cx).welcome().starters().chips.len() == 1
         })
     });
-    let offered = cx.update(|cx| rig.sessions[0].read(cx).starters.clone());
+    let offered = cx.update(|cx| rig.sessions[0].read(cx).welcome().starters().clone());
     assert_eq!(
         offered.chips[0].text(),
         "Review the 3 files the last session changed",
@@ -778,6 +778,7 @@ impl Rig {
         cx.update(|cx| {
             self.shell
                 .read(cx)
+                .announcements()
                 .announced()
                 .into_iter()
                 .cloned()
@@ -1395,7 +1396,7 @@ pub(crate) fn then_two_workspaces(
             shell.set_active(true, cx);
         });
     });
-    let first = cx.update(|cx| shell.read(cx).session(0).cloned().unwrap());
+    let first = cx.update(|cx| shell.read(cx).sessions().session(0).cloned().unwrap());
     let first_folder = cx.update(|cx| first.read(cx).folder().to_path_buf());
 
     // ⌘O opens another folder: an agent of its own starts in it.
@@ -1409,17 +1410,17 @@ pub(crate) fn then_two_workspaces(
     })
     .unwrap();
     wait_until(cx, handle, "the second agent", |cx| {
-        cx.update(|cx| shell.read(cx).open_count() == 2)
+        cx.update(|cx| shell.read(cx).sessions().count() == 2)
     });
-    let second = cx.update(|cx| shell.read(cx).session(1).cloned().unwrap());
+    let second = cx.update(|cx| shell.read(cx).sessions().session(1).cloned().unwrap());
     cx.update(|cx| {
         assert_eq!(
-            shell.read(cx).front_index(),
+            shell.read(cx).sessions().front_index(),
             1,
             "the new workspace is in front"
         );
         assert_eq!(
-            shell.read(cx).groups().len(),
+            shell.read(cx).lists().groups().len(),
             2,
             "two workspaces in the sidebar"
         );
@@ -1445,7 +1446,7 @@ pub(crate) fn then_two_workspaces(
         })
     });
     cx.update(|cx| {
-        let turn = |ws: &Entity<Workspace>| {
+        let turn = |ws: &Entity<SessionView>| {
             ws.read(cx)
                 .conversation
                 .turns()
@@ -1460,7 +1461,15 @@ pub(crate) fn then_two_workspaces(
             "ended while the other was in front"
         );
     });
-    let cards: Vec<_> = cx.update(|cx| shell.read(cx).announced().into_iter().cloned().collect());
+    let cards: Vec<_> = cx.update(|cx| {
+        shell
+            .read(cx)
+            .announcements()
+            .announced()
+            .into_iter()
+            .cloned()
+            .collect()
+    });
     assert!(
         cards
             .iter()
@@ -1473,6 +1482,7 @@ pub(crate) fn then_two_workspaces(
         cx.update(|cx| {
             shell
                 .read(cx)
+                .lists()
                 .groups()
                 .get(1)
                 .is_some_and(|group| group.saved.iter().any(|row| row.title == "slow answer two"))
@@ -1494,6 +1504,7 @@ pub(crate) fn then_two_workspaces(
         cx.update(|cx| {
             shell
                 .read(cx)
+                .announcements()
                 .announced()
                 .iter()
                 .any(|notice| matches!(notice.kind, Kind::Question { .. }))
@@ -1502,6 +1513,7 @@ pub(crate) fn then_two_workspaces(
     let asked = cx.update(|cx| {
         shell
             .read(cx)
+            .announcements()
             .announced()
             .into_iter()
             .find(|notice| matches!(notice.kind, Kind::Question { .. }))
@@ -1522,7 +1534,11 @@ pub(crate) fn then_two_workspaces(
     );
     cx.update(|cx| {
         assert_eq!(second.read(cx).state(), lulu_app::directory::State::Waiting);
-        assert_eq!(shell.read(cx).front_index(), 0, "the first stays in front");
+        assert_eq!(
+            shell.read(cx).sessions().front_index(),
+            0,
+            "the first stays in front"
+        );
     });
 
     // Allow once, on the card: the question is answered there.
@@ -1545,7 +1561,13 @@ pub(crate) fn then_two_workspaces(
         "the first workspace was not written to"
     );
     assert_eq!(record.borrow().badge, 0);
-    cx.update(|cx| assert_eq!(shell.read(cx).front_index(), 0, "answering did not switch"));
+    cx.update(|cx| {
+        assert_eq!(
+            shell.read(cx).sessions().front_index(),
+            0,
+            "answering did not switch"
+        );
+    });
 
     // Notifications off: a question is still on the sidebar and in the badge,
     // and nothing is posted.
@@ -1566,6 +1588,7 @@ pub(crate) fn then_two_workspaces(
     assert!(
         cx.update(|cx| shell
             .read(cx)
+            .announcements()
             .announced()
             .iter()
             .all(|notice| !matches!(notice.kind, Kind::Question { .. }))),
@@ -1598,7 +1621,7 @@ pub(crate) fn then_two_workspaces(
     })
     .unwrap();
     wait_until(cx, handle, "the question to be announced again", |cx| {
-        cx.update(|cx| !shell.read(cx).announced().is_empty())
+        cx.update(|cx| !shell.read(cx).announcements().announced().is_empty())
     });
     assert_eq!(record.borrow().chimes, 0, "sound is off by default");
     click(cx_ref(cx), handle_of(handle), "announce-2-deny");
@@ -1616,7 +1639,7 @@ pub(crate) fn then_two_workspaces(
     })
     .unwrap();
     wait_until(cx, handle, "the question, with a sound", |cx| {
-        cx.update(|cx| !shell.read(cx).announced().is_empty())
+        cx.update(|cx| !shell.read(cx).announcements().announced().is_empty())
     });
     assert_eq!(record.borrow().chimes, 1, "sound is on");
     click(cx_ref(cx), handle_of(handle), "announce-2-deny");
@@ -1680,18 +1703,19 @@ pub(crate) fn then_two_workspaces(
         })
         .unwrap()
     });
-    let before = cx.update(|cx| shell.read(cx).open_count());
+    let before = cx.update(|cx| shell.read(cx).sessions().count());
     click(cx_ref(cx), handle_of(handle), ("result", 0_usize));
     wait_until(cx, handle, "the found session to open", |cx| {
         cx.update(|cx| {
-            shell.read(cx).open_count() == before + 1
+            shell.read(cx).sessions().count() == before + 1
                 && shell
                     .read(cx)
+                    .sessions()
                     .front()
                     .is_some_and(|ws| ws.read(cx).conversation.turns().len() == 3)
         })
     });
-    let found = cx.update(|cx| shell.read(cx).front().cloned().unwrap());
+    let found = cx.update(|cx| shell.read(cx).sessions().front().cloned().unwrap());
     cx.update(|cx| {
         let ws = found.read(cx);
         assert!(ws.current.is_some(), "it is the saved session, resumed");
@@ -1739,9 +1763,10 @@ pub(crate) fn then_two_workspaces(
     .unwrap();
     wait_until(cx, handle, "the other to open", |cx| {
         cx.update(|cx| {
-            shell.read(cx).open_count() == before + 2
+            shell.read(cx).sessions().count() == before + 2
                 && shell
                     .read(cx)
+                    .sessions()
                     .front()
                     .is_some_and(|ws| ws.read(cx).conversation.turns().len() == 3)
         })
@@ -1751,6 +1776,7 @@ pub(crate) fn then_two_workspaces(
     let plain = cx.update(|cx| {
         shell
             .read(cx)
+            .sessions()
             .front()
             .unwrap()
             .read(cx)
@@ -1767,6 +1793,7 @@ pub(crate) fn then_two_workspaces(
     let count = cx.update(|cx| {
         shell
             .read(cx)
+            .sessions()
             .front()
             .unwrap()
             .read(cx)
@@ -1782,7 +1809,7 @@ pub(crate) fn then_two_workspaces(
     assert!(notices[0] < messages[0], "above the saved turns");
     assert!(
         cx.update(|cx| {
-            let ws = shell.read(cx).front().unwrap().read(cx);
+            let ws = shell.read(cx).sessions().front().unwrap().read(cx);
             ws.conversation.turns().iter().all(|turn| {
                 turn.saved
                     && !turn
@@ -1825,7 +1852,7 @@ pub(crate) fn then_two_workspaces(
             .unwrap();
         reserved
     };
-    let before = cx.update(|cx| shell.read(cx).open_count());
+    let before = cx.update(|cx| shell.read(cx).sessions().count());
     cx.update_window(handle, |_, window, cx| {
         shell.update(cx, |shell, cx| {
             shell.open_session(&third, None, window, cx);
@@ -1836,7 +1863,7 @@ pub(crate) fn then_two_workspaces(
     })
     .unwrap();
     wait_until(cx, handle, "the two agents to start", |cx| {
-        cx.update(|cx| shell.read(cx).open_count() >= before + 2)
+        cx.update(|cx| shell.read(cx).sessions().count() >= before + 2)
     });
     // Time for a second agent to arrive, if one was going to.
     let settled = Instant::now();
@@ -1848,10 +1875,15 @@ pub(crate) fn then_two_workspaces(
     }
     cx.update(|cx| {
         let shell = shell.read(cx);
-        assert_eq!(shell.open_count(), before + 2, "one agent each, not two");
-        let on_third = (0..shell.open_count())
+        assert_eq!(
+            shell.sessions().count(),
+            before + 2,
+            "one agent each, not two"
+        );
+        let on_third = (0..shell.sessions().count())
             .filter(|at| {
                 shell
+                    .sessions()
                     .session(*at)
                     .is_some_and(|ws| ws.read(cx).current.as_deref() == Some(third.as_str()))
             })
@@ -1861,18 +1893,18 @@ pub(crate) fn then_two_workspaces(
     // The new empty session is there, in the second workspace.
     let _empty = cx.update(|cx| {
         let shell = shell.read(cx);
-        (0..shell.open_count())
-            .filter_map(|at| shell.session(at).cloned())
+        (0..shell.sessions().count())
+            .filter_map(|at| shell.sessions().session(at).cloned())
             .find(|ws| ws.read(cx).is_empty() && ws.read(cx).folder() == second_folder.as_path())
             .expect("the new empty session")
     });
 
     // What the window keeps between launches is on disk: the workspaces, the
     // pane's width, and the sidebar's state.
-    let front = cx.update(|cx| shell.read(cx).front().cloned().unwrap());
+    let front = cx.update(|cx| shell.read(cx).sessions().front().cloned().unwrap());
     cx.update(|cx| front.update(cx, |ws, cx| ws.set_pane_width(600., cx)));
     press(cx_ref(cx), handle_of(handle), "cmd-b");
-    assert!(cx.update(|cx| shell.read(cx).sidebar_hidden()));
+    assert!(cx.update(|cx| shell.read(cx).dock().is_hidden()));
     cx.update(|cx| shell.update(cx, Shell::keep_now));
     // Written off the window's thread: it is there a moment later.
     wait_until(cx, handle, "the state to be written", |_| {
@@ -1887,7 +1919,7 @@ pub(crate) fn then_two_workspaces(
     assert!(kept.sidebar_hidden, "the sidebar was hidden");
     assert_eq!(kept.pane_width, Some(600.), "the pane's width");
     press(cx_ref(cx), handle_of(handle), "cmd-b");
-    assert!(!cx.update(|cx| shell.read(cx).sidebar_hidden()));
+    assert!(!cx.update(|cx| shell.read(cx).dock().is_hidden()));
     let size = WindowState {
         size: Some((1300., 840.)),
         ..WindowState::default()

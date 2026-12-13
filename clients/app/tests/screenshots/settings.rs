@@ -1594,7 +1594,7 @@ pub(crate) fn io_points_to_security_and_its_button_goes_there(mut cx: HeadlessAp
 /// dispatcher, on the main window; a palette row of Settings does too.
 pub(crate) fn commands_open_their_section(mut cx: HeadlessAppContext) {
     use lulu_app::facts::Facts;
-    use lulu_app::views::{settings, Link, Workspace};
+    use lulu_app::views::{settings, Link, SessionView};
     let dir = tempfile::tempdir().unwrap();
     let storage = agent::StorageDirs::at(dir.path());
     let memory = capability_memory::MemoryCapability::in_storage(&storage).handle();
@@ -1611,7 +1611,7 @@ pub(crate) fn commands_open_their_section(mut cx: HeadlessAppContext) {
     let handle = cx
         .open_window(size(px(1280.), px(820.)), |window, cx| {
             let workspace = cx.new(|cx| {
-                Workspace::new(
+                SessionView::new(
                     Some(link),
                     None,
                     Facts::new(board_config(), None),

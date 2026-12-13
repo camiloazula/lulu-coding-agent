@@ -140,7 +140,7 @@ impl Terminal {
 
     /// Show `bytes` as a shell's output in place of a shell, from the next
     /// draw: the emulator, fed at the size the grid fits, with no pty and
-    /// no process. For a scripted window (`Workspace::feed_terminal`).
+    /// no process. For a scripted window (`SessionView::feed_terminal`).
     pub(super) fn feed(&mut self, bytes: Vec<u8>, cx: &mut Context<Self>) {
         self.fed = Some(bytes);
         // Dropping a shell that ran hangs it up.

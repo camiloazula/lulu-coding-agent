@@ -22,8 +22,9 @@ use crate::glint as light;
 use crate::icons::{Chrome, Glyph};
 use crate::scene;
 use crate::theme::{Slot, Tokens, Type as _};
+use crate::views::column::{centred, COLUMN_MARGIN};
 use crate::views::live_mark::Slot as MarkSlot;
-use crate::views::{centred, Workspace, COLUMN_MARGIN};
+use crate::views::SessionView;
 
 /// What the turn is doing, for its line.
 pub(super) struct LiveLine<'a> {
@@ -47,10 +48,10 @@ pub(super) struct LiveLine<'a> {
 /// way to its card (the step it is about says `waiting on you`).
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn area(
-    ws: &Workspace,
+    ws: &SessionView,
     t: &Tokens,
     mono: &SharedString,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
     let asking = ws.conversation.question.is_some();
     let line = (ws.conversation.running() && !asking).then(|| LiveLine {
@@ -70,7 +71,7 @@ pub(super) fn area(
     if line.is_none() && waiting_behind.is_empty() && !super::cards::any(ws) {
         return None;
     }
-    let still = ws.is_clock_still();
+    let still = ws.ticker().is_still();
     let slot = ws.live_slot();
     let view = cx.weak_entity();
     let cards = super::cards::live(ws, t, mono, cx);
@@ -190,7 +191,12 @@ fn facts(line: &LiveLine<'_>) -> String {
 /// `↳ then update @docs/design/tui.md`, and the icons that edit it or take
 /// it out.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn queued(at: usize, text: &str, t: &Tokens, view: gpui_kit::WeakEntity<Workspace>) -> AnyElement {
+fn queued(
+    at: usize,
+    text: &str,
+    t: &Tokens,
+    view: gpui_kit::WeakEntity<SessionView>,
+) -> AnyElement {
     let t = *t;
     let marks: Vec<_> = at_paths(text)
         .into_iter()

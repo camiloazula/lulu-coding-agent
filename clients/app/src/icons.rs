@@ -734,7 +734,7 @@ pub fn tick(paint: Colour) -> Icon {
 pub const RING_TICKS: u32 = 8;
 
 /// The ring (§5, `⠋` and `⊙`): one turn in eight ticks of the window's clock
-/// (`Workspace::tick`, 80 ms like the TUI's), still when the clock is held.
+/// (`Ticker::tick`, 80 ms like the TUI's), still when the clock is held.
 /// It turns with that tick, not with a frame callback of its own: that would
 /// draw the whole window at the display's rate for as long as the turn runs.
 #[must_use]

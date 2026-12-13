@@ -10,7 +10,6 @@
 //! attached, and a long paste becomes an attachment with its size, both
 //! reaching the model as the TUI's chips do ([`crate::composer::Held`]).
 
-use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -38,7 +37,9 @@ use gpui_kit::{
 use futures::FutureExt as _;
 
 use super::add_menu::Submenu;
-use super::{popover, settings, tray, Link, Workspace, COLUMN_MARGIN};
+use super::column::{self, COLUMN_MARGIN};
+use super::outbox::Outbox;
+use super::{popover, settings, tray, Link, SessionView};
 use crate::composer::{self, Attached, Carried, Held, HeldPaste, Submission};
 use crate::icons::{self, Chrome};
 use crate::keymap::COMPOSER;
@@ -48,7 +49,7 @@ use crate::popovers;
 use crate::theme::{sans, tokens, Slot, TextSize, Tokens, Type as _, STRONG};
 
 /// The reservation of the window's session id, shared by whoever needs it first.
-type Reserved =
+pub(super) type Reserved =
     futures::future::Shared<futures::future::BoxFuture<'static, Result<String, String>>>;
 
 /// How long the first `esc` stays armed (tui.md §6.2).
@@ -69,7 +70,7 @@ fn char_width(size: TextSize) -> f32 {
     7.5 * Slot::Body.size_at(size) / Slot::Body.size_at(TextSize::DEFAULT)
 }
 /// The text's room beside the box's padding, the `+` and the send button; the
-/// column's width (`Workspace::column_width`) is the window less the sidebar and
+/// column's width (`SessionView::column_width`) is the window less the sidebar and
 /// a pane beside it.
 const CHROME: f32 = 2. * COLUMN_MARGIN + 106.;
 /// The padding gpui-component puts inside an editor (its `Medium` size: 10 px
@@ -119,6 +120,79 @@ pub(super) struct Open {
     pub(super) sub: Option<super::add_menu::Sub>,
 }
 
+/// The meter's card: whether it is open, and whether the press that closed
+/// it landed on the meter.
+#[derive(Default)]
+pub(super) struct MeterCard {
+    /// The card is open (`views::meter`).
+    open: bool,
+    /// A press outside the card that closed it landed on the meter: that
+    /// press's click does not open it again at once.
+    shut_by_press: bool,
+}
+
+impl MeterCard {
+    /// Whether the card is open.
+    pub(super) const fn is_open(&self) -> bool {
+        self.open
+    }
+
+    /// The card opens.
+    pub(super) const fn open(&mut self) {
+        self.open = true;
+    }
+
+    /// The card closes; whether it was open.
+    pub(super) const fn close(&mut self) -> bool {
+        std::mem::replace(&mut self.open, false)
+    }
+
+    /// The press that closed the card landed on the meter (`on`), or not.
+    pub(super) const fn shut_by(&mut self, on: bool) {
+        self.shut_by_press = on;
+    }
+
+    /// Whether the press that closed the card landed on the meter; asked
+    /// once.
+    pub(super) const fn take_shut_by_press(&mut self) -> bool {
+        std::mem::replace(&mut self.shut_by_press, false)
+    }
+}
+
+/// Words the tray shows for a moment, and which saying they are.
+#[derive(Default)]
+pub(super) struct TrayWords {
+    /// The words, and the saying they are.
+    say: Option<(String, u64)>,
+    /// How many sayings there were.
+    said: u64,
+}
+
+impl TrayWords {
+    /// The words the tray shows now.
+    pub(super) fn words(&self) -> Option<&str> {
+        self.say.as_ref().map(|(words, _)| words.as_str())
+    }
+
+    /// Show `words`; which saying they are.
+    pub(super) fn say(&mut self, words: String) -> u64 {
+        self.said += 1;
+        let at = self.said;
+        self.say = Some((words, at));
+        at
+    }
+
+    /// The saying `at` is over: its words go, unless another replaced them.
+    /// Whether they went.
+    pub(super) fn unsay(&mut self, at: u64) -> bool {
+        if self.say.as_ref().is_some_and(|(_, said)| *said == at) {
+            self.say = None;
+            return true;
+        }
+        false
+    }
+}
+
 /// The composer's state, beside the window's.
 pub(super) struct Composer {
     pub(super) editor: Entity<EditorState>,
@@ -131,11 +205,8 @@ pub(super) struct Composer {
     /// The fact a press outside the menu landed on as it closed the menu:
     /// that press's click does not open the menu again at once.
     pub(super) shut_by_press: Option<Which>,
-    /// The meter's card is open (`views::meter`).
-    pub(super) meter_open: bool,
-    /// A press outside the card that closed it landed on the meter: that
-    /// press's click does not open it again at once.
-    pub(super) meter_shut_by_press: bool,
+    /// The meter's card (`views::meter`).
+    pub(super) meter: MeterCard,
     /// The platform's file chooser is up for the Add menu, and what for.
     pub(super) choosing: Option<crate::platform::Choose>,
     /// The `@` file dialog's state: the SDK's [`agent::file_picker::Picker`],
@@ -148,15 +219,12 @@ pub(super) struct Composer {
     pub(super) slash: Option<super::slash_menu::Menu>,
     /// The text as of the last change, to tell what an edit changed.
     pub(super) before: String,
-    /// Words the tray shows for a moment, and which saying they are.
-    say: Option<(String, u64)>,
-    said: u64,
+    /// Words the tray shows for a moment.
+    tray_words: TrayWords,
     /// The instant the first `esc` of a clearing pair was pressed.
     pub(super) esc_armed: Option<Instant>,
-    /// What was written while a turn ran, sent in order when it ends.
-    queue: VecDeque<Submission>,
-    /// The session id being reserved, while it is.
-    reserving: Option<Reserved>,
+    /// What waits behind the turn, and what holds it (see [`super::outbox`]).
+    pub(super) outbox: Outbox,
     /// The text a recall put in the editor, so its own change does not end
     /// the walk through the history.
     recalled: Option<String>,
@@ -166,7 +234,7 @@ pub(super) struct Composer {
 }
 
 impl Composer {
-    pub(super) fn new(window: &mut Window, cx: &mut Context<Workspace>) -> Self {
+    pub(super) fn new(window: &mut Window, cx: &mut Context<SessionView>) -> Self {
         let editor = cx.new(|cx| {
             EditorState::new(window, cx)
                 .line_number(false)
@@ -186,7 +254,7 @@ impl Composer {
                 InputEvent::Change => {
                     let text = ws.composer.text(cx);
                     let before = std::mem::replace(&mut ws.composer.before, text);
-                    ws.edits += 1;
+                    ws.welcome.count_edit();
                     ws.edited(cx);
                     ws.files_follow(cx);
                     ws.slash_after_edit(&before, cx);
@@ -204,18 +272,15 @@ impl Composer {
             open: None,
             fact_bounds: FactBounds::default(),
             shut_by_press: None,
-            meter_open: false,
-            meter_shut_by_press: false,
+            meter: MeterCard::default(),
             choosing: None,
             files: agent::file_picker::Picker::default(),
             files_scroll: super::composer_list::Scroll::default(),
             slash: None,
             before: String::new(),
-            say: None,
-            said: 0,
+            tray_words: TrayWords::default(),
             esc_armed: None,
-            queue: VecDeque::new(),
-            reserving: None,
+            outbox: Outbox::default(),
             recalled: None,
             dark: true,
             _subscriptions: vec![events],
@@ -234,9 +299,9 @@ impl Composer {
 
     /// The words the tray's left side holds instead of the facts, if any: a
     /// saying, the armed `esc`, or what `enter` does now.
-    pub(super) fn transient(&self, ws: &Workspace, cx: &App) -> Option<String> {
-        if let Some((words, _)) = &self.say {
-            return Some(words.clone());
+    pub(super) fn transient(&self, ws: &SessionView, cx: &App) -> Option<String> {
+        if let Some(words) = self.tray_words.words() {
+            return Some(words.to_string());
         }
         if self.esc_armed.is_some() {
             return Some(agent::present::ESC_AGAIN_TO_CLEAR.to_string());
@@ -247,11 +312,11 @@ impl Composer {
 
     /// The messages waiting behind the turn.
     pub(super) fn queued(&self) -> Vec<&str> {
-        self.queue.iter().map(|sent| sent.shown.as_str()).collect()
+        self.outbox.shown()
     }
 }
 
-impl Workspace {
+impl SessionView {
     /// What is written in the composer now.
     pub fn draft(&self, cx: &App) -> String {
         self.composer.text(cx)
@@ -288,20 +353,12 @@ impl Workspace {
     /// Show `words` in the tray for a moment: what the tray's facts cannot
     /// say (a refusal, a saved default, a command the app does not have).
     pub fn say(&mut self, words: impl Into<String>, cx: &mut Context<Self>) {
-        self.composer.said += 1;
-        let at = self.composer.said;
-        self.composer.say = Some((words.into(), at));
+        let at = self.composer.tray_words.say(words.into());
         cx.notify();
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SAY_FOR).await;
             let _ = this.update(cx, |ws, cx| {
-                if ws
-                    .composer
-                    .say
-                    .as_ref()
-                    .is_some_and(|(_, said)| *said == at)
-                {
-                    ws.composer.say = None;
+                if ws.composer.tray_words.unsay(at) {
                     cx.notify();
                 }
             });
@@ -461,11 +518,11 @@ impl Workspace {
             return;
         };
         self.set_text("", window, cx);
-        if self.conversation.running() || self.clearing {
+        if self.conversation.running() || self.composer.outbox.is_clearing() {
             // Queueing is sending: a shell card up is saved, and its runs go
             // with this message when it is sent.
             self.save_shell(cx);
-            self.composer.queue.push_back(sent);
+            self.composer.outbox.push(sent);
             cx.notify();
         } else {
             self.dispatch(sent, cx);
@@ -480,8 +537,8 @@ impl Workspace {
             images: Vec::new(),
             attached: Vec::new(),
         };
-        if self.conversation.running() || self.clearing {
-            self.composer.queue.push_back(sent);
+        if self.conversation.running() || self.composer.outbox.is_clearing() {
+            self.composer.outbox.push(sent);
             cx.notify();
         } else {
             self.dispatch(sent, cx);
@@ -544,11 +601,11 @@ impl Workspace {
         if let Some(id) = &self.current {
             return futures::FutureExt::shared(futures::future::ready(Ok(id.clone())).boxed());
         }
-        if let Some(pending) = &self.composer.reserving {
+        if let Some(pending) = self.composer.outbox.reserving() {
             return pending.clone();
         }
         let op_tx = link.op_tx.clone();
-        let cwd = self.workspace.to_string_lossy().into_owned();
+        let cwd = self.folder().to_string_lossy().into_owned();
         let asked = link
             .bridge
             .run(async move { super::reserve_session_id(&op_tx, cwd).await });
@@ -560,12 +617,12 @@ impl Workspace {
         }
         .boxed();
         let shared: Reserved = futures::FutureExt::shared(reserved);
-        self.composer.reserving = Some(shared.clone());
+        self.composer.outbox.reserve(Some(shared.clone()));
         let watched = shared.clone();
         cx.spawn(async move |this, cx| {
             let reserved = watched.await;
             let _ = this.update(cx, |ws, cx| {
-                ws.composer.reserving = None;
+                ws.composer.outbox.reserve(None);
                 if let Ok(id) = reserved {
                     ws.current.get_or_insert(id);
                     ws.follow_changes(cx);
@@ -579,10 +636,11 @@ impl Workspace {
 
     /// The turn ended: the next message written behind it goes.
     pub(super) fn send_next_queued(&mut self, cx: &mut Context<Self>) {
-        if self.conversation.running() || self.conversation.waiting.is_some() || self.clearing {
-            return;
-        }
-        if let Some(next) = self.composer.queue.pop_front() {
+        let (running, waiting) = (
+            self.conversation.running(),
+            self.conversation.waiting.is_some(),
+        );
+        if let Some(next) = self.composer.outbox.next(running, waiting) {
             self.dispatch(next, cx);
         }
     }
@@ -590,11 +648,11 @@ impl Workspace {
     /// Take queued message `at` back into the composer to edit (`✎`).
     pub(super) fn edit_queued(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         if self.composer.text(cx).trim().is_empty() {
-            if let Some(sent) = self.composer.queue.remove(at) {
+            if let Some(sent) = self.composer.outbox.take(at) {
                 self.composer.held.restore(sent.attached);
                 self.set_text(&sent.shown, window, cx);
             }
-        } else if self.composer.queue.remove(at).is_some() {
+        } else if self.composer.outbox.take(at).is_some() {
             // What is being written stays; the message, images and all, is in
             // the history, where the arrows bring it back.
             self.say("Your draft is kept; the message is in your history.", cx);
@@ -603,7 +661,7 @@ impl Workspace {
 
     /// Hold `text` to be sent when the running turn ends, as `enter` does.
     pub fn queue_message(&mut self, text: String, cx: &mut Context<Self>) {
-        self.composer.queue.push_back(Submission {
+        self.composer.outbox.push(Submission {
             shown: text.clone(),
             text,
             images: Vec::new(),
@@ -614,12 +672,12 @@ impl Workspace {
 
     /// `/clear` drops what waited behind the turn.
     pub(super) fn clear_queue(&mut self) {
-        self.composer.queue.clear();
+        self.composer.outbox.clear();
     }
 
     /// Drop queued message `at` (`×`).
     pub(super) fn remove_queued(&mut self, at: usize, cx: &mut Context<Self>) {
-        self.composer.queue.remove(at);
+        self.composer.outbox.take(at);
         cx.notify();
     }
 
@@ -635,7 +693,7 @@ impl Workspace {
                 Err(agent::capabilities_core::attach::ImageLoadError::UnsupportedType {
                     ..
                 }) => {
-                    let mention = mention_of(path, &self.workspace);
+                    let mention = mention_of(path, self.folder());
                     self.insert_text(&format!("{mention} "), window, cx);
                 }
                 Err(error) => self.say(composer::refusal(&error), cx),
@@ -688,7 +746,7 @@ impl Workspace {
     /// to an image, a long text) rather than leave it to the editor.
     pub fn paste_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         // A lone path to an image, as a terminal's drag delivers it.
-        if let Some(path) = agent::capabilities_core::attach::dropped_file(text, &self.workspace)
+        if let Some(path) = agent::capabilities_core::attach::dropped_file(text, self.folder())
             .filter(|path| is_image_name(path))
         {
             self.attach_paths(&[path], window, cx);
@@ -767,7 +825,7 @@ impl Workspace {
             }
             Rung::Surface => {
                 // The palette is the one on top, then the meter's card.
-                if self.palette.is_some() {
+                if self.palette.is_open() {
                     self.close_palette(window, cx);
                 } else if self.meter_card_open() {
                     self.close_meter_card(cx);
@@ -899,7 +957,9 @@ impl Workspace {
             Which::Status => popovers::status_loading(),
             Which::Clear => popovers::clear_ask(),
             Which::Add => popovers::add(),
-            Which::Workspace => popovers::workspaces(&self.setup.menu_rows(), self.setup.at),
+            Which::Workspace => {
+                popovers::workspaces(&self.welcome.setup().menu_rows(), self.welcome.setup().at)
+            }
         };
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -985,7 +1045,7 @@ impl Workspace {
         }
         cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(POLL).await;
-            match this.update(cx, Workspace::refresh_model_rows) {
+            match this.update(cx, SessionView::refresh_model_rows) {
                 Ok(true) => {}
                 _ => break,
             }
@@ -1501,9 +1561,9 @@ fn rows_for(text: &str, columns: usize) -> usize {
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
-    ws: &mut Workspace,
+    ws: &mut SessionView,
     window: &mut Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> impl IntoElement {
     let t = *tokens(cx);
     // A theme switch repaints the colours the text was given.
@@ -1530,7 +1590,7 @@ pub(super) fn render(
     // The column the box is in.
     let column = ws.column_width(window.viewport_size().width.as_f32());
     // The box is held to the measure, in the welcome and under the transcript.
-    let column = column.min(super::MEASURE + 2. * COLUMN_MARGIN);
+    let column = column.min(column::MEASURE + 2. * COLUMN_MARGIN);
     let columns = ((column - CHROME) / char_width(t.size)) as usize;
     let height = rows_for(&text, columns) as f32 * row(t.size) + 2. + 2. * EDITOR_PAD.1;
     let images: Vec<Attached> = ws
@@ -1543,7 +1603,7 @@ pub(super) fn render(
     let pastes = ws.composer.held.pastes_in(&text);
     let bounds = ws.composer.fact_bounds.clone();
 
-    super::centred(
+    column::centred(
         v_flex().px(px(COLUMN_MARGIN)).pb(px(16.)).pt(px(4.)).child(
             v_flex()
                 .id("composer")
@@ -1709,10 +1769,10 @@ pub(super) fn render(
 /// otherwise invites. Changed only when it differs, so a frame does not redraw
 /// itself.
 fn sync_editor(
-    ws: &mut Workspace,
+    ws: &mut SessionView,
     waiting: bool,
     window: &mut Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) {
     let editor = ws.composer.editor.clone();
     let placeholder = editor.read(cx).presentation().placeholder().clone();
@@ -1733,7 +1793,7 @@ fn attachments(
     images: &[Attached],
     pastes: &[HeldPaste],
     t: &Tokens,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> impl IntoElement {
     let card = |id: SharedString| {
         h_flex()
@@ -1751,7 +1811,7 @@ fn attachments(
             .slot(Slot::Meta, t)
             .text_color(t.muted)
     };
-    let remove = |chip: String, cx: &mut Context<Workspace>| {
+    let remove = |chip: String, cx: &mut Context<SessionView>| {
         div()
             .id(SharedString::from(format!("remove-{chip}")))
             .test_support()
@@ -1851,7 +1911,7 @@ fn send_button(
     t: &Tokens,
     running: bool,
     waiting: bool,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> impl IntoElement {
     let (chrome, role, label) = icons::send_look(running, waiting);
     let fill = t.of(role);

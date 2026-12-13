@@ -22,7 +22,7 @@ use super::{Drawn, Target};
 use crate::icons::Kind;
 use crate::theme::{space, Slot, Tokens, Type as _};
 use crate::views::pane::{fact_rows, kind_word};
-use crate::views::Workspace;
+use crate::views::SessionView;
 
 /// The caption's corners.
 const RADIUS: f32 = 8.;
@@ -71,21 +71,21 @@ fn estimate(caption: &Caption, m: &Metrics, t: &Tokens) -> f32 {
 /// height changed, as the plane does with its own size).
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn caption(
-    ws: &Workspace,
+    ws: &SessionView,
     drawn: &Drawn,
     pan: Pan,
     view: geometry::View,
     m: &Metrics,
     t: &Tokens,
 ) -> Option<AnyElement> {
-    let target = ws.trace.caption?;
+    let target = ws.trace.caption()?;
     let plane = &drawn.plane;
     let offset = ws.conversation.clock().offset();
     let (rect, said, kind) = match target {
         // A stop with no card of its own (a thought, a folded call) is
         // captioned beside the card it rides in.
         Target::Node(id) => {
-            let anchor = ws.trace.anchor(plane, id)?;
+            let anchor = ws.trace.choice.anchor(plane, id)?;
             let rect = plane.rect_of(anchor)?;
             let turn = drawn.turns.get(plane.turn_of(anchor)?)?;
             let node = turn.node(id)?;
@@ -116,7 +116,7 @@ pub(super) fn caption(
     }) {
         return None;
     }
-    let measured = ws.trace.caption_h.get();
+    let measured = ws.trace.hover.measured();
     let h = match measured {
         Some((seen, h)) if seen == target => h,
         _ => estimate(&said, m, t),
@@ -124,7 +124,7 @@ pub(super) fn caption(
     // Clear of the controls at the top.
     let safe = geometry::Safe::of(m, false);
     let at = geometry::caption_at(on_screen, m.caption_w, h, view, safe);
-    let measure = ws.trace.caption_h.clone();
+    let measure = ws.trace.hover.measure();
     let card = card_look(v_flex(), t)
         .id("trace-caption")
         .test_support()
@@ -180,11 +180,11 @@ pub(super) fn caption(
 /// press on it is never a press on the plane.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn find_field(
-    ws: &Workspace,
+    ws: &SessionView,
     place: Option<String>,
     m: &Metrics,
     t: &Tokens,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
     let find = ws.trace.find.as_ref()?;
     let field = crate::views::pane::search_box(

@@ -11,7 +11,7 @@ use agent::file_picker::FileEntry;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{Entity, HeadlessAppContext, SharedString};
 use lulu_app::facts::Facts;
-use lulu_app::views::Workspace;
+use lulu_app::views::SessionView;
 
 use super::composer::{board_config, save, window};
 
@@ -68,7 +68,7 @@ fn tree() -> Vec<FileEntry> {
 pub(crate) fn picker_window(
     cx: &mut HeadlessAppContext,
     dark: bool,
-) -> (gpui_kit::AnyWindowHandle, Entity<Workspace>) {
+) -> (gpui_kit::AnyWindowHandle, Entity<SessionView>) {
     let config = board_config();
     let model = config.model.clone();
     let (handle, ws) = window(cx, Facts::new(config, model), dark);
@@ -76,19 +76,19 @@ pub(crate) fn picker_window(
     (handle, ws)
 }
 
-fn draft(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> String {
+fn draft(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> String {
     cx.update(|cx| ws.read(cx).draft(cx))
 }
 
-fn rows(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> Vec<String> {
+fn rows(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> Vec<String> {
     cx.update(|cx| ws.read(cx).file_rows())
 }
 
-fn open(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> bool {
+fn open(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> bool {
     cx.update(|cx| ws.read(cx).files_open())
 }
 
-fn focus(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>) -> usize {
+fn focus(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> usize {
     cx.update(|cx| ws.read(cx).file_focus())
 }
 
@@ -362,7 +362,7 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
 pub(crate) fn then_pick_a_file_and_send(
     cx: &mut HeadlessAppContext,
     handle: gpui_kit::AnyWindowHandle,
-    ws: &Entity<Workspace>,
+    ws: &Entity<SessionView>,
     workspace: &Path,
     requests: &std::sync::Arc<std::sync::Mutex<Vec<String>>>,
 ) {

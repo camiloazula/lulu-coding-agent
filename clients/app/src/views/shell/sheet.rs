@@ -303,8 +303,8 @@ impl Shell {
         // A close that asks is kept, as `esc` keeps it.
         self.answer_close(false, window, cx);
         // The project dialog is cancelled, as `esc` cancels it.
-        self.project = None;
-        if let Some(front) = self.front().cloned() {
+        self.project_dialog.close();
+        if let Some(front) = self.sessions.front().cloned() {
             front.update(cx, |ws, cx| ws.close_overlays(window, cx));
         }
     }
@@ -366,6 +366,7 @@ impl Shell {
     /// the app's own quit does.
     fn quit_under_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let guarded = self
+            .sessions
             .front()
             .is_some_and(|front| front.read(cx).queued_run().is_some());
         if guarded {
@@ -385,8 +386,8 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         self.sheet = None;
-        window.focus(&self.keys, cx);
-        self.refocus = true;
+        window.focus(self.keyboard.keys(), cx);
+        self.keyboard.give_back();
         cx.notify();
     }
 }

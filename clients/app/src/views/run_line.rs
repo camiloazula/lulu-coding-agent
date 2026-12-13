@@ -23,7 +23,7 @@ use gpui_kit::{
     WeakEntity, Window,
 };
 
-use super::Workspace;
+use super::SessionView;
 use crate::theme::{tokens, Tokens};
 
 /// How tall the line is, drawn over the strip's 1 px rule and the row above
@@ -90,7 +90,7 @@ pub fn band_at(elapsed_ms: u64, column: f32) -> (f32, f32) {
 pub struct RunLine {
     /// The session in front, which the line follows ([`Self::follow`]): held
     /// weakly, so a session closed is never kept by the line.
-    front: Option<WeakEntity<Workspace>>,
+    front: Option<WeakEntity<SessionView>>,
     /// What draws the line again when the session in front changes.
     watch: Option<Subscription>,
     /// The moment the line is to wake to take a failure's red away, until
@@ -120,7 +120,7 @@ impl RunLine {
 
     /// Follow `front`, the session now in front: the line is drawn again each
     /// time it changes.
-    pub fn follow(&mut self, front: Option<Entity<Workspace>>, cx: &mut Context<Self>) {
+    pub fn follow(&mut self, front: Option<Entity<SessionView>>, cx: &mut Context<Self>) {
         if self.front.as_ref().map(|ws| ws.entity_id()) == front.as_ref().map(Entity::entity_id) {
             return;
         }
@@ -194,13 +194,18 @@ impl Render for RunLine {
         let (signal, moving, elapsed, still, goes_out) = {
             let ws = front.read(cx);
             let signal = ws.signal();
-            let still = ws.is_clock_still();
+            let still = ws.ticker().is_still();
             (
                 signal,
-                moves(signal, ws.is_looking(), still, cx.reduce_motion()),
+                moves(
+                    signal,
+                    ws.attention().is_looking(),
+                    still,
+                    cx.reduce_motion(),
+                ),
                 ws.conversation.turn_elapsed_ms().unwrap_or(0),
                 still,
-                ws.signal_goes_out_at(),
+                ws.ticker().goes_out_at(),
             )
         };
         // A failure shows until its 5 s are up: nothing else may draw the

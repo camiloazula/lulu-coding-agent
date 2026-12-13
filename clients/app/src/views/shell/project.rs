@@ -72,6 +72,119 @@ pub(super) struct Dialog {
     _events: Subscription,
 }
 
+/// The Create project or Edit project dialog while it is up, and how many were
+/// opened.
+#[derive(Default)]
+pub struct ProjectDialog {
+    dialog: Option<Dialog>,
+    /// How many project dialogs were opened: the next one's generation.
+    opened: u64,
+}
+
+impl ProjectDialog {
+    /// Whether a dialog is up.
+    #[must_use]
+    pub fn is_up(&self) -> bool {
+        self.dialog.is_some()
+    }
+
+    /// Put up the dialog of `draft`, with its name field, its Choose… and the
+    /// subscription to its field, as the next generation.
+    fn put_up(
+        &mut self,
+        draft: Draft,
+        input: Entity<InputState>,
+        choose: FocusHandle,
+        events: Subscription,
+    ) {
+        self.opened += 1;
+        self.dialog = Some(Dialog {
+            draft,
+            generation: self.opened,
+            input,
+            choosing: None,
+            choose,
+            saving: false,
+            _events: events,
+        });
+    }
+
+    /// The dialog up, for its drawing.
+    const fn dialog(&self) -> Option<&Dialog> {
+        self.dialog.as_ref()
+    }
+
+    /// The dialog goes; whether one was up.
+    pub(super) fn close(&mut self) -> bool {
+        self.dialog.take().is_some()
+    }
+
+    /// What the dialog holds now, while it is up: a test's window reads it.
+    #[must_use]
+    pub fn draft(&self, cx: &gpui_kit::App) -> Option<Draft> {
+        self.dialog.as_ref().map(|dialog| {
+            let mut draft = dialog.draft.clone();
+            draft.name = dialog.input.read(cx).value().to_string();
+            draft
+        })
+    }
+
+    /// Whether Open project's dialog is up (`⌘O`).
+    #[must_use]
+    pub fn opening(&self) -> bool {
+        self.dialog
+            .as_ref()
+            .is_some_and(|dialog| dialog.draft.opening)
+    }
+
+    /// Whether the platform's folder chooser of the dialog is up.
+    #[must_use]
+    pub fn choosing(&self) -> bool {
+        self.dialog
+            .as_ref()
+            .is_some_and(|dialog| dialog.choosing.is_some())
+    }
+
+    /// Whether the dialog's Choose… button has the keyboard.
+    #[must_use]
+    pub fn choose_focused(&self, window: &Window) -> bool {
+        self.dialog
+            .as_ref()
+            .is_some_and(|dialog| dialog.choose.is_focused(window))
+    }
+
+    /// Whether the dialog's name field has the keyboard.
+    #[must_use]
+    pub fn name_focused(&self, window: &Window, cx: &gpui_kit::App) -> bool {
+        self.dialog
+            .as_ref()
+            .is_some_and(|dialog| dialog.input.read(cx).focus_handle(cx).is_focused(window))
+    }
+
+    /// Which dialog is up, for a chooser's answer (`None` with none up).
+    #[must_use]
+    pub fn generation(&self) -> Option<u64> {
+        self.dialog.as_ref().map(|dialog| dialog.generation)
+    }
+
+    /// The dialog that is up, if it is the one of `generation`.
+    fn of(&mut self, generation: u64) -> Option<&mut Dialog> {
+        self.dialog
+            .as_mut()
+            .filter(|dialog| dialog.generation == generation)
+    }
+
+    /// The remove button of the folder at `at` (never the primary's): whether
+    /// a dialog was up to take it.
+    fn remove_folder(&mut self, at: usize) -> bool {
+        let Some(dialog) = self.dialog.as_mut() else {
+            return false;
+        };
+        dialog.draft.remove(at);
+        true
+    }
+}
+
 impl Shell {
     /// Create project: the dialog with nothing in it, Add folder… picks the
     /// primary first.
@@ -82,7 +195,7 @@ impl Shell {
     /// Edit project… on the header of the workspace at `group`: its record,
     /// or a new one with its folder as the primary.
     pub fn edit_project(&mut self, group: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(path) = self.groups.get(group).map(|group| group.path.clone()) else {
+        let Some(path) = self.lists.groups.get(group).map(|group| group.path.clone()) else {
             return;
         };
         let draft = Draft::of(&global_of(self.env.as_ref()), &path);
@@ -92,7 +205,7 @@ impl Shell {
     /// Edit project for the session in front: its workspace's; with none in
     /// front, Create project.
     pub fn edit_front_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let group = self.open.get(self.front).map(|slot| slot.group);
+        let group = self.sessions.in_front().map(|slot| slot.group);
         match group {
             Some(group) => self.edit_project(group, window, cx),
             None => self.create_project(window, cx),
@@ -122,16 +235,7 @@ impl Shell {
             input.update(cx, |state, cx| state.focus(window, cx));
         }
         let events = cx.subscribe_in(&input, window, Self::on_project_name);
-        self.project_dialogs += 1;
-        self.project = Some(Dialog {
-            draft,
-            generation: self.project_dialogs,
-            input,
-            choosing: None,
-            choose,
-            saving: false,
-            _events: events,
-        });
+        self.project_dialog.put_up(draft, input, choose, events);
         cx.notify();
     }
 
@@ -147,62 +251,13 @@ impl Shell {
         }
     }
 
-    /// What the dialog holds now, while it is up: a test's window reads it.
-    #[must_use]
-    pub fn project_draft(&self, cx: &gpui_kit::App) -> Option<Draft> {
-        self.project.as_ref().map(|dialog| {
-            let mut draft = dialog.draft.clone();
-            draft.name = dialog.input.read(cx).value().to_string();
-            draft
-        })
-    }
-
-    /// Whether Open project's dialog is up (`⌘O`).
-    #[must_use]
-    pub fn opening_project(&self) -> bool {
-        self.project
-            .as_ref()
-            .is_some_and(|dialog| dialog.draft.opening)
-    }
-
-    /// Whether the platform's folder chooser of the dialog is up.
-    #[must_use]
-    pub fn project_choosing(&self) -> bool {
-        self.project
-            .as_ref()
-            .is_some_and(|dialog| dialog.choosing.is_some())
-    }
-
-    /// Whether the dialog's Choose… button has the keyboard.
-    #[must_use]
-    pub fn project_choose_focused(&self, window: &Window) -> bool {
-        self.project
-            .as_ref()
-            .is_some_and(|dialog| dialog.choose.is_focused(window))
-    }
-
-    /// Whether the dialog's name field has the keyboard.
-    #[must_use]
-    pub fn project_name_focused(&self, window: &Window, cx: &gpui_kit::App) -> bool {
-        self.project
-            .as_ref()
-            .is_some_and(|dialog| dialog.input.read(cx).focus_handle(cx).is_focused(window))
-    }
-
     /// Cancel: the dialog goes and nothing is saved.
     pub fn close_project_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let _ = window;
-        if self.project.take().is_some() {
-            self.refocus = true;
+        if self.project_dialog.close() {
+            self.keyboard.give_back();
             cx.notify();
         }
-    }
-
-    /// The dialog that is up, if it is the one of `generation`.
-    fn project_of(&mut self, generation: u64) -> Option<&mut Dialog> {
-        self.project
-            .as_mut()
-            .filter(|dialog| dialog.generation == generation)
     }
 
     /// Choose… (the main folder of Open project) or Add folder…: the
@@ -215,7 +270,8 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let Some(dialog) = self
-            .project
+            .project_dialog
+            .dialog
             .as_mut()
             .filter(|dialog| dialog.choosing.is_none())
         else {
@@ -254,7 +310,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(dialog) = self.project_of(generation) else {
+        let Some(dialog) = self.project_dialog.of(generation) else {
             return;
         };
         let pick = dialog.choosing.take();
@@ -263,12 +319,6 @@ impl Shell {
             (Some(path), _) => self.add_project_folder(path, window, cx),
             (None, _) => cx.notify(),
         }
-    }
-
-    /// Which dialog is up, for a chooser's answer (`None` with none up).
-    #[must_use]
-    pub fn project_generation(&self) -> Option<u64> {
-        self.project.as_ref().map(|dialog| dialog.generation)
     }
 
     /// A folder chosen with Add folder…: the primary when the list is empty.
@@ -304,7 +354,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let global = global_of(self.env.as_ref());
-        let Some(dialog) = self.project.as_mut() else {
+        let Some(dialog) = self.project_dialog.dialog.as_mut() else {
             return;
         };
         let typed = dialog.input.read(cx).value().to_string();
@@ -337,8 +387,7 @@ impl Shell {
 
     /// The remove button of the folder at `at` (never the primary's).
     pub fn remove_project_folder(&mut self, at: usize, cx: &mut Context<Self>) {
-        if let Some(dialog) = self.project.as_mut() {
-            dialog.draft.remove(at);
+        if self.project_dialog.remove_folder(at) {
             cx.notify();
         }
     }
@@ -349,7 +398,12 @@ impl Shell {
     /// file: the SDK is asked all the same, at once.
     pub fn save_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let env = self.env.clone();
-        let Some(dialog) = self.project.as_mut().filter(|dialog| !dialog.saving) else {
+        let Some(dialog) = self
+            .project_dialog
+            .dialog
+            .as_mut()
+            .filter(|dialog| !dialog.saving)
+        else {
             return;
         };
         dialog.draft.name = dialog.input.read(cx).value().to_string();
@@ -364,8 +418,8 @@ impl Shell {
         // written, the folder is only added to the sidebar.
         if !dialog.draft.writes_record() {
             let primary = dialog.draft.folders[0].clone();
-            self.project = None;
-            self.refocus = true;
+            self.project_dialog.close();
+            self.keyboard.give_back();
             self.open_workspace(primary, window, cx);
             cx.notify();
             return;
@@ -419,7 +473,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         if let Err(why) = saved {
-            if let Some(dialog) = self.project_of(generation) {
+            if let Some(dialog) = self.project_dialog.of(generation) {
                 dialog.saving = false;
                 dialog.draft.refused(&why);
             } else {
@@ -433,9 +487,9 @@ impl Shell {
             cx.notify();
             return;
         }
-        if self.project_of(generation).is_some() {
-            self.project = None;
-            self.refocus = true;
+        if self.project_dialog.of(generation).is_some() {
+            self.project_dialog.close();
+            self.keyboard.give_back();
         }
         if self.env.is_some() {
             self.name_groups();
@@ -448,7 +502,7 @@ impl Shell {
             self.say(&agent::present::project_saved(&record.name), cx);
         }
         if let Some(primary) = record.folders.first() {
-            if opens || directory::position(&self.groups, primary).is_none() {
+            if opens || directory::position(&self.lists.groups, primary).is_none() {
                 self.open_workspace(primary.clone(), window, cx);
             }
         }
@@ -464,7 +518,7 @@ impl Shell {
             return;
         };
         let global = env.saver.global();
-        for group in &mut self.groups {
+        for group in &mut self.lists.groups {
             let project = agent::project::Project::find(&global, &group.path);
             group.name = project.name;
             group.extra = project.folders.len().saturating_sub(1);
@@ -474,13 +528,13 @@ impl Shell {
     /// Name the workspace of `path` `name`; for a scripted window, whose
     /// workspaces no config names.
     pub fn set_project_name(&mut self, path: &std::path::Path, name: &str) {
-        self.group_at(path).name = name.to_string();
+        self.lists.group_at(path, self.env.as_ref()).name = name.to_string();
     }
 
     /// Say the project of the workspace of `path` has `extra` folders besides
     /// the primary; for a scripted window, as [`Self::set_project_name`].
     pub fn set_project_extra(&mut self, path: &std::path::Path, extra: usize) {
-        self.group_at(path).extra = extra;
+        self.lists.group_at(path, self.env.as_ref()).extra = extra;
     }
 }
 
@@ -492,7 +546,7 @@ pub(super) fn render(
     window: &Window,
     cx: &mut Context<Shell>,
 ) -> Option<AnyElement> {
-    let dialog = shell.project.as_ref()?;
+    let dialog = shell.project_dialog.dialog()?;
     let t = *tokens(cx);
     let draft = &dialog.draft;
     let form = if draft.opening {
@@ -596,7 +650,7 @@ fn chooser_button(
 /// the primary.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn create_form(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
-    let Some(dialog) = shell.project.as_ref() else {
+    let Some(dialog) = shell.project_dialog.dialog() else {
         return div().into_any_element();
     };
     let home = shell.clock.home();
@@ -643,7 +697,7 @@ fn open_form(
     t: &Tokens,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
-    let Some(dialog) = shell.project.as_ref() else {
+    let Some(dialog) = shell.project_dialog.dialog() else {
         return div().into_any_element();
     };
     let home = shell.clock.home();

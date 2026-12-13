@@ -120,15 +120,21 @@ What the app adds is running several at once:
   and About. The shell, with no session in front to give an act to, lets it
   go on to the app's handler (`views::on_app_action`), which quits, closes the
   window or opens the sheet.
-- **Each session is a `Workspace` entity** with its own agent, conversation,
+- **Each session is a `SessionView` entity** with its own agent, conversation,
   transcript list, pane (and its width), composer text, queue, popovers, facts
   and question, so switching loses nothing and a turn goes on behind. `Shell`
   (`views/shell.rs`) is the window's root: it draws the sidebar and the
   session in front, lists each project's saved sessions and branch, and
-  watches every session. The Settings sheet acts on the session in front; a
-  saved config is handed to every other agent too (`AgentOp::RefreshConfig`, so
-  it rebuilds when idle, never under a turn) and a session's tray follows it
-  when it comes to the front.
+  watches every session. Its state is in parts, each in the file that holds
+  what it does, with the handlers that call it: the open sessions
+  (`OpenSessions`, `views/shell/open.rs`, which adopts and switches), the lists
+  (`SessionLists`, `views/shell/lists.rs`, which folds, pins and reads the
+  branches), the dock (`arranging.rs`), the sessions that were in front
+  (`recent.rs`), git's reads (`git.rs`), the search (`search.rs`) and what is
+  kept between launches (`keeping.rs`). The Settings sheet acts on the session
+  in front; a saved config is handed to every other agent too
+  (`AgentOp::RefreshConfig`, so it rebuilds when idle, never under a turn) and
+  a session's tray follows it when it comes to the front.
 - **The folder** the first session works in is the one the app was started in,
   unless that is `/` (what the Finder starts an app in): then the project it
   was last left on, else the home folder. The config an agent runs on is the
@@ -158,11 +164,11 @@ What the app adds is running several at once:
   `done` for a turn that ended while you were not looking (until you look: the
   session in front with the window in front); else when it was last used. The
   three that need you take the row's slot; any other state leaves it to the git
-  icon of the session's folder (`Shell::git`, below). A
+  icon of the session's folder (`GitReads`, below). A
   session not saved yet is as new as it was opened, so it is first in its
   project, named by its first message. A project lists its sessions by last
   activity (`directory::entries`): the newer of the save time (`SessionRow::at`)
-  and the agent's last event (`Workspace::active_at`, set when a turn starts
+  and the agent's last event (`Attention::active_at`, set when a turn starts
   or a question arrives, from `Clock::stamp`, which a held clock puts after
   every saved time, so a scripted window's ties keep the order the memory
   capability lists them in); `directory::needs_you` mirrors the rows that wait
@@ -172,28 +178,31 @@ What the app adds is running several at once:
   while the Archived view is shown. Reads of the lists are not ordered on the
   bridge, so each is stamped when it is issued and a change (an archive, a
   restore, a delete) makes every read issued before it out of date
-  (`directory::Fence`: its result is dropped); a session being changed,
-  `Shell::moving`, is left out of a list read meanwhile, so no row comes back
+  (`directory::Fence`: its result is dropped); a session being changed
+  (`SessionLists::begin_change`, in `views/shell/lists.rs`, which holds the
+  groups, the view and the folds) is left out of a list read meanwhile, so no row comes back
   for a frame; `directory::archived` is the
   Archived view's list by time (`directory::View` says which view the column
   shows, `directory::GroupBy` how the sessions are grouped, the part of it that
   is kept), `directory::by_time` the By time view's day groups
-  (`directory::Day`, folded at six each, `Shell::unfolded_days` the open ones;
+  (`directory::Day`, folded at six each, `SessionLists::toggle_day` opens one;
   it takes the clock's now and zone, which a held clock fixes at
   `clock::STILL_NOW`, so a board's days do not move)
   and `directory::archivable` the sessions Archive all done takes.
-  `views/shell/recent.rs` keeps the order the open sessions were last in front
-  and `⌃⇥`'s cycle and draws its chooser.
-  `history.rs` is the pure history (entries, cursor, cap, forgetting) and
-  `views/shell/history.rs` is Back and Forward on the shell.
+  `views/shell/recent.rs` keeps the order the open sessions were last in front,
+  `⌃⇥`'s cycle and Back and Forward's walk (`FrontHistory`), and draws the
+  chooser; `history.rs` is the pure history (entries, cursor, cap,
+  forgetting) the walk is.
   `views/shell/archiving.rs` is Archive, Restore, Archive all done and the view:
   the SDK's `archive` and `archive_current` say every outcome, the app closes
   the open session first (the agent is stopped before the mark is set, as
   Delete does) and reads the lists again.
 - **A session's row** (`views/shell/rows.rs`, `views/sidebar.rs`) is the
-  same for an open session and a saved one. Its menu is a `Shell` state (the
-  row it is for, where it opens, the item the keyboard is on) drawn over the
-  window; its keys are taken while it is up. Rename is a field in the row
+  same for an open session and a saved one. Its menu is the window's
+  `RowMenus` (`views/shell/row_menu.rs`: the row it is for, where it opens,
+  the item the keyboard is on) drawn over the window
+  (`views/shell/menu_layer.rs`); its keys are taken while
+  it is up. Rename is a field in the row
   (`InputState`), saved with `agent::title::set` over the memory capability
   (the row says it at once, the lists are read again after) and left with `esc`
   or by leaving the field; the keyboard goes back to the row, each of which has
@@ -201,10 +210,11 @@ What the app adds is running several at once:
   search field enter them: its field's indent and move-down actions are taken
   first), so `F2` on it renames, `⌘⌫` asks to delete and `⌘.` opens its menu,
   which hangs from the row's `…` (the sidebar records each row's bounds while
-  it draws). Delete asks on the Close ask's card (`Closing::Delete`), refuses with
+  it draws; the selection, the edited title, the handles, their order, the
+  bounds and the hovered row are the window's `Rows`). Delete asks on the Close ask's card (`Closing::Delete`), refuses with
   `present::session_in_use` while the session's turn runs or waits, stops an
   open session's agent first, and then calls `delete_session`; a close key
-  never answers it. The pointer on a row is `Shell::hovered_row`, not a hover
+  never answers it. The pointer on a row is `Rows::is_hovered`, not a hover
   style: the actions replace the slot's content by being drawn instead of it. A key that
   reaches the window from a sidebar row (`⌘W`) is handed to the session after
   the window's update ends.
@@ -316,29 +326,30 @@ What the app adds is running several at once:
   worktree's branch, shows each folder's git state, floats over the window where it does not
   dock (`shell::docks_in`, read from the window's width each time it is
   drawn) and marks a search's words (§7).
-  `views/shell/arranging.rs` holds the project moves (`move_workspace` moves
-  the open sessions' places with it; an agent on its way is named by its folder
-  and how many times it was closed, never its place). A session's tick
-  (`Workspace::tick`) is read by its own transcript and pane, and by `Shell::changed`
+  `views/shell/arranging.rs` holds where the sidebar is (`Dock`: docked,
+  floating or hidden, and its width); a project moved (`Shell::move_workspace`)
+  moves the open sessions' places with it (an agent on its way is named by its
+  folder and how many times it was closed, never its place). A session's tick
+  (`Ticker::tick`) is read by its own transcript and pane, and by `Shell::changed`
   for the light on a running title (`glint`): the shell keeps for each open
-  session the head of the light (`Slot::glow`, `None` at rest and while no turn
+  session the head of the light (`OpenSession::glow`, `None` at rest and while no turn
   runs, a question waits, the clock is held or the title is empty) and draws
   the sidebar only when that changes, and only while the sidebar is drawn (not
   hidden or closed). A sweep over a nineteen-letter title is a draw for each
   of about twenty steps, then none for the forty ticks of rest, so a background
   session's tick draws nothing else outside its own window and nothing at all
-  while it rests. `Workspace::light` is the tick the sidebar reads: none on a
+  while it rests. `Ticker::light` is the tick the sidebar reads: none on a
   held clock, unless a scripted window holds one (`hold_light`, for the board).
   The session in front
   is drawn from a cache (`Entity::cached`), so that a notice to the shell draws
   the sidebar and not the transcript, the composer and the pane again; the
   shell tells the session when what it hands it changes (the welcome's setup, the width of what sits left of it:
-  `Workspace::sidebar_width`, the docked sidebar's width, 0 where it is
+  `SessionView::sidebar_width`, the docked sidebar's width, 0 where it is
   hidden or floats, which the composer's rows, the
   tray's compact widths and the pane's drag limit all subtract).
 - **The git state of a row** (`views/shell/git.rs`, `agent::worktree::status`).
   A row shows the state of the folder its session works in: its worktree's, else
-  its project's (`directory::entries` looks it up in `Shell::git`, a map from
+  its project's (`directory::entries` looks it up in `GitReads::states`, a map from
   folder to `Status`, and puts it on `Entry::git`; Needs you's and By time's
   mirrors are clones of the row, so they carry it). The read is in the SDK, where
   `git` is already run for worktrees: one `git status --porcelain=v2 --branch`

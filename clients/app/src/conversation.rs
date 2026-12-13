@@ -103,7 +103,7 @@ impl Conversation {
 
     /// What the conversation is doing as a whole, as the reducer says
     /// (`agent::turn::Activity`): the running line over the content shows it.
-    /// The sidebar's rows read [`crate::views::Workspace::state`] instead.
+    /// The sidebar's rows read [`crate::views::SessionView::state`] instead.
     pub fn activity(&self) -> Activity {
         self.transcript.activity(self.question.is_some())
     }

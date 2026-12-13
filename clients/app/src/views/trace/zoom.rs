@@ -16,7 +16,7 @@ use gpui_kit::{
 
 use super::geometry::{Metrics, Zoom};
 use crate::theme::{space, Slot, Tokens, Type as _};
-use crate::views::Workspace;
+use crate::views::SessionView;
 
 /// Which way a step of zoom goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,7 +114,7 @@ impl Gesture {
 /// A press on a control over the plane: never a press on the plane (no pan,
 /// no choice cleared), and the plane takes the keyboard.
 fn press_control(
-    view: &WeakEntity<Workspace>,
+    view: &WeakEntity<SessionView>,
 ) -> impl Fn(&gpui_kit::MouseDownEvent, &mut gpui_kit::Window, &mut gpui_kit::App) + 'static {
     let view = view.clone();
     move |_, window, cx| {
@@ -131,7 +131,7 @@ fn step_button(
     zoom: Zoom,
     m: &Metrics,
     t: &Tokens,
-    view: &WeakEntity<Workspace>,
+    view: &WeakEntity<SessionView>,
 ) -> AnyElement {
     let live = toward.from(zoom).is_some();
     let (text, raised) = (t.text, t.raised);
@@ -171,7 +171,7 @@ pub(super) fn control(
     zoom: Zoom,
     m: &Metrics,
     t: &Tokens,
-    view: &WeakEntity<Workspace>,
+    view: &WeakEntity<SessionView>,
 ) -> AnyElement {
     let (text, raised) = (t.text, t.raised);
     let fit_view = view.clone();
@@ -253,7 +253,7 @@ pub(super) fn control(
 /// does not follow it with its newest out of view: a press brings the newest
 /// into view and the plane follows again.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn follow_chip(m: &Metrics, t: &Tokens, view: &WeakEntity<Workspace>) -> AnyElement {
+pub(super) fn follow_chip(m: &Metrics, t: &Tokens, view: &WeakEntity<SessionView>) -> AnyElement {
     let (text, raised) = (t.text, t.raised);
     let view = view.clone();
     h_flex()
@@ -281,7 +281,7 @@ pub(super) fn follow_chip(m: &Metrics, t: &Tokens, view: &WeakEntity<Workspace>)
                 .block_mouse_except_scroll()
                 .on_mouse_down(MouseButton::Left, press_control(&view))
                 .on_click(move |_: &ClickEvent, _, cx| {
-                    let _ = view.update(cx, Workspace::follow_trace_now);
+                    let _ = view.update(cx, SessionView::follow_trace_now);
                 })
                 .test_support()
                 .child("Follow"),

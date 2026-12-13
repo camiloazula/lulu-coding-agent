@@ -18,7 +18,7 @@ use gpui_kit::{
 };
 
 use super::popover::{overlay, shell, Place, MARGIN};
-use super::Workspace;
+use super::SessionView;
 use crate::composer::Attached;
 use crate::pictures::{Picture, Size, Slot};
 use crate::theme::{self, tokens, Type as _};
@@ -41,7 +41,7 @@ pub(super) struct Open {
     picture: Picture,
 }
 
-impl Workspace {
+impl SessionView {
     /// Whether the lightbox is open.
     #[must_use]
     pub fn lightbox_open(&self) -> bool {
@@ -91,9 +91,9 @@ impl Workspace {
 /// The lightbox over the session, if it is open.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
-    ws: &Workspace,
+    ws: &SessionView,
     window: &mut Window,
-    cx: &mut Context<Workspace>,
+    cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
     let open = ws.lightbox.as_ref()?;
     let t = *tokens(cx);

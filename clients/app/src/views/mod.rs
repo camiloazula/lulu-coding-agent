@@ -1,24 +1,33 @@
-//! The one window (`app.md` §7): the sidebar running to the top with the
-//! window controls, the transcript, and the composer with its tray. No
-//! header, no status line, no hint row.
+//! The app's views (`app.md` §7). `SessionView` is one open session's: its
+//! transcript, and the composer with its tray. The window's root,
+//! `shell::Shell`, draws the sidebar running to the top with the window
+//! controls, beside the session in front. No header, no status line, no hint
+//! row.
 
 mod add_menu;
+mod attention;
 mod brand;
+mod column;
 mod commands;
 mod composer;
 mod composer_list;
 pub use add_menu::Submenu;
+pub use attention::Attention;
 pub use commands::on_app_action;
 pub use composer::Which;
 mod empty;
 mod files;
+mod folders;
 pub mod help;
+mod in_window;
 mod keycap;
 mod lightbox;
 pub mod live_mark;
 mod meter;
 pub mod neurons;
+mod outbox;
 pub mod palette;
+mod palette_host;
 pub mod pane;
 mod popover;
 pub mod rail;
@@ -30,14 +39,21 @@ mod shell;
 mod sidebar;
 mod slash_menu;
 mod strip;
+mod ticker;
 mod toast;
 pub mod trace;
 mod transcript;
 mod tray;
 
+pub use empty::Welcome;
+pub use palette_host::PaletteHost;
 pub use pane::{Pane, ShownFile, StepKey, Tab, MOST_BYTES};
 pub use setup::{Folder, Setup};
-pub use shell::{Env, Shell};
+pub use shell::{
+    Announcements, Dock, Env, FrontHistory, FrontViews, GitReads, OpenSessions, PendingClose,
+    ProjectDialog, RowMenus, Rows, Selection, SessionLists, Shell, TopRow,
+};
+pub use ticker::Ticker;
 pub use trace::{TraceState, View};
 pub use transcript::{ScrollerState, TranscriptState};
 
@@ -45,15 +61,18 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use agent::capabilities_core::{SessionMemory, SessionMeta};
+use agent::capabilities_core::SessionMemory;
 use agent::{AgentEvent, AgentOp};
 use futures::StreamExt as _;
 use gpui_kit::component::h_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    Styled as _, Subscription, TestSupportExt as _, WeakEntity, Window,
+    div, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    Styled as _, Subscription, TestSupportExt as _, Window,
 };
+
+use folders::Folders;
+use in_window::{InWindow, Listed};
 
 use crate::bridge::{drain_ready, Bridge};
 use crate::clock::Clock;
@@ -65,38 +84,7 @@ use crate::sessions::SessionRow;
 use crate::settings::Saver;
 use crate::starters::Starters;
 use crate::theme::tokens;
-use palette::Palette;
 
-/// The side margin of the centre column: the composer's box sits this far
-/// from the column's edges, and the transcript's rows this far from its left
-/// edge (at its right they keep the turn rail's gutter, `app.md` §7).
-const COLUMN_MARGIN: f32 = 16.;
-/// The most the reading column spans, centred: the transcript, the live area
-/// and the composer share it (`app.md` §15, "The column"). It is the welcome's
-/// block ([`empty::WIDTH`]), so the composer keeps its width when the first
-/// message is sent. In a centre column narrower than it plus its margins
-/// nothing is capped.
-const MEASURE: f32 = empty::WIDTH;
-
-/// How far the reading column's left edge is from the centre column's, in a
-/// centre column `column` wide: the margin, or what centres [`MEASURE`].
-/// The composer and the live area take the same (`centred`), so the three
-/// start on one line at every width.
-pub(super) fn column_side(column: f32) -> f32 {
-    COLUMN_MARGIN.max((column - MEASURE) / 2.)
-}
-
-/// `inner`, which has the column's margins in its own padding, held to the
-/// measure and centred in the centre column (the composer and the live area:
-/// `column_side` is where the transcript's rows start).
-pub(super) fn centred(inner: impl IntoElement) -> gpui_kit::Div {
-    div().w_full().flex().justify_center().child(
-        div()
-            .w_full()
-            .max_w(px(MEASURE + 2. * COLUMN_MARGIN))
-            .child(inner),
-    )
-}
 /// How often the window ticks while a turn runs.
 const TICK: std::time::Duration = std::time::Duration::from_millis(80);
 
@@ -110,8 +98,10 @@ pub struct Link {
     pub saver: Arc<Saver>,
 }
 
-/// The window's root view.
-pub struct Workspace {
+/// One open session's view: its conversation, transcript, trace, pane and
+/// composer, drawn in the centre of the window when it is in front. The
+/// window's root view is the `Shell`, which holds one per open session.
+pub struct SessionView {
     link: Option<Link>,
     pub conversation: Conversation,
     /// The transcript's list and what the person opened in it.
@@ -125,109 +115,42 @@ pub struct Workspace {
     /// How many files the session's tools have changed, from the io
     /// capability's record: the last turn's footer says so.
     pub files_changed: usize,
-    /// The folders the session's agent started with (the project's, the
-    /// workspace first): the `@` list reads these, not the file's present
-    /// word.
-    run_folders: Vec<PathBuf>,
     /// The review pane: Steps and Changes (`app.md` §14).
     pane: Pane,
-    /// The window's tick, once every 80 ms while a turn runs (as the TUI's):
-    /// it turns the ring of the conversation and moves the light, and draws the
-    /// clock of a turn.
-    /// Nothing else here animates on a frame callback, which would draw the
-    /// session at the display's rate: the one thing that asks for frames
-    /// continuously is the running line over the content, a view of its own
-    /// outside the session ([`run_line::RunLine`]).
-    tick: u32,
-    /// What the running line shows for this session, and since when a
-    /// failure shows: the SDK's rule, fed whenever the activity may have
-    /// changed, so a failure's 5 s count from when it happened, in front or
-    /// not.
-    signaller: agent::turn::Signaller,
-    ticking: bool,
-    /// The tick the turn that runs began at: the sidebar's light starts at the
-    /// first letter of the title with each turn ([`Self::light`]).
-    light_from: u32,
-    /// A turn was running when the ticking was last looked at.
-    was_running: bool,
-    /// The tick a scripted window holds the sidebar's light at ([`Self::hold_light`]).
-    held_light: Option<u32>,
+    /// The session's tick and clock, and what the running line shows (see
+    /// [`ticker`]).
+    ticker: Ticker,
     pub facts: Facts,
     /// The session the conversation is saved as; `None` until the first
     /// message reserves one.
     pub current: Option<String>,
     /// One-time notices from the start, shown above the conversation.
     pub notices: Vec<String>,
-    workspace: PathBuf,
-    clock: Clock,
+    /// The folder the session works in, and those its agent started with.
+    folders: Folders,
     composer: composer::Composer,
-    /// How many times the composer's text has changed: the neurons behind
-    /// an empty session light at each (`views::neurons`).
-    edits: u64,
-    /// The palette over the window, while it is open.
-    palette: Option<Entity<Palette>>,
-    palette_events: Option<Subscription>,
+    /// The palette over the window, and what it lists (see
+    /// [`palette_host`]).
+    palette: PaletteHost,
     /// The image lightbox over the session, while it is open.
     lightbox: Option<lightbox::Open>,
-    /// The saved sessions of every workspace, for the palette's Sessions
-    /// group: read when the palette opens and again when a session is saved.
-    all_sessions: Vec<SessionMeta>,
-    /// Whether this session is pinned, as the window's lists say (the shell
-    /// hands it over, `Shell::share_pins`): `None` until it is saved, when
-    /// the palette offers no Pin.
-    pinned: Option<bool>,
-    /// The search of transcripts for the palette's filter, waiting out the
-    /// typing; a newer one replaces it.
-    search: Option<gpui_kit::Task<()>>,
-    /// The window this session is one of: the sidebar, the other sessions,
-    /// the notifications. Absent in a window of one scripted session.
-    shell: Option<WeakEntity<Shell>>,
-    /// The person is looking at this session: it is in front and the window
-    /// is. A turn that ends while they are not looking is `done` in the
-    /// sidebar until they look.
-    looking: bool,
-    /// How many turns finished since the person last looked.
-    unseen: u32,
-    /// When its agent last did something that is yours to see: a turn
-    /// started, a question arrived. What orders it in the sidebar (with when it
-    /// was saved); a session only opened has none and keeps its place.
-    active: Option<chrono::DateTime<chrono::Utc>>,
-    /// The width of what sits left of the centre column: the sidebar, the rail
-    /// or nothing (`Shell::sidebar_width` tells it). A window of one session
-    /// with no shell draws the sidebar's width.
-    sidebar: f32,
-    /// How many times the session was drawn: a test reads it to see what a
-    /// notification elsewhere in the window redraws.
-    renders: u64,
-    /// Where the running line's mark is, in the window, while the line is
-    /// drawn: set as the line is laid out, taken away as the session is
-    /// drawn again, and read by the view that paints the mark over it
-    /// ([`live_mark::LiveMark`]).
-    live_slot: Rc<live_mark::Slot>,
-    /// How many times the session was saved: the sidebar lists it again each
-    /// time (a title, a time).
-    saves: u32,
-    /// A `/clear` the agent has not finished: the view is already empty, and
-    /// the old turn's events are dropped and no message is sent until the
-    /// agent's `SessionCleared` (`views/sheets.rs`).
-    clearing: bool,
-    /// What the empty session offers (`app.md` §9.16).
-    pub starters: Starters,
-    /// The keyboard's place among them.
-    room: empty::Room,
-    /// Where the window says the session could begin, for its setup row: the
-    /// window sets it before this session draws (it cannot read the others
-    /// while it draws).
-    setup: Setup,
-    /// The saved sessions a scripted window's sidebar lists; the
-    /// [`Shell`] over it reads them.
-    scripted_rows: Vec<SessionRow>,
+    /// The window this session is one of, and what it is there.
+    in_window: InWindow,
+    /// Whether the person looks at it, and what ended while they did not
+    /// (see [`attention`]).
+    attention: Attention,
+    /// How many times the session was saved, and what a scripted window
+    /// lists.
+    listed: Listed,
+    /// What the empty session offers, and where it could begin (see
+    /// [`empty`]).
+    welcome: Welcome,
     _subscriptions: Vec<Subscription>,
 }
 
-impl Workspace {
-    /// The window over `link`'s agent, applying what `events` brings; both
-    /// absent for a scripted window.
+impl SessionView {
+    /// The session's view over `link`'s agent, applying what `events` brings;
+    /// both absent for a scripted session.
     pub fn new(
         link: Option<Link>,
         events: Option<crate::bridge::Receiver<AgentEvent>>,
@@ -260,47 +183,26 @@ impl Workspace {
             trace: TraceState::new(),
             rail: rail::RailState::new(),
             files_changed: 0,
-            run_folders: Vec::new(),
             pane: Pane::new(cx),
-            tick: 0,
-            signaller: agent::turn::Signaller::new(),
-            ticking: false,
-            light_from: 0,
-            was_running: false,
-            held_light: None,
+            ticker: Ticker::new(),
             facts,
             current: None,
             notices: Vec::new(),
-            workspace,
-            clock: Clock::default(),
+            folders: Folders::new(workspace),
             composer,
-            palette: None,
-            palette_events: None,
+            palette: PaletteHost::default(),
             lightbox: None,
-            all_sessions: Vec::new(),
-            pinned: None,
-            search: None,
-            shell: None,
-            looking: true,
-            unseen: 0,
-            active: None,
-            sidebar: sidebar::WIDTH,
-            renders: 0,
-            live_slot: Rc::default(),
-            saves: 0,
-            clearing: false,
-            starters: Starters::default(),
-            room: empty::Room::new(cx),
-            edits: 0,
-            setup: Setup::default(),
-            scripted_rows: Vec::new(),
+            in_window: InWindow::new(),
+            attention: Attention::new(),
+            listed: Listed::default(),
+            welcome: Welcome::new(cx),
             _subscriptions: Vec::new(),
         };
         // Settings reaches the running app through this window.
         if let Some(link) = &this.link {
             settings::register(link, cx.weak_entity(), cx);
         }
-        this.conversation.set_workspace(this.workspace.clone());
+        this.conversation.set_workspace(this.folder().to_path_buf());
         this.check_provider(cx);
         this
     }
@@ -308,14 +210,14 @@ impl Workspace {
     /// Hold the window's clock still, so a render reads the same on every
     /// run (`clock::Clock::Still`); for a test, before anything is shown.
     pub fn hold_clock_still(&mut self) {
-        self.clock = Clock::Still;
+        self.ticker.set_clock(Clock::Still);
         self.conversation.set_clock(Clock::Still);
     }
 
-    /// Whether the clock is held still (a scripted window): nothing turns or
-    /// sweeps, so a render reads the same on every run.
-    pub fn is_clock_still(&self) -> bool {
-        self.clock == Clock::Still
+    /// The session's tick and clock, and what the running line shows.
+    #[must_use]
+    pub const fn ticker(&self) -> &Ticker {
+        &self.ticker
     }
 
     /// Where the running line's mark is in the window (its scene's box), set
@@ -323,13 +225,13 @@ impl Workspace {
     /// view that paints the mark holds it too and reads it as it paints.
     #[must_use]
     pub fn live_slot(&self) -> Rc<live_mark::Slot> {
-        self.live_slot.clone()
+        self.in_window.live_slot()
     }
 
-    /// How many times the composer's text has changed.
+    /// What the empty session offers, and where it could begin.
     #[must_use]
-    pub const fn composer_edits(&self) -> u64 {
-        self.edits
+    pub const fn welcome(&self) -> &Welcome {
+        &self.welcome
     }
 
     /// Let `by` pass on the held clock, so a scripted turn gives its steps the
@@ -342,7 +244,7 @@ impl Workspace {
     /// Apply the agent's events, in order.
     pub fn apply_events(&mut self, events: Vec<AgentEvent>, cx: &mut Context<Self>) {
         let events = self.without_cleared_turn(events);
-        if events.is_empty() && self.clearing {
+        if events.is_empty() && self.composer.outbox.is_clearing() {
             return;
         }
         let asked_before = self.conversation.question.is_some();
@@ -424,7 +326,7 @@ impl Workspace {
         // What waited out a turn goes into the conversation now.
         self.cards_after(&events, cx);
         if saved {
-            self.saves = self.saves.wrapping_add(1);
+            self.listed.saved_again();
             self.refresh_all_sessions(cx);
         }
         self.follow_changes(cx);
@@ -439,9 +341,7 @@ impl Workspace {
             // What ended while nobody looked is `done` in the sidebar until
             // they do; a turn that ended in a problem is `stopped early`
             // instead, which does not wait to be looked at.
-            if !self.looking {
-                self.unseen = self.unseen.saturating_add(1);
-            }
+            self.attention.ended_unseen();
         }
         // The turn that just ended frees what was written behind it.
         // A revert or a commit asked during that turn goes ahead of the
@@ -458,7 +358,7 @@ impl Workspace {
     /// Let the running line's rule see what the conversation does now: a
     /// failure's first sight starts its 5 s, anything else clears it.
     fn see_activity(&mut self) {
-        self.signaller
+        self.ticker
             .see(self.conversation.activity(), self.conversation.now());
     }
 
@@ -466,14 +366,8 @@ impl Workspace {
     /// SDK's rule.
     #[must_use]
     pub fn signal(&self) -> agent::turn::Signal {
-        self.signaller
-            .at(self.conversation.activity(), self.conversation.now())
-    }
-
-    /// When the failure the running line shows goes out, if one stands.
-    #[must_use]
-    pub fn signal_goes_out_at(&self) -> Option<std::time::Instant> {
-        self.signaller.goes_out_at()
+        self.ticker
+            .signal(self.conversation.activity(), self.conversation.now())
     }
 
     /// Whether the pane is drawn beside the centre column: open and not
@@ -498,35 +392,24 @@ impl Workspace {
         }
     }
 
-    /// Whether the person is looking at this session: it is in front and its
-    /// window is the active one.
+    /// Whether the person looks at the session, and what ended while they
+    /// did not.
     #[must_use]
-    pub const fn is_looking(&self) -> bool {
-        self.looking
+    pub const fn attention(&self) -> &Attention {
+        &self.attention
     }
 
     /// Tick every 80 ms while a turn runs, on a clock that moves (a held
     /// clock is a test's and never ticks).
     fn keep_ticking(&mut self, cx: &mut Context<Self>) {
         // A turn that begins starts the sidebar's light over.
-        let running = self.conversation.running();
-        if running && !self.was_running {
-            self.light_from = self.tick;
-        }
-        self.was_running = running;
-        if self.ticking || self.clock == Clock::Still || !self.conversation.running() {
+        if !self.ticker.began(self.conversation.running()) {
             return;
         }
-        self.ticking = true;
         cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(TICK).await;
             let go = this.update(cx, |ws, cx| {
-                let running = ws.conversation.running();
-                if running {
-                    ws.tick = ws.tick.wrapping_add(1);
-                } else {
-                    ws.ticking = false;
-                }
+                let running = ws.ticker.step(ws.conversation.running());
                 cx.notify();
                 running
             });
@@ -606,19 +489,25 @@ impl Workspace {
     /// Show `rows` as this workspace's saved sessions and `current` as the one
     /// in front; for a scripted window, whose [`Shell`] lists them.
     pub fn set_sessions(&mut self, rows: Vec<SessionRow>, current: Option<String>) {
-        self.scripted_rows = rows;
+        self.listed.set_scripted_rows(rows);
         self.current = current;
     }
 
     /// The rows [`Self::set_sessions`] was given.
     pub(super) fn scripted_rows(&self) -> &[SessionRow] {
-        &self.scripted_rows
+        self.listed.scripted_rows()
+    }
+
+    /// How many times the session was saved: the sidebar lists it again each
+    /// time.
+    pub(super) const fn saves(&self) -> u32 {
+        self.listed.saves()
     }
 
     /// The window this session is one of.
     #[must_use]
     pub fn shell(&self) -> Option<Entity<Shell>> {
-        self.shell.as_ref().and_then(WeakEntity::upgrade)
+        self.in_window.shell()
     }
 
     /// The window's way to the agent, if this session has one.
@@ -629,7 +518,7 @@ impl Workspace {
     /// The folder the session works in.
     #[must_use]
     pub fn folder(&self) -> &std::path::Path {
-        &self.workspace
+        self.folders.folder()
     }
 
     /// Where the session reads skills: its profile, and its folder.
@@ -637,7 +526,7 @@ impl Workspace {
     pub fn skills_at(&self) -> settings::skills::SkillsAt {
         settings::skills::SkillsAt {
             profile: self.facts.profile(),
-            folders: vec![self.workspace.clone()],
+            folders: vec![self.folder().to_path_buf()],
         }
     }
 
@@ -651,64 +540,34 @@ impl Workspace {
             State::Running
         } else if self.conversation.stopped() {
             State::Stopped
-        } else if self.unseen > 0 {
+        } else if self.attention.unseen() > 0 {
             State::Done
         } else {
             State::Idle
         }
     }
 
-    /// The window's tick (80 ms, once for each step while a turn runs): what
-    /// turns the ring of a running step and moves the live line's light and
-    /// the sidebar's (the live line's mark counts from the turn's first, see
-    /// [`Self::light`]).
-    #[must_use]
-    pub const fn tick(&self) -> u32 {
-        self.tick
-    }
-
-    /// The tick the light on this session's title in the sidebar stands at
-    /// (`app.md` §7), counted from the turn's first: each turn's light starts at
-    /// the first letter. On a held clock none, so a render reads the same on
-    /// every run, unless a scripted window holds one ([`Self::hold_light`]).
-    #[must_use]
-    pub fn light(&self) -> Option<u32> {
-        if self.clock == Clock::Still {
-            self.held_light
-        } else {
-            Some(self.tick.wrapping_sub(self.light_from))
-        }
-    }
-
     /// Hold the sidebar's light at `tick` on a held clock, so a screenshot
     /// shows it on some letters of the title; for a scripted window.
     pub fn hold_light(&mut self, tick: u32) {
-        self.held_light = Some(tick);
-    }
-
-    /// When its agent last did something that is yours to see: a turn started,
-    /// a question arrived. `None` for a session only opened.
-    #[must_use]
-    pub fn active_at(&self) -> Option<chrono::DateTime<chrono::Utc>> {
-        self.active
+        self.ticker.hold_light(tick);
     }
 
     /// Note that something happened that moves the session in the sidebar.
     pub(super) fn stir(&mut self) {
-        self.active = Some(self.clock.stamp());
+        self.attention.stir(self.ticker.clock());
     }
 
     /// The width of what sits left of the centre column.
     #[must_use]
     pub fn sidebar_width(&self) -> f32 {
-        self.sidebar
+        self.in_window.sidebar_width()
     }
 
     /// Take the width of the sidebar (or the rail, or nothing); the session
     /// is drawn again when it changes.
     pub fn set_sidebar_width(&mut self, width: f32, cx: &mut Context<Self>) {
-        if (self.sidebar - width).abs() > f32::EPSILON {
-            self.sidebar = width;
+        if self.in_window.set_sidebar_width(width) {
             cx.notify();
         }
     }
@@ -716,7 +575,7 @@ impl Workspace {
     /// How many times the session has been drawn.
     #[must_use]
     pub fn renders(&self) -> u64 {
-        self.renders
+        self.in_window.renders()
     }
 
     /// The session's name until it is saved under one: the first line of its
@@ -738,14 +597,9 @@ impl Workspace {
     /// The person looks at the session, or stops: what ended while they did
     /// not is `done` until they do.
     pub fn set_looking(&mut self, looking: bool, cx: &mut Context<Self>) {
-        if self.looking == looking {
-            return;
+        if self.attention.set_looking(looking) {
+            cx.notify();
         }
-        self.looking = looking;
-        if looking && self.unseen > 0 {
-            self.unseen = 0;
-        }
-        cx.notify();
     }
 
     /// Put a saved session's turns in the conversation, each as its trace
@@ -793,7 +647,7 @@ impl Workspace {
                             if let Some(said) = restored {
                                 ws.say(said, cx);
                             }
-                            ws.shell.clone().filter(|_| restored_now)
+                            ws.in_window.weak_shell().filter(|_| restored_now)
                         });
                         // It is in its workspace's list again, out of Archived.
                         if let Ok(Some(shell)) = shell {
@@ -813,7 +667,7 @@ impl Workspace {
 
     /// Give the empty session its starters.
     pub fn set_starters(&mut self, starters: Starters, cx: &mut Context<Self>) {
-        self.starters = starters;
+        self.welcome.set_starters(starters);
         cx.notify();
     }
 }
@@ -833,13 +687,13 @@ async fn reserve_session_id(
         .map_err(|_| "the agent dropped the reply".to_string())?
 }
 
-impl Render for Workspace {
+impl Render for SessionView {
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.renders += 1;
+        self.in_window.mark_drawn();
         // The running line, when it is drawn, says where its mark is as it is
         // laid out.
-        self.live_slot.clear();
+        self.in_window.clear_slot();
         // What the composer, a key or a press changed is seen as it is drawn.
         self.see_activity();
         transcript::sync_cards(self, window, cx);
@@ -855,9 +709,9 @@ impl Render for Workspace {
         // Where the centre column shows neither view, the turn rail is not
         // drawn, and whatever the pointer did on it is over.
         if (empty && !expanded) || replaces {
-            self.rail_put_away();
+            self.rail.put_away();
         }
-        if !empty && self.room.focused(window) {
+        if !empty && self.welcome.room().focused(window) {
             // The chips went with the first message; the keyboard stays
             // with the composer.
             self.leave_starters(window, cx);
@@ -899,7 +753,7 @@ impl Render for Workspace {
             .on_mouse_up(
                 gpui_kit::MouseButton::Left,
                 cx.listener(|ws, _, _, cx| {
-                    ws.rail_release();
+                    ws.rail.release();
                     ws.drop_pane_edge(cx);
                 }),
             )
@@ -915,6 +769,11 @@ impl Render for Workspace {
             .children(files::render(self, window, cx))
             .children(slash_menu::render(self, window, cx))
             .children(lightbox::render(self, window, cx))
-            .children(self.palette.clone())
+            .children(self.palette.shown().cloned())
     }
 }
+
+#[cfg(test)]
+mod test_support;
+#[cfg(test)]
+mod tests;

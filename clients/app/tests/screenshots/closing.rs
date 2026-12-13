@@ -14,7 +14,7 @@ use gpui_kit::{Entity, HeadlessAppContext};
 use lulu_app::fleet::Fleet;
 use lulu_app::keymap::{Act, Do};
 use lulu_app::settings::Saver;
-use lulu_app::views::{Shell, Workspace};
+use lulu_app::views::{SessionView, Shell};
 use lulu_app::window_state::WindowState;
 
 use super::boards::{capture, has};
@@ -37,13 +37,14 @@ fn asked(cx: &mut HeadlessAppContext, rig: &Rig) -> Option<(String, String)> {
     cx.update(|cx| {
         rig.shell
             .read(cx)
-            .close_asked()
+            .closing()
+            .asked()
             .map(|(title, body)| (title.to_string(), body.to_string()))
     })
 }
 
 fn open_count(cx: &mut HeadlessAppContext, rig: &Rig) -> usize {
-    cx.update(|cx| rig.shell.read(cx).open_count())
+    cx.update(|cx| rig.shell.read(cx).sessions().count())
 }
 
 /// The Close ask board (§9.11, §13): a turn running in the session in front
@@ -219,11 +220,15 @@ pub(crate) fn closing_a_session(mut cx: HeadlessAppContext) {
     cx.update(|cx| {
         let shell = rig.shell.read(cx);
         assert_eq!(
-            shell.front().map(Entity::entity_id),
+            shell.sessions().front().map(Entity::entity_id),
             Some(rig.sessions[2].entity_id()),
             "its workspace's other session is in front"
         );
-        assert_eq!(shell.groups().len(), 2, "its workspace stays listed");
+        assert_eq!(
+            shell.lists().groups().len(),
+            2,
+            "its workspace stays listed"
+        );
     });
 
     // Nothing going on: closed at once, by its row, without being in front.
@@ -239,20 +244,20 @@ pub(crate) fn closing_a_session(mut cx: HeadlessAppContext) {
         window.render_frame(cx);
     })
     .unwrap();
-    let words = cx.update(|cx| rig.shell.read(cx).menu_words());
+    let words = cx.update(|cx| rig.shell.read(cx).menus().words());
     let close = words.iter().position(|word| *word == "Close");
     assert!(
         close.is_some() && words.last().map(String::as_str) == Some("Delete…"),
         "{words:?}"
     );
     click(&mut cx, rig.handle, ("menu-item", close.unwrap()));
-    assert!(!cx.update(|cx| rig.shell.read(cx).is_menu_open()));
+    assert!(!cx.update(|cx| rig.shell.read(cx).menus().is_open()));
     assert_eq!(asked(&mut cx, &rig), None, "an idle session does not ask");
     assert_eq!(open_count(&mut cx, &rig), 1);
     cx.update(|cx| {
         let shell = rig.shell.read(cx);
         assert_eq!(
-            shell.front().map(Entity::entity_id),
+            shell.sessions().front().map(Entity::entity_id),
             Some(rig.sessions[0].entity_id()),
             "closing another row leaves the front where it was"
         );
@@ -277,7 +282,7 @@ pub(crate) fn closing_a_session(mut cx: HeadlessAppContext) {
     assert_eq!(open_count(&mut cx, &rig), 0);
     assert_eq!(rig.record.borrow().badge, 0, "nothing waits any more");
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).groups().len()),
+        cx.update(|cx| rig.shell.read(cx).lists().groups().len()),
         2,
         "the workspaces stay"
     );
@@ -313,9 +318,9 @@ pub(crate) fn closing_a_workspace(mut cx: HeadlessAppContext) {
     assert_eq!(open_count(&mut cx, &rig), 1, "both sessions closed with it");
     cx.update(|cx| {
         let shell = rig.shell.read(cx);
-        assert_eq!(shell.groups().len(), 1, "it left the sidebar");
-        assert_eq!(shell.groups()[0].path, lulu);
-        assert_eq!(shell.front_index(), 0);
+        assert_eq!(shell.lists().groups().len(), 1, "it left the sidebar");
+        assert_eq!(shell.lists().groups()[0].path, lulu);
+        assert_eq!(shell.sessions().front_index(), 0);
     });
     assert_eq!(rig.record.borrow().badge, 0);
     assert!(!has(&mut cx, rig.handle, ("group", 1_usize)));
@@ -330,7 +335,7 @@ pub(crate) fn closing_a_workspace(mut cx: HeadlessAppContext) {
     })
     .unwrap();
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).menu_words()),
+        cx.update(|cx| rig.shell.read(cx).menus().words()),
         [
             "New session",
             "New session in a worktree",
@@ -345,8 +350,8 @@ pub(crate) fn closing_a_workspace(mut cx: HeadlessAppContext) {
     assert_eq!(asked(&mut cx, &rig), None);
     cx.update(|cx| {
         let shell = rig.shell.read(cx);
-        assert_eq!(shell.open_count(), 0);
-        assert!(shell.groups().is_empty());
+        assert_eq!(shell.sessions().count(), 0);
+        assert!(shell.lists().groups().is_empty());
     });
     assert!(has(&mut cx, rig.handle, "no-workspace"));
     assert!(!has(&mut cx, rig.handle, "composer"));
@@ -374,10 +379,10 @@ pub(crate) fn closing_a_workspace(mut cx: HeadlessAppContext) {
     }
 
     // And the window still hears its keys: `⌘O` opens Open project.
-    assert!(!cx.update(|cx| rig.shell.read(cx).opening_project()));
+    assert!(!cx.update(|cx| rig.shell.read(cx).project_dialog().opening()));
     press(&mut cx, rig.handle, "cmd-o");
     assert!(
-        cx.update(|cx| rig.shell.read(cx).opening_project()),
+        cx.update(|cx| rig.shell.read(cx).project_dialog().opening()),
         "⌘O with no project open opens Open project"
     );
 }
@@ -397,8 +402,8 @@ pub(crate) fn then_close_and_own_config(
     state_path: &Path,
     requests: &Arc<Mutex<Vec<String>>>,
 ) {
-    let ws_at = |cx: &mut HeadlessAppContext, at: usize| -> Entity<Workspace> {
-        cx.update(|cx| shell.read(cx).session(at).cloned().unwrap())
+    let ws_at = |cx: &mut HeadlessAppContext, at: usize| -> Entity<SessionView> {
+        cx.update(|cx| shell.read(cx).sessions().session(at).cloned().unwrap())
     };
     let first = ws_at(cx, 0);
     let first_folder = cx.update(|cx| first.read(cx).folder().to_path_buf());
@@ -411,30 +416,36 @@ pub(crate) fn then_close_and_own_config(
     // them busy, so nothing asks; its agents stop and the app forgets it.
     let there = cx.update(|cx| {
         let shell = shell.read(cx);
-        (0..shell.open_count())
+        (0..shell.sessions().count())
             .filter(|at| {
                 shell
+                    .sessions()
                     .session(*at)
                     .is_some_and(|ws| ws.read(cx).folder() != first_folder.as_path())
             })
             .count()
     });
     assert!(there >= 2, "several sessions open in the second workspace");
-    let (before_open, before_running) =
-        (cx.update(|cx| shell.read(cx).open_count()), fleet.running());
+    let (before_open, before_running) = (
+        cx.update(|cx| shell.read(cx).sessions().count()),
+        fleet.running(),
+    );
     assert_eq!(before_open, before_running, "one agent for each session");
-    let second = cx.update(|cx| shell.read(cx).groups()[1].path.clone());
+    let second = cx.update(|cx| shell.read(cx).lists().groups()[1].path.clone());
     cx.update_window(handle, |_, window, cx| {
         shell.update(cx, |shell, cx| shell.close_workspace(1, window, cx));
     })
     .unwrap();
     cx.update(|cx| {
         let shell = shell.read(cx);
-        assert_eq!(shell.close_asked(), None, "nothing is running in it");
-        assert_eq!(shell.open_count(), before_open - there);
-        assert_eq!(shell.groups().len(), 1, "it left the sidebar");
+        assert_eq!(shell.closing().asked(), None, "nothing is running in it");
+        assert_eq!(shell.sessions().count(), before_open - there);
+        assert_eq!(shell.lists().groups().len(), 1, "it left the sidebar");
         assert_eq!(
-            shell.front().map(|ws| ws.read(cx).folder().to_path_buf()),
+            shell
+                .sessions()
+                .front()
+                .map(|ws| ws.read(cx).folder().to_path_buf()),
             Some(first_folder.clone()),
             "the first workspace is in front"
         );
@@ -464,7 +475,7 @@ pub(crate) fn then_close_and_own_config(
          capabilities: {io-local: {configurations: {sandbox: false}}}\n",
     )
     .unwrap();
-    let open_before = cx.update(|cx| shell.read(cx).open_count());
+    let open_before = cx.update(|cx| shell.read(cx).sessions().count());
     cx.update_window(handle, |_, window, cx| {
         shell.update(cx, |shell, cx| {
             shell.open_workspace(project.clone(), window, cx);
@@ -472,9 +483,9 @@ pub(crate) fn then_close_and_own_config(
     })
     .unwrap();
     wait_until(cx, handle, "the project's agent", |cx| {
-        cx.update(|cx| shell.read(cx).open_count() == open_before + 1)
+        cx.update(|cx| shell.read(cx).sessions().count() == open_before + 1)
     });
-    let bravo = cx.update(|cx| shell.read(cx).front().cloned().unwrap());
+    let bravo = cx.update(|cx| shell.read(cx).sessions().front().cloned().unwrap());
     cx.update(|cx| {
         let ws = bravo.read(cx);
         assert_eq!(ws.folder(), project.as_path());
@@ -553,7 +564,7 @@ pub(crate) fn then_close_and_own_config(
 
     // A turn that is running in a session's first turn when it closes: the
     // ask, then the stop.
-    let open_before = cx.update(|cx| shell.read(cx).open_count());
+    let open_before = cx.update(|cx| shell.read(cx).sessions().count());
     cx.update_window(handle, |_, window, cx| {
         shell.update(cx, |shell, cx| {
             shell.new_session(project.clone(), window, cx);
@@ -561,9 +572,9 @@ pub(crate) fn then_close_and_own_config(
     })
     .unwrap();
     wait_until(cx, handle, "a new session in the project", |cx| {
-        cx.update(|cx| shell.read(cx).open_count() == open_before + 1)
+        cx.update(|cx| shell.read(cx).sessions().count() == open_before + 1)
     });
-    let stuck = cx.update(|cx| shell.read(cx).front().cloned().unwrap());
+    let stuck = cx.update(|cx| shell.read(cx).sessions().front().cloned().unwrap());
     say(cx, handle, "stuck answer");
     wait_until(cx, handle, "the turn to be running", |cx| {
         cx.update(|cx| stuck.read(cx).conversation.running())
@@ -576,29 +587,32 @@ pub(crate) fn then_close_and_own_config(
             .iter()
             .any(|body| body.contains("stuck answer"))
     });
-    let (open_now, running_now) = (cx.update(|cx| shell.read(cx).open_count()), fleet.running());
+    let (open_now, running_now) = (
+        cx.update(|cx| shell.read(cx).sessions().count()),
+        fleet.running(),
+    );
     press(cx_ref(cx), handle_of(handle), "cmd-w");
     cx.update(|cx| {
         let shell = shell.read(cx);
-        let (title, body) = shell.close_asked().expect("a running turn asks first");
+        let (title, body) = shell.closing().asked().expect("a running turn asks first");
         assert_eq!(title, "Close “stuck answer”?");
         assert_eq!(body, "A turn is running; closing stops it.");
-        assert_eq!(shell.open_count(), open_now, "still open");
+        assert_eq!(shell.sessions().count(), open_now, "still open");
     });
     assert_eq!(fleet.running(), running_now, "its agent runs on");
     // `⏎` is the composer's: it keeps, and never sends or closes.
     press(cx_ref(cx), handle_of(handle), "enter");
-    assert!(cx.update(|cx| shell.read(cx).close_asked().is_none()));
+    assert!(cx.update(|cx| shell.read(cx).closing().asked().is_none()));
     assert!(
         cx.update(|cx| stuck.read(cx).conversation.running()),
         "kept"
     );
     press(cx_ref(cx), handle_of(handle), "cmd-w");
     press(cx_ref(cx), handle_of(handle), "escape");
-    assert!(cx.update(|cx| shell.read(cx).close_asked().is_none()));
+    assert!(cx.update(|cx| shell.read(cx).closing().asked().is_none()));
     press(cx_ref(cx), handle_of(handle), "cmd-w");
     click(cx_ref(cx), handle_of(handle), "close-ask-yes");
-    cx.update(|cx| assert_eq!(shell.read(cx).open_count(), open_now - 1));
+    cx.update(|cx| assert_eq!(shell.read(cx).sessions().count(), open_now - 1));
     wait_until(cx, handle, "its agent to stop", |_| {
         fleet.running() == running_now - 1
     });
@@ -609,6 +623,7 @@ pub(crate) fn then_close_and_own_config(
         cx.update(|cx| {
             shell
                 .read(cx)
+                .lists()
                 .groups()
                 .iter()
                 .position(|group| group.key == project_key)
@@ -618,7 +633,7 @@ pub(crate) fn then_close_and_own_config(
     wait_until(cx, handle, "the closed session to be listed", |cx| {
         let group = group_of(cx);
         cx.update(|cx| {
-            shell.read(cx).groups()[group]
+            shell.read(cx).lists().groups()[group]
                 .saved
                 .iter()
                 .any(|row| row.title == "stuck answer")
@@ -626,7 +641,7 @@ pub(crate) fn then_close_and_own_config(
     });
     let group = group_of(cx);
     let id = cx.update(|cx| {
-        shell.read(cx).groups()[group]
+        shell.read(cx).lists().groups()[group]
             .saved
             .iter()
             .find(|row| row.title == "stuck answer")
@@ -639,8 +654,8 @@ pub(crate) fn then_close_and_own_config(
     .unwrap();
     wait_until(cx, handle, "the closed session to open again", |cx| {
         cx.update(|cx| {
-            shell.read(cx).open_count() == open_now
-                && shell.read(cx).front().is_some_and(|ws| {
+            shell.read(cx).sessions().count() == open_now
+                && shell.read(cx).sessions().front().is_some_and(|ws| {
                     ws.read(cx)
                         .conversation
                         .turns()
@@ -658,7 +673,7 @@ pub(crate) fn then_close_and_own_config(
     .unwrap();
     cx.update(|cx| {
         assert_eq!(
-            shell.read(cx).front().map(Entity::entity_id),
+            shell.read(cx).sessions().front().map(Entity::entity_id),
             Some(first.entity_id()),
             "the first workspace's session is in front"
         );
@@ -688,7 +703,7 @@ pub(crate) fn then_close_and_own_config(
         });
     })
     .unwrap();
-    cx.update(|cx| assert_eq!(shell.read(cx).groups().len(), 1));
+    cx.update(|cx| assert_eq!(shell.read(cx).lists().groups().len(), 1));
     let settled = std::time::Instant::now();
     while settled.elapsed() < std::time::Duration::from_secs(3) {
         std::thread::sleep(std::time::Duration::from_millis(20));
@@ -698,7 +713,7 @@ pub(crate) fn then_close_and_own_config(
     }
     cx.update(|cx| {
         assert_eq!(
-            shell.read(cx).groups().len(),
+            shell.read(cx).lists().groups().len(),
             1,
             "a start that was on its way did not bring the workspace back"
         );

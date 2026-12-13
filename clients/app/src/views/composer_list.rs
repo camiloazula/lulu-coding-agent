@@ -19,7 +19,7 @@ use gpui_kit::{
 };
 
 use super::popover::{drop_shadow, Side};
-use super::{add_menu, Workspace};
+use super::{add_menu, SessionView};
 use crate::theme::{Slot, Tokens, Type as _};
 
 /// The gap between the list and the composer's top edge.
@@ -45,7 +45,7 @@ pub(super) struct Scroll {
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn over_composer(
-    ws: &Workspace,
+    ws: &SessionView,
     id: &'static str,
     scroll: &Scroll,
     focus: usize,

@@ -174,7 +174,7 @@ pub(crate) fn pinned_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     render(&mut cx, handle);
     click(&mut cx, handle, ("pinned-more", 1_usize));
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).menu_words()),
+        cx.update(|cx| rig.shell.read(cx).menus().words()),
         [
             "Rename",
             "Unpin",
@@ -299,7 +299,7 @@ pub(crate) fn a_pinned_session_moves_to_pinned_and_collapses(mut cx: HeadlessApp
     press(&mut cx, handle, "down");
     press(&mut cx, handle, "cmd-.");
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).menu_words())[..2],
+        cx.update(|cx| rig.shell.read(cx).menus().words())[..2],
         ["Rename".to_string(), "Unpin".to_string()],
         "Pinned's first row, the session's own: Rename, then Unpin"
     );
@@ -309,7 +309,7 @@ pub(crate) fn a_pinned_session_moves_to_pinned_and_collapses(mut cx: HeadlessApp
     press(&mut cx, handle, "down");
     press(&mut cx, handle, "cmd-.");
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).menu_words())[..2],
+        cx.update(|cx| rig.shell.read(cx).menus().words())[..2],
         ["Rename".to_string(), "Pin".to_string()],
         "the workspace's first row, Plan the fold"
     );
@@ -321,7 +321,7 @@ pub(crate) fn a_pinned_session_moves_to_pinned_and_collapses(mut cx: HeadlessApp
         press(&mut cx, handle, "up");
     }
     press(&mut cx, handle, "left");
-    assert!(cx.update(|cx| rig.shell.read(cx).pinned_collapsed()));
+    assert!(cx.update(|cx| rig.shell.read(cx).lists().pinned_collapsed()));
     assert_eq!(value_of(&mut cx, handle, "pinned"), "collapsed");
     assert_eq!(label_of(&mut cx, handle, "pinned-count"), "2 pinned");
     assert!(!has(&mut cx, handle, ("pinned-session", 0_usize)));
@@ -331,7 +331,7 @@ pub(crate) fn a_pinned_session_moves_to_pinned_and_collapses(mut cx: HeadlessApp
     press(&mut cx, handle, "down");
     press(&mut cx, handle, "cmd-.");
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).menu_words())[..2],
+        cx.update(|cx| rig.shell.read(cx).menus().words())[..2],
         ["Rename".to_string(), "Pin".to_string()],
         "past the collapsed section, the workspace's first row"
     );
@@ -339,11 +339,11 @@ pub(crate) fn a_pinned_session_moves_to_pinned_and_collapses(mut cx: HeadlessApp
     press(&mut cx, handle, "up");
     press(&mut cx, handle, "up");
     press(&mut cx, handle, "right");
-    assert!(!cx.update(|cx| rig.shell.read(cx).pinned_collapsed()));
+    assert!(!cx.update(|cx| rig.shell.read(cx).lists().pinned_collapsed()));
     // A click collapses and opens it too; a pinned session that comes to the
     // front opens it, so its row is in sight.
     click(&mut cx, handle, "pinned");
-    assert!(cx.update(|cx| rig.shell.read(cx).pinned_collapsed()));
+    assert!(cx.update(|cx| rig.shell.read(cx).lists().pinned_collapsed()));
     for at in [0, 1] {
         cx.update_window(handle.into(), |_, window, cx| {
             rig.shell
@@ -352,7 +352,7 @@ pub(crate) fn a_pinned_session_moves_to_pinned_and_collapses(mut cx: HeadlessApp
         .unwrap();
     }
     render(&mut cx, handle);
-    assert!(!cx.update(|cx| rig.shell.read(cx).pinned_collapsed()));
+    assert!(!cx.update(|cx| rig.shell.read(cx).lists().pinned_collapsed()));
     assert_eq!(pinned_titles(&mut cx, handle).len(), 2);
 
     // By time: Pinned on top there too, and the pins are in no day group.
@@ -450,7 +450,7 @@ pub(crate) fn pinning_from_the_menu_and_the_palette(mut cx: HeadlessAppContext) 
 
     // The menu of a saved row: Pin after Rename.
     right_click(&mut cx, handle, ("session", 2_usize));
-    let words = cx.update(|cx| rig.shell.read(cx).menu_words());
+    let words = cx.update(|cx| rig.shell.read(cx).menus().words());
     assert_eq!(words[..2], ["Rename".to_string(), "Pin".to_string()]);
     click(&mut cx, handle, ("menu-item", 1_usize));
     assert_eq!(
@@ -469,7 +469,7 @@ pub(crate) fn pinning_from_the_menu_and_the_palette(mut cx: HeadlessAppContext) 
         notices_of(cx, &rig, 0).last().map(String::as_str) == Some("Pinned Plan the sidebar rail")
     });
     wait_for(&mut cx, handle, "the lists", |cx| {
-        cx.update(|cx| rig.shell.read(cx).is_pinned("w-1"))
+        cx.update(|cx| rig.shell.read(cx).lists().is_pinned("w-1"))
     });
     assert_eq!(pinned_titles(&mut cx, handle), ["Plan the sidebar rail"]);
 
@@ -479,7 +479,7 @@ pub(crate) fn pinning_from_the_menu_and_the_palette(mut cx: HeadlessAppContext) 
         stored_pin(&memory, "w-3") == Some(true)
     });
     wait_for(&mut cx, handle, "the lists", |cx| {
-        cx.update(|cx| rig.shell.read(cx).is_pinned("w-3"))
+        cx.update(|cx| rig.shell.read(cx).lists().is_pinned("w-3"))
     });
     assert_eq!(
         pinned_titles(&mut cx, handle),
@@ -498,13 +498,13 @@ pub(crate) fn pinning_from_the_menu_and_the_palette(mut cx: HeadlessAppContext) 
 
     // A pinned row is the session's own: Rename, then Unpin.
     right_click(&mut cx, handle, ("pinned-session", 0_usize));
-    let words = cx.update(|cx| rig.shell.read(cx).menu_words());
+    let words = cx.update(|cx| rig.shell.read(cx).menus().words());
     assert_eq!(words[..2], ["Rename".to_string(), "Unpin".to_string()]);
     press(&mut cx, handle, "escape");
 
     // Archiving the pinned session takes its pin off: the section goes.
     right_click(&mut cx, handle, ("pinned-session", 0_usize));
-    let words = cx.update(|cx| rig.shell.read(cx).menu_words());
+    let words = cx.update(|cx| rig.shell.read(cx).menus().words());
     let archive = words.iter().position(|word| *word == "Archive").unwrap();
     click(&mut cx, handle, ("menu-item", archive));
     wait_for(&mut cx, handle, "the pin off", |_| {
@@ -560,7 +560,7 @@ pub(crate) fn the_pinned_collapse_survives_a_relaunch(mut cx: HeadlessAppContext
         })
         .unwrap();
     render(&mut cx, window);
-    assert!(cx.update(|cx| made.as_ref().unwrap().read(cx).pinned_collapsed()));
+    assert!(cx.update(|cx| made.as_ref().unwrap().read(cx).lists().pinned_collapsed()));
     assert_eq!(value_of(&mut cx, window, "pinned"), "collapsed");
     assert!(!has(&mut cx, window, ("pinned-session", 0_usize)));
 
