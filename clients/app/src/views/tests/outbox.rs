@@ -74,17 +74,17 @@ fn a_clear_holds_the_queue_until_the_agent_answers(cx: &mut TestAppContext) {
     let session = session_of(cx, Time::Held, true);
     session.update(cx, |ws, _, cx| ws.begin_turn("first", cx));
     session.update(cx, |ws, _, cx| ws.clear_now(cx));
-    assert!(session.read(cx, |ws, _| ws.clearing));
+    assert!(session.read(cx, |ws, _| ws.composer.outbox.is_clearing()));
     assert!(said(&session, cx).is_empty(), "the view is cleared at once");
     enter(&session, cx, "after the clear");
     assert_eq!(queued(&session, cx), ["after the clear"]);
     // What the old turn still sends is dropped, and holds the queue.
     session.apply(cx, vec![AgentEvent::TurnIdle]);
     assert_eq!(queued(&session, cx), ["after the clear"]);
-    assert!(session.read(cx, |ws, _| ws.clearing));
+    assert!(session.read(cx, |ws, _| ws.composer.outbox.is_clearing()));
     // The agent's answer lets it go.
     session.apply(cx, vec![AgentEvent::SessionCleared]);
-    assert!(!session.read(cx, |ws, _| ws.clearing));
+    assert!(!session.read(cx, |ws, _| ws.composer.outbox.is_clearing()));
     assert!(queued(&session, cx).is_empty());
     assert_eq!(said(&session, cx), ["after the clear"]);
 }

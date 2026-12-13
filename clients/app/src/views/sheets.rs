@@ -122,7 +122,7 @@ impl Workspace {
     /// When the agent has stopped there is nothing to wait for: the view is
     /// cleared all the same, and the tray says so.
     pub(super) fn clear_now(&mut self, cx: &mut Context<Self>) {
-        if self.clearing {
+        if self.composer.outbox.is_clearing() {
             return;
         }
         // A revert or a commit held for the turn is dropped with it: it must
@@ -140,7 +140,7 @@ impl Workspace {
                     cx.spawn(async move |this, cx| {
                         if !matches!(sent.await, Ok(true)) {
                             let _ = this.update(cx, |ws, cx| {
-                                ws.clearing = false;
+                                ws.composer.outbox.cleared();
                                 ws.say(agent::present::CLEARED_AGENT_GONE, cx);
                                 ws.send_next_queued(cx);
                             });
@@ -159,7 +159,7 @@ impl Workspace {
         self.apply_events(events, cx);
         match asked {
             Asked::Taken => {
-                self.clearing = true;
+                self.composer.outbox.hold_for_clear();
                 self.say(agent::present::CONVERSATION_CLEARED, cx);
             }
             Asked::Gone => self.say(agent::present::CLEARED_AGENT_GONE, cx),
@@ -174,7 +174,7 @@ impl Workspace {
         &mut self,
         events: Vec<agent::AgentEvent>,
     ) -> Vec<agent::AgentEvent> {
-        if !self.clearing {
+        if !self.composer.outbox.is_clearing() {
             return events;
         }
         match events
@@ -182,7 +182,7 @@ impl Workspace {
             .position(|event| matches!(event, agent::AgentEvent::SessionCleared))
         {
             Some(at) => {
-                self.clearing = false;
+                self.composer.outbox.cleared();
                 events.into_iter().skip(at + 1).collect()
             }
             None => Vec::new(),

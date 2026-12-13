@@ -20,6 +20,7 @@ mod lightbox;
 pub mod live_mark;
 mod meter;
 pub mod neurons;
+mod outbox;
 pub mod palette;
 mod palette_host;
 pub mod pane;
@@ -316,10 +317,6 @@ pub struct Workspace {
     /// How many times the session was saved, and what a scripted window
     /// lists.
     listed: Listed,
-    /// A `/clear` the agent has not finished: the view is already empty, and
-    /// the old turn's events are dropped and no message is sent until the
-    /// agent's `SessionCleared` (`views/sheets.rs`).
-    clearing: bool,
     /// What the empty session offers, and where it could begin (see
     /// [`empty`]).
     welcome: Welcome,
@@ -373,7 +370,6 @@ impl Workspace {
             in_window: InWindow::new(),
             attention: Attention::new(),
             listed: Listed::default(),
-            clearing: false,
             welcome: Welcome::new(cx),
             _subscriptions: Vec::new(),
         };
@@ -423,7 +419,7 @@ impl Workspace {
     /// Apply the agent's events, in order.
     pub fn apply_events(&mut self, events: Vec<AgentEvent>, cx: &mut Context<Self>) {
         let events = self.without_cleared_turn(events);
-        if events.is_empty() && self.clearing {
+        if events.is_empty() && self.composer.outbox.is_clearing() {
             return;
         }
         let asked_before = self.conversation.question.is_some();
