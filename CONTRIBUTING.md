@@ -149,7 +149,7 @@ lulu's own log when `logger.enabled` is on in the config
 | | Built | Tested | Audited (`just deny`, `just notices`) |
 |---|---|---|---|
 | macOS (`aarch64-apple-darwin`; `x86_64-apple-darwin` is audited only) | everything, `lulu` and the app | everything: `just verify`, the screenshot boards, the bundle | yes |
-| Linux (`x86_64-unknown-linux-gnu`) | everything, `lulu` and the app | clippy and every test (`just lint`, `just test`); the screenshot boards are built and checked by clippy, not run | yes |
+| Linux (`x86_64-unknown-linux-gnu`) | everything, `lulu` and the app | clippy and every test (`just lint`, `just test`); the screenshot boards and flows are built and checked by clippy, not run (below) | yes |
 | Windows (`x86_64-pc-windows-msvc`) | everything, `lulu` and the app, and every test | clippy only: the tests are built, not run ([#924](https://github.com/camiloazula/lulu-coding-agent/issues/924)) | yes |
 
 CI (`.github/workflows/ci.yml`) checks every pull request on all three, and
@@ -166,6 +166,17 @@ lulu_no_sandbox` ([docs/design/sandbox.md](docs/design/sandbox.md)). What
 the app asks of the system (opening an address, a folder or a file, the
 alert sound, the icon's count) has an answer for each of the three platforms
 in `clients/app/src/platform.rs`; the app has been opened on macOS only.
+
+The screenshot test's flows (the checks that assert and compare no picture)
+run on macOS only, like its boards. With a software Vulkan (Mesa's
+`mesa-vulkan-drivers`), gpui's headless renderer opens on Linux and 134 of
+the 144 flows pass, but ten do not: two read the system font's name, which
+only CoreText gives, and eight lean on what macOS does and Linux does not
+here: the window's drag and its controls, the program a file opens in, a
+shell's process group dying, the sandbox, which refuses a Lulu home under
+the temporary folder a Linux command may write, two moves of the empty
+session and a saved session opened in a worktree. Tabling those eight as
+macOS-only would hide them, so no flow runs on Linux until they pass there.
 
 ## Submitting a change
 
