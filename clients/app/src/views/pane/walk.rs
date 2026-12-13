@@ -298,7 +298,7 @@ impl Workspace {
     /// The page of turn `turn`, which has no end yet (a block at Far): the
     /// pane shows it beside the plane.
     pub(in crate::views) fn show_turn_page(&mut self, turn: usize, cx: &mut Context<Self>) {
-        self.choose_step(StepKey::Turn(turn));
+        self.pane.choose_step(StepKey::Turn(turn));
         self.show_pane(Tab::Steps, cx);
     }
 
@@ -325,7 +325,7 @@ impl Workspace {
             self.choose_stop(&stop, Choosing::OPEN, Some(window), cx);
         } else {
             self.trace.choose(None);
-            self.choose_step(key);
+            self.pane.choose_step(key);
             self.open_pane(Tab::Steps, window, cx);
         }
     }
@@ -349,7 +349,7 @@ impl Workspace {
         }
         match how.pane {
             Showing::Open | Showing::Show => {
-                self.choose_step(key);
+                self.pane.choose_step(key);
                 match window.filter(|_| how.pane == Showing::Open) {
                     Some(window) => self.open_pane(Tab::Steps, window, cx),
                     None => self.show_pane(Tab::Steps, cx),

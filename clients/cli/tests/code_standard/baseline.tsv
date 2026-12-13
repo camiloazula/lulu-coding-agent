@@ -301,7 +301,7 @@ expect-min_ident_chars	clients/app/src/views/pane/actions.rs	1
 expect-min_ident_chars	clients/app/src/views/pane/changes.rs	6
 expect-min_ident_chars	clients/app/src/views/pane/commit.rs	1
 expect-min_ident_chars	clients/app/src/views/pane/file.rs	3
-expect-min_ident_chars	clients/app/src/views/pane/mod.rs	5
+expect-min_ident_chars	clients/app/src/views/pane/mod.rs	2
 expect-min_ident_chars	clients/app/src/views/pane/page.rs	15
 expect-min_ident_chars	clients/app/src/views/pane/picture.rs	1
 expect-min_ident_chars	clients/app/src/views/pane/sections.rs	2
@@ -986,7 +986,7 @@ mutable-draw	clients/app/src/views/composer.rs	1
 mutable-draw	clients/app/src/views/empty.rs	1
 mutable-draw	clients/app/src/views/pane/changes.rs	1
 mutable-draw	clients/app/src/views/pane/file.rs	1
-mutable-draw	clients/app/src/views/pane/mod.rs	2
+mutable-draw	clients/app/src/views/pane/mod.rs	1
 mutable-draw	clients/app/src/views/pane/page.rs	1
 mutable-draw	clients/app/src/views/pane/picture.rs	1
 mutable-draw	clients/app/src/views/pane/steps.rs	1

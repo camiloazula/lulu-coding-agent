@@ -47,7 +47,7 @@ pub(super) fn tab(
     }
     let chosen = ws.pane.changes.chosen().map(str::to_string);
     let mono = mono(cx);
-    let words = ws.filter_words().map(str::to_string);
+    let words = ws.pane.filter_words().map(str::to_string);
     let mut list = v_flex().id("changes").test_support().gap(px(2.));
     let mut shown = 0;
     // A row keeps its place in the whole list as its id, so a filter never
@@ -153,7 +153,7 @@ pub(super) fn toolbar_buttons(
         .map_or_else(
             || div().flex_1().into_any_element(),
             |(input, query)| {
-                let place = ws.filter_words().map(|words| {
+                let place = ws.pane.filter_words().map(|words| {
                     let shown = ws
                         .pane
                         .changes
@@ -174,7 +174,7 @@ pub(super) fn toolbar_buttons(
                     place,
                     t,
                     cx.listener(|ws, _: &gpui_kit::component::input::Escape, window, cx| {
-                        ws.clear_filter(window, cx);
+                        ws.pane.clear_filter(window, cx);
                     }),
                 )
             },
