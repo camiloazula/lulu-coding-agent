@@ -899,7 +899,6 @@ long-file	capabilities/workspace-context/src/tests.rs	1
 long-file	clients/acp/src/commands/handlers.rs	1
 long-file	clients/acp/src/history.rs	1
 long-file	clients/acp/src/settings.rs	1
-long-file	clients/acp/src/tests.rs	1
 long-file	clients/acp/src/turn.rs	1
 long-file	clients/app/src/conversation.rs	1
 long-file	clients/app/src/directory.rs	1
