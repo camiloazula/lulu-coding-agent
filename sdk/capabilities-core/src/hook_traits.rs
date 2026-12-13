@@ -6,6 +6,13 @@ use serde_json::Value;
 
 use crate::{CapabilityContext, Lifecycle, OutputVerdict, RequestEdit, SlashCommands, ToolGate};
 
+// The agent run loop fires hooks at fixed points in a turn, in the order
+// documented under "Hook ordering" below, through the hook traits a
+// capability names in `Capability::hooks`. Each trait method is defaulted, so
+// a capability implements only those it cares about. The naming is a strict
+// `before_`/`after_` convention keyed to the three nested scopes
+// (turn → request → tool), so a hook's position in the turn is unambiguous.
+
 /// The hook traits a capability implements, each named so the dispatcher
 /// asks it ([`Capability::hooks`](crate::Capability::hooks)). A group left
 /// `None` is not asked: its trait's defaults stand. A capability names its own:
