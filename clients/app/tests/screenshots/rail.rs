@@ -349,11 +349,6 @@ pub(crate) fn long_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     let (handle, ws) = long_session(&mut cx);
     cx.update(|cx| ws.update(cx, |ws, cx| ws.go_to_turn(LONG / 2, cx)));
     render(&mut cx, handle);
-    // The list's scrollbar shows after a scroll until it has been idle for
-    // 2 s by the wall clock, which the held clock does not hold: wait it
-    // out, so the board never catches it on its way.
-    std::thread::sleep(std::time::Duration::from_millis(2_600));
-    render(&mut cx, handle);
     let layout = cx.update(|cx| ws.read(cx).rail_state().layout().expect("drawn"));
     assert_eq!(
         layout.shown.len(),

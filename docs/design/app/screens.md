@@ -10,7 +10,10 @@ held clock, so it is the same on every run, in `tests/screenshots/`
 (`harness = false`, `main` on the main thread, as gpui-kit's own render
 tests): the test writes it to `target/screenshots/` and compares it with the
 reference committed in `docs/design/app-screens/`, in dark and light. A
-reference is a PNG named `app-<board>-dark.png` or `-light.png`.
+reference is a PNG named `app-<board>-dark.png` or `-light.png`. The clock
+held is the scrollbars' too: they have no motion there, so a list that
+scrolled, or one under the pointer, shows its thumb whole for the rest of the
+run, and one that never scrolled shows none.
 
 The references are the renders of CI's macOS runner (`macos-26`, pinned in
 `.github/workflows/ci.yml`), the one machine every change is checked on.

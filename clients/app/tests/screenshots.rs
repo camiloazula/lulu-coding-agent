@@ -184,16 +184,37 @@ mod macos {
         cx.update(|cx| {
             gpui_kit::init(cx);
             lulu_app::theme::install(cx);
-            // The app's scrollbars fade out on the real clock after a
-            // scroll, so a board would catch one shown or gone by how fast
-            // the test ran. Shown only under the pointer, which moves only
-            // when a test presses something, they are the same every run.
+            // A scrollbar shows under the pointer and after its list
+            // scrolled, in every mode, and fades in and out on the wall
+            // clock, which the boards' held clock does not hold: a board
+            // would catch a thumb part of the way, by how fast the test ran.
+            // With no motion and a hold of a day, a thumb shows whole from
+            // the frame its list scrolled or the pointer crossed it and
+            // stays for the run; one whose list never scrolled shows none.
             gpui_kit::component::Theme::set_scrollbar_mode(
                 gpui_kit::component::scroll::ScrollbarMode::Hover,
                 cx,
             );
+            hold_scrollbars(cx);
+            // Every theme change rebuilds the base theme with the app's
+            // motion (`Theme::sync_base`): write it again each time.
+            cx.observe_global::<gpui_kit::base::Theme>(hold_scrollbars)
+                .detach();
         });
         cx
+    }
+
+    /// Write the base theme's scrollbar motion as the boards hold it: no
+    /// fade, no slide, no growth, and a hold of a day after a scroll or the
+    /// pointer (not `Duration::MAX`: the rest of the hold is a timer). Only
+    /// when it differs, so the write does not wake its own observer forever.
+    fn hold_scrollbars(cx: &mut gpui_kit::App) {
+        let held = gpui_kit::base::ScrollbarMotion::default()
+            .with_idle(std::time::Duration::from_hours(24));
+        if gpui_kit::base::Theme::global(cx).scrollbar.motion() != held {
+            let theme = gpui_kit::base::Theme::global_mut(cx);
+            theme.scrollbar = theme.scrollbar.clone().with_motion(held);
+        }
     }
 
     fn out_dir() -> PathBuf {
