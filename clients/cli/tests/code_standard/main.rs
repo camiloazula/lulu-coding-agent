@@ -17,13 +17,14 @@
 //! | `rule-number`: a rule number in a name (`r11_feedback`, `mod r12`, `r11.rs`) | file | names |
 //! | `string-error`: a function visible beyond its module (or a method of a visible trait) with `Result<_, String>` in its signature | file | functions |
 //! | `raw-key`: a key matched outside `clients/app/src/keymap.rs` | file | reads |
+//! | `mutable-draw`: a free function of `clients/app` that returns an element (`IntoElement`, `AnyElement`, `Div`, `Stateful`, also in an `Option` or a `Vec`) and takes `&mut` a type the package writes `impl Render for` | file | functions |
 //! | `poison-recovery`: a poisoned lock taken back by hand | file | sites |
 //! | `char-boundary`: an `is_char_boundary` call | file | calls |
 //! | `inner-allow`: an inner `#![allow(…)]` | file | attributes |
 //! | `expect-<lint>`: a limit silenced with an `expect` or `allow` (also inside `cfg_attr`) | file | lints |
 //!
-//! `foreign-impl`, `duplicate-*`, `string-error` and `raw-key` read production
-//! code only: not a test file and not a `#[cfg(test)]` item. A test file is
+//! `foreign-impl`, `duplicate-*`, `string-error`, `raw-key` and
+//! `mutable-draw` read production code only: not a test file and not a `#[cfg(test)]` item. A test file is
 //! one the source scans' rule names (`src/source_scan.rs`: `tests.rs`,
 //! `*_tests.rs`, under a `tests` or `*_tests` folder), `#![cfg(test)]`, the
 //! file of an out-of-line `#[cfg(test)] mod`, or in the folder of one.
@@ -77,6 +78,9 @@ const SHARED_FILE_NAMES: &[&str] = &["mod.rs", "lib.rs", "main.rs", "tests.rs", 
 /// The one file that may match raw keys.
 const KEYMAP: &str = "clients/app/src/keymap.rs";
 
+/// The package whose drawing functions `mutable-draw` reads.
+const APP: &str = "clients/app";
+
 /// A Rust file, its path and package folder relative to the repository root,
 /// with `/` between folders.
 pub(crate) struct SourceFile {
@@ -98,6 +102,8 @@ struct FileReport {
     test_modules: Vec<TestModule>,
     declared: Vec<String>,
     inherent_impls: Vec<String>,
+    renders: Vec<String>,
+    mutable_draws: Vec<Vec<String>>,
 }
 
 /// What the scan found: the rows, and the files behind each package-wide row.
@@ -190,6 +196,11 @@ pub(crate) fn observe(files: &[SourceFile]) -> Result<Observed, Vec<String>> {
         for (rule, key, count) in &report.rows {
             observed.rows.insert((rule.clone(), key.clone()), *count);
         }
+    }
+    for (key, count) in mutable_draws(&parsed) {
+        observed
+            .rows
+            .insert(("mutable-draw".to_string(), key), count);
     }
     for (rule, key, involved) in package_rows(&parsed) {
         observed
@@ -294,7 +305,7 @@ fn file_report(file: &SourceFile) -> Result<FileReport, String> {
     // files only their code names as test code.
     let test_file = is_test_file(Path::new(&file.path));
     let facts = items::facts(&syntax, test_file);
-    let app_production = file.package == "clients/app" && !test_file && file.path != KEYMAP;
+    let app_production = file.package == APP && !test_file && file.path != KEYMAP;
     let counts = tokens::count(&stream, app_production);
     let mut report = FileReport {
         production: !test_file,
@@ -302,6 +313,8 @@ fn file_report(file: &SourceFile) -> Result<FileReport, String> {
         test_modules: facts.test_modules,
         declared: facts.declared,
         inherent_impls: facts.inherent_impls,
+        renders: facts.renders,
+        mutable_draws: facts.mutable_draws,
         ..FileReport::default()
     };
     let mut row = |rule: &str, count: usize| {
@@ -361,6 +374,32 @@ pub(crate) fn audit_tags(text: &str) -> usize {
                 }
         })
         .count()
+}
+
+/// The `mutable-draw` rows, `(file, functions)`, over the production files of
+/// [`APP`]: a function that draws takes no view by `&mut`, so that drawing
+/// reads what an update wrote.
+fn mutable_draws(parsed: &[(&SourceFile, FileReport)]) -> Vec<(String, usize)> {
+    let app: Vec<(&SourceFile, &FileReport)> = parsed
+        .iter()
+        .filter(|(file, report)| file.package == APP && report.production)
+        .map(|(file, report)| (*file, report))
+        .collect();
+    let views: BTreeSet<&str> = app
+        .iter()
+        .flat_map(|(_, report)| report.renders.iter().map(String::as_str))
+        .collect();
+    app.iter()
+        .map(|(file, report)| {
+            let count = report
+                .mutable_draws
+                .iter()
+                .filter(|taken| taken.iter().any(|name| views.contains(name.as_str())))
+                .count();
+            (file.path.clone(), count)
+        })
+        .filter(|(_, count)| *count > 0)
+        .collect()
 }
 
 /// The package-wide rows over production files, each `(rule, key, files)`:

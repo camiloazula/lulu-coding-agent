@@ -1,6 +1,7 @@
 //! The rules read from a file's items, parsed with `syn`: struct sizes, the
 //! types a file declares and the inherent `impl`s it writes, the signatures
-//! that fail with a `String`, and which of its modules are test code.
+//! that fail with a `String`, the views it draws and the drawing functions
+//! that take a `&mut`, and which of its modules are test code.
 
 use syn::{
     Attribute, Expr, Fields, FnArg, GenericArgument, GenericParam, ImplItem, Item, Lit, Meta,
@@ -24,6 +25,12 @@ pub(crate) struct ItemFacts {
     /// Production functions, visible beyond their module, with
     /// `Result<_, String>` in their signature.
     pub(crate) string_errors: usize,
+    /// The types production code writes `impl Render for`.
+    pub(crate) renders: Vec<String>,
+    /// For each production free function that returns an element, the types
+    /// it takes by `&mut`; the package's views among them make it a
+    /// `mutable-draw`.
+    pub(crate) mutable_draws: Vec<Vec<String>>,
     /// The file is `#![cfg(test)]`.
     pub(crate) test_only: bool,
     /// The out-of-line modules the file declares as test code.
@@ -86,6 +93,9 @@ fn walk(items: &[Item], within: &[String], in_test: bool, facts: &mut ItemFacts)
                 if production && is_visible(&item.vis) && has_string_error(&item.sig) {
                     facts.string_errors += 1;
                 }
+                if production && returns_element(&item.sig.output) {
+                    facts.mutable_draws.push(mutable_types(&item.sig));
+                }
             }
             Item::Impl(item) if item.trait_.is_none() => {
                 if in_test || is_cfg_test(&item.attrs) {
@@ -106,6 +116,16 @@ fn walk(items: &[Item], within: &[String], in_test: bool, facts: &mut ItemFacts)
                                 && has_string_error(&method.sig))
                     })
                     .count();
+            }
+            Item::Impl(item) => {
+                let render = item.trait_.as_ref().is_some_and(|(_, path, _)| {
+                    path.segments
+                        .last()
+                        .is_some_and(|last| last.ident == "Render")
+                });
+                if render && !in_test && !is_cfg_test(&item.attrs) {
+                    facts.renders.extend(last_ident(&item.self_ty));
+                }
             }
             Item::Mod(item) => module(item, within, in_test, facts),
             _ => {}
@@ -273,4 +293,61 @@ fn is_string_result(path: &syn::Path) -> bool {
         && matches!(types[1], Type::Path(error) if error.path.segments.last().is_some_and(
             |last| last.ident == "String" && last.arguments.is_none()
         ))
+}
+
+/// The types an element is drawn as: a function returning one of them, also
+/// in an `Option` or a `Vec`, draws.
+const ELEMENTS: &[&str] = &["IntoElement", "AnyElement", "Div", "Stateful"];
+
+/// Whether a function's result names an element ([`ELEMENTS`]).
+fn returns_element(output: &ReturnType) -> bool {
+    match output {
+        ReturnType::Type(_, returned) => names_element(returned),
+        ReturnType::Default => false,
+    }
+}
+
+fn names_element(written: &Type) -> bool {
+    match written {
+        Type::Path(path) => path.path.segments.last().is_some_and(|last| {
+            ELEMENTS.contains(&last.ident.to_string().as_str())
+                || ((last.ident == "Option" || last.ident == "Vec")
+                    && matches!(&last.arguments, PathArguments::AngleBracketed(arguments)
+                        if arguments.args.iter().any(|argument| matches!(argument,
+                            GenericArgument::Type(inner) if names_element(inner)))))
+        }),
+        Type::ImplTrait(bounds) => bounds.bounds.iter().any(|bound| {
+            matches!(bound, TypeParamBound::Trait(bound)
+                if bound.path.segments.last().is_some_and(
+                    |last| ELEMENTS.contains(&last.ident.to_string().as_str())))
+        }),
+        Type::Paren(inner) => names_element(&inner.elem),
+        Type::Group(inner) => names_element(&inner.elem),
+        _ => false,
+    }
+}
+
+/// The types a signature's parameters take by `&mut`, by their last name.
+fn mutable_types(signature: &Signature) -> Vec<String> {
+    signature
+        .inputs
+        .iter()
+        .filter_map(|input| match input {
+            FnArg::Typed(typed) => match &*typed.ty {
+                Type::Reference(reference) if reference.mutability.is_some() => {
+                    last_ident(&reference.elem)
+                }
+                _ => None,
+            },
+            FnArg::Receiver(_) => None,
+        })
+        .collect()
+}
+
+/// The last name of a type written as a path: `Shell` of `super::Shell`.
+fn last_ident(written: &Type) -> Option<String> {
+    match written {
+        Type::Path(path) => path.path.segments.last().map(|last| last.ident.to_string()),
+        _ => None,
+    }
 }

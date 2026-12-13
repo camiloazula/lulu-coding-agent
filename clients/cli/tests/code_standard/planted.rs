@@ -198,6 +198,37 @@ fn finds_a_raw_key_outside_the_keymap() {
 }
 
 #[test]
+fn finds_a_drawing_function_that_takes_a_view_by_mut() {
+    let view = "pub struct View;\n\
+                impl Render for View { fn render(&mut self) -> Div { div() } }\n";
+    let source = "fn a(view: &mut View, cx: &mut Context<View>) -> impl IntoElement { div() }\n\
+                  pub(super) fn b(view: &mut super::View) -> Option<AnyElement> { None }\n\
+                  fn c(view: &mut View) -> Vec<Stateful<Div>> { Vec::new() }\n\
+                  fn reads(view: &View) -> AnyElement { todo!() }\n\
+                  fn writes(view: &mut View) -> usize { 0 }\n\
+                  fn other(state: &mut State, cx: &mut Context<View>) -> Div { div() }\n\
+                  impl View { fn method(&mut self) -> Div { div() } }\n\
+                  #[cfg(test)] mod tests { fn t(view: &mut View) -> Div { div() } }\n";
+    let app = "clients/app/src/views/x.rs";
+    let view_file = ("clients/app/src/views/view.rs", view);
+    assert_eq!(
+        found("mutable-draw", &[view_file, (app, source)]),
+        one(app, 3)
+    );
+    assert!(found("mutable-draw", &[(app, source)]).is_empty());
+    assert!(found(
+        "mutable-draw",
+        &[view_file, ("clients/app/src/views/tests.rs", source)]
+    )
+    .is_empty());
+    assert!(found(
+        "mutable-draw",
+        &[("q/src/view.rs", view), ("q/src/x.rs", source)]
+    )
+    .is_empty());
+}
+
+#[test]
 fn finds_poison_recovery_and_char_boundary_checks() {
     let source = "fn f() {\n\
                   let a = lock.lock().unwrap_or_else(PoisonError::into_inner);\n\

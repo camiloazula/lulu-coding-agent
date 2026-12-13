@@ -178,6 +178,10 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
 - **The app matches keys only in its keymap** (`clients/app/src/keymap.rs`):
   no `.key.as_str()`, `.key == "…"` or `.key_char` elsewhere *(ratchet:
   `raw-key`, production code)*.
+- **A function that draws takes no view by `&mut`**: in the app, a free
+  function returning an element takes `&` a type with `impl Render`, so a
+  draw reads what an update wrote *(ratchet: `mutable-draw`, production
+  code)*.
 - **One helper per decision**: a poisoned lock taken back by hand and an
   `is_char_boundary` call are counted, to be routed through one helper each
   *(ratchet: `poison-recovery`, `char-boundary`)*.
