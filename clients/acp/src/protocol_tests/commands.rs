@@ -40,7 +40,7 @@ async fn the_advertised_commands_are_the_table_and_the_agents() {
                 .chain(builtin.aliases().iter().map(ToString::to_string))
         })
         .collect();
-    // The scripted agent's own: `clear` and `compact` are the table's
+    // The fake agent's own: `clear` and `compact` are the table's
     // already, its skill is new, and its terminal-only `expand` is left out.
     expected.push("agents-skill".to_string());
     expected.sort();

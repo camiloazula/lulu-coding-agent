@@ -1,8 +1,9 @@
 //! The ACP server driven over the wire.
 //!
 //! Every test here speaks JSON-RPC to the real handlers through an
-//! in-memory duplex transport, with a scripted agent on the other side of
-//! the op and event channels, so what an editor sends and receives is what
+//! in-memory duplex transport, with a fake agent on the other side of the op
+//! and event channels playing the turns each test scripts (`script.rs`), so
+//! what an editor sends and receives is what
 //! is tested: session creation, config options, a prompt whose tool call
 //! needs the client's permission, a mention, a reopened session, and the
 //! `/clear` that must keep a thread's id. The unit tests in `tests.rs` cover
@@ -10,7 +11,6 @@
 
 use agent::ProviderName;
 use std::collections::HashMap;
-use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
@@ -54,12 +54,12 @@ mod steps;
 use fake_agent::FakeAgent;
 use script::{approval_turn, approval_turn_with, bash_question, echo_hi, Ask, Call, Script, Turn};
 
-/// The id the scripted agent reserves for a new session.
+/// The id the fake agent reserves for a new session.
 const RESERVED_ID: &str = "20260101-000000-proto-test-0000";
 /// The id every later reservation gets.
 const NEXT_RESERVED_ID: &str = "20260101-000000-proto-test-0001";
 
-/// What the scripted agent saw, for the assertions.
+/// What the fake agent saw, for the assertions.
 #[derive(Default, Debug)]
 struct Seen {
     chats: Vec<String>,
@@ -93,147 +93,12 @@ struct Seen {
     /// The words the agent's `LoadSession` replies with for a session, as
     /// for an archived one it takes out of the archive.
     restores: HashMap<String, String>,
+    /// Prompts the script gave no turn; the harness fails a test on any.
+    unscripted: Vec<String>,
 }
-
-/// A prompt the scripted agent answers with some text and then a run error.
-const FAILING_PROMPT: &str = "fail the run";
-const OUT_OF_MEMORY_PROMPT: &str = "run out of memory";
-
-/// A prompt the scripted agent answers, then compacts the history, inside
-/// the turn, as the real agent's auto-compaction does.
-const COMPACTING_PROMPT: &str = "answer, then compact";
-/// A prompt at which the scripted agent compacts the saved conversation
-/// inside the turn, before it answers, as a turn too large to send does.
-const COMPACTING_IN_TURN_PROMPT: &str = "compact, then answer";
 
 /// How long a `<choice>_late` decision waits before the editor answers.
 const LATE_ANSWER_WAIT: Duration = Duration::from_millis(400);
-
-/// Prompts the scripted agent answers with some narration and then ends the
-/// turn incomplete, for that reason, and whether it was the second strike.
-const INCOMPLETE_PROMPTS: [(&str, agent::IncompleteReason, bool); 3] = [
-    ("stall", agent::IncompleteReason::Stalled, false),
-    (
-        "run out of tokens",
-        agent::IncompleteReason::MaxTokens,
-        false,
-    ),
-    ("stall again", agent::IncompleteReason::Stalled, true),
-];
-
-/// Today's turns, for a prompt the test's script does not name; a prompt
-/// none of them knows panics. `Break` is the agent going away.
-async fn legacy_turn(event_tx: &mpsc::Sender<AgentEvent>, text: String) -> ControlFlow<()> {
-    let fail = text == FAILING_PROMPT;
-    let out_of_memory = text == OUT_OF_MEMORY_PROMPT;
-    let compacts = text == COMPACTING_PROMPT;
-    let compacts_in_turn = text == COMPACTING_IN_TURN_PROMPT;
-    let incomplete = INCOMPLETE_PROMPTS
-        .iter()
-        .find(|(prompt, ..)| *prompt == text)
-        .map(|(_, reason, spent)| (*reason, *spent));
-    if compacts_in_turn {
-        for event in [
-            AgentEvent::Compacting,
-            AgentEvent::Compacted {
-                before: 30,
-                after: 2,
-                in_turn: true,
-                summary: None,
-            },
-            AgentEvent::TextDelta {
-                data: "Answered.".to_string(),
-            },
-            AgentEvent::Done {
-                input_tokens: 1,
-                output_tokens: 1,
-            },
-            AgentEvent::TurnIdle,
-        ] {
-            let _ = event_tx.send(event).await;
-        }
-        return ControlFlow::Continue(());
-    }
-    if compacts {
-        for event in [
-            AgentEvent::TextDelta {
-                data: "Answered.".to_string(),
-            },
-            AgentEvent::Done {
-                input_tokens: 1,
-                output_tokens: 1,
-            },
-            AgentEvent::Compacted {
-                before: 42,
-                after: 6,
-                in_turn: false,
-                summary: None,
-            },
-            AgentEvent::TurnIdle,
-        ] {
-            let _ = event_tx.send(event).await;
-        }
-        return ControlFlow::Continue(());
-    }
-    if out_of_memory {
-        let _ = event_tx
-            .send(AgentEvent::Error {
-                source: AgentErrorSource::OutOfMemory,
-                message: "Model does not fit under the dynamic memory ceiling".to_string(),
-            })
-            .await;
-        let _ = event_tx.send(AgentEvent::TurnIdle).await;
-        return ControlFlow::Continue(());
-    }
-    if fail {
-        // Some answer text, then the run fails.
-        let _ = event_tx
-            .send(AgentEvent::TextDelta {
-                data: "Half an answer".to_string(),
-            })
-            .await;
-        let _ = event_tx
-            .send(AgentEvent::Error {
-                source: AgentErrorSource::Run,
-                message: "model unreachable".to_string(),
-            })
-            .await;
-        let _ = event_tx.send(AgentEvent::TurnIdle).await;
-        return ControlFlow::Continue(());
-    }
-    if let Some((reason, recovery_spent)) = incomplete {
-        // Narration, a thought behind it, then the turn stops
-        // before finishing.
-        let _ = event_tx
-            .send(AgentEvent::TextDelta {
-                data: "Let me read the rest:".to_string(),
-            })
-            .await;
-        let _ = event_tx
-            .send(AgentEvent::ThinkingDelta {
-                data: "hmm".to_string(),
-            })
-            .await;
-        let _ = event_tx
-            .send(AgentEvent::TurnIncomplete {
-                ending: agent::TurnIncomplete {
-                    reason,
-                    promised: "Let me read the rest:".to_string(),
-                    recovery_spent,
-                },
-            })
-            .await;
-        let _ = event_tx
-            .send(AgentEvent::Done {
-                input_tokens: 1,
-                output_tokens: 1,
-            })
-            .await;
-        let _ = event_tx.send(AgentEvent::TurnIdle).await;
-        return ControlFlow::Continue(());
-    }
-    panic!("a prompt with no turn: {text:?}")
-}
 
 /// What the client side collected while a scenario ran.
 #[derive(Default)]
@@ -510,6 +375,11 @@ async fn run_registered<R: Send + 'static>(
     .await
     .expect("the scenario finishes within its budget")
     .expect("the scenario succeeds");
+    let unscripted = result.1.seen.lock().unwrap().unscripted.clone();
+    assert!(
+        unscripted.is_empty(),
+        "prompts with no turn: {unscripted:?}"
+    );
     server.abort();
     result
 }

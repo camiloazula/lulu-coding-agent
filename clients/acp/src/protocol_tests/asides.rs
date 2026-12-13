@@ -97,7 +97,14 @@ async fn an_aside_never_reaches_the_sessions_agent() {
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_server_out_of_memory_reaches_the_editor_as_its_own_problem() {
     let (stop, harness) = run(
-        Script::new(),
+        Script::new().on(
+            "run out of memory",
+            Turn::fails(
+                AgentErrorSource::OutOfMemory,
+                "Model does not fit under the dynamic memory ceiling",
+            )
+            .idle(),
+        ),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
@@ -106,7 +113,7 @@ async fn a_server_out_of_memory_reaches_the_editor_as_its_own_problem() {
                 .send_request(PromptRequest::new(
                     sid,
                     vec![ContentBlock::Text(TextContent::new(
-                        OUT_OF_MEMORY_PROMPT.to_string(),
+                        "run out of memory".to_string(),
                     ))],
                 ))
                 .block_task()

@@ -2,13 +2,42 @@
 
 use super::*;
 
+/// The answer, then the history compacted inside the turn, as the real
+/// agent's auto-compaction does: after the totals, before idle.
+fn answered_then_compacted() -> Turn {
+    let answered = Turn::says("Answered.").then(Turn::sends(AgentEvent::Done {
+        input_tokens: 1,
+        output_tokens: 1,
+    }));
+    let compacted = AgentEvent::Compacted {
+        before: 42,
+        after: 6,
+        in_turn: false,
+        summary: None,
+    };
+    answered.then(Turn::sends(compacted)).idle()
+}
+
+/// The saved conversation compacted inside the turn before it answers, as a
+/// turn too large to send does.
+fn compacted_then_answered() -> Turn {
+    let compacted = AgentEvent::Compacted {
+        before: 30,
+        after: 2,
+        in_turn: true,
+        summary: None,
+    };
+    let compacting = Turn::sends(AgentEvent::Compacting).then(Turn::sends(compacted));
+    compacting.then(Turn::says("Answered.")).done()
+}
+
 /// A compaction inside a turn reaches the editor as the TUI's notice
 /// (§9.9), after the answer; a `/compact` between turns says it in its own
 /// reply, and its event never opens the next prompt.
 #[tokio::test]
 async fn a_compaction_in_the_turn_reaches_the_editor_as_its_notice() {
     let (stop, harness) = run(
-        Script::new(),
+        Script::new().on("answer, then compact", answered_then_compacted()),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
@@ -22,7 +51,7 @@ async fn a_compaction_in_the_turn_reaches_the_editor_as_its_notice() {
             let response = cx
                 .send_request(PromptRequest::new(
                     sid,
-                    vec![ContentBlock::Text(TextContent::new(COMPACTING_PROMPT))],
+                    vec![ContentBlock::Text(TextContent::new("answer, then compact"))],
                 ))
                 .block_task()
                 .await?;
@@ -45,7 +74,7 @@ async fn a_compaction_in_the_turn_reaches_the_editor_as_its_notice() {
 #[tokio::test]
 async fn a_compaction_inside_the_turn_reaches_the_editor_as_its_notice() {
     let (stop, harness) = run(
-        Script::new(),
+        Script::new().on("compact, then answer", compacted_then_answered()),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
@@ -53,9 +82,7 @@ async fn a_compaction_inside_the_turn_reaches_the_editor_as_its_notice() {
             let response = cx
                 .send_request(PromptRequest::new(
                     sid,
-                    vec![ContentBlock::Text(TextContent::new(
-                        COMPACTING_IN_TURN_PROMPT,
-                    ))],
+                    vec![ContentBlock::Text(TextContent::new("compact, then answer"))],
                 ))
                 .block_task()
                 .await?;

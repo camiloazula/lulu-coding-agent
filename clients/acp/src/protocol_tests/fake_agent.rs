@@ -226,10 +226,11 @@ impl FakeAgent {
             seen.chats.push(text.clone());
             seen.chat_sessions.push(session_id);
         }
-        match turn {
-            Some(turn) => self.play(turn, bypass).await,
-            None => legacy_turn(&self.events, text).await,
-        }
+        let Some(turn) = turn else {
+            self.seen().unscripted.push(text.clone());
+            panic!("a prompt with no turn: {text:?}");
+        };
+        self.play(turn, bypass).await
     }
 
     /// Play `turn`'s steps in order; a `Die` stops the agent.

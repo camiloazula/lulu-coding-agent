@@ -6,7 +6,12 @@ use super::*;
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn text_held_back_before_a_run_error_still_reaches_the_editor() {
     let (stop, harness) = run(
-        Script::new(),
+        Script::new().on(
+            "fail the run",
+            Turn::says("Half an answer")
+                .then(Turn::fails(AgentErrorSource::Run, "model unreachable"))
+                .idle(),
+        ),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
@@ -15,7 +20,7 @@ async fn text_held_back_before_a_run_error_still_reaches_the_editor() {
                 .send_request(PromptRequest::new(
                     sid,
                     vec![ContentBlock::Text(TextContent::new(
-                        FAILING_PROMPT.to_string(),
+                        "fail the run".to_string(),
                     ))],
                 ))
                 .block_task()
@@ -56,9 +61,26 @@ async fn text_held_back_before_a_run_error_still_reaches_the_editor() {
 #[tokio::test]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn an_incomplete_turn_shows_the_notice_not_its_narration() {
-    for (text, reason, recovery_spent) in INCOMPLETE_PROMPTS {
+    for (text, reason, recovery_spent) in [
+        ("stall", agent::IncompleteReason::Stalled, false),
+        (
+            "run out of tokens",
+            agent::IncompleteReason::MaxTokens,
+            false,
+        ),
+        ("stall again", agent::IncompleteReason::Stalled, true),
+    ] {
+        // Narration, a thought behind it, then the turn stops before
+        // finishing.
+        let ending = agent::TurnIncomplete {
+            reason,
+            promised: "Let me read the rest:".to_string(),
+            recovery_spent,
+        };
+        let narration = Turn::says("Let me read the rest:").then(Turn::thinks("hmm"));
+        let turn = narration.then(Turn::incomplete(ending)).done();
         let (stop, harness) = run(
-            Script::new(),
+            Script::new().on(text, turn),
             "allow",
             Some("openai:alpha"),
             async |cx, harness| {
