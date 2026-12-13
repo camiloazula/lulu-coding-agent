@@ -457,7 +457,7 @@ impl LocalIo {
                 tools::shell_hint::ShellHint::default,
             )
             .record_read(
-                &ctx.run_id,
+                &ctx.run.id,
                 &on_disk,
                 tools::read::names_a_shell_line(&response),
             );
@@ -803,7 +803,7 @@ mod cap_metadata_tests {
             .unwrap()
             .without_sandbox();
         let mut ctx = CapabilityContext::detached();
-        ctx.run_id = Arc::from("turn-1");
+        ctx.run.id = Arc::from("turn-1");
         let tools = io.tools();
         let call = |name: &'static str, args: serde_json::Value| {
             let tool = tools.iter().find(|t| t.def.name == name).unwrap();

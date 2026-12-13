@@ -159,7 +159,7 @@ pub(super) async fn close<D: Deps>(
     end_one_shot_job(&run).await;
     if let (Some(ctx), Some(line)) = (run.hook_ctx(), journal) {
         let mut event =
-            history::HistoryEvent::new(&ctx.session_id, &ctx.run_id, ctx.step, line.kind);
+            history::HistoryEvent::new(&ctx.session_id, &ctx.run.id, ctx.run.step, line.kind);
         event.summary = Some(line.summary);
         append_history_event(&ctx, event).await;
     }

@@ -271,7 +271,7 @@ async fn a_revert_is_asked_every_time_and_a_stale_allow_for_the_session_keeps_no
     assert_eq!(session.text("b.txt").as_deref(), Some("edited\n"));
     // A `write` still has to ask.
     let mut ctx = session.ctx();
-    ctx.approval = Arc::new(DeferredApproval);
+    ctx.run.approval = Arc::new(DeferredApproval);
     let outcome = session
         .bundle
         .runner

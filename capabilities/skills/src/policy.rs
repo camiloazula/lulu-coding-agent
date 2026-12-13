@@ -217,7 +217,7 @@ impl SkillsCapability {
             "content_hash": skill.content_hash,
         });
         match ctx
-            .approval
+            .run.approval
             .approve(
                 ToolIdentity::UseSkill.as_str(),
                 &args,

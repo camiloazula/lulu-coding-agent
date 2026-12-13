@@ -218,7 +218,7 @@ impl Capability for MemoryCapability {
             &ctx.model.engine_profile,
         )
         .recall_entries;
-        let shown = crate::recall::Shown::of(&ctx.run_id, edit.messages);
+        let shown = crate::recall::Shown::of(&ctx.run.id, edit.messages);
         if let Some(block) = recall_block(&workspace_dirs, &layout, entries, &shown).await {
             edit.append_tail_context(&block);
         }

@@ -373,7 +373,7 @@ impl PluginsCapability {
                 args: args.clone(),
             };
             let run = self.run_context(active, &ctx.session_id);
-            let _word = Self::word(active, phase, ctx.hook_status.as_ref());
+            let _word = Self::word(active, phase, ctx.run.hook_status.as_ref());
             let (verdict, updated) = if phase == HookPoint::BeforeTool {
                 match run_hook::<ToolGateReply>(&run, phase, spec, input).await {
                     Outcome::Reply(reply) => reply.into_gate(),
@@ -856,7 +856,7 @@ impl Capability for PluginsCapability {
                 common: self.common(active, ctx),
             };
             let run = self.run_context(active, &ctx.session_id);
-            let _word = Self::word(active, HookPoint::BeforeTurn, ctx.hook_status.as_ref());
+            let _word = Self::word(active, HookPoint::BeforeTurn, ctx.run.hook_status.as_ref());
             match run_hook::<BeforeTurnReply>(&run, HookPoint::BeforeTurn, spec, input).await {
                 Outcome::Reply(reply) => reply.into_result().map_err(|reason| {
                     format!("plugin {}: {}", active.plugin.name, clean_reason(&reason))
@@ -887,7 +887,7 @@ impl Capability for PluginsCapability {
                 HookPoint::AfterTurn,
                 spec,
                 &run,
-                ctx.hook_status.as_ref(),
+                ctx.run.hook_status.as_ref(),
                 input,
             )
             .await;
@@ -901,9 +901,13 @@ impl Capability for PluginsCapability {
             let Some(spec) = active.spec(HookPoint::BeforeRequest) else {
                 continue;
             };
-            let input = BeforeRequestIn::from_edit(self.common(active, ctx), ctx.dry_run, edit);
+            let input = BeforeRequestIn::from_edit(self.common(active, ctx), ctx.run.dry_run, edit);
             let run = self.run_context(active, &ctx.session_id);
-            let _word = Self::word(active, HookPoint::BeforeRequest, ctx.hook_status.as_ref());
+            let _word = Self::word(
+                active,
+                HookPoint::BeforeRequest,
+                ctx.run.hook_status.as_ref(),
+            );
             if let Outcome::Reply(reply) =
                 run_hook::<BeforeRequestReply>(&run, HookPoint::BeforeRequest, spec, input).await
             {
@@ -962,12 +966,12 @@ impl Capability for PluginsCapability {
                     HookPoint::AfterTool,
                     spec,
                     &run,
-                    ctx.hook_status.as_ref(),
+                    ctx.run.hook_status.as_ref(),
                     input,
                 )
                 .await;
             } else if let Outcome::Reply(reply) = {
-                let _word = Self::word(active, HookPoint::AfterTool, ctx.hook_status.as_ref());
+                let _word = Self::word(active, HookPoint::AfterTool, ctx.run.hook_status.as_ref());
                 run_hook::<AfterToolReply>(&run, HookPoint::AfterTool, spec, input).await
             } {
                 reply.apply(result);
@@ -985,7 +989,11 @@ impl Capability for PluginsCapability {
                 draft: output.to_owned(),
             };
             let run = self.run_context(active, &ctx.session_id);
-            let _word = Self::word(active, HookPoint::BeforeFinish, ctx.hook_status.as_ref());
+            let _word = Self::word(
+                active,
+                HookPoint::BeforeFinish,
+                ctx.run.hook_status.as_ref(),
+            );
             // A failed hook is `Accept`, the in-tree fail-safe.
             if let Outcome::Reply(reply) =
                 run_hook::<BeforeFinishReply>(&run, HookPoint::BeforeFinish, spec, input).await
@@ -1029,7 +1037,7 @@ impl Capability for PluginsCapability {
                 answer: answer.clone(),
             };
             let run = self.run_context(active, &ctx.session_id);
-            let _word = Self::word(active, HookPoint::AfterFinish, ctx.hook_status.as_ref());
+            let _word = Self::word(active, HookPoint::AfterFinish, ctx.run.hook_status.as_ref());
             if let Outcome::Reply(reply) =
                 run_hook::<AfterFinishReply>(&run, HookPoint::AfterFinish, spec, input).await
             {

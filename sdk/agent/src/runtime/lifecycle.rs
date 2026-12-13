@@ -69,12 +69,12 @@ impl Drop for AfterTurnGuard {
             let ended = if std::thread::panicking() {
                 Vec::new()
             } else {
-                crate::session_states::end_run_jobs(&ctx.session_state, &ctx.run_id)
+                crate::session_states::end_run_jobs(&ctx.session_state, &ctx.run.id)
             };
             let mut event = history::HistoryEvent::new(
                 &ctx.session_id,
-                &ctx.run_id,
-                ctx.step,
+                &ctx.run.id,
+                ctx.run.step,
                 history::HistoryKind::TurnCancelled,
             );
             event.summary = Some("turn cancelled before completion".to_string());
@@ -158,7 +158,7 @@ mod tests {
         let group = process_group_id(&child);
         let run = Run::spawn(child, group, None);
         let mut ctx = CapabilityContext::detached();
-        ctx.run_id = Arc::from(run_id);
+        ctx.run.id = Arc::from(run_id);
         JobBoard::of(&ctx.session_state)
             .register(&run, "sleep 300", JobOrigin::Explicit, run_id)
             .expect("no job yet");

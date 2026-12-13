@@ -19,16 +19,16 @@ impl ContextSeen {
              model={}/{:?} handle={} limits={} dry_run={} stop={:?} | call={} \
              decision={:?} guarded={guarded:?} owner={:?} home={:?} progress={}",
             ctx.session_id,
-            ctx.run_id,
-            ctx.step,
-            ctx.usage.input_tokens,
-            ctx.usage.output_tokens,
+            ctx.run.id,
+            ctx.run.step,
+            ctx.run.usage.input_tokens,
+            ctx.run.usage.output_tokens,
             ctx.model.name,
             ctx.model.provider.as_ref().map(ToString::to_string),
             ctx.model.handle.is_some(),
             ctx.model.limits != model::ModelLimits::UNKNOWN,
-            ctx.dry_run,
-            ctx.stop_reason,
+            ctx.run.dry_run,
+            ctx.run.stop_reason,
             ctx.call.id,
             ctx.call.decision,
             ctx.call.owner,
@@ -152,7 +152,7 @@ async fn each_hook_is_handed_the_facts_of_its_place_in_the_run() {
     );
     let mut ctx = CapabilityContext::detached();
     ctx.session_id = Arc::from("s1");
-    ctx.run_id = Arc::from("r1");
+    ctx.run.id = Arc::from("r1");
     ctx.workspace_dirs = Arc::from([std::path::PathBuf::from("/work")]);
     agent
         .run_request(ctx, RunRequest::prompt("go"))

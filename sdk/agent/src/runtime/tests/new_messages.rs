@@ -71,7 +71,7 @@ async fn a_run_id_set_on_the_context_names_the_run() {
             .expect("test agent has a model"),
     );
     let mut ctx = session_ctx("session-7");
-    ctx.run_id = Arc::from("run-chosen");
+    ctx.run.id = Arc::from("run-chosen");
 
     let result = agent
         .run_request(ctx, RunRequest::prompt("go"))

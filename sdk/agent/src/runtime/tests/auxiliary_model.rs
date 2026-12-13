@@ -122,8 +122,8 @@ async fn a_tool_handler_receives_the_run_enriched_context() {
                     has_model: ctx.model.handle.is_some(),
                     model_name: ctx.model.name.to_string(),
                     provider: ctx.model.provider,
-                    run_id_set: !ctx.run_id.is_empty(),
-                    step: ctx.step,
+                    run_id_set: !ctx.run.id.is_empty(),
+                    step: ctx.run.step,
                     tool_call_id: ctx.call.id.to_string(),
                 });
                 Ok::<String, String>("{}".to_string())

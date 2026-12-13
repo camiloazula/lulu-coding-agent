@@ -96,7 +96,7 @@ pub(super) fn all_tool_defs<D>(runner: &RunnerCore<D>, finish: Option<&ToolDef>)
 /// the run makes its own.
 pub(super) fn caller_run_id<D: Deps>(runner: &RunnerCore<D>, deps: &D) -> Option<String> {
     let adapter = runner.capability_adapter.as_ref()?;
-    let run_id = (adapter.hook_context)(deps).run_id;
+    let run_id = (adapter.hook_context)(deps).run.id;
     (!run_id.is_empty()).then(|| run_id.to_string())
 }
 
@@ -140,9 +140,9 @@ pub(super) fn hook_ctx<D: Deps>(
 ) -> Option<CapabilityContext> {
     let adapter = runner.capability_adapter.as_ref()?;
     let mut ctx = (adapter.hook_context)(deps);
-    ctx.run_id = Arc::from(run_id);
-    ctx.step = step;
-    ctx.usage = usage.clone();
+    ctx.run.id = Arc::from(run_id);
+    ctx.run.step = step;
+    ctx.run.usage = usage.clone();
     ctx.model.name = Arc::from(runner.model.name().to_string());
     ctx.model.provider = runner.model.provider().cloned();
     // The handle a capability gets is the redaction pass wrapped around
@@ -226,7 +226,7 @@ pub(super) async fn run_before_finish<D: Deps>(
     output: &str,
 ) -> Option<FinishVeto> {
     let mut ctx = run.hook_ctx()?;
-    ctx.stop_reason = stop;
+    ctx.run.stop_reason = stop;
     run.runner.capabilities.before_finish(&ctx, output).await
 }
 

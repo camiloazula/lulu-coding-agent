@@ -181,7 +181,7 @@ async fn dry_run_preview_does_not_replace_live_catalog() {
     }
 
     let mut preview_ctx = ctx.clone();
-    preview_ctx.dry_run = true;
+    preview_ctx.run.dry_run = true;
     let mut preview_suffix = String::new();
     let mut preview_tools = vec![def("read", false), def("image_describe", true)];
     {

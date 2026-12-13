@@ -29,7 +29,7 @@
 //!   call, not a list of known runners) or the last build/test failed (R6b),
 //!   re-injecting the verbatim diagnostic for a bounded repair.
 //! - **R8 — refuse-on-truncation.** [`Capability::before_finish`] reads
-//!   `ctx.stop_reason`: a `MaxTokens`-cut answer is sent back to be completed.
+//!   `ctx.run.stop_reason`: a `MaxTokens`-cut answer is sent back to be completed.
 //! - **R9 — undisclosed verify-tooling failure.** [`Capability::before_finish`]
 //!   bounces unconditionally when the last verify-like command this turn never
 //!   actually executed (shell "command not found"/"not executable", or no exit
