@@ -27,7 +27,7 @@ Also used for: a wire protocol, `BackendProtocol`
 `capabilities_core::budget`, every threshold from `WindowPlan`
 (`sdk/capabilities-core/src/budget.rs`).
 Also used for: a command's foreground time before it becomes a job
-(`sdk/capabilities-core/src/jobs.rs`, its module doc).
+(`sdk/shell-jobs/src/jobs.rs`, its module doc).
 
 **bundle**: an agent as built: runner, config, model, registry and
 capabilities, `AgentBundle` (`sdk/agent/src/bundle.rs`).
@@ -98,7 +98,7 @@ plugin's parsed hooks declaration (`capabilities/plugins/src/hooks.rs`), not
 the core's `Hooks`.
 
 **job**: a shell command that outlives its call, kept on the session's
-`JobBoard` (`sdk/capabilities-core/src/jobs.rs`); a step names its job with
+`JobBoard` (`sdk/shell-jobs/src/jobs.rs`); a step names its job with
 `JobLink` (`sdk/agent/src/turn/job.rs`).
 
 **memory**: the memory capability, which owns sessions and the transcript
@@ -169,7 +169,7 @@ Also used for: the crate `sdk/providers`, the protocol backends;
 **run**: one pass of the run loop, to an output, a deferral or an incomplete
 end: `Runner` and `RunEnd` (`sdk/agent/src/runtime.rs`).
 Also used for: a process, `jobs::Run`
-(`sdk/capabilities-core/src/jobs.rs`); a finished `!cmd`, `shell::Run`
+(`sdk/shell-jobs/src/jobs.rs`); a finished `!cmd`, `shell::Run`
 (`sdk/agent/src/shell.rs`); a run of settled reads, `steps::fold_runs`.
 
 **sandbox**: the OS sandbox a `bash` child runs in: `capability_io::sandbox`,

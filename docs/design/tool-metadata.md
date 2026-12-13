@@ -1065,7 +1065,7 @@ end, cancel kills the group, a session's teardown, the working directory left
 alone by a late job, a second command at the hard limit, a second
 `background` refused at once, `wait` giving the result of its own job, the
 same command again, an adopted `&`, a helper a program starts for itself left
-untracked), `sdk/capabilities-core/src/jobs.rs` (the run, the board, a result
+untracked), `sdk/shell-jobs/src/jobs.rs` (the run, the board, a result
 taken by its job, a run that is over never signalled, a released run let go,
 a sink attached to a run, the board's subject, `job_label`, a stopped run's
 job ended with its group and no news, another run's job left running, the jobs

@@ -18,7 +18,6 @@ mod history_maintenance;
 mod hook_traits;
 mod hooks;
 mod instruction;
-pub mod jobs;
 mod lifecycle;
 mod mcp_server_status;
 mod mcp_user_server;
@@ -29,7 +28,6 @@ mod plugin_skill_roots;
 pub mod plugin_wire;
 pub use lifecycle::{Lifecycle, SessionEndReason, SessionSource};
 mod hook_status;
-pub mod process;
 mod registry;
 mod resources;
 pub mod sandbox;
@@ -111,6 +109,7 @@ pub use setting::{
     CapabilitySetting, CapabilitySettingDefault, CapabilitySettingKind, SettingInputError,
 };
 pub use shell::{shell_cwd, shell_cwd_now, shell_program, Shell, ShellFlavor};
+pub use shell_jobs::{jobs, process};
 pub use shell_syntax::{
     classify_shell_line, first_shell_command, head_cuts, is_shell_inspection_command,
     runs_inspection_program, shell_hint_kind, shell_line_redirects_to_file, shell_line_words,
