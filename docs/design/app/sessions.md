@@ -77,7 +77,8 @@ What the app adds is running several at once:
   pane have nothing open), Close in a session's row menu (`…` or a right click),
   or File › Close closes a session; `⇧⌘W`, Close project in a
   project header's menu or File › Close project closes a project and every session open in
-  it. A turn running or a question waiting asks first, on a card centred in the
+  it, and a row menu open on it (its header's or one of its sessions') closes
+  with it. A turn running or a question waiting asks first, on a card centred in the
   window on a scrim, the overlay of §9.12 (the Close ask board: a press on the
   scrim keeps, as `esc` does; `⌘W` again or its button closes; `⏎`, which is the
   composer's own key, `esc` or Keep open leave everything as it was, so a send

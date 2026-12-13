@@ -266,8 +266,8 @@ Part of [the app design](../app.md).
   holds one, and the composer sends the queue when the turn ends. At most 100
   wait (`agent::typed::QUEUE_CAP`, the TUI's number); at the cap `enter` takes
   nothing, the words, images and pastes stay in the composer and the tray says
-  `The queue is full (100 messages wait); your message stays here.`, and a
-  prompt nobody typed (a skill's, Resume) is not queued and the tray says
+  `The queue is full (100 messages wait); your message stays here.` A prompt
+  nobody typed (a skill's, Resume) is not queued at the cap, and the tray says
   `The queue is full (100 messages wait); the prompt was not queued.`
 - **Nothing animates on a frame callback, but the running line, the critter and
   the neurons.** The ring, the light and the clocks move with one 80 ms tick of

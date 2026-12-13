@@ -512,6 +512,7 @@ impl Shell {
             key: None,
             title: found.name.clone(),
         };
+        // `Menu::key` is `group_key`, not a row's: harmless, `is_for` skips workspaces.
         self.show_menu(target, group_key(group), pointer, window, cx);
     }
 
