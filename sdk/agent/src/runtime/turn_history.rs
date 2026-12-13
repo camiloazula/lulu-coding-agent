@@ -19,8 +19,9 @@ pub(super) struct TurnHistory {
     conversation_id: Option<Arc<str>>,
 }
 
-/// What a run hands back: the whole conversation it ended with and the
-/// messages it appended (its tail), in order.
+/// A run's messages, as its `RunOutcome` carries them: the whole
+/// conversation it ended with and the messages it appended (its tail), in
+/// order.
 pub(super) struct RunMessages {
     pub(super) all: Vec<Message>,
     pub(super) new: Vec<Message>,

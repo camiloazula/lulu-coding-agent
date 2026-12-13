@@ -1,15 +1,15 @@
 //! How a run ends: [`Ending`], and [`close`], which sends its terminal events,
-//! journals it and tears the run down.
+//! journals it, tears the run down and returns its [`RunOutcome`].
 
 use capabilities_core::history;
-use model::DeferredCall;
+use model::{DeferredCall, Usage};
 
 use super::incomplete::TurnIncomplete;
 use super::job_news::end_one_shot_job;
 use super::lifecycle::append_history_event;
 use super::open_run::OpenRun;
 use super::turn_history::RunMessages;
-use super::{AgentError, Deps, RunEvent};
+use super::{AgentError, Deps, RunEnd, RunEvent};
 
 /// How a run ends. [`close`] turns it into the terminal events, the
 /// journal line and the run's result.
@@ -30,6 +30,15 @@ pub(super) enum Ending {
         at: FailedAt,
         journal: Option<JournalLine>,
     },
+}
+
+/// What a run that did not fail returns: how it ended, with its output as
+/// JSON (the caller decodes it as its output type), the conversation it ended
+/// with, and what it spent.
+pub(super) struct RunOutcome {
+    pub(super) end: RunEnd<serde_json::Value>,
+    pub(super) messages: RunMessages,
+    pub(super) usage: Usage,
 }
 
 /// How one iteration of the loop leaves it. The only exit type in `runtime/`:
@@ -124,30 +133,11 @@ impl Ending {
             Self::Failed { journal, .. } => journal.clone(),
         }
     }
-
-    /// Whether the run stops a one-shot run's job as it ends. Today's
-    /// behaviour; phase 4b: every ending stops it. A run that ends on a
-    /// finish call, or fails before its turn starts, at its finish call or
-    /// in its stream, leaves the job running.
-    fn ends_one_shot_job(&self) -> bool {
-        match self {
-            Self::Answered { by, .. } => matches!(by, AnsweredBy::Text),
-            Self::Incomplete(_) | Self::Deferred(_) => true,
-            Self::Failed { at, .. } => matches!(at, FailedAt::Request | FailedAt::TextReply),
-        }
-    }
 }
 
 impl FailedAt {
-    /// Whether the failure is the run's result (`Err`). Otherwise the run
-    /// returns `Ok` with its messages, and only the `Error` event says it
-    /// failed. Today's behaviour; phase 4b: every failure is `Err`.
-    fn is_the_result(self) -> bool {
-        matches!(self, Self::FinishCall | Self::Stream)
-    }
-
-    /// Whether the failure is told in an `Error` event. Today's behaviour: a
-    /// failed stream is told only by the run's result.
+    /// Whether the failure is told in an `Error` event as well as returned.
+    /// A failed stream is told only by the run's result.
     fn is_told(self) -> bool {
         !matches!(self, Self::Stream)
     }
@@ -155,20 +145,18 @@ impl FailedAt {
 
 /// End the run on `ending`, in this order: send its terminal events, stop a
 /// one-shot run's job, journal it, and run the capabilities' `after_turn`,
-/// awaited so it completes before the run returns. The one place a run
-/// ends.
+/// awaited so it completes before the run returns. Then return how it ended,
+/// or its error if it failed. The one place a run ends.
 pub(super) async fn close<D: Deps>(
     mut run: OpenRun<'_, D>,
     ending: Ending,
-) -> Result<RunMessages, AgentError> {
+) -> Result<RunOutcome, AgentError> {
     let journal = ending.journal_line();
-    let ends_job = ending.ends_one_shot_job();
-    let failure = send_terminal_events(&run, ending).await;
-    // A one-shot run ends the process with the turn: a job the model did
-    // not end is stopped, with a notice.
-    if ends_job {
-        end_one_shot_job(&run).await;
-    }
+    let usage = run.state.total_usage.clone();
+    let end = send_terminal_events(&run, ending, &usage).await;
+    // A one-shot run ends the process with the turn, however the turn
+    // ends: a job the model did not end is stopped, with a notice.
+    end_one_shot_job(&run).await;
     if let (Some(ctx), Some(line)) = (run.hook_ctx(), journal) {
         let mut event =
             history::HistoryEvent::new(&ctx.session_id, &ctx.run_id, ctx.step, line.kind);
@@ -176,40 +164,44 @@ pub(super) async fn close<D: Deps>(
         append_history_event(&ctx, event).await;
     }
     run.teardown.run().await;
-    match failure {
-        Some(error) => Err(error),
-        None => Ok(run.history.snapshot()),
-    }
+    Ok(RunOutcome {
+        end: end?,
+        messages: run.history.snapshot(),
+        usage,
+    })
 }
 
-/// Send the events that end the run on `ending`, and give back the error
-/// that is the run's result, if it fails.
-async fn send_terminal_events<D: Deps>(run: &OpenRun<'_, D>, ending: Ending) -> Option<AgentError> {
-    let usage = run.state.total_usage.clone();
-    let last = match ending {
-        Ending::Answered { output, .. } => RunEvent::FinalOutput(output),
-        Ending::Incomplete(incomplete) => RunEvent::TurnIncomplete(incomplete),
-        Ending::Deferred(calls) => RunEvent::Deferred(calls),
+/// Send the events that end the run on `ending`, the last `Done` with
+/// `usage`, and give back how it ended, or its error if it failed.
+async fn send_terminal_events<D: Deps>(
+    run: &OpenRun<'_, D>,
+    ending: Ending,
+    usage: &Usage,
+) -> Result<RunEnd<serde_json::Value>, AgentError> {
+    let (last, end) = match ending {
+        Ending::Answered { output, .. } => (
+            RunEvent::FinalOutput(output.clone()),
+            RunEnd::Output(output),
+        ),
+        Ending::Incomplete(incomplete) => (
+            RunEvent::TurnIncomplete(incomplete.clone()),
+            RunEnd::Incomplete(incomplete),
+        ),
+        Ending::Deferred(calls) => (RunEvent::Deferred(calls.clone()), RunEnd::Deferred(calls)),
+        // A failed run returns its error, wherever it failed, and tells it
+        // in an `Error` event first unless its stream failed.
         Ending::Failed { error, at, .. } => {
-            if !at.is_the_result() {
-                run.events.send(RunEvent::Error(error)).await;
-                return None;
-            }
             if at.is_told() {
-                // Told and returned: `AgentError` is not `Clone`, so the
-                // event carries a twin. The one failure that is both, the
-                // finish call's, is an `OutputParse`, copied variant and
-                // text; any other error would be told by its text.
-                let twin = match &error {
-                    AgentError::OutputParse(text) => AgentError::OutputParse(text.clone()),
-                    other => AgentError::OutputParse(other.to_string()),
-                };
-                run.events.send(RunEvent::Error(twin)).await;
+                run.events.send(RunEvent::Error(error.clone())).await;
             }
-            return Some(error);
+            return Err(error);
         }
     };
     run.events.send(last).await;
-    run.events.send(RunEvent::Done { usage }).await;
-    None
+    run.events
+        .send(RunEvent::Done {
+            usage: usage.clone(),
+        })
+        .await;
+    Ok(end)
 }

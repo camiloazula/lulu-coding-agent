@@ -8,13 +8,13 @@ use capabilities_core::CapabilityContext;
 use model::{CallDecision, Message, Part, ToolDef};
 
 use super::context::{all_tool_defs, caller_run_id, hook_ctx, last_sent_for, request_count_for};
-use super::ending::close;
+use super::ending::{close, RunOutcome};
 use super::event_sink::Events;
 use super::lifecycle::AfterTurnGuard;
 use super::output_spec::OutputSpec;
 use super::resume::{plan_resume, ResumePlan};
 use super::run_state::{Advertised, RunState};
-use super::turn_history::{RunMessages, TurnHistory};
+use super::turn_history::TurnHistory;
 use super::turn_start::{start_turn, TurnOpening, TurnStart};
 use super::{AgentError, Deps, RunnerCore};
 
@@ -86,7 +86,7 @@ pub(super) enum Opened<'r, D> {
     Started(Box<OpenRun<'r, D>>, Option<ResumePlan>),
     /// Ended before its first request (a capability refused to start the
     /// turn): `close` ran, and this is the run's result.
-    Ended(Result<RunMessages, AgentError>),
+    Ended(Result<RunOutcome, AgentError>),
 }
 
 /// Open a run: check a resume against the history, set up the run's state,

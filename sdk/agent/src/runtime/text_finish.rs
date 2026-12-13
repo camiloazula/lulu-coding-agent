@@ -16,6 +16,7 @@ use super::finish::{
 };
 use super::incomplete::{promised_action, IncompleteReason, TurnIncomplete};
 use super::open_run::OpenRun;
+use super::output_spec::output_parse;
 use super::reply::Reply;
 use super::tool_recovery::{announces_action, looks_like_tool_call, StallSignal};
 use super::turn_history::backfill_placeholder;
@@ -417,9 +418,6 @@ async fn accept_text<D: Deps>(run: &mut OpenRun<'_, D>, text: String, left_out: 
             output,
             by: AnsweredBy::Text,
         }),
-        Err(error) => LoopStep::End(Ending::failed(
-            AgentError::OutputParse(format!("output parse: {error}")),
-            FailedAt::TextReply,
-        )),
+        Err(error) => LoopStep::End(Ending::failed(output_parse(&error), FailedAt::TextReply)),
     }
 }

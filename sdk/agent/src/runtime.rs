@@ -110,7 +110,7 @@ pub enum RunnerBuildError {
 /// Errors raised by the agent run-loop. Variants preserve the layer that failed
 /// while their display strings remain the user-facing messages the UI already
 /// rendered.
-#[derive(Debug, Error)]
+#[derive(Debug, Clone, Error)]
 pub enum AgentError {
     #[error("model: {0}")]
     Model(#[from] model::ModelError),
@@ -359,6 +359,9 @@ pub enum RunEvent<O> {
     Done {
         usage: Usage,
     },
+    /// The run failed with this error, which it also returns; a failed model
+    /// stream sends none. Or, in place of [`Self::FinalOutput`], the output
+    /// did not decode as `O` on its way to the caller, and the run went on.
     Error(AgentError),
 }
 

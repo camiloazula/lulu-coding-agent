@@ -2,11 +2,12 @@ use std::sync::Arc;
 use tokio::sync::mpsc;
 use tracing::Instrument;
 
-use model::{CallDecision, Message, Model, Part, Usage};
+use model::{CallDecision, Message, Model, Part};
 
+use super::ending::RunOutcome;
 use super::event_sink::Events;
 use super::open_run::{RunInput, RunStart};
-use super::output_spec::OutputSpec;
+use super::output_spec::{output_parse, OutputSpec};
 use super::run_loop::drive;
 use super::run_request::RunRequest;
 use super::{
@@ -52,6 +53,15 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
     }
 
     /// Full streaming run. Returns a channel receiver + background task handle.
+    ///
+    /// The handle gives the run's whole conversation when it ends with an
+    /// output, deferred calls or incomplete (the receiver's `FinalOutput`,
+    /// `Deferred` or `TurnIncomplete`, then `Done`, say which), and the
+    /// error when it fails, wherever it failed. A failed run sends that error
+    /// as [`RunEvent::Error`] too, but for a failed model stream, which only
+    /// the handle reports. An `Error` in place of `FinalOutput`, on a run
+    /// whose handle gives its conversation, is the output failing to decode
+    /// as `O` on its way to the receiver, which the run checked it does.
     pub fn run_stream(
         self: &Arc<Self>,
         deps: D,
@@ -94,7 +104,9 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                     events: Events::new(tx),
                     output: OutputSpec::of::<O>(agent.core.finish_tool_name),
                 };
-                drive(&agent.core, start).await.map(|messages| messages.all)
+                drive(&agent.core, start)
+                    .await
+                    .map(|outcome| outcome.messages.all)
             }
             .instrument(parent_span),
         );
@@ -204,8 +216,9 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
     /// intermediate events to its sink when it has one: a prompt to answer
     /// ([`RunRequest::prompt`]) or deferred calls to resume
     /// ([`RunRequest::resume`]). The one entry point that waits for the run's
-    /// end; [`Self::run_stream`] streams it instead.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
+    /// end; [`Self::run_stream`] streams it instead. A failed run is the
+    /// `Err`, never an event: every event but [`RunEvent::Error`] reaches the
+    /// sink.
     pub async fn run_request(
         &self,
         deps: D,
@@ -217,11 +230,6 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             events,
         } = request;
         let (tx, mut rx) = mpsc::channel::<RunEvent<O>>(256);
-        let mut output: Option<O> = None;
-        let mut deferred = None;
-        let mut incomplete = None;
-        let mut usage = Usage::default();
-        let mut error: Option<AgentError> = None;
 
         // Poll the run loop and its event drain in one future tree. Cancellation
         // now drops the model/tool future directly; there is no nested spawned
@@ -238,64 +246,40 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         let run_loop = Box::pin(drive(&self.core, start));
         let drain_events = async {
             while let Some(event) = rx.recv().await {
-                match event {
-                    RunEvent::FinalOutput(o) => {
-                        output = Some(o.clone());
-                        if let Some(sink) = &events {
-                            sink.send(RunEvent::FinalOutput(o)).await.ok();
-                        }
-                    }
-                    RunEvent::Deferred(calls) => {
-                        deferred = Some(calls.clone());
-                        if let Some(sink) = &events {
-                            sink.send(RunEvent::Deferred(calls)).await.ok();
-                        }
-                    }
-                    RunEvent::TurnIncomplete(ending) => {
-                        incomplete = Some(ending.clone());
-                        if let Some(sink) = &events {
-                            sink.send(RunEvent::TurnIncomplete(ending)).await.ok();
-                        }
-                    }
-                    RunEvent::Done { usage: u, .. } => {
-                        usage = u.clone();
-                        if let Some(sink) = &events {
-                            sink.send(RunEvent::Done { usage: u }).await.ok();
-                        }
-                    }
-                    RunEvent::Error(e) => {
-                        error.get_or_insert(e);
-                    }
-                    other => {
-                        if let Some(sink) = &events {
-                            sink.send(other).await.ok();
-                        }
-                    }
+                // The run's result says it failed.
+                if matches!(event, RunEvent::Error(_)) {
+                    continue;
+                }
+                if let Some(sink) = &events {
+                    sink.send(event).await.ok();
                 }
             }
         };
 
-        let (joined, ()) = tokio::join!(run_loop, drain_events);
-        if let Some(e) = error {
-            return Err(e);
-        }
-        let messages = joined?;
-        let end = match (deferred, incomplete, output) {
-            (Some(calls), _, _) => RunEnd::Deferred(calls),
-            (None, Some(incomplete), _) => RunEnd::Incomplete(incomplete),
-            (None, None, Some(output)) => RunEnd::Output(output),
-            (None, None, None) => {
-                return Err(AgentError::OutputParse(
-                    "output parse: no output produced".into(),
-                ))
-            }
-        };
-
-        Ok(AgentResult {
+        let (outcome, ()) = tokio::join!(run_loop, drain_events);
+        let RunOutcome {
             end,
+            messages,
+            usage,
+        } = outcome?;
+        Ok(AgentResult {
+            end: decode_end(end)?,
             messages: messages.all,
             new_messages: messages.new,
             usage,
         })
     }
+}
+
+/// How the run ended, its output decoded as `O`. The loop checked that it
+/// decodes (`OutputSpec::check`); were it not to (a `Deserialize` that is
+/// not a function of its input), the run fails with that decode's text.
+fn decode_end<O: TypedOutput>(end: RunEnd<serde_json::Value>) -> Result<RunEnd<O>, AgentError> {
+    Ok(match end {
+        RunEnd::Output(value) => {
+            RunEnd::Output(serde_json::from_value(value).map_err(|error| output_parse(&error))?)
+        }
+        RunEnd::Deferred(calls) => RunEnd::Deferred(calls),
+        RunEnd::Incomplete(incomplete) => RunEnd::Incomplete(incomplete),
+    })
 }

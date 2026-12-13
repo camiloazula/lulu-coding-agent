@@ -515,7 +515,6 @@ expect-min_ident_chars	sdk/agent/src/present/notices.rs	2
 expect-min_ident_chars	sdk/agent/src/present/project_words.rs	1
 expect-min_ident_chars	sdk/agent/src/present/trace_words.rs	1
 expect-min_ident_chars	sdk/agent/src/question/tests.rs	1
-expect-min_ident_chars	sdk/agent/src/runtime/api.rs	1
 expect-min_ident_chars	sdk/agent/src/runtime/bounce.rs	1
 expect-min_ident_chars	sdk/agent/src/runtime/builder.rs	4
 expect-min_ident_chars	sdk/agent/src/runtime/context.rs	1

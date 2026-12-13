@@ -1,11 +1,12 @@
-//! How each exit of a run ends today: its last events, its journal line, its result, its job.
+//! How each exit of a run ends: its last events, its journal line, its result, its job.
 //!
 //! Every test plays one exit through `run_stream` in a one-shot session whose
 //! job an earlier run started and left running, so each pins the same four
-//! things. Some of what they pin is wrong and is pinned as it is, under a
-//! name that says so: a structured answer and a stream error leave the job
-//! running, and a run that failed before or after its request still returns
-//! `Ok`. Phase 4b changes those.
+//! things: the job is stopped with a notice however the run ends, and a run
+//! that failed returns its error from the handle, wherever it failed. A run
+//! that tells its error in an `Error` event and returns one tells the very
+//! error it returns: `Session::play` checks the two are alike by `{:?}`,
+//! variant and fields, where the tests compare their text.
 //!
 //! Four exits are not pinned here. An invalid resume returns before the run
 //! opens (`plan_resume(..)?`); `deferred_approvals.rs` pins its result. A
@@ -194,23 +195,37 @@ impl Session {
         let runner = Arc::new(runner.build().expect("a model"));
         let (mut rx, handle) = runner.run_stream(self.ctx.clone(), "go", vec![]);
         let mut tail = Vec::new();
+        let mut told = None;
         while let Some(event) = rx.recv().await {
+            if let RunEvent::Error(error) = &event {
+                told = Some(format!("{error:?}"));
+            }
+            // A failed stream sends no terminal event: its tail starts at
+            // the job's notice.
             let terminal = matches!(
                 event,
                 RunEvent::FinalOutput(_)
                     | RunEvent::TurnIncomplete(_)
                     | RunEvent::Deferred(_)
                     | RunEvent::Error(_)
+                    | RunEvent::Nudged {
+                        kind: crate::NudgeKind::JobStopped,
+                        ..
+                    }
             );
             if terminal || !tail.is_empty() {
                 tail.push(word(&event));
             }
         }
-        let returned = handle
-            .await
-            .expect("joins")
-            .map(|_| ())
-            .map_err(|error| error.to_string());
+        let result = handle.await.expect("joins");
+        if let (Some(told), Err(error)) = (&told, &result) {
+            assert_eq!(
+                *told,
+                format!("{error:?}"),
+                "the Error event carries the error the run returns"
+            );
+        }
+        let returned = result.map(|_| ()).map_err(|error| error.to_string());
         let board = JobBoard::existing(&self.ctx.session_state).expect("a board");
         let job = if board.running().is_some() {
             Job::LeftRunning
@@ -238,7 +253,8 @@ enum Job {
 #[derive(Debug, PartialEq)]
 struct Exit {
     /// Its events from the first terminal one (`FinalOutput`,
-    /// `TurnIncomplete`, `Deferred`, `Error`) on, each by [`word`].
+    /// `TurnIncomplete`, `Deferred`, `Error`, or the job's
+    /// `Nudged JobStopped` when there is none) on, each by [`word`].
     tail: Vec<String>,
     /// What it journaled to end its turn.
     journal: Vec<(history::HistoryKind, String)>,
@@ -315,9 +331,8 @@ async fn a_text_answer_ends_completed_and_stops_the_job() {
     );
 }
 
-/// Phase 4b changes this: the job is left running.
 #[tokio::test]
-async fn an_accepted_finish_call_leaves_the_one_shot_job_today() {
+async fn an_accepted_finish_call_ends_completed_and_stops_the_job() {
     let session = Session::with_a_job().await;
     let model = ScriptedModel::new(vec![call_turn("f1", "_return_output", r#"{"answer":"x"}"#)]);
     let exit = session
@@ -326,20 +341,23 @@ async fn an_accepted_finish_call_leaves_the_one_shot_job_today() {
     assert_eq!(
         exit,
         Exit {
-            tail: words(&["FinalOutput Answer { answer: \"x\" }", "Done"]),
+            tail: words(&[
+                "FinalOutput Answer { answer: \"x\" }",
+                "Done",
+                "Nudged JobStopped"
+            ]),
             journal: line(
                 history::HistoryKind::TurnCompleted,
                 "structured output accepted"
             ),
             returned: Ok(()),
-            job: Job::LeftRunning,
+            job: Job::Stopped,
         }
     );
 }
 
-/// Phase 4b changes this: the job is left running.
 #[tokio::test]
-async fn a_rejected_finish_call_leaves_the_one_shot_job_today() {
+async fn a_rejected_finish_call_fails_and_stops_the_job() {
     let session = Session::with_a_job().await;
     let model = ScriptedModel::new(vec![call_turn("f1", "_return_output", "{}")]);
     let exit = session
@@ -353,17 +371,16 @@ async fn a_rejected_finish_call_leaves_the_one_shot_job_today() {
     assert_eq!(
         exit,
         Exit {
-            tail: vec![format!("Error {error}")],
+            tail: words(&[&format!("Error {error}"), "Nudged JobStopped"]),
             journal: line(history::HistoryKind::TurnErrored, error),
             returned: Err(error.to_string()),
-            job: Job::LeftRunning,
+            job: Job::Stopped,
         }
     );
 }
 
-/// Phase 4b changes this: the run failed and its handle returns `Ok`.
 #[tokio::test]
-async fn a_failed_reply_still_returns_ok_today() {
+async fn a_text_reply_to_a_structured_run_fails() {
     let session = Session::with_a_job().await;
     let model = ScriptedModel::new(vec![text_turn("plain words")]);
     let exit = session
@@ -379,15 +396,15 @@ async fn a_failed_reply_still_returns_ok_today() {
         Exit {
             tail: words(&[&format!("Error {error}"), "Nudged JobStopped"]),
             journal: line(history::HistoryKind::TurnErrored, error),
-            returned: Ok(()),
+            returned: Err(error.to_string()),
             job: Job::Stopped,
         }
     );
 }
 
-/// Phase 4b changes this: the job is left running. No `Error` event is sent.
+/// No `Error` event is sent: the handle returns the error.
 #[tokio::test]
-async fn a_stream_error_leaves_the_one_shot_job_today() {
+async fn a_stream_error_fails_and_stops_the_job() {
     let session = Session::with_a_job().await;
     let model = ScriptedModel::new(vec![text_turn("never read")]).failing(&[0]);
     let exit = session
@@ -397,18 +414,17 @@ async fn a_stream_error_leaves_the_one_shot_job_today() {
     assert_eq!(
         exit,
         Exit {
-            tail: Vec::new(),
+            tail: words(&["Nudged JobStopped"]),
             journal: line(history::HistoryKind::TurnErrored, error),
             returned: Err(error.to_string()),
-            job: Job::LeftRunning,
+            job: Job::Stopped,
         }
     );
 }
 
-/// Phase 4b changes this: the run failed and its handle returns `Ok`. A
-/// request refused before it is assembled journals nothing.
+/// A request refused before it is assembled journals nothing.
 #[tokio::test]
-async fn a_request_refused_before_assembly_still_returns_ok_today() {
+async fn a_request_refused_before_assembly_fails() {
     let session = Session::with_a_job().await;
     let model = ScriptedModel::new(vec![text_turn("never read")]).with_context_window(4_096);
     let exit = session
@@ -422,13 +438,15 @@ async fn a_request_refused_before_assembly_still_returns_ok_today() {
     assert!(exit.tail[0].starts_with("Error context full: "), "{exit:?}");
     assert_eq!(exit.tail[1], "Nudged JobStopped");
     assert_eq!(exit.journal, []);
-    assert_eq!(exit.returned, Ok(()));
+    assert_eq!(
+        exit.returned,
+        Err(exit.tail[0]["Error ".len()..].to_string())
+    );
     assert_eq!(exit.job, Job::Stopped);
 }
 
-/// Phase 4b changes this: the run failed and its handle returns `Ok`.
 #[tokio::test]
-async fn a_request_refused_after_assembly_still_returns_ok_today() {
+async fn a_request_refused_after_assembly_fails() {
     let session = Session::with_a_job().await;
     let model = ScriptedModel::new(vec![text_turn("never read")]).with_context_window(8_192);
     let exit = session
@@ -444,13 +462,15 @@ async fn a_request_refused_after_assembly_still_returns_ok_today() {
             "context full after request assembly"
         )
     );
-    assert_eq!(exit.returned, Ok(()));
+    assert_eq!(
+        exit.returned,
+        Err(exit.tail[0]["Error ".len()..].to_string())
+    );
     assert_eq!(exit.job, Job::Stopped);
 }
 
-/// Phase 4b changes this: the run failed and its handle returns `Ok`.
 #[tokio::test]
-async fn an_invalid_request_still_returns_ok_today() {
+async fn an_invalid_request_fails() {
     let session = Session::with_a_job().await;
     let model = ScriptedModel::new(vec![text_turn("never read")]);
     let exit = session
@@ -463,33 +483,30 @@ async fn an_invalid_request_still_returns_ok_today() {
         Exit {
             tail: words(&[&format!("Error {error}"), "Nudged JobStopped"]),
             journal: line(history::HistoryKind::TurnErrored, error),
-            returned: Ok(()),
+            returned: Err(error.to_string()),
             job: Job::Stopped,
         }
     );
 }
 
-/// Phase 4b changes this: the run failed and its handle returns `Ok`. The
-/// job is left running: no run started.
 #[tokio::test]
-async fn a_failed_start_still_returns_ok_today() {
+async fn a_failed_start_fails() {
     let session = Session::with_a_job().await;
     let model = ScriptedModel::new(vec![text_turn("never read")]);
     let exit = session
         .play(session.runner::<String>(model, Meddle::FailStart))
         .await;
+    let error = format!("capability '{CAPABILITY}' could not start the turn: no");
     assert_eq!(
         exit,
         Exit {
-            tail: vec![format!(
-                "Error capability '{CAPABILITY}' could not start the turn: no"
-            )],
+            tail: words(&[&format!("Error {error}"), "Nudged JobStopped"]),
             journal: line(
                 history::HistoryKind::TurnErrored,
                 &format!("capability '{CAPABILITY}' could not start: no")
             ),
-            returned: Ok(()),
-            job: Job::LeftRunning,
+            returned: Err(error),
+            job: Job::Stopped,
         }
     );
 }
