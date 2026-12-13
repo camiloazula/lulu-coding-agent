@@ -2,6 +2,59 @@
 
 use super::*;
 
+/// The run stopped a reply for repeating itself.
+fn repeat_cut() -> Turn {
+    Turn::sends(AgentEvent::RepeatCut {
+        dropped: 600,
+        bytes: 4,
+    })
+}
+
+/// A gate rejected the reply so far.
+fn rejected() -> Turn {
+    Turn::sends(AgentEvent::DraftRejected {
+        capability: "grounding".to_string(),
+        reason: "unsupported claim".to_string(),
+        draft_solid_bytes: None,
+    })
+}
+
+/// The server cut the prompt it was sent.
+fn prompt_cut() -> AgentEvent {
+    AgentEvent::PromptCut {
+        expected: 9_100,
+        reported: 4_000,
+    }
+}
+
+/// Why the run took back a reply whose model was still thinking.
+const STOPPED_THINKING: &str = "the reply was stopped while the model was still thinking";
+
+/// The run stopped a reply that thought too long: the draft is taken back
+/// (`reason`, `solid` bytes of it kept) and thinking is turned off.
+fn stopped_thinking(reason: &str, solid: usize) -> Turn {
+    let taken_back = Turn::sends(AgentEvent::DraftRejected {
+        capability: "lulu".to_string(),
+        reason: reason.to_string(),
+        draft_solid_bytes: Some(solid),
+    });
+    taken_back.then(Turn::sends(AgentEvent::ThinkingCut {
+        thought: 2_500,
+        limit: 2_000,
+        recovery: agent::ThinkingRecovery::ReasoningOff,
+    }))
+}
+
+/// A reply cut at the length limit and continued: the text of both streams
+/// reaches the frontend as one, and the second stream's is the draft, stopped
+/// for thinking too long before the rest of the reply.
+fn continued_then_cut() -> Turn {
+    Turn::says("Hello wor")
+        .then(Turn::says("ld draft"))
+        .then(stopped_thinking(STOPPED_THINKING, 7))
+        .then(Turn::says("ld!"))
+}
+
 /// `/aside` is a second agent's, never the session's: with no model it
 /// answers with the side agent's problem, and with no question its usage;
 /// nothing reaches the session agent's op queue either way.
@@ -87,8 +140,12 @@ async fn a_server_out_of_memory_reaches_the_editor_as_its_own_problem() {
 /// after the text held back so far and before the rest of the answer.
 #[tokio::test]
 async fn a_silent_cut_reaches_the_editor_as_its_notice() {
+    let turn = Turn::says("Reading.")
+        .then(Turn::sends(prompt_cut()))
+        .then(Turn::says("Answered."))
+        .done();
     let (stop, harness) = run(
-        Script::new(),
+        Script::new().on("the server cuts the prompt", turn),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
@@ -96,7 +153,9 @@ async fn a_silent_cut_reaches_the_editor_as_its_notice() {
             let response = cx
                 .send_request(PromptRequest::new(
                     sid,
-                    vec![ContentBlock::Text(TextContent::new(CUT_PROMPT))],
+                    vec![ContentBlock::Text(TextContent::new(
+                        "the server cuts the prompt",
+                    ))],
                 ))
                 .block_task()
                 .await?;
@@ -120,8 +179,12 @@ async fn a_silent_cut_reaches_the_editor_as_its_notice() {
 /// once, as it did before thoughts could wait behind text.
 #[tokio::test]
 async fn a_thought_after_blank_text_is_not_held() {
+    let turn = Turn::says("\n")
+        .then(Turn::thinks("hmm"))
+        .then(Turn::says("Answered."))
+        .done();
     let ((), harness) = run(
-        Script::new(),
+        Script::new().on("the model starts with a blank line", turn),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
@@ -129,7 +192,7 @@ async fn a_thought_after_blank_text_is_not_held() {
             cx.send_request(PromptRequest::new(
                 sid,
                 vec![ContentBlock::Text(TextContent::new(
-                    BLANK_THEN_THOUGHT_PROMPT,
+                    "the model starts with a blank line",
                 ))],
             ))
             .block_task()
@@ -151,8 +214,9 @@ async fn a_thought_after_blank_text_is_not_held() {
 /// notice (§9.9), after the text held back so far.
 #[tokio::test]
 async fn a_repeat_cut_reaches_the_editor_as_its_notice() {
+    let turn = Turn::says("Answered.LOOP").then(repeat_cut()).done();
     let (stop, harness) = run(
-        Script::new(),
+        Script::new().on("the model repeats itself", turn),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
@@ -160,7 +224,9 @@ async fn a_repeat_cut_reaches_the_editor_as_its_notice() {
             let response = cx
                 .send_request(PromptRequest::new(
                     sid,
-                    vec![ContentBlock::Text(TextContent::new(REPEAT_CUT_PROMPT))],
+                    vec![ContentBlock::Text(TextContent::new(
+                        "the model repeats itself",
+                    ))],
                 ))
                 .block_task()
                 .await?;
@@ -184,8 +250,13 @@ async fn a_repeat_cut_reaches_the_editor_as_its_notice() {
 /// the one that was accepted.
 #[tokio::test]
 async fn a_repeat_cut_reply_that_is_then_rejected_is_not_sent_as_the_answer() {
+    let turn = Turn::says("Draft.LOOP")
+        .then(repeat_cut())
+        .then(rejected())
+        .then(Turn::says("Final."))
+        .done();
     let ((), harness) = run(
-        Script::new(),
+        Script::new().on("the model repeats itself and is vetoed", turn),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
@@ -193,7 +264,7 @@ async fn a_repeat_cut_reply_that_is_then_rejected_is_not_sent_as_the_answer() {
             cx.send_request(PromptRequest::new(
                 sid,
                 vec![ContentBlock::Text(TextContent::new(
-                    REPEAT_CUT_REJECTED_PROMPT,
+                    "the model repeats itself and is vetoed",
                 ))],
             ))
             .block_task()
@@ -234,8 +305,12 @@ async fn a_repeat_cut_reply_that_is_then_rejected_is_not_sent_as_the_answer() {
 /// shows them.
 #[tokio::test]
 async fn text_after_a_repeat_cut_follows_its_notice() {
+    let turn = Turn::says("First.LOOP")
+        .then(repeat_cut())
+        .then(Turn::says("Then."))
+        .done();
     let ((), harness) = run(
-        Script::new(),
+        Script::new().on("the model repeats itself and goes on", turn),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
@@ -243,7 +318,7 @@ async fn text_after_a_repeat_cut_follows_its_notice() {
             cx.send_request(PromptRequest::new(
                 sid,
                 vec![ContentBlock::Text(TextContent::new(
-                    REPEAT_CUT_THEN_TEXT_PROMPT,
+                    "the model repeats itself and goes on",
                 ))],
             ))
             .block_task()
@@ -268,8 +343,25 @@ async fn text_after_a_repeat_cut_follows_its_notice() {
 /// draft in the thoughts, the notice, then the accepted answer.
 #[tokio::test]
 async fn a_notice_before_a_rejection_never_sends_the_draft_as_a_message() {
-    for (prompt, _) in NOTICE_THEN_REJECTED_PROMPTS {
-        let updates = editor_updates_for(prompt).await;
+    let compaction = Turn::sends(AgentEvent::Compacting).then(Turn::sends(AgentEvent::Compacted {
+        before: 30,
+        after: 2,
+        in_turn: true,
+        summary: None,
+    }));
+    for (prompt, notice) in [
+        ("the server cuts a draft", Turn::sends(prompt_cut())),
+        ("compaction then a rejected draft", compaction),
+    ] {
+        // Text streams after the notice, as a run that compacts before a
+        // request goes on.
+        let turn = Turn::says("Draft.")
+            .then(notice)
+            .then(Turn::says("More."))
+            .then(rejected())
+            .then(Turn::says("Final."))
+            .done();
+        let updates = editor_updates_for(prompt, turn).await;
         let messages = message_texts(&updates);
         assert!(
             messages.iter().all(|message| !message.contains("Draft.")),
@@ -308,7 +400,14 @@ async fn a_notice_before_a_rejection_never_sends_the_draft_as_a_message() {
 /// in the thoughts (without the loop), the notice, then the accepted answer.
 #[tokio::test]
 async fn a_draft_split_by_a_repeat_cut_notice_is_never_a_message() {
-    let updates = editor_updates_for(REPEAT_CUT_THEN_TEXT_REJECTED_PROMPT).await;
+    let turn = Turn::says("First.LOOP")
+        .then(repeat_cut())
+        .then(Turn::says("Then."))
+        .then(rejected())
+        .then(Turn::says("Final."))
+        .done();
+    let updates =
+        editor_updates_for("the model repeats itself, goes on and is rejected", turn).await;
     let messages = message_texts(&updates);
     assert_eq!(messages.len(), 2, "{messages:?}");
     assert!(messages[0].contains("The reply began to repeat itself"));
@@ -324,8 +423,13 @@ async fn a_draft_split_by_a_repeat_cut_notice_is_never_a_message() {
 /// shows it: text, notice, thought, then the new text.
 #[tokio::test]
 async fn a_thought_after_a_repeat_cut_follows_its_notice() {
+    let turn = Turn::says("First.LOOP")
+        .then(repeat_cut())
+        .then(Turn::thinks("hmm"))
+        .then(Turn::says("Then."))
+        .done();
     let ((), harness) = run(
-        Script::new(),
+        Script::new().on("the model repeats itself and thinks", turn),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
@@ -333,7 +437,7 @@ async fn a_thought_after_a_repeat_cut_follows_its_notice() {
             cx.send_request(PromptRequest::new(
                 sid,
                 vec![ContentBlock::Text(TextContent::new(
-                    REPEAT_CUT_THEN_THOUGHT_PROMPT,
+                    "the model repeats itself and thinks",
                 ))],
             ))
             .block_task()
@@ -357,8 +461,13 @@ async fn a_thought_after_a_repeat_cut_follows_its_notice() {
 /// though a thought followed it.
 #[tokio::test]
 async fn a_thinking_cut_off_reaches_the_editor_as_its_notice() {
+    let turn = Turn::says("Let me think.")
+        .then(Turn::thinks("hmm"))
+        .then(stopped_thinking(STOPPED_THINKING, 11))
+        .then(Turn::says("Answered."))
+        .done();
     let (stop, harness) = run(
-        Script::new(),
+        Script::new().on("the model thinks too long", turn),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
@@ -366,7 +475,9 @@ async fn a_thinking_cut_off_reaches_the_editor_as_its_notice() {
             let response = cx
                 .send_request(PromptRequest::new(
                     sid,
-                    vec![ContentBlock::Text(TextContent::new(THINKING_CUT_PROMPT))],
+                    vec![ContentBlock::Text(TextContent::new(
+                        "the model thinks too long",
+                    ))],
                 ))
                 .block_task()
                 .await?;
@@ -408,8 +519,15 @@ async fn a_thinking_cut_off_reaches_the_editor_as_its_notice() {
 /// thinking.
 #[tokio::test]
 async fn a_stopped_thought_the_model_was_told_of_reaches_the_editor_as_its_notice() {
+    let turn = Turn::sends(AgentEvent::ThinkingRepeat {
+        thought: 1_200,
+        looped: 300,
+        recovery: agent::ThinkingRecovery::Told,
+    })
+    .then(Turn::says("Answered."))
+    .done();
     let (stop, harness) = run(
-        Script::new(),
+        Script::new().on("the model thinks in a loop", turn),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
@@ -417,7 +535,9 @@ async fn a_stopped_thought_the_model_was_told_of_reaches_the_editor_as_its_notic
             let response = cx
                 .send_request(PromptRequest::new(
                     sid,
-                    vec![ContentBlock::Text(TextContent::new(THINKING_TOLD_PROMPT))],
+                    vec![ContentBlock::Text(TextContent::new(
+                        "the model thinks in a loop",
+                    ))],
                 ))
                 .block_task()
                 .await?;
@@ -436,10 +556,10 @@ async fn a_stopped_thought_the_model_was_told_of_reaches_the_editor_as_its_notic
     );
 }
 
-/// Run `prompt` against the scripted agent; what the editor was sent.
-async fn editor_updates_for(prompt: &'static str) -> Vec<SessionUpdate> {
+/// Run `prompt`, answered with `turn`; what the editor was sent.
+async fn editor_updates_for(prompt: &'static str, turn: Turn) -> Vec<SessionUpdate> {
     let ((), harness) = run(
-        Script::new(),
+        Script::new().on(prompt, turn),
         "allow",
         Some("openai:alpha"),
         async move |cx, harness| {
@@ -467,7 +587,8 @@ const CUT_NOTICE: &str =
 /// the draft in the thoughts, the notice, then the rest of the reply.
 #[tokio::test]
 async fn a_cut_after_a_continuation_leaves_the_earlier_reply_a_message() {
-    let updates = editor_updates_for(CONTINUED_THEN_CUT_PROMPT).await;
+    let turn = continued_then_cut().done();
+    let updates = editor_updates_for("the continuation thinks too long", turn).await;
     assert_eq!(message_texts(&updates), ["Hello wor", CUT_NOTICE, "ld!"]);
     let thoughts = thought_texts(&updates);
     assert!(
@@ -493,7 +614,11 @@ async fn a_cut_after_a_continuation_leaves_the_earlier_reply_a_message() {
 /// with the rest, and the editor reads only the rewrite as the answer.
 #[tokio::test]
 async fn a_veto_after_a_cut_continuation_takes_back_the_whole_reply() {
-    let updates = editor_updates_for(CONTINUED_THEN_CUT_VETOED_PROMPT).await;
+    let turn = continued_then_cut()
+        .then(rejected())
+        .then(Turn::says("Rewritten."))
+        .done();
+    let updates = editor_updates_for("the continuation thinks too long and is vetoed", turn).await;
     assert_eq!(message_texts(&updates), [CUT_NOTICE, "Rewritten."]);
     let thoughts = thought_texts(&updates);
     assert!(
@@ -512,7 +637,14 @@ async fn a_veto_after_a_cut_continuation_takes_back_the_whole_reply() {
 /// in the thoughts, as the TUI and one-shot show it.
 #[tokio::test]
 async fn an_incomplete_turn_after_a_cut_continuation_has_no_answer_text() {
-    let updates = editor_updates_for(CONTINUED_THEN_CUT_INCOMPLETE_PROMPT).await;
+    let turn = continued_then_cut()
+        .then(Turn::incomplete(agent::TurnIncomplete {
+            reason: agent::IncompleteReason::MaxTokens,
+            promised: String::new(),
+            recovery_spent: false,
+        }))
+        .done();
+    let updates = editor_updates_for("the continuation thinks too long and runs out", turn).await;
     let messages = message_texts(&updates);
     assert!(
         messages
@@ -532,7 +664,14 @@ async fn an_incomplete_turn_after_a_cut_continuation_has_no_answer_text() {
 /// the draft's notice, then the one inside the draft.
 #[tokio::test]
 async fn thoughts_around_a_cut_streams_text_stay_with_the_part_they_follow() {
-    let updates = editor_updates_for(CONTINUED_THOUGHTS_PROMPT).await;
+    let turn = Turn::says("Hello wor")
+        .then(Turn::thinks("t1"))
+        .then(Turn::says("ld draft"))
+        .then(Turn::thinks("t2"))
+        .then(stopped_thinking("the reply was stopped", 7))
+        .then(Turn::says("ld!"))
+        .done();
+    let updates = editor_updates_for("the continuation thinks before and during", turn).await;
     assert_eq!(message_texts(&updates), ["Hello wor", CUT_NOTICE, "ld!"]);
     let thoughts = thought_texts(&updates);
     assert_eq!(thoughts[0], "t1");
@@ -548,7 +687,13 @@ async fn thoughts_around_a_cut_streams_text_stay_with_the_part_they_follow() {
 /// a message.
 #[tokio::test]
 async fn a_draft_split_by_a_thought_is_never_a_message() {
-    let updates = editor_updates_for(TEXT_THOUGHT_TEXT_REJECTED_PROMPT).await;
+    let turn = Turn::says("First.")
+        .then(Turn::thinks("hmm"))
+        .then(Turn::says("Second."))
+        .then(rejected())
+        .then(Turn::says("Final."))
+        .done();
+    let updates = editor_updates_for("text, a thought, text, rejected", turn).await;
     assert_eq!(message_texts(&updates), ["Final."]);
     let thoughts = thought_texts(&updates);
     assert!(thoughts[0].contains("First.Second."), "{thoughts:?}");

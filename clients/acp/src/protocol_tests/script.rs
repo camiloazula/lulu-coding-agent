@@ -156,6 +156,11 @@ impl Turn {
         Self::step(Step::Ask(Box::new(ask)))
     }
 
+    /// The turn stops before it finishes.
+    pub(super) fn incomplete(ending: agent::TurnIncomplete) -> Self {
+        Self::sends(AgentEvent::TurnIncomplete { ending })
+    }
+
     /// The run fails from `source`.
     pub(super) fn fails(source: AgentErrorSource, message: &str) -> Self {
         Self::sends(AgentEvent::Error {

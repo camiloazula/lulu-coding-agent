@@ -155,18 +155,33 @@ async fn an_incomplete_turn_shows_the_notice_not_its_narration() {
     }
 }
 
+/// A turn that thinks in pieces, says what it will do, reads, thinks again
+/// and answers: each message its chunks carry an id of.
+fn messages() -> Turn {
+    let read = Call::new("read", json!({ "path": "a.rs" }), "call_m")
+        .returning(&json!({ "code": "ok", "summary": "FILE a.rs" }).to_string());
+    Turn::thinks("Where ")
+        .then(Turn::thinks("is it?"))
+        .then(Turn::says("Let me read it."))
+        .then(Turn::calls(&read))
+        .then(Turn::thinks("There "))
+        .then(Turn::thinks("it is."))
+        .then(Turn::says("It returns 42."))
+        .done()
+}
+
 /// Every chunk of a live turn names its message (`messageId`): the pieces
 /// of one thought share it, and the answer, each thought and the footer are
 /// messages of their own.
 #[tokio::test]
 async fn a_live_turns_chunks_name_their_messages() {
     let ((), harness) = run(
-        Script::new(),
+        Script::new().on("think, read, think and answer", messages()),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
             let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-            prompt(&cx, &sid, MESSAGES_PROMPT).await
+            prompt(&cx, &sid, "think, read, think and answer").await
         },
     )
     .await;
