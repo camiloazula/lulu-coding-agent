@@ -191,11 +191,11 @@ mod tests {
             JobBoard::of(&states.get(id))
                 .register(&run, "sleep 300 & sleep 300", JobOrigin::Explicit, "run-1")
                 .expect("no job yet");
-            run
+            (run, group)
         };
         let states = SessionStates::default();
-        let gone = start(&states, "a");
-        let kept = start(&states, "b");
+        let (gone, gone_group) = start(&states, "a");
+        let (kept, kept_group) = start(&states, "b");
 
         states.end_jobs_of("a");
         tokio::time::timeout(std::time::Duration::from_secs(10), async {
@@ -204,7 +204,12 @@ mod tests {
             }
         })
         .await
-        .expect("the killed job is over");
+        .unwrap_or_else(|_| {
+            panic!(
+                "the killed job is over; its group holds:\n{}",
+                members_of(gone_group)
+            )
+        });
         assert!(!kept.is_done());
 
         states.end_jobs();
@@ -214,6 +219,34 @@ mod tests {
             }
         })
         .await
-        .expect("the other job is over too");
+        .unwrap_or_else(|_| {
+            panic!(
+                "the other job is over too; its group holds:\n{}",
+                members_of(kept_group)
+            )
+        });
+    }
+
+    /// The rows `ps` gives for the processes of `group`, under its heading:
+    /// a live `sleep` (the kill missed it) reads apart from a zombie (`Z`,
+    /// killed and not reaped).
+    fn members_of(group: Option<i32>) -> String {
+        let Some(group) = group else {
+            return "(no group)".to_owned();
+        };
+        let Ok(listed) = std::process::Command::new("ps")
+            .args(["-axo", "pid,ppid,pgid,stat,command"])
+            .output()
+        else {
+            return "(ps did not run)".to_owned();
+        };
+        let group = group.to_string();
+        String::from_utf8_lossy(&listed.stdout)
+            .lines()
+            .enumerate()
+            .filter(|(row, line)| *row == 0 || line.split_whitespace().nth(2) == Some(&group))
+            .map(|(_, line)| line)
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 }

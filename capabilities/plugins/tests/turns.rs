@@ -1519,14 +1519,22 @@ async fn a_bundle_turn_relays_a_slow_hooks_word_and_its_end() {
     };
     bundle.run_turn(request, Some(events)).await.unwrap();
 
-    let mut order = Vec::new();
+    // The events in order, and every event by its kind, said on a mismatch.
+    let (mut order, mut every) = (Vec::new(), Vec::new());
     while let Ok(event) = seen.try_recv() {
-        match event {
-            RunEvent::ToolStart { .. } => order.push("start".to_owned()),
-            RunEvent::HookRunning { label } => order.push(format!("hook {label:?}")),
-            RunEvent::ToolEnd { .. } => order.push("end".to_owned()),
-            _ => {}
-        }
+        let named = match &event {
+            RunEvent::ToolStart { .. } => Some("start".to_owned()),
+            RunEvent::HookRunning { label } => Some(format!("hook {label:?}")),
+            RunEvent::ToolEnd { .. } => Some("end".to_owned()),
+            _ => None,
+        };
+        every.push(named.clone().unwrap_or_else(|| {
+            format!("{event:?}")
+                .chars()
+                .take_while(char::is_ascii_alphanumeric)
+                .collect()
+        }));
+        order.extend(named);
     }
     assert_eq!(
         order,
@@ -1535,7 +1543,8 @@ async fn a_bundle_turn_relays_a_slow_hooks_word_and_its_end() {
             "hook Some(\"Checking the call\")",
             "hook None",
             "end"
-        ]
+        ],
+        "every event, in order: {every:?}"
     );
 }
 
