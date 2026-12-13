@@ -4,7 +4,7 @@
 //! agent's `@`-expansion and the CLI composer need.
 //!
 //! Kept here — the shared runtime substrate both frontends and the agent
-//! already depend on (beside [`crate::spill`] / [`crate::workspace_fs`]) —
+//! already depend on (beside `spill` / [`crate::workspace_fs`]) —
 //! rather than in the orchestrator, so a frontend never reaches into the
 //! `agent` crate for what is a pure path → [`Part::Image`] conversion.
 

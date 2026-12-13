@@ -5,7 +5,6 @@
 // crate writes it: the contract's own argument type derives `ToolArgs` here.
 extern crate self as capabilities_core;
 
-pub mod attach;
 pub mod budget;
 mod canonical_tool;
 mod capability;
@@ -45,7 +44,6 @@ pub mod spill;
 mod status;
 mod turn_frozen;
 mod working_set;
-pub mod workspace_fs;
 
 pub use canonical_tool::{
     advertise_result_range, check_results, decide_claims, is_plain_name, owner_of,
@@ -139,6 +137,7 @@ pub use working_set::{
     ChangeEvent, ChangeKind, ChangedFile, FileSides, Outside, RevertPlan, WorkingSet,
     WorkingSetError, REVERT_CALL,
 };
+pub use workspace_files::{attach, workspace_fs};
 
 #[cfg(test)]
 mod tests;
