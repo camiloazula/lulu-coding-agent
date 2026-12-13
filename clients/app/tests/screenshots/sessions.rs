@@ -451,9 +451,9 @@ pub(crate) fn empty_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     wait_for(&mut cx, rig.handle, "the lists and the starters", |cx| {
         cx.update(|cx| {
             let shell = rig.shell.read(cx);
-            shell.groups().len() == 2
-                && shell.groups()[0].saved.len() == 3
-                && shell.groups()[1].saved.len() == 2
+            shell.lists().groups().len() == 2
+                && shell.lists().groups()[0].saved.len() == 3
+                && shell.lists().groups()[1].saved.len() == 2
                 && rig.sessions[0].read(cx).starters.chips.len() == 1
         })
     });
@@ -1420,7 +1420,7 @@ pub(crate) fn then_two_workspaces(
             "the new workspace is in front"
         );
         assert_eq!(
-            shell.read(cx).groups().len(),
+            shell.read(cx).lists().groups().len(),
             2,
             "two workspaces in the sidebar"
         );
@@ -1482,6 +1482,7 @@ pub(crate) fn then_two_workspaces(
         cx.update(|cx| {
             shell
                 .read(cx)
+                .lists()
                 .groups()
                 .get(1)
                 .is_some_and(|group| group.saved.iter().any(|row| row.title == "slow answer two"))

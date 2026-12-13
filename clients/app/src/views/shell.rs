@@ -20,6 +20,7 @@ mod archiving;
 mod arranging;
 mod closing;
 mod git;
+mod lists;
 mod menu_layer;
 mod pinning;
 mod project;
@@ -36,6 +37,7 @@ pub use announce::Announcements;
 pub use arranging::Dock;
 pub use closing::PendingClose;
 pub use git::GitReads;
+pub use lists::SessionLists;
 pub(super) use menu_layer::layer as menu_layer;
 pub use project::ProjectDialogs;
 pub use recent::FrontHistory;
@@ -73,7 +75,7 @@ use self::trees::Place;
 use super::{settings, sidebar, strip, toast, Link, Tab, Workspace};
 use crate::bridge::Bridge;
 use crate::clock::Clock;
-use crate::directory::{self, Group, GroupBy, Open, State};
+use crate::directory::{self, Group, Open, State};
 use crate::fleet::{Fleet, Started};
 use crate::history::Way;
 use crate::keymap::{self, Act, Do};
@@ -194,7 +196,8 @@ enum Starting {
 /// The window's root view.
 pub struct Shell {
     env: Option<Env>,
-    groups: Vec<Group>,
+    /// What the sidebar lists, and how (see [`lists`]).
+    lists: SessionLists,
     open: Vec<Slot>,
     front: usize,
     next_key: u64,
@@ -207,24 +210,9 @@ pub struct Shell {
     carries: HashMap<Starting, welcome::Carry>,
     /// How many times each workspace (by its folder, resolved) was closed.
     closed: HashMap<PathBuf, u64>,
-    /// Which list the column shows (see [`directory::View`]).
-    view: directory::View,
-    /// How the column groups the sessions, kept between launches: what the
-    /// column goes back to from the Archived view.
-    group_by: GroupBy,
-    /// The By time view's day groups whose fold is open. Not kept.
-    unfolded_days: HashSet<sessions::Age>,
-    /// The Pinned section is collapsed to its heading. Kept between launches.
-    pinned_collapsed: bool,
     /// The sessions that were in front, by the keys of their slots (see
     /// [`recent`]).
     history: FrontHistory,
-    /// Sessions on their way between the lists (being archived or restored):
-    /// a list read meanwhile leaves them out, so a row does not come back for
-    /// the moment between the read and the change.
-    moving: HashSet<String>,
-    /// Which reads of the lists are current (see [`directory::Fence`]).
-    fence: directory::Fence,
     /// Worktrees (workspace, name) whose sessions closed with nothing saved,
     /// until their agents are stopped and `trees::abandon_all` settles them.
     abandoning: Vec<(PathBuf, String)>,
@@ -344,8 +332,8 @@ impl Shell {
             zoomed: 0,
             moved: 0,
             size: kept.size,
+            lists: SessionLists::new(groups, &kept),
             env,
-            groups,
             open: Vec::new(),
             front: 0,
             next_key: 1,
@@ -353,13 +341,7 @@ impl Shell {
             starting: HashSet::new(),
             carries: HashMap::new(),
             closed: HashMap::new(),
-            view: directory::View::of(kept.group_by),
-            group_by: kept.group_by,
-            unfolded_days: HashSet::new(),
-            pinned_collapsed: kept.pinned_collapsed,
             history: FrontHistory::default(),
-            moving: HashSet::new(),
-            fence: directory::Fence::default(),
             git: GitReads::new(),
             abandoning: Vec::new(),
             closing: PendingClose::default(),
@@ -394,7 +376,7 @@ impl Shell {
         let (path, rows) = workspace.read_with(cx, |ws, _| {
             (ws.folder().to_path_buf(), ws.scripted_rows().to_vec())
         });
-        this.group_at(&path).saved = rows;
+        this.lists.group_at(&path, this.env.as_ref()).saved = rows;
         this.adopt(workspace, path, window, cx);
         this
     }
@@ -408,7 +390,7 @@ impl Shell {
     /// for a scripted window, whose sidebar is not read from the memory
     /// capability.
     pub fn set_saved(&mut self, path: &Path, rows: Vec<SessionRow>, branch: Option<String>) {
-        let group = self.group_at(path);
+        let group = self.lists.group_at(path, self.env.as_ref());
         group.saved = rows;
         group.branch = branch;
     }
@@ -416,7 +398,7 @@ impl Shell {
     /// List `path`'s archived sessions; for a scripted window, as
     /// [`Self::set_saved`].
     pub fn set_archived(&mut self, path: &Path, rows: Vec<SessionRow>) {
-        self.group_at(path).archived = rows;
+        self.lists.group_at(path, self.env.as_ref()).archived = rows;
     }
 
     /// Hold the clocks still, so a render reads the same on every run.
@@ -473,13 +455,13 @@ impl Shell {
     pub fn front_group(&self) -> Option<&Group> {
         self.open
             .get(self.front)
-            .and_then(|slot| self.groups.get(slot.group))
+            .and_then(|slot| self.lists.groups.get(slot.group))
     }
 
-    /// The workspaces in the sidebar.
+    /// What the sidebar lists, and how.
     #[must_use]
-    pub fn groups(&self) -> &[Group] {
-        &self.groups
+    pub const fn lists(&self) -> &SessionLists {
+        &self.lists
     }
 
     /// What was announced of the sessions not in front.
@@ -620,12 +602,6 @@ impl Shell {
         self.moved
     }
 
-    /// Which list the column shows.
-    #[must_use]
-    pub fn view(&self) -> directory::View {
-        self.view
-    }
-
     // -- the sidebar's place ---------------------------------------------
 
     /// Where the sidebar is and how wide.
@@ -708,18 +684,9 @@ impl Shell {
     /// between moving over by one. The open sessions' places follow it; an
     /// agent on its way is named by its folder, not its place.
     pub fn move_workspace(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
-        let count = self.groups.len();
-        if from == to || from >= count || to >= count {
+        let Some(place) = self.lists.move_group(from, to) else {
             return;
-        }
-        let place = |at: usize| match at {
-            at if at == from => to,
-            at if from < to && (from + 1..=to).contains(&at) => at - 1,
-            at if to < from && (to..from).contains(&at) => at + 1,
-            at => at,
         };
-        let group = self.groups.remove(from);
-        self.groups.insert(to, group);
         for slot in &mut self.open {
             slot.group = place(slot.group);
         }
@@ -791,7 +758,8 @@ impl Shell {
     /// loaded.
     pub(super) fn all_entries(&self, cx: &App) -> Vec<(usize, Vec<directory::Entry>)> {
         let opens = self.opens(cx);
-        self.groups
+        self.lists
+            .groups
             .iter()
             .enumerate()
             .map(|(at, group)| {
@@ -815,6 +783,7 @@ impl Shell {
     pub(super) fn sidebar(&self, cx: &App) -> Sidebar {
         let all = self.all_entries(cx);
         let names: Vec<&str> = self
+            .lists
             .groups
             .iter()
             .map(|group| group.name.as_str())
@@ -827,11 +796,11 @@ impl Shell {
             all.iter()
                 .map(|(at, entries)| (*at, names[*at], entries.as_slice())),
         );
-        let days = if self.time_shown() {
+        let days = if self.lists.time_shown() {
             directory::by_time(
                 all.iter()
                     .map(|(at, entries)| (*at, names[*at], entries.as_slice())),
-                &self.unfolded_days,
+                self.lists.unfolded_days(),
                 self.clock.now_utc(),
                 self.clock.zone(),
             )
@@ -840,7 +809,12 @@ impl Shell {
         };
         let groups = all
             .into_iter()
-            .map(|(at, entries)| (at, directory::listing(entries, self.groups[at].show_all)))
+            .map(|(at, entries)| {
+                (
+                    at,
+                    directory::listing(entries, self.lists.groups[at].show_all),
+                )
+            })
             .collect();
         Sidebar {
             needs,
@@ -848,21 +822,6 @@ impl Shell {
             groups,
             days,
         }
-    }
-
-    /// The Archived view: the open workspaces' archived sessions by time.
-    pub(super) fn archived_view(&self) -> Vec<(sessions::Age, Vec<directory::ArchivedRow>)> {
-        let names: Vec<&str> = self
-            .groups
-            .iter()
-            .map(|group| group.name.as_str())
-            .collect();
-        directory::archived(
-            self.groups
-                .iter()
-                .enumerate()
-                .map(|(at, group)| (at, names[at], group.archived.as_slice())),
-        )
     }
 
     /// The row that `wanted` accepts, with the workspace it is listed under,
@@ -895,40 +854,33 @@ impl Shell {
     /// `▸ N more` or `▾ Show fewer`: the workspace at `at` lists every session,
     /// or the newest few. Not kept between launches.
     pub fn toggle_fold(&mut self, at: usize, cx: &mut Context<Self>) {
-        let Some(group) = self.groups.get_mut(at) else {
-            return;
-        };
-        group.show_all = !group.show_all;
-        cx.notify();
+        if self.lists.toggle_fold(at) {
+            cx.notify();
+        }
     }
 
     /// The workspace at `at` collapses to its header (its rows and its fold
     /// row are not drawn), or opens again. Kept between launches.
     pub fn toggle_collapse(&mut self, at: usize, cx: &mut Context<Self>) {
-        let Some(group) = self.groups.get_mut(at) else {
-            return;
-        };
-        group.collapsed = !group.collapsed;
-        self.keep_soon(cx);
-        cx.notify();
+        if self.lists.toggle_collapse(at) {
+            self.keep_soon(cx);
+            cx.notify();
+        }
     }
 
     /// Collapse the workspace at `at` to its header, or open it again, as the
     /// keyboard's `←` and `→` on its header do; nothing when it is so already.
     pub fn set_collapsed(&mut self, at: usize, collapsed: bool, cx: &mut Context<Self>) {
-        if self
-            .groups
-            .get(at)
-            .is_some_and(|group| group.collapsed != collapsed)
-        {
-            self.toggle_collapse(at, cx);
+        if self.lists.set_collapsed(at, collapsed) {
+            self.keep_soon(cx);
+            cx.notify();
         }
     }
 
     /// The Pinned section collapses to its heading, or opens again. Kept
     /// between launches.
     pub fn toggle_pinned_collapse(&mut self, cx: &mut Context<Self>) {
-        self.pinned_collapsed = !self.pinned_collapsed;
+        self.lists.toggle_pinned_collapse();
         self.keep_soon(cx);
         cx.notify();
     }
@@ -936,23 +888,16 @@ impl Shell {
     /// Collapse the Pinned section, or open it, as `←` and `→` on its heading
     /// do; nothing when it is so already.
     pub fn set_pinned_collapsed(&mut self, collapsed: bool, cx: &mut Context<Self>) {
-        if self.pinned_collapsed != collapsed {
-            self.toggle_pinned_collapse(cx);
+        if self.lists.set_pinned_collapsed(collapsed) {
+            self.keep_soon(cx);
+            cx.notify();
         }
-    }
-
-    /// Whether the Pinned section is collapsed to its heading.
-    #[must_use]
-    pub const fn pinned_collapsed(&self) -> bool {
-        self.pinned_collapsed
     }
 
     /// `▸ N more` or `▾ Show fewer` on a day group of the By time view. Not
     /// kept between launches.
     pub fn toggle_day(&mut self, age: sessions::Age, cx: &mut Context<Self>) {
-        if !self.unfolded_days.remove(&age) {
-            self.unfolded_days.insert(age);
-        }
+        self.lists.toggle_day(age);
         cx.notify();
     }
 
@@ -964,21 +909,6 @@ impl Shell {
         self.open
             .iter()
             .position(|slot| slot.ws.read(cx).current.as_deref() == Some(id))
-    }
-
-    /// The place of the group for `path`, added if it is new. It resolves the
-    /// path, once: this is for a folder just chosen or met, never for drawing.
-    fn group_index(&mut self, path: &Path) -> usize {
-        directory::position(&self.groups, path).unwrap_or_else(|| {
-            let global = global_of(self.env.as_ref());
-            self.groups.push(Group::new(path.to_path_buf(), &global));
-            self.groups.len() - 1
-        })
-    }
-
-    fn group_at(&mut self, path: &Path) -> &mut Group {
-        let at = self.group_index(path);
-        &mut self.groups[at]
     }
 
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
@@ -1007,7 +937,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> usize {
-        let group = self.group_index(&path);
+        let group = self.lists.group_index(&path, self.env.as_ref());
         let key = self.next_key;
         self.next_key += 1;
         let weak = cx.weak_entity();
@@ -1017,9 +947,12 @@ impl Shell {
         let restore = self.pane_to_restore.take();
         // ...and a workspace collapsed at the last quit stays so, even when
         // the session this launch opens in front is in it, as does Pinned.
-        let launch_collapse = restore
-            .is_some()
-            .then(|| (self.groups[group].collapsed, self.pinned_collapsed));
+        let launch_collapse = restore.is_some().then(|| {
+            (
+                self.lists.groups[group].collapsed,
+                self.lists.pinned_collapsed(),
+            )
+        });
         ws.update(cx, |ws, cx| {
             ws.shell = Some(weak);
             if let Some(width) = pane {
@@ -1048,8 +981,8 @@ impl Shell {
         let at = self.open.len() - 1;
         self.switch_to(at, window, cx);
         if let Some((collapsed, pinned)) = launch_collapse {
-            self.groups[group].collapsed = collapsed;
-            self.pinned_collapsed = pinned;
+            self.lists.groups[group].collapsed = collapsed;
+            self.lists.set_pinned_collapsed(pinned);
         }
         self.refresh_groups(cx);
         self.refresh_git(cx);
@@ -1088,16 +1021,18 @@ impl Shell {
         if let Some(id) = &id {
             self.unfold_for(id, cx);
         }
-        let pinned = id.is_some_and(|id| self.is_pinned(&id));
-        if !self.time_shown() && !pinned {
-            self.reveal_group(self.open[at].group);
+        let pinned = id.is_some_and(|id| self.lists.is_pinned(&id));
+        if !self.lists.time_shown() && !pinned {
+            self.lists.reveal_group(self.open[at].group);
         }
         self.keep_soon(cx);
         self.refocus = true;
         self.sync_looking(cx);
         // What was saved while this session was behind: its tray follows.
         if let Some(env) = &self.env {
-            let config = env.saver.config_in(&self.groups[self.open[at].group].key);
+            let config = env
+                .saver
+                .config_in(&self.lists.groups[self.open[at].group].key);
             self.open[at].ws.update(cx, |ws, cx| {
                 ws.facts.set_config(config);
                 cx.notify();
@@ -1167,11 +1102,8 @@ impl Shell {
     /// open (a folder is asked for then).
     #[must_use]
     pub fn new_session_folder(&self, _cx: &App) -> Option<PathBuf> {
-        // The workspace's, never a worktree's: a session in a worktree is
-        // listed under its workspace and the next one starts there.
-        self.front_group()
-            .or_else(|| self.groups.first())
-            .map(|group| group.path.clone())
+        let front = self.open.get(self.front).map(|slot| slot.group);
+        self.lists.new_session_folder(front)
     }
 
     /// The branch the strip shows (`app.md` §5): the front session's own, a
@@ -1181,7 +1113,7 @@ impl Shell {
         let slot = self.open.get(self.front)?;
         match &slot.tree {
             Some(tree) => tree.branch.clone(),
-            None => self.groups.get(slot.group)?.branch.clone(),
+            None => self.lists.groups.get(slot.group)?.branch.clone(),
         }
     }
 
@@ -1222,7 +1154,7 @@ impl Shell {
         // The folder it was saved in: a listed session says so (a session in a
         // worktree is listed under its workspace and starts in the worktree);
         // one found by search may be in a workspace not listed yet.
-        let known = self.groups.iter().find_map(|group| {
+        let known = self.lists.groups.iter().find_map(|group| {
             group
                 .saved
                 .iter()
@@ -1489,7 +1421,7 @@ impl Shell {
 
     /// Add `path` to the sidebar and put a session in it in front.
     pub fn open_workspace(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        let group = self.group_index(&path);
+        let group = self.lists.group_index(&path, self.env.as_ref());
         self.refresh_groups(cx);
         let there = self.open.iter().position(|slot| slot.group == group);
         match there {
@@ -1665,16 +1597,16 @@ impl Shell {
                 found.push((folder.to_path_buf(), workspace.map(Path::to_path_buf)));
             }
         };
-        for group in &self.groups {
+        for group in &self.lists.groups {
             add(&group.path, None);
         }
-        for group in &self.groups {
+        for group in &self.lists.groups {
             for tree in group.saved.iter().filter_map(|row| row.tree.as_ref()) {
                 add(&tree.folder, Some(&group.path));
             }
         }
         for slot in &self.open {
-            if let (Some(tree), Some(group)) = (&slot.tree, self.groups.get(slot.group)) {
+            if let (Some(tree), Some(group)) = (&slot.tree, self.lists.groups.get(slot.group)) {
                 add(&tree.folder, Some(&group.path));
             }
         }
@@ -1698,7 +1630,12 @@ impl Shell {
     pub fn git_folder_of(&self, at: usize) -> Option<PathBuf> {
         let slot = self.open.get(at)?;
         slot.tree.as_ref().map_or_else(
-            || self.groups.get(slot.group).map(|group| group.path.clone()),
+            || {
+                self.lists
+                    .groups
+                    .get(slot.group)
+                    .map(|group| group.path.clone())
+            },
             |tree| Some(tree.folder.clone()),
         )
     }
@@ -1806,7 +1743,8 @@ impl Shell {
 
     /// What the search lists ([`Search::results`]).
     pub(in crate::views) fn results(&self, _cx: &App) -> Vec<Hit> {
-        self.search.results(&self.groups, self.clock.now_utc())
+        self.search
+            .results(&self.lists.groups, self.clock.now_utc())
     }
 
     /// Open a match: its session, at the turn that holds the words.
@@ -1860,132 +1798,14 @@ impl Shell {
     /// read of the store of their own.
     pub fn refresh_groups(&mut self, cx: &mut Context<Self>) {
         self.name_groups();
-        self.read_lists(false, cx);
-        if self.view == directory::View::Archived {
-            self.read_lists(true, cx);
+        let Some(env) = self.env.clone() else {
+            return;
+        };
+        self.lists.read(false, &env, self.clock, cx);
+        if self.lists.archived_shown() {
+            self.lists.read(true, &env, self.clock, cx);
         }
         self.refresh_branches(cx);
-    }
-
-    /// Read each workspace's sessions, those put away when `archived`, else
-    /// the others (`agent::sessions::listed` is the one place that tells
-    /// them). A result is dropped when a change was made since the read was
-    /// issued or a newer read of the list landed first ([`directory::Fence`]),
-    /// and leaves out the sessions on their way
-    /// between the lists. Every workspace's list comes from one read of the
-    /// store ([`sessions::lists`]), however many folders the sidebar has.
-    fn read_lists(&mut self, archived: bool, cx: &mut Context<Self>) {
-        let Some(env) = self.env.clone() else {
-            return;
-        };
-        if self.groups.is_empty() {
-            return;
-        }
-        let stamp = self.fence.issue();
-        let paths: Vec<PathBuf> = self.groups.iter().map(|group| group.path.clone()).collect();
-        let (memory, wanted) = (Arc::clone(&env.memory), paths.clone());
-        let listed = env
-            .bridge
-            .run(async move { sessions::lists(memory.as_ref(), &wanted, archived).await });
-        let clock = self.clock;
-        cx.spawn(async move |this, cx| {
-            let Ok(lists) = listed.await else {
-                return;
-            };
-            let (now, zone) = (clock.now_utc(), clock.zone());
-            let _ = this.update(cx, |shell, cx| {
-                let mut landed = false;
-                for (path, listed) in paths.iter().zip(lists) {
-                    if !shell.fence.lands(stamp, path, archived) {
-                        continue;
-                    }
-                    let Some(at) = directory::position(&shell.groups, path) else {
-                        continue;
-                    };
-                    let mut rows: Vec<SessionRow> = sessions::rows(listed, now, zone)
-                        .into_iter()
-                        .filter(|row| !shell.moving.contains(&row.id))
-                        .collect();
-                    // A worktree's branch is read apart (below): the one known
-                    // stays until the next reading.
-                    let known = if archived {
-                        &shell.groups[at].archived
-                    } else {
-                        &shell.groups[at].saved
-                    };
-                    sessions::carry_branches(known, &mut rows);
-                    if archived {
-                        shell.groups[at].archived = rows;
-                    } else {
-                        shell.groups[at].saved = rows;
-                    }
-                    landed = true;
-                }
-                if !landed {
-                    return;
-                }
-                if !archived {
-                    shell.share_pins(cx);
-                }
-                // A worktree that came into the list is read now, not at the
-                // next round.
-                shell.read_unread_git(cx);
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    /// Sessions are on their way between the lists, or being deleted: the
-    /// lists read meanwhile leave them out.
-    pub(super) fn begin_change(&mut self, ids: &[String]) {
-        self.moving.extend(ids.iter().cloned());
-    }
-
-    /// The change to `ids` is made: the reads issued before it are out of date
-    /// and the ones to come see it.
-    pub(super) fn end_change(&mut self, ids: &[String]) {
-        for id in ids {
-            self.moving.remove(id);
-        }
-        self.fence.settle();
-    }
-
-    /// Read each worktree's branch, those of the open sessions and those of
-    /// the saved rows, as the workspace-context capability does: a title
-    /// renames the branch and `git switch` changes it, neither of which the
-    /// window is told.
-    fn refresh_tree_branches(&mut self, cx: &mut Context<Self>) {
-        let Some(env) = self.env.clone() else {
-            return;
-        };
-        let mut folders: Vec<PathBuf> = self
-            .open
-            .iter()
-            .filter_map(|slot| slot.tree.as_ref())
-            .chain(
-                self.groups
-                    .iter()
-                    .flat_map(|group| group.saved.iter().chain(&group.archived))
-                    .filter_map(|row| row.tree.as_ref()),
-            )
-            .map(|tree| tree.folder.clone())
-            .collect();
-        folders.sort();
-        folders.dedup();
-        for folder in folders {
-            let wanted = folder.clone();
-            let read = env.bridge.run(async move {
-                lulu_sdk::capabilities::workspace_context::git_branch(&wanted).await
-            });
-            cx.spawn(async move |this, cx| {
-                let Ok(branch) = read.await else {
-                    return;
-                };
-                let _ = this.update(cx, |shell, cx| shell.set_tree_branch(&folder, branch, cx));
-            })
-            .detach();
-        }
     }
 
     /// The worktree at `folder` is on `branch` (none when `HEAD` is detached or
@@ -1996,55 +1816,54 @@ impl Shell {
         branch: Option<String>,
         cx: &mut Context<Self>,
     ) {
-        let mut changed = false;
-        let trees = self
-            .open
-            .iter_mut()
-            .filter_map(|slot| slot.tree.as_mut())
-            .chain(
-                self.groups
-                    .iter_mut()
-                    .flat_map(|group| group.saved.iter_mut().chain(group.archived.iter_mut()))
-                    .filter_map(|row| row.tree.as_mut()),
-            )
-            .filter(|tree| tree.folder == folder);
-        for tree in trees {
-            if tree.branch != branch {
-                tree.branch.clone_from(&branch);
-                changed = true;
-            }
-        }
-        if changed {
+        let open = self.open.iter_mut().filter_map(|slot| slot.tree.as_mut());
+        if self.lists.set_tree_branch(open, folder, branch) {
             cx.notify();
         }
     }
 
-    /// Read each workspace's branch as the workspace-context capability does.
-    fn refresh_branches(&mut self, cx: &mut Context<Self>) {
-        self.refresh_tree_branches(cx);
+    /// Read each workspace's branch, and each worktree's, as the
+    /// workspace-context capability does.
+    fn refresh_branches(&self, cx: &mut Context<Self>) {
         let Some(env) = self.env.clone() else {
             return;
         };
-        for group in &self.groups {
-            let path = group.path.clone();
-            let wanted = path.clone();
-            let read = env.bridge.run(async move {
-                lulu_sdk::capabilities::workspace_context::git_branch(&wanted).await
-            });
-            cx.spawn(async move |this, cx| {
-                let Ok(branch) = read.await else {
-                    return;
-                };
-                let _ = this.update(cx, |shell, cx| {
-                    if let Some(at) = directory::position(&shell.groups, &path) {
-                        if shell.groups[at].branch != branch {
-                            shell.groups[at].branch = branch;
-                            cx.notify();
-                        }
-                    }
-                });
-            })
-            .detach();
+        let open = self.open.iter().filter_map(|slot| slot.tree.as_ref());
+        self.lists.refresh_branches(open, &env, cx);
+    }
+
+    // -- pins --------------------------------------------------------------
+
+    /// Pin the saved session `id` (`pinned`), or take its pin off: the row
+    /// moves at once, and the lists are read again once the pin is made (see
+    /// [`pinning`]).
+    pub fn pin_session(&mut self, id: &str, pinned: bool, cx: &mut Context<Self>) {
+        pinning::mark(&mut self.lists.groups, id, pinned);
+        self.share_pins(cx);
+        cx.notify();
+        let Some(env) = self.env.clone() else {
+            return;
+        };
+        self.lists.pin(id, pinned, &env, cx);
+    }
+
+    /// The palette's Pin and Unpin: the session in front, or, with nothing
+    /// saved yet, the SDK's words to send a message first.
+    pub fn pin_front(&mut self, pinned: bool, cx: &mut Context<Self>) {
+        let id = self.front().and_then(|ws| ws.read(cx).current.clone());
+        match id {
+            Some(id) => self.pin_session(&id, pinned, cx),
+            None => self.say(agent::present::PIN_NOTHING_SAVED, cx),
+        }
+    }
+
+    /// Hand each open session whether it is pinned, as the lists say now:
+    /// what its palette offers (Pin, Unpin, or nothing before it is saved).
+    pub(super) fn share_pins(&self, cx: &mut Context<Self>) {
+        for slot in &self.open {
+            let id = slot.ws.read(cx).current.clone();
+            let pinned = id.and_then(|id| self.lists.pin_state(&id));
+            slot.ws.update(cx, |ws, cx| ws.set_pinned(pinned, cx));
         }
     }
 
@@ -2149,15 +1968,21 @@ impl Shell {
             pane_tab,
             sidebar_hidden: self.dock.is_hidden(),
             sidebar_width: self.dock.kept_width(),
-            workspaces: self.groups.iter().map(|group| group.path.clone()).collect(),
+            workspaces: self
+                .lists
+                .groups
+                .iter()
+                .map(|group| group.path.clone())
+                .collect(),
             collapsed: self
+                .lists
                 .groups
                 .iter()
                 .filter(|group| group.collapsed)
                 .map(|group| group.path.clone())
                 .collect(),
-            pinned_collapsed: self.pinned_collapsed,
-            group_by: self.group_by,
+            pinned_collapsed: self.lists.pinned_collapsed(),
+            group_by: self.lists.group_by(),
         };
         if state != self.kept {
             // Written off the window's thread: the home may be on a slow

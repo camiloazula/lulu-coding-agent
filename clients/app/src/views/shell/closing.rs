@@ -332,7 +332,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Vec<tokio::sync::mpsc::Sender<agent::AgentOp>> {
         let group = self.open[at].group;
-        let path = self.groups[group].path.clone();
+        let path = self.lists.groups[group].path.clone();
         let stops = self.take_slots(&[at], window, cx);
         // The window is never left with no session while it has a workspace.
         if self.open.is_empty() {
@@ -347,7 +347,7 @@ impl Shell {
     /// Close the workspace listed at `group` and every session open in it:
     /// at once when none is running or waiting, else after you say so.
     pub fn close_workspace(&mut self, group: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(found) = self.groups.get(group) else {
+        let Some(found) = self.lists.groups.get(group) else {
             return;
         };
         let key = found.key.clone();
@@ -425,7 +425,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(group) = crate::directory::position_of(&self.groups, key) else {
+        let Some(group) = crate::directory::position_of(&self.lists.groups, key) else {
             return;
         };
         let here: Vec<usize> = self
@@ -437,7 +437,7 @@ impl Shell {
             .collect();
         let stops = self.take_slots(&here, window, cx);
         *self.closed.entry(key.to_path_buf()).or_default() += 1;
-        self.groups.remove(group);
+        self.lists.groups.remove(group);
         for slot in &mut self.open {
             if slot.group > group {
                 slot.group -= 1;
@@ -445,7 +445,7 @@ impl Shell {
         }
         self.stop_agents(stops, Some(key.to_path_buf()), cx);
         if self.open.is_empty() {
-            match self.groups.first().map(|group| group.path.clone()) {
+            match self.lists.groups.first().map(|group| group.path.clone()) {
                 Some(path) => self.start_empty_in(path, window, cx),
                 None => cx.notify(),
             }

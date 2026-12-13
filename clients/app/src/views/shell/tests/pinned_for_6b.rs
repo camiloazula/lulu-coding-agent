@@ -45,6 +45,7 @@ fn a_menu_on_a_workspace_keeps_its_place_when_one_above_closes(cx: &mut TestAppC
     let paths = |cx: &mut TestAppContext| {
         opened.read(cx, |shell, _| {
             shell
+                .lists()
                 .groups()
                 .iter()
                 .map(|group| group.path.clone())

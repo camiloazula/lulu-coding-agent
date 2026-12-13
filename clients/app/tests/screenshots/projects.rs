@@ -299,7 +299,7 @@ pub(crate) fn the_acts_reach_the_dialog(mut cx: HeadlessAppContext) {
     assert_eq!(draft(&mut cx, &rig), None, "saved and gone");
     let name = cx.update(|cx| {
         let shell = rig.shell.read(cx);
-        shell.groups()[0].name.clone()
+        shell.lists().groups()[0].name.clone()
     });
     assert_eq!(name, "lulu", "the workspace is named by its project");
     assert_eq!(
@@ -519,7 +519,7 @@ pub(crate) fn a_save_reaches_the_file_the_sidebar_and_new_agents(mut cx: Headles
         (name.as_str(), 2)
     );
     assert_eq!(
-        cx.update(|cx| shell.read(cx).groups()[0].name.clone()),
+        cx.update(|cx| shell.read(cx).lists().groups()[0].name.clone()),
         name,
         "the workspace is named by its project"
     );
@@ -556,7 +556,7 @@ pub(crate) fn a_save_reaches_the_file_the_sidebar_and_new_agents(mut cx: Headles
         up(cx).is_none()
             && cx.update(|cx| {
                 let shell = shell.read(cx);
-                lulu_app::directory::position(shell.groups(), &other).is_some()
+                lulu_app::directory::position(shell.lists().groups(), &other).is_some()
                     && shell
                         .front()
                         .is_some_and(|ws| ws.read(cx).folder() == other)
@@ -703,7 +703,7 @@ pub(crate) fn open_project_writes_a_record_only_when_one_is_asked_for(mut cx: He
     assert_eq!(bytes(), before, "no config was written");
     assert!(!on_disk(&file, &plain).defined, "an implicit project");
     assert_eq!(
-        cx.update(|cx| lulu_app::directory::position(live.shell.read(cx).groups(), &plain)),
+        cx.update(|cx| lulu_app::directory::position(live.shell.read(cx).lists().groups(), &plain)),
         Some(1),
         "in the sidebar"
     );
@@ -725,8 +725,8 @@ pub(crate) fn open_project_writes_a_record_only_when_one_is_asked_for(mut cx: He
     assert_eq!(
         cx.update(|cx| {
             let shell = live.shell.read(cx);
-            let at = lulu_app::directory::position(shell.groups(), &named).unwrap();
-            shell.groups()[at].name.clone()
+            let at = lulu_app::directory::position(shell.lists().groups(), &named).unwrap();
+            shell.lists().groups()[at].name.clone()
         }),
         saved.name,
         "the sidebar names it by its project"

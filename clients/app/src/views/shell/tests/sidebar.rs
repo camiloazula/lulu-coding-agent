@@ -245,7 +245,7 @@ fn rename_begins_in_the_row_and_ends_on_enter_or_blur(cx: &mut TestAppContext) {
         renaming(cx),
         Some(("s3".to_string(), false, "Three".to_string()))
     );
-    assert!(!opened.read(cx, |shell, _| shell.groups()[0].collapsed));
+    assert!(!opened.read(cx, |shell, _| shell.lists().groups()[0].collapsed));
     // `⏎` saves the words: the row says them at once.
     opened.update(cx, |shell, window, cx| {
         let input = shell.rows().renaming().unwrap().input.clone();

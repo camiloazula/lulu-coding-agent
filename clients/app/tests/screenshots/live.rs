@@ -314,7 +314,7 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
             let state = ws.read(cx);
             !state.conversation.running()
                 && state.current.is_some()
-                && !shell.read(cx).groups()[0].saved.is_empty()
+                && !shell.read(cx).lists().groups()[0].saved.is_empty()
         });
         if done {
             break;
@@ -348,7 +348,7 @@ pub(crate) fn turn(mut cx: HeadlessAppContext, out_dir: PathBuf) {
                 .any(|block| matches!(block, Block::Stats { .. })),
             "the turn's footer"
         );
-        let saved = &shell.read(cx).groups()[0].saved;
+        let saved = &shell.read(cx).lists().groups()[0].saved;
         assert_eq!(
             saved[0].title, "say hello",
             "the saved session is listed under its first message"

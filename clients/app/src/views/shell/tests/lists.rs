@@ -30,6 +30,7 @@ fn closing_a_workspace_moves_the_places_of_the_sessions_after_it(cx: &mut TestAp
     let paths = |cx: &mut TestAppContext| {
         opened.read(cx, |shell, _| {
             shell
+                .lists()
                 .groups()
                 .iter()
                 .map(|group| group.path.clone())
@@ -57,23 +58,26 @@ fn a_read_issued_before_a_change_does_not_land(cx: &mut TestAppContext) {
     let folder = opened.folders[0].clone();
     let ids = ["s1".to_string()];
     opened.update(cx, |shell, _, _| {
-        let before = shell.fence.issue();
-        shell.begin_change(&ids);
-        assert!(shell.moving.contains("s1"), "on its way between the lists");
-        let during = shell.fence.issue();
-        shell.end_change(&ids);
-        assert!(shell.moving.is_empty());
-        let after = shell.fence.issue();
-        assert!(!shell.fence.lands(before, &folder, false));
-        assert!(!shell.fence.lands(during, &folder, false));
-        assert!(shell.fence.lands(after, &folder, false));
+        let before = shell.lists.fence().issue();
+        shell.lists.begin_change(&ids);
+        assert!(
+            shell.lists.moving().contains("s1"),
+            "on its way between the lists"
+        );
+        let during = shell.lists.fence().issue();
+        shell.lists.end_change(&ids);
+        assert!(shell.lists.moving().is_empty());
+        let after = shell.lists.fence().issue();
+        assert!(!shell.lists.fence().lands(before, &folder, false));
+        assert!(!shell.lists.fence().lands(during, &folder, false));
+        assert!(shell.lists.fence().lands(after, &folder, false));
         // A read issued before one that landed does not land over it, on the
         // same list; the archived list is another.
-        let newer = shell.fence.issue();
-        let newest = shell.fence.issue();
-        assert!(shell.fence.lands(newest, &folder, false));
-        assert!(!shell.fence.lands(newer, &folder, false));
-        assert!(shell.fence.lands(newer, &folder, true));
+        let newer = shell.lists.fence().issue();
+        let newest = shell.lists.fence().issue();
+        assert!(shell.lists.fence().lands(newest, &folder, false));
+        assert!(!shell.lists.fence().lands(newer, &folder, false));
+        assert!(shell.lists.fence().lands(newer, &folder, true));
     });
 }
 

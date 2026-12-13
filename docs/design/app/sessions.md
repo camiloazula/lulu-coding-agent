@@ -172,13 +172,14 @@ What the app adds is running several at once:
   while the Archived view is shown. Reads of the lists are not ordered on the
   bridge, so each is stamped when it is issued and a change (an archive, a
   restore, a delete) makes every read issued before it out of date
-  (`directory::Fence`: its result is dropped); a session being changed,
-  `Shell::moving`, is left out of a list read meanwhile, so no row comes back
+  (`directory::Fence`: its result is dropped); a session being changed
+  (`SessionLists::begin_change`, in `views/shell/lists.rs`, which holds the
+  groups, the view and the folds) is left out of a list read meanwhile, so no row comes back
   for a frame; `directory::archived` is the
   Archived view's list by time (`directory::View` says which view the column
   shows, `directory::GroupBy` how the sessions are grouped, the part of it that
   is kept), `directory::by_time` the By time view's day groups
-  (`directory::Day`, folded at six each, `Shell::unfolded_days` the open ones;
+  (`directory::Day`, folded at six each, `SessionLists::toggle_day` opens one;
   it takes the clock's now and zone, which a held clock fixes at
   `clock::STILL_NOW`, so a board's days do not move)
   and `directory::archivable` the sessions Archive all done takes.

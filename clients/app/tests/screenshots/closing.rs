@@ -224,7 +224,11 @@ pub(crate) fn closing_a_session(mut cx: HeadlessAppContext) {
             Some(rig.sessions[2].entity_id()),
             "its workspace's other session is in front"
         );
-        assert_eq!(shell.groups().len(), 2, "its workspace stays listed");
+        assert_eq!(
+            shell.lists().groups().len(),
+            2,
+            "its workspace stays listed"
+        );
     });
 
     // Nothing going on: closed at once, by its row, without being in front.
@@ -278,7 +282,7 @@ pub(crate) fn closing_a_session(mut cx: HeadlessAppContext) {
     assert_eq!(open_count(&mut cx, &rig), 0);
     assert_eq!(rig.record.borrow().badge, 0, "nothing waits any more");
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).groups().len()),
+        cx.update(|cx| rig.shell.read(cx).lists().groups().len()),
         2,
         "the workspaces stay"
     );
@@ -314,8 +318,8 @@ pub(crate) fn closing_a_workspace(mut cx: HeadlessAppContext) {
     assert_eq!(open_count(&mut cx, &rig), 1, "both sessions closed with it");
     cx.update(|cx| {
         let shell = rig.shell.read(cx);
-        assert_eq!(shell.groups().len(), 1, "it left the sidebar");
-        assert_eq!(shell.groups()[0].path, lulu);
+        assert_eq!(shell.lists().groups().len(), 1, "it left the sidebar");
+        assert_eq!(shell.lists().groups()[0].path, lulu);
         assert_eq!(shell.front_index(), 0);
     });
     assert_eq!(rig.record.borrow().badge, 0);
@@ -347,7 +351,7 @@ pub(crate) fn closing_a_workspace(mut cx: HeadlessAppContext) {
     cx.update(|cx| {
         let shell = rig.shell.read(cx);
         assert_eq!(shell.open_count(), 0);
-        assert!(shell.groups().is_empty());
+        assert!(shell.lists().groups().is_empty());
     });
     assert!(has(&mut cx, rig.handle, "no-workspace"));
     assert!(!has(&mut cx, rig.handle, "composer"));
@@ -424,7 +428,7 @@ pub(crate) fn then_close_and_own_config(
     let (before_open, before_running) =
         (cx.update(|cx| shell.read(cx).open_count()), fleet.running());
     assert_eq!(before_open, before_running, "one agent for each session");
-    let second = cx.update(|cx| shell.read(cx).groups()[1].path.clone());
+    let second = cx.update(|cx| shell.read(cx).lists().groups()[1].path.clone());
     cx.update_window(handle, |_, window, cx| {
         shell.update(cx, |shell, cx| shell.close_workspace(1, window, cx));
     })
@@ -433,7 +437,7 @@ pub(crate) fn then_close_and_own_config(
         let shell = shell.read(cx);
         assert_eq!(shell.closing().asked(), None, "nothing is running in it");
         assert_eq!(shell.open_count(), before_open - there);
-        assert_eq!(shell.groups().len(), 1, "it left the sidebar");
+        assert_eq!(shell.lists().groups().len(), 1, "it left the sidebar");
         assert_eq!(
             shell.front().map(|ws| ws.read(cx).folder().to_path_buf()),
             Some(first_folder.clone()),
@@ -610,6 +614,7 @@ pub(crate) fn then_close_and_own_config(
         cx.update(|cx| {
             shell
                 .read(cx)
+                .lists()
                 .groups()
                 .iter()
                 .position(|group| group.key == project_key)
@@ -619,7 +624,7 @@ pub(crate) fn then_close_and_own_config(
     wait_until(cx, handle, "the closed session to be listed", |cx| {
         let group = group_of(cx);
         cx.update(|cx| {
-            shell.read(cx).groups()[group]
+            shell.read(cx).lists().groups()[group]
                 .saved
                 .iter()
                 .any(|row| row.title == "stuck answer")
@@ -627,7 +632,7 @@ pub(crate) fn then_close_and_own_config(
     });
     let group = group_of(cx);
     let id = cx.update(|cx| {
-        shell.read(cx).groups()[group]
+        shell.read(cx).lists().groups()[group]
             .saved
             .iter()
             .find(|row| row.title == "stuck answer")
@@ -689,7 +694,7 @@ pub(crate) fn then_close_and_own_config(
         });
     })
     .unwrap();
-    cx.update(|cx| assert_eq!(shell.read(cx).groups().len(), 1));
+    cx.update(|cx| assert_eq!(shell.read(cx).lists().groups().len(), 1));
     let settled = std::time::Instant::now();
     while settled.elapsed() < std::time::Duration::from_secs(3) {
         std::thread::sleep(std::time::Duration::from_millis(20));
@@ -699,7 +704,7 @@ pub(crate) fn then_close_and_own_config(
     }
     cx.update(|cx| {
         assert_eq!(
-            shell.read(cx).groups().len(),
+            shell.read(cx).lists().groups().len(),
             1,
             "a start that was on its way did not bring the workspace back"
         );

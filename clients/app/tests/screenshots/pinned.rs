@@ -321,7 +321,7 @@ pub(crate) fn a_pinned_session_moves_to_pinned_and_collapses(mut cx: HeadlessApp
         press(&mut cx, handle, "up");
     }
     press(&mut cx, handle, "left");
-    assert!(cx.update(|cx| rig.shell.read(cx).pinned_collapsed()));
+    assert!(cx.update(|cx| rig.shell.read(cx).lists().pinned_collapsed()));
     assert_eq!(value_of(&mut cx, handle, "pinned"), "collapsed");
     assert_eq!(label_of(&mut cx, handle, "pinned-count"), "2 pinned");
     assert!(!has(&mut cx, handle, ("pinned-session", 0_usize)));
@@ -339,11 +339,11 @@ pub(crate) fn a_pinned_session_moves_to_pinned_and_collapses(mut cx: HeadlessApp
     press(&mut cx, handle, "up");
     press(&mut cx, handle, "up");
     press(&mut cx, handle, "right");
-    assert!(!cx.update(|cx| rig.shell.read(cx).pinned_collapsed()));
+    assert!(!cx.update(|cx| rig.shell.read(cx).lists().pinned_collapsed()));
     // A click collapses and opens it too; a pinned session that comes to the
     // front opens it, so its row is in sight.
     click(&mut cx, handle, "pinned");
-    assert!(cx.update(|cx| rig.shell.read(cx).pinned_collapsed()));
+    assert!(cx.update(|cx| rig.shell.read(cx).lists().pinned_collapsed()));
     for at in [0, 1] {
         cx.update_window(handle.into(), |_, window, cx| {
             rig.shell
@@ -352,7 +352,7 @@ pub(crate) fn a_pinned_session_moves_to_pinned_and_collapses(mut cx: HeadlessApp
         .unwrap();
     }
     render(&mut cx, handle);
-    assert!(!cx.update(|cx| rig.shell.read(cx).pinned_collapsed()));
+    assert!(!cx.update(|cx| rig.shell.read(cx).lists().pinned_collapsed()));
     assert_eq!(pinned_titles(&mut cx, handle).len(), 2);
 
     // By time: Pinned on top there too, and the pins are in no day group.
@@ -469,7 +469,7 @@ pub(crate) fn pinning_from_the_menu_and_the_palette(mut cx: HeadlessAppContext) 
         notices_of(cx, &rig, 0).last().map(String::as_str) == Some("Pinned Plan the sidebar rail")
     });
     wait_for(&mut cx, handle, "the lists", |cx| {
-        cx.update(|cx| rig.shell.read(cx).is_pinned("w-1"))
+        cx.update(|cx| rig.shell.read(cx).lists().is_pinned("w-1"))
     });
     assert_eq!(pinned_titles(&mut cx, handle), ["Plan the sidebar rail"]);
 
@@ -479,7 +479,7 @@ pub(crate) fn pinning_from_the_menu_and_the_palette(mut cx: HeadlessAppContext) 
         stored_pin(&memory, "w-3") == Some(true)
     });
     wait_for(&mut cx, handle, "the lists", |cx| {
-        cx.update(|cx| rig.shell.read(cx).is_pinned("w-3"))
+        cx.update(|cx| rig.shell.read(cx).lists().is_pinned("w-3"))
     });
     assert_eq!(
         pinned_titles(&mut cx, handle),
@@ -560,7 +560,7 @@ pub(crate) fn the_pinned_collapse_survives_a_relaunch(mut cx: HeadlessAppContext
         })
         .unwrap();
     render(&mut cx, window);
-    assert!(cx.update(|cx| made.as_ref().unwrap().read(cx).pinned_collapsed()));
+    assert!(cx.update(|cx| made.as_ref().unwrap().read(cx).lists().pinned_collapsed()));
     assert_eq!(value_of(&mut cx, window, "pinned"), "collapsed");
     assert!(!has(&mut cx, window, ("pinned-session", 0_usize)));
 

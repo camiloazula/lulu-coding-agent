@@ -208,7 +208,8 @@ impl Shell {
             .find(|slot| slot.ws.read(cx).current.as_deref() == Some(id))
             .and_then(|slot| slot.tree.as_ref());
         let saved = || {
-            self.groups
+            self.lists
+                .groups
                 .iter()
                 .flat_map(|group| group.saved.iter().chain(&group.archived))
                 .find(|row| row.id == id)
@@ -259,6 +260,7 @@ impl Shell {
                 continue;
             };
             let listed = self
+                .lists
                 .groups
                 .iter()
                 .flat_map(|group| group.saved.iter())

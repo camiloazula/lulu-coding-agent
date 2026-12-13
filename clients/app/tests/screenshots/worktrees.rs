@@ -108,6 +108,7 @@ pub(crate) fn a_worktree_session_is_listed_under_its_workspace(mut cx: HeadlessA
     let names: Vec<String> = cx.update(|cx| {
         rig.shell
             .read(cx)
+            .lists()
             .groups()
             .iter()
             .map(|group| group.name.clone())
@@ -159,7 +160,7 @@ pub(crate) fn a_worktree_session_is_listed_under_its_workspace(mut cx: HeadlessA
         Some("lulu/a-long-branch-from-a-title")
     );
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).groups()[0].branch.clone())
+        cx.update(|cx| rig.shell.read(cx).lists().groups()[0].branch.clone())
             .as_deref(),
         Some("main"),
         "the workspace's header stays on the folder's branch"
@@ -366,7 +367,7 @@ pub(crate) fn alt_cmd_n_starts_a_session_in_its_own_worktree(mut cx: HeadlessApp
         (
             shell.front_index(),
             shell.front().map(|ws| ws.read(cx).folder().to_path_buf()),
-            shell.groups().len(),
+            shell.lists().groups().len(),
         )
     });
     assert_eq!(front, 1);
@@ -385,7 +386,7 @@ pub(crate) fn alt_cmd_n_starts_a_session_in_its_own_worktree(mut cx: HeadlessApp
         (0..4).any(|at| rig.row(cx, at).1 == format!("now · {branch}"))
     });
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).groups()[0].branch.clone())
+        cx.update(|cx| rig.shell.read(cx).lists().groups()[0].branch.clone())
             .as_deref(),
         Some("main"),
         "the header keeps the folder's branch"
@@ -419,7 +420,7 @@ pub(crate) fn alt_cmd_n_starts_a_session_in_its_own_worktree(mut cx: HeadlessApp
     wait_for(&mut cx, handle, "the saved session in the list", |cx| {
         cx.update(|cx| {
             let shell = rig.shell.read(cx);
-            shell.groups().len() == 1 && shell.groups()[0].saved.len() == 1
+            shell.lists().groups().len() == 1 && shell.lists().groups()[0].saved.len() == 1
         })
     });
     cx.update(|cx| {
@@ -508,7 +509,7 @@ pub(crate) fn leaving_a_worktree_asks_only_when_files_are_uncommitted(mut cx: He
         |cx| {
             cx.update(|cx| {
                 let shell = rig.shell.read(cx);
-                shell.groups().len() == 1 && shell.groups()[0].saved.len() == 4
+                shell.lists().groups().len() == 1 && shell.lists().groups()[0].saved.len() == 4
             })
         },
     );
@@ -578,7 +579,7 @@ pub(crate) fn leaving_a_worktree_asks_only_when_files_are_uncommitted(mut cx: He
     // Remove: the files go with the worktree; the branch stays; it is said.
     cx.update(|cx| rig.shell.update(cx, Shell::refresh_groups));
     wait_for(&mut cx, handle, "the list", |cx| {
-        cx.update(|cx| rig.shell.read(cx).groups()[0].saved.len() == 1)
+        cx.update(|cx| rig.shell.read(cx).lists().groups()[0].saved.len() == 1)
     });
     archive(&mut cx, "t-delete");
     wait_for(&mut cx, handle, "the ask", |cx| asked(cx, &rig).is_some());
@@ -599,7 +600,7 @@ pub(crate) fn leaving_a_worktree_asks_only_when_files_are_uncommitted(mut cx: He
     std::fs::write(tree.folder.join("new.txt"), "x").unwrap();
     cx.update(|cx| rig.shell.update(cx, Shell::refresh_groups));
     wait_for(&mut cx, handle, "the list", |cx| {
-        cx.update(|cx| rig.shell.read(cx).groups()[0].saved.len() == 1)
+        cx.update(|cx| rig.shell.read(cx).lists().groups()[0].saved.len() == 1)
     });
     cx.update_window(handle.into(), |_, window, app| {
         rig.shell
@@ -642,9 +643,12 @@ pub(crate) fn opening_a_saved_session_in_a_worktree(mut cx: HeadlessAppContext) 
     wait_for(&mut cx, handle, "both in the workspace's list", |cx| {
         cx.update(|cx| {
             let shell = rig.shell.read(cx);
-            shell.groups().len() == 1
-                && shell.groups()[0].saved.iter().all(|row| row.tree.is_some())
-                && shell.groups()[0].saved.len() == 2
+            shell.lists().groups().len() == 1
+                && shell.lists().groups()[0]
+                    .saved
+                    .iter()
+                    .all(|row| row.tree.is_some())
+                && shell.lists().groups()[0].saved.len() == 2
         })
     });
     let open = |cx: &mut HeadlessAppContext, id: &'static str| {
@@ -693,7 +697,7 @@ pub(crate) fn opening_a_saved_session_in_a_worktree(mut cx: HeadlessAppContext) 
         "it runs in the workspace's folder"
     );
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).groups().len()),
+        cx.update(|cx| rig.shell.read(cx).lists().groups().len()),
         1,
         "and no workspace of the gone worktree appears"
     );
@@ -750,7 +754,7 @@ pub(crate) fn a_worktree_another_session_is_in_is_never_removed(mut cx: Headless
     let rig = fx.window(&mut cx);
     let handle = rig.handle;
     wait_for(&mut cx, handle, "the four sessions", |cx| {
-        cx.update(|cx| rig.shell.read(cx).groups()[0].saved.len() == 4)
+        cx.update(|cx| rig.shell.read(cx).lists().groups()[0].saved.len() == 4)
     });
 
     // Two sessions in a clean worktree: archiving one leaves it, said.
@@ -802,7 +806,7 @@ pub(crate) fn a_worktree_another_session_is_in_is_never_removed(mut cx: Headless
     cx.update(|cx| rig.shell.update(cx, Shell::refresh_groups));
     wait_for(&mut cx, handle, "the saved session in the list", |cx| {
         cx.update(|cx| {
-            rig.shell.read(cx).groups()[0]
+            rig.shell.read(cx).lists().groups()[0]
                 .saved
                 .iter()
                 .any(|row| row.id == "t-x")
@@ -832,7 +836,7 @@ pub(crate) fn archive_all_done_removes_the_clean_worktrees_and_counts_the_rest(
     let rig = fx.window(&mut cx);
     let handle = rig.handle;
     wait_for(&mut cx, handle, "both sessions", |cx| {
-        cx.update(|cx| rig.shell.read(cx).groups()[0].saved.len() == 2)
+        cx.update(|cx| rig.shell.read(cx).lists().groups()[0].saved.len() == 2)
     });
     cx.update_window(handle.into(), |_, window, cx| {
         window.right_click(("group", 0_usize), cx);
@@ -943,7 +947,7 @@ pub(crate) fn the_selection_leaves_the_worktrees_as_archive_all_done_does(
         let rig = fx.window(&mut cx);
         let handle = rig.handle;
         wait_for(&mut cx, handle, "both sessions", |cx| {
-            cx.update(|cx| rig.shell.read(cx).groups()[0].saved.len() == 2)
+            cx.update(|cx| rig.shell.read(cx).lists().groups()[0].saved.len() == 2)
         });
         for title in ["Clean work", "Dirty work"] {
             let at = row_called(&mut cx, &rig, title);

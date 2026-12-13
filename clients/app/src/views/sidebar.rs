@@ -177,9 +177,9 @@ pub(super) fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>
     let searching = !shell.search().query().trim().is_empty();
     let body = if searching {
         results(shell, &t, cx)
-    } else if shell.archived_shown() {
+    } else if shell.lists().archived_shown() {
         archived_view(shell, window, &t, cx)
-    } else if shell.time_shown() {
+    } else if shell.lists().time_shown() {
         time_view(shell, window, &t, cx)
     } else {
         groups(shell, window, &t, cx)
@@ -271,7 +271,12 @@ fn search_field(
                     ),
                 ),
         )
-        .children(shell.time_shown().then(|| new_button(shell, window, t, cx)))
+        .children(
+            shell
+                .lists()
+                .time_shown()
+                .then(|| new_button(shell, window, t, cx)),
+        )
         .child(view_button(shell, window, t, cx))
         // Open workspace adds a workspace to this list, so it is the list's,
         // not the window corner's.
@@ -370,7 +375,7 @@ fn view_button(
         .row_handle(VIEW_MENU)
         .is_some_and(|handle| handle.is_focused(window));
     let open = shell.menus().is_for_view() || focused;
-    let away = shell.view() != View::Workspaces;
+    let away = shell.lists().view() != View::Workspaces;
     let handle = shell.rows().row_handle(VIEW_MENU).cloned();
     div()
         .id("view-menu")
@@ -387,7 +392,7 @@ fn view_button(
         .when(open, |button| button.bg(raised).text_color(text))
         .hover(move |button| button.bg(raised).text_color(text))
         .aria_label("View")
-        .aria_value(SharedString::from(shell.view().words()))
+        .aria_value(SharedString::from(shell.lists().view().words()))
         // A tab stop among the rows: `⇥` or `↓` from the search field reaches
         // it, `⏎` or space opens its menu, `↓` goes on to the rows.
         .when_some(handle, |button, handle| {
@@ -457,7 +462,7 @@ fn groups(shell: &Shell, window: &Window, t: &Tokens, cx: &mut Context<Shell>) -
     let mut number = 0_usize;
     for (at, listing) in &sidebar.groups {
         let at = *at;
-        let group = &shell.groups()[at];
+        let group = &shell.lists().groups()[at];
         out.push(header(at, group, out.is_empty(), shell, window, t, cx).into_any_element());
         // A collapsed workspace is its header alone: no rows, no fold row.
         let rows = if group.collapsed {
@@ -523,7 +528,7 @@ fn pinned_section(
     t: &Tokens,
     cx: &mut Context<Shell>,
 ) -> Vec<AnyElement> {
-    let collapsed = shell.pinned_collapsed();
+    let collapsed = shell.lists().pinned_collapsed();
     let heading = pinned_heading(rows.len(), collapsed, first, shell, window, t, cx);
     let mut out = vec![heading.into_any_element()];
     if collapsed {
@@ -921,7 +926,7 @@ fn archived_view(
     cx: &mut Context<Shell>,
 ) -> Vec<AnyElement> {
     let mut out = vec![back_row(shell, window, t, cx).into_any_element()];
-    let days = shell.archived_view();
+    let days = shell.lists().archived_view();
     if days.is_empty() {
         out.push(
             div()

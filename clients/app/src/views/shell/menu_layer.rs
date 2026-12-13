@@ -88,7 +88,7 @@ pub(in crate::views) fn layer(
                     .into_any_element(),
             );
         }
-        let checked = item.view() == Some(shell.view);
+        let checked = item.view() == Some(shell.lists.view());
         let line = Line {
             item,
             label: item.label(&menu.target),

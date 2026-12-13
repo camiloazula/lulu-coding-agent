@@ -198,12 +198,12 @@ fn chooser_rows(shell_view: &Shell, cx: &gpui_kit::App) -> Option<(Vec<Chosen>, 
             let ws = slot.ws.read(cx);
             // The folder it works in: its worktree, else its workspace.
             let folder = slot.tree.as_ref().map_or_else(
-                || shell_view.groups[slot.group].path.as_path(),
+                || shell_view.lists.groups[slot.group].path.as_path(),
                 |tree| tree.folder.as_path(),
             );
             Some(Chosen {
                 title: shell_view.title_of_slot(at, cx),
-                workspace: shell_view.groups[slot.group].name.clone(),
+                workspace: shell_view.lists.groups[slot.group].name.clone(),
                 state: ws.state(),
                 git: shell_view.git.states().get(folder).cloned(),
             })

@@ -65,17 +65,6 @@ pub(super) struct Leaving {
 }
 
 impl Shell {
-    /// The Archived view is the one drawn: it is the chosen view, and the
-    /// sidebar draws it.
-    pub(in crate::views) fn archived_shown(&self) -> bool {
-        self.view == View::Archived
-    }
-
-    /// The By time view is the one drawn.
-    pub(in crate::views) fn time_shown(&self) -> bool {
-        self.view == View::Time
-    }
-
     /// Show `view` in the sidebar's column. Every view brings the sidebar back
     /// if it was hidden and leaves the search, whose results would hide it; the
     /// Archived view reads its lists. A way of grouping is kept between
@@ -85,20 +74,17 @@ impl Shell {
     pub fn show_view(&mut self, view: View, window: &mut Window, cx: &mut Context<Self>) {
         self.close_menu(cx);
         self.clear_selection(cx);
-        if view == View::Workspaces && self.view != View::Workspaces {
+        if view == View::Workspaces && self.lists.view() != View::Workspaces {
             let front = self.open.get(self.front);
             let pinned = front
                 .and_then(|slot| slot.ws.read(cx).current.clone())
-                .is_some_and(|id| self.is_pinned(&id));
+                .is_some_and(|id| self.lists.is_pinned(&id));
             // A pinned session's row is in Pinned, not in its workspace.
             if let Some(group) = front.map(|slot| slot.group).filter(|_| !pinned) {
-                self.reveal_group(group);
+                self.lists.reveal_group(group);
             }
         }
-        self.view = view;
-        if let Some(by) = view.group_by() {
-            self.group_by = by;
-        }
+        self.lists.set_view(view);
         self.keep_soon(cx);
         self.dock.show();
         self.clear_search(window, cx);
@@ -113,7 +99,7 @@ impl Shell {
     /// and the keyboard goes back to the session.
     pub fn leave_archived(&mut self, cx: &mut Context<Self>) {
         self.clear_selection(cx);
-        self.view = View::of(self.group_by);
+        self.lists.back_from_archived();
         self.leave_rows(cx);
     }
 
@@ -125,14 +111,6 @@ impl Shell {
             // Nothing is saved to put away yet: the SDK's words.
             None => self.say(agent::present::ARCHIVE_NOTHING_SAVED, cx),
         }
-    }
-
-    /// Whether the session `id` is in one of the lists the window has read.
-    fn is_listed(&self, id: &str) -> bool {
-        self.groups
-            .iter()
-            .flat_map(|group| group.saved.iter().chain(&group.archived))
-            .any(|row| row.id == id)
     }
 
     /// Archive the saved session `id`. Refused, with the SDK's notice, while a
@@ -164,7 +142,7 @@ impl Shell {
             return;
         };
         let in_use = self.session_in_use(id, cx);
-        if in_use || self.is_listed(id) {
+        if in_use || self.lists.is_listed(id) {
             self.archive_now(id, in_use, removal, window, cx);
             return;
         }
@@ -202,12 +180,12 @@ impl Shell {
         let ids = [id.to_string()];
         let mut stops = Vec::new();
         if !in_use {
-            self.begin_change(&ids);
+            self.lists.begin_change(&ids);
             if let Some(at) = self.slot_of_id(id, cx) {
                 stops = self.leave_session(at, window, cx);
             }
             self.rows.drop_rename_of(&ids);
-            self.away(&ids);
+            self.lists.away(&ids);
         }
         let (fleet, memory, wanted) = (env.fleet.clone(), Arc::clone(&env.memory), id.to_string());
         let archived = env.bridge.run(async move {
@@ -235,7 +213,7 @@ impl Shell {
                 ),
             };
             let _ = this.update(cx, |shell, cx| {
-                shell.end_change(&ids);
+                shell.lists.end_change(&ids);
                 shell.say(&said, cx);
                 if let Some(freed) = freed {
                     shell.say(&freed, cx);
@@ -244,14 +222,6 @@ impl Shell {
             });
         })
         .detach();
-    }
-
-    /// Take the sessions `ids` out of the column now: the lists meanwhile
-    /// leave them out until the change is made.
-    fn away(&mut self, ids: &[String]) {
-        for group in &mut self.groups {
-            group.saved.retain(|row| !ids.contains(&row.id));
-        }
     }
 
     /// Restore the archived session `id`: back in its workspace's list. The
@@ -267,8 +237,8 @@ impl Shell {
         let Some(env) = self.env.clone() else {
             return;
         };
-        self.begin_change(ids);
-        for group in &mut self.groups {
+        self.lists.begin_change(ids);
+        for group in &mut self.lists.groups {
             group.archived.retain(|row| !ids.contains(&row.id));
         }
         cx.notify();
@@ -290,7 +260,7 @@ impl Shell {
                 Err(failed) => agent::present::session_archive_failed(false, &failed.to_string()),
             };
             let _ = this.update(cx, |shell, cx| {
-                shell.end_change(&ids);
+                shell.lists.end_change(&ids);
                 shell.say(&said, cx);
                 shell.refresh_groups(cx);
             });
@@ -301,7 +271,7 @@ impl Shell {
     /// Open a row of the Archived view: the column lists the sessions again
     /// and the session opens, which restores it (and says so).
     pub fn open_archived(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.view = View::of(self.group_by);
+        self.lists.back_from_archived();
         self.open_session(id, None, window, cx);
         cx.notify();
     }
@@ -316,7 +286,7 @@ impl Shell {
         cx: &Context<Self>,
     ) -> Option<gpui_kit::Task<Option<Vec<SessionRow>>>> {
         let env = self.env.clone()?;
-        let path = self.groups.get(group)?.path.clone();
+        let path = self.lists.groups.get(group)?.path.clone();
         let (memory, wanted) = (Arc::clone(&env.memory), path);
         let listed = env.bridge.run(async move {
             agent::sessions::workspace_sessions_up_to(
@@ -338,6 +308,7 @@ impl Shell {
     fn every_entry(&self, group: usize, rows: &[SessionRow], cx: &App) -> Vec<directory::Entry> {
         let opens = self.opens(cx);
         let folder = self
+            .lists
             .groups
             .get(group)
             .map_or(Path::new(""), |found| found.path.as_path());
@@ -354,7 +325,7 @@ impl Shell {
     /// on the Close ask's card, how many of its sessions are idle (running or
     /// waiting ones stay) and archives them on the answer.
     pub fn archive_all_done(&mut self, group: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(found) = self.groups.get(group) else {
+        let Some(found) = self.lists.groups.get(group) else {
             return;
         };
         let key = found.key.clone();
@@ -379,10 +350,10 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(group) = directory::position_of(&self.groups, key) else {
+        let Some(group) = directory::position_of(&self.lists.groups, key) else {
             return;
         };
-        let name = self.groups[group].name.clone();
+        let name = self.lists.groups[group].name.clone();
         let entries = self.every_entry(group, rows, cx);
         let count = directory::archivable(&entries).len();
         if count == 0 {
@@ -413,7 +384,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(group) = directory::position_of(&self.groups, key) else {
+        let Some(group) = directory::position_of(&self.lists.groups, key) else {
             return;
         };
         let Some(read) = self.read_every_session(group, cx) else {
@@ -438,7 +409,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(group) = directory::position_of(&self.groups, key) else {
+        let Some(group) = directory::position_of(&self.lists.groups, key) else {
             return;
         };
         let entries = self.every_entry(group, rows, cx);
@@ -512,7 +483,7 @@ impl Shell {
                 ),
             };
             let _ = this.update(cx, |shell, cx| {
-                shell.end_change(&ids);
+                shell.lists.end_change(&ids);
                 shell.say(&said, cx);
                 if let Some(trouble) = trouble {
                     shell.say(&trouble, cx);
@@ -548,15 +519,20 @@ impl Shell {
         let front_goes = places.contains(&self.front);
         let landing_group = self.open.get(self.front).map(|slot| slot.group);
         let landing = landing_group
-            .and_then(|group| self.groups.get(group))
+            .and_then(|group| self.lists.groups.get(group))
             .map(|group| group.path.clone());
         // Which workspaces are collapsed is the person's: the one the window
         // lands in opens, and no other does for the session that is in front
         // on the way there.
-        let collapsed: Vec<bool> = self.groups.iter().map(|group| group.collapsed).collect();
-        self.begin_change(ids);
+        let collapsed: Vec<bool> = self
+            .lists
+            .groups
+            .iter()
+            .map(|group| group.collapsed)
+            .collect();
+        self.lists.begin_change(ids);
         self.rows.drop_rename_of(ids);
-        self.away(ids);
+        self.lists.away(ids);
         let stops = if places.is_empty() {
             Vec::new()
         } else {
@@ -566,7 +542,7 @@ impl Shell {
             self.new_session(path, window, cx);
             for (at, was) in collapsed.into_iter().enumerate() {
                 if Some(at) != landing_group {
-                    if let Some(group) = self.groups.get_mut(at) {
+                    if let Some(group) = self.lists.groups.get_mut(at) {
                         group.collapsed = was;
                     }
                 }

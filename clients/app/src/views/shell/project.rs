@@ -190,7 +190,7 @@ impl Shell {
     /// Edit project… on the header of the workspace at `group`: its record,
     /// or a new one with its folder as the primary.
     pub fn edit_project(&mut self, group: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(path) = self.groups.get(group).map(|group| group.path.clone()) else {
+        let Some(path) = self.lists.groups.get(group).map(|group| group.path.clone()) else {
             return;
         };
         let draft = Draft::of(&global_of(self.env.as_ref()), &path);
@@ -497,7 +497,7 @@ impl Shell {
             self.say(&agent::present::project_saved(&record.name), cx);
         }
         if let Some(primary) = record.folders.first() {
-            if opens || directory::position(&self.groups, primary).is_none() {
+            if opens || directory::position(&self.lists.groups, primary).is_none() {
                 self.open_workspace(primary.clone(), window, cx);
             }
         }
@@ -513,7 +513,7 @@ impl Shell {
             return;
         };
         let global = env.saver.global();
-        for group in &mut self.groups {
+        for group in &mut self.lists.groups {
             let project = agent::project::Project::find(&global, &group.path);
             group.name = project.name;
             group.extra = project.folders.len().saturating_sub(1);
@@ -523,13 +523,13 @@ impl Shell {
     /// Name the workspace of `path` `name`; for a scripted window, whose
     /// workspaces no config names.
     pub fn set_project_name(&mut self, path: &std::path::Path, name: &str) {
-        self.group_at(path).name = name.to_string();
+        self.lists.group_at(path, self.env.as_ref()).name = name.to_string();
     }
 
     /// Say the project of the workspace of `path` has `extra` folders besides
     /// the primary; for a scripted window, as [`Self::set_project_name`].
     pub fn set_project_extra(&mut self, path: &std::path::Path, extra: usize) {
-        self.group_at(path).extra = extra;
+        self.lists.group_at(path, self.env.as_ref()).extra = extra;
     }
 }
 

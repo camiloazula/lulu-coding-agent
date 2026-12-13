@@ -1455,10 +1455,14 @@ pub(crate) fn arranging_and_searching(mut cx: HeadlessAppContext, out: &Path, da
     wait_for(&mut cx, handle, "the lists and the branches", |cx| {
         cx.update(|cx| {
             let shell = rig.shell.read(cx);
-            shell.groups().len() == 2
-                && shell.groups()[0].saved.len() == 3
-                && shell.groups()[1].saved.len() == 2
-                && shell.groups().iter().all(|group| group.branch.is_some())
+            shell.lists().groups().len() == 2
+                && shell.lists().groups()[0].saved.len() == 3
+                && shell.lists().groups()[1].saved.len() == 2
+                && shell
+                    .lists()
+                    .groups()
+                    .iter()
+                    .all(|group| group.branch.is_some())
         })
     });
     // A worktree's `.git` is a file; its branch is the one it names, read as
@@ -1467,6 +1471,7 @@ pub(crate) fn arranging_and_searching(mut cx: HeadlessAppContext, out: &Path, da
     let branches: Vec<_> = cx.update(|cx| {
         rig.shell
             .read(cx)
+            .lists()
             .groups()
             .iter()
             .map(|group| group.branch.clone())
@@ -1540,6 +1545,7 @@ fn arrange(cx: &mut HeadlessAppContext, rig: &Rig, memory: &Memory) {
     let names: Vec<_> = cx.update(|cx| {
         rig.shell
             .read(cx)
+            .lists()
             .groups()
             .iter()
             .map(|group| group.name.clone())
@@ -1550,6 +1556,7 @@ fn arrange(cx: &mut HeadlessAppContext, rig: &Rig, memory: &Memory) {
         cx.update(|cx| rig
             .shell
             .read(cx)
+            .lists()
             .groups()
             .iter()
             .all(|group| !group.collapsed)),
@@ -1620,6 +1627,7 @@ fn arrange(cx: &mut HeadlessAppContext, rig: &Rig, memory: &Memory) {
     let kept_names: Vec<_> = cx.update(|cx| {
         again
             .read(cx)
+            .lists()
             .groups()
             .iter()
             .map(|group| group.name.clone())
@@ -1747,9 +1755,9 @@ pub(crate) fn real_rig_at(cx: &mut HeadlessAppContext, memory: &Memory, width: f
     wait_for(cx, rig.handle, "the lists", |cx| {
         cx.update(|cx| {
             let shell = rig.shell.read(cx);
-            shell.groups().len() == 2
-                && shell.groups()[0].saved.len() == 3
-                && shell.groups()[1].saved.len() >= 2
+            shell.lists().groups().len() == 2
+                && shell.lists().groups()[0].saved.len() == 3
+                && shell.lists().groups()[1].saved.len() >= 2
         })
     });
     rig
@@ -2153,7 +2161,7 @@ pub(crate) fn renaming_and_deleting(mut cx: HeadlessAppContext) {
         render(&mut cx, handle);
     }
     wait_for(&mut cx, handle, "the lists", |cx| {
-        cx.update(|cx| rig.shell.read(cx).groups()[0].saved.len() == 1)
+        cx.update(|cx| rig.shell.read(cx).lists().groups()[0].saved.len() == 1)
     });
     assert!(!titles(&mut cx, &rig, 4)
         .iter()
@@ -2186,7 +2194,7 @@ pub(crate) fn deleting_the_only_open_session_leaves_an_empty_one(mut cx: Headles
     );
     let handle = rig.handle;
     wait_for(&mut cx, handle, "the lists", |cx| {
-        cx.update(|cx| rig.shell.read(cx).groups()[0].saved.len() == 3)
+        cx.update(|cx| rig.shell.read(cx).lists().groups()[0].saved.len() == 3)
     });
     cx.update_window(handle.into(), |_, window, cx| {
         window.right_click(("session", 0_usize), cx);
@@ -2223,7 +2231,7 @@ pub(crate) fn the_list_shows_the_newest_six_and_the_rest_on_request(mut cx: Head
     let rig = real_rig_at(&mut cx, &memory, 1440.);
     let handle = rig.handle;
     wait_for(&mut cx, handle, "all the lists", |cx| {
-        cx.update(|cx| rig.shell.read(cx).groups()[1].saved.len() == 12)
+        cx.update(|cx| rig.shell.read(cx).lists().groups()[1].saved.len() == 12)
     });
     // The worktree's three, then the newest six of the repository's twelve;
     // nothing past them.
@@ -2287,6 +2295,7 @@ pub(crate) fn the_list_shows_the_newest_six_and_the_rest_on_request(mut cx: Head
         again
             .unwrap()
             .read(cx)
+            .lists()
             .groups()
             .iter()
             .all(|group| !group.show_all)
@@ -2683,7 +2692,7 @@ pub(crate) fn needs_you_lists_a_session_the_fold_hides(mut cx: HeadlessAppContex
     let all = titles_from(&mut cx, &rig, 0);
     assert!(all.contains(&"Work 8".to_string()), "unfolded: {all:?}");
     assert_eq!(label_of(&mut cx, handle, ("fold", 0_usize)), "Show fewer");
-    assert!(cx.update(|cx| rig.shell.read(cx).groups()[0].show_all));
+    assert!(cx.update(|cx| rig.shell.read(cx).lists().groups()[0].show_all));
     // Folding it again is the person's, and the front session may be behind it.
     click(&mut cx, handle, ("fold", 0_usize));
     assert_eq!(label_of(&mut cx, handle, ("fold", 0_usize)), "2 more");
@@ -3215,7 +3224,7 @@ pub(crate) fn archived_board(mut cx: HeadlessAppContext, out: &Path, dark: bool)
     assert!(has(&mut cx, handle, "needs-you"));
     assert!(has(&mut cx, handle, ("session", 0_usize)));
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).view()),
+        cx.update(|cx| rig.shell.read(cx).lists().view()),
         lulu_app::directory::View::Workspaces
     );
 
@@ -3238,7 +3247,7 @@ pub(crate) fn archived_board(mut cx: HeadlessAppContext, out: &Path, dark: bool)
     click(&mut cx, handle, ("menu-item", 2_usize));
     assert!(!cx.update(|cx| rig.shell.read(cx).menus().is_open()));
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).view()),
+        cx.update(|cx| rig.shell.read(cx).lists().view()),
         lulu_app::directory::View::Archived
     );
 
@@ -3388,7 +3397,7 @@ pub(crate) fn archiving_from_the_menu_and_the_key(mut cx: HeadlessAppContext) {
     });
     wait_for(&mut cx, handle, "the lists", |cx| {
         cx.update(|cx| {
-            let group = &rig.shell.read(cx).groups()[0];
+            let group = &rig.shell.read(cx).lists().groups()[0];
             group.saved.len() == 2
         })
     });
@@ -3412,7 +3421,7 @@ pub(crate) fn archiving_from_the_menu_and_the_key(mut cx: HeadlessAppContext) {
     });
     assert_eq!(rig.front(&mut cx), 0, "the other session is in front");
     wait_for(&mut cx, handle, "the lists", |cx| {
-        cx.update(|cx| rig.shell.read(cx).groups()[0].saved.len() == 1)
+        cx.update(|cx| rig.shell.read(cx).lists().groups()[0].saved.len() == 1)
     });
     assert_eq!(
         titles(&mut cx, &rig, 3),
@@ -3581,7 +3590,7 @@ pub(crate) fn archive_all_done_asks_once(mut cx: HeadlessAppContext) {
     });
     wait_for(&mut cx, handle, "the lists", |cx| {
         cx.update(|cx| {
-            let group = &rig.shell.read(cx).groups()[0];
+            let group = &rig.shell.read(cx).lists().groups()[0];
             group.saved.is_empty()
         })
     });
@@ -3602,6 +3611,7 @@ pub(crate) fn archive_all_done_asks_once(mut cx: HeadlessAppContext) {
     let repository = cx.update(|cx| {
         rig.shell
             .read(cx)
+            .lists()
             .groups()
             .iter()
             .position(|group| group.name == "coco-sidebar-repo")
@@ -3619,7 +3629,7 @@ pub(crate) fn archive_all_done_asks_once(mut cx: HeadlessAppContext) {
     // Settled before the window goes: the words said, the lists read.
     wait_for(&mut cx, handle, "the words and the lists", |cx| {
         shown_notices(cx, &rig).contains(&"Archived Refactor the bridge".to_string())
-            && cx.update(|cx| rig.shell.read(cx).groups()[repository].saved.len() == 1)
+            && cx.update(|cx| rig.shell.read(cx).lists().groups()[repository].saved.len() == 1)
     });
 }
 
@@ -3636,7 +3646,7 @@ pub(crate) fn restoring_from_the_archived_view(mut cx: HeadlessAppContext) {
     archive_through_the_sdk(&mut cx, &rig, &memory, "w-2");
     wait_for(&mut cx, handle, "the lists", |cx| {
         cx.update(|cx| {
-            let group = &rig.shell.read(cx).groups()[0];
+            let group = &rig.shell.read(cx).lists().groups()[0];
             group.saved.len() == 1
         })
     });
@@ -3650,7 +3660,7 @@ pub(crate) fn restoring_from_the_archived_view(mut cx: HeadlessAppContext) {
     assert!(has(&mut cx, handle, "archived-back"));
     // The archived sessions are read when the view opens, not before.
     wait_for(&mut cx, handle, "the archived lists", |cx| {
-        cx.update(|cx| rig.shell.read(cx).groups()[0].archived.len() == 2)
+        cx.update(|cx| rig.shell.read(cx).lists().groups()[0].archived.len() == 2)
     });
     let rows: Vec<(String, String)> = (0..2_usize)
         .map(|at| {
@@ -3679,7 +3689,7 @@ pub(crate) fn restoring_from_the_archived_view(mut cx: HeadlessAppContext) {
     });
     wait_for(&mut cx, handle, "the lists", |cx| {
         cx.update(|cx| {
-            let group = &rig.shell.read(cx).groups()[0];
+            let group = &rig.shell.read(cx).lists().groups()[0];
             group.saved.len() == 2 && group.archived.len() == 1
         })
     });
@@ -3694,7 +3704,7 @@ pub(crate) fn restoring_from_the_archived_view(mut cx: HeadlessAppContext) {
     // session, put away through the SDK.
     archive_through_the_sdk(&mut cx, &rig, &memory, "p-1");
     wait_for(&mut cx, handle, "the second archived row", |cx| {
-        cx.update(|cx| rig.shell.read(cx).groups()[1].archived.len() == 1)
+        cx.update(|cx| rig.shell.read(cx).lists().groups()[1].archived.len() == 1)
     });
     assert_eq!(
         label_of(&mut cx, handle, ("archived-session", 1_usize)),
@@ -3721,7 +3731,7 @@ pub(crate) fn restoring_from_the_archived_view(mut cx: HeadlessAppContext) {
         stored_archived(&memory, "p-1") == Some(false)
     });
     wait_for(&mut cx, handle, "the row to go", |cx| {
-        cx.update(|cx| rig.shell.read(cx).groups()[1].archived.is_empty())
+        cx.update(|cx| rig.shell.read(cx).lists().groups()[1].archived.is_empty())
     });
     assert!(!has(&mut cx, handle, ("archived-session", 1_usize)));
 
@@ -3756,7 +3766,7 @@ pub(crate) fn restoring_from_the_archived_view(mut cx: HeadlessAppContext) {
     press(&mut cx, handle, "down");
     press(&mut cx, handle, "escape");
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).view()),
+        cx.update(|cx| rig.shell.read(cx).lists().view()),
         lulu_app::directory::View::Workspaces
     );
     assert!(has(&mut cx, handle, ("session", 0_usize)));
@@ -3771,7 +3781,7 @@ pub(crate) fn restoring_from_the_archived_view(mut cx: HeadlessAppContext) {
     click(&mut cx, handle, ("menu-item", 2_usize));
     click(&mut cx, handle, "archived-back");
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).view()),
+        cx.update(|cx| rig.shell.read(cx).lists().view()),
         lulu_app::directory::View::Workspaces
     );
     cx.update_window(handle.into(), |_, window, cx| {
@@ -3800,19 +3810,19 @@ pub(crate) fn restoring_from_the_archived_view(mut cx: HeadlessAppContext) {
     })
     .unwrap();
     wait_for(&mut cx, narrow.handle, "the archived list", |cx| {
-        cx.update(|cx| narrow.shell.read(cx).groups()[0].archived.len() == 1)
+        cx.update(|cx| narrow.shell.read(cx).lists().groups()[0].archived.len() == 1)
     });
     assert!(cx.update(|cx| narrow.shell.read(cx).dock().float_open()));
     assert!(has(&mut cx, narrow.handle, "archived-back"));
 
     wait_for(&mut cx, handle, "the archived list", |cx| {
-        cx.update(|cx| rig.shell.read(cx).groups()[0].archived.len() == 1)
+        cx.update(|cx| rig.shell.read(cx).lists().groups()[0].archived.len() == 1)
     });
     // A click on a row opens the session, which restores it (the agent's
     // `LoadSession` says so) and returns the column to the workspaces.
     click(&mut cx, handle, ("archived-session", 0_usize));
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).view()),
+        cx.update(|cx| rig.shell.read(cx).lists().view()),
         lulu_app::directory::View::Workspaces,
         "the column lists the workspaces again"
     );
@@ -3832,7 +3842,7 @@ pub(crate) fn restoring_from_the_archived_view(mut cx: HeadlessAppContext) {
     });
     wait_for(&mut cx, handle, "its row in the list", |cx| {
         cx.update(|cx| {
-            rig.shell.read(cx).groups()[0]
+            rig.shell.read(cx).lists().groups()[0]
                 .saved
                 .iter()
                 .any(|row| row.id == "w-2")
@@ -3852,7 +3862,7 @@ pub(crate) fn search_finds_an_archived_session_and_opening_it_restores_it(
     archive_through_the_sdk(&mut cx, &rig, &memory, "w-1");
     archive_through_the_sdk(&mut cx, &rig, &memory, "w-2");
     wait_for(&mut cx, handle, "the lists", |cx| {
-        cx.update(|cx| rig.shell.read(cx).groups()[0].saved.len() == 1)
+        cx.update(|cx| rig.shell.read(cx).lists().groups()[0].saved.len() == 1)
     });
     let found = |cx: &mut HeadlessAppContext, query: &str| {
         press(cx, handle, "cmd-shift-f");
@@ -3929,7 +3939,7 @@ pub(crate) fn search_finds_an_archived_session_and_opening_it_restores_it(
     });
     wait_for(&mut cx, handle, "the lists", |cx| {
         cx.update(|cx| {
-            let group = &rig.shell.read(cx).groups()[0];
+            let group = &rig.shell.read(cx).lists().groups()[0];
             group.saved.iter().any(|row| row.id == "w-2")
         })
     });
@@ -3946,7 +3956,7 @@ pub(crate) fn archive_all_done_reaches_past_the_sidebars_fifty(mut cx: HeadlessA
     wait_for(&mut cx, handle, "the lists", |cx| {
         cx.update(|cx| {
             let shell = rig.shell.read(cx);
-            shell.groups().len() == 2 && shell.groups()[1].saved.len() == 50
+            shell.lists().groups().len() == 2 && shell.lists().groups()[1].saved.len() == 50
         })
     });
     assert!(
@@ -3966,7 +3976,7 @@ pub(crate) fn archive_all_done_reaches_past_the_sidebars_fifty(mut cx: HeadlessA
     assert_eq!(stored_archived(&memory, "p-2"), Some(false), "it runs");
     wait_for(&mut cx, handle, "the lists", |cx| {
         cx.update(|cx| {
-            let group = &rig.shell.read(cx).groups()[1];
+            let group = &rig.shell.read(cx).lists().groups()[1];
             group.saved.len() == 1 && group.saved[0].id == "p-2"
         })
     });
@@ -4096,7 +4106,7 @@ pub(crate) fn time_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     click(&mut cx, handle, ("menu-item", 1_usize));
     assert!(!cx.update(|cx| rig.shell.read(cx).menus().is_open()));
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).view()),
+        cx.update(|cx| rig.shell.read(cx).lists().view()),
         lulu_app::directory::View::Time
     );
 
@@ -4323,7 +4333,10 @@ pub(crate) fn a_crowded_by_time_list_keeps_its_rows_tall(mut cx: HeadlessAppCont
     })
     .unwrap();
     render(&mut cx, handle);
-    assert_eq!(cx.update(|cx| rig.shell.read(cx).view()), View::Time);
+    assert_eq!(
+        cx.update(|cx| rig.shell.read(cx).lists().view()),
+        View::Time
+    );
     let list = bounds_of(&mut cx, handle, "sessions");
     let last = bounds_of(&mut cx, handle, ("session", 23_usize));
     assert!(
@@ -4349,7 +4362,7 @@ pub(crate) fn switching_to_by_time_and_back(mut cx: HeadlessAppContext) {
     use lulu_app::directory::View;
     let rig = time_rig(&mut cx);
     let handle = rig.handle;
-    let view = |cx: &mut HeadlessAppContext| cx.update(|cx| rig.shell.read(cx).view());
+    let view = |cx: &mut HeadlessAppContext| cx.update(|cx| rig.shell.read(cx).lists().view());
     assert_eq!(view(&mut cx), View::Workspaces);
 
     // The View menu of the bar (`Act::View`).
@@ -5052,11 +5065,17 @@ pub(crate) fn the_grouping_survives_a_relaunch(mut cx: HeadlessAppContext) {
     let memory = memory();
     let rig = real_rig_at(&mut cx, &memory, 1440.);
     let handle = rig.handle;
-    assert_eq!(cx.update(|cx| rig.shell.read(cx).view()), View::Workspaces);
+    assert_eq!(
+        cx.update(|cx| rig.shell.read(cx).lists().view()),
+        View::Workspaces
+    );
     // From the view menu: By time.
     click(&mut cx, handle, "view-menu");
     click(&mut cx, handle, ("menu-item", 1_usize));
-    assert_eq!(cx.update(|cx| rig.shell.read(cx).view()), View::Time);
+    assert_eq!(
+        cx.update(|cx| rig.shell.read(cx).lists().view()),
+        View::Time
+    );
     cx.update(|cx| rig.shell.update(cx, Shell::keep_now));
     let state = wait_for_state(&mut cx, handle, &memory.state, |state| {
         state.group_by == GroupBy::Time
@@ -5102,7 +5121,7 @@ pub(crate) fn the_grouping_survives_a_relaunch(mut cx: HeadlessAppContext) {
         .unwrap();
     render(&mut cx, reopened);
     let again = again.unwrap();
-    assert_eq!(cx.update(|cx| again.read(cx).view()), View::Time);
+    assert_eq!(cx.update(|cx| again.read(cx).lists().view()), View::Time);
     assert!(has(&mut cx, reopened, "search-new"));
     assert!(!has(&mut cx, reopened, ("group", 0_usize)));
     assert_eq!(label_of(&mut cx, reopened, ("age", 0_usize)), "Today");
@@ -5123,7 +5142,10 @@ pub(crate) fn the_grouping_survives_a_relaunch(mut cx: HeadlessAppContext) {
     // not written, so the next launch reads none.
     click(&mut cx, handle, "view-menu");
     click(&mut cx, handle, ("menu-item", 0_usize));
-    assert_eq!(cx.update(|cx| rig.shell.read(cx).view()), View::Workspaces);
+    assert_eq!(
+        cx.update(|cx| rig.shell.read(cx).lists().view()),
+        View::Workspaces
+    );
     cx.update(|cx| rig.shell.update(cx, Shell::keep_now));
     let state = wait_for_state(&mut cx, handle, &memory.state, |state| {
         state.group_by == GroupBy::Workspace
@@ -5243,7 +5265,7 @@ pub(crate) fn a_workspace_collapses_to_its_header(mut cx: HeadlessAppContext) {
     });
     render(&mut cx, handle);
     let collapsed = |cx: &mut HeadlessAppContext, at: usize| {
-        cx.update(|cx| rig.shell.read(cx).groups()[at].collapsed)
+        cx.update(|cx| rig.shell.read(cx).lists().groups()[at].collapsed)
     };
 
     // Both are open: a folder open, six rows and the fold row of the first.
@@ -5449,13 +5471,14 @@ pub(crate) fn the_collapse_survives_a_relaunch(mut cx: HeadlessAppContext) {
     assert!(cx.update(|cx| rig
         .shell
         .read(cx)
+        .lists()
         .groups()
         .iter()
         .all(|group| !group.collapsed)));
     click(&mut cx, handle, ("group", 1_usize));
     assert_eq!(folder_of(&mut cx, handle, 1), "collapsed");
     cx.update(|cx| rig.shell.update(cx, Shell::keep_now));
-    let place = cx.update(|cx| rig.shell.read(cx).groups()[1].path.clone());
+    let place = cx.update(|cx| rig.shell.read(cx).lists().groups()[1].path.clone());
     let state = wait_for_state(&mut cx, handle, &memory.state, |state| {
         state.collapsed == [place.clone()]
     });
@@ -5498,6 +5521,7 @@ pub(crate) fn the_collapse_survives_a_relaunch(mut cx: HeadlessAppContext) {
     let flags: Vec<bool> = cx.update(|cx| {
         again
             .read(cx)
+            .lists()
             .groups()
             .iter()
             .map(|g| g.collapsed)
@@ -5619,7 +5643,7 @@ pub(crate) fn selecting_rows_with_the_pointer_and_the_keyboard(mut cx: HeadlessA
     wait_for(&mut cx, handle, "the lists", |cx| {
         cx.update(|cx| {
             let shell = rig.shell.read(cx);
-            shell.groups()[0].saved.len() == 3 && shell.groups()[1].saved.len() >= 2
+            shell.lists().groups()[0].saved.len() == 3 && shell.lists().groups()[1].saved.len() >= 2
         })
     });
     let rows = 6;
@@ -6159,7 +6183,7 @@ pub(crate) fn deleting_the_selection_asks_once(mut cx: HeadlessAppContext) {
         })
     });
     wait_for(&mut cx, handle, "the lists", |cx| {
-        cx.update(|cx| rig.shell.read(cx).groups()[0].saved.len() == 1)
+        cx.update(|cx| rig.shell.read(cx).lists().groups()[0].saved.len() == 1)
     });
 }
 
@@ -6173,12 +6197,12 @@ pub(crate) fn selecting_in_the_archived_view(mut cx: HeadlessAppContext) {
     archive_through_the_sdk(&mut cx, &rig, &memory, "w-1");
     archive_through_the_sdk(&mut cx, &rig, &memory, "w-2");
     wait_for(&mut cx, handle, "the lists", |cx| {
-        cx.update(|cx| rig.shell.read(cx).groups()[0].saved.len() == 1)
+        cx.update(|cx| rig.shell.read(cx).lists().groups()[0].saved.len() == 1)
     });
     click(&mut cx, handle, "view-menu");
     click(&mut cx, handle, ("menu-item", 2_usize));
     wait_for(&mut cx, handle, "the archived lists", |cx| {
-        cx.update(|cx| rig.shell.read(cx).groups()[0].archived.len() == 2)
+        cx.update(|cx| rig.shell.read(cx).lists().groups()[0].archived.len() == 2)
     });
 
     // Newest first: Count unread turns, then Plan the sidebar rail.
@@ -6202,7 +6226,7 @@ pub(crate) fn selecting_in_the_archived_view(mut cx: HeadlessAppContext) {
     press(&mut cx, handle, "escape");
     assert_eq!(selected_now(&mut cx, &rig), Vec::<String>::new());
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).view()),
+        cx.update(|cx| rig.shell.read(cx).lists().view()),
         lulu_app::directory::View::Archived,
         "esc cleared the selection and nothing else"
     );
@@ -6238,7 +6262,7 @@ pub(crate) fn selecting_in_the_archived_view(mut cx: HeadlessAppContext) {
     });
     wait_for(&mut cx, handle, "the lists", |cx| {
         cx.update(|cx| {
-            let group = &rig.shell.read(cx).groups()[0];
+            let group = &rig.shell.read(cx).lists().groups()[0];
             group.saved.len() == 3 && group.archived.is_empty()
         })
     });
@@ -6247,7 +6271,7 @@ pub(crate) fn selecting_in_the_archived_view(mut cx: HeadlessAppContext) {
     archive_through_the_sdk(&mut cx, &rig, &memory, "w-1");
     archive_through_the_sdk(&mut cx, &rig, &memory, "w-2");
     wait_for(&mut cx, handle, "the archived lists", |cx| {
-        cx.update(|cx| rig.shell.read(cx).groups()[0].archived.len() == 2)
+        cx.update(|cx| rig.shell.read(cx).lists().groups()[0].archived.len() == 2)
     });
     cmd_click(&mut cx, handle, ("archived-session", 0_usize));
     cmd_click(&mut cx, handle, ("archived-session", 1_usize));
@@ -6263,7 +6287,7 @@ pub(crate) fn selecting_in_the_archived_view(mut cx: HeadlessAppContext) {
         notices_of(cx, &rig, 0).last().map(String::as_str) == Some("Deleted 2 sessions")
     });
     wait_for(&mut cx, handle, "the lists", |cx| {
-        cx.update(|cx| rig.shell.read(cx).groups()[0].archived.is_empty())
+        cx.update(|cx| rig.shell.read(cx).lists().groups()[0].archived.is_empty())
     });
 }
 
@@ -6473,6 +6497,7 @@ pub(crate) fn one_reading_of_the_lists_is_one_listing_whatever_the_folders(
         cx.update(|cx| {
             shell
                 .read(cx)
+                .lists()
                 .groups()
                 .iter()
                 .map(|group| group.saved.iter().map(|row| row.id.clone()).collect())

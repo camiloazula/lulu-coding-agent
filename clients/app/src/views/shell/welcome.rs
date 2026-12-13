@@ -35,9 +35,10 @@ impl Shell {
     #[must_use]
     pub(in crate::views) fn setup(&self) -> Setup {
         let slot = self.open.get(self.front);
-        let group = slot.and_then(|slot| self.groups.get(slot.group));
+        let group = slot.and_then(|slot| self.lists.groups.get(slot.group));
         Setup {
             folders: self
+                .lists
                 .groups
                 .iter()
                 .map(|group| Folder {
@@ -95,7 +96,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let group = self.group_index(&path);
+        let group = self.lists.group_index(&path, self.env.as_ref());
         let left = carry.as_ref().map(|carry| carry.left);
         let empty = self.open.iter().position(|slot| {
             let ws = slot.ws.read(cx);
@@ -114,7 +115,7 @@ impl Shell {
             }
             return;
         }
-        let key = self.groups[group].key.clone();
+        let key = self.lists.groups[group].key.clone();
         let marker = Starting::New(key.clone(), self.closes_of(&key));
         self.start_carrying(path, marker, Place::Folder, carry, window, cx);
     }

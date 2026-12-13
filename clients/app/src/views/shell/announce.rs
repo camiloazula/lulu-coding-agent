@@ -309,6 +309,7 @@ impl Shell {
         let ws = self.open[at].ws.read(cx);
         // The workspace's name, also for a session in one of its worktrees.
         let folder = self
+            .lists
             .groups
             .get(self.open[at].group)
             .map_or_else(String::new, |group| group.name.clone());
@@ -316,7 +317,8 @@ impl Shell {
             .current
             .as_deref()
             .and_then(|id| {
-                self.groups
+                self.lists
+                    .groups
                     .iter()
                     .flat_map(|group| &group.saved)
                     .find(|row| row.id == id)

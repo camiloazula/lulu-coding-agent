@@ -334,13 +334,13 @@ impl Shell {
             .iter()
             .map(|(at, entry)| drawn(*at, entry, Some(Mirror::NeedsYou)))
             .collect();
-        if !self.pinned_collapsed {
+        if !self.lists.pinned_collapsed() {
             rows.extend(sidebar.pinned.iter().map(|(at, entry)| Drawn {
                 pinned: true,
                 ..drawn(*at, entry, None)
             }));
         }
-        if self.time_shown() {
+        if self.lists.time_shown() {
             for day in &sidebar.days {
                 rows.extend(
                     day.shown()
@@ -350,19 +350,12 @@ impl Shell {
             }
         } else {
             for (at, listing) in &sidebar.groups {
-                if !self.groups[*at].collapsed {
+                if !self.lists.groups[*at].collapsed {
                     rows.extend(listing.shown().iter().map(|entry| drawn(*at, entry, None)));
                 }
             }
         }
         rows
-    }
-
-    /// Open the workspace at `at` if it is collapsed, so its rows are drawn.
-    pub(in crate::views) fn reveal_group(&mut self, at: usize) {
-        if let Some(group) = self.groups.get_mut(at) {
-            group.collapsed = false;
-        }
     }
 
     /// The row `entry`, listed under the workspace at `group`, as a menu's
@@ -464,7 +457,7 @@ impl Shell {
             return;
         };
         let (group, key) = (slot.group, slot.key);
-        let Some(found) = self.groups.get(group) else {
+        let Some(found) = self.lists.groups.get(group) else {
             return;
         };
         let why_not = (!self.still_empty(key, cx)).then_some(SWITCH_AFTER_FIRST);
@@ -494,7 +487,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(found) = self.groups.get(group) else {
+        let Some(found) = self.lists.groups.get(group) else {
             return;
         };
         let target = Target {
@@ -661,7 +654,7 @@ impl Shell {
             }
             (Item::Rename, Some(id)) => self.rename_session(id, window, cx),
             (Item::Reveal, _) => {
-                if let Some(group) = self.groups.get(target.group) {
+                if let Some(group) = self.lists.groups.get(target.group) {
                     cx.reveal_path(&group.path);
                 }
             }
@@ -705,6 +698,7 @@ impl Shell {
             (Item::ViewArchived, _) => self.show_view(View::Archived, window, cx),
             (Item::NewSession, _) => {
                 if let Some(path) = self
+                    .lists
                     .groups
                     .get(target.group)
                     .map(|group| group.path.clone())
@@ -714,6 +708,7 @@ impl Shell {
             }
             (Item::NewWorktree, _) => {
                 if let Some(path) = self
+                    .lists
                     .groups
                     .get(target.group)
                     .map(|group| group.path.clone())
@@ -758,29 +753,29 @@ impl Shell {
             .iter()
             .any(|(_, entry)| entry.id.as_deref() == Some(id))
         {
-            self.pinned_collapsed = false;
+            self.lists.set_pinned_collapsed(false);
             return;
         }
-        if self.time_shown() {
+        if self.lists.time_shown() {
             let hidden: Vec<sessions::Age> = sidebar
                 .days
                 .iter()
                 .filter(|day| day.hides(id))
                 .map(|day| day.age)
                 .collect();
-            self.unfolded_days.extend(hidden);
+            self.lists.unfold_days(hidden);
             return;
         }
         for (at, listing) in &sidebar.groups {
             if listing.hides(id) {
-                self.groups[*at].show_all = true;
+                self.lists.groups[*at].show_all = true;
             }
             if listing
                 .entries
                 .iter()
                 .any(|entry| entry.id.as_deref() == Some(id))
             {
-                self.reveal_group(*at);
+                self.lists.reveal_group(*at);
             }
         }
     }
@@ -880,7 +875,7 @@ impl Shell {
                 .trim()
                 .eq_ignore_ascii_case(agent::present::TITLE_CLEAR_FLAG)
         }) {
-            for group in &mut self.groups {
+            for group in &mut self.lists.groups {
                 for row in group.saved.iter_mut().filter(|row| row.id == id) {
                     row.title.clone_from(&title);
                 }
@@ -911,7 +906,8 @@ impl Shell {
 
     /// The name of the saved session `id`, archived or not: what its row says.
     pub(super) fn title_of_saved(&self, id: &str) -> Option<String> {
-        self.groups
+        self.lists
+            .groups
             .iter()
             .flat_map(|group| group.saved.iter().chain(&group.archived))
             .find(|row| row.id == id)
@@ -975,7 +971,7 @@ impl Shell {
             return;
         }
         self.rows.drop_rename_of(&[id.to_string()]);
-        self.begin_change(&[id.to_string()]);
+        self.lists.begin_change(&[id.to_string()]);
         let stops = match self.slot_of_id(id, cx) {
             Some(at) => self.leave_session(at, window, cx),
             None => Vec::new(),
@@ -1010,7 +1006,7 @@ impl Shell {
                 ),
             };
             let _ = this.update(cx, |shell, cx| {
-                shell.end_change(&[gone]);
+                shell.lists.end_change(&[gone]);
                 shell.say(&said, cx);
                 if let Some(freed) = freed {
                     shell.say(&freed, cx);
@@ -1031,12 +1027,13 @@ impl Shell {
         // The stops in the order they are drawn: the view's button, Needs you's
         // rows, Pinned's heading and its rows, then each workspace's header
         // and its rows.
-        let keys: Vec<String> = if self.archived_shown() {
+        let keys: Vec<String> = if self.lists.archived_shown() {
             // The Archived view: the way back, then its rows by time.
             [VIEW_MENU.to_string(), BACK.to_string()]
                 .into_iter()
                 .chain(
-                    self.archived_view()
+                    self.lists
+                        .archived_view()
                         .iter()
                         .flat_map(|(_, rows)| rows.iter().map(archived_key)),
                 )
@@ -1060,7 +1057,7 @@ impl Shell {
                 .then(|| PINNED_HEADER.to_string())
                 .into_iter()
                 .chain(rows(None, true, None));
-            if self.time_shown() {
+            if self.lists.time_shown() {
                 // By time: the `+` and the view button, then Needs you's and
                 // Pinned's, then every row; it has no headers.
                 [NEW_BUTTON.to_string(), VIEW_MENU.to_string()]
@@ -1176,8 +1173,9 @@ impl Shell {
         if !self.search.query().trim().is_empty() {
             return Vec::new();
         }
-        if self.archived_shown() {
+        if self.lists.archived_shown() {
             return self
+                .lists
                 .archived_view()
                 .iter()
                 .flat_map(|(_, rows)| rows.iter())
@@ -1401,7 +1399,7 @@ impl Shell {
                 ),
             };
             let _ = this.update(cx, |shell, cx| {
-                shell.end_change(&ids);
+                shell.lists.end_change(&ids);
                 shell.say(&said, cx);
                 if let Some(trouble) = trouble {
                     shell.say(&trouble, cx);
