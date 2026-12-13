@@ -1,6 +1,6 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
-use crate::hooks::render_reads;
+use crate::feedback::render_reads;
 use async_trait::async_trait;
 use capabilities_core::{
     FinishHooks, RequestEdit, RequestHooks, ToolGates, ToolResultHooks, TurnHooks,

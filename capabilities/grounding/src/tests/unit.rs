@@ -1,7 +1,7 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::r11::{r11_layout, spill_workspace};
 use super::*;
-use crate::hooks::extract_target;
+use crate::feedback::extract_target;
 use crate::r11::{R11_MAX_SPANS, R11_MIN_SPAN_CHARS};
 use serde_json::json;
 

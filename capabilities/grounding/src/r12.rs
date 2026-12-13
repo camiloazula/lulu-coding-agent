@@ -3,11 +3,11 @@ use std::path::Path;
 use capabilities_core::ToolCode;
 use serde_json::Value;
 
-use super::hooks::program_of;
+use super::feedback::program_of;
 use super::ledger::{Miss, MissPart};
+use super::limits::shown_name;
 use super::r11::{norm_at, strip_line_suffix};
 use super::result_parse::parse_tool_response;
-use super::shown_name;
 use capabilities_core::ShellLine;
 
 /// What a `read` that failed as not found says about the files that are

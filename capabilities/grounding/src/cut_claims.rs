@@ -13,7 +13,7 @@
 
 use capabilities_core::head_cuts;
 
-use super::hooks::program_of;
+use super::feedback::program_of;
 use super::shell_search::{literals, parse_search, COMMON_WORDS, SEARCH_PROGRAMS};
 
 /// The shortest word of a regular expression taken as a name of what it
