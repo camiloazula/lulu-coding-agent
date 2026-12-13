@@ -34,6 +34,10 @@
 //! clippy, coverage and the `cargo lint` alias cover the whole workspace, the
 //! desktop app included. Only [`APP`] reaches a GPUI crate anywhere in the
 //! resolved graph, so the SDK and the other clients stay free of it.
+//!
+//! Fourth rule: the seven crates `capabilities-core` is built on keep the
+//! arrows `core_parts` lists, and nothing but the core and the seven names
+//! one of them, so callers take what they hold from `capabilities_core`.
 
 #![expect(
     clippy::expect_used,
@@ -49,6 +53,8 @@ use std::process::Command;
 
 use serde_json::Value;
 
+#[path = "architecture/core_parts.rs"]
+mod core_parts;
 #[path = "architecture/gates.rs"]
 mod gates;
 #[path = "architecture/rust.rs"]
