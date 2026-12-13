@@ -945,7 +945,6 @@ long-file	sdk/config/src/loader/tests.rs	1
 long-file	sdk/config/src/loader/writer_tests.rs	1
 long-file	sdk/context-store/src/budget.rs	1
 long-file	sdk/context-store/src/history/state.rs	1
-long-file	sdk/context-store/src/history/tests.rs	1
 long-file	sdk/context-store/src/memory.rs	1
 long-file	sdk/credential-store/src/lib.rs	1
 long-file	sdk/credential-store/src/tests.rs	1
@@ -962,7 +961,6 @@ long-file	sdk/sessions/src/store/index.rs	1
 long-file	sdk/shell-jobs/src/jobs.rs	1
 long-file	sdk/shell-syntax/src/shell_line.rs	1
 long-file	sdk/telemetry/src/lib.rs	1
-long-file	sdk/workspace-files/src/workspace_fs/tests.rs	1
 mutable-draw	clients/app/src/views/composer.rs	1
 mutable-draw	clients/app/src/views/empty.rs	1
 mutable-draw	clients/app/src/views/pane/changes.rs	1
