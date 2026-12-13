@@ -1,11 +1,9 @@
-//! How each exit of a run ends today: its last events, its journal line, its result, its job.
+//! How each exit of a run ends: its last events, its journal line, its result, its job.
 //!
 //! Every test plays one exit through `run_stream` in a one-shot session whose
 //! job an earlier run started and left running, so each pins the same four
-//! things, the job stopped with a notice however the run ends. Some of what
-//! they pin is wrong and is pinned as it is, under a name that says so: a run
-//! that failed before or after its request still returns `Ok`. Phase 4b
-//! changes that.
+//! things: the job is stopped with a notice however the run ends, and a run
+//! that failed returns its error from the handle, wherever it failed.
 //!
 //! Four exits are not pinned here. An invalid resume returns before the run
 //! opens (`plan_resume(..)?`); `deferred_approvals.rs` pins its result. A
@@ -370,9 +368,8 @@ async fn a_rejected_finish_call_fails_and_stops_the_job() {
     );
 }
 
-/// Phase 4b changes this: the run failed and its handle returns `Ok`.
 #[tokio::test]
-async fn a_failed_reply_still_returns_ok_today() {
+async fn a_text_reply_to_a_structured_run_fails() {
     let session = Session::with_a_job().await;
     let model = ScriptedModel::new(vec![text_turn("plain words")]);
     let exit = session
@@ -388,7 +385,7 @@ async fn a_failed_reply_still_returns_ok_today() {
         Exit {
             tail: words(&[&format!("Error {error}"), "Nudged JobStopped"]),
             journal: line(history::HistoryKind::TurnErrored, error),
-            returned: Ok(()),
+            returned: Err(error.to_string()),
             job: Job::Stopped,
         }
     );
@@ -414,10 +411,9 @@ async fn a_stream_error_fails_and_stops_the_job() {
     );
 }
 
-/// Phase 4b changes this: the run failed and its handle returns `Ok`. A
-/// request refused before it is assembled journals nothing.
+/// A request refused before it is assembled journals nothing.
 #[tokio::test]
-async fn a_request_refused_before_assembly_still_returns_ok_today() {
+async fn a_request_refused_before_assembly_fails() {
     let session = Session::with_a_job().await;
     let model = ScriptedModel::new(vec![text_turn("never read")]).with_context_window(4_096);
     let exit = session
@@ -431,13 +427,15 @@ async fn a_request_refused_before_assembly_still_returns_ok_today() {
     assert!(exit.tail[0].starts_with("Error context full: "), "{exit:?}");
     assert_eq!(exit.tail[1], "Nudged JobStopped");
     assert_eq!(exit.journal, []);
-    assert_eq!(exit.returned, Ok(()));
+    assert_eq!(
+        exit.returned,
+        Err(exit.tail[0]["Error ".len()..].to_string())
+    );
     assert_eq!(exit.job, Job::Stopped);
 }
 
-/// Phase 4b changes this: the run failed and its handle returns `Ok`.
 #[tokio::test]
-async fn a_request_refused_after_assembly_still_returns_ok_today() {
+async fn a_request_refused_after_assembly_fails() {
     let session = Session::with_a_job().await;
     let model = ScriptedModel::new(vec![text_turn("never read")]).with_context_window(8_192);
     let exit = session
@@ -453,13 +451,15 @@ async fn a_request_refused_after_assembly_still_returns_ok_today() {
             "context full after request assembly"
         )
     );
-    assert_eq!(exit.returned, Ok(()));
+    assert_eq!(
+        exit.returned,
+        Err(exit.tail[0]["Error ".len()..].to_string())
+    );
     assert_eq!(exit.job, Job::Stopped);
 }
 
-/// Phase 4b changes this: the run failed and its handle returns `Ok`.
 #[tokio::test]
-async fn an_invalid_request_still_returns_ok_today() {
+async fn an_invalid_request_fails() {
     let session = Session::with_a_job().await;
     let model = ScriptedModel::new(vec![text_turn("never read")]);
     let exit = session
@@ -472,32 +472,29 @@ async fn an_invalid_request_still_returns_ok_today() {
         Exit {
             tail: words(&[&format!("Error {error}"), "Nudged JobStopped"]),
             journal: line(history::HistoryKind::TurnErrored, error),
-            returned: Ok(()),
+            returned: Err(error.to_string()),
             job: Job::Stopped,
         }
     );
 }
 
-/// Phase 4b changes this: the run failed and its handle returns `Ok`.
 #[tokio::test]
-async fn a_failed_start_still_returns_ok_today() {
+async fn a_failed_start_fails() {
     let session = Session::with_a_job().await;
     let model = ScriptedModel::new(vec![text_turn("never read")]);
     let exit = session
         .play(session.runner::<String>(model, Meddle::FailStart))
         .await;
+    let error = format!("capability '{CAPABILITY}' could not start the turn: no");
     assert_eq!(
         exit,
         Exit {
-            tail: words(&[
-                &format!("Error capability '{CAPABILITY}' could not start the turn: no"),
-                "Nudged JobStopped"
-            ]),
+            tail: words(&[&format!("Error {error}"), "Nudged JobStopped"]),
             journal: line(
                 history::HistoryKind::TurnErrored,
                 &format!("capability '{CAPABILITY}' could not start: no")
             ),
-            returned: Ok(()),
+            returned: Err(error),
             job: Job::Stopped,
         }
     );

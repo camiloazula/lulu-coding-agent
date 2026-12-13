@@ -359,6 +359,8 @@ pub enum RunEvent<O> {
     Done {
         usage: Usage,
     },
+    /// The run failed with this error, which it also returns. A failed
+    /// model stream sends none: its error is only returned.
     Error(AgentError),
 }
 
