@@ -263,10 +263,10 @@ impl Neurons {
         if self.front.as_ref().map(|ws| ws.entity_id()) == front.as_ref().map(Entity::entity_id) {
             return;
         }
-        self.edits = front.as_ref().map_or(0, |ws| ws.read(cx).composer_edits());
+        self.edits = front.as_ref().map_or(0, |ws| ws.read(cx).welcome().edits());
         self.watch = front.as_ref().map(|ws| {
             cx.observe(ws, |neurons, ws, cx| {
-                let edits = ws.read(cx).composer_edits();
+                let edits = ws.read(cx).welcome().edits();
                 if edits != neurons.edits {
                     neurons.edits = edits;
                     if neurons.moving {

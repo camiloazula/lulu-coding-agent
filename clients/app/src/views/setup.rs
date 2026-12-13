@@ -101,7 +101,8 @@ impl Workspace {
         // The row names the folder, not its place: the list may have changed
         // since the menu was drawn.
         let Some(folder) = popovers::workspace_of(id).and_then(|path| {
-            self.setup
+            self.welcome
+                .setup()
                 .folders
                 .iter()
                 .find(|folder| folder.path.to_string_lossy() == path)
@@ -109,7 +110,8 @@ impl Workspace {
             return;
         };
         if self
-            .setup
+            .welcome
+            .setup()
             .folder()
             .is_some_and(|here| here.path == folder.path)
         {
@@ -122,8 +124,13 @@ impl Workspace {
     /// The checkbox was pressed: the session goes into a worktree of its
     /// workspace, or, in one, back to a plain session in it.
     fn toggle_worktree(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let tree = !self.setup.tree;
-        if let Some(path) = self.setup.folder().map(|folder| folder.path.clone()) {
+        let tree = !self.welcome.setup().tree;
+        if let Some(path) = self
+            .welcome
+            .setup()
+            .folder()
+            .map(|folder| folder.path.clone())
+        {
             self.move_empty(path, tree, window, cx);
         }
     }
@@ -143,7 +150,7 @@ impl Workspace {
         let Some(shell) = self.shell() else {
             return;
         };
-        if self.setup.pending {
+        if self.welcome.setup().pending {
             return;
         }
         let me = cx.entity();
@@ -164,7 +171,7 @@ pub(super) fn render(
     t: &Tokens,
     cx: &mut Context<Workspace>,
 ) -> Option<AnyElement> {
-    let setup = &ws.setup;
+    let setup = ws.welcome().setup();
     let folder = setup.folder()?;
     let t = *t;
     let open = ws.composer.open_kind() == Some(Which::Workspace);

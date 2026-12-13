@@ -186,7 +186,7 @@ impl Composer {
                 InputEvent::Change => {
                     let text = ws.composer.text(cx);
                     let before = std::mem::replace(&mut ws.composer.before, text);
-                    ws.edits += 1;
+                    ws.welcome.count_edit();
                     ws.edited(cx);
                     ws.files_follow(cx);
                     ws.slash_after_edit(&before, cx);
@@ -899,7 +899,9 @@ impl Workspace {
             Which::Status => popovers::status_loading(),
             Which::Clear => popovers::clear_ask(),
             Which::Add => popovers::add(),
-            Which::Workspace => popovers::workspaces(&self.setup.menu_rows(), self.setup.at),
+            Which::Workspace => {
+                popovers::workspaces(&self.welcome.setup().menu_rows(), self.welcome.setup().at)
+            }
         };
         let focus = cx.focus_handle();
         window.focus(&focus, cx);

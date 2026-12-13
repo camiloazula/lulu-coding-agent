@@ -15,9 +15,10 @@ use gpui_kit::{
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
-use super::{brand, composer, setup, Workspace, COLUMN_MARGIN};
+use super::{brand, composer, setup, Setup, Workspace, COLUMN_MARGIN};
 use crate::icons::{Chrome, Glyph};
 use crate::neurons::At;
+use crate::starters::Starters;
 use crate::theme::brand::Mark;
 use crate::theme::{tokens, Slot, Tokens, Type as _};
 
@@ -96,11 +97,83 @@ impl Room {
     }
 }
 
+/// What the empty session offers and where it could begin: its starters,
+/// the keyboard's place among them, its setup row's places, and how many
+/// times its composer's text changed.
+pub struct Welcome {
+    /// What the empty session offers (`app.md` §9.16).
+    starters: Starters,
+    /// The keyboard's place among them.
+    room: Room,
+    /// Where the window says the session could begin, for its setup row: the
+    /// window sets it before this session draws (it cannot read the others
+    /// while it draws).
+    setup: Setup,
+    /// How many times the composer's text has changed: the neurons behind
+    /// an empty session light at each (`views::neurons`).
+    edits: u64,
+}
+
+impl Welcome {
+    /// Nothing offered yet, and nowhere told.
+    pub(super) fn new(cx: &mut Context<Workspace>) -> Self {
+        Self {
+            starters: Starters::default(),
+            room: Room::new(cx),
+            setup: Setup::default(),
+            edits: 0,
+        }
+    }
+
+    /// What the empty session offers.
+    #[must_use]
+    pub const fn starters(&self) -> &Starters {
+        &self.starters
+    }
+
+    /// Offer `starters`.
+    pub(super) fn set_starters(&mut self, starters: Starters) {
+        self.starters = starters;
+    }
+
+    /// The keyboard's place among the starters.
+    pub(super) const fn room(&self) -> &Room {
+        &self.room
+    }
+
+    /// Where the window says the session could begin.
+    #[must_use]
+    pub const fn setup(&self) -> &Setup {
+        &self.setup
+    }
+
+    /// Take `setup` as where the session could begin; whether it changed, so
+    /// the session is drawn again only then.
+    pub(in crate::views) fn set_setup(&mut self, setup: Setup) -> bool {
+        if self.setup == setup {
+            return false;
+        }
+        self.setup = setup;
+        true
+    }
+
+    /// How many times the composer's text has changed.
+    #[must_use]
+    pub const fn edits(&self) -> u64 {
+        self.edits
+    }
+
+    /// The composer's text changed once more.
+    pub(super) const fn count_edit(&mut self) {
+        self.edits += 1;
+    }
+}
+
 impl Workspace {
     /// `tab` in the composer of an empty session goes to the starter.
     pub(super) fn enter_starters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if applies(self) && !self.starters.chips.is_empty() {
-            window.focus(&self.room.keys, cx);
+        if applies(self) && !self.welcome.starters.chips.is_empty() {
+            window.focus(&self.welcome.room.keys, cx);
             cx.notify();
         }
     }
@@ -115,7 +188,8 @@ impl Workspace {
 
     /// One chip, by its place: it sends its message.
     fn run_starter(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(prompt) = self.starters.chips.get(at).map(|one| one.prompt.clone()) {
+        let starters = &self.welcome.starters;
+        if let Some(prompt) = starters.chips.get(at).map(|one| one.prompt.clone()) {
             // The welcome goes with the first message: the keyboard stays
             // with the composer, which goes to the bottom.
             self.leave_starters(window, cx);
@@ -161,9 +235,9 @@ pub(super) fn welcome(
 ) -> impl IntoElement {
     let t = *tokens(cx);
     let notices: Vec<String> = ws.notices.clone();
-    let chips = ws.starters.chips.clone();
+    let chips = ws.welcome().starters().chips.clone();
     // The chip the keyboard is on, while it holds the keyboard.
-    let lit = ws.room.focused(window).then_some(0);
+    let lit = ws.welcome().room().focused(window).then_some(0);
     let setup = setup::render(ws, &t, cx);
     let composer = composer::render(ws, window, cx);
     v_flex()
@@ -212,7 +286,7 @@ pub(super) fn welcome(
                         .id("starters")
                         .test_support()
                         .key_context("Starters")
-                        .track_focus(&ws.room.keys)
+                        .track_focus(&ws.welcome().room().keys)
                         .on_key_down(cx.listener(|ws, event: &KeyDownEvent, window, cx| {
                             ws.starters_key(event, window, cx);
                         }))

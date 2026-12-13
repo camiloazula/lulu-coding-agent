@@ -1113,7 +1113,7 @@ wide-struct	capabilities/plugins/src/sheet.rs:Entry	21
 wide-struct	clients/acp/src/lib.rs:AcpState	27
 wide-struct	clients/app/src/theme.rs:Tokens	29
 wide-struct	clients/app/src/views/composer.rs:Composer	21
-wide-struct	clients/app/src/views/mod.rs:Workspace	29
+wide-struct	clients/app/src/views/mod.rs:Workspace	26
 wide-struct	clients/app/src/views/pane/mod.rs:Pane	39
 wide-struct	clients/app/src/views/trace/geometry.rs:Metrics	30
 wide-struct	clients/app/src/views/trace/mod.rs:TraceState	33

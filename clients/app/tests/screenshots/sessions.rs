@@ -454,10 +454,10 @@ pub(crate) fn empty_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
             shell.lists().groups().len() == 2
                 && shell.lists().groups()[0].saved.len() == 3
                 && shell.lists().groups()[1].saved.len() == 2
-                && rig.sessions[0].read(cx).starters.chips.len() == 1
+                && rig.sessions[0].read(cx).welcome().starters().chips.len() == 1
         })
     });
-    let offered = cx.update(|cx| rig.sessions[0].read(cx).starters.clone());
+    let offered = cx.update(|cx| rig.sessions[0].read(cx).welcome().starters().clone());
     assert_eq!(
         offered.chips[0].text(),
         "Review the 3 files the last session changed",

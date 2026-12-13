@@ -1403,8 +1403,7 @@ impl Shell {
             front.update(cx, |ws, cx| {
                 // The session is drawn from its own cache (`draw.rs`): what the
                 // shell hands it draws it again only when it changes.
-                if ws.setup != setup {
-                    ws.setup = setup;
+                if ws.welcome.set_setup(setup) {
                     cx.notify();
                 }
                 ws.set_sidebar_width(width, cx);

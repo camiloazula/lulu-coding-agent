@@ -39,6 +39,7 @@ pub mod trace;
 mod transcript;
 mod tray;
 
+pub use empty::Welcome;
 pub use palette_host::PaletteHost;
 pub use pane::{Pane, ShownFile, StepKey, Tab, MOST_BYTES};
 pub use setup::{Folder, Setup};
@@ -150,9 +151,6 @@ pub struct Workspace {
     pub notices: Vec<String>,
     workspace: PathBuf,
     composer: composer::Composer,
-    /// How many times the composer's text has changed: the neurons behind
-    /// an empty session light at each (`views::neurons`).
-    edits: u64,
     /// The palette over the window, and what it lists (see
     /// [`palette_host`]).
     palette: PaletteHost,
@@ -183,14 +181,9 @@ pub struct Workspace {
     /// the old turn's events are dropped and no message is sent until the
     /// agent's `SessionCleared` (`views/sheets.rs`).
     clearing: bool,
-    /// What the empty session offers (`app.md` §9.16).
-    pub starters: Starters,
-    /// The keyboard's place among them.
-    room: empty::Room,
-    /// Where the window says the session could begin, for its setup row: the
-    /// window sets it before this session draws (it cannot read the others
-    /// while it draws).
-    setup: Setup,
+    /// What the empty session offers, and where it could begin (see
+    /// [`empty`]).
+    welcome: Welcome,
     /// The saved sessions a scripted window's sidebar lists; the
     /// [`Shell`] over it reads them.
     scripted_rows: Vec<SessionRow>,
@@ -249,10 +242,7 @@ impl Workspace {
             live_slot: Rc::default(),
             saves: 0,
             clearing: false,
-            starters: Starters::default(),
-            room: empty::Room::new(cx),
-            edits: 0,
-            setup: Setup::default(),
+            welcome: Welcome::new(cx),
             scripted_rows: Vec::new(),
             _subscriptions: Vec::new(),
         };
@@ -286,10 +276,10 @@ impl Workspace {
         self.live_slot.clone()
     }
 
-    /// How many times the composer's text has changed.
+    /// What the empty session offers, and where it could begin.
     #[must_use]
-    pub const fn composer_edits(&self) -> u64 {
-        self.edits
+    pub const fn welcome(&self) -> &Welcome {
+        &self.welcome
     }
 
     /// Let `by` pass on the held clock, so a scripted turn gives its steps the
@@ -720,7 +710,7 @@ impl Workspace {
 
     /// Give the empty session its starters.
     pub fn set_starters(&mut self, starters: Starters, cx: &mut Context<Self>) {
-        self.starters = starters;
+        self.welcome.set_starters(starters);
         cx.notify();
     }
 }
@@ -764,7 +754,7 @@ impl Render for Workspace {
         if (empty && !expanded) || replaces {
             self.rail_put_away();
         }
-        if !empty && self.room.focused(window) {
+        if !empty && self.welcome.room().focused(window) {
             // The chips went with the first message; the keyboard stays
             // with the composer.
             self.leave_starters(window, cx);
