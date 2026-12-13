@@ -1,4 +1,15 @@
 use super::*;
+use std::path::Path;
+use std::sync::Mutex;
+
+use capabilities_core::history::shown_command;
+use capabilities_core::{CapabilityContext, Held, ToolGate, ToolIdentity};
+use serde_json::Value;
+
+use crate::claims::is_test_path;
+use crate::install::parse_install_packages;
+use crate::ledger::Ledger;
+use crate::limits::MAX_DIAGNOSTIC_LEN;
 
 fn read_obs(path: &str, ok: bool) -> Observation {
     Observation {

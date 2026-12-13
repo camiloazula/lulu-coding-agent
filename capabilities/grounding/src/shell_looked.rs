@@ -20,7 +20,7 @@
 
 use capabilities_core::ShellLine;
 
-use super::hooks::program_of;
+use super::feedback::program_of;
 use super::shell_search::{parse_search, SEARCH_PROGRAMS};
 
 /// What a shell line may have shown.

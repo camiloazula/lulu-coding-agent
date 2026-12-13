@@ -14,7 +14,7 @@ audit-tag	sdk/providers/src/http/stream.rs	2
 audit-tag	sdk/providers/src/openai.rs	1
 audit-tag	sdk/providers/src/openai/request.rs	2
 audit-tag	sdk/providers/src/openai/tests.rs	1
-char-boundary	capabilities/grounding/src/lib.rs	2
+char-boundary	capabilities/grounding/src/limits.rs	2
 char-boundary	capabilities/grounding/src/result_parse.rs	1
 char-boundary	capabilities/io/src/tools/bash.rs	1
 char-boundary	capabilities/io/src/tools/jobs.rs	1
@@ -167,14 +167,13 @@ expect-many_single_char_names	clients/app/src/scene/shape.rs	1
 expect-many_single_char_names	clients/app/tests/screenshots/theme.rs	2
 expect-min_ident_chars	capabilities/compaction/src/compact.rs	3
 expect-min_ident_chars	capabilities/compaction/src/compactor.rs	2
+expect-min_ident_chars	capabilities/grounding/src/capability/finish.rs	1
 expect-min_ident_chars	capabilities/grounding/src/citations.rs	7
 expect-min_ident_chars	capabilities/grounding/src/claims.rs	10
 expect-min_ident_chars	capabilities/grounding/src/claims_pass.rs	1
 expect-min_ident_chars	capabilities/grounding/src/cut_claims.rs	2
-expect-min_ident_chars	capabilities/grounding/src/hooks.rs	5
 expect-min_ident_chars	capabilities/grounding/src/install.rs	4
 expect-min_ident_chars	capabilities/grounding/src/ledger.rs	5
-expect-min_ident_chars	capabilities/grounding/src/lib.rs	1
 expect-min_ident_chars	capabilities/grounding/src/private_registry.rs	1
 expect-min_ident_chars	capabilities/grounding/src/r11.rs	3
 expect-min_ident_chars	capabilities/grounding/src/r12.rs	7
@@ -833,7 +832,6 @@ expect-too_many_lines	sdk/providers/src/openai/stream_decoder.rs	1
 expect-too_many_lines	sdk/sessions/src/store/tests/indexed.rs	1
 expect-too_many_lines	sdk/shell-syntax/src/shell_line.rs	1
 expect-too_many_lines	sdk/tool-macro/src/lib.rs	1
-foreign-impl	capabilities/grounding::GroundingCapability	1
 foreign-impl	clients/acp::AcpState	7
 foreign-impl	clients/app::Look	1
 foreign-impl	clients/app::Pane	1
@@ -860,7 +858,6 @@ foreign-impl	sdk/sessions::SessionStore	1
 inner-allow	clients/app/src/main.rs	1
 inner-allow	clients/app/tests/screenshots.rs	1
 inner-allow	clients/cli/tests/common/mod.rs	1
-long-file	capabilities/grounding/src/hooks.rs	1
 long-file	capabilities/grounding/src/ledger.rs	1
 long-file	capabilities/grounding/src/read_claims.rs	1
 long-file	capabilities/grounding/src/shown.rs	1
@@ -1021,7 +1018,8 @@ raw-key	clients/app/src/views/shell/rows.rs	1
 raw-key	clients/app/src/views/sidebar.rs	9
 raw-key	clients/app/src/views/trace/mod.rs	1
 raw-key	clients/app/src/views/transcript/cards/question.rs	3
-rule-number	capabilities/grounding/src/hooks.rs	12
+rule-number	capabilities/grounding/src/capability/finish.rs	10
+rule-number	capabilities/grounding/src/feedback.rs	2
 rule-number	capabilities/grounding/src/lib.rs	3
 rule-number	capabilities/grounding/src/r11.rs	10
 rule-number	capabilities/grounding/src/r12.rs	2

@@ -3,7 +3,7 @@ use capabilities_core::{ToolCode, ToolResponse};
 use serde_json::Value;
 
 use super::ledger::SearchHits;
-use super::MAX_DIAGNOSTIC_LEN;
+use super::limits::MAX_DIAGNOSTIC_LEN;
 
 /// Whether a tool-result envelope reports success. A failure is the tool's own
 /// `{"code":"error",...}` or the run loop's refusal (a gate denial or dispatch
