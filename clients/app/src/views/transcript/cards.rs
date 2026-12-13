@@ -211,7 +211,7 @@ impl Workspace {
     /// The keys of a question are not read while one is open: a letter typed
     /// into a filter must never answer it.
     pub(in crate::views) fn surface_open(&self, cx: &App) -> bool {
-        self.palette.is_some()
+        self.palette.is_open()
             || self.composer.open.is_some()
             || self.files_open()
             || self.meter_card_open()
@@ -249,7 +249,7 @@ impl Workspace {
             // The pane is the TUI's detail view: it closes first.
             detail: self.pane_covers() && !sheet,
             surface: sheet
-                || self.palette.is_some()
+                || self.palette.is_open()
                 || self.composer.open.is_some()
                 || self.files_open()
                 || self.meter_card_open()

@@ -767,7 +767,7 @@ impl Workspace {
             }
             Rung::Surface => {
                 // The palette is the one on top, then the meter's card.
-                if self.palette.is_some() {
+                if self.palette.is_open() {
                     self.close_palette(window, cx);
                 } else if self.meter_card_open() {
                     self.close_meter_card(cx);

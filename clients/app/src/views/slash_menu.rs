@@ -114,7 +114,7 @@ impl Workspace {
     /// Whether the list may come up now: nothing else is over the composer
     /// and no question waits.
     fn slash_free(&self) -> bool {
-        self.palette.is_none() && !self.files_open() && self.conversation.waiting.is_none()
+        !self.palette.is_open() && !self.files_open() && self.conversation.waiting.is_none()
     }
 
     /// Bring the list up for the word the caret is in.

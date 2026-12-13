@@ -21,6 +21,7 @@ pub mod live_mark;
 mod meter;
 pub mod neurons;
 pub mod palette;
+mod palette_host;
 pub mod pane;
 mod popover;
 pub mod rail;
@@ -38,6 +39,7 @@ pub mod trace;
 mod transcript;
 mod tray;
 
+pub use palette_host::PaletteHost;
 pub use pane::{Pane, ShownFile, StepKey, Tab, MOST_BYTES};
 pub use setup::{Folder, Setup};
 pub use shell::{
@@ -52,7 +54,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use agent::capabilities_core::{SessionMemory, SessionMeta};
+use agent::capabilities_core::SessionMemory;
 use agent::{AgentEvent, AgentOp};
 use futures::StreamExt as _;
 use gpui_kit::component::h_flex;
@@ -72,7 +74,6 @@ use crate::sessions::SessionRow;
 use crate::settings::Saver;
 use crate::starters::Starters;
 use crate::theme::tokens;
-use palette::Palette;
 
 /// The side margin of the centre column: the composer's box sits this far
 /// from the column's edges, and the transcript's rows this far from its left
@@ -152,21 +153,11 @@ pub struct Workspace {
     /// How many times the composer's text has changed: the neurons behind
     /// an empty session light at each (`views::neurons`).
     edits: u64,
-    /// The palette over the window, while it is open.
-    palette: Option<Entity<Palette>>,
-    palette_events: Option<Subscription>,
+    /// The palette over the window, and what it lists (see
+    /// [`palette_host`]).
+    palette: PaletteHost,
     /// The image lightbox over the session, while it is open.
     lightbox: Option<lightbox::Open>,
-    /// The saved sessions of every workspace, for the palette's Sessions
-    /// group: read when the palette opens and again when a session is saved.
-    all_sessions: Vec<SessionMeta>,
-    /// Whether this session is pinned, as the window's lists say (the shell
-    /// hands it over, `Shell::share_pins`): `None` until it is saved, when
-    /// the palette offers no Pin.
-    pinned: Option<bool>,
-    /// The search of transcripts for the palette's filter, waiting out the
-    /// typing; a newer one replaces it.
-    search: Option<gpui_kit::Task<()>>,
     /// The window this session is one of: the sidebar, the other sessions,
     /// the notifications. Absent in a window of one scripted session.
     shell: Option<WeakEntity<Shell>>,
@@ -249,12 +240,8 @@ impl Workspace {
             notices: Vec::new(),
             workspace,
             composer,
-            palette: None,
-            palette_events: None,
+            palette: PaletteHost::default(),
             lightbox: None,
-            all_sessions: Vec::new(),
-            pinned: None,
-            search: None,
             shell: None,
             attention: Attention::new(),
             sidebar: sidebar::WIDTH,
@@ -835,7 +822,7 @@ impl Render for Workspace {
             .children(files::render(self, window, cx))
             .children(slash_menu::render(self, window, cx))
             .children(lightbox::render(self, window, cx))
-            .children(self.palette.clone())
+            .children(self.palette.shown().cloned())
     }
 }
 

@@ -78,7 +78,7 @@ impl Workspace {
     /// found.
     pub(super) fn files_follow(&mut self, cx: &mut Context<Self>) {
         let free = self.composer.open.is_none()
-            && self.palette.is_none()
+            && !self.palette.is_open()
             && !self.meter_card_open()
             && !self.lightbox_open()
             && !self.slash_open()
