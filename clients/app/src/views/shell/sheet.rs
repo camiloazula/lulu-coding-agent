@@ -386,8 +386,8 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         self.sheet = None;
-        window.focus(&self.keys, cx);
-        self.refocus = true;
+        window.focus(self.keyboard.keys(), cx);
+        self.keyboard.give_back();
         cx.notify();
     }
 }

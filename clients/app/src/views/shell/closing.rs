@@ -513,7 +513,9 @@ impl Shell {
         if self.sessions.open.is_empty() {
             self.sessions.set_front(0);
             // No session in front: the running line follows none.
-            self.line.update(cx, |line, cx| line.follow(None, cx));
+            self.views
+                .run_line()
+                .update(cx, |line, cx| line.follow(None, cx));
             return stops;
         }
         // The one in front stays in front, wherever it is now.

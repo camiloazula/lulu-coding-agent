@@ -202,6 +202,7 @@ pub(crate) fn the_welcome_stays_beside_the_pane(mut cx: HeadlessAppContext) {
     let field = cx.update(|cx| {
         shell
             .read(cx)
+            .views()
             .neurons()
             .read(cx)
             .field()

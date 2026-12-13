@@ -19,6 +19,7 @@ mod announce;
 mod archiving;
 mod arranging;
 mod closing;
+mod front_views;
 mod git;
 mod keeping;
 mod lists;
@@ -39,6 +40,7 @@ mod welcome;
 pub use announce::Announcements;
 pub use arranging::Dock;
 pub use closing::PendingClose;
+pub use front_views::FrontViews;
 pub use git::GitReads;
 use keeping::Keeper;
 pub use lists::SessionLists;
@@ -133,6 +135,33 @@ pub(super) struct Sidebar {
     pub days: Vec<directory::Day>,
 }
 
+/// Where the keyboard goes when nothing else asks for it: back to the front
+/// session's composer, or to the window itself.
+struct Keyboard {
+    /// The keyboard when nothing in the window has it, as when every
+    /// workspace is closed: the window's keys still reach the shell.
+    keys: FocusHandle,
+    /// The front session's composer takes the keyboard at the next frame.
+    refocus: bool,
+}
+
+impl Keyboard {
+    /// The front session's composer takes the keyboard at the next frame.
+    const fn give_back(&mut self) {
+        self.refocus = true;
+    }
+
+    /// Whether the front session's composer takes the keyboard now: once.
+    const fn take_refocus(&mut self) -> bool {
+        std::mem::replace(&mut self.refocus, false)
+    }
+
+    /// The window's own handle, for when nothing else has the keyboard.
+    const fn keys(&self) -> &FocusHandle {
+        &self.keys
+    }
+}
+
 /// The window's root view.
 pub struct Shell {
     env: Option<Env>,
@@ -167,21 +196,10 @@ pub struct Shell {
     /// The sidebar's search (see [`search`]).
     search: Search,
     clock: Clock,
-    /// The front session's composer takes the keyboard at the next frame.
-    refocus: bool,
-    /// The keyboard when nothing in the window has it, as when every
-    /// workspace is closed: the window's keys still reach the shell.
-    keys: FocusHandle,
-    /// The running line over the centre column (`app.md` §7): a view of its
-    /// own, following the session in front, mounted cached over the strip.
-    line: Entity<super::run_line::RunLine>,
-    /// The critter on the running line (`app.md` §5): a view of its own,
-    /// following the session in front, mounted cached over it, so that its
-    /// frames draw it and the shell, never the session.
-    mark: Entity<super::live_mark::LiveMark>,
-    /// The neurons under an empty session in front (`app.md` §9.16): a view
-    /// of its own, following the session in front, mounted cached under it.
-    neurons: Entity<super::neurons::Neurons>,
+    /// Where the keyboard goes when nothing else asks for it.
+    keyboard: Keyboard,
+    /// The views that follow the session in front (see [`front_views`]).
+    views: FrontViews,
     /// How many times the shell was drawn: a test reads it against the
     /// running line's and the session's.
     renders: u64,
@@ -264,11 +282,11 @@ impl Shell {
             keeper: Keeper::new(kept),
             search: Search::new(input),
             clock: Clock::default(),
-            refocus: false,
-            keys: cx.focus_handle(),
-            line: cx.new(|_| super::run_line::RunLine::new()),
-            mark: cx.new(|_| super::live_mark::LiveMark::new()),
-            neurons: cx.new(super::neurons::Neurons::new),
+            keyboard: Keyboard {
+                keys: cx.focus_handle(),
+                refocus: false,
+            },
+            views: FrontViews::new(cx),
             renders: 0,
             _subscriptions: subscriptions,
         };
@@ -739,7 +757,7 @@ impl Shell {
             self.lists.reveal_group(self.sessions.open[at].group);
         }
         self.keep_soon(cx);
-        self.refocus = true;
+        self.keyboard.give_back();
         self.sync_looking(cx);
         // What was saved while this session was behind: its tray follows.
         if let Some(env) = &self.env {
@@ -778,30 +796,13 @@ impl Shell {
         }
         // The running line follows the session in front.
         let front = self.sessions.front().cloned();
-        self.line
-            .update(cx, |line, cx| line.follow(front.clone(), cx));
-        self.mark
-            .update(cx, |mark, cx| mark.follow(front.clone(), cx));
-        self.neurons
-            .update(cx, |neurons, cx| neurons.follow(front, cx));
+        self.views.follow(front, cx);
     }
 
-    /// The running line over the centre column.
+    /// The views that follow the session in front.
     #[must_use]
-    pub fn run_line(&self) -> &Entity<super::run_line::RunLine> {
-        &self.line
-    }
-
-    /// The critter on the running line.
-    #[must_use]
-    pub fn live_mark(&self) -> &Entity<super::live_mark::LiveMark> {
-        &self.mark
-    }
-
-    /// The neurons under an empty session.
-    #[must_use]
-    pub fn neurons(&self) -> &Entity<super::neurons::Neurons> {
-        &self.neurons
+    pub const fn views(&self) -> &FrontViews {
+        &self.views
     }
 
     /// How many times the shell has been drawn.
@@ -1488,7 +1489,7 @@ impl Shell {
     /// the session.
     pub fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.search.clear(window, cx);
-        self.refocus = true;
+        self.keyboard.give_back();
         cx.notify();
     }
 
@@ -1819,10 +1820,12 @@ impl Render for Shell {
         // (the strip's Show sidebar), would be heard by the window's root
         // alone, never by the shell. The session in front takes it back.
         let stranded = !self.dock.drawn() && self.keyboard_in_sidebar(window, cx);
-        self.refocus |= stranded;
+        if stranded {
+            self.keyboard.give_back();
+        }
         // A sheet has the keyboard: the session in front takes it back when
         // the sheet is gone.
-        let refocus = self.sheet.is_none() && std::mem::take(&mut self.refocus);
+        let refocus = self.sheet.is_none() && self.keyboard.take_refocus();
         if let Some(front) = self.sessions.front().cloned() {
             // What its welcome's setup row says of where it is, read here
             // because the session cannot read the others while it draws.
@@ -1845,7 +1848,7 @@ impl Render for Shell {
         // or a button that asks for what a key does, would be heard by the
         // window's root alone, never by the shell under it.
         if window.focused(cx).is_none() || (stranded && self.sessions.front().is_none()) {
-            window.focus(&self.keys, cx);
+            window.focus(self.keyboard.keys(), cx);
         }
         let sidebar = self
             .dock
@@ -1867,7 +1870,7 @@ impl Render for Shell {
         let viewport = window.viewport_size().width.as_f32();
         let line = front.as_ref().map(|ws| {
             let column = ws.read(cx).column_width(viewport);
-            self.line.clone().cached(
+            self.views.run_line().clone().cached(
                 StyleRefinement::default()
                     .absolute()
                     .left_0()
@@ -1895,14 +1898,18 @@ impl Render for Shell {
                     .h_full()
                     .w(gpui_kit::px(column))
             };
-            let resting = self.neurons.read(cx).resting().clone();
+            let resting = self.views.neurons().read(cx).resting().clone();
             [
                 resting.cached(whole()).into_any_element(),
-                self.neurons.clone().cached(whole()).into_any_element(),
+                self.views
+                    .neurons()
+                    .clone()
+                    .cached(whole())
+                    .into_any_element(),
             ]
         });
         let mark = front.as_ref().map(|_| {
-            self.mark.clone().cached(
+            self.views.live_mark().clone().cached(
                 StyleRefinement::default()
                     .absolute()
                     .left_0()
@@ -1973,7 +1980,7 @@ impl Render for Shell {
                     // Where the shell's own keyboard is: an empty child, under the
                     // shell's actions, that no press lands on (a focusable element
                     // takes the keyboard from whatever a press inside it lands on).
-                    .child(div().absolute().size_0().track_focus(&self.keys))
+                    .child(div().absolute().size_0().track_focus(self.keyboard.keys()))
                     .children(sidebar)
                     .child(
                         // The strip over the session in front.

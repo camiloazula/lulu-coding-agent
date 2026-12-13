@@ -1112,7 +1112,7 @@ impl Shell {
 
     /// The keyboard goes back to the session's composer.
     pub(in crate::views) fn leave_rows(&mut self, cx: &mut Context<Self>) {
-        self.refocus = true;
+        self.keyboard.give_back();
         cx.notify();
     }
 

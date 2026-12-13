@@ -61,7 +61,7 @@ fn render(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
 /// the resting cells drawn and built.
 fn counts(cx: &mut HeadlessAppContext, ws: &Entity<Workspace>, shell: &Entity<Shell>) -> [u64; 5] {
     cx.update(|cx| {
-        let neurons = shell.read(cx).neurons().read(cx);
+        let neurons = shell.read(cx).views().neurons().read(cx);
         let resting = neurons.resting().read(cx);
         [
             neurons.renders(),
@@ -91,13 +91,14 @@ fn run(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, frames: u32) -> 
 }
 
 fn moving(cx: &mut HeadlessAppContext, shell: &Entity<Shell>) -> bool {
-    cx.update(|cx| shell.read(cx).neurons().read(cx).is_moving())
+    cx.update(|cx| shell.read(cx).views().neurons().read(cx).is_moving())
 }
 
 fn lit(cx: &mut HeadlessAppContext, shell: &Entity<Shell>) -> usize {
     cx.update(|cx| {
         shell
             .read(cx)
+            .views()
             .neurons()
             .read(cx)
             .field()
@@ -129,6 +130,7 @@ pub(crate) fn the_neurons_move_alone(mut cx: HeadlessAppContext) {
     let clock = cx.update(|cx| {
         shell
             .read(cx)
+            .views()
             .neurons()
             .read(cx)
             .field()
@@ -166,6 +168,7 @@ pub(crate) fn the_neurons_move_alone(mut cx: HeadlessAppContext) {
     let quiet = cx.update(|cx| {
         shell
             .read(cx)
+            .views()
             .neurons()
             .read(cx)
             .field()
@@ -177,6 +180,7 @@ pub(crate) fn the_neurons_move_alone(mut cx: HeadlessAppContext) {
     let typed = cx.update(|cx| {
         shell
             .read(cx)
+            .views()
             .neurons()
             .read(cx)
             .field()
@@ -213,7 +217,7 @@ pub(crate) fn the_neurons_go_with_the_first_message(mut cx: HeadlessAppContext) 
         "a session with a turn has no field"
     );
     assert!(
-        !cx.update(|cx| shell.read(cx).neurons().read(cx).is_running()),
+        !cx.update(|cx| shell.read(cx).views().neurons().read(cx).is_running()),
         "its frames stopped"
     );
 }
@@ -228,6 +232,7 @@ pub(crate) fn a_held_clock_holds_the_neurons_still(mut cx: HeadlessAppContext) {
     let count = cx.update(|cx| {
         shell
             .read(cx)
+            .views()
             .neurons()
             .read(cx)
             .field()

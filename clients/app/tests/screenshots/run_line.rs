@@ -69,7 +69,7 @@ fn line(
     handle: WindowHandle<Root>,
     shell: &Entity<Shell>,
 ) -> (Look, gpui_kit::Bounds<gpui_kit::Pixels>) {
-    let look = cx.update(|cx| shell.read(cx).run_line().read(cx).shown());
+    let look = cx.update(|cx| shell.read(cx).views().run_line().read(cx).shown());
     let bounds = cx
         .update_window(handle.into(), |_, window, _| {
             window.find("run-line").bounds()
@@ -285,7 +285,7 @@ pub(crate) fn failed_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     assert_over_the_rule(bounds, sidebar, 1100. - sidebar);
     assert_drawn_over_the_rule(&mut cx, handle, look, sidebar, 1100. - sidebar, false);
     assert_eq!(
-        cx.update(|cx| shell.read(cx).run_line().read(cx).wakes_at()),
+        cx.update(|cx| shell.read(cx).views().run_line().read(cx).wakes_at()),
         None,
         "a held clock is never woken"
     );
@@ -559,7 +559,7 @@ pub(crate) fn the_red_goes_out_and_the_line_follows_the_front(mut cx: HeadlessAp
     let goes_out = cx.update(|cx| a.read(cx).signal_goes_out_at());
     assert!(goes_out.is_some());
     assert_eq!(
-        cx.update(|cx| shell.read(cx).run_line().read(cx).wakes_at()),
+        cx.update(|cx| shell.read(cx).views().run_line().read(cx).wakes_at()),
         goes_out
     );
 
@@ -569,12 +569,12 @@ pub(crate) fn the_red_goes_out_and_the_line_follows_the_front(mut cx: HeadlessAp
     cx.advance_clock(five);
     cx.settle();
     assert_eq!(
-        cx.update(|cx| shell.read(cx).run_line().read(cx).shown()),
+        cx.update(|cx| shell.read(cx).views().run_line().read(cx).shown()),
         Look::Nothing,
         "the wake drew the line without its red"
     );
     assert_eq!(
-        cx.update(|cx| shell.read(cx).run_line().read(cx).wakes_at()),
+        cx.update(|cx| shell.read(cx).views().run_line().read(cx).wakes_at()),
         None,
         "the wake forgot its moment"
     );
@@ -613,7 +613,7 @@ pub(crate) fn the_red_goes_out_and_the_line_follows_the_front(mut cx: HeadlessAp
         "all closed"
     );
     assert!(
-        !cx.update(|cx| shell.read(cx).run_line().read(cx).follows()),
+        !cx.update(|cx| shell.read(cx).views().run_line().read(cx).follows()),
         "the line holds no session"
     );
     assert!(
@@ -649,8 +649,8 @@ fn cost(
     frames: u32,
     hz: u32,
 ) -> Cost {
-    let line_entity = cx.update(|cx| shell.read(cx).run_line().clone());
-    let mark_entity = cx.update(|cx| shell.read(cx).live_mark().clone());
+    let line_entity = cx.update(|cx| shell.read(cx).views().run_line().clone());
+    let mark_entity = cx.update(|cx| shell.read(cx).views().live_mark().clone());
     let counts = |cx: &mut HeadlessAppContext| {
         cx.update(|cx| {
             (
@@ -849,7 +849,7 @@ pub(crate) fn only_the_line_asks_for_frames(mut cx: HeadlessAppContext) {
     let goes_out = cx.update(|cx| ws.read(cx).signal_goes_out_at());
     assert!(goes_out.is_some());
     assert_eq!(
-        cx.update(|cx| shell.read(cx).run_line().read(cx).wakes_at()),
+        cx.update(|cx| shell.read(cx).views().run_line().read(cx).wakes_at()),
         goes_out,
         "one wake-up, at the failure's end"
     );
@@ -864,7 +864,7 @@ fn mark(
     shell: &Entity<Shell>,
 ) -> Option<lulu_app::views::live_mark::Shown> {
     render(cx, handle);
-    cx.update(|cx| shell.read(cx).live_mark().read(cx).shown().cloned())
+    cx.update(|cx| shell.read(cx).views().live_mark().read(cx).shown().cloned())
 }
 
 /// One frame of a display at 120 Hz, as the window asks for it.
@@ -1115,7 +1115,7 @@ pub(crate) fn the_live_mark_moves_with_the_clock_and_stands_still_without_it(
     // where the critter was painted.
     let slot = cx.update(|cx| ws.read(cx).live_slot());
     let at = slot.peek().expect("the line is drawn");
-    let mark_view = cx.update(|cx| shell.read(cx).live_mark().clone());
+    let mark_view = cx.update(|cx| shell.read(cx).views().live_mark().clone());
     // The view is told it has to paint again by a notice to it.
     let told = std::rc::Rc::new(std::cell::Cell::new(0_u32));
     let counter = told.clone();

@@ -250,7 +250,7 @@ impl Shell {
     pub fn close_project_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let _ = window;
         if self.projects.close() {
-            self.refocus = true;
+            self.keyboard.give_back();
             cx.notify();
         }
     }
@@ -414,7 +414,7 @@ impl Shell {
         if !dialog.draft.writes_record() {
             let primary = dialog.draft.folders[0].clone();
             self.projects.close();
-            self.refocus = true;
+            self.keyboard.give_back();
             self.open_workspace(primary, window, cx);
             cx.notify();
             return;
@@ -484,7 +484,7 @@ impl Shell {
         }
         if self.projects.of(generation).is_some() {
             self.projects.close();
-            self.refocus = true;
+            self.keyboard.give_back();
         }
         if self.env.is_some() {
             self.name_groups();

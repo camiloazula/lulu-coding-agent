@@ -18,7 +18,7 @@ fn counts(opened: &Opened, cx: &mut TestAppContext) -> (u64, u64, u64) {
         (
             shell.renders(),
             opened.sessions[0].read(cx).renders(),
-            shell.run_line().read(cx).renders(),
+            shell.views().run_line().read(cx).renders(),
         )
     })
 }
