@@ -5,9 +5,8 @@ use crate::{
 };
 use capabilities_core::plugin_wire::SessionSource;
 use capabilities_core::{
-    CapabilityContext, CodeIntelligence, HistoryMaintainer, LiveSetting, Registry, Resource,
-    SessionMemory, SessionState, Shell, SlashCommandSpec, SlashOutcome, StatusRow, WorkingSet,
-    WorkingSetError, WorkspaceDirs,
+    CapabilityContext, CodeIntelligence, HistoryMaintainer, LiveSetting, Registry, SessionMemory,
+    SessionState, SlashCommandSpec, SlashOutcome, StatusRow, WorkingSet, WorkingSetError,
 };
 use capabilities_core::{ChangedFile, FileSides};
 use config::credentials::CredentialStore;
@@ -24,17 +23,6 @@ pub use build::{
     BuildAgentError, BuildAgentOptions, ExistingCapabilities,
 };
 pub use errors::{RevertError, ShellError};
-
-/// The singleton resources [`AgentBundle::new`] refuses two owners of, in the
-/// order it checks them: six of the nine [`build_agent`] checks.
-const NEW_CHECKS: [&str; 6] = [
-    WorkspaceDirs::NAME,
-    <dyn CodeIntelligence>::NAME,
-    <dyn HistoryMaintainer>::NAME,
-    <dyn SessionMemory>::NAME,
-    <dyn WorkingSet>::NAME,
-    <dyn Shell>::NAME,
-];
 
 /// The name the permission gate sees for a frontend's shell run: the model's
 /// own shell tool, so every rule that covers a `bash` call covers it.
@@ -669,6 +657,10 @@ impl AgentBundle {
     /// Construct a bundle around an already-built runner. Primarily useful to
     /// embedders and tests that supply their own model implementation. With no
     /// `registry` the bundle gets its own empty one, as [`build_agent`] does.
+    ///
+    /// # Errors
+    /// [`BuildAgentError`] when two of the runner's capabilities offer one
+    /// resource, the same refusal [`build_agent`] makes.
     pub fn new(
         runner: Arc<Runner<CapabilityContext, String>>,
         config: Arc<Config>,
@@ -678,7 +670,7 @@ impl AgentBundle {
     ) -> Result<Self, BuildAgentError> {
         let runner_generation = runner.capability_set().tools_generation();
         let offers = build::offers(runner.capability_set().as_slice());
-        build::check_singletons(&offers, &NEW_CHECKS)?;
+        build::check_singletons(&offers)?;
         let offered = build::offered(offers);
 
         Ok(Self {

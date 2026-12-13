@@ -50,6 +50,8 @@ the shell, the plugins' skill roots, MCP servers and tool claims) does it in
 `Capability::provide`, one handle per `Resource`. A resource has at most one
 owner in a bundle: bundle assembly refuses a second, with an error that names
 both, so registration order never chooses between two providers silently.
+`build_agent` and `AgentBundle::new` (a bundle around a runner the caller
+built) check every resource, in the same order.
 When a bundle is wrong twice, the collision reported is the first in the
 assembly's check order (`agent`'s `CHECK_ORDER`: the workspace folders, code
 intelligence, the history maintainer, the plugins' skill roots and MCP

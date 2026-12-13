@@ -363,7 +363,7 @@ struct Singletons {
     offered: CapabilityResources,
 }
 
-/// The singleton resources in the order [`build_agent`] checks them, which is
+/// The singleton resources in the order bundle assembly checks them, which is
 /// the order a doubly wrong bundle's error depends on: with two collisions,
 /// the one first in this list is reported.
 pub(super) const CHECK_ORDER: [&str; 9] = [
@@ -389,14 +389,12 @@ pub(super) fn offers(caps: &[Arc<dyn Capability>]) -> Vec<(&str, Provided)> {
 /// Refuse a resource two capabilities offer. Registration order must not
 /// silently choose between two providers: tools already reject ambiguous
 /// names, and typed resources deserve the same fail-loud assembly rule. The
-/// resources of `checked` are checked in its order, then any resource
-/// [`CHECK_ORDER`] does not name, in the order first offered; the first
-/// collision is the error.
-pub(super) fn check_singletons(
-    offers: &[(&str, Provided)],
-    checked: &[&'static str],
-) -> Result<(), BuildAgentError> {
-    let mut names: Vec<&'static str> = checked.to_vec();
+/// resources of [`CHECK_ORDER`] are checked in its order, then any other
+/// resource in the order first offered; the first collision is the error.
+/// [`build_agent`] and [`AgentBundle::new`](super::AgentBundle::new) both
+/// check this way.
+pub(super) fn check_singletons(offers: &[(&str, Provided)]) -> Result<(), BuildAgentError> {
+    let mut names: Vec<&'static str> = CHECK_ORDER.to_vec();
     for (_, provided) in offers {
         for name in provided.names() {
             if !CHECK_ORDER.contains(&name) && !names.contains(&name) {
@@ -429,7 +427,7 @@ pub(super) fn offered(offers: Vec<(&str, Provided)>) -> CapabilityResources {
 /// and each one's handle is its sole owner's.
 fn singletons_of(loaded_caps: &[Arc<dyn Capability>]) -> Result<Singletons, BuildAgentError> {
     let offers = offers(loaded_caps);
-    check_singletons(&offers, &CHECK_ORDER)?;
+    check_singletons(&offers)?;
     let offered = offered(offers);
 
     // Resolve workspace roots once per bundle. The bundle, capability
