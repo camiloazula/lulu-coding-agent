@@ -31,12 +31,15 @@ use super::boards::{
 
 #[path = "cards/answers.rs"]
 mod answers;
-#[path = "cards/boards.rs"]
-mod boards;
+#[path = "cards/approval_and_states.rs"]
+mod approval_and_states;
 #[path = "cards/controls.rs"]
 mod controls;
-pub(crate) use answers::*;
-pub(crate) use boards::*;
+use answers::{
+    a_held_call_is_a_notice_not_a_failure, answers_reach_the_agent,
+    shell_runs_go_with_the_next_message, the_aside_is_kept_or_dismissed,
+};
+pub(crate) use approval_and_states::*;
 pub(crate) use controls::*;
 
 /// The file the Approval board's edit is about, relative to the workspace.

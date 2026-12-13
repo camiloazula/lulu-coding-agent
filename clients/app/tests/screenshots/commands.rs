@@ -21,10 +21,13 @@ use lulu_app::views::{Link, SessionView, Which};
 
 #[path = "commands/clear.rs"]
 mod clear;
-#[path = "commands/others.rs"]
-mod others;
-pub(crate) use clear::*;
-pub(crate) use others::*;
+#[path = "commands/project_and_archive.rs"]
+mod project_and_archive;
+#[path = "commands/status_and_copy.rs"]
+mod status_and_copy;
+use clear::{clear, clear_behind_a_turn, clear_with_the_agent_stopped};
+use project_and_archive::{archive, project};
+use status_and_copy::{copy, copy_each_part, status};
 
 /// How a command is asked for.
 #[derive(Clone, Copy, Debug)]

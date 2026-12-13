@@ -26,7 +26,7 @@ fn press_key(cx: &mut HeadlessAppContext, handle: gpui_kit::AnyWindowHandle, key
 /// it, a provider chosen opening its models, a provider that fails marked
 /// in the tray and the model list saying why, and a level chosen on the
 /// effort menu.
-pub(crate) fn the_switchers_search_choose_and_mark(mut cx: HeadlessAppContext) {
+pub(super) fn the_switchers_search_choose_and_mark(mut cx: HeadlessAppContext) {
     let config = effort_config();
     let model = config.model.clone();
     let (handle, ws) = window(&mut cx, Facts::new(config, model), true);
@@ -162,7 +162,7 @@ pub(crate) fn the_switchers_search_choose_and_mark(mut cx: HeadlessAppContext) {
 }
 
 /// Choosing a row changes the tray; escape closes the popover.
-pub(crate) fn choosing_changes_the_tray(mut cx: HeadlessAppContext) {
+pub(super) fn choosing_changes_the_tray(mut cx: HeadlessAppContext) {
     let config = board_config();
     let model = config.model.clone();
     let (handle, ws) = window(&mut cx, Facts::new(config, model), true);
@@ -247,7 +247,7 @@ pub(crate) fn choosing_changes_the_tray(mut cx: HeadlessAppContext) {
 /// Behind a running turn `enter` queues; taking a queued message back brings
 /// its images back under their chips; under a question `esc` and the grey
 /// button leave the turn alone.
-pub(crate) fn the_queue_and_a_question(mut cx: HeadlessAppContext) {
+pub(super) fn the_queue_and_a_question(mut cx: HeadlessAppContext) {
     let config = board_config();
     let model = config.model.clone();
     let (handle, ws) = window(&mut cx, Facts::new(config, model), true);

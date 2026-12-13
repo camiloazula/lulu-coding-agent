@@ -29,7 +29,13 @@ mod plugin_boards;
 mod plugins;
 #[path = "sheets/skills.rs"]
 mod skills;
-pub(crate) use opening::*;
+use opening::{
+    a_field_in_hand_is_saved_when_the_sheet_closes, a_narrow_window_is_filled_by_the_sheet,
+    a_rename_in_hand_does_not_take_the_keyboard_from_a_sheet, a_sheet_closes_four_ways,
+    a_sheet_closes_the_overlays_of_the_session_first, a_sheet_closes_the_windows_transients_first,
+    cmd_comma_opens_settings_on_the_main_window, one_sheet_at_a_time,
+    the_corner_opens_settings_and_help, the_windows_chords_are_not_heard_under_a_sheet,
+};
 pub(crate) use plugin_boards::*;
 pub(crate) use plugins::*;
 pub(crate) use skills::*;

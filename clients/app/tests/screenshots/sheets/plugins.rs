@@ -9,7 +9,7 @@ use super::*;
 /// <text>` searches the sheet, and what the window wrote
 /// is what the plugins capability's rows (the terminal's and the editor's
 /// too) read next.
-pub(crate) fn plugins_are_managed_in_settings(mut cx: HeadlessAppContext) {
+pub(super) fn plugins_are_managed_in_settings(mut cx: HeadlessAppContext) {
     use lulu_sdk::capabilities::plugins::sheet;
     use lulu_sdk::capabilities::plugins::{PluginState, PluginsConfigExt as _};
 
@@ -152,7 +152,7 @@ pub(crate) fn plugins_are_managed_in_settings(mut cx: HeadlessAppContext) {
 /// row and the labelled lines of its card follow each other down the page
 /// without overlapping, whatever the window's width.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-pub(crate) fn a_crowded_plugins_page_keeps_its_lines_apart(mut cx: HeadlessAppContext) {
+pub(super) fn a_crowded_plugins_page_keeps_its_lines_apart(mut cx: HeadlessAppContext) {
     use crate::sidebar::bounds_of;
 
     plugins_home();
@@ -302,7 +302,7 @@ pub(crate) fn a_crowded_plugins_page_keeps_its_lines_apart(mut cx: HeadlessAppCo
 
 /// With no plugin at all the page says so, and the registry's plugins are
 /// there to install.
-pub(crate) fn an_empty_plugins_page_points_at_the_registry(mut cx: HeadlessAppContext) {
+pub(super) fn an_empty_plugins_page_points_at_the_registry(mut cx: HeadlessAppContext) {
     plugins_home();
     registry_says(&mut cx, Ok(registry_index()));
     let rig = rig(&mut cx);
@@ -329,7 +329,7 @@ pub(crate) fn an_empty_plugins_page_points_at_the_registry(mut cx: HeadlessAppCo
 /// plugin added from the Add panel (a folder here: nothing touches the
 /// network) lands in the Global folder, is reported, and moves into the list.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-pub(crate) fn plugins_are_added_from_the_page(mut cx: HeadlessAppContext) {
+pub(super) fn plugins_are_added_from_the_page(mut cx: HeadlessAppContext) {
     use lulu_sdk::capabilities::plugins::sheet;
 
     let home = plugins_home();

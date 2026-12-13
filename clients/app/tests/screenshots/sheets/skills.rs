@@ -9,7 +9,7 @@ use super::*;
 /// writes a project skill trusted to its content, and `/skills reload`
 /// searches the sheet for Reload.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-pub(crate) fn skills_are_managed_in_settings(mut cx: HeadlessAppContext) {
+pub(super) fn skills_are_managed_in_settings(mut cx: HeadlessAppContext) {
     let rig = rig(&mut cx);
     let folder = cx.update(|cx| rig.ws.read(cx).folder().to_path_buf());
     let profile = rig.saver.config().profile();

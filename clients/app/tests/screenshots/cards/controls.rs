@@ -7,7 +7,7 @@ use super::*;
 /// `esc` does the first of tui.md §6.2's rungs that applies: a popover, the
 /// question's safe choice, the shell card, the aside card, the turn, the
 /// text. One press never cancels a turn by accident.
-pub(crate) fn esc_walks_the_ladder(mut cx: HeadlessAppContext) {
+pub(super) fn esc_walks_the_ladder(mut cx: HeadlessAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let agent = linked(&mut cx, dir.path().to_path_buf());
     let ws = &agent.ws;
@@ -70,7 +70,7 @@ pub(crate) fn esc_walks_the_ladder(mut cx: HeadlessAppContext) {
 /// A key typed into the palette or a popover never answers a question that
 /// arrives while it is open; `esc` closes it first; and once it is closed the
 /// card has the keyboard back, whichever way it was closed.
-pub(crate) fn the_keyboard_is_never_the_questions_while_something_is_open(
+pub(super) fn the_keyboard_is_never_the_questions_while_something_is_open(
     mut cx: HeadlessAppContext,
 ) {
     let dir = tempfile::tempdir().unwrap();
@@ -146,7 +146,7 @@ pub(crate) fn the_keyboard_is_never_the_questions_while_something_is_open(
 /// A question that arrives while Settings or Help is up does not take the
 /// keyboard from the sheet: a letter typed there answers nothing, `esc` closes
 /// the sheet before it answers anything, and the card has the keys back after.
-pub(crate) fn a_question_never_takes_the_keyboard_from_a_sheet(mut cx: HeadlessAppContext) {
+pub(super) fn a_question_never_takes_the_keyboard_from_a_sheet(mut cx: HeadlessAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let agent = linked(&mut cx, dir.path().to_path_buf());
     let ws = &agent.ws;
@@ -233,7 +233,7 @@ pub(crate) fn a_question_never_takes_the_keyboard_from_a_sheet(mut cx: HeadlessA
 /// settles no step of a turn, since none runs. A question of the agent's
 /// closes the pane, as the TUI closes its detail view; a reopened pane is
 /// closed by `esc` before the question is answered.
-pub(crate) fn a_question_outside_a_turn_and_the_pane(mut cx: HeadlessAppContext) {
+pub(super) fn a_question_outside_a_turn_and_the_pane(mut cx: HeadlessAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let agent = linked(&mut cx, dir.path().to_path_buf());
     let ws = &agent.ws;
@@ -291,7 +291,7 @@ pub(crate) fn a_question_outside_a_turn_and_the_pane(mut cx: HeadlessAppContext)
 
 /// The buttons after a problem: the first is primary and is what `enter`
 /// does on an empty composer; the rest are the TUI's commands.
-pub(crate) fn problem_buttons_do_what_the_tui_offers(mut cx: HeadlessAppContext) {
+pub(super) fn problem_buttons_do_what_the_tui_offers(mut cx: HeadlessAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let agent = linked(&mut cx, dir.path().to_path_buf());
     let ways = |cx: &mut HeadlessAppContext| -> Vec<String> {
@@ -429,7 +429,7 @@ fn shell_output(block: &Block) -> String {
 /// A `!cmd` runs in the folder of the session it was typed in: the window has
 /// a folder for each workspace, so two sessions print two folders, and neither
 /// is the one the app was started in (the Finder starts an app in `/`).
-pub(crate) fn a_shell_command_runs_in_the_sessions_own_folder(mut cx: HeadlessAppContext) {
+pub(super) fn a_shell_command_runs_in_the_sessions_own_folder(mut cx: HeadlessAppContext) {
     let started_in = std::env::current_dir().unwrap().canonicalize().unwrap();
     for _ in 0..2 {
         let dir = tempfile::tempdir().unwrap();
@@ -471,7 +471,7 @@ fn pid_in(file: &Path) -> Option<String> {
 /// The running line has no Stop of its own: the composer's send button is a
 /// square Stop while a turn runs, in the transcript and under Trace alike, and
 /// a press on it asks the agent to cancel the turn.
-pub(crate) fn the_composers_stop_ends_a_running_turn_in_both_views(mut cx: HeadlessAppContext) {
+pub(super) fn the_composers_stop_ends_a_running_turn_in_both_views(mut cx: HeadlessAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let agent = linked(&mut cx, dir.path().to_path_buf());
     agent.begin(&mut cx, "work");
@@ -507,7 +507,7 @@ pub(crate) fn the_composers_stop_ends_a_running_turn_in_both_views(mut cx: Headl
 /// shell and the `sleep` it started are killed, and the run ends as the
 /// stopped step, which asks nothing. While a turn runs the first press stops
 /// the command and the turn goes on; the next stops the turn.
-pub(crate) fn stop_stops_a_running_command(mut cx: HeadlessAppContext) {
+pub(super) fn stop_stops_a_running_command(mut cx: HeadlessAppContext) {
     for (stop, turn) in [
         ("send", false),
         ("escape", false),

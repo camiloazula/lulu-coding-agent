@@ -21,15 +21,15 @@ use lulu_app::sessions::SessionRow;
 use lulu_app::views::SessionView;
 use serde_json::json;
 
-#[path = "boards/done_boards.rs"]
-mod done_boards;
+#[path = "boards/done.rs"]
+mod done;
 #[path = "boards/panes.rs"]
 mod panes;
-#[path = "boards/working_boards.rs"]
-mod working_boards;
-pub(crate) use done_boards::*;
+#[path = "boards/working.rs"]
+mod working;
+pub(crate) use done::*;
 pub(crate) use panes::*;
-pub(crate) use working_boards::*;
+pub(crate) use working::*;
 
 /// A step of a script: what the agent sends, or time passing.
 pub(crate) enum Beat {

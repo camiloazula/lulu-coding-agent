@@ -5,7 +5,7 @@ use super::*;
 /// `/clear` starts a new conversation: the turns, the queue and the cards go,
 /// the next message is a new session's. A turn that runs makes it ask first,
 /// and `esc` keeps the conversation.
-pub(crate) fn clear(mut cx: HeadlessAppContext) {
+pub(super) fn clear(mut cx: HeadlessAppContext) {
     let (handle, ws) = window(&mut cx, PathBuf::from("/Users/you/lulu-coding-agent"));
     for route in ROUTES {
         answered(&mut cx, &ws, &[text("An answer.")]);
@@ -97,7 +97,7 @@ pub(crate) fn clear(mut cx: HeadlessAppContext) {
 /// the id go at once, what the old turn still sends is dropped, and a message
 /// written meanwhile waits for the agent's `SessionCleared` and then goes
 /// under a new session, never the old one.
-pub(crate) fn clear_behind_a_turn(mut cx: HeadlessAppContext) {
+pub(super) fn clear_behind_a_turn(mut cx: HeadlessAppContext) {
     let (link, log, _dir) = stand_in(true, Ok(None));
     let (handle, ws) = window_with(&mut cx, PathBuf::from("/Users/you/lulu"), Some(link));
     cx.update(|cx| {
@@ -198,7 +198,7 @@ pub(crate) fn clear_behind_a_turn(mut cx: HeadlessAppContext) {
 
 /// `/clear` with the agent stopped clears the view and says so, not that it
 /// cleared the conversation.
-pub(crate) fn clear_with_the_agent_stopped(mut cx: HeadlessAppContext) {
+pub(super) fn clear_with_the_agent_stopped(mut cx: HeadlessAppContext) {
     let (link, log, _dir) = stand_in(false, Ok(None));
     let (handle, ws) = window_with(&mut cx, PathBuf::from("/Users/you/lulu"), Some(link));
     answered(&mut cx, &ws, &[text("An answer.")]);

@@ -5,7 +5,7 @@ use super::*;
 /// A call lulu held back (lulu's guard, `agent::Held`) is a notice,
 /// not a failure: the block carries the typed outcome, the step row says
 /// `held by lulu` and the row under it is lulu's one honest line.
-pub(crate) fn a_held_call_is_a_notice_not_a_failure(mut cx: HeadlessAppContext) {
+pub(super) fn a_held_call_is_a_notice_not_a_failure(mut cx: HeadlessAppContext) {
     let lulu = repo();
     let file = lulu.join(SHELL_RS);
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -103,7 +103,7 @@ pub(crate) fn a_held_call_is_a_notice_not_a_failure(mut cx: HeadlessAppContext) 
 /// A question is answered through the permission capability's op, by letter,
 /// by focus and by `esc`; a denied edit settles with `Denied by you` through
 /// the reducer, and the stop follows the deny.
-pub(crate) fn answers_reach_the_agent(mut cx: HeadlessAppContext) {
+pub(super) fn answers_reach_the_agent(mut cx: HeadlessAppContext) {
     let lulu = repo();
     let file = lulu.join(SHELL_RS);
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -205,7 +205,7 @@ pub(crate) fn answers_reach_the_agent(mut cx: HeadlessAppContext) {
 /// sending with the card up saves it; skipping leaves it out; a run that
 /// waits out a turn is printed after the turn's rows.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-pub(crate) fn shell_runs_go_with_the_next_message(mut cx: HeadlessAppContext) {
+pub(super) fn shell_runs_go_with_the_next_message(mut cx: HeadlessAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let agent = linked(&mut cx, dir.path().to_path_buf());
     let ws = &agent.ws;
@@ -425,7 +425,7 @@ pub(crate) fn shell_runs_go_with_the_next_message(mut cx: HeadlessAppContext) {
 
 /// `/aside`: the card opens at once, the answer lands on the card it names,
 /// is kept as a notice and the answer as text, or dismissed.
-pub(crate) fn the_aside_is_kept_or_dismissed(mut cx: HeadlessAppContext) {
+pub(super) fn the_aside_is_kept_or_dismissed(mut cx: HeadlessAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let agent = linked(&mut cx, dir.path().to_path_buf());
     let ws = &agent.ws;

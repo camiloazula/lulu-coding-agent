@@ -1,11 +1,11 @@
-//! /status, the copy buttons, /project and /archive: the commands besides /clear.
+//! /status and the copy buttons: what a command reads out of the session.
 
 use super::*;
 
 /// `/status` opens the report as a read-only popover, the SDK's groups and
 /// rows (`changed files` among the capabilities', the `Limits` group), and
 /// opens on the first warning.
-pub(crate) fn status(mut cx: HeadlessAppContext) {
+pub(super) fn status(mut cx: HeadlessAppContext) {
     let (handle, ws) = window(&mut cx, PathBuf::from("/Users/you/lulu-coding-agent"));
     for route in ROUTES {
         ask(&mut cx, handle, &ws, Builtin::Status, route);
@@ -89,7 +89,7 @@ pub(crate) fn status(mut cx: HeadlessAppContext) {
 
 /// `/copy` puts the reducer's last answer on the clipboard, scrubbed of what
 /// a terminal would obey, and says so in the terminal's words.
-pub(crate) fn copy(mut cx: HeadlessAppContext) {
+pub(super) fn copy(mut cx: HeadlessAppContext) {
     let (handle, ws) = window(&mut cx, PathBuf::from("/Users/you/lulu-coding-agent"));
     for route in ROUTES {
         // Before any answer there is nothing to copy.
@@ -135,7 +135,7 @@ pub(crate) fn copy(mut cx: HeadlessAppContext) {
 /// answer and a fenced block of it each from its own control, which then
 /// says it copied; `/copy 2` reaches the answer before the last from the
 /// keyboard.
-pub(crate) fn copy_each_part(mut cx: HeadlessAppContext) {
+pub(super) fn copy_each_part(mut cx: HeadlessAppContext) {
     let (handle, ws) = window(&mut cx, PathBuf::from("/Users/you/lulu-coding-agent"));
     let clipboard = |cx: &mut HeadlessAppContext| {
         cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()))
@@ -222,127 +222,4 @@ pub(crate) fn copy_each_part(mut cx: HeadlessAppContext) {
         Some("cargo test"),
         "the code alone"
     );
-}
-
-fn block_on<F: std::future::Future>(work: F) -> F::Output {
-    tokio::runtime::Builder::new_current_thread()
-        .build()
-        .unwrap()
-        .block_on(work)
-}
-
-/// `/archive` puts the session away and starts a new one, as the terminal's
-/// does, from the composer, the palette and the menu: the saved session is
-/// kept and marked, the view is cleared as `/clear` clears it, and the tray says
-/// what the SDK says. A turn that runs refuses it, and with nothing saved yet
-/// it says to send a message first.
-/// `/project` is the Edit project dialog (Create project for an implicit
-/// one) by every route: the composer, the palette and the menu act; `esc`
-/// closes it and saves nothing.
-pub(crate) fn project(mut cx: HeadlessAppContext) {
-    let (handle, ws) = window(&mut cx, PathBuf::from("/Users/you/lulu"));
-    assert!(
-        Builtin::Project.scope().in_app(),
-        "the app lists it, as the TUI does"
-    );
-    for route in ROUTES {
-        assert!(!has(&mut cx, handle, "project-dialog"));
-        ask(&mut cx, handle, &ws, Builtin::Project, route);
-        assert!(
-            has(&mut cx, handle, "project-dialog"),
-            "{route:?} opens the project dialog"
-        );
-        press(&mut cx, handle, "escape");
-        assert!(!has(&mut cx, handle, "project-dialog"), "esc closes it");
-    }
-    // Typed with words after it, the app does not do them: it says so, and
-    // opens the dialog that does.
-    cx.update_window(handle.into(), |_, window, cx| {
-        ws.update(cx, |ws, cx| {
-            ws.set_composer_text("/project add /Users/you/guards", window, cx);
-        });
-    })
-    .unwrap();
-    press(&mut cx, handle, "enter");
-    assert!(has(&mut cx, handle, "project-dialog"));
-    assert_eq!(
-        saying(&mut cx, &ws).as_deref(),
-        Some("In the app, /project opens the project dialog; add and remove folders there.")
-    );
-    press(&mut cx, handle, "escape");
-}
-
-pub(crate) fn archive(mut cx: HeadlessAppContext) {
-    let (link, log, _dir) = stand_in(true, Ok(None));
-    let memory = Arc::clone(&link.memory);
-    let (handle, ws) = window_with(&mut cx, PathBuf::from("/Users/you/lulu"), Some(link));
-    for (n, route) in ROUTES.into_iter().enumerate() {
-        let id = format!("s-{n}");
-        block_on(memory.save_transcript(
-            &id,
-            &[agent::Message::user("fix the bridge")],
-            "m",
-            "/Users/you/lulu",
-        ))
-        .unwrap();
-        answered(&mut cx, &ws, &[text("An answer.")]);
-        cx.update(|cx| ws.update(cx, |ws, _| ws.current = Some(id.clone())));
-        ask(&mut cx, handle, &ws, Builtin::Archive, route);
-        settle(&mut cx);
-        assert!(
-            block_on(memory.session_meta(&id)).unwrap().archived,
-            "{route:?}: kept, and put away"
-        );
-        assert_eq!(turns(&mut cx, &ws), 0, "{route:?}: the view is cleared");
-        cx.update(|cx| assert_eq!(ws.read(cx).current, None, "{route:?}"));
-        assert_eq!(
-            saying(&mut cx, &ws).as_deref(),
-            Some("Archived fix the bridge"),
-            "{route:?}"
-        );
-        // The agent answers the reset, as it does, which ends the wait.
-        cx.update(|cx| {
-            ws.update(cx, |ws, cx| {
-                ws.apply_events(vec![AgentEvent::SessionCleared], cx);
-            });
-        });
-    }
-    assert_eq!(seen(&log), vec![Seen::NewSession; 3]);
-
-    // While a turn runs it is refused and nothing is cleared.
-    block_on(memory.save_transcript(
-        "s-busy",
-        &[agent::Message::user("busy")],
-        "m",
-        "/Users/you/lulu",
-    ))
-    .unwrap();
-    cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.current = Some("s-busy".to_string());
-            ws.begin_turn("first", cx);
-        });
-    });
-    ask(&mut cx, handle, &ws, Builtin::Archive, Route::Palette);
-    settle(&mut cx);
-    assert!(!block_on(memory.session_meta("s-busy")).unwrap().archived);
-    assert_eq!(turns(&mut cx, &ws), 1, "nothing is cleared");
-    cx.update(|cx| {
-        assert_eq!(
-            ws.read(cx).notices.last().map(String::as_str),
-            Some(agent::present::session_in_use("s-busy").as_str())
-        );
-    });
-
-    // Nothing saved yet: no id to put away.
-    let (link, _log, _dir) = stand_in(true, Ok(None));
-    let (handle, ws) = window_with(&mut cx, PathBuf::from("/Users/you/lulu"), Some(link));
-    ask(&mut cx, handle, &ws, Builtin::Archive, Route::Composer);
-    settle(&mut cx);
-    cx.update(|cx| {
-        assert_eq!(
-            ws.read(cx).notices.last().map(String::as_str),
-            Some(agent::present::ARCHIVE_NOTHING_SAVED)
-        );
-    });
 }
