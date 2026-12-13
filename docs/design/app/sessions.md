@@ -158,7 +158,7 @@ What the app adds is running several at once:
   `done` for a turn that ended while you were not looking (until you look: the
   session in front with the window in front); else when it was last used. The
   three that need you take the row's slot; any other state leaves it to the git
-  icon of the session's folder (`Shell::git`, below). A
+  icon of the session's folder (`GitReads`, below). A
   session not saved yet is as new as it was opened, so it is first in its
   project, named by its first message. A project lists its sessions by last
   activity (`directory::entries`): the newer of the save time (`SessionRow::at`)
@@ -339,7 +339,7 @@ What the app adds is running several at once:
   tray's compact widths and the pane's drag limit all subtract).
 - **The git state of a row** (`views/shell/git.rs`, `agent::worktree::status`).
   A row shows the state of the folder its session works in: its worktree's, else
-  its project's (`directory::entries` looks it up in `Shell::git`, a map from
+  its project's (`directory::entries` looks it up in `GitReads::states`, a map from
   folder to `Status`, and puts it on `Entry::git`; Needs you's and By time's
   mirrors are clones of the row, so they carry it). The read is in the SDK, where
   `git` is already run for worktrees: one `git status --porcelain=v2 --branch`

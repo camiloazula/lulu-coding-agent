@@ -50,8 +50,9 @@ impl Shell {
             at: slot.map(|slot| slot.group),
             branch: self.front_branch(),
             tree: slot.is_some_and(|slot| slot.tree.is_some()),
-            repo: group
-                .is_some_and(|group| group.branch.is_some() || self.git.contains_key(&group.path)),
+            repo: group.is_some_and(|group| {
+                group.branch.is_some() || self.git.states().contains_key(&group.path)
+            }),
             pending: slot.is_some_and(|slot| self.moving(slot.key)),
         }
     }

@@ -349,7 +349,7 @@ impl Shell {
             .map_or(Path::new(""), |found| found.path.as_path());
         directory::entries(
             folder,
-            &self.git,
+            self.git.states(),
             rows,
             &self.opens_in(&opens, group),
             Some(self.front),

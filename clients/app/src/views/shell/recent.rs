@@ -205,7 +205,7 @@ fn chooser_rows(shell_view: &Shell, cx: &gpui_kit::App) -> Option<(Vec<Chosen>, 
                 title: shell_view.title_of_slot(at, cx),
                 workspace: shell_view.groups[slot.group].name.clone(),
                 state: ws.state(),
-                git: shell_view.git.get(folder).cloned(),
+                git: shell_view.git.states().get(folder).cloned(),
             })
         })
         .collect();
