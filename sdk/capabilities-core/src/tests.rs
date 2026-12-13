@@ -700,10 +700,10 @@ async fn a_detached_context_is_empty() {
     assert_eq!(ctx.limits, model::ModelLimits::UNKNOWN);
     assert_eq!(ctx.engine_profile, model::EngineProfile::UNKNOWN);
 
-    assert_eq!(&*ctx.tool_call_id, "");
-    assert!(ctx.call_decision.is_none());
-    assert!(ctx.call_guarded.is_empty());
-    assert!(ctx.call_owner.is_none());
-    assert!(ctx.call_home.is_none());
-    assert!(ctx.tool_progress.is_none());
+    assert_eq!(&*ctx.call.id, "");
+    assert!(ctx.call.decision.is_none());
+    assert!(ctx.call.guarded.is_empty());
+    assert!(ctx.call.owner.is_none());
+    assert!(ctx.call.home.is_none());
+    assert!(ctx.call.progress.is_none());
 }

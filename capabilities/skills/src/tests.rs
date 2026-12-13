@@ -828,7 +828,7 @@ async fn a_caller_decision_for_the_call_answers_the_trust_check() {
             calls: calls.clone(),
             decision: ApprovalDecision::Defer,
         }));
-        ctx.call_decision = Some(decision);
+        ctx.call.decision = Some(decision);
         ctx
     };
 

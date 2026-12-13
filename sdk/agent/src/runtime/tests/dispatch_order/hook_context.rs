@@ -13,7 +13,7 @@ impl ContextSeen {
             .iter()
             .map(|folder| folder.display().to_string())
             .collect();
-        let guarded: Vec<_> = ctx.call_guarded.iter().map(|arg| arg.arg).collect();
+        let guarded: Vec<_> = ctx.call.guarded.iter().map(|arg| arg.arg).collect();
         let line = format!(
             "{hook}: session={} folders={folders:?} run={} step={} usage={}/{} \
              model={}/{:?} handle={} limits={} dry_run={} stop={:?} | call={} \
@@ -29,11 +29,11 @@ impl ContextSeen {
             ctx.limits != model::ModelLimits::UNKNOWN,
             ctx.dry_run,
             ctx.stop_reason,
-            ctx.tool_call_id,
-            ctx.call_decision,
-            ctx.call_owner,
-            ctx.call_home,
-            ctx.tool_progress.is_some(),
+            ctx.call.id,
+            ctx.call.decision,
+            ctx.call.owner,
+            ctx.call.home,
+            ctx.call.progress.is_some(),
         );
         self.0.lock().expect("log lock").push(line);
     }

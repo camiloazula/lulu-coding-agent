@@ -14,7 +14,8 @@ async fn a_tools_progress_arrives_between_its_start_and_its_end_in_order() {
         ),
         |ctx: CapabilityContext, _args: serde_json::Value| async move {
             let progress = ctx
-                .tool_progress
+                .call
+                .progress
                 .expect("the run gives a call its progress");
             progress.report("one\n");
             tokio::task::yield_now().await;
@@ -74,7 +75,7 @@ async fn a_tools_progress_is_redacted_before_it_leaves_the_run() {
         move |ctx: CapabilityContext, _args: serde_json::Value| {
             let printed = printed.clone();
             async move {
-                ctx.tool_progress.expect("progress").report_spent(printed);
+                ctx.call.progress.expect("progress").report_spent(printed);
                 Ok::<String, String>("{}".to_string())
             }
         },

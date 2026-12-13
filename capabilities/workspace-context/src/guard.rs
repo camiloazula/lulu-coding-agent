@@ -102,7 +102,7 @@ pub(crate) fn gate(
         return ToolGate::Proceed;
     }
     if matches!(
-        ctx.call_decision,
+        ctx.call.decision,
         Some(Decision::Approve | Decision::ApproveWith { .. })
     ) {
         return ToolGate::Proceed;

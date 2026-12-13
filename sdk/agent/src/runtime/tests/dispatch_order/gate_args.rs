@@ -182,7 +182,7 @@ async fn a_rewrite_of_a_call_the_caller_decided_denies_it() {
             PhaseCap::arc(ToolGate::Proceed, ToolGate::Allow, ToolGate::Proceed);
         let set = CapabilitySet::from(vec![rewriter, later]);
         let mut ctx = CapabilityContext::detached();
-        ctx.call_decision = Some(decision.clone());
+        ctx.call.decision = Some(decision.clone());
         let mut args = serde_json::json!({"path": "a.txt"});
         let outcome = set.gate(&ctx, "write", false, &mut args).await;
         assert!(
@@ -201,7 +201,7 @@ async fn a_rewrite_of_a_call_the_caller_decided_denies_it() {
     let (approver, _) = PhaseCap::arc(ToolGate::Proceed, ToolGate::Allow, ToolGate::Proceed);
     let set = CapabilitySet::from(vec![keeper, approver]);
     let mut ctx = CapabilityContext::detached();
-    ctx.call_decision = Some(Decision::Approve);
+    ctx.call.decision = Some(Decision::Approve);
     let mut args = serde_json::json!({"path": "a.txt"});
     assert!(matches!(
         set.gate(&ctx, "write", false, &mut args).await,
@@ -358,7 +358,7 @@ async fn a_callers_deny_keeps_its_reason_for_an_undecodable_call() {
     );
     let set = CapabilitySet::from(vec![asker]);
     let mut ctx = CapabilityContext::detached();
-    ctx.call_decision = Some(Decision::Deny {
+    ctx.call.decision = Some(Decision::Deny {
         reason: "the caller said no".into(),
     });
     let outcome = gate_decoding(&set, &ctx, &mut serde_json::json!({})).await;

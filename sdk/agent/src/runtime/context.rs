@@ -109,8 +109,8 @@ pub(super) fn bind_tool<D>(runner: &RunnerCore<D>, context: &mut CapabilityConte
         .iter()
         .find(|tool| tool.def.name.as_str() == name)
         .map(|tool| &tool.def);
-    context.call_owner = def.and_then(|def| def.owner.clone());
-    context.call_home = def.and_then(|def| def.home_name.clone());
+    context.call.owner = def.and_then(|def| def.owner.clone());
+    context.call.home = def.and_then(|def| def.home_name.clone());
 }
 
 /// Build a per-fire [`CapabilityContext`] for a lifecycle hook from the

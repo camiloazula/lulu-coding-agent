@@ -27,7 +27,7 @@ enforces it.
   call runs and what each holds (`model::GuardedArg`, on `ToolDef::guarded`,
   never serialized): a path the call reads or writes, an address, a shell
   line, text that leaves the machine. The run loop puts a tool's declaration on the call's context
-  (`CapabilityContext::call_guarded`), and the permission gate judges the
+  (`CallScope::guarded`), and the permission gate judges the
   call by it, each argument with the matching guard, instead of by the
   tool's name ([Approvals](approvals.md)). `web_fetch`
   declares its `url`, `describe_image` its `path`;
@@ -1121,7 +1121,7 @@ step names it, in three places that each take it from one source:
 ## What `bash` reports while it runs
 
 Not part of the tool's arguments or result, so no metadata changes: a tool
-call has `CapabilityContext::tool_progress` (`capabilities_core::ToolProgress`),
+call has `CallScope::progress` (`capabilities_core::ToolProgress`),
 and `bash` reports the whole lines its command prints as they arrive, both
 streams together, up to `MAX_EXCERPT_CHARS` bytes (the budget its result is
 clamped to) and never the wrapper's working-directory line. The run loop sends

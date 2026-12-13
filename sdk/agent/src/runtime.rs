@@ -750,9 +750,9 @@ impl CapabilityAdapter<CapabilityContext> {
             hook_context: Clone::clone,
             handler_context: std::convert::identity,
             with_tool_call: |mut ctx, id, decision, progress| {
-                ctx.tool_call_id = Arc::from(id);
-                ctx.call_decision = decision.cloned();
-                ctx.tool_progress = Some(progress);
+                ctx.call.id = Arc::from(id);
+                ctx.call.decision = decision.cloned();
+                ctx.call.progress = Some(progress);
                 ctx
             },
         }

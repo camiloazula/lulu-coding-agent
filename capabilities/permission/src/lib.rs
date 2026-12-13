@@ -7,7 +7,8 @@
 //! present, so there is no fail-open path.
 //!
 //! A caller's decision comes first. In a resumed run the run loop puts the
-//! caller's answer for this exact call on [`CapabilityContext::call_decision`];
+//! caller's answer for this exact call on
+//! [`CallScope::decision`](capabilities_core::CallScope::decision);
 //! `Approve` allows and `Deny` denies, in every mode, because the user already
 //! answered this call and a laxer mode must never override a deny.
 //! `ApproveWith` carries arguments the caller wrote, which no guard has read:
@@ -34,7 +35,7 @@
 //!   with a finding of a few rules without asking.
 //! - a tool that declared what a guard reads in its arguments
 //!   (`model::ToolDef::guarded`, on the call's context as
-//!   `CapabilityContext::call_guarded`) is judged by that before its name
+//!   `CallScope::guarded`) is judged by that before its name
 //!   says anything: each argument with the guard for what it holds, a path
 //!   read or written, an address, a command or text that leaves the
 //!   machine, every finding on one question. `web_fetch`
@@ -205,7 +206,7 @@ impl Capability for PermissionCapability {
         // own call is final. An approval with edited arguments is not: the
         // edit is the caller's own words, which no guard has read, so it is
         // judged like a call the model made, and only a finding asks again.
-        match &ctx.call_decision {
+        match &ctx.call.decision {
             Some(Decision::Approve) => {
                 // What the user approved, the sandbox lets this run write.
                 let mode = self.mode(ctx);
@@ -366,7 +367,7 @@ async fn ask_user(
 ) -> ToolGate {
     match ctx
         .approval
-        .approve(tool_name, args, &ctx.tool_call_id, risks)
+        .approve(tool_name, args, &ctx.call.id, risks)
         .await
     {
         ApprovalDecision::Allow => {
@@ -406,7 +407,7 @@ fn grant_approved(ctx: &CapabilityContext, tool_name: &str, args: &Value, risks:
         .get("command")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    capabilities_core::sandbox::grant(ctx, &ctx.tool_call_id, command, paths);
+    capabilities_core::sandbox::grant(ctx, &ctx.call.id, command, paths);
 }
 
 /// Build the permission capability for the registry.

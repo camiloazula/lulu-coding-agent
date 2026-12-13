@@ -51,7 +51,7 @@ fn ctx_with(approval: Arc<dyn ApprovalProvider>) -> CapabilityContext {
 pub(crate) fn for_call(ctx: &CapabilityContext, tool: &str) -> CapabilityContext {
     use model::GuardedArg;
     let mut ctx = ctx.clone();
-    ctx.call_guarded = match tool {
+    ctx.call.guarded = match tool {
         "web_fetch" | "mcp__pages__open" => vec![GuardedArg::address("url")],
         "describe_image" => vec![GuardedArg::path_read("path")],
         "type_text" => vec![GuardedArg::text("text")],

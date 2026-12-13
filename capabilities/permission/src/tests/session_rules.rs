@@ -121,7 +121,7 @@ async fn a_deny_decision_wins_over_a_session_rule() {
         asked: Arc::default(),
     }));
     run_bash(&permission, &ctx, "cargo test").await;
-    ctx.call_decision = Some(Decision::Deny {
+    ctx.call.decision = Some(Decision::Deny {
         reason: "not now".into(),
     });
     let gate = permission

@@ -374,8 +374,8 @@ async fn a_hook_written_for_a_plugins_own_tool_still_asks_when_the_name_moved() 
     // Moved: the tool of plugin `p`'s server `p/p` carries the name it has at
     // home. Plugin `p`'s hook is asked the same, told the name it has now;
     // plugin `q`'s is asked by that name only, so it is not.
-    ctx.call_home = Some("mcp__p__search".to_owned());
-    ctx.call_owner = Some("p/p\nsearch".to_owned());
+    ctx.call.home = Some("mcp__p__search".to_owned());
+    ctx.call.owner = Some("p/p\nsearch".to_owned());
     plugins
         .before_tool(&ctx, "mcp__p__p__search", false, &mut args)
         .await;
@@ -391,7 +391,7 @@ async fn a_hook_written_for_a_plugins_own_tool_still_asks_when_the_name_moved() 
 
     // A user's own server `p` (its id has no plugin) is no plugin's: the home
     // name does not reach a hook written for another tool.
-    ctx.call_owner = Some("p\nsearch".to_owned());
+    ctx.call.owner = Some("p\nsearch".to_owned());
     plugins
         .before_tool(&ctx, "mcp__p__p__search", false, &mut args)
         .await;
@@ -399,12 +399,12 @@ async fn a_hook_written_for_a_plugins_own_tool_still_asks_when_the_name_moved() 
 
     // Another tool of the server, moved or not, is not what it asks about; and
     // a call with no home name is asked by its own name only.
-    ctx.call_owner = Some("p/p\nother".to_owned());
-    ctx.call_home = Some("mcp__p__other".to_owned());
+    ctx.call.owner = Some("p/p\nother".to_owned());
+    ctx.call.home = Some("mcp__p__other".to_owned());
     plugins
         .before_tool(&ctx, "mcp__p__p__other", false, &mut args)
         .await;
-    ctx.call_home = None;
+    ctx.call.home = None;
     plugins
         .before_tool(&ctx, "mcp__p__p__search", false, &mut args)
         .await;

@@ -27,7 +27,7 @@ pub(super) async fn finalize_tool_result<D: Deps>(
     // The call's id rides on the context as the gates had it, so an
     // `after_tool` hook can match a result to the call it came from.
     let context = run.hook_ctx().map(|mut context| {
-        context.tool_call_id = std::sync::Arc::from(call_id);
+        context.call.id = std::sync::Arc::from(call_id);
         bind_tool(runner, &mut context, name);
         context
     });

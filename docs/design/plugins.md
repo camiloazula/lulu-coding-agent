@@ -148,7 +148,7 @@ plugin as their source in the existing sheets and in `/status`.
   the row says so. A plugin's hook matcher is matched against the name a tool
   has and, for a tool of the plugin's own main server that the user's server
   displaced (`<plugin>/<plugin>`), against the name it would have otherwise
-  (`ToolDef::home_name`, `CapabilityContext::call_home`): a hook written for
+  (`ToolDef::home_name`, `CallScope::home`): a hook written for
   the plugin's own `mcp__p__search` keeps being asked when the tool goes by
   `mcp__p__p__search`. Only the owning plugin's hooks are: another plugin's,
   and hooks written for the user's own `p`, match the name it has now. The

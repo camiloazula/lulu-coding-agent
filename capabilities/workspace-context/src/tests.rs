@@ -1445,9 +1445,9 @@ mod guide_guard {
     #[tokio::test]
     async fn a_call_the_caller_approved_is_not_refused() {
         let (_dir, cap, mut ctx) = guarded(true);
-        ctx.call_decision = Some(model::Decision::Approve);
+        ctx.call.decision = Some(model::Decision::Approve);
         assert!(matches!(gate(&cap, &ctx, "write").await, ToolGate::Proceed));
-        ctx.call_decision = Some(model::Decision::Deny {
+        ctx.call.decision = Some(model::Decision::Deny {
             reason: "no".into(),
         });
         assert!(matches!(

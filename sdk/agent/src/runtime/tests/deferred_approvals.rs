@@ -573,7 +573,7 @@ async fn the_handler_of_a_decided_call_sees_the_decision() {
         move |ctx: CapabilityContext, _args: serde_json::Value| {
             let seen = handler_seen.clone();
             async move {
-                seen.lock().expect("seen lock").push(ctx.call_decision);
+                seen.lock().expect("seen lock").push(ctx.call.decision);
                 Ok::<String, String>(r#"{"code":"ok"}"#.to_string())
             }
         },
@@ -619,7 +619,7 @@ impl Capability for ArgsSeenGate {
         self.0
             .lock()
             .expect("seen lock")
-            .push((ctx.tool_call_id.to_string(), args.clone()));
+            .push((ctx.call.id.to_string(), args.clone()));
         ToolGate::Proceed
     }
 }

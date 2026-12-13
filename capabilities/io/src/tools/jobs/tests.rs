@@ -302,7 +302,7 @@ async fn wait_reports_the_jobs_lines_as_they_come_and_never_twice() {
     let (progress, mut chunks) = capabilities_core::ToolProgress::channel();
     let mut ctx = CapabilityContext::detached();
     ctx.session_state = env.ctx.session_state.clone();
-    ctx.tool_progress = Some(progress);
+    ctx.call.progress = Some(progress);
     // A short wait: the cap is the soft limit.
     env.inner.set_timing(Timing {
         soft: Duration::from_millis(1_500),
@@ -334,7 +334,7 @@ async fn wait_reports_the_jobs_lines_as_they_come_and_never_twice() {
     let (progress, mut chunks) = capabilities_core::ToolProgress::channel();
     let mut ctx = CapabilityContext::detached();
     ctx.session_state = env.ctx.session_state.clone();
-    ctx.tool_progress = Some(progress);
+    ctx.call.progress = Some(progress);
     let inner = env.inner.clone();
     let call = tokio::spawn(async move { run_wait(&inner, &ctx).await });
     env.go("two");
