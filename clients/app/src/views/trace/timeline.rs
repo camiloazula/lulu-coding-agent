@@ -511,8 +511,8 @@ struct Laid {
 
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn lay(ws: &mut Workspace, track_w: f32) -> Option<Laid> {
-    let drawn = ws.trace.drawn.as_ref()?;
-    let (pan, view) = (ws.trace.pan?, ws.trace.seen.get()?);
+    let drawn = ws.trace.placing.drawn()?;
+    let (pan, view) = (ws.trace.pan?, ws.trace.placing.seen()?);
     let turns = drawn.turns.clone();
     let plane = drawn.plane.clone();
     let m = drawn.metrics;
@@ -640,7 +640,7 @@ impl Workspace {
     /// The plane moved so that the window's left is at `x` along the track:
     /// the reader moved it, so it no longer follows.
     fn strip_to(&mut self, map: &Map, x: f32, cx: &mut Context<Self>) {
-        let (Some(pan), Some(drawn)) = (self.trace.pan, self.trace.drawn.as_ref()) else {
+        let (Some(pan), Some(drawn)) = (self.trace.pan, self.trace.placing.drawn()) else {
             return;
         };
         let to = pan_for(map, x, pan, &drawn.metrics);
@@ -677,7 +677,7 @@ fn name(turn: &TraceTurn, w: f32) -> String {
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> Option<AnyElement> {
     let t = *crate::theme::tokens(cx);
-    let drawn: &Drawn = ws.trace.drawn.as_ref()?;
+    let drawn: &Drawn = ws.trace.placing.drawn()?;
     let ghost = drawn.turns.len() < LEAST_TURNS;
     let turns = drawn.turns.clone();
     let plane = drawn.plane.clone();
@@ -688,8 +688,8 @@ pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> Option<
     let track_w = ws.trace.strip.track.get().map_or_else(
         || {
             ws.trace
-                .seen
-                .get()
+                .placing
+                .seen()
                 .map_or(0., |view| view.w - label_w - 3. * space::M)
         },
         |(_, w)| w,
@@ -698,7 +698,7 @@ pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> Option<
     let current = ws
         .trace
         .pan
-        .zip(ws.trace.seen.get())
+        .zip(ws.trace.placing.seen())
         .and_then(|(pan, view)| {
             let shown = geometry::visible(pan, view);
             plane.frame_at(shown.y + shown.h / 2.)
