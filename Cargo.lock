@@ -1283,10 +1283,7 @@ name = "capabilities-core"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "base64 0.23.1",
  "config",
- "ignore",
- "libc",
  "milo-guards",
  "model",
  "nix 0.31.3",
@@ -1305,6 +1302,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "url",
+ "workspace-files",
 ]
 
 [[package]]
@@ -12525,6 +12523,18 @@ name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
+
+[[package]]
+name = "workspace-files"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "ignore",
+ "libc",
+ "model",
+ "tempfile",
+ "tokio",
+]
 
 [[package]]
 name = "writeable"

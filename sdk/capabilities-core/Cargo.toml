@@ -13,6 +13,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+workspace-files   = { path = "../workspace-files" }
 session-state     = { path = "../session-state" }
 tool-types        = { path = "../tool-types" }
 shell-syntax      = { path = "../shell-syntax" }
@@ -22,7 +23,6 @@ config            = { path = "../config" }
 tool-macro        = { path = "../tool-macro" }
 milo-guards = { workspace = true }
 async-trait       = { workspace = true }
-base64            = { workspace = true }
 serde             = { workspace = true }
 serde_yaml        = { workspace = true }
 thiserror         = { workspace = true }
@@ -31,13 +31,11 @@ schemars          = { workspace = true }
 sha2              = { workspace = true }
 tracing           = { workspace = true }
 tokio             = { workspace = true }
-ignore            = "0.4"
 # Reads the address a tool follows (the guard crate re-judges it; `url` shows
 # it without its user-info).
 url               = "2"
 
 [target.'cfg(unix)'.dependencies]
-libc = { workspace = true }
 nix  = { workspace = true }
 
 [dev-dependencies]
