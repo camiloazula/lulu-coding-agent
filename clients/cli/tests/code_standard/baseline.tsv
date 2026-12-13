@@ -793,12 +793,15 @@ expect-too_many_lines	clients/app/tests/screenshots/run_line.rs	1
 expect-too_many_lines	clients/app/tests/screenshots/sessions.rs	1
 expect-too_many_lines	clients/app/tests/screenshots/settings.rs	3
 expect-too_many_lines	clients/app/tests/screenshots/sheets.rs	4
-expect-too_many_lines	clients/app/tests/screenshots/sidebar.rs	5
 expect-too_many_lines	clients/app/tests/screenshots/sidebar/archived_view.rs	1
 expect-too_many_lines	clients/app/tests/screenshots/sidebar/archiving.rs	2
 expect-too_many_lines	clients/app/tests/screenshots/sidebar/arranging.rs	1
 expect-too_many_lines	clients/app/tests/screenshots/sidebar/boards.rs	1
+expect-too_many_lines	clients/app/tests/screenshots/sidebar/by_time.rs	1
+expect-too_many_lines	clients/app/tests/screenshots/sidebar/collapse.rs	1
 expect-too_many_lines	clients/app/tests/screenshots/sidebar/layout.rs	2
+expect-too_many_lines	clients/app/tests/screenshots/sidebar/navigation.rs	2
+expect-too_many_lines	clients/app/tests/screenshots/sidebar/selection.rs	1
 expect-too_many_lines	clients/app/tests/screenshots/trace.rs	6
 expect-too_many_lines	clients/app/tests/screenshots/viewer.rs	1
 expect-too_many_lines	clients/app/tests/screenshots/worktrees.rs	2
@@ -948,7 +951,6 @@ long-file	clients/app/tests/screenshots/run_line.rs	1
 long-file	clients/app/tests/screenshots/sessions.rs	1
 long-file	clients/app/tests/screenshots/settings.rs	1
 long-file	clients/app/tests/screenshots/sheets.rs	1
-long-file	clients/app/tests/screenshots/sidebar.rs	1
 long-file	clients/app/tests/screenshots/trace.rs	1
 long-file	clients/app/tests/screenshots/welcome.rs	1
 long-file	clients/app/tests/screenshots/worktrees.rs	1

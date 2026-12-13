@@ -2,6 +2,29 @@
 
 use super::*;
 
+/// Put `id` away through the SDK, as the TUI's `/archive` does, and read the
+/// lists again.
+fn archive_through_the_sdk(
+    cx: &mut HeadlessAppContext,
+    rig: &Rig,
+    memory: &Memory,
+    id: &'static str,
+) {
+    let store = Arc::clone(&memory.env.memory);
+    let said = memory
+        .env
+        .bridge
+        .block_on_for(Duration::from_secs(10), async move {
+            agent::sessions::archive(store.as_ref(), id, true, false).await
+        })
+        .unwrap();
+    assert!(
+        matches!(said, agent::sessions::Outcome::Archived(_)),
+        "{said:?}"
+    );
+    cx.update(|cx| rig.shell.update(cx, Shell::refresh_groups));
+}
+
 /// The Archived view on real memory: reached from the view menu, rows with
 /// their time and workspace, Restore from the menu and the button, Delete…
 /// asking as it does in the column, `esc` from a row and the way back going
