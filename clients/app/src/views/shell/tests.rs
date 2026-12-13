@@ -1,7 +1,7 @@
-//! The window's tests: what a search opens at, and the pins of the window's
-//! state. A pin opens a window of scripted sessions on gpui's test platform
-//! ([`window_of`]), on Linux as on macOS, and reads state, never bounds: what
-//! a frame lays out is the boards'.
+//! The window's tests: the pins of the window's state. A pin opens a window
+//! of scripted sessions on gpui's test platform ([`window_of`]), on Linux as
+//! on macOS, and reads state, never bounds: what a frame lays out is the
+//! boards'.
 
 mod lists;
 mod pinned_for_6b;
@@ -13,81 +13,9 @@ use gpui::{TestAppContext, WindowHandle};
 use gpui_kit::component::Root;
 
 use agent::capabilities_core::SessionMeta;
-use agent::model::Message;
 
 use super::*;
 use crate::views::test_support::{facts, settle};
-
-#[test]
-fn a_search_opens_at_the_first_turn_whose_words_or_answer_hold_it() {
-    let messages = [
-        Message::user("what does the bridge do?"),
-        Message::assistant_text("It hands calls to the runtime."),
-        Message::user("and the Events?"),
-        Message::assistant_text("They come back over a channel."),
-        Message::user("thanks"),
-        Message::assistant_text("Anything else about the channel?"),
-    ];
-    assert_eq!(turn_holding(&messages, "bridge"), Some(0));
-    assert_eq!(
-        turn_holding(&messages, "EVENTS"),
-        Some(1),
-        "any case, in what you said"
-    );
-    assert_eq!(
-        turn_holding(&messages, "channel"),
-        Some(1),
-        "the first of two"
-    );
-    assert_eq!(turn_holding(&messages, "nowhere"), None);
-}
-
-/// A `!cmd` saved into the first message is a step above it, a turn of
-/// its own in the window; one saved into a later message is shown at the
-/// end of the turn before. A hit in a run opens on the turn that shows
-/// it, never on the message that carried it.
-#[test]
-fn a_run_saved_into_the_first_message_moves_the_turn_a_search_opens_on() {
-    use agent::model::{Part, Role};
-
-    let run = |command: &str, output: &str| {
-        let run = agent::shell::Run {
-            block: agent::shell::local_tool_block(
-                agent::turn::LOCAL_RUN,
-                serde_json::json!({ "value": command }),
-                agent::turn::ToolStatus::Done,
-                output,
-                None,
-            ),
-            during_turn: false,
-            printed: false,
-        };
-        Part::Text {
-            content: run.for_model(1_000).into(),
-        }
-    };
-    let said = |words: &str| Part::Text {
-        content: words.into(),
-    };
-    let messages = [
-        Message::new(
-            Role::User,
-            vec![said("what is here?"), run("echo needle", "needle")],
-        ),
-        Message::assistant_text("A project."),
-        Message::new(
-            Role::User,
-            vec![said("and the bridge?"), run("ls bridge", "haystack.rs")],
-        ),
-        Message::assistant_text("It hands calls over."),
-    ];
-    assert_eq!(turn_holding(&messages, "here"), Some(1));
-    assert_eq!(turn_holding(&messages, "bridge"), Some(1), "its run first");
-    assert_eq!(turn_holding(&messages, "calls over"), Some(2));
-    assert_eq!(turn_holding(&messages, "needle"), Some(0));
-    assert_eq!(turn_holding(&messages, "haystack"), Some(1));
-    assert_eq!(turn_holding(&messages, "shell command"), None);
-}
 
 /// The folders the workspaces of [`window_of`] are made in, in order.
 const FOLDERS: [&str; 4] = ["alpha", "beta", "gamma", "delta"];

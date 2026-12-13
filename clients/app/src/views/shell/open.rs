@@ -9,7 +9,7 @@ use gpui_kit::{App, Entity, Subscription};
 
 use super::super::{Tab, View, Workspace};
 use super::lists::SessionLists;
-use super::welcome::Carry;
+use super::starting::Carry;
 use crate::directory::{Open, State};
 use crate::sessions::Tree;
 

@@ -329,7 +329,7 @@ expect-min_ident_chars	clients/app/src/views/settings/search.rs	1
 expect-min_ident_chars	clients/app/src/views/settings/security.rs	3
 expect-min_ident_chars	clients/app/src/views/settings/skills.rs	3
 expect-min_ident_chars	clients/app/src/views/setup.rs	2
-expect-min_ident_chars	clients/app/src/views/shell.rs	3
+expect-min_ident_chars	clients/app/src/views/shell.rs	2
 expect-min_ident_chars	clients/app/src/views/shell/announce.rs	3
 expect-min_ident_chars	clients/app/src/views/shell/closing.rs	2
 expect-min_ident_chars	clients/app/src/views/shell/project.rs	9
@@ -699,10 +699,9 @@ expect-too_many_arguments	clients/app/src/views/settings/kit.rs	1
 expect-too_many_arguments	clients/app/src/views/settings/mod.rs	1
 expect-too_many_arguments	clients/app/src/views/settings/model_pages.rs	1
 expect-too_many_arguments	clients/app/src/views/settings/plugins.rs	2
-expect-too_many_arguments	clients/app/src/views/shell.rs	1
 expect-too_many_arguments	clients/app/src/views/shell/project.rs	1
 expect-too_many_arguments	clients/app/src/views/shell/rows.rs	1
-expect-too_many_arguments	clients/app/src/views/shell/welcome.rs	1
+expect-too_many_arguments	clients/app/src/views/shell/starting.rs	1
 expect-too_many_arguments	clients/app/src/views/sidebar.rs	3
 expect-too_many_arguments	clients/app/src/views/trace/ground.rs	1
 expect-too_many_arguments	clients/app/src/views/trace/mod.rs	1

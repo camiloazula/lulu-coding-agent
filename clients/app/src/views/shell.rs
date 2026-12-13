@@ -33,9 +33,9 @@ mod rows;
 mod search;
 mod selecting;
 mod sheet;
+mod starting;
 mod top_row;
 mod trees;
-mod welcome;
 
 pub use announce::Announcements;
 pub use arranging::Dock;
@@ -74,11 +74,10 @@ use gpui_kit::{
     div, App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
     ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     ParentElement as _, Render, StyleRefinement, Styled as _, Subscription, TestSupportExt as _,
-    WeakEntity, Window,
+    Window,
 };
 
 use self::search::Search;
-use self::trees::Place;
 use super::{settings, sidebar, strip, toast, Link, Workspace};
 use crate::bridge::Bridge;
 use crate::clock::Clock;
@@ -90,7 +89,6 @@ use crate::notify::{self, Action, Poster};
 use crate::project_dialog::Draft;
 use crate::sessions::{self, SessionRow, Tree};
 use crate::settings::Saver;
-use crate::starters;
 use crate::theme::{self, tokens, Type as _};
 use crate::window_state::WindowState;
 
@@ -843,290 +841,6 @@ impl Shell {
         self.begin_session(path, None, window, cx);
     }
 
-    /// Open the session `id`: in front if it is open, else on an agent
-    /// started in its folder, with its turns put back. `find` brings the
-    /// turn that holds it into view.
-    pub fn open_session(
-        &mut self,
-        id: &str,
-        find: Option<String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.close_float(cx);
-        if let Some(at) = self.sessions.of_id(id, cx) {
-            self.switch_to(at, window, cx);
-            if let Some(find) = find {
-                self.reveal(at, &find, cx);
-            }
-            return;
-        }
-        let Some(env) = self.env.clone() else {
-            return;
-        };
-        let id = id.to_string();
-        // On its way already (a double click, a second press of the same
-        // key): it comes to the front when it is there.
-        if self.sessions.is_starting(&Starting::Saved(id.clone())) {
-            return;
-        }
-        // The folder it was saved in: a listed session says so (a session in a
-        // worktree is listed under its workspace and starts in the worktree);
-        // one found by search may be in a workspace not listed yet.
-        let known = self.lists.groups.iter().find_map(|group| {
-            group
-                .saved
-                .iter()
-                .chain(&group.archived)
-                .find(|row| row.id == id)
-                .map(|row| {
-                    (
-                        group.path.clone(),
-                        row.tree
-                            .as_ref()
-                            .map_or(Place::Folder, |tree| Place::Tree(tree.folder.clone())),
-                    )
-                })
-        });
-        if let Some((path, place)) = known {
-            let marker = Starting::Saved(id.clone());
-            self.start(path, marker, Some(Resume { id, find }), place, window, cx);
-            return;
-        }
-        self.sessions.begin_start(Starting::Saved(id.clone()));
-        let memory = Arc::clone(&env.memory);
-        let wanted = id.clone();
-        let meta = env
-            .bridge
-            .run(async move { memory.session_meta(&wanted).await });
-        cx.spawn_in(window, async move |this, cx| {
-            let Ok(Some(meta)) = meta.await else {
-                let _ = this.update(cx, |shell, _| {
-                    shell.sessions.end_start(&Starting::Saved(id));
-                });
-                return;
-            };
-            let _ = this.update_in(cx, |shell, window, cx| {
-                let cwd = PathBuf::from(&meta.cwd);
-                // A session saved in a worktree belongs to the workspace that
-                // made it and runs in the worktree.
-                let (path, place) = match agent::worktree::of_cwd(&cwd) {
-                    Some((workspace, _)) => (workspace, Place::Tree(cwd)),
-                    None => (cwd, Place::Folder),
-                };
-                let marker = Starting::Saved(id.clone());
-                // Counted already, above, while the folder was being found.
-                shell.sessions.end_start(&marker);
-                shell.start(path, marker, Some(Resume { id, find }), place, window, cx);
-            });
-        })
-        .detach();
-    }
-
-    /// Start an agent for a session of the workspace `path`, in the folder
-    /// `place` says, and adopt it as a session, resuming one if asked.
-    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-    fn start(
-        &mut self,
-        path: PathBuf,
-        marker: Starting,
-        resume: Option<Resume>,
-        place: Place,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(env) = self.env.clone() else {
-            self.say(
-                "Sessions start with the app's agents; this window has none.",
-                cx,
-            );
-            return;
-        };
-        // One agent at a time for each thing asked for.
-        if !self.sessions.begin_start(marker.clone()) {
-            return;
-        }
-        let fleet = env.fleet.clone();
-        let workspace = path.clone();
-        // The workspace may be closed while this agent is on its way: the
-        // folder's close count tells (see [`closing`]).
-        let key = directory::resolve(&path);
-        let closes = self.sessions.closes_of(&key);
-        let started = env
-            .bridge
-            .run(async move { trees::launch(fleet, workspace, place).await });
-        cx.spawn_in(window, async move |this, cx| {
-            let (started, note) = match started.await {
-                Ok(Ok(started)) => started,
-                Ok(Err(why)) => return start_failed(&this, &marker, why, cx),
-                Err(failed) => return start_failed(&this, &marker, failed.to_string(), cx),
-            };
-            let _ = this.update_in(cx, |shell, window, cx| {
-                shell.sessions.end_start(&marker);
-                let carry = shell.sessions.take_carry(&marker);
-                let front = shell.front_to_keep(carry.as_ref(), cx);
-                if shell.sessions.closes_of(&key) == closes {
-                    if let Some(ws) = shell.adopt_started(started, path, resume, window, cx) {
-                        if let Some(note) = note {
-                            ws.update(cx, |ws, cx| ws.notice(note, cx));
-                        }
-                        if let Some(carry) = carry {
-                            shell.carry_over(&ws, carry, window, cx);
-                        }
-                        if let Some(front) = front {
-                            shell.keep_front(front, window, cx);
-                        }
-                    }
-                } else {
-                    // Its workspace was closed meanwhile: it does not bring
-                    // the workspace back.
-                    shell.stop_agents(vec![started.op_tx.clone()], Some(key), cx);
-                }
-            });
-        })
-        .detach();
-    }
-
-    /// Make the session of an agent just started, and give it what it opens
-    /// with.
-    fn adopt_started(
-        &mut self,
-        started: Started,
-        path: PathBuf,
-        resume: Option<Resume>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<Entity<Workspace>> {
-        let env = self.env.clone()?;
-        let Started {
-            op_tx,
-            events,
-            workspace,
-            folders,
-            facts,
-            notices,
-            ..
-        } = started;
-        let events = env.bridge.forward(events, |event| event);
-        let link = Link {
-            bridge: env.bridge.clone(),
-            op_tx,
-            memory: Arc::clone(&env.memory),
-            saver: Arc::clone(&env.saver),
-        };
-        let clock = self.clock;
-        let resuming = resume.as_ref().map(|resume| resume.id.clone());
-        let ws = cx.new(|cx| {
-            let mut ws = Workspace::new(Some(link), Some(events), facts, workspace, window, cx);
-            if clock == Clock::Still {
-                ws.hold_clock_still();
-            }
-            // Its session from the first moment, not once the transcript has
-            // been read: asking for the session meanwhile finds this one.
-            ws.current = resuming;
-            // What the folder's project config may not set, said once, as at
-            // the TUI's start.
-            ws.notices = notices;
-            ws.set_run_folders(folders);
-            ws
-        });
-        self.adopt(ws.clone(), path.clone(), window, cx);
-        match resume {
-            Some(resume) => self.load(&ws, resume, cx),
-            None => self.gather_starters(&ws, path, cx),
-        }
-        Some(ws)
-    }
-
-    /// Put the saved turns of `resume.id` into `ws`, and bring the one with
-    /// `resume.find` into view.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn load(&mut self, ws: &Entity<Workspace>, resume: Resume, cx: &mut Context<Self>) {
-        let Some(env) = self.env.clone() else {
-            return;
-        };
-        let memory = Arc::clone(&env.memory);
-        let wanted = resume.id.clone();
-        // The transcript and what its turns did, read together off the
-        // window's thread: a record that does not read is turns shown as
-        // saved, never a failed open.
-        let loaded = env.bridge.run(async move {
-            let messages = memory
-                .load_transcript(&wanted)
-                .await
-                .map_err(|e| e.to_string())?;
-            let recorded = agent::turn::trace::Recorded::read(&memory.load_trace(&wanted).await);
-            Ok::<_, String>((messages, recorded))
-        });
-        let ws = ws.downgrade();
-        cx.spawn(async move |_, cx| {
-            let (messages, recorded) = match loaded.await {
-                Ok(Ok(loaded)) => loaded,
-                Ok(Err(why)) => return fail_in(&ws, why, cx),
-                Err(failed) => return fail_in(&ws, failed.to_string(), cx),
-            };
-            let turn = resume
-                .find
-                .as_deref()
-                .and_then(|find| turn_holding(&messages, find));
-            let _ = ws.update(cx, |ws, cx| {
-                ws.resume_saved(resume.id, &messages, &recorded, cx);
-                if let Some(turn) = turn {
-                    ws.reveal_turn(turn);
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    /// Read what the empty session of `ws` offers, off the window's thread:
-    /// the workspace's saved sessions are listed there, after they have been
-    /// read, so the last one's record is found.
-    fn gather_starters(&mut self, ws: &Entity<Workspace>, path: PathBuf, cx: &mut Context<Self>) {
-        let Some(env) = self.env.clone() else {
-            return;
-        };
-        let memory = Arc::clone(&env.memory);
-        let gathered = env.bridge.run(starters::gather(path, memory));
-        let ws = ws.downgrade();
-        cx.spawn(async move |_, cx| {
-            if let Ok(starters) = gathered.await {
-                let _ = ws.update(cx, |ws, cx| ws.set_starters(starters, cx));
-            }
-        })
-        .detach();
-    }
-
-    /// Bring turn `find` of the session at `at` into view.
-    fn reveal(&mut self, at: usize, find: &str, cx: &mut Context<Self>) {
-        let Some(env) = self.env.clone() else {
-            return;
-        };
-        let (Some(id), find) = (
-            self.sessions.open[at].ws.read(cx).current.clone(),
-            find.to_string(),
-        ) else {
-            return;
-        };
-        let memory = Arc::clone(&env.memory);
-        let loaded = env
-            .bridge
-            .run(async move { memory.load_transcript(&id).await.ok() });
-        let ws = self.sessions.open[at].ws.downgrade();
-        cx.spawn(async move |_, cx| {
-            if let Ok(Some(messages)) = loaded.await {
-                if let Some(turn) = turn_holding(&messages, &find) {
-                    let _ = ws.update(cx, |ws, cx| {
-                        ws.reveal_turn(turn);
-                        cx.notify();
-                    });
-                }
-            }
-        })
-        .detach();
-    }
-
     /// Open another folder as a project (`⌘O`, the sidebar's Open project…):
     /// the project dialog (`project.rs`) in its Open mode, with no folder
     /// chosen and the keyboard on Choose…, so the way to a project of one
@@ -1735,50 +1449,6 @@ impl Shell {
         };
         self.keeper.write(state, path, self.env.as_ref());
     }
-}
-
-/// The turn of a saved transcript that holds `find` (any case), as the
-/// window shows its turns: the first whose message or answer does, or that
-/// shows a `!cmd` run whose command or output does. A run saved into a
-/// message is shown at the end of the turn before, as it was live; one saved
-/// into the first message is a turn of its own above it.
-fn turn_holding(messages: &[agent::model::Message], find: &str) -> Option<usize> {
-    let find = find.to_lowercase();
-    let holds = |text: &str| text.to_lowercase().contains(&find);
-    let turns = crate::conversation::saved_words(messages);
-    let led = usize::from(turns.first().is_some_and(|turn| !turn.runs.is_empty()));
-    turns.iter().enumerate().find_map(|(at, turn)| {
-        let shown = at + led;
-        if turn
-            .runs
-            .iter()
-            .any(|run| holds(&run.command) || holds(&run.output))
-        {
-            // Never 0 - 1: a first message's runs lead a turn of their own.
-            Some(shown - 1)
-        } else {
-            (holds(&turn.said) || holds(&turn.answer)).then_some(shown)
-        }
-    })
-}
-
-/// An agent did not start: say why in the session in front, and let the
-/// same be asked for again.
-fn start_failed(
-    this: &WeakEntity<Shell>,
-    marker: &Starting,
-    why: String,
-    cx: &mut gpui_kit::AsyncApp,
-) {
-    let _ = this.update(cx, |shell, cx| {
-        shell.sessions.end_start(marker);
-        shell.sessions.take_carry(marker);
-        shell.say(&why, cx);
-    });
-}
-
-fn fail_in(ws: &WeakEntity<Workspace>, why: String, cx: &mut gpui_kit::AsyncApp) {
-    let _ = ws.update(cx, |ws, cx| ws.notice(why, cx));
 }
 
 /// The user's own config, whose projects name the workspaces: none in a
