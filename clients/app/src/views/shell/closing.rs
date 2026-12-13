@@ -28,6 +28,7 @@ use gpui_kit::{
     MouseDownEvent, ParentElement as _, SharedString, Styled as _, TestSupportExt as _, Window,
 };
 
+use super::selecting::closed_words;
 use super::trees::{self, Pending, Place};
 use super::{Shell, Starting};
 use crate::directory::State;
@@ -595,6 +596,34 @@ impl Shell {
         self.refresh_groups(cx);
         self.keep_soon(cx);
         cx.notify();
+    }
+
+    /// Close N: the open ones that are idle close, through the Close path and
+    /// without asking; one in use stays and is counted.
+    pub(super) fn close_many(
+        &mut self,
+        ids: &[String],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.clear_selection(cx);
+        let mut keys = Vec::new();
+        let mut staying = 0;
+        for id in ids {
+            let Some(slot) = self.slot_of_id(id, cx).map(|at| &self.open[at]) else {
+                continue;
+            };
+            if slot.ws.read(cx).state().busy() {
+                staying += 1;
+            } else {
+                keys.push(slot.key);
+            }
+        }
+        let closed = keys.len();
+        for key in keys {
+            self.drop_session(key, window, cx);
+        }
+        self.say(&closed_words(closed, staying), cx);
     }
 }
 

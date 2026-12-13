@@ -35,6 +35,7 @@ pub(super) use rows::{
     archived_key, group_key, layer as menu_layer, mirror_key, Mirror, Renaming, BACK, NEW_BUTTON,
     PINNED_HEADER, STRIP_PROJECT, STRIP_TITLE, VIEW_MENU,
 };
+pub use selecting::Selection;
 pub(super) use sheet::{
     help_up, in_main_window, open_help, open_settings, search_field, settings_up, Close,
     SECTIONS_WIDTH,
@@ -58,6 +59,7 @@ use gpui_kit::{
     Styled as _, Subscription, Task, TestSupportExt as _, WeakEntity, Window, WindowControlArea,
 };
 
+use self::selecting::Pickable;
 use self::trees::Place;
 use super::{settings, sidebar, strip, toast, Link, Tab, Workspace};
 use crate::bridge::Bridge;
@@ -314,15 +316,8 @@ pub struct Shell {
     row_focus: HashMap<String, rows::RowFocus>,
     /// The row that takes the keyboard at the next frame.
     focus_row: Option<String>,
-    /// The sessions selected in the sidebar, by id, in the order they were
-    /// selected (see [`selecting`]).
-    selection: Vec<String>,
-    /// The row a `⇧`-click or `⇧↓` selects from: the one last clicked or
-    /// toggled, by its row key (a session shown twice has two).
-    anchor: Option<String>,
-    /// The ids the last `⇧` range added to the selection (those the `⌘`-toggled
-    /// rows did not already hold): the next range takes them off first.
-    ranged: Vec<String>,
+    /// The sessions selected in the sidebar (see [`selecting`]).
+    selection: Selection,
     /// Settings or Help over the window, while one is up (see [`sheet`]).
     sheet: Option<sheet::Sheet>,
     /// A top row (the strip, or the sidebar's) is pressed: a move with the
@@ -439,9 +434,7 @@ impl Shell {
             renaming: None,
             row_focus: HashMap::new(),
             focus_row: None,
-            selection: Vec::new(),
-            anchor: None,
-            ranged: Vec::new(),
+            selection: Selection::default(),
             top_pressed: false,
             zoomed: 0,
             moved: 0,
@@ -882,6 +875,118 @@ impl Shell {
                 .enumerate()
                 .map(|(at, group)| (at, names[at], group.archived.as_slice())),
         )
+    }
+
+    // -- the selection ---------------------------------------------------
+
+    /// The sessions selected in the sidebar.
+    #[must_use]
+    pub fn selection(&self) -> &Selection {
+        &self.selection
+    }
+
+    /// The rows a selection may be made over, in the order they are drawn
+    /// (`drawn_rows`, or the Archived view's rows): each row by its key, with
+    /// the id of its session when it is saved. Needs you's mirror of a session
+    /// and its row in the workspace are two entries with one id. Nothing in
+    /// the search's results.
+    fn selectable(&self, cx: &App) -> Vec<Pickable> {
+        if !self.search.query.trim().is_empty() {
+            return Vec::new();
+        }
+        if self.archived_shown() {
+            return self
+                .archived_view()
+                .iter()
+                .flat_map(|(_, rows)| rows.iter())
+                .map(|row| Pickable {
+                    key: archived_key(row),
+                    id: Some(row.id.clone()),
+                })
+                .collect();
+        }
+        self.drawn_rows(&self.sidebar(cx))
+            .into_iter()
+            .map(|row| Pickable {
+                key: row.key,
+                id: row.entry.id,
+            })
+            .collect()
+    }
+
+    /// Take out of the selection what the sidebar does not draw as a row any
+    /// more: read before each frame.
+    pub(super) fn prune_selection(&mut self, cx: &App) {
+        if self.selection.is_empty() {
+            return;
+        }
+        let drawn = self.selectable(cx);
+        self.selection.prune(drawn);
+    }
+
+    /// Clear the selection and the row it grows from; whether there was a
+    /// selection to clear.
+    pub(in crate::views) fn clear_selection(&mut self, cx: &mut Context<Self>) -> bool {
+        let had = self.selection.clear();
+        if had {
+            cx.notify();
+        }
+        had
+    }
+
+    /// A plain click on the row `key` ([`Selection::click`]).
+    pub(in crate::views) fn click_row(&mut self, key: &str, cx: &mut Context<Self>) {
+        if self.selection.click(key) {
+            cx.notify();
+        }
+    }
+
+    /// `⌘`-click on the row `key` of the session `id` ([`Selection::toggle`]).
+    pub(in crate::views) fn toggle_selected(
+        &mut self,
+        key: &str,
+        id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let order = self.selectable(cx);
+        if self.selection.toggle(key, id, &order) {
+            cx.notify();
+        }
+    }
+
+    /// `⇧`-click on the row `key` ([`Selection::select_to`]).
+    pub(in crate::views) fn select_to(&mut self, key: &str, cx: &mut Context<Self>) {
+        let order = self.selectable(cx);
+        if self.selection.select_to(key, &order) {
+            cx.notify();
+        }
+    }
+
+    /// `⌘A` on a row: every row drawn.
+    pub(in crate::views) fn select_all(&mut self, cx: &mut Context<Self>) {
+        let order = self.selectable(cx);
+        self.selection.select_all(&order);
+        cx.notify();
+    }
+
+    /// `⇧↓` and `⇧↑` on the row `key` ([`Selection::extend`]): the keyboard
+    /// moves to the row the selection grew to.
+    pub(in crate::views) fn extend_selection(
+        &mut self,
+        key: &str,
+        by: isize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let order = self.selectable(cx);
+        let Some(at) = order.iter().position(|row| row.key == key) else {
+            return;
+        };
+        let target = self.selection.extend(at, by, &order);
+        if let Some(handle) = target.and_then(|to| self.row_handle(&order[to].key)) {
+            window.focus(handle, cx);
+        }
+        cx.notify();
     }
 
     /// The row that `wanted` accepts, with the workspace it is listed under,

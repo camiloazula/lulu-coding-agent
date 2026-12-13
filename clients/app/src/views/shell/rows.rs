@@ -32,8 +32,8 @@ use gpui_kit::{
     TestSupportExt as _, Window,
 };
 
-use super::closing::{sessions, Ask, Closing};
-use super::selecting::Picked;
+use super::closing::{in_use_stay, sessions, Ask, Closing};
+use super::selecting::{delete_body, deleted_words, Picked};
 use super::trees::{self, Departure, Removal};
 use super::{Shell, Sidebar};
 use crate::directory::{ArchivedRow, Entry, View};
@@ -1425,6 +1425,147 @@ impl Shell {
     /// The handle of the row `key`, once it has been drawn.
     pub(in crate::views) fn row_handle(&self, key: &str) -> Option<&FocusHandle> {
         self.row_focus.get(key).map(|focus| &focus.handle)
+    }
+
+    /// What a menu opened on the session `id` is for: the whole selection when
+    /// `id` is one of two or more selected, else the row alone.
+    pub(in crate::views) fn picked_for(&self, id: Option<&str>, cx: &App) -> Option<Picked> {
+        let selected = self.selection.ids();
+        if selected.len() < 2 || !self.selection.holds(id) {
+            return None;
+        }
+        let open = selected
+            .iter()
+            .filter(|id| self.slot_of_id(id, cx).is_some())
+            .count();
+        Some(Picked {
+            ids: selected.to_vec(),
+            open,
+        })
+    }
+
+    /// `⌘⌫` on a row: the selection's delete when the row is one of several
+    /// selected, else the row's.
+    pub(in crate::views) fn delete_row(
+        &mut self,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match self.picked_for(Some(id), cx) {
+            Some(picked) => self.delete_many(picked.ids, window, cx),
+            None => self.delete_session(id, window, cx),
+        }
+    }
+
+    /// Delete N…: asks once, on the Close ask's card, and only its button
+    /// deletes. A session in use is refused, counted in the ask, and left out.
+    pub(super) fn delete_many(
+        &mut self,
+        ids: Vec<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.clear_selection(cx);
+        let (idle, staying) = self.split_in_use(&ids, cx);
+        if idle.is_empty() {
+            if staying > 0 {
+                self.say(&in_use_stay(staying), cx);
+            }
+            return;
+        }
+        // What the sidebar calls each, else its saved or archived name: an open
+        // session saved since the lists were read is still its first message.
+        let entries = self.all_entries(cx);
+        let titles: Vec<String> = idle
+            .iter()
+            .map(|id| {
+                entries
+                    .iter()
+                    .flat_map(|(_, listed)| listed)
+                    .find(|entry| entry.id.as_deref() == Some(id))
+                    .map(|entry| entry.title.clone())
+                    .or_else(|| self.title_of_saved(id))
+                    .unwrap_or_else(|| id.clone())
+            })
+            .collect();
+        let ask = Ask {
+            title: format!("Delete {}?", sessions(idle.len())),
+            body: delete_body(&titles, staying),
+            what: Closing::DeleteMany(idle),
+            yes: "Delete",
+            no: "Keep",
+        };
+        self.put_up(ask, window, cx);
+    }
+
+    /// The answer was Delete: a turn may have started while the card was up,
+    /// so those in use are counted again and left out; the others are
+    /// deleted as one is, with the worktrees as Archive all done leaves them.
+    pub(super) fn delete_many_now(
+        &mut self,
+        ids: &[String],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (idle, staying) = self.split_in_use(ids, cx);
+        if staying > 0 {
+            self.say(&in_use_stay(staying), cx);
+        }
+        if idle.is_empty() {
+            return;
+        }
+        let Some(env) = self.env.clone() else {
+            return;
+        };
+        let trees = self.trees_of(&idle, cx);
+        let leaving = self.leave_window(&idle, trees, window, cx);
+        let (fleet, memory) = (env.fleet.clone(), Arc::clone(&env.memory));
+        let super::archiving::Leaving {
+            ids,
+            stops,
+            trees,
+            open,
+        } = leaving;
+        let wanted = ids.clone();
+        let deleted = env.bridge.run(async move {
+            // The agents are stopped (their last save done) before their
+            // sessions go, or that save would bring them back.
+            for op_tx in stops {
+                fleet.close(&op_tx).await;
+            }
+            let mut outcomes = Vec::new();
+            for id in &wanted {
+                outcomes.push(agent::sessions::delete(memory.as_ref(), id, false).await);
+            }
+            let all = outcomes
+                .iter()
+                .all(|outcome| matches!(outcome, agent::sessions::Outcome::Deleted(_)));
+            let trouble = if all {
+                trees::leave_all(Arc::clone(&memory), trees, open).await
+            } else {
+                None
+            };
+            (outcomes, trouble)
+        });
+        cx.spawn(async move |this, cx| {
+            let (said, trouble) = match deleted.await {
+                Ok((outcomes, trouble)) => (deleted_words(&outcomes), trouble),
+                Err(failed) => (
+                    agent::present::session_delete_failed(&failed.to_string()),
+                    None,
+                ),
+            };
+            let _ = this.update(cx, |shell, cx| {
+                shell.end_change(&ids);
+                shell.say(&said, cx);
+                if let Some(trouble) = trouble {
+                    shell.say(&trouble, cx);
+                }
+                shell.refresh_groups(cx);
+            });
+        })
+        .detach();
     }
 }
 

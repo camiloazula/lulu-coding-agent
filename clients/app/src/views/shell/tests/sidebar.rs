@@ -60,7 +60,7 @@ fn drawn(opened: &Opened, cx: &mut TestAppContext) -> Vec<String> {
 }
 
 fn selected(opened: &Opened, cx: &mut TestAppContext) -> Vec<String> {
-    opened.read(cx, |shell, _| shell.selected_ids().to_vec())
+    opened.read(cx, |shell, _| shell.selection().ids().to_vec())
 }
 
 #[gpui::test]

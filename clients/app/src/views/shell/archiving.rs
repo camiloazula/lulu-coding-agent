@@ -596,6 +596,41 @@ impl Shell {
             open,
         }
     }
+
+    /// The worktrees the sessions `ids` are in, as `(workspace, name)`;
+    /// `leave_window` takes each once.
+    pub(super) fn trees_of(&self, ids: &[String], cx: &App) -> Vec<(PathBuf, String)> {
+        ids.iter()
+            .filter_map(|id| self.worktree_of(id, cx))
+            .collect()
+    }
+
+    /// Of `ids`, the sessions a turn runs or waits in, and the others.
+    pub(super) fn split_in_use(&self, ids: &[String], cx: &App) -> (Vec<String>, usize) {
+        let (busy, idle): (Vec<&String>, Vec<&String>) =
+            ids.iter().partition(|id| self.session_in_use(id, cx));
+        (idle.into_iter().cloned().collect(), busy.len())
+    }
+
+    /// Archive N: nothing is asked (Archived brings them back). A session in
+    /// use stays and is counted; the others go as Archive all done sends them.
+    pub(super) fn archive_many(
+        &mut self,
+        ids: Vec<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.clear_selection(cx);
+        let (idle, staying) = self.split_in_use(&ids, cx);
+        let trees = self.trees_of(&idle, cx);
+        self.archive_batch(idle, trees, staying, window, cx);
+    }
+
+    /// Restore N, in the Archived view: each is back in its workspace's list.
+    pub(super) fn restore_many(&mut self, ids: &[String], cx: &mut Context<Self>) {
+        self.clear_selection(cx);
+        self.restore_sessions(ids, cx);
+    }
 }
 
 /// What the Archive all done ask says under its title: where the sessions go

@@ -1125,7 +1125,7 @@ fn archived_row(
     let menu_here = shell.menu_is_for(&key);
     let raised = t.raised;
     let accent_soft = t.accent_soft;
-    let selected = shell.is_selected(Some(&row.id));
+    let selected = shell.selection().holds(Some(&row.id));
     let (opened, menu_row, keyed) = (row.clone(), row.clone(), row.clone());
     h_flex()
         .id(("archived-session", number))
@@ -1522,7 +1522,7 @@ fn session(
         || shell.is_hovered(&key)
         || shell.menu_is_for(&key);
     let menu_here = shell.menu_is_for(&key);
-    let selected = shell.is_selected(id.as_deref());
+    let selected = shell.selection().holds(id.as_deref());
     let title = if renaming {
         shell
             .renaming()
