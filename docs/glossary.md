@@ -23,6 +23,11 @@ io's file system and shell, and memory's store, `BackendKind`
 Also used for: a wire protocol, `BackendProtocol`
 (`sdk/model/src/provider.rs`).
 
+**board**: a picture the app's screenshot test draws, dark and light, and
+compares with its reference in `docs/design/app-screens/`: `Run::Board`
+(`clients/app/tests/screenshots/suites.rs`).
+Also used for: a session's jobs, `JobBoard` (`sdk/shell-jobs/src/jobs.rs`).
+
 **budget**: the share of the context window a part of a request may use:
 `capabilities_core::budget`, every threshold from `WindowPlan`
 (`sdk/context-store/src/budget.rs`).
@@ -70,6 +75,18 @@ Also used for: `RunEvent` (`sdk/agent/src/runtime.rs`); `StreamEvent`
 (`sdk/model/src/stream.rs`); a line of `events.jsonl` (`docs/design/sessions.md`
 "What a turn did is kept beside the transcript"); a plugin hook point, as in
 `HookMode`.
+
+**fixture**: what a test is set up with, named, beside the tests that share
+it: a value, a folder, or a long scenario's type with a method for each part,
+`LiveWindow` (`clients/app/tests/screenshots/live.rs`).
+Also used for: a recorded answer of a server, a `live` fixture
+(`docs/design/engines.md`, "Engine profiles").
+
+**flow**: a check of the app's screenshot test that drives the window and
+asserts, comparing no picture: `Run::Flow`
+(`clients/app/tests/screenshots/suites.rs`).
+Also used for: the one path every client takes for an operation,
+`capability_skills::ops::run` (`docs/design/architecture.md`, "The crates").
 
 **frontend**: a way a person or editor uses lulu: the TUI, ACP, one-shot and
 the app (`docs/design/frontends.md` "Every frontend shows a turn the same
@@ -179,6 +196,12 @@ entered with `sandbox::enter()` (`capabilities/io/src/sandbox.rs`).
 Also used for: a separate Lulu home, "a sandbox folder" (`SECURITY.md` "Where
 keys live").
 
+**script**: what the ACP tests' fake agent plays for one test, the turn
+each prompt is answered with: `Script`
+(`clients/acp/src/protocol_tests/script.rs`).
+Also used for: a program a shell line runs (`docs/design/approvals.md`,
+"Project scripts").
+
 **session**: a saved conversation with an id, owned by the memory capability
 (`mint_session_id`, `capabilities/memory/src/identity.rs`).
 Also used for: ACP's thread, `ActiveSession`, whose own id may point at another
@@ -210,6 +233,11 @@ Also used for: an iteration ("the turn's step limit", `config` in
 (`capabilities/skills/src/ops.rs`); `EffortStep`, a level of effort;
 `LoopStep`, how one iteration of the run loop leaves it, going round again or
 ending the run (`sdk/agent/src/runtime/ending.rs`).
+
+**suite**: a named list of the screenshot test's boards and flows that one
+selector runs: `Suite` (`clients/app/tests/screenshots/suites.rs`).
+Also used for: the bad-model suite, the tests that pin the weak-model guards
+(`docs/design/weak-model-guards.md`, its opening paragraph).
 
 **tool**: a function the model can call: `ToolDef` declares it
 and `Tool<D>` adds a handler (`sdk/model/src/tool.rs`);

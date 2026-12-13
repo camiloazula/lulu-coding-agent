@@ -115,6 +115,22 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
 - **An app test waits for the window with `bridge::settle`**, and what
   reaches the window from another thread crosses in `bridge::channel`.
   [Architecture](docs/design/architecture.md#the-crates)
+- **A test file mirrors the module it tests**: `x.rs` and `x/tests.rs`, and
+  past 800 lines `x/tests.rs` is the map and its tests are
+  `x/tests/<topic>.rs`; a scenario across modules is `tests/<topic>.rs`. An
+  inline test module over 80 lines is `x/tests.rs` too (the ratchet below).
+  [Contributing](CONTRIBUTING.md#where-a-test-goes)
+- **A test's setup sits beside it or in a named fixture, and no shared fake
+  branches on what a test sends it**: the ACP fake plays the script each test
+  declares. [Frontends](docs/design/frontends.md#harnesses-to-extend-before-mocking-a-neighbour)
+- **A long scenario is a fixture with a method for each part** (the app's
+  `LiveWindow` and `TwoWorkspaces`), not one function past the line limit.
+  [Frontends](docs/design/frontends.md#harnesses-to-extend-before-mocking-a-neighbour)
+- **A test holds no claim inside a real-time limit**: what can be waited for
+  by its own signal (a request seen, a file written, a process gone) is waited
+  for that way; a limit a test must run past is followed only by what is
+  certain by then, and one it must stay inside is 30 s or more.
+  [Contributing](CONTRIBUTING.md#where-a-test-goes)
 - **A change to what the TUI draws updates [its spec](docs/design/tui.md) and
   its golden screens**, and a change to what the app draws updates
   [its spec](docs/design/app.md) and its screenshot references; a change to

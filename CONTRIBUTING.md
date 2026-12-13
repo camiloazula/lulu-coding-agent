@@ -79,6 +79,39 @@ cargo install cargo-about --locked --version 0.9.2  # for just notices and notic
 cargo install cargo-llvm-cov                        # for just coverage
 ```
 
+## Where a test goes
+
+A module's unit tests are a file beside it: `x.rs` declares
+`#[cfg(test)] mod tests;` and the tests are `x/tests.rs`, which starts with a
+`//!` line that says what it holds. Past 800 lines, `x/tests.rs` is the map:
+it keeps the helpers its children share and declares them, one subject each
+in `x/tests/<topic>.rs`; a helper one child uses lives in that child, private.
+A test of several modules together is a file in the crate's `tests/` folder.
+A file named `tests.rs` or `*_tests.rs`, or under a folder named `tests` or
+`*_tests`, is test code to the scans of the source
+(`clients/cli/src/source_scan.rs`, which the ratchet and the clients' own
+scans read).
+
+A test waits for what it waits on by its own signal: a request seen, a file
+written, a process gone. A limit a test must run past is followed only by what
+is certain once it has passed, and a limit it must stay inside is 30 s or more,
+so that a slow machine makes a test slow and never red.
+
+The app's screenshot test lists what it runs in one table,
+`clients/app/tests/screenshots/suites.rs`: each suite names its checks, each a
+board (drawn dark and light and compared with its reference) or a flow (it
+asserts and compares no picture). A board or flow no suite lists fails the
+build, and one listed twice fails the run.
+
+```sh
+cargo test -p lulu-app --test screenshots -- list            # every suite, its checks, the groups
+cargo test -p lulu-app --test screenshots -- sidebar         # one suite, or a group of them
+cargo test -p lulu-app --test screenshots -- sidebar bless   # and write its references that changed
+```
+
+`-- bless` alone draws every board and writes the references, and runs no
+flow; nothing runs off macOS (below).
+
 ## The app bundle
 
 `just bundle` builds the desktop app as `target/bundle/Lulu.app`, sealed ad
