@@ -14,8 +14,6 @@ use super::{
     fixture_config, plugin_http, run_json, scratch_folder, tool_named, wait_for_refresh,
     StubPlugins,
 };
-use crate::dynamic_tools::discovered_tool;
-use crate::inventory::DiscoveredTool;
 use crate::manager::{configure_mcp_state, McpManager};
 use crate::names::ServerNames;
 use crate::server_config::{parse_server_configs, ServerConfig};
@@ -524,13 +522,4 @@ pub(super) fn plugin_fixture(
         aliases: Vec::new(),
         withheld_tools: Vec::new(),
     }
-}
-
-pub(super) fn discovered(server: &str, names: &ServerNames, original: &str) -> DiscoveredTool {
-    discovered_tool(
-        server,
-        names,
-        false,
-        rmcp::model::Tool::new(original.to_owned(), "", rmcp::model::JsonObject::new()),
-    )
 }

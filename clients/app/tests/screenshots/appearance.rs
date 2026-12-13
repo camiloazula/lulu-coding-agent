@@ -25,8 +25,8 @@ use super::settings::{
 };
 use super::{golden, markdown};
 
-#[path = "appearance/boards.rs"]
-mod boards;
+#[path = "appearance/page_boards.rs"]
+mod page_boards;
 #[path = "appearance/picker.rs"]
 mod picker;
 #[path = "appearance/picker_keys.rs"]
@@ -35,7 +35,7 @@ mod picker_keys;
 mod preset;
 #[path = "appearance/size.rs"]
 mod size;
-pub(crate) use boards::*;
+pub(crate) use page_boards::*;
 pub(crate) use picker::*;
 pub(crate) use picker_keys::*;
 pub(crate) use preset::*;

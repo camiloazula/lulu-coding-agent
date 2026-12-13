@@ -35,8 +35,6 @@ mod archived_view;
 mod archiving;
 #[path = "sidebar/arranging.rs"]
 mod arranging;
-#[path = "sidebar/boards.rs"]
-mod boards;
 #[path = "sidebar/by_time.rs"]
 mod by_time;
 #[path = "sidebar/collapse.rs"]
@@ -53,10 +51,11 @@ mod renaming;
 mod rows;
 #[path = "sidebar/selection.rs"]
 mod selection;
+#[path = "sidebar/sidebar_boards.rs"]
+mod sidebar_boards;
 pub(crate) use archived_view::*;
 pub(crate) use archiving::*;
 pub(crate) use arranging::*;
-pub(crate) use boards::*;
 pub(crate) use by_time::*;
 pub(crate) use collapse::*;
 pub(crate) use layout::*;
@@ -65,6 +64,7 @@ pub(crate) use panel::*;
 pub(crate) use renaming::*;
 pub(crate) use rows::*;
 pub(crate) use selection::*;
+pub(crate) use sidebar_boards::*;
 
 /// The text of the element `id`: its accessible label.
 pub(crate) fn label_of(

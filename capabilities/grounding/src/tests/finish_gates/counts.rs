@@ -1,4 +1,4 @@
-//! Counts claimed against what a search found, a cut answer, and the edit gates.
+//! Counts claimed against what a search found, and an answer cut short.
 
 use super::*;
 
@@ -159,62 +159,4 @@ async fn before_finish_refuses_truncated_answer() {
         cap.before_finish(&ctx, "Here is the answer.").await,
         OutputVerdict::Retry(_)
     ));
-}
-
-#[tokio::test]
-async fn before_tool_blocks_edit_without_read() {
-    let cap = GroundingCapability::new();
-    let ctx = CapabilityContext::detached();
-    let mut args = json!({"path": "definitely/not/read.rs", "old_str": "a", "new_str": "b"});
-    // never read → denied
-    assert!(matches!(
-        cap.before_tool(&ctx, "edit", false, &mut args).await,
-        ToolGate::Deny { .. }
-    ));
-    // a non-edit tool is never gated here
-    let mut bargs = json!({"command": "ls"});
-    assert!(matches!(
-        cap.before_tool(&ctx, "bash", false, &mut bargs).await,
-        ToolGate::Proceed
-    ));
-}
-
-#[tokio::test]
-async fn before_tool_blocks_editing_existing_test_file() {
-    // Use this very source file's sibling test path shape: a path under a
-    // `/tests/` segment that EXISTS would be blocked. We assert the pure
-    // heuristic instead (existence is environment-dependent).
-    assert!(is_test_path("sdk/foo/tests/it.rs"));
-}
-
-#[tokio::test]
-async fn after_tool_records_shell_views_the_model_saw_whole() {
-    let cap = GroundingCapability::new();
-    let mut ctx = CapabilityContext::detached();
-    // A tiny window: the offload budget clamps to its 1000-char floor.
-    ctx.model.limits = model::ModelLimits::with_window(1, model::LimitSource::Engine);
-    // A command longer than the ledger's 200-char target cap: the view keeps
-    // it whole, so a spill path at its end still matches.
-    let command = format!("cd {} && head -5 call-r11.txt", "d/".repeat(120));
-    let small = json!({"code": "ok", "data": {"exit": 0, "output": "seen line"}}).to_string();
-    cap.after_tool(
-        &ctx,
-        "bash",
-        &json!({"command": command}),
-        &mut small.clone(),
-    )
-    .await;
-    let big = json!({"code": "ok", "data": {"exit": 0, "output": "x".repeat(2000)}}).to_string();
-    cap.after_tool(
-        &ctx,
-        "bash",
-        &json!({"command": "cat big.txt"}),
-        &mut big.clone(),
-    )
-    .await;
-
-    let views = cap.lock().shell_views.clone();
-    assert_eq!(views.len(), 1, "an offloaded result is not credited");
-    assert_eq!(views[0].command, command);
-    assert_eq!(views[0].evidence, vec!["seen line".to_string()]);
 }

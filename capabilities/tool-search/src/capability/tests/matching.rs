@@ -623,3 +623,27 @@ async fn a_search_loads_one_tool_and_names_the_others_that_scored() {
     let (advertised, _) = request(&cap, &ctx, &defs).await;
     assert_eq!(advertised, ["read", "web_fetch"]);
 }
+
+#[test]
+fn search_matches_by_word_and_a_query_with_no_word_matches_nothing() {
+    let cat = vec![
+        CatalogEntry {
+            name: "web_fetch".into(),
+            description: "Fetch a URL and return content".into(),
+            listed: true,
+            group: None,
+        },
+        CatalogEntry {
+            name: "describe_image".into(),
+            description: "Analyze an image".into(),
+            listed: true,
+            group: None,
+        },
+    ];
+    assert_eq!(loaded(&cat, "fetch a web page"), ["web_fetch"]);
+    // An empty query matches nothing.
+    assert!(loaded(&cat, "").is_empty());
+    assert!(loaded(&cat, "  ").is_empty());
+    // Only-short-words query matches nothing (no significant tokens).
+    assert!(loaded(&cat, "an a").is_empty());
+}

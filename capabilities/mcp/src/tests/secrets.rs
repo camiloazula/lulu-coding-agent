@@ -269,12 +269,6 @@ async fn a_bearer_token_variable_is_read_from_the_store_first() {
 pub(super) const FIRST: &str = "fixture-token-first-0123456789";
 pub(super) const SECOND: &str = "fixture-token-second-9876543210";
 
-pub(super) fn keep(store: &dyn CredentialStore, value: &str) {
-    store
-        .set(ACCOUNT, &SecretString::from(value.to_owned()))
-        .unwrap();
-}
-
 /// The fixture server with `secrets`, adding a line to a file of its own
 /// each time it starts: the config, and that file.
 pub(super) fn counted_config(name: &str, secrets: &Value) -> (config::Config, std::path::PathBuf) {

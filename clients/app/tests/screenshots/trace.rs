@@ -25,14 +25,14 @@ use super::boards::{
 };
 use crate::Settle as _;
 
-#[path = "trace/boards.rs"]
-mod boards;
 #[path = "trace/captions.rs"]
 mod captions;
 #[path = "trace/feature_boards.rs"]
 mod feature_boards;
 #[path = "trace/long_turns.rs"]
 mod long_turns;
+#[path = "trace/plane_boards.rs"]
+mod plane_boards;
 #[path = "trace/reading.rs"]
 mod reading;
 #[path = "trace/selection.rs"]
@@ -41,10 +41,10 @@ mod selection;
 mod switching;
 #[path = "trace/turns.rs"]
 mod turns;
-pub(crate) use boards::*;
 pub(crate) use captions::*;
 pub(crate) use feature_boards::*;
 pub(crate) use long_turns::*;
+pub(crate) use plane_boards::*;
 pub(crate) use reading::*;
 pub(crate) use selection::*;
 pub(crate) use switching::*;

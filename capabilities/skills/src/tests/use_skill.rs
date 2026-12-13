@@ -272,3 +272,44 @@ async fn support_file_escape_is_rejected() {
         .unwrap_err();
     assert!(error.contains("workspace path must use normal relative components"));
 }
+
+#[tokio::test]
+async fn oversized_non_utf8_support_file_is_rejected_not_mangled() {
+    // A >64KiB file whose bytes are invalid UTF-8 throughout must be
+    // rejected, not silently reduced to a tiny valid prefix.
+    let workspace = tempfile::tempdir().unwrap();
+    let skill_dir = workspace.path().join("global");
+    std::fs::create_dir_all(&skill_dir).unwrap();
+    std::fs::write(
+        skill_dir.join("blob.bin"),
+        vec![0xffu8; MAX_SKILL_BODY_BYTES + 4096],
+    )
+    .unwrap();
+    let cap = SkillsCapability::default();
+    cap.set_test_skills(vec![Skill {
+        name: "global".to_string(),
+        description: "Global desc".to_string(),
+        body: "Body".to_string(),
+        body_truncated: false,
+        dir: skill_dir,
+        root: SkillRoot::Global,
+        folder: crate::skill::Folder::Convention,
+        workspace: None,
+        content_hash: "g".to_string(),
+    }]);
+
+    let error = cap
+        .use_skill(
+            CapabilityContext::detached(),
+            UseSkillArgs {
+                name: "global".to_string(),
+                file: Some("blob.bin".to_string()),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        error.contains("not valid UTF-8"),
+        "expected UTF-8 rejection, got: {error}"
+    );
+}

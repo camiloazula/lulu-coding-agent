@@ -250,7 +250,7 @@ fn skills_board_folders(cx: &mut HeadlessAppContext, rig: &Rig) {
 fn teardown_skill_folders() {
     let home = crate::golden::user_home();
     std::fs::remove_dir_all(home.join("shared-skills")).ok();
-    std::fs::remove_dir_all(home.join("Library/Application Support/A Team With A Long Name")).ok();
+    std::fs::remove_dir_all(home.join("Library")).ok();
 }
 
 /// The board of Settings › Skills at its Folders: a convention's folder on,

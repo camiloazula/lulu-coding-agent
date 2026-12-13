@@ -451,13 +451,6 @@ fn input_box(buffer: &Buffer) -> (u16, Vec<String>) {
     (top, box_rows)
 }
 
-/// A text row of a box `width` wide: the border, one column of padding,
-/// `text`, and the padding and border on the right.
-fn boxed(text: &str, width: u16) -> String {
-    let fill = usize::from(width) - 4 - crate::ui_text::display_width(text);
-    format!("│ {text}{} │", " ".repeat(fill))
-}
-
 fn border(width: u16, left: char, right: char) -> String {
     format!("{left}{}{right}", "─".repeat(usize::from(width) - 2))
 }

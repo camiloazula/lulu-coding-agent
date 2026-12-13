@@ -455,3 +455,17 @@ fn search_tools_says_what_an_empty_query_does() {
          of `query` become callable; with no `query` it lists their names and loads none."
     );
 }
+
+#[test]
+fn discovery_note_lists_hidden_or_none() {
+    assert!(discovery_note(&[]).is_none());
+    let note = discovery_note(&[CatalogEntry {
+        name: "web_fetch".into(),
+        description: "Fetch a URL and return its content.".into(),
+        listed: true,
+        group: None,
+    }])
+    .expect("hidden tools produce a note");
+    assert!(note.contains("search_tools"));
+    assert!(note.contains("web_fetch"));
+}

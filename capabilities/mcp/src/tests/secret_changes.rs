@@ -7,10 +7,16 @@ use config::credentials::{CredentialError, CredentialStore, MemoryStore, SecretS
 use serde_json::{json, Value};
 
 use super::secrets::{
-    capability_with, counted_config, echo, keep, starts, token, token_secret, Token, ACCOUNT,
-    FIRST, SECOND,
+    capability_with, counted_config, echo, starts, token, token_secret, Token, ACCOUNT, FIRST,
+    SECOND,
 };
 use crate::server_config::parse_server_configs;
+
+fn keep(store: &dyn CredentialStore, value: &str) {
+    store
+        .set(ACCOUNT, &SecretString::from(value.to_owned()))
+        .unwrap();
+}
 
 // A key changed while the server runs: each gated request reads the store
 // again and uses a connection whose keys match it. The values below are test

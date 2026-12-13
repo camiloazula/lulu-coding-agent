@@ -6,9 +6,11 @@ use std::path::{Path, PathBuf};
 
 use super::{failure_mark, launcher_failure, Plan, PlanInput, Settings, FAILURE_EXIT};
 
-mod approvals;
+mod credentials;
+mod grants;
 mod plans;
 mod plugin_programs;
+mod settings;
 
 struct Dirs {
     _root: tempfile::TempDir,

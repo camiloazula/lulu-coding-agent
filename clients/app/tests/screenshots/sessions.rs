@@ -33,12 +33,12 @@ use super::live::LiveWindow;
 
 #[path = "sessions/background.rs"]
 mod background;
-#[path = "sessions/boards.rs"]
-mod boards;
+#[path = "sessions/empty_and_approval.rs"]
+mod empty_and_approval;
 #[path = "sessions/two_workspaces.rs"]
 mod two_workspaces;
 pub(crate) use background::*;
-pub(crate) use boards::*;
+pub(crate) use empty_and_approval::*;
 pub(crate) use two_workspaces::*;
 
 /// An empty folder named `name` in the boards' temporary directory.

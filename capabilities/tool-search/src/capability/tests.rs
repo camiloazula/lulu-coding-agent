@@ -9,6 +9,7 @@ use crate::tools::tool_search::{
     MAX_QUERY_WORDS,
 };
 
+mod catalog;
 mod loading;
 mod matching;
 mod metadata;

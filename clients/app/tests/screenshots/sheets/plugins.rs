@@ -145,6 +145,8 @@ pub(super) fn plugins_are_managed_in_settings(mut cx: HeadlessAppContext) {
         "{:?}",
         hits.iter().map(|hit| &hit.row).collect::<Vec<_>>()
     );
+    // Leave the Lulu home with no plugin: the flows after this one read it.
+    plugins_home();
 }
 
 /// A crowded Plugins page keeps each plugin's lines apart: a dozen plugins
@@ -298,6 +300,8 @@ pub(super) fn a_crowded_plugins_page_keeps_its_lines_apart(mut cx: HeadlessAppCo
             previous_bottom = Some(offer.bottom());
         }
     }
+    // Leave the Lulu home with no plugin: the flows after this one read it.
+    plugins_home();
 }
 
 /// With no plugin at all the page says so, and the registry's plugins are
@@ -488,6 +492,8 @@ pub(super) fn plugins_are_added_from_the_page(mut cx: HeadlessAppContext) {
         found(&mut cx, ("plugin-report", 0_u32).into()),
         "its report"
     );
+    // Leave the Lulu home with no plugin: the flows after this one read it.
+    plugins_home();
 }
 
 /// A global plugin `lulu-exa` with a main server (named like the plugin) and
@@ -576,4 +582,6 @@ pub(crate) fn mcp_reads_a_plugins_servers_by_the_name_the_model_is_shown(
         "the plugin's main server, displaced"
     );
     assert_eq!(row(&mut cx, 2), "lulu-exa/other");
+    // Leave the Lulu home with no plugin: the flows after this one read it.
+    plugins_home();
 }

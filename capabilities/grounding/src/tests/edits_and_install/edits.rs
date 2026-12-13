@@ -580,3 +580,29 @@ async fn every_refusal_of_grounding_is_held_with_its_kind() {
         Some(Held::UnknownPackage)
     );
 }
+
+#[tokio::test]
+async fn before_tool_blocks_edit_without_read() {
+    let cap = GroundingCapability::new();
+    let ctx = CapabilityContext::detached();
+    let mut args = json!({"path": "definitely/not/read.rs", "old_str": "a", "new_str": "b"});
+    // never read → denied
+    assert!(matches!(
+        cap.before_tool(&ctx, "edit", false, &mut args).await,
+        ToolGate::Deny { .. }
+    ));
+    // a non-edit tool is never gated here
+    let mut bargs = json!({"command": "ls"});
+    assert!(matches!(
+        cap.before_tool(&ctx, "bash", false, &mut bargs).await,
+        ToolGate::Proceed
+    ));
+}
+
+#[tokio::test]
+async fn before_tool_blocks_editing_existing_test_file() {
+    // Use this very source file's sibling test path shape: a path under a
+    // `/tests/` segment that EXISTS would be blocked. We assert the pure
+    // heuristic instead (existence is environment-dependent).
+    assert!(is_test_path("sdk/foo/tests/it.rs"));
+}

@@ -20,11 +20,11 @@ use super::trace::{
     request, running_turn, short_turn, value_of,
 };
 
-#[path = "rail/boards.rs"]
-mod boards;
+#[path = "rail/rail_boards.rs"]
+mod rail_boards;
 #[path = "rail/timeline.rs"]
 mod timeline;
-pub(crate) use boards::*;
+pub(crate) use rail_boards::*;
 pub(crate) use timeline::*;
 
 /// A turn that failed: its request wrote a line, then the model's server

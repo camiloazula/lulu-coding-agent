@@ -72,6 +72,9 @@ pub(crate) fn plugins_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
         .capture_screenshot(rig.handle.into())
         .expect("Metal rendering");
     crate::golden::record(&image, out, &crate::golden::named("app-plugins", dark));
+    // Take the plugins out of the Lulu home again: the boards after this one
+    // read it too.
+    plugins_home();
 }
 
 /// The Plugins board with no plugin: the empty line, the registry's plugins
@@ -339,7 +342,6 @@ pub(crate) fn the_add_menus_plugins_reach_the_file_and_settings(mut cx: Headless
         Some(Section::Skills),
         "Manage skills… opens Settings on Skills"
     );
-    std::fs::remove_dir_all(&skill_dir).ok();
     rig.press(&mut cx, "escape");
     assert!(!rig.settings_up(&mut cx));
 
@@ -353,5 +355,11 @@ pub(crate) fn the_add_menus_plugins_reach_the_file_and_settings(mut cx: Headless
         Section::Plugins
     );
     cx.update(|cx| assert!(!rig.ws.read(cx).add_menu_open(), "the menu is gone"));
+    // Take the plugin and the skill out of the Lulu home again, and the
+    // skills folder if the skill made it: the flows after this one read it.
     plugins_home();
+    std::fs::remove_dir_all(&skill_dir).ok();
+    if let Some(skills) = skill_dir.parent() {
+        std::fs::remove_dir(skills).ok();
+    }
 }

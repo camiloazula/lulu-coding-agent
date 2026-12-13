@@ -810,7 +810,7 @@ expect-too_many_lines	clients/app/tests/screenshots/palette_help.rs	1
 expect-too_many_lines	clients/app/tests/screenshots/pinned.rs	1
 expect-too_many_lines	clients/app/tests/screenshots/review.rs	2
 expect-too_many_lines	clients/app/tests/screenshots/run_line/drawn.rs	1
-expect-too_many_lines	clients/app/tests/screenshots/sessions/boards.rs	1
+expect-too_many_lines	clients/app/tests/screenshots/sessions/empty_and_approval.rs	1
 expect-too_many_lines	clients/app/tests/screenshots/settings/landing.rs	1
 expect-too_many_lines	clients/app/tests/screenshots/settings/providers.rs	1
 expect-too_many_lines	clients/app/tests/screenshots/settings/results.rs	1
@@ -819,12 +819,12 @@ expect-too_many_lines	clients/app/tests/screenshots/sheets/skills.rs	2
 expect-too_many_lines	clients/app/tests/screenshots/sidebar/archived_view.rs	1
 expect-too_many_lines	clients/app/tests/screenshots/sidebar/archiving.rs	2
 expect-too_many_lines	clients/app/tests/screenshots/sidebar/arranging.rs	1
-expect-too_many_lines	clients/app/tests/screenshots/sidebar/boards.rs	1
 expect-too_many_lines	clients/app/tests/screenshots/sidebar/by_time.rs	1
 expect-too_many_lines	clients/app/tests/screenshots/sidebar/collapse.rs	1
 expect-too_many_lines	clients/app/tests/screenshots/sidebar/layout.rs	2
 expect-too_many_lines	clients/app/tests/screenshots/sidebar/navigation.rs	2
 expect-too_many_lines	clients/app/tests/screenshots/sidebar/selection.rs	1
+expect-too_many_lines	clients/app/tests/screenshots/sidebar/sidebar_boards.rs	1
 expect-too_many_lines	clients/app/tests/screenshots/trace/captions.rs	1
 expect-too_many_lines	clients/app/tests/screenshots/trace/reading.rs	2
 expect-too_many_lines	clients/app/tests/screenshots/trace/selection.rs	1

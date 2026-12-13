@@ -307,4 +307,6 @@ pub(crate) fn a_plugins_key_under_env_waits_for_use(mut cx: HeadlessAppContext) 
         line(&mut cx),
         format!("Not read until you allow it: Use ${VARIABLE}")
     );
+    // Leave the Lulu home with no plugin: the flows after this one read it.
+    crate::sheets::plugins_home();
 }

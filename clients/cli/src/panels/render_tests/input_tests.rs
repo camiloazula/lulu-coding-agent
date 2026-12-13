@@ -2,6 +2,13 @@
 
 use super::*;
 
+/// A text row of a box `width` wide: the border, one column of padding,
+/// `text`, and the padding and border on the right.
+fn boxed(text: &str, width: u16) -> String {
+    let fill = usize::from(width) - 4 - crate::ui_text::display_width(text);
+    format!("│ {text}{} │", " ".repeat(fill))
+}
+
 /// The foreground of the first cell on the status line that shows `symbol`.
 fn status_fg(buffer: &Buffer, symbol: &str) -> Option<Color> {
     let y = status_y(buffer);
