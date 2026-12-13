@@ -17,7 +17,7 @@ use agent::capabilities_core::RecoverPoisonedLock;
 use agent::config::Profile;
 use agent::model_ops::ModelList;
 use agent::present::Frontend;
-use agent::typed::Look;
+use agent::typed::{Look, QUEUE_CAP};
 use agent::AgentOp;
 use capability_permission::{Mode, PermissionConfigExt as _};
 use gpui_kit::component::input::{
@@ -306,8 +306,13 @@ impl Composer {
         if self.esc_armed.is_some() {
             return Some(agent::present::ESC_AGAIN_TO_CLEAR.to_string());
         }
-        (ws.conversation.running() && !self.text(cx).trim().is_empty())
-            .then(|| "enter queues while the turn runs".to_string())
+        (ws.conversation.running() && !self.text(cx).trim().is_empty()).then(|| {
+            if self.outbox.is_full() {
+                format!("the queue is full: {QUEUE_CAP} messages wait")
+            } else {
+                "enter queues while the turn runs".to_string()
+            }
+        })
     }
 
     /// The messages waiting behind the turn.
@@ -514,15 +519,25 @@ impl SessionView {
             }
             return;
         }
+        let waits = self.conversation.running() || self.composer.outbox.is_clearing();
+        if waits && self.composer.outbox.is_full() {
+            // Asked before it is taken: the words, images and pastes stay.
+            self.say(
+                format!("The queue is full ({QUEUE_CAP} messages wait); your message stays here."),
+                cx,
+            );
+            return;
+        }
         let Some(sent) = self.composer.held.submit(&text) else {
             return;
         };
         self.set_text("", window, cx);
-        if self.conversation.running() || self.composer.outbox.is_clearing() {
+        if waits {
             // Queueing is sending: a shell card up is saved, and its runs go
             // with this message when it is sent.
             self.save_shell(cx);
-            self.composer.outbox.push(sent);
+            let taken = self.composer.outbox.push(sent);
+            debug_assert!(taken, "the queue had room");
             cx.notify();
         } else {
             self.dispatch(sent, cx);
@@ -538,11 +553,24 @@ impl SessionView {
             attached: Vec::new(),
         };
         if self.conversation.running() || self.composer.outbox.is_clearing() {
-            self.composer.outbox.push(sent);
-            cx.notify();
+            self.queue_prompt(sent, cx);
         } else {
             self.dispatch(sent, cx);
         }
+    }
+
+    /// A prompt nobody typed waits behind the turn; at the cap it has no
+    /// composer to stay in, and is not queued.
+    fn queue_prompt(&mut self, sent: Submission, cx: &mut Context<Self>) {
+        if !self.composer.outbox.push(sent) {
+            self.say(
+                format!(
+                    "The queue is full ({QUEUE_CAP} messages wait); the prompt was not queued."
+                ),
+                cx,
+            );
+        }
+        cx.notify();
     }
 
     /// Show `sent` as your message and start its turn.
@@ -652,22 +680,24 @@ impl SessionView {
                 self.composer.held.restore(sent.attached);
                 self.set_text(&sent.shown, window, cx);
             }
-        } else if self.composer.outbox.take(at).is_some() {
+        } else if let Some(sent) = self.composer.outbox.take(at) {
             // What is being written stays; the message, images and all, is in
-            // the history, where the arrows bring it back.
+            // the history, where the arrows bring it back: a prompt nobody
+            // typed is put there now.
+            self.composer.held.keep_sent(&sent);
             self.say("Your draft is kept; the message is in your history.", cx);
         }
     }
 
     /// Hold `text` to be sent when the running turn ends, as `enter` does.
     pub fn queue_message(&mut self, text: String, cx: &mut Context<Self>) {
-        self.composer.outbox.push(Submission {
+        let sent = Submission {
             shown: text.clone(),
             text,
             images: Vec::new(),
             attached: Vec::new(),
-        });
-        cx.notify();
+        };
+        self.queue_prompt(sent, cx);
     }
 
     /// `/clear` drops what waited behind the turn.

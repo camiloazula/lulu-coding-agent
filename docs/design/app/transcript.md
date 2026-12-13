@@ -261,8 +261,14 @@ Part of [the app design](../app.md).
   button is a square Stop while a turn runs (§9.1), and `esc` stops too. The light starts at the first
   letter each time the word changes and stops while a question waits. Messages
   queued behind the turn are rows under it with edit (the text goes back to
-  the composer, ahead of what is typed) and remove. `SessionView::queue_message`
-  holds one, and the composer sends the queue when the turn ends.
+  an empty composer; when something is written the draft stays and the
+  message, typed or not, is in the history for `↑`) and remove. `SessionView::queue_message`
+  holds one, and the composer sends the queue when the turn ends. At most 100
+  wait (`agent::typed::QUEUE_CAP`, the TUI's number); at the cap `enter` takes
+  nothing, the words, images and pastes stay in the composer and the tray says
+  `The queue is full (100 messages wait); your message stays here.` A prompt
+  nobody typed (a skill's, Resume) is not queued at the cap, and the tray says
+  `The queue is full (100 messages wait); the prompt was not queued.`
 - **Nothing animates on a frame callback, but the running line, the critter and
   the neurons.** The ring, the light and the clocks move with one 80 ms tick of
   the window (as the TUI's), which runs only while a turn does: a library

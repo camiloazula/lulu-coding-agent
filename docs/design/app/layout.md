@@ -895,9 +895,9 @@ by default.
   (`tray::least`); the mode, the reasoning, the profile and the meter keep
   their widths, so at the default size they keep their words. The transient
   words (`press esc again to clear`, which `agent::present` holds for the
-  TUI's status row as well, and `enter queues
-  while the turn runs`) take the tray's left side for the moment they
-  apply.
+  TUI's status row as well, `enter queues
+  while the turn runs`, and `the queue is full: 100 messages wait` once 100
+  wait) take the tray's left side for the moment they apply.
 - **Review pane** (480 px, or as dragged, `sunk`, `⇧⌘O`, or a click on any row): four
   tabs, Steps, Changes, Files and Terminal (§14), the counts beside the first three (the strip's
   Hide Side Panel closes it); the tabs share the row, and where they are wider than the pane

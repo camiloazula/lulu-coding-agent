@@ -747,7 +747,7 @@ fn header(
     let ghost: SharedString = name.clone().into();
     let key = super::shell::group_key(at);
     let handle = shell.rows().row_handle(&key).cloned();
-    let menu_here = shell.menus().is_for_group(at);
+    let menu_here = shell.menus().is_for_workspace(&group.key);
     let collapsed = group.collapsed;
     // The workspace the session in front belongs to: its folder in `accent`,
     // its name in `text` (§7).

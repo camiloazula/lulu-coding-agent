@@ -1,5 +1,6 @@
-//! Pins of the sidebar: the selection, the rows' menus, renaming in a row,
-//! the rows' keyboard, the dock and the search.
+//! Pins of the sidebar: the selection, the rows' menus (and a workspace's,
+//! which follows it when one above closes), renaming in a row, the rows'
+//! keyboard, the dock and the search.
 
 use std::time::Duration;
 
@@ -7,6 +8,8 @@ use gpui::{point, px, Modifiers, MouseButton, MouseMoveEvent, TestAppContext};
 use gpui_kit::component::input::InputEvent;
 
 use super::{env_in, settle, window_of, window_with, Opened};
+use crate::keymap::Act;
+use crate::views::shell::row_menu::Item;
 use crate::views::test_support::question;
 use crate::views::Shell;
 
@@ -475,4 +478,61 @@ fn the_search_lists_titles_at_once_and_quotes_after_the_pause(cx: &mut TestAppCo
     );
     opened.update(cx, Shell::clear_search);
     assert!(results(cx).is_empty());
+}
+
+#[gpui::test]
+fn a_menu_on_a_workspace_follows_it_when_one_above_closes(cx: &mut TestAppContext) {
+    let opened = window_of(cx, &[&[], &[], &[]], &[(1, None), (2, None), (0, None)]);
+    let folders = opened.folders.clone();
+    let paths = |cx: &mut TestAppContext| {
+        opened.read(cx, |shell, _| {
+            shell
+                .lists()
+                .groups()
+                .iter()
+                .map(|group| group.path.clone())
+                .collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(paths(cx), folders);
+    assert_eq!(opened.front(cx), Some(2), "the session of the first, idle");
+    let second = opened.read(cx, |shell, _| shell.lists().groups()[1].key.clone());
+    // The second workspace's menu, then the front session's workspace closes
+    // under it by its chord.
+    opened.update(cx, |shell, window, cx| {
+        shell.open_group_menu(1, None, window, cx);
+    });
+    assert!(opened.read(cx, |shell, _| shell.menus().is_for_workspace(&second)));
+    opened.update(cx, |shell, window, cx| {
+        shell.run(Act::CloseWorkspace, window, cx)
+    });
+    assert_eq!(paths(cx), [folders[1].clone(), folders[2].clone()]);
+    assert!(
+        opened.read(cx, |shell, _| shell.menus().is_open()),
+        "the menu stays up"
+    );
+    // Close project closes the workspace the menu was opened on.
+    opened.update(cx, |shell, window, cx| {
+        shell.choose(Item::CloseWorkspace, window, cx);
+    });
+    assert_eq!(paths(cx), [folders[2].clone()]);
+}
+
+#[gpui::test]
+fn a_menu_closes_with_its_workspace(cx: &mut TestAppContext) {
+    let opened = window_of(cx, &[&[], &[]], &[(1, None), (0, None)]);
+    assert_eq!(opened.front(cx), Some(1), "the session of the first, idle");
+    opened.update(cx, |shell, window, cx| {
+        shell.open_group_menu(0, None, window, cx);
+    });
+    assert!(opened.read(cx, |shell, _| shell.menus().is_open()));
+    opened.update(cx, |shell, window, cx| {
+        shell.run(Act::CloseWorkspace, window, cx)
+    });
+    assert_eq!(
+        opened.read(cx, |shell, _| shell.lists().groups().len()),
+        1,
+        "the first closed"
+    );
+    assert!(!opened.read(cx, |shell, _| shell.menus().is_open()));
 }

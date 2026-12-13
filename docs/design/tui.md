@@ -296,7 +296,9 @@ The live area, top to bottom, each part only when present:
 5. The shell card (§9.18), then the aside card (§9.17), each with its
    keys row, under a question when one is open.
 6. Queued messages: `↳ …` (the words in `hint`, chips and tags in their
-   colours, §9.1), then `… N more`.
+   colours, §9.1), then `… N more`. At most 100 wait
+   (`agent::typed::QUEUE_CAP`); one more is not queued, and the notice says
+   `Queue full (100 messages pending) — message not queued.`
 7. The input box (rounded border): its text rows (1–8), a rule in the
    box's own border style (`├──┤`), and the status row (§9.3), or one
    open sheet, palette or file picker in the status row's place. The list

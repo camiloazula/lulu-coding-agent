@@ -183,7 +183,8 @@ How they are built:
   first reply shares the one reservation of the session's id, so a choice made
   in the same breath as a message lands on the session the message runs in.
 - **The tray's transient words** are for what a fact cannot say: the armed
-  `esc`, `enter queues while the turn runs`, a refusal, a saved default, a
+  `esc`, `enter queues while the turn runs` (`the queue is full: 100
+  messages wait` once 100 wait), a refusal, a saved default, a
   command the app does not have. A choice that works says nothing: the
   tray's own fact moving is the answer, shown at once and put back if the agent
   refuses.

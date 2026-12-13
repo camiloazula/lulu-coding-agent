@@ -7,6 +7,7 @@ use std::io;
 use std::ops::ControlFlow;
 
 use agent::shell::Ended;
+use agent::typed::QUEUE_CAP;
 use agent::AgentOp;
 use anyhow::Result;
 use ratatui::backend::CrosstermBackend;
@@ -20,13 +21,6 @@ use crate::slash::{error_msg, outcome, sys_msg, SlashAction};
 use super::keys::KeyAction;
 use super::pending_reply::{self, PendingReplySender};
 use super::submit::{handle_submit, is_local_submission};
-
-/// Cap on parked user messages, behind a turn or a `/resume` load. Without a
-/// bound a user (or a paste loop / held Enter) can enqueue unboundedly, growing
-/// memory and rendering a runaway dim stack above the input. Beyond this we
-/// drop the newest submission and tell the user, rather than queue without
-/// limit (M15).
-const MAX_PENDING_USER_MSGS: usize = 100;
 
 /// Dispatch one decoded keyboard action. Returns [`ControlFlow::Break`] to
 /// tell the run loop to exit (quit); [`ControlFlow::Continue`] otherwise.
@@ -98,9 +92,7 @@ pub(crate) async fn dispatch_key_action(
                 }
                 SubmitRoute::QueueFull => sys_msg(
                     app,
-                    format!(
-                        "Queue full ({MAX_PENDING_USER_MSGS} messages pending) — message not queued."
-                    ),
+                    format!("Queue full ({QUEUE_CAP} messages pending) — message not queued."),
                 ),
                 SubmitRoute::Refuse(kind) => sys_msg(
                     app,
@@ -109,14 +101,16 @@ pub(crate) async fn dispatch_key_action(
                         kind.label()
                     ),
                 ),
-                SubmitRoute::Run => match handle_submit(app, op_tx, local_tx, pending_tx, text, images).await {
-                    SlashAction::Continue => {}
-                    SlashAction::ClearScreen => {
-                        terminal.clear_and_anchor_top()?;
-                    }
-                    SlashAction::Quit => {
-                        op_tx.try_send(AgentOp::Shutdown).ok();
-                        return Ok(ControlFlow::Break(()));
+                SubmitRoute::Run => {
+                    match handle_submit(app, op_tx, local_tx, pending_tx, text, images).await {
+                        SlashAction::Continue => {}
+                        SlashAction::ClearScreen => {
+                            terminal.clear_and_anchor_top()?;
+                        }
+                        SlashAction::Quit => {
+                            op_tx.try_send(AgentOp::Shutdown).ok();
+                            return Ok(ControlFlow::Break(()));
+                        }
                     }
                 }
             }
@@ -180,7 +174,7 @@ pub(crate) enum SubmitRoute {
     Run,
     /// Queued behind the running turn or a pending `/resume` load.
     Queue,
-    /// Not queued: the queue holds [`MAX_PENDING_USER_MSGS`] already.
+    /// Not queued: the queue holds [`QUEUE_CAP`] already.
     QueueFull,
     /// Not sent: another agent operation must answer first.
     Refuse(PendingAgentReplyKind),
@@ -196,7 +190,7 @@ pub(crate) fn submit_route(app: &App, is_local: bool) -> SubmitRoute {
     }
     let loading = app.pending_reply.loading.is_some();
     if app.turn.is_streaming || loading {
-        if app.turn.pending_user_msgs.len() >= MAX_PENDING_USER_MSGS {
+        if app.turn.pending_user_msgs.len() >= QUEUE_CAP {
             SubmitRoute::QueueFull
         } else {
             SubmitRoute::Queue

@@ -5,6 +5,8 @@
 //! the keys it listens for) and what an item does are the window's
 //! (`rows.rs`); its sheet is drawn by `rows::layer`.
 
+use std::path::{Path, PathBuf};
+
 use gpui_kit::{Pixels, Point, Subscription};
 
 use super::closing::sessions;
@@ -184,8 +186,11 @@ impl Item {
 /// The row a menu is for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::views) struct Target {
-    /// The workspace it is listed under.
-    pub(super) group: usize,
+    /// The folder of the workspace it is listed under, resolved
+    /// (`Group::key`): what it finds the workspace by when an item is chosen,
+    /// as the workspaces above it may close meanwhile. None for the view
+    /// menu, which is under none.
+    pub(super) folder: Option<PathBuf>,
     /// The target is the workspace's header, not a session's row.
     pub(super) workspace: bool,
     /// The menu is the strip's, on the title of the session in front: Rename
@@ -388,11 +393,20 @@ impl RowMenus {
             .is_some_and(|menu| menu.target.chip.is_some())
     }
 
-    /// Whether the open menu is the one of the workspace at `at`.
-    pub(in crate::views) fn is_for_group(&self, at: usize) -> bool {
+    /// Whether the open menu is the one of the workspace whose folder,
+    /// resolved, is `key`.
+    pub(in crate::views) fn is_for_workspace(&self, key: &Path) -> bool {
         self.menu
             .as_ref()
-            .is_some_and(|menu| menu.target.workspace && menu.target.group == at)
+            .is_some_and(|menu| menu.target.workspace && menu.target.folder.as_deref() == Some(key))
+    }
+
+    /// Whether the open menu's target is listed under the workspace whose
+    /// folder, resolved, is `key`.
+    pub(super) fn is_in(&self, key: &Path) -> bool {
+        self.menu
+            .as_ref()
+            .is_some_and(|menu| menu.target.folder.as_deref() == Some(key))
     }
 
     /// The words of the open menu's disabled items, each with its reason:
@@ -459,7 +473,7 @@ mod tests {
 
     fn target(id: Option<&str>, key: Option<u64>) -> Target {
         Target {
-            group: 0,
+            folder: None,
             workspace: false,
             strip: false,
             archived: false,
@@ -482,7 +496,7 @@ mod tests {
         assert!(menus.words().is_empty() && !menus.close());
         let mut header = target(None, None);
         header.workspace = true;
-        header.group = 2;
+        header.folder = Some(PathBuf::from("/c"));
         menus.menu = Some(Menu {
             target: header,
             key: "group-2".to_string(),
@@ -490,7 +504,9 @@ mod tests {
             right: true,
             cur: 0,
         });
-        assert!(menus.is_open() && menus.is_for_group(2) && !menus.is_for_group(1));
+        assert!(menus.is_open() && menus.is_for_workspace(Path::new("/c")));
+        assert!(!menus.is_for_workspace(Path::new("/b")));
+        assert!(menus.is_in(Path::new("/c")) && !menus.is_in(Path::new("/b")));
         assert!(!menus.is_for("group-2"), "a header is not a row");
         assert!(!menus.is_for_view() && !menus.is_for_project());
         assert_eq!(menus.words()[0], "New session");
