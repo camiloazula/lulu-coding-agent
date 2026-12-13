@@ -36,6 +36,7 @@ mod poisoned_lock;
 pub mod process;
 mod profile;
 mod registry;
+mod resources;
 pub mod sandbox;
 mod secret_env;
 mod secret_from_store;
@@ -72,8 +73,8 @@ pub use capability::{
 };
 pub use code_fence::CodeFence;
 pub use code_intelligence::{
-    AstSearchRequest, CapabilityResources, CodeIntelligence, DetectLanguagesRequest,
-    RepoMapRequest, AST_SEARCH_DEFAULT_LIMIT, AST_SEARCH_MAX_LIMIT, CODE_LANGUAGES,
+    AstSearchRequest, CodeIntelligence, DetectLanguagesRequest, RepoMapRequest,
+    AST_SEARCH_DEFAULT_LIMIT, AST_SEARCH_MAX_LIMIT, CODE_LANGUAGES,
 };
 pub use context::{
     AsyncCleanupTracker, CallScope, CapabilityContext, ModelScope, RunScope, SessionScope,
@@ -115,6 +116,7 @@ pub use registry::{
     capability_statuses, capability_statuses_from, discover_external, discover_external_cached,
     instantiate_all, register_capability, CapabilityStatus, Registry,
 };
+pub use resources::CapabilityResources;
 pub use secret_env::{
     allow_words, export_words, from_env_words, is_plugin_server, not_allowed_words, use_words,
     EnvSource, SecretEnv, ServerEnv, CONFIG_SECRET_ENV,
