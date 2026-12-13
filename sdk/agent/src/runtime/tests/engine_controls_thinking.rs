@@ -431,7 +431,7 @@ async fn an_effort_chosen_mid_turn_is_held_at_the_ceiling() {
     let on_read: OnRead = Arc::new(move |ctx, nth| {
         // The first read comes after the stop (which lowered to `high`):
         // the person picks `low`; the second, `xhigh` again.
-        chosen.set(&ctx.session_state, if nth == 0 { "low" } else { "xhigh" });
+        chosen.set(&ctx.session.state, if nth == 0 { "low" } else { "xhigh" });
     });
     let model = ScriptedModel::new(vec![
         varied_thinking(6_000),

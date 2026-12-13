@@ -104,7 +104,7 @@ impl WebFetchCapability {
     ) -> Result<ToolResponse<WebFetchData>, String> {
         // Both arms return the shared envelope: a successful fetch as a typed
         // `WebFetchData`, a failure as `ToolResponse::error`.
-        let envelope = match fetch(&args.url, &ctx.workspace_dirs).await {
+        let envelope = match fetch(&args.url, &ctx.session.workspace_dirs).await {
             Ok(ok) => fetched(ok),
             Err(e) => ToolResponse::<WebFetchData>::error("web_fetch failed", e.to_string()),
         };

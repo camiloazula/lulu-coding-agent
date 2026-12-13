@@ -6,7 +6,7 @@ use super::*;
 
 fn session_ctx(id: &str) -> CapabilityContext {
     let mut ctx = CapabilityContext::detached();
-    ctx.session_id = Arc::from(id);
+    ctx.session.id = Arc::from(id);
     ctx
 }
 

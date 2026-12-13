@@ -33,10 +33,10 @@ pub(crate) struct MemoryInner {
 
 impl MemoryInner {
     pub(crate) fn workspace_dirs_for(&self, ctx: &CapabilityContext) -> Arc<[PathBuf]> {
-        if ctx.workspace_dirs.is_empty() {
+        if ctx.session.workspace_dirs.is_empty() {
             self.workspace_dirs.read().recover_poisoned().clone()
         } else {
-            ctx.workspace_dirs.clone()
+            ctx.session.workspace_dirs.clone()
         }
     }
 }
@@ -208,7 +208,7 @@ impl Capability for MemoryCapability {
     }
 
     async fn before_request(&self, ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
-        let Some(layout) = self.inner.handle.layout(&ctx.session_id) else {
+        let Some(layout) = self.inner.handle.layout(&ctx.session.id) else {
             return;
         };
         let workspace_dirs = self.inner.workspace_dirs_for(ctx);

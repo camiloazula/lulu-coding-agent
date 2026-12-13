@@ -233,9 +233,9 @@ impl Fx {
     /// every tool through to the gates (the plugins are what is tested).
     fn context(&self) -> CapabilityContext {
         let mut ctx = CapabilityContext::detached();
-        ctx.session_id = Arc::from("turns");
-        ctx.workspace_dirs = Arc::from([self.workspace.path().to_path_buf()]);
-        ctx.session_state.set_live_setting(
+        ctx.session.id = Arc::from("turns");
+        ctx.session.workspace_dirs = Arc::from([self.workspace.path().to_path_buf()]);
+        ctx.session.state.set_live_setting(
             capability_permission::MODE_SETTING,
             capability_permission::Mode::Bypass.as_str(),
         );

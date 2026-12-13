@@ -32,7 +32,7 @@ async fn turn(files: &[&str]) -> (tempfile::TempDir, CapabilityContext, Groundin
         std::fs::write(path, "x\n").unwrap();
     }
     let mut ctx = CapabilityContext::detached();
-    ctx.workspace_dirs = Arc::from([dir.path().to_path_buf()]);
+    ctx.session.workspace_dirs = Arc::from([dir.path().to_path_buf()]);
     let cap = GroundingCapability::new();
     cap.before_turn(&ctx).await.unwrap();
     (dir, ctx, cap)

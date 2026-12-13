@@ -9,6 +9,7 @@ struct ContextSeen(Log);
 impl ContextSeen {
     fn see(&self, hook: &str, ctx: &CapabilityContext) {
         let folders: Vec<_> = ctx
+            .session
             .workspace_dirs
             .iter()
             .map(|folder| folder.display().to_string())
@@ -18,7 +19,7 @@ impl ContextSeen {
             "{hook}: session={} folders={folders:?} run={} step={} usage={}/{} \
              model={}/{:?} handle={} limits={} dry_run={} stop={:?} | call={} \
              decision={:?} guarded={guarded:?} owner={:?} home={:?} progress={}",
-            ctx.session_id,
+            ctx.session.id,
             ctx.run.id,
             ctx.run.step,
             ctx.run.usage.input_tokens,
@@ -151,9 +152,9 @@ async fn each_hook_is_handed_the_facts_of_its_place_in_the_run() {
             .expect("test agent has a model"),
     );
     let mut ctx = CapabilityContext::detached();
-    ctx.session_id = Arc::from("s1");
+    ctx.session.id = Arc::from("s1");
     ctx.run.id = Arc::from("r1");
-    ctx.workspace_dirs = Arc::from([std::path::PathBuf::from("/work")]);
+    ctx.session.workspace_dirs = Arc::from([std::path::PathBuf::from("/work")]);
     agent
         .run_request(ctx, RunRequest::prompt("go"))
         .await

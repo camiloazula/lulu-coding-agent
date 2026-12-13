@@ -903,7 +903,7 @@ async fn oversized_non_utf8_support_file_is_rejected_not_mangled() {
 fn session_with_profile(profile: config::Profile) -> CapabilityContext {
     let ctx = CapabilityContext::detached();
     capabilities_core::profile_setting(config::DEFAULT_PROFILE)
-        .set(&ctx.session_state, profile.as_str())
+        .set(&ctx.session.state, profile.as_str())
         .expect("every profile is a value of the setting");
     ctx
 }

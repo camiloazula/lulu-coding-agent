@@ -69,10 +69,10 @@ impl Drop for AfterTurnGuard {
             let ended = if std::thread::panicking() {
                 Vec::new()
             } else {
-                crate::session_states::end_run_jobs(&ctx.session_state, &ctx.run.id)
+                crate::session_states::end_run_jobs(&ctx.session.state, &ctx.run.id)
             };
             let mut event = history::HistoryEvent::new(
-                &ctx.session_id,
+                &ctx.session.id,
                 &ctx.run.id,
                 ctx.run.step,
                 history::HistoryKind::TurnCancelled,
@@ -104,7 +104,7 @@ pub(super) async fn append_history_event(ctx: &CapabilityContext, event: history
     let Some(layout) = ctx.session_layout() else {
         return;
     };
-    let Some(workspace) = ctx.workspace_dirs.first().cloned() else {
+    let Some(workspace) = ctx.session.workspace_dirs.first().cloned() else {
         return;
     };
     let _ = tokio::task::spawn_blocking(move || {
@@ -159,7 +159,7 @@ mod tests {
         let run = Run::spawn(child, group, None);
         let mut ctx = CapabilityContext::detached();
         ctx.run.id = Arc::from(run_id);
-        JobBoard::of(&ctx.session_state)
+        JobBoard::of(&ctx.session.state)
             .register(&run, "sleep 300", JobOrigin::Explicit, run_id)
             .expect("no job yet");
         (ctx, run)
@@ -177,7 +177,7 @@ mod tests {
     #[tokio::test]
     async fn a_dropped_guard_ends_its_runs_job_unless_it_is_unwinding() {
         let (ctx, run) = with_job("run-1");
-        let board = JobBoard::of(&ctx.session_state);
+        let board = JobBoard::of(&ctx.session.state);
         let held = guard(&ctx);
         let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
             let _held = held;

@@ -22,9 +22,9 @@ impl Session {
 
     fn ctx(&self, state: SessionState) -> CapabilityContext {
         let mut ctx = CapabilityContext::detached();
-        ctx.session_id = Arc::from("s1");
-        ctx.session_state = state;
-        ctx.workspace_dirs = Arc::from([self.dir.path().to_path_buf()]);
+        ctx.session.id = Arc::from("s1");
+        ctx.session.state = state;
+        ctx.session.workspace_dirs = Arc::from([self.dir.path().to_path_buf()]);
         ctx
     }
 
@@ -140,7 +140,7 @@ async fn the_users_shell_is_never_a_job() {
         .as_str()
         .unwrap()
         .contains("started"));
-    assert!(capabilities_core::jobs::JobBoard::of(&ctx.session_state)
+    assert!(capabilities_core::jobs::JobBoard::of(&ctx.session.state)
         .running()
         .is_none());
 }

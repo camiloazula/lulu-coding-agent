@@ -115,9 +115,9 @@ impl Session {
         let memory: Arc<dyn capabilities_core::SessionMemory> =
             Arc::new(capability_memory::FileMemory::at(home.path().to_path_buf()));
         let mut ctx = CapabilityContext::detached();
-        ctx.session_id = Arc::from("20261212-exits");
-        ctx.workspace_dirs = Arc::from([dir.path().to_path_buf()]);
-        ctx.session_memory = Some(memory.clone());
+        ctx.session.id = Arc::from("20261212-exits");
+        ctx.session.workspace_dirs = Arc::from([dir.path().to_path_buf()]);
+        ctx.session.memory = Some(memory.clone());
         let session = Self {
             dir,
             _home: home,
@@ -139,7 +139,7 @@ impl Session {
         let (mut rx, handle) = runner.run_stream(session.ctx.clone(), "start it", vec![]);
         while rx.recv().await.is_some() {}
         handle.await.expect("joins").expect("the first run ends");
-        let board = JobBoard::existing(&session.ctx.session_state).expect("a board");
+        let board = JobBoard::existing(&session.ctx.session.state).expect("a board");
         assert!(board.running().is_some(), "the job runs");
         board.set_one_shot();
         session
@@ -226,7 +226,7 @@ impl Session {
             );
         }
         let returned = result.map(|_| ()).map_err(|error| error.to_string());
-        let board = JobBoard::existing(&self.ctx.session_state).expect("a board");
+        let board = JobBoard::existing(&self.ctx.session.state).expect("a board");
         let job = if board.running().is_some() {
             Job::LeftRunning
         } else {

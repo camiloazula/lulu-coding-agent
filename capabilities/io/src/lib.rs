@@ -450,7 +450,8 @@ impl LocalIo {
         };
         // A `read` that ends with a shell line to run: `bash` does not tell the
         // model to use `read` for the very line `read` asked for.
-        ctx.session_state
+        ctx.session
+            .state
             .get_or_insert_with(
                 state::STATE_OWNER,
                 tools::shell_hint::SLOT_NAME,

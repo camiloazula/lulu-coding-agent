@@ -626,7 +626,7 @@ impl AgentBundle {
             return breakdown;
         }
         let count = capabilities_core::budget::RequestCount::for_session(
-            &self.session_context(session_id).session_state,
+            &self.session_context(session_id).session.state,
         );
         breakdown.counted(&count, self.runner.model().name())
     }
@@ -694,7 +694,7 @@ impl AgentBundle {
             return estimate.used_tokens;
         }
         let session = self.session_context(session_id);
-        let count = capabilities_core::budget::RequestCount::for_session(&session.session_state);
+        let count = capabilities_core::budget::RequestCount::for_session(&session.session.state);
         let model = self.runner.model();
         let counted = estimate.clone().counted(&count, model.name()).used_tokens;
         // The window_plan the compaction maintainer decides on: the model's limits.
@@ -716,7 +716,7 @@ impl AgentBundle {
                 tool_choice: model::ToolChoice::Auto,
             },
             estimate.used_tokens,
-            Some(&session.session_state),
+            Some(&session.session.state),
         )
         .await
         .unwrap_or(counted)

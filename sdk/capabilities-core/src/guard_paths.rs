@@ -30,12 +30,12 @@ pub fn guard_paths(ctx: &CapabilityContext) -> Paths {
     // Before the shell's first command it runs in the first workspace folder;
     // with no folder at all, every relative path is outside.
     let cwd = shell_cwd_now(ctx)
-        .or_else(|| ctx.workspace_dirs.first().cloned())
+        .or_else(|| ctx.session.workspace_dirs.first().cloned())
         .unwrap_or_default();
     guard_paths_in(
         &cwd,
         std::env::home_dir(),
-        &ctx.workspace_dirs,
+        &ctx.session.workspace_dirs,
         StorageDirs::lulu_home().root(),
     )
 }
@@ -44,7 +44,7 @@ pub fn guard_paths(ctx: &CapabilityContext) -> Paths {
 /// shell sees it, from the first workspace folder, where the io tools start.
 #[must_use]
 pub fn tool_guard_paths(ctx: &CapabilityContext) -> Paths {
-    workspace_guard_paths(&ctx.workspace_dirs)
+    workspace_guard_paths(&ctx.session.workspace_dirs)
 }
 
 /// The directories for a tool that holds the workspace folders and no context:

@@ -263,7 +263,7 @@ pub(super) async fn dispatch_tool_call<D: Deps>(
         GateOutcome::Allowed => {
             let workspace_dirs = run
                 .hook_ctx()
-                .map_or_else(Vec::new, |context| context.workspace_dirs.to_vec());
+                .map_or_else(Vec::new, |context| context.session.workspace_dirs.to_vec());
             let freshness_basis =
                 crate::tool_offload::capture_tool_basis_in(&workspace_dirs, name, &call.args).await;
             let (progress, mut chunks) = ToolProgress::channel();

@@ -478,9 +478,9 @@ async fn a_refused_calls_findings_are_journalled() {
         Arc::new(capability_memory::FileMemory::at(home.path().to_path_buf()));
     let layout = memory.layout(session_id).expect("valid test session id");
     let mut ctx = CapabilityContext::detached();
-    ctx.session_id = Arc::from(session_id);
-    ctx.workspace_dirs = Arc::from([workspace.path().to_path_buf()]);
-    ctx.session_memory = Some(memory);
+    ctx.session.id = Arc::from(session_id);
+    ctx.session.workspace_dirs = Arc::from([workspace.path().to_path_buf()]);
+    ctx.session.memory = Some(memory);
 
     let out = agent
         .run_request(ctx, RunRequest::prompt("go"))

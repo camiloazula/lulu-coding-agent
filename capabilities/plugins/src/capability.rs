@@ -241,7 +241,7 @@ impl PluginsCapability {
             .read()
             .recover_poisoned()
             .unwrap_or(config::DEFAULT_PROFILE);
-        ctx.session_state.profile(default).as_str()
+        ctx.session.state.profile(default).as_str()
     }
 
     fn common(&self, active: &Active, ctx: &CapabilityContext) -> TurnCommon {
@@ -372,7 +372,7 @@ impl PluginsCapability {
                 read_only,
                 args: args.clone(),
             };
-            let run = self.run_context(active, &ctx.session_id);
+            let run = self.run_context(active, &ctx.session.id);
             let _word = Self::word(active, phase, ctx.run.hook_status.as_ref());
             let (verdict, updated) = if phase == HookPoint::BeforeTool {
                 match run_hook::<ToolGateReply>(&run, phase, spec, input).await {
@@ -855,7 +855,7 @@ impl Capability for PluginsCapability {
             let input = BeforeTurnIn {
                 common: self.common(active, ctx),
             };
-            let run = self.run_context(active, &ctx.session_id);
+            let run = self.run_context(active, &ctx.session.id);
             let _word = Self::word(active, HookPoint::BeforeTurn, ctx.run.hook_status.as_ref());
             match run_hook::<BeforeTurnReply>(&run, HookPoint::BeforeTurn, spec, input).await {
                 Outcome::Reply(reply) => reply.into_result().map_err(|reason| {
@@ -881,7 +881,7 @@ impl Capability for PluginsCapability {
             let input = capabilities_core::plugin_wire::AfterTurnIn {
                 common: self.common(active, ctx),
             };
-            let run = self.run_context(active, &ctx.session_id);
+            let run = self.run_context(active, &ctx.session.id);
             self.observe(
                 active,
                 HookPoint::AfterTurn,
@@ -902,7 +902,7 @@ impl Capability for PluginsCapability {
                 continue;
             };
             let input = BeforeRequestIn::from_edit(self.common(active, ctx), ctx.run.dry_run, edit);
-            let run = self.run_context(active, &ctx.session_id);
+            let run = self.run_context(active, &ctx.session.id);
             let _word = Self::word(
                 active,
                 HookPoint::BeforeRequest,
@@ -959,7 +959,7 @@ impl Capability for PluginsCapability {
                 args: args.clone(),
                 result: result.clone(),
             };
-            let run = self.run_context(active, &ctx.session_id);
+            let run = self.run_context(active, &ctx.session.id);
             if spec.is_async {
                 self.observe(
                     active,
@@ -988,7 +988,7 @@ impl Capability for PluginsCapability {
                 common: self.common(active, ctx),
                 draft: output.to_owned(),
             };
-            let run = self.run_context(active, &ctx.session_id);
+            let run = self.run_context(active, &ctx.session.id);
             let _word = Self::word(
                 active,
                 HookPoint::BeforeFinish,
@@ -1036,7 +1036,7 @@ impl Capability for PluginsCapability {
                 common: self.common(active, ctx),
                 answer: answer.clone(),
             };
-            let run = self.run_context(active, &ctx.session_id);
+            let run = self.run_context(active, &ctx.session.id);
             let _word = Self::word(active, HookPoint::AfterFinish, ctx.run.hook_status.as_ref());
             if let Outcome::Reply(reply) =
                 run_hook::<AfterFinishReply>(&run, HookPoint::AfterFinish, spec, input).await

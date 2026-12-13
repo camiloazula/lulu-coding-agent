@@ -181,7 +181,7 @@ impl AgentBundle {
         working_set.revert(&ctx, path).await?;
         // The model is told with its next request: its next edit must not
         // build on content that is gone.
-        crate::revert_note::note(&ctx.session_state, &plan.path, plan.remove);
+        crate::revert_note::note(&ctx.session.state, &plan.path, plan.remove);
         Ok(())
     }
 
@@ -427,16 +427,18 @@ impl AgentBundle {
     fn context_with(&self, session_id: &str, session_state: SessionState) -> CapabilityContext {
         let model = self.runner.model();
         let mut ctx = CapabilityContext::detached();
-        ctx.session_id = Arc::from(session_id);
-        ctx.session_state = session_state;
+        ctx.session.id = Arc::from(session_id);
+        ctx.session.state = session_state;
         ctx.model.name = Arc::from(model.name().to_string());
         ctx.model.provider = model.provider().cloned();
         ctx.model.limits = model.limits();
         ctx.model.engine_profile = model.engine_profile();
-        ctx.workspace_dirs = self.workspace_dirs.clone();
-        ctx.session_memory.clone_from(&self.session_memory);
-        ctx.history_maintainer.clone_from(&self.history_maintainer);
-        ctx.transcript_label = Arc::from(self.model_label());
+        ctx.session.workspace_dirs = self.workspace_dirs.clone();
+        ctx.session.memory.clone_from(&self.session_memory);
+        ctx.session
+            .history_maintainer
+            .clone_from(&self.history_maintainer);
+        ctx.session.transcript_label = Arc::from(self.model_label());
         ctx
     }
 
@@ -510,9 +512,9 @@ impl AgentBundle {
     #[must_use]
     pub fn status_rows(&self, ctx: &CapabilityContext) -> Vec<StatusRow> {
         let reasoning = self
-            .reasoning_words(&ctx.session_state)
+            .reasoning_words(&ctx.session.state)
             .map(|words| StatusRow::new("reasoning", words));
-        let profile = ctx.session_state.profile(self.config.profile());
+        let profile = ctx.session.state.profile(self.config.profile());
         reasoning
             .into_iter()
             .chain([StatusRow::new("profile", profile.as_str())])
@@ -619,7 +621,7 @@ impl AgentBundle {
     pub fn limits_worth_reading_again(&self, session_id: &str) -> Option<RereadWhy> {
         let model = self.runner.model();
         let window = model.limits().window;
-        let state = self.session_context(session_id).session_state;
+        let state = self.session_context(session_id).session.state;
         let beyond = capabilities_core::budget::RequestCount::for_session(&state)
             .take_beyond_window(model.name());
         let configured =

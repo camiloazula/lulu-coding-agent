@@ -82,35 +82,14 @@ impl AsyncCleanupTracker {
 /// unchanged.
 #[derive(Clone)]
 pub struct CapabilityContext {
-    /// Stable identity of the active conversation/session. Empty only for
-    /// detached, out-of-turn contexts.
-    pub session_id: Arc<str>,
+    /// The session a hook acts for: its id, state, folders and memory.
+    pub session: SessionScope,
     /// The run a hook fires in: its id, step, usage and approval channel.
     pub run: RunScope,
     /// The model this run sends to: its name, provider, handle and limits.
     pub model: ModelScope,
     /// The tool call a hook or a handler is working on: empty outside one.
     pub call: CallScope,
-    /// Per-session capability state, kept by the agent bundle under
-    /// [`Self::session_id`] and cleared on session boundaries. Detached
-    /// contexts get an empty private store.
-    pub session_state: SessionState,
-    /// Immutable workspace roots owned by the active agent bundle. Relative
-    /// paths resolve against the first root; additional roots accept explicit
-    /// absolute paths without consulting process-global mutable state.
-    pub workspace_dirs: Arc<[PathBuf]>,
-    /// The session-memory resource of the active bundle, for capabilities and
-    /// the run loop to find this session's files. `None` for detached contexts
-    /// and bundles that load no memory capability.
-    pub session_memory: Option<Arc<dyn SessionMemory>>,
-    /// The history maintainer of the active bundle (its compaction), for the
-    /// run loop to compact the saved conversation inside a turn rather than
-    /// refuse it. `None` for detached contexts and bundles with no maintainer.
-    pub history_maintainer: Option<Arc<dyn HistoryMaintainer>>,
-    /// The `provider:model` label a transcript is saved with: the session's
-    /// model selection, the same one every save of the session writes. Empty
-    /// for detached contexts and bundles with no selection.
-    pub transcript_label: Arc<str>,
 }
 
 impl CapabilityContext {
@@ -120,15 +99,10 @@ impl CapabilityContext {
     #[must_use]
     pub fn detached() -> Self {
         Self {
-            session_id: Arc::from(""),
+            session: SessionScope::default(),
             run: RunScope::default(),
             model: ModelScope::default(),
             call: CallScope::default(),
-            session_state: SessionState::new(),
-            workspace_dirs: Arc::from([]),
-            session_memory: None,
-            history_maintainer: None,
-            transcript_label: Arc::from(""),
         }
     }
 
@@ -143,10 +117,10 @@ impl CapabilityContext {
     /// same as for a detached context.
     #[must_use]
     pub fn session_layout(&self) -> Option<SessionLayout> {
-        if self.session_id.is_empty() {
+        if self.session.id.is_empty() {
             return None;
         }
-        self.session_memory.as_ref()?.layout(&self.session_id)
+        self.session.memory.as_ref()?.layout(&self.session.id)
     }
 
     pub fn set_cleanup_tracker(&mut self, tracker: AsyncCleanupTracker) {
@@ -301,6 +275,51 @@ impl Default for RunScope {
             hook_status: None,
             dry_run: false,
             cleanup_tracker: AsyncCleanupTracker::default(),
+        }
+    }
+}
+
+/// The session a hook acts for, as the agent bundle keeps it
+/// ([`CapabilityContext::session`]). Empty for a detached context, whose state
+/// is a private store of its own.
+#[derive(Clone)]
+pub struct SessionScope {
+    /// Stable identity of the active conversation/session. Empty only for
+    /// detached, out-of-turn contexts.
+    pub id: Arc<str>,
+    /// Per-session capability state, kept by the agent bundle under
+    /// [`Self::id`] and cleared on session boundaries. Detached
+    /// contexts get an empty private store.
+    pub state: SessionState,
+    /// Immutable workspace roots owned by the active agent bundle. Relative
+    /// paths resolve against the first root; additional roots accept explicit
+    /// absolute paths without consulting process-global mutable state.
+    pub workspace_dirs: Arc<[PathBuf]>,
+    /// The session-memory resource of the active bundle, for capabilities and
+    /// the run loop to find this session's files. `None` for detached contexts
+    /// and bundles that load no memory capability.
+    pub memory: Option<Arc<dyn SessionMemory>>,
+    /// The history maintainer of the active bundle (its compaction), for the
+    /// run loop to compact the saved conversation inside a turn rather than
+    /// refuse it. `None` for detached contexts and bundles with no maintainer.
+    pub history_maintainer: Option<Arc<dyn HistoryMaintainer>>,
+    /// The `provider:model` label a transcript is saved with: the session's
+    /// model selection, the same one every save of the session writes. Empty
+    /// for detached contexts and bundles with no selection.
+    pub transcript_label: Arc<str>,
+}
+
+impl Default for SessionScope {
+    /// No session: no id, folders, memory, maintainer or label, and an empty
+    /// private state.
+    fn default() -> Self {
+        Self {
+            id: Arc::from(""),
+            state: SessionState::new(),
+            workspace_dirs: Arc::from([]),
+            memory: None,
+            history_maintainer: None,
+            transcript_label: Arc::from(""),
         }
     }
 }

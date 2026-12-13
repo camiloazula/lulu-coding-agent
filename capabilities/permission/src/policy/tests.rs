@@ -90,7 +90,7 @@ fn the_table_by_mode() {
 fn stance_of(mode: Mode, line: &str, cwd: Option<&Path>) -> Stance {
     let workspace = tempfile::tempdir().expect("a workspace");
     let mut ctx = CapabilityContext::detached();
-    ctx.workspace_dirs = std::sync::Arc::from(vec![workspace.path().to_path_buf()]);
+    ctx.session.workspace_dirs = std::sync::Arc::from(vec![workspace.path().to_path_buf()]);
     if let Some(cwd) = cwd {
         let started = capabilities_core::shell_cwd(&ctx, workspace.path());
         *started.lock().expect("the shell folder") = cwd.to_path_buf();
@@ -161,7 +161,7 @@ fn a_line_that_reads_a_key_asks_in_auto() {
     assert_eq!(stance_of(Mode::Auto, "cat .env", None), Stance::Run);
     let workspace = tempfile::tempdir().expect("a workspace");
     let mut ctx = CapabilityContext::detached();
-    ctx.workspace_dirs = std::sync::Arc::from(vec![workspace.path().to_path_buf()]);
+    ctx.session.workspace_dirs = std::sync::Arc::from(vec![workspace.path().to_path_buf()]);
     let judged = judge(
         &ctx,
         Mode::Manual,
@@ -280,7 +280,7 @@ fn a_read_beyond_the_workspace_asks_in_manual_only() {
 fn judge_places_a_read_only_in_manual() {
     let workspace = tempfile::tempdir().expect("a workspace");
     let mut ctx = CapabilityContext::detached();
-    ctx.workspace_dirs = std::sync::Arc::from(vec![workspace.path().to_path_buf()]);
+    ctx.session.workspace_dirs = std::sync::Arc::from(vec![workspace.path().to_path_buf()]);
     let read = |mode: Mode, path: &str| {
         judge(
             &ctx,
@@ -603,7 +603,7 @@ fn a_bypass_denial_says_what_to_do_instead() {
 fn the_guards_way_out_travels_with_the_finding() {
     let workspace = tempfile::tempdir().expect("a workspace");
     let mut ctx = CapabilityContext::detached();
-    ctx.workspace_dirs = std::sync::Arc::from(vec![workspace.path().to_path_buf()]);
+    ctx.session.workspace_dirs = std::sync::Arc::from(vec![workspace.path().to_path_buf()]);
     let risks_of = |line: &str| {
         judge(
             &ctx,

@@ -472,8 +472,9 @@ impl TurnCommon {
         Self {
             protocol: Protocol,
             plugin: plugin.to_owned(),
-            session_id: ctx.session_id.to_string(),
+            session_id: ctx.session.id.to_string(),
             cwd: ctx
+                .session
                 .workspace_dirs
                 .first()
                 .map(|dir| dir.to_string_lossy().into_owned())
@@ -1242,8 +1243,9 @@ mod tests {
     #[test]
     fn turn_common_is_read_from_the_context() {
         let mut ctx = CapabilityContext::detached();
-        ctx.session_id = Arc::from("s-9");
-        ctx.workspace_dirs = Arc::from([PathBuf::from("/work/a"), PathBuf::from("/work/b")]);
+        ctx.session.id = Arc::from("s-9");
+        ctx.session.workspace_dirs =
+            Arc::from([PathBuf::from("/work/a"), PathBuf::from("/work/b")]);
         ctx.model.name = Arc::from("qwen:4");
         ctx.model.provider = Some("Groq".parse().unwrap());
         let common = TurnCommon::new("lint", "agents", &ctx);
@@ -1795,10 +1797,10 @@ mod tests {
     #[test]
     fn the_common_fields_come_from_the_context() {
         let mut ctx = CapabilityContext::detached();
-        ctx.session_id = Arc::from("s-9");
+        ctx.session.id = Arc::from("s-9");
         ctx.model.name = Arc::from("qwen:4");
         ctx.model.provider = Some(model::ProviderName::new("Groq").unwrap());
-        ctx.workspace_dirs = Arc::from([PathBuf::from("/w/one"), PathBuf::from("/w/two")]);
+        ctx.session.workspace_dirs = Arc::from([PathBuf::from("/w/one"), PathBuf::from("/w/two")]);
         let common = TurnCommon::new("redact-paths", "coding", &ctx);
         assert_eq!(
             to_value(&common),

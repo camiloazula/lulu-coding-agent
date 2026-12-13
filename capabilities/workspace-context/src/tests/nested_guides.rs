@@ -29,7 +29,7 @@ fn over(
     cfg.set_capability_config_value("workspace-context", "guide_fallback", json!(fallback));
     cap.configure(&cfg);
     let mut ctx = CapabilityContext::detached();
-    ctx.workspace_dirs = std::sync::Arc::from(dirs);
+    ctx.session.workspace_dirs = std::sync::Arc::from(dirs);
     (cap, ctx)
 }
 

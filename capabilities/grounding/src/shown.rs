@@ -84,18 +84,20 @@ pub(super) fn shown_in(session: &SessionState) -> Shown {
 /// session's journal holds no call yet.
 pub(super) async fn rebuild(ctx: &CapabilityContext) {
     if ctx
-        .session_state
+        .session
+        .state
         .get::<Mutex<Shown>>(STATE_OWNER, SHOWN_KEY)
         .is_some()
     {
         return;
     }
-    let (Some(layout), Some(workspace)) =
-        (ctx.session_layout(), ctx.workspace_dirs.first().cloned())
-    else {
+    let (Some(layout), Some(workspace)) = (
+        ctx.session_layout(),
+        ctx.session.workspace_dirs.first().cloned(),
+    ) else {
         return;
     };
-    let dirs = ctx.workspace_dirs.to_vec();
+    let dirs = ctx.session.workspace_dirs.to_vec();
     let shown = tokio::task::spawn_blocking(move || {
         let journal = match history::read_journal_nofollow(&workspace, &layout) {
             Ok(journal) => Some(journal),
@@ -107,7 +109,8 @@ pub(super) async fn rebuild(ctx: &CapabilityContext) {
     .await
     .unwrap_or_else(|_| Shown::from_journal(None, Path::new("")));
     let _ = ctx
-        .session_state
+        .session
+        .state
         .get_or_insert_with(STATE_OWNER, SHOWN_KEY, || Mutex::new(shown));
 }
 

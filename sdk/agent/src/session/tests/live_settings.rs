@@ -490,7 +490,7 @@ async fn a_loaded_session_starts_at_the_default() {
     let (op_tx, _event_rx, task) = agent.start();
     set_mode(&op_tx, id, "bypass").await;
     let mut ctx = crate::CapabilityContext::detached();
-    ctx.session_state = states.get(id);
+    ctx.session.state = states.get(id);
     assert_eq!(permission.mode(&ctx), capability_permission::Mode::Bypass);
 
     let (reply, loaded) = tokio::sync::oneshot::channel();
@@ -502,7 +502,7 @@ async fn a_loaded_session_starts_at_the_default() {
         .await
         .unwrap();
     assert_eq!(loaded.await.unwrap(), Ok(None));
-    ctx.session_state = states.get(id);
+    ctx.session.state = states.get(id);
     assert_eq!(
         permission.mode(&ctx),
         capability_permission::Mode::Manual,
@@ -582,7 +582,7 @@ async fn loading_or_clearing_one_session_keeps_the_others_modes() {
     let (op_tx, _event_rx, task) = agent.start();
     let mode_of = |id: &str| {
         let mut ctx = crate::CapabilityContext::detached();
-        ctx.session_state = states.get(id);
+        ctx.session.state = states.get(id);
         permission.mode(&ctx)
     };
     set_mode(&op_tx, "session-a", "manual").await;

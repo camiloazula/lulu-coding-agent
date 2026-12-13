@@ -95,7 +95,7 @@ there and the launcher reports every refusal itself.
 | | What | Why |
 |---|---|---|
 | Read | everywhere (`/`) | a build reads compilers, headers, `/etc`, the toolchains |
-| Read and write | the session's sources (`CapabilityContext::workspace_dirs`, the list the guards' `Paths` read) | the work |
+| Read and write | the session's sources (`SessionScope::workspace_dirs`, the list the guards' `Paths` read) | the work |
 | | the temp folder (`std::env::temp_dir()`), `/tmp`, `/private/tmp` | every build and test writes there |
 | | `/dev` on macOS; `/dev/null`, `/dev/zero`, `/dev/full`, `/dev/tty`, `/dev/pts`, `/dev/shm` on Linux | `> /dev/null`, terminals |
 | | the [folders a build writes](#folders-a-build-writes), where they exist | toolchains' caches |

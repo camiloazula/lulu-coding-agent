@@ -71,7 +71,7 @@ impl Capability for GroundingCapability {
         // Snapshot stable manifest identities BEFORE resetting, so R11 can
         // attribute entries to this turn even if an append prunes old lines.
         // Best-effort: no workspace or unreadable manifest is an empty set.
-        let workspace = ctx.workspace_dirs.first().cloned();
+        let workspace = ctx.session.workspace_dirs.first().cloned();
         let session_layout = ctx.session_layout();
         let baseline = match (workspace.as_ref(), session_layout.as_ref()) {
             (Some(ws), Some(layout)) => manifest_entry_keys(ws, layout).await,
@@ -81,9 +81,9 @@ impl Capability for GroundingCapability {
         // What the last turn's reads covered stays: a turn that answers a
         // question about them makes no read of its own.
         let previous = std::mem::take(&mut *ledger);
-        ledger.carry_over(previous, &ctx.session_state);
+        ledger.carry_over(previous, &ctx.session.state);
         ledger.workspace = workspace.unwrap_or_default();
-        ledger.roots = ctx.workspace_dirs.to_vec();
+        ledger.roots = ctx.session.workspace_dirs.to_vec();
         ledger.manifest_baseline = baseline;
         ledger.session_layout = session_layout;
         ledger.run_id = ctx.run.id.to_string();
@@ -151,7 +151,12 @@ impl Capability for GroundingCapability {
             .then(|| parse_read_coverage(result))
             .flatten();
         let wrote_shell = effect == ShellEffect::Wrote;
-        let workspace = ctx.workspace_dirs.first().cloned().unwrap_or_default();
+        let workspace = ctx
+            .session
+            .workspace_dirs
+            .first()
+            .cloned()
+            .unwrap_or_default();
         let asked = extract_target(tool, args);
         // A read that landed on another file (a missing module's twin) read
         // that file, not the one asked.
@@ -295,7 +300,8 @@ impl Capability for GroundingCapability {
             Some(tool) if tool.writes_file() => self.gate_write(
                 tool,
                 args,
-                ctx.workspace_dirs
+                ctx.session
+                    .workspace_dirs
                     .first()
                     .map_or(Path::new(""), PathBuf::as_path),
             ),
@@ -466,7 +472,7 @@ impl Capability for GroundingCapability {
                 l.run_id.clone(),
             )
         };
-        if let (Some(ws), Some(layout)) = (ctx.workspace_dirs.first(), session_layout.as_ref()) {
+        if let (Some(ws), Some(layout)) = (ctx.session.workspace_dirs.first(), &session_layout) {
             let evidence = TurnEvidence {
                 baseline: &baseline,
                 read_norm: &read_norm,
@@ -498,7 +504,7 @@ impl Capability for GroundingCapability {
         // answer that still claims it has been told.
         let spans = {
             let l = self.lock();
-            (!l.coverage_bounced).then(|| l.read_spans(&ctx.session_state))
+            (!l.coverage_bounced).then(|| l.read_spans(&ctx.session.state))
         };
         if let Some(feedback) = spans.and_then(|spans| r13_feedback(output, &spans)) {
             self.lock().coverage_bounced = true;
@@ -579,13 +585,13 @@ impl GroundingCapability {
         PassInput {
             answer: answer.to_string(),
             prose: l.prose_written(),
-            spans: l.read_spans(&ctx.session_state),
-            shown: shown_in(&ctx.session_state),
+            spans: l.read_spans(&ctx.session.state),
+            shown: shown_in(&ctx.session.state),
             cut: l.cut_searches.clone(),
             counted,
             complete,
             roots: if l.roots.is_empty() {
-                ctx.workspace_dirs.to_vec()
+                ctx.session.workspace_dirs.to_vec()
             } else {
                 l.roots.clone()
             },
@@ -596,7 +602,12 @@ impl GroundingCapability {
     /// keep what each file holds now, so that the claims pass reads only
     /// what the turn added ([`super::prose`]).
     async fn snapshot_prose(&self, ctx: &CapabilityContext, name: &str, args: &Value) {
-        let workspace = ctx.workspace_dirs.first().cloned().unwrap_or_default();
+        let workspace = ctx
+            .session
+            .workspace_dirs
+            .first()
+            .cloned()
+            .unwrap_or_default();
         let (targets, command): (Vec<(String, String)>, Option<&str>) =
             match ToolIdentity::parse(name) {
                 Some(tool) if tool.writes_file() => {
@@ -659,7 +670,12 @@ impl GroundingCapability {
         if !shell && !envelope_ok(result) {
             return;
         }
-        let workspace = ctx.workspace_dirs.first().cloned().unwrap_or_default();
+        let workspace = ctx
+            .session
+            .workspace_dirs
+            .first()
+            .cloned()
+            .unwrap_or_default();
         let data = parse_tool_response(result).and_then(|envelope| envelope.data);
         let field = |name: &str| {
             data.as_ref()
@@ -672,7 +688,7 @@ impl GroundingCapability {
                     return;
                 };
                 let key = key_at(&path, &workspace);
-                note_shown(&ctx.session_state, |shown| {
+                note_shown(&ctx.session.state, |shown| {
                     for &(from, to) in &coverage.ranges {
                         shown.add(&key, from, to);
                     }
@@ -682,7 +698,7 @@ impl GroundingCapability {
                 // The model's own text: all of the file it wrote.
                 if let Some(path) = target {
                     let key = key_at(&path, &workspace);
-                    note_shown(&ctx.session_state, |shown| {
+                    note_shown(&ctx.session.state, |shown| {
                         shown.add_whole(&key);
                         shown.mark_written(&key);
                     });
@@ -693,7 +709,7 @@ impl GroundingCapability {
             }
             Some(ToolIdentity::RepoMap) => {
                 let found = repo_map_places(&field("map").unwrap_or_default());
-                note_shown(&ctx.session_state, |shown| {
+                note_shown(&ctx.session.state, |shown| {
                     for (file, line) in &found {
                         shown.add(&key_at(file, &workspace), *line, *line);
                     }
@@ -714,7 +730,7 @@ impl GroundingCapability {
                     let key = key_at(&file, &cwd);
                     let lines = numbered_lines(stdout);
                     if !lines.is_empty() && Path::new(&key).is_file() {
-                        note_shown(&ctx.session_state, |shown| {
+                        note_shown(&ctx.session.state, |shown| {
                             for line in lines {
                                 shown.add(&key, line, line);
                             }
@@ -728,7 +744,7 @@ impl GroundingCapability {
                     .map(|(file, lines)| (key_at(&file, &cwd), lines))
                     .filter(|(key, _)| Path::new(key).is_file());
                 if let Some((key, lines)) = printed {
-                    note_shown(&ctx.session_state, |shown| match lines {
+                    note_shown(&ctx.session.state, |shown| match lines {
                         Some((from, to)) => shown.add(&key, from, to),
                         None => shown.add_whole(&key),
                     });
@@ -760,7 +776,7 @@ fn note_written_by_shell(ctx: &CapabilityContext, command: &str, cwd: &Path) {
     if files.is_empty() && !all {
         return;
     }
-    note_shown(&ctx.session_state, |shown| {
+    note_shown(&ctx.session.state, |shown| {
         if all {
             shown.mark_all_written();
         }
@@ -801,7 +817,7 @@ fn note_places(ctx: &CapabilityContext, text: &str, base: &Path) {
     if found.is_empty() {
         return;
     }
-    note_shown(&ctx.session_state, |shown| {
+    note_shown(&ctx.session.state, |shown| {
         for (path, line) in &found {
             shown.add(&key_at(path, base), *line, *line);
         }
@@ -997,7 +1013,7 @@ const FILE_WRITERS: [&str; 7] = ["cat", "echo", "printf", "tee", "true", ":", "c
 /// ([`ShellLineKind`]), with the scope it builds: the workspace roots and the
 /// shell's folder.
 fn shell_kind(ctx: &CapabilityContext, command: &str) -> ShellLineKind {
-    let roots = ctx.workspace_dirs.to_vec();
+    let roots = ctx.session.workspace_dirs.to_vec();
     let cwd = shell_cwd_now(ctx).or_else(|| roots.first().cloned());
     classify_shell_line(
         command,

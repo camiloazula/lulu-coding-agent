@@ -669,7 +669,7 @@ async fn a_model_calling_the_vendors_search_tool_is_told_to_call_web_search() {
         .build()
         .expect("the agent builds");
     let ctx = bundle.session_context("incident");
-    ctx.session_state.set_live_setting(
+    ctx.session.state.set_live_setting(
         capability_permission::MODE_SETTING,
         capability_permission::Mode::Bypass.as_str(),
     );

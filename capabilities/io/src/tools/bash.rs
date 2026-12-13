@@ -80,7 +80,7 @@ pub(crate) async fn run_bash(
     // asked to run in the background while a job runs is not started: there
     // is one job, and the model is told which.
     if matches!(mode, Mode::Model { .. }) {
-        if let Some(job) = JobBoard::of(&ctx.session_state).running() {
+        if let Some(job) = JobBoard::of(&ctx.session.state).running() {
             if bash_guard::is_the_jobs(&job.command, &command) {
                 return cut_note(jobs::status_again(ctx, &job), exec_cat_cut);
             }
@@ -177,7 +177,8 @@ pub(crate) async fn run_bash(
     // not for a line a capped `read` asked the model to run.
     if let Some(data) = response.data.as_mut() {
         data.inspection_hint = ctx
-            .session_state
+            .session
+            .state
             .get_or_insert_with(STATE_OWNER, shell_hint::SLOT_NAME, ShellHint::default)
             .hint_for(&ctx.run.id, &command, |word| {
                 inner.resolve(Path::new(word)).display().to_string()
@@ -935,7 +936,7 @@ mod tests {
         assert!(error.contains("write `eval\\(` or use `-F`"), "{error}");
         let after = run("pwd").await.data.expect("ran").output;
         assert!(after.trim().ends_with("/sub"), "{after}");
-        assert!(JobBoard::of(&ctx.session_state).running().is_none());
+        assert!(JobBoard::of(&ctx.session.state).running().is_none());
         // A line that moved the shell before the search is not run again: the
         // folder it ran in is not the one it started in.
         let out = run("cd .. && grep -E 'eval(' -rn . 2>/dev/null | head").await;

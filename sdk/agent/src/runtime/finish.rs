@@ -236,7 +236,7 @@ pub(super) async fn record_finish_veto<D: Deps>(
         .await;
     if let Some(ctx) = run.hook_ctx() {
         let mut event = history::HistoryEvent::new(
-            &ctx.session_id,
+            &ctx.session.id,
             &ctx.run.id,
             ctx.run.step,
             history::HistoryKind::FinishRejected,
@@ -279,7 +279,7 @@ pub(super) async fn record_stall<D: Deps>(run: &OpenRun<'_, D>, signal: StallSig
     );
     if let Some(ctx) = run.hook_ctx() {
         let mut event = history::HistoryEvent::new(
-            &ctx.session_id,
+            &ctx.session.id,
             &ctx.run.id,
             ctx.run.step,
             history::HistoryKind::StallNudged,

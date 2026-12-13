@@ -144,7 +144,7 @@ async fn before_request_filters_and_search_tools_activates() {
         "activated tool is advertised on the next request"
     );
 
-    ctx.session_state.clear();
+    ctx.session.state.clear();
     let mut tools3 = vec![def("read", false), def("web_fetch", true)];
     let mut suffix3 = String::new();
     {

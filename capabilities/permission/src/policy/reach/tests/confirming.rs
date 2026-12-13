@@ -344,7 +344,7 @@ fn the_disk_is_only_looked_at_in_default() {
     let workspace = plain_workspace();
     link_out(workspace.path(), "link");
     let mut ctx = CapabilityContext::detached();
-    ctx.workspace_dirs = std::sync::Arc::from(vec![workspace.path().to_path_buf()]);
+    ctx.session.workspace_dirs = std::sync::Arc::from(vec![workspace.path().to_path_buf()]);
     let effect_in = |mode: Mode| match judge(
         &ctx,
         mode,

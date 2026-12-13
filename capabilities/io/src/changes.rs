@@ -597,7 +597,7 @@ impl ChangeRecord {
     /// the first time it is asked for. The load runs off the session state's
     /// lock, so no other capability waits for it.
     pub(crate) async fn of(ctx: &CapabilityContext, roots: &[PathBuf]) -> Arc<Self> {
-        if let Some(record) = ctx.session_state.get::<Self>(STATE_OWNER, RECORD_KEY) {
+        if let Some(record) = ctx.session.state.get::<Self>(STATE_OWNER, RECORD_KEY) {
             return record;
         }
         let store = Self::store_for(ctx, roots);
@@ -607,7 +607,8 @@ impl ChangeRecord {
         })
         .await
         .unwrap_or_default();
-        ctx.session_state
+        ctx.session
+            .state
             .get_or_insert_with(STATE_OWNER, RECORD_KEY, || {
                 Self::from_loaded(store, roots, state)
             })
@@ -617,12 +618,13 @@ impl ChangeRecord {
     /// index is a line per write and holds no file content; it is read off
     /// the session state's lock.
     pub(crate) fn of_sync(ctx: &CapabilityContext, roots: &[PathBuf]) -> Arc<Self> {
-        if let Some(record) = ctx.session_state.get::<Self>(STATE_OWNER, RECORD_KEY) {
+        if let Some(record) = ctx.session.state.get::<Self>(STATE_OWNER, RECORD_KEY) {
             return record;
         }
         let store = Self::store_for(ctx, roots);
         let state = store.as_ref().map(Store::load).unwrap_or_default();
-        ctx.session_state
+        ctx.session
+            .state
             .get_or_insert_with(STATE_OWNER, RECORD_KEY, || {
                 Self::from_loaded(store, roots, state)
             })

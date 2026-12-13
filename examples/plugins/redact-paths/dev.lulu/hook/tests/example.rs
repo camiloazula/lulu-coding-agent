@@ -126,11 +126,11 @@ impl Fx {
 
     fn context(&self) -> CapabilityContext {
         let mut ctx = CapabilityContext::detached();
-        ctx.session_id = Arc::from("example");
-        ctx.workspace_dirs = Arc::from([self.workspace.clone()]);
+        ctx.session.id = Arc::from("example");
+        ctx.session.workspace_dirs = Arc::from([self.workspace.clone()]);
         // The permission mode that lets every tool through to the gates: the
         // plugin is what is tested.
-        ctx.session_state.set_live_setting(
+        ctx.session.state.set_live_setting(
             capability_permission::MODE_SETTING,
             capability_permission::Mode::Bypass.as_str(),
         );

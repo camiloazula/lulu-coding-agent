@@ -106,7 +106,7 @@ pub(super) async fn save_images(
     }
     let place = ctx
         .session_layout()
-        .zip(ctx.workspace_dirs.first().cloned());
+        .zip(ctx.session.workspace_dirs.first().cloned());
     let Some((layout, workspace)) = place else {
         return images
             .iter()

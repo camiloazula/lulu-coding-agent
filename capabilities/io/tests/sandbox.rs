@@ -32,9 +32,9 @@ impl Session {
         let source = dir.path().canonicalize().unwrap();
         let io = LocalIo::with_workspace(vec![source.clone()]).unwrap();
         let mut ctx = CapabilityContext::detached();
-        ctx.session_id = Arc::from("sandbox-test");
-        ctx.session_state = SessionState::default();
-        ctx.workspace_dirs = Arc::from([source]);
+        ctx.session.id = Arc::from("sandbox-test");
+        ctx.session.state = SessionState::default();
+        ctx.session.workspace_dirs = Arc::from([source]);
         Self { dir, io, ctx }
     }
 

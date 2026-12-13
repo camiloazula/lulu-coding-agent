@@ -46,8 +46,12 @@ pub(super) async fn finalize_tool_result<D: Deps>(
         }
         let after = match &freshness_basis {
             capabilities_core::spill::FreshnessBasis::Dependencies { .. } => {
-                crate::tool_offload::capture_tool_basis_in(&context.workspace_dirs, name, args)
-                    .await
+                crate::tool_offload::capture_tool_basis_in(
+                    &context.session.workspace_dirs,
+                    name,
+                    args,
+                )
+                .await
             }
             other => other.clone(),
         };
@@ -58,7 +62,7 @@ pub(super) async fn finalize_tool_result<D: Deps>(
             &result,
         );
         let mut event = history::tool_event_from_result(
-            &context.session_id,
+            &context.session.id,
             &context.run.id,
             context.run.step,
             name,
@@ -109,7 +113,7 @@ pub(super) async fn finalize_tool_result<D: Deps>(
             capabilities_core::budget::effective_plan(runner.model.as_ref()).offload_chars;
         let workspace_dirs = context
             .as_ref()
-            .map_or_else(Vec::new, |context| context.workspace_dirs.to_vec());
+            .map_or_else(Vec::new, |context| context.session.workspace_dirs.to_vec());
         let layout = context
             .as_ref()
             .and_then(capabilities_core::CapabilityContext::session_layout);
@@ -177,7 +181,7 @@ fn reads_external_spill<D: Deps>(
     let path = Path::new(path);
     let (Some(layout), Some(workspace), Some(file)) = (
         context.session_layout(),
-        context.workspace_dirs.first(),
+        context.session.workspace_dirs.first(),
         path.file_name(),
     ) else {
         return false;

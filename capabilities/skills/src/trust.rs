@@ -48,7 +48,7 @@ pub fn trust_state_from_config(skill: &Skill, cfg: &config::Config) -> SkillTrus
 }
 
 pub(super) fn session_grants(ctx: &CapabilityContext) -> Arc<RwLock<HashSet<String>>> {
-    ctx.session_state.get_or_insert_with(
+    ctx.session.state.get_or_insert_with(
         STATE_OWNER,
         GRANTED_KEY,
         RwLock::<HashSet<String>>::default,

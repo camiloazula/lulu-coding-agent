@@ -142,7 +142,7 @@ async fn a_request_carries_only_what_the_session_has_not_sent() {
 
     // A session that starts over has nothing to compare with.
     let mut fresh = ctx;
-    fresh.session_state = capabilities_core::SessionState::default();
+    fresh.session.state = capabilities_core::SessionState::default();
     let over = sent_in_a_turn(vec![adds(false)], fresh).await;
     assert!(over[0].system.text.is_some());
     assert!(over[0].blocks[0].text.is_some());

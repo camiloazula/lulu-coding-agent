@@ -58,10 +58,10 @@ impl WorkspaceContextState {
     }
 
     pub(crate) fn workspace_dirs_for(&self, ctx: &CapabilityContext) -> Arc<[PathBuf]> {
-        if ctx.workspace_dirs.is_empty() {
+        if ctx.session.workspace_dirs.is_empty() {
             self.bound_workspace_dirs()
         } else {
-            ctx.workspace_dirs.clone()
+            ctx.session.workspace_dirs.clone()
         }
     }
 
@@ -94,7 +94,7 @@ impl WorkspaceContextState {
     /// The profile of the session in `ctx`: its own choice, or the default.
     pub(crate) fn profile_for(&self, ctx: &CapabilityContext) -> Profile {
         let default = *self.default_profile.read().recover_poisoned();
-        ctx.session_state.profile(default)
+        ctx.session.state.profile(default)
     }
 
     /// How the guides of the session in `ctx` are looked for.

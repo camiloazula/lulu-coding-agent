@@ -174,7 +174,7 @@ pub(super) fn request_count_for<D: Deps>(
         .as_ref()
         .map_or_else(Arc::default, |adapter| {
             capabilities_core::budget::RequestCount::for_session(
-                &(adapter.hook_context)(deps).session_state,
+                &(adapter.hook_context)(deps).session.state,
             )
         })
 }
@@ -190,7 +190,7 @@ pub(super) fn last_sent_for<D: Deps>(
         .capability_adapter
         .as_ref()
         .map_or_else(Arc::default, |adapter| {
-            super::sent::LastSent::for_session(&(adapter.hook_context)(deps).session_state)
+            super::sent::LastSent::for_session(&(adapter.hook_context)(deps).session.state)
         })
 }
 

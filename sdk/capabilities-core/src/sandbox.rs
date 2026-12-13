@@ -548,7 +548,8 @@ pub fn grant(ctx: &crate::CapabilityContext, call_id: &str, command: &str, paths
         return;
     }
     let grants = ctx
-        .session_state
+        .session
+        .state
         .get_or_insert_with(GRANTS_OWNER, GRANTS_KEY, Grants::default);
     grants
         .0
@@ -563,7 +564,8 @@ pub fn grant(ctx: &crate::CapabilityContext, call_id: &str, command: &str, paths
 /// ids repeat) or a sandbox turned back on. A grant for another line is none.
 #[must_use]
 pub fn take_grants(ctx: &crate::CapabilityContext, command: &str) -> Vec<PathBuf> {
-    ctx.session_state
+    ctx.session
+        .state
         .get::<Grants>(GRANTS_OWNER, GRANTS_KEY)
         .and_then(|grants| {
             let mut all = grants.0.lock().recover_poisoned();
