@@ -401,6 +401,40 @@ fn counts_inner_allows_and_silenced_limits() {
 }
 
 #[test]
+fn finds_an_inline_test_module_over_80_lines_past_strings_and_comments() {
+    // A module of `lines` lines, from `mod` to its closing brace.
+    let module = |head: &str, lines: usize| {
+        let body = "    fn t() {}\n".repeat(lines - 2);
+        format!("{head} {{\n{body}}}\n")
+    };
+    let quiet = "    const RAW: &str = r#\"\n}\nmod fake {\n\"#;\n\
+                 \x20   const TEXT: &str = \"}\\\" {\";\n\
+                 \x20   const OPEN: char = '{';\n\
+                 \x20   fn lifetime<'a>(text: &'a str) -> &'a str { text }\n\
+                 \x20   // }\n    /* } /* { */ } */\n";
+    let long = format!(
+        "fn f() {{}}\n#[cfg(test)]\nmod tests {{\n{quiet}{}}}\nmod outer {{\n{}}}\n",
+        "    fn t() {}\n".repeat(81 - 2 - quiet.lines().count()),
+        module("#[cfg(test)]\nmod deep", 81),
+    );
+    assert_eq!(
+        found("inline-tests", &[("p/src/a.rs", &long)]),
+        one("p/src/a.rs", 2)
+    );
+    // At 80 lines, under another `cfg`, or in a test file, it is not counted;
+    // a module is matched by its name and place, not only its name.
+    let fits = format!(
+        "{}{}{}",
+        module("#[cfg(test)]\nmod tests", 80),
+        module("#[cfg(not(test))]\nmod imp", 81),
+        module("#[cfg(test)]\nmod imp", 3),
+    );
+    assert!(found("inline-tests", &[("p/src/a.rs", &fits)]).is_empty());
+    let test_file = module("#[cfg(test)]\nmod more", 81);
+    assert!(found("inline-tests", &[("p/src/tests.rs", &test_file)]).is_empty());
+}
+
+#[test]
 fn the_ratchet_names_what_grew_with_its_files_and_what_shrank() {
     let row = |rule: &str, key: &str, count: usize| ((rule.to_string(), key.to_string()), count);
     let baseline: Rows = BTreeMap::from([

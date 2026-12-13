@@ -21,11 +21,13 @@
 //! | `poison-recovery`: a poisoned lock taken back by hand | file | sites |
 //! | `char-boundary`: an `is_char_boundary` call | file | calls |
 //! | `inner-allow`: an inner `#![allow(…)]` | file | attributes |
+//! | `inline-tests`: an inline `#[cfg(test)]` module over 80 lines, from `mod` to its closing brace | file | modules |
 //! | `expect-<lint>`: a limit silenced with an `expect` or `allow` (also inside `cfg_attr`) | file | lints |
 //!
 //! `foreign-impl`, `duplicate-*`, `string-error`, `raw-key` and
 //! `mutable-draw` read production code only: not a test file and not a
-//! `#[cfg(test)]` item. A test file is one the source scans' rule names
+//! `#[cfg(test)]` item; `inline-tests` reads the `#[cfg(test)]` modules of
+//! production files. A test file is one the source scans' rule names
 //! (`src/source_scan.rs`: `tests.rs`, `*_tests.rs`, under a `tests` or
 //! `*_tests` folder), `#![cfg(test)]`, the file of an out-of-line
 //! `#[cfg(test)] mod`, or in the folder of one.
@@ -40,6 +42,7 @@
 )]
 
 mod items;
+mod modules;
 mod planted;
 mod ratchet;
 #[path = "../../src/source_scan.rs"]
@@ -90,8 +93,8 @@ pub(crate) struct SourceFile {
     pub(crate) text: String,
 }
 
-/// The rules that read production code only, each a row per file.
-const PRODUCTION_RULES: &[&str] = &["string-error", "raw-key"];
+/// The rules that read production files only, each a row per file.
+const PRODUCTION_RULES: &[&str] = &["string-error", "raw-key", "inline-tests"];
 
 /// What one file counts: its own rows, and what the package-wide rules and
 /// the test-file marking need from it.
@@ -343,6 +346,10 @@ fn file_report(file: &SourceFile) -> Result<FileReport, String> {
         counts.rule_numbers + usize::from(named_by_number),
     );
     row("string-error", facts.string_errors);
+    if !test_file {
+        let long = modules::long_test_modules(&file.text, &facts.inline_modules);
+        row("inline-tests", long);
+    }
     row("raw-key", counts.raw_keys);
     row("poison-recovery", counts.poison_recoveries);
     row("char-boundary", counts.char_boundaries);

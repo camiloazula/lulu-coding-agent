@@ -1,8 +1,8 @@
 //! The rules read from a file's items, parsed with `syn`: struct sizes, the
 //! types a file declares and the inherent `impl`s it writes, the signatures
 //! that fail with a `String`, the views it draws, the drawing functions and
-//! methods that take a `&mut`, its type aliases, and which of its modules are
-//! test code.
+//! methods that take a `&mut`, its type aliases, its inline modules, and which
+//! of its modules are test code.
 
 use syn::{
     Attribute, Expr, Fields, FnArg, GenericArgument, GenericParam, ImplItem, Item, ItemImpl, Lit,
@@ -47,6 +47,18 @@ pub(crate) struct ItemFacts {
     pub(crate) test_only: bool,
     /// The out-of-line modules the file declares as test code.
     pub(crate) test_modules: Vec<TestModule>,
+    /// Every inline module, in source order.
+    pub(crate) inline_modules: Vec<InlineModule>,
+}
+
+/// An inline `mod name { .. }`: where it is, its name, and whether it is a
+/// test module of production code (`#[cfg(test)]` on it, outside test code).
+#[derive(Debug)]
+pub(crate) struct InlineModule {
+    /// The inline modules it is declared in, outermost first.
+    pub(crate) within: Vec<String>,
+    pub(crate) name: String,
+    pub(crate) test: bool,
 }
 
 /// An out-of-line `#[cfg(test)] mod name;` (or any `mod name;` within test
@@ -179,6 +191,11 @@ fn module(item: &syn::ItemMod, within: &[String], in_test: bool, facts: &mut Ite
     let name = item.ident.to_string();
     match &item.content {
         Some((_, content)) => {
+            facts.inline_modules.push(InlineModule {
+                within: within.to_vec(),
+                name: name.clone(),
+                test: !in_test && is_cfg_test(&item.attrs),
+            });
             let mut inner = within.to_vec();
             inner.push(name);
             walk(content, &inner, test, facts);
