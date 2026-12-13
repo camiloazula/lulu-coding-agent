@@ -16,6 +16,7 @@ use agent::capabilities_core::SessionMeta;
 use agent::model::Message;
 
 use super::*;
+use crate::views::test_support::{facts, settle};
 
 #[test]
 fn a_search_opens_at_the_first_turn_whose_words_or_answer_hold_it() {
@@ -100,18 +101,6 @@ pub(super) struct Opened {
     pub(super) folders: Vec<PathBuf>,
     /// Where the folders are; gone with the window.
     home: tempfile::TempDir,
-}
-
-/// Run the window until it is parked, with what the runtime sent it
-/// delivered (`bridge::settle`).
-pub(super) fn settle(cx: &TestAppContext) {
-    crate::bridge::settle(|| cx.run_until_parked());
-}
-
-/// What a scripted session knows of its model.
-pub(super) fn facts() -> crate::facts::Facts {
-    let model: agent::ModelRef = "omlx:nemotron-3.5-lightning".parse().unwrap();
-    crate::facts::Facts::new(agent::Config::default(), Some(model))
 }
 
 /// Saved sessions, `(id, title)`, newest first, a minute apart, read as the

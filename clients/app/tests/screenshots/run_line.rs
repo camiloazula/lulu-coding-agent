@@ -1116,7 +1116,7 @@ pub(crate) fn the_live_mark_moves_with_the_clock_and_stands_still_without_it(
     let slot = cx.update(|cx| ws.read(cx).live_slot());
     let at = slot.peek().expect("the line is drawn");
     let mark_view = cx.update(|cx| shell.read(cx).views().live_mark().clone());
-    // The view is told it has to paint again by a notice to it.
+    // The view is told it has to paint again by a notify to it.
     let told = std::rc::Rc::new(std::cell::Cell::new(0_u32));
     let counter = told.clone();
     let _watch = cx.update(|cx| cx.observe(&mark_view, move |_, _| counter.set(counter.get() + 1)));

@@ -2001,7 +2001,7 @@ impl Render for Shell {
                                     // shell is, and alone when it moves.
                                     .children(neurons.into_iter().flatten())
                                     .child(match front {
-                                        // Cached: a notice to the shell draws the
+                                        // Cached: a notify to the shell draws the
                                         // sidebar, not the session in front again;
                                         // the session draws itself when it is
                                         // notified.

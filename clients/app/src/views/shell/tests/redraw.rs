@@ -1,8 +1,9 @@
-//! Pins of what a notice draws again. The shell mounts the session in front
-//! and the running line from their caches under the window's root, so a
-//! notice to one draws that one, as `tests/screenshots/run_line.rs` and
-//! `sidebar.rs` count it on macOS. The test platform draws a window at the
-//! end of each update that notified something in it.
+//! Pins of what a notify (`cx.notify()`) draws again. The shell mounts the
+//! session in front and the running line from their caches under the
+//! window's root, so a notify to one draws that one, as
+//! `tests/screenshots/run_line.rs` and `sidebar.rs` count it on macOS. The
+//! test platform draws a window at the end of each update that notified
+//! something in it.
 
 use std::time::Duration;
 
@@ -42,7 +43,7 @@ fn run_turn(opened: &Opened, cx: &mut TestAppContext, at: usize) {
 }
 
 #[gpui::test]
-fn a_notice_to_the_shell_draws_the_shell_and_not_the_session(cx: &mut TestAppContext) {
+fn a_notify_to_the_shell_draws_the_shell_and_not_the_session(cx: &mut TestAppContext) {
     let opened = window_of(cx, &[&[]], &[(0, None)]);
     let (shell, session, line) = counts(&opened, cx);
     opened.update(cx, |_, _, cx| cx.notify());
@@ -54,7 +55,7 @@ fn a_notice_to_the_shell_draws_the_shell_and_not_the_session(cx: &mut TestAppCon
 /// The shell is on the way from the window's root to the session, so it is
 /// drawn with it; the running line follows the session, and is too.
 #[gpui::test]
-fn a_notice_to_the_session_draws_it_once(cx: &mut TestAppContext) {
+fn a_notify_to_the_session_draws_it_once(cx: &mut TestAppContext) {
     let opened = window_of(cx, &[&[]], &[(0, None)]);
     let (shell, session, line) = counts(&opened, cx);
     cx.update(|cx| opened.sessions[0].update(cx, |_, cx| cx.notify()));

@@ -3,12 +3,11 @@
 
 use std::time::Duration;
 
-use agent::AgentEvent;
 use gpui::{point, px, Modifiers, MouseButton, MouseMoveEvent, TestAppContext};
 use gpui_kit::component::input::InputEvent;
-use serde_json::json;
 
 use super::{env_in, settle, window_of, window_with, Opened};
+use crate::views::test_support::question;
 use crate::views::Shell;
 
 /// The saved sessions of the window's one workspace.
@@ -27,21 +26,7 @@ fn waiting_window(cx: &mut TestAppContext) -> Opened {
     cx.update(|cx| {
         opened.sessions[0].update(cx, |ws, cx| {
             ws.begin_turn("Two", cx);
-            ws.apply_events(
-                vec![AgentEvent::ApprovalRequest {
-                    approval_id: 7,
-                    tool_name: "bash".to_string(),
-                    label: agent::capabilities_core::tool_label(
-                        "bash",
-                        &json!({"command": "rm -r target"}),
-                    ),
-                    args: json!({"command": "rm -r target"}),
-                    call_id: "c1".to_string(),
-                    session_rule: None,
-                    findings: Vec::new(),
-                }],
-                cx,
-            );
+            ws.apply_events(vec![question(7, "rm -r target")], cx);
         });
     });
     settle(cx);

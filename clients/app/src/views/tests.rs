@@ -14,17 +14,16 @@ use std::time::Duration;
 
 use agent::{AgentEvent, AgentOp};
 use gpui::{TestAppContext, WindowHandle};
-use serde_json::json;
 
+use super::test_support::{facts, settle};
 use super::{Link, Workspace};
 use crate::bridge::Bridge;
-use crate::facts::Facts;
 
 /// A session's view in a window of its own.
 pub(super) struct Session {
     pub(super) window: WindowHandle<Workspace>,
     /// What the view sends its agent, unread: held so that a send lands.
-    pub(super) ops: Option<tokio::sync::mpsc::Receiver<AgentOp>>,
+    _ops: Option<tokio::sync::mpsc::Receiver<AgentOp>>,
     /// Where its link's memory and config are; gone with the window.
     _home: tempfile::TempDir,
 }
@@ -36,12 +35,6 @@ pub(super) enum Time {
     Held,
     /// The wall's: a turn ticks.
     Moving,
-}
-
-/// Run the window until it is parked, with what the runtime sent it
-/// delivered (`bridge::settle`).
-pub(super) fn settle(cx: &TestAppContext) {
-    crate::bridge::settle(|| cx.run_until_parked());
 }
 
 /// A link to an agent that hears and never answers: the ops wait in the
@@ -79,9 +72,7 @@ pub(super) fn session_of(cx: &mut TestAppContext, time: Time, linked: bool) -> S
         crate::theme::install(cx);
     });
     let window = cx.add_window(|window, cx| {
-        let model: agent::ModelRef = "omlx:nemotron-3.5-lightning".parse().unwrap();
-        let facts = Facts::new(agent::Config::default(), Some(model));
-        let mut ws = Workspace::new(link, None, facts, folder, window, cx);
+        let mut ws = Workspace::new(link, None, facts(), folder, window, cx);
         if time == Time::Held {
             ws.hold_clock_still();
         }
@@ -90,7 +81,7 @@ pub(super) fn session_of(cx: &mut TestAppContext, time: Time, linked: bool) -> S
     settle(cx);
     Session {
         window,
-        ops,
+        _ops: ops,
         _home: home,
     }
 }
@@ -125,18 +116,5 @@ impl Session {
     pub(super) fn wait(cx: &mut TestAppContext, by: Duration) {
         cx.executor().advance_clock(by);
         settle(cx);
-    }
-}
-
-/// A question about a `bash` call.
-pub(super) fn question(approval_id: u64) -> AgentEvent {
-    AgentEvent::ApprovalRequest {
-        approval_id,
-        tool_name: "bash".to_string(),
-        label: agent::capabilities_core::tool_label("bash", &json!({"command": "cargo test"})),
-        args: json!({"command": "cargo test"}),
-        call_id: "c1".to_string(),
-        session_rule: None,
-        findings: Vec::new(),
     }
 }

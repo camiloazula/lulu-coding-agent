@@ -4,8 +4,9 @@
 use agent::AgentEvent;
 use gpui::TestAppContext;
 
-use super::{question, session_of, Time};
+use super::{session_of, Time};
 use crate::directory::State;
+use crate::views::test_support::question;
 
 #[gpui::test]
 fn a_turn_that_ends_unseen_is_done_until_looked_at(cx: &mut TestAppContext) {
@@ -25,7 +26,7 @@ fn a_turn_that_ends_unseen_is_done_until_looked_at(cx: &mut TestAppContext) {
     session.update(cx, |ws, _, cx| ws.set_looking(false, cx));
     session.update(cx, |ws, _, cx| ws.begin_turn("second", cx));
     assert!(session.read(cx, |ws, _| ws.active_at().is_some()));
-    session.apply(cx, vec![question(1)]);
+    session.apply(cx, vec![question(1, "cargo test")]);
     assert_eq!(state(cx), (State::Waiting, 0));
     session.apply(cx, vec![AgentEvent::TurnIdle]);
     assert_eq!(state(cx), (State::Done, 1));

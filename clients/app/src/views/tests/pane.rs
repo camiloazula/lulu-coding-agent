@@ -2,7 +2,7 @@
 //! range, comes back as a launch left it, and `esc` closes its innermost
 //! layer first: the field `/` put the keyboard in, then the pane. Words
 //! held in a field are a layer too: not pinned, as no pin here can type
-//! into a field, and the pane has no reader of them yet.
+//! into a field, and the pane has no reader of them.
 
 use gpui::{KeyDownEvent, Keystroke, TestAppContext};
 

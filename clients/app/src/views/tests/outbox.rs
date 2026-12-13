@@ -5,7 +5,8 @@
 use agent::AgentEvent;
 use gpui::TestAppContext;
 
-use super::{question, session_of, Session, Time};
+use super::{session_of, Session, Time};
+use crate::views::test_support::question;
 
 /// Write `text` in the composer and press `enter`.
 fn enter(session: &Session, cx: &mut TestAppContext, text: &str) {
@@ -49,7 +50,7 @@ fn the_next_leaves_at_idle_and_not_under_a_question(cx: &mut TestAppContext) {
     enter(&session, cx, "first");
     enter(&session, cx, "second");
     enter(&session, cx, "third");
-    session.apply(cx, vec![question(1)]);
+    session.apply(cx, vec![question(1, "cargo test")]);
     assert_eq!(queued(&session, cx), ["second", "third"]);
     session.update(cx, |ws, _, cx| ws.send_next_queued(cx));
     assert_eq!(
@@ -86,7 +87,6 @@ fn a_clear_holds_the_queue_until_the_agent_answers(cx: &mut TestAppContext) {
     assert!(!session.read(cx, |ws, _| ws.clearing));
     assert!(queued(&session, cx).is_empty());
     assert_eq!(said(&session, cx), ["after the clear"]);
-    assert!(session.ops.is_some());
 }
 
 #[gpui::test]

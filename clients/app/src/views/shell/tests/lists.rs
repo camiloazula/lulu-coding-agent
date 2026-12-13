@@ -4,7 +4,7 @@
 
 use gpui::TestAppContext;
 
-use super::{env_in, settle, window_of, window_with, Opened};
+use super::{env_in, window_of, window_with, Opened};
 use crate::directory::{GroupBy, View};
 use crate::views::Tab;
 use crate::window_state::WindowState;
@@ -116,13 +116,5 @@ fn the_window_keeps_what_keep_now_writes(cx: &mut TestAppContext) {
     );
     // Written off the window's thread, to the same.
     let path = opened.home().join(crate::window_state::FILE);
-    let start = std::time::Instant::now();
-    while WindowState::load(&path) != kept {
-        assert!(
-            start.elapsed() < std::time::Duration::from_secs(5),
-            "the file"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(10));
-        settle(cx);
-    }
+    opened.wait(cx, "the file", |_, _| WindowState::load(&path) == kept);
 }
