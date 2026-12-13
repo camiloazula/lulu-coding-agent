@@ -1,7 +1,7 @@
 //! Dispatch tests of a retired set's shutdown, and of what the context and the gate are told.
 
 use super::*;
-use capabilities_core::{Hooks, Lifecycle};
+use capabilities_core::{Hooks, Lifecycle, RequestHooks};
 
 struct CountingShutdownCap(Arc<AtomicUsize>);
 
@@ -51,6 +51,16 @@ impl Capability for ModelFactsCap {
     fn name(&self) -> &'static str {
         "model-facts"
     }
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            request: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl RequestHooks for ModelFactsCap {
     async fn before_request(&self, ctx: &CapabilityContext, _edit: &mut RequestEdit<'_>) {
         self.0
             .lock()

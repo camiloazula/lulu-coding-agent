@@ -9,7 +9,7 @@ use capabilities_core::history::{self, HistoryEvent, HistoryKind};
 use capabilities_core::spill::{self, SpillEntry};
 use capabilities_core::{
     Capability, CapabilityContext, CapabilityKind, CapabilityResources, Lifecycle, Provided,
-    RequestEdit, SessionLayout, SessionMemory, SessionMeta,
+    RequestEdit, RequestHooks, SessionLayout, SessionMemory, SessionMeta,
 };
 use model::Message;
 

@@ -159,17 +159,16 @@ pub(super) async fn after_turn(cap: &dyn Capability, ctx: &CapabilityContext, la
 }
 
 /// `cap`'s `before_request`, through [`catch_hook`]: its
-/// [`RequestHooks`](capabilities_core::RequestHooks)' when named, else
-/// [`Capability::before_request`].
+/// [`RequestHooks`](capabilities_core::RequestHooks)' when named, else no
+/// edit.
 pub(super) async fn before_request(
     cap: &dyn Capability,
     ctx: &CapabilityContext,
     edit: &mut RequestEdit<'_>,
 ) {
     let hook = async {
-        match cap.hooks().request {
-            Some(request) => request.before_request(ctx, edit).await,
-            None => cap.before_request(ctx, edit).await,
+        if let Some(request) = cap.hooks().request {
+            request.before_request(ctx, edit).await;
         }
     };
     catch_hook(hook, cap.name(), "before_request").await;

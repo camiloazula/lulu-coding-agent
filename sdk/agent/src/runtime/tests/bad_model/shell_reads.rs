@@ -6,7 +6,7 @@
 
 use super::*;
 use crate::CallDecision;
-use capabilities_core::SessionLayout;
+use capabilities_core::{RequestHooks, SessionLayout};
 
 /// The calls that started, as `(tool, arguments)`, and the results the model
 /// was sent.
@@ -272,6 +272,16 @@ impl Capability for DropsRead {
         "drops-read"
     }
 
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            request: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl RequestHooks for DropsRead {
     async fn before_request(&self, _ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
         edit.tool_defs.retain(|tool| tool.name != "read");
     }

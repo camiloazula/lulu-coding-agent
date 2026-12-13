@@ -3,7 +3,9 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use capabilities_core::RecoverPoisonedLock;
-use capabilities_core::{Capability, CapabilityContext, SlashCommands, SlashOutcome, TurnHooks};
+use capabilities_core::{
+    Capability, CapabilityContext, RequestHooks, SlashCommands, SlashOutcome, TurnHooks,
+};
 use model::{ApprovalDecision, ApprovalProvider, Decision, RiskFinding};
 use serde_json::Value;
 

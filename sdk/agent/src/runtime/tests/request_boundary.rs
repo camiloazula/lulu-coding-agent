@@ -1,4 +1,5 @@
 use super::*;
+use capabilities_core::RequestHooks;
 
 struct SecretInjectingCap;
 
@@ -8,6 +9,16 @@ impl Capability for SecretInjectingCap {
         "secret-injecting-cap"
     }
 
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            request: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl RequestHooks for SecretInjectingCap {
     async fn before_request(&self, _ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
         edit.messages.push(Message::user(format!(
             "session guide says api_key={}",
@@ -26,6 +37,16 @@ impl Capability for DropToolResultCap {
         "drop-tool-result-cap"
     }
 
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            request: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl RequestHooks for DropToolResultCap {
     async fn before_request(&self, _ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
         for message in edit.messages.iter_mut() {
             message.parts.retain(

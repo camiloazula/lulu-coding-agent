@@ -1,8 +1,8 @@
 //! Capability contract and metadata validation.
 
 use crate::{
-    CapabilityContext, CapabilityResources, Hooks, LiveSetting, OutputVerdict, Provided,
-    RequestEdit, StatusRow, ToolGate,
+    CapabilityContext, CapabilityResources, Hooks, LiveSetting, OutputVerdict, Provided, StatusRow,
+    ToolGate,
 };
 use async_trait::async_trait;
 use config::Config;
@@ -422,7 +422,7 @@ impl std::error::Error for SettingInputError {}
 /// | Hook | Order | How results combine | A panic counts as |
 /// |---|---|---|---|
 /// | [`before_turn`](crate::TurnHooks::before_turn) | registration | first `Err` aborts the turn; later capabilities are not started | `Err` |
-/// | [`before_request`](Self::before_request) | registration | pipeline: each edits the same working copy and sees earlier edits | no-op |
+/// | [`before_request`](crate::RequestHooks::before_request) | registration | pipeline: each edits the same working copy and sees earlier edits | no-op |
 /// | [`before_tool`](Self::before_tool), [`before_tool_interactive`](Self::before_tool_interactive), [`before_tool_egress`](Self::before_tool_egress) | phase, then registration | all capabilities finish one phase before the next starts; the first `Deny` or `Defer` wins and stops every phase (`Defer` ends the run with the call deferred; nothing after it in the batch runs or is gated, and each later call is listed with it, except one the caller denied, which gets its refusal); `Allow` authorizes; egress runs only for read-only or authorized calls; if nobody decides, read-only runs and writable is denied; when any `before_tool` gate changed the arguments, the whole `before_tool` phase runs once more on the new ones, and a change in that second pass denies the call | `Deny` (the gate failed; the call does not run) |
 /// | [`after_tool`](Self::after_tool) | registration | pipeline over the same result | no-op |
 /// | [`tool_hooks_skip`](Self::tool_hooks_skip) | registration | any `true` leaves a `bash` line that only reads a file as the model made it; asked once per such call, before it is rerouted to `read` | `true` (not rerouted) |
@@ -540,20 +540,6 @@ pub trait Capability: Send + Sync + 'static {
     // existing capability that doesn't care is unaffected. The naming is a
     // strict `before_`/`after_` convention keyed to the three nested scopes
     // (turn → request → tool), so a hook's position in the turn is unambiguous.
-
-    /// Edit the messages / system text / tool list sent to the model for THIS
-    /// request, through the bounded [`RequestEdit`] facade — a throwaway
-    /// per-request working copy, never the durable history. Runs before every
-    /// model request, so it is re-evaluated each iteration: the home for
-    /// per-turn prompt injection, per-step tool filtering, transient
-    /// request-copy trimming, and outgoing redaction.
-    ///
-    /// Durable compaction — rewriting the *stored* conversation — is NOT done
-    /// here (edits to the working copy are discarded after the request). It goes
-    /// through the capability-owned [`HistoryMaintainer`](crate::HistoryMaintainer)
-    /// resource, which rewrites the session-memory store. Keeping this hook request-only
-    /// is also what makes a dry run (e.g. `/context`) safe. Default: no-op.
-    async fn before_request(&self, _ctx: &CapabilityContext, _edit: &mut RequestEdit<'_>) {}
 
     /// Pure gate phase for a tool call before it is dispatched: inspect it,
     /// rewrite its `args` in place, or veto it without prompting or making

@@ -14,8 +14,9 @@ use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{
     CanonicalTool, Capability, CapabilityContext, CapabilityKind, EgressProxy, EgressProxyHost,
     Lifecycle, OutputVerdict, PluginMcpServer, PluginMcpServers, PluginMcpTransport,
-    PluginSkillRoot, PluginSkillRoots, Provided, RequestEdit, SlashCmd, SlashCommands,
-    SlashOutcome, StatusRow, ToolClaim, ToolClaims, ToolGate, TurnAbort, TurnHooks, WithheldTool,
+    PluginSkillRoot, PluginSkillRoots, Provided, RequestEdit, RequestHooks, SlashCmd,
+    SlashCommands, SlashOutcome, StatusRow, ToolClaim, ToolClaims, ToolGate, TurnAbort, TurnHooks,
+    WithheldTool,
 };
 use config::{Profile, StorageDirs};
 use serde::Serialize;
@@ -748,28 +749,6 @@ impl Capability for PluginsCapability {
         rows
     }
 
-    async fn before_request(&self, ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
-        // The tools the plugins dropped from this request, for `add_tools`.
-        let mut taken_off = Vec::new();
-        for active in self.active().iter() {
-            let Some(spec) = active.spec(HookPoint::BeforeRequest) else {
-                continue;
-            };
-            let input = BeforeRequestIn::from_edit(self.common(active, ctx), ctx.run.dry_run, edit);
-            let run = self.run_context(active, &ctx.session.id);
-            let _word = Self::word(
-                active,
-                HookPoint::BeforeRequest,
-                ctx.run.hook_status.as_ref(),
-            );
-            if let Outcome::Reply(reply) =
-                run_hook::<BeforeRequestReply>(&run, HookPoint::BeforeRequest, spec, input).await
-            {
-                reply.apply(edit, &mut taken_off);
-            }
-        }
-    }
-
     async fn before_tool(
         &self,
         ctx: &CapabilityContext,
@@ -903,9 +882,35 @@ impl Capability for PluginsCapability {
     fn hooks(&self) -> capabilities_core::Hooks<'_> {
         capabilities_core::Hooks {
             turn: Some(self),
+            request: Some(self),
             slash: Some(self),
             lifecycle: Some(self),
             ..capabilities_core::Hooks::none()
+        }
+    }
+}
+
+#[async_trait]
+impl RequestHooks for PluginsCapability {
+    async fn before_request(&self, ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
+        // The tools the plugins dropped from this request, for `add_tools`.
+        let mut taken_off = Vec::new();
+        for active in self.active().iter() {
+            let Some(spec) = active.spec(HookPoint::BeforeRequest) else {
+                continue;
+            };
+            let input = BeforeRequestIn::from_edit(self.common(active, ctx), ctx.run.dry_run, edit);
+            let run = self.run_context(active, &ctx.session.id);
+            let _word = Self::word(
+                active,
+                HookPoint::BeforeRequest,
+                ctx.run.hook_status.as_ref(),
+            );
+            if let Outcome::Reply(reply) =
+                run_hook::<BeforeRequestReply>(&run, HookPoint::BeforeRequest, spec, input).await
+            {
+                reply.apply(edit, &mut taken_off);
+            }
         }
     }
 }

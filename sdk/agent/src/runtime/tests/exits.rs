@@ -19,7 +19,7 @@
 
 use super::*;
 use capabilities_core::jobs::JobBoard;
-use capabilities_core::{Hooks, TurnAbort, TurnHooks};
+use capabilities_core::{Hooks, RequestHooks, TurnAbort, TurnHooks};
 use capability_io::LocalIo;
 
 /// The name of this file's capability, which the errors it causes carry.
@@ -51,14 +51,6 @@ impl Capability for ExitCap {
         CAPABILITY
     }
 
-    async fn before_request(&self, _ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
-        match self.meddle {
-            Meddle::ClearRequest => edit.messages.clear(),
-            Meddle::InflateRequest => edit.append_tail_context(&"lorem ipsum ".repeat(8_000)),
-            Meddle::Nothing | Meddle::FailStart => {}
-        }
-    }
-
     async fn before_tool(
         &self,
         _ctx: &CapabilityContext,
@@ -75,7 +67,19 @@ impl Capability for ExitCap {
     fn hooks(&self) -> Hooks<'_> {
         Hooks {
             turn: Some(self),
+            request: Some(self),
             ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl RequestHooks for ExitCap {
+    async fn before_request(&self, _ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
+        match self.meddle {
+            Meddle::ClearRequest => edit.messages.clear(),
+            Meddle::InflateRequest => edit.append_tail_context(&"lorem ipsum ".repeat(8_000)),
+            Meddle::Nothing | Meddle::FailStart => {}
         }
     }
 }

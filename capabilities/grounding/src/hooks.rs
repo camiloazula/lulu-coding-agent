@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 use async_trait::async_trait;
 use capabilities_core::{
     budget::WindowPlan, classify_shell_line, history::shown_command, shell_cwd_now, Capability,
-    CapabilityContext, Hooks, Instruction, OutputVerdict, RequestEdit, ShellLine, ShellLineKind,
-    ShellScope, ToolGate, ToolIdentity, TurnAbort, TurnHooks, WorkflowStep,
+    CapabilityContext, Hooks, Instruction, OutputVerdict, RequestEdit, RequestHooks, ShellLine,
+    ShellLineKind, ShellScope, ToolGate, ToolIdentity, TurnAbort, TurnHooks, WorkflowStep,
 };
 use model::StopReason;
 use serde_json::Value;
@@ -296,25 +296,6 @@ impl Capability for GroundingCapability {
         }
     }
 
-    /// Add the files read this turn and not changed since to every iteration.
-    /// A file is listed while no successful `write` or `edit` has changed it
-    /// since its last read and the file on disk still has the length and
-    /// modification time it had then (so a change made through `bash` takes it
-    /// out too); a file that cannot be examined is not listed. At most
-    /// `MAX_LISTED_READS` files are examined per request. The list moves with
-    /// each `read` and each change, so it goes at the end of the request: a
-    /// local engine reuses the evaluated start of the last request, and a
-    /// system message that changes after each `read` drops all of it. The
-    /// grounding rules themselves are stated once, in
-    /// [`Capability::instructions`].
-    async fn before_request(&self, _ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
-        let candidates = self.lock().read_candidates(MAX_LISTED_READS);
-        let reads = ReadCandidate::unchanged_shown(candidates).await;
-        if let Some(block) = render_reads(&reads) {
-            edit.append_tail_context(&block);
-        }
-    }
-
     /// R8, R9, R5, R6, R10-R14: gate the final answer against truncation,
     /// fabricated edits, unverified success claims and claims the tools do not
     /// back. R8 sends the answer back alone (a cut answer is not one to
@@ -530,7 +511,30 @@ impl Capability for GroundingCapability {
     fn hooks(&self) -> Hooks<'_> {
         Hooks {
             turn: Some(self),
+            request: Some(self),
             ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait]
+impl RequestHooks for GroundingCapability {
+    /// Add the files read this turn and not changed since to every iteration.
+    /// A file is listed while no successful `write` or `edit` has changed it
+    /// since its last read and the file on disk still has the length and
+    /// modification time it had then (so a change made through `bash` takes it
+    /// out too); a file that cannot be examined is not listed. At most
+    /// `MAX_LISTED_READS` files are examined per request. The list moves with
+    /// each `read` and each change, so it goes at the end of the request: a
+    /// local engine reuses the evaluated start of the last request, and a
+    /// system message that changes after each `read` drops all of it. The
+    /// grounding rules themselves are stated once, in
+    /// [`Capability::instructions`].
+    async fn before_request(&self, _ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
+        let candidates = self.lock().read_candidates(MAX_LISTED_READS);
+        let reads = ReadCandidate::unchanged_shown(candidates).await;
+        if let Some(block) = render_reads(&reads) {
+            edit.append_tail_context(&block);
         }
     }
 }

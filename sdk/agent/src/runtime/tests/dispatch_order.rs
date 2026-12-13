@@ -6,7 +6,8 @@
 use super::*;
 use crate::runtime::capability_set::{GateCall, GateOutcome, ShutdownBoundary};
 use capabilities_core::{
-    Hooks, SessionSource, SlashCmd, SlashCommandSpec, SlashOutcome, StatusRow, TurnAbort, TurnHooks,
+    Hooks, RequestHooks, SessionSource, SlashCmd, SlashCommandSpec, SlashOutcome, StatusRow,
+    TurnAbort, TurnHooks,
 };
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::time::Duration;
@@ -51,15 +52,6 @@ impl Capability for OrderCap {
     fn name(&self) -> &str {
         self.tag
     }
-    async fn before_request(&self, _ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
-        self.push("before_request");
-        if !edit.system_suffix.is_empty() {
-            edit.system_suffix.push(' ');
-        }
-        edit.system_suffix.push('[');
-        edit.system_suffix.push_str(self.tag);
-        edit.system_suffix.push(']');
-    }
     async fn before_tool(
         &self,
         _ctx: &CapabilityContext,
@@ -96,8 +88,22 @@ impl Capability for OrderCap {
     fn hooks(&self) -> Hooks<'_> {
         Hooks {
             turn: Some(self),
+            request: Some(self),
             ..Hooks::none()
         }
+    }
+}
+
+#[async_trait::async_trait]
+impl RequestHooks for OrderCap {
+    async fn before_request(&self, _ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
+        self.push("before_request");
+        if !edit.system_suffix.is_empty() {
+            edit.system_suffix.push(' ');
+        }
+        edit.system_suffix.push('[');
+        edit.system_suffix.push_str(self.tag);
+        edit.system_suffix.push(']');
     }
 }
 

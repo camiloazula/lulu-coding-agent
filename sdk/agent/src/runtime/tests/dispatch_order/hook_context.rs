@@ -2,7 +2,7 @@
 //! session, run, model and call facts are set at which hook.
 
 use super::*;
-use capabilities_core::{Hooks, TurnAbort, TurnHooks};
+use capabilities_core::{Hooks, RequestHooks, TurnAbort, TurnHooks};
 
 /// A capability that writes down, per run hook, what its context holds.
 struct ContextSeen(Log);
@@ -45,9 +45,6 @@ impl ContextSeen {
 impl Capability for ContextSeen {
     fn name(&self) -> &'static str {
         "context-seen"
-    }
-    async fn before_request(&self, ctx: &CapabilityContext, _edit: &mut RequestEdit<'_>) {
-        self.see("before_request", ctx);
     }
     async fn before_tool(
         &self,
@@ -106,8 +103,16 @@ impl Capability for ContextSeen {
     fn hooks(&self) -> Hooks<'_> {
         Hooks {
             turn: Some(self),
+            request: Some(self),
             ..Hooks::none()
         }
+    }
+}
+
+#[async_trait::async_trait]
+impl RequestHooks for ContextSeen {
+    async fn before_request(&self, ctx: &CapabilityContext, _edit: &mut RequestEdit<'_>) {
+        self.see("before_request", ctx);
     }
 }
 

@@ -6,11 +6,12 @@
 //! and withheld, so the tool block the model sees — and pays tokens for — stays
 //! small as the tool count grows (MCP, niche tools).
 //!
-//! This capability does two things, both in [`Capability::before_request`]: it
-//! **filters** the per-request tool list down to the non-deferred tools plus any
-//! the model has activated, and appends a short **discovery note** naming the
-//! still-hidden tools (name and one-liner only) so the model knows they exist —
-//! a deferred tool it can't see is one it never loads.
+//! This capability does two things, both in
+//! [`RequestHooks::before_request`](capabilities_core::RequestHooks::before_request):
+//! it **filters** the per-request tool list down to the non-deferred tools plus
+//! any the model has activated, and appends a short **discovery note** naming
+//! the still-hidden tools (name and one-liner only) so the model knows they
+//! exist — a deferred tool it can't see is one it never loads.
 //!
 //! It also contributes the always-on **`search_tools`** meta-tool: given a
 //! query it matches the hidden tools and ACTIVATES the best few matches, so the
@@ -37,7 +38,9 @@ use std::sync::{Arc, RwLock};
 
 use async_trait::async_trait;
 use capabilities_core::RecoverPoisonedLock;
-use capabilities_core::{Capability, CapabilityContext, RequestEdit, ToolResponse};
+use capabilities_core::{
+    Capability, CapabilityContext, Hooks, RequestEdit, RequestHooks, ToolResponse,
+};
 use model::{Tool, ToolDef};
 use serde::{Deserialize, Serialize};
 use tool_macro::{tool, ToolArgs, ToolResult};
@@ -111,6 +114,42 @@ impl Capability for ToolSearchCapability {
         vec![self.search_tools_tool()]
     }
 
+    /// A model that calls a deferred tool by name, without `search_tools`
+    /// first, still gets the result (dispatch only needs the handler); the
+    /// call also loads the tool, so the next request advertises its schema
+    /// and the note stops naming it. A weak model never has to plan the
+    /// two-step hop.
+    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
+    async fn after_tool(
+        &self,
+        ctx: &CapabilityContext,
+        name: &str,
+        _args: &serde_json::Value,
+        _result: &mut String,
+    ) {
+        let hidden = catalog(ctx)
+            .read()
+            .recover_poisoned()
+            .iter()
+            .any(|e| e.name == name);
+        if hidden {
+            active_set(ctx)
+                .write()
+                .recover_poisoned()
+                .insert(name.to_string());
+        }
+    }
+
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            request: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait]
+impl RequestHooks for ToolSearchCapability {
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     async fn before_request(&self, ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
         // `edit.tool_defs` starts as the FULL set each request. Snapshot the
@@ -147,32 +186,6 @@ impl Capability for ToolSearchCapability {
         // Keep non-deferred tools + activated ones (`search_tools` is itself
         // non-deferred, so it always survives).
         retain_advertised(edit.tool_defs, &active);
-    }
-
-    /// A model that calls a deferred tool by name, without `search_tools`
-    /// first, still gets the result (dispatch only needs the handler); the
-    /// call also loads the tool, so the next request advertises its schema
-    /// and the note stops naming it. A weak model never has to plan the
-    /// two-step hop.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    async fn after_tool(
-        &self,
-        ctx: &CapabilityContext,
-        name: &str,
-        _args: &serde_json::Value,
-        _result: &mut String,
-    ) {
-        let hidden = catalog(ctx)
-            .read()
-            .recover_poisoned()
-            .iter()
-            .any(|e| e.name == name);
-        if hidden {
-            active_set(ctx)
-                .write()
-                .recover_poisoned()
-                .insert(name.to_string());
-        }
     }
 }
 
