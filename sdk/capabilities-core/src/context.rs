@@ -137,42 +137,8 @@ pub struct CapabilityContext {
     /// confirmation. Defaults to [`DeferredApproval`] (the run ends with the
     /// call deferred and nothing runs) until a real provider is injected.
     pub approval: Arc<dyn ApprovalProvider>,
-    /// The id of the tool call currently being gated, set by the run loop for
-    /// the `before_tool*` phases so an approval gate can name the exact call it
-    /// is authorizing (e.g. to correlate an ACP `session/request_permission`
-    /// with its `tool_call`). Empty outside a tool-gate context.
-    pub tool_call_id: Arc<str>,
-    /// The caller's decision for the call named by [`Self::tool_call_id`],
-    /// set by the run loop for the `before_tool*` phases of a resumed run
-    /// (see `agent::RunRequest::resume`) and for the tool handler that runs the
-    /// call. `None` for every call the caller has not answered, and outside
-    /// a tool call. The approval gate honours it before any mode logic; a
-    /// handler that asks its own approval (a skill's trust check) takes it
-    /// as the answer.
-    pub call_decision: Option<Decision>,
-    /// The arguments a guard reads in the call named by
-    /// [`Self::tool_call_id`], as its tool declared them
-    /// (`model::ToolDef::guarded`), set by the run loop for the
-    /// `before_tool*` phases. Empty for a tool that declared none, and
-    /// outside a tool call: the gate then reads a call by what it knows of
-    /// its name.
-    pub call_guarded: Vec<model::GuardedArg>,
-    /// What the tool of the call named by [`Self::tool_call_id`] belongs to
-    /// (`model::ToolDef::owner`), set by the run loop for the `before_tool*`
-    /// and `after_tool` phases: the gate binds a session rule to it, and a
-    /// plugin's hook tells its own tools by it. `None` for a tool that declared
-    /// none, and outside a tool call.
-    pub call_owner: Option<String>,
-    /// The name the tool of the call has when nothing displaces it
-    /// (`model::ToolDef::home_name`), set by the run loop for the `before_tool*`
-    /// and `after_tool` phases. A plugin's hook is asked about it too, so a
-    /// name that moved does not take the tool from the hooks written for it.
-    pub call_home: Option<String>,
-    /// Where the tool call named by [`Self::tool_call_id`] reports the output
-    /// it has produced before it ends. Set by the run loop for the tool
-    /// handler; `None` outside a tool call and for a call made outside the run
-    /// loop. A tool that has nothing to report ignores it.
-    pub tool_progress: Option<ToolProgress>,
+    /// The tool call a hook or a handler is working on: empty outside one.
+    pub call: CallScope,
     /// Where a slow hook says what it is doing: the word the live area shows
     /// while it runs ([`HookStatus`]). Set by the conversation layer for a
     /// turn; `None` for a detached context and a run with no frontend.
@@ -222,12 +188,7 @@ impl CapabilityContext {
             step: 0,
             stop_reason: None,
             approval: Arc::new(DeferredApproval),
-            tool_call_id: Arc::from(""),
-            call_decision: None,
-            call_guarded: Vec::new(),
-            call_owner: None,
-            call_home: None,
-            tool_progress: None,
+            call: CallScope::default(),
             hook_status: None,
             session_state: SessionState::new(),
             workspace_dirs: Arc::from([]),
@@ -264,4 +225,47 @@ impl CapabilityContext {
     pub fn cleanup_tracker(&self) -> AsyncCleanupTracker {
         self.cleanup_tracker.clone()
     }
+}
+
+/// What the run loop says about one tool call, for the hooks that gate it and
+/// see its result and for the tool handler that runs it
+/// ([`CapabilityContext::call`]). Every field is empty outside a tool call.
+#[derive(Clone, Default)]
+pub struct CallScope {
+    /// The id of the tool call currently being gated, set by the run loop for
+    /// the `before_tool*` phases so an approval gate can name the exact call it
+    /// is authorizing (e.g. to correlate an ACP `session/request_permission`
+    /// with its `tool_call`). Empty outside a tool-gate context.
+    pub id: Arc<str>,
+    /// The caller's decision for the call named by [`Self::id`],
+    /// set by the run loop for the `before_tool*` phases of a resumed run
+    /// (see `agent::RunRequest::resume`) and for the tool handler that runs the
+    /// call. `None` for every call the caller has not answered, and outside
+    /// a tool call. The approval gate honours it before any mode logic; a
+    /// handler that asks its own approval (a skill's trust check) takes it
+    /// as the answer.
+    pub decision: Option<Decision>,
+    /// The arguments a guard reads in the call named by
+    /// [`Self::id`], as its tool declared them
+    /// (`model::ToolDef::guarded`), set by the run loop for the
+    /// `before_tool*` phases. Empty for a tool that declared none, and
+    /// outside a tool call: the gate then reads a call by what it knows of
+    /// its name.
+    pub guarded: Vec<model::GuardedArg>,
+    /// What the tool of the call named by [`Self::id`] belongs to
+    /// (`model::ToolDef::owner`), set by the run loop for the `before_tool*`
+    /// and `after_tool` phases: the gate binds a session rule to it, and a
+    /// plugin's hook tells its own tools by it. `None` for a tool that declared
+    /// none, and outside a tool call.
+    pub owner: Option<String>,
+    /// The name the tool of the call has when nothing displaces it
+    /// (`model::ToolDef::home_name`), set by the run loop for the `before_tool*`
+    /// and `after_tool` phases. A plugin's hook is asked about it too, so a
+    /// name that moved does not take the tool from the hooks written for it.
+    pub home: Option<String>,
+    /// Where the tool call named by [`Self::id`] reports the output
+    /// it has produced before it ends. Set by the run loop for the tool
+    /// handler; `None` outside a tool call and for a call made outside the run
+    /// loop. A tool that has nothing to report ignores it.
+    pub progress: Option<ToolProgress>,
 }

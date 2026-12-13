@@ -157,7 +157,7 @@ impl AgentBundle {
         let working_set = self.working_set().ok_or(WorkingSetError::NoRecord)?;
         let mut ctx = self.detached_context(session_id, "revert");
         ctx.approval = approval;
-        ctx.tool_call_id = Arc::from(call_id);
+        ctx.call.id = Arc::from(call_id);
         let plan = working_set.revert_plan(&ctx, path).await?;
         let mut args = if plan.remove {
             serde_json::json!({ "path": plan.path, "action": "remove" })
@@ -214,7 +214,7 @@ impl AgentBundle {
             .ok_or(ShellError::NoShell)?;
         let mut ctx = self.detached_context(session_id, "shell");
         ctx.approval = approval;
-        ctx.tool_call_id = Arc::from(call_id);
+        ctx.call.id = Arc::from(call_id);
         let mut args = serde_json::json!({ "command": command, "timeout": timeout_secs });
         match self
             .runner

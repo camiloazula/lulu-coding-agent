@@ -709,7 +709,7 @@ pub trait Capability: Send + Sync + 'static {
     /// abstained or allowed, so deterministic denies can block a call before
     /// the user is prompted. A gate that needs the user and finds no channel
     /// to reach them answers [`ToolGate::Defer`]; in a resumed run the
-    /// caller's answer arrives as [`CapabilityContext::call_decision`].
+    /// caller's answer arrives as [`CallScope::decision`](crate::CallScope::decision).
     /// Default: [`ToolGate::Proceed`] (abstain).
     async fn before_tool_interactive(
         &self,

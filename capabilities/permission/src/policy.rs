@@ -147,7 +147,7 @@ pub(crate) enum Judged {
     /// holds: what the URL guard found in its addresses, the file guard in
     /// its paths, the shell guard in its commands and the secrets guard in
     /// the text it sends. What an argument holds is what the tool declared
-    /// (`CapabilityContext::call_guarded`) or, for an MCP tool, what its key
+    /// (`CallScope::guarded`) or, for an MCP tool, what its key
     /// says. One variant holds every list so that the question shows every
     /// finding of the call together. A call with no such argument, or with
     /// no finding in them, is not judged at all (`None`): it is decided as
@@ -492,7 +492,7 @@ pub(crate) fn judge(
 ) -> Option<Judged> {
     // A tool that declared what its arguments hold is judged by that, each
     // argument with the guard it named, before its name says anything.
-    if !ctx.call_guarded.is_empty() {
+    if !ctx.call.guarded.is_empty() {
         return judge_declared(ctx, args);
     }
     if fetches_url(tool_name) {
@@ -763,7 +763,7 @@ fn file_findings(
 }
 
 /// What the guards find in a call whose tool declared what its arguments
-/// hold (`CapabilityContext::call_guarded`): each argument with the guard
+/// hold (`CallScope::guarded`): each argument with the guard
 /// for its kind. A path is judged as `read`'s or `write`'s is, on the disk
 /// too, as the read or the write the tool said it makes; an address goes
 /// to the URL guard; a command to the shell guard, for its findings; text
@@ -777,7 +777,7 @@ fn judge_declared(ctx: &CapabilityContext, args: &Value) -> Option<Judged> {
     let shell_kind = Shell::for_program(&shell_program()).unwrap_or(Shell::Posix);
     let (mut url, mut file, mut shell, mut secrets) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    for guarded in &ctx.call_guarded {
+    for guarded in &ctx.call.guarded {
         let value = args.get(guarded.arg).and_then(Value::as_str);
         match (guarded.kind, value) {
             (GuardedKind::PathRead, path) => {

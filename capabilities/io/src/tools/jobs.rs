@@ -32,7 +32,7 @@ struct Attached<'a>(&'a Run);
 
 impl<'a> Attached<'a> {
     fn new(run: &'a Run, board: &JobBoard, ctx: &CapabilityContext) -> Option<Self> {
-        let progress = ctx.tool_progress.clone()?;
+        let progress = ctx.call.progress.clone()?;
         run.attach(Box::new(ProgressSink::new(progress)), board.unseen_cursor());
         Some(Self(run))
     }

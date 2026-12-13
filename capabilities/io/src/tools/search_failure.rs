@@ -695,7 +695,7 @@ pub(crate) async fn explain(
     let probe = probe_command(&stage.raw, started_in)?;
     // The probe reports to nobody: it is not the model's call.
     let mut quiet = ctx.clone();
-    quiet.tool_progress = None;
+    quiet.call.progress = None;
     let limits = Limits {
         job_after: None,
         hard: PROBE_LIMIT,

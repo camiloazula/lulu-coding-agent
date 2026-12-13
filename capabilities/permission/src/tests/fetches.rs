@@ -257,14 +257,14 @@ async fn a_deferred_fetch_carries_its_findings_and_a_decision_comes_first() {
     assert_eq!(risks.len(), 1, "{risks:?}");
     assert_eq!(risks[0].rule, "metadata");
 
-    ctx.call_decision = Some(Decision::Deny {
+    ctx.call.decision = Some(Decision::Deny {
         reason: "not that".into(),
     });
     assert!(matches!(
         fetch(&ctx, "web_fetch", true, PUBLIC).await,
         ToolGate::Deny { reason, .. } if reason == "not that"
     ));
-    ctx.call_decision = Some(Decision::Approve);
+    ctx.call.decision = Some(Decision::Approve);
     assert!(matches!(
         fetch(&ctx, "web_fetch", true, METADATA).await,
         ToolGate::Allow

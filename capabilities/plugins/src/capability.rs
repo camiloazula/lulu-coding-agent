@@ -43,7 +43,8 @@ struct Active {
 /// Whether the tool of the call belongs to a server of `plugin`: its owner is
 /// `<server id>\n<tool>`, and a plugin's server id is `<plugin>/<server>`.
 fn owned_by_plugin(ctx: &CapabilityContext, plugin: &str) -> bool {
-    ctx.call_owner
+    ctx.call
+        .owner
         .as_deref()
         .and_then(|owner| owner.split('\n').next())
         .and_then(|server| server.split_once('/'))
@@ -276,14 +277,15 @@ impl PluginsCapability {
     /// Whether `spec`'s hook, a hook of `plugin`, is asked about the call of
     /// `name`: by the name the tool has now, or, when the tool is one of this
     /// plugin's own servers, by the one it has at home
-    /// (`CapabilityContext::call_home`: a plugin's main server goes by another
+    /// (`CallScope::home`: a plugin's main server goes by another
     /// name while the user has a server of the plugin's name, and the hooks
     /// written for the first still apply). Another plugin's hooks, and hooks
     /// written for the user's own server, match the name it has now only.
     fn asked_about(spec: &HookSpec, ctx: &CapabilityContext, plugin: &str, name: &str) -> bool {
         spec.asks_about(name)
             || ctx
-                .call_home
+                .call
+                .home
                 .as_deref()
                 .is_some_and(|home| owned_by_plugin(ctx, plugin) && spec.asks_about(home))
     }
@@ -365,7 +367,7 @@ impl PluginsCapability {
             let input = ToolGateIn {
                 common: self.common(active, ctx),
                 phase: tool_phase,
-                call_id: ctx.tool_call_id.to_string(),
+                call_id: ctx.call.id.to_string(),
                 name: name.to_owned(),
                 read_only,
                 args: args.clone(),
@@ -948,7 +950,7 @@ impl Capability for PluginsCapability {
             }
             let input = AfterToolIn {
                 common: self.common(active, ctx),
-                call_id: ctx.tool_call_id.to_string(),
+                call_id: ctx.call.id.to_string(),
                 name: name.to_owned(),
                 args: args.clone(),
                 result: result.clone(),

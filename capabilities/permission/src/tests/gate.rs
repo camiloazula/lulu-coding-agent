@@ -105,7 +105,7 @@ async fn an_approve_decision_allows_without_asking() {
             args: serde_json::json!({"command": "ls"}),
         },
     ] {
-        ctx.call_decision = Some(decision);
+        ctx.call.decision = Some(decision);
         let gate = PermissionCapability::default()
             .before_tool_interactive(
                 &ctx,
@@ -122,7 +122,7 @@ async fn an_approve_decision_allows_without_asking() {
 #[tokio::test]
 async fn a_deny_decision_wins_over_bypass_and_read_only() {
     let mut ctx = CapabilityContext::detached();
-    ctx.call_decision = Some(Decision::Deny {
+    ctx.call.decision = Some(Decision::Deny {
         reason: "not that file".into(),
     });
     in_mode(&ctx, Mode::Bypass);

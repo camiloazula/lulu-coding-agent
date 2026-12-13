@@ -201,7 +201,7 @@ impl SkillsCapability {
         // call: that answer is the trust prompt's answer, for this call only
         // (it grants nothing for the session), and no channel is asked. It
         // answers only a prompt, so `never` mode above still refuses.
-        match &ctx.call_decision {
+        match &ctx.call.decision {
             Some(Decision::Approve | Decision::ApproveWith { .. }) => return Ok(()),
             Some(Decision::Deny { reason }) => return Err(reason.clone()),
             None => {}
@@ -221,7 +221,7 @@ impl SkillsCapability {
             .approve(
                 ToolIdentity::UseSkill.as_str(),
                 &args,
-                &ctx.tool_call_id,
+                &ctx.call.id,
                 &[],
             )
             .await

@@ -92,8 +92,8 @@ impl Capability for OwnerSeenGate {
     ) -> ToolGate {
         self.0.lock().expect("seen lock").push((
             "before",
-            ctx.call_owner.clone(),
-            ctx.call_home.clone(),
+            ctx.call.owner.clone(),
+            ctx.call.home.clone(),
         ));
         ToolGate::Proceed
     }
@@ -107,8 +107,8 @@ impl Capability for OwnerSeenGate {
     ) {
         self.0.lock().expect("seen lock").push((
             "after",
-            ctx.call_owner.clone(),
-            ctx.call_home.clone(),
+            ctx.call.owner.clone(),
+            ctx.call.home.clone(),
         ));
     }
 }

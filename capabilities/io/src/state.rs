@@ -511,7 +511,8 @@ impl Inner {
         // A call run by the run loop also reports the lines as they come
         // (`ToolProgress`); the result stays the one record of them.
         let sink = ctx
-            .tool_progress
+            .call
+            .progress
             .clone()
             .map(|progress| Box::new(progress::ProgressSink::new(progress)) as Box<dyn Sink>);
         Ok(Spawned {

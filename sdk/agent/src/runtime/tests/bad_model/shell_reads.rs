@@ -377,7 +377,7 @@ impl Capability for AsksAboutReads {
         _read_only: bool,
         _args: &mut serde_json::Value,
     ) -> ToolGate {
-        if name == "read" && ctx.call_decision.is_none() {
+        if name == "read" && ctx.call.decision.is_none() {
             ToolGate::Defer(Vec::new())
         } else {
             ToolGate::Proceed

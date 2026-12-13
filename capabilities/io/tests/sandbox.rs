@@ -597,7 +597,7 @@ async fn an_approved_write_beyond_the_workspace_runs_for_that_call() {
     let refused = session.run(&command).await;
     assert!(!target.exists(), "written without an approval: {refused}");
 
-    session.ctx.tool_call_id = Arc::from("call-approved");
+    session.ctx.call.id = Arc::from("call-approved");
     capabilities_core::sandbox::grant(
         &session.ctx,
         "call-approved",

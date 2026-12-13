@@ -7,7 +7,7 @@ use super::{Deps, RunEvent};
 /// Authorize one tool call through the capability gate phases (see
 /// [`super::CapabilitySet`]'s `gate`). `decision` is the caller's answer
 /// for this call in a resumed run; it rides on the gate context as
-/// `call_decision` so the approval gate can honour it. Without a
+/// `call.decision` so the approval gate can honour it. Without a
 /// capability context no gate can run, so a writable call is denied
 /// (fail-safe) and a read-only one is allowed.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
@@ -38,10 +38,10 @@ pub(super) async fn authorize_tool_call<D: Deps>(
     };
     let outcome = match run.hook_ctx() {
         Some(mut context) => {
-            context.tool_call_id = std::sync::Arc::from(call_id);
-            context.call_decision = decision.cloned();
+            context.call.id = std::sync::Arc::from(call_id);
+            context.call.decision = decision.cloned();
             // What the tool declared a guard reads in its arguments.
-            context.call_guarded = runner
+            context.call.guarded = runner
                 .tools
                 .iter()
                 .find(|t| t.def.name.as_str() == name)

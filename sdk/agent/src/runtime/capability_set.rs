@@ -300,7 +300,7 @@ impl CapabilitySet {
             // resumed run), and a gate changed them: what was decided is not
             // what would run.
             if matches!(
-                ctx.call_decision,
+                ctx.call.decision,
                 Some(model::Decision::Approve | model::Decision::ApproveWith { .. })
             ) {
                 return GateOutcome::Denied {
@@ -316,7 +316,7 @@ impl CapabilitySet {
             rewritten(args.clone()).await;
         }
 
-        if !matches!(ctx.call_decision, Some(model::Decision::Deny { .. })) {
+        if !matches!(ctx.call.decision, Some(model::Decision::Deny { .. })) {
             if let Err(why) = decodes(args) {
                 return GateOutcome::Undecodable(why);
             }

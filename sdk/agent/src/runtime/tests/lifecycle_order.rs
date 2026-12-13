@@ -91,7 +91,7 @@ async fn capability_context_state_and_call_id_flow_into_tool() {
                     .get::<String>(OWNER, VALUE)
                     .map(|v| v.as_str().to_string());
                 *seen.lock().expect("seen lock") =
-                    state.map(|value| (value, ctx.tool_call_id.to_string()));
+                    state.map(|value| (value, ctx.call.id.to_string()));
                 Ok::<String, String>("{}".to_string())
             }
         },
@@ -339,7 +339,7 @@ async fn after_tool_sees_the_calls_id() {
             self.0
                 .lock()
                 .expect("ids lock")
-                .push(format!("gate:{}", ctx.tool_call_id));
+                .push(format!("gate:{}", ctx.call.id));
             ToolGate::Proceed
         }
         async fn after_tool(
@@ -352,7 +352,7 @@ async fn after_tool_sees_the_calls_id() {
             self.0
                 .lock()
                 .expect("ids lock")
-                .push(format!("result:{}", ctx.tool_call_id));
+                .push(format!("result:{}", ctx.call.id));
         }
     }
 

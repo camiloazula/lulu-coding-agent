@@ -567,7 +567,7 @@ pub fn take_grants(ctx: &crate::CapabilityContext, command: &str) -> Vec<PathBuf
         .get::<Grants>(GRANTS_OWNER, GRANTS_KEY)
         .and_then(|grants| {
             let mut all = grants.0.lock().recover_poisoned();
-            let mine = all.remove(ctx.tool_call_id.as_ref());
+            let mine = all.remove(ctx.call.id.as_ref());
             all.clear();
             mine
         })
@@ -806,7 +806,7 @@ mod grant_tests {
     fn a_grant_is_for_its_call_and_its_line_once() {
         let mut ctx = crate::CapabilityContext::detached();
         grant(&ctx, "call-1", "cp a /tmp/a", vec![PathBuf::from("/tmp/a")]);
-        ctx.tool_call_id = std::sync::Arc::from("call-1");
+        ctx.call.id = std::sync::Arc::from("call-1");
         assert!(take_grants(&ctx, "cp b /tmp/a").is_empty(), "another line");
         grant(&ctx, "call-1", "cp a /tmp/a", vec![PathBuf::from("/tmp/a")]);
         assert_eq!(
@@ -816,9 +816,9 @@ mod grant_tests {
         assert!(take_grants(&ctx, "cp a /tmp/a").is_empty(), "taken once");
         // Any other call's grant goes with the first take: none waits.
         grant(&ctx, "call-2", "x", vec![PathBuf::from("/tmp/b")]);
-        ctx.tool_call_id = std::sync::Arc::from("call-3");
+        ctx.call.id = std::sync::Arc::from("call-3");
         assert!(take_grants(&ctx, "y").is_empty());
-        ctx.tool_call_id = std::sync::Arc::from("call-2");
+        ctx.call.id = std::sync::Arc::from("call-2");
         assert!(
             take_grants(&ctx, "x").is_empty(),
             "cleared by the other take"
