@@ -59,8 +59,8 @@ pub use capability_web_fetch as web_fetch;
 #[cfg(feature = "workspace-context")]
 pub use capability_workspace_context as workspace_context;
 
-/// A capability this build enables: the name it registers under (the
-/// capability's own [`Capability::name`]) and how to build it fresh.
+/// A capability this build enables: the name it registers under (its crate's
+/// `ID`, which its [`Capability::name`] returns) and how to build it fresh.
 struct Entry {
     name: &'static str,
     build: fn() -> Arc<dyn Capability>,
@@ -82,74 +82,74 @@ fn entries() -> Vec<Entry> {
     let mut all: Vec<Entry> = Vec::new();
     #[cfg(feature = "io")]
     all.push(Entry {
-        name: "io-local",
-        build: || Arc::new(io::LocalIo::new()),
+        name: io::ID,
+        build: io::register,
     });
     #[cfg(feature = "code")]
     all.push(Entry {
-        name: "code",
+        name: code::ID,
         build: code::register,
     });
     #[cfg(feature = "permission")]
     all.push(Entry {
-        name: "permission",
+        name: permission::ID,
         build: permission::register,
     });
     #[cfg(feature = "compaction")]
     all.push(Entry {
-        name: "compaction",
+        name: compaction::ID,
         build: compaction::register,
     });
     // Before redaction and grounding: see the module docs.
     #[cfg(feature = "sanitizer")]
     all.push(Entry {
-        name: "sanitizer",
+        name: sanitizer::ID,
         build: sanitizer::register,
     });
     // Before grounding: see the module docs.
     #[cfg(feature = "redaction")]
     all.push(Entry {
-        name: "redaction",
+        name: redaction::ID,
         build: redaction::register,
     });
     #[cfg(feature = "workspace-context")]
     all.push(Entry {
-        name: "workspace-context",
+        name: workspace_context::ID,
         build: workspace_context::register,
     });
     #[cfg(feature = "memory")]
     all.push(Entry {
-        name: "memory",
+        name: memory::ID,
         build: || Arc::new(memory::MemoryCapability::default()),
     });
     #[cfg(feature = "grounding")]
     all.push(Entry {
-        name: "grounding",
+        name: grounding::ID,
         build: grounding::register,
     });
     #[cfg(feature = "web-fetch")]
     all.push(Entry {
-        name: "web-fetch-direct",
+        name: web_fetch::ID,
         build: web_fetch::register,
     });
     #[cfg(feature = "tool-search")]
     all.push(Entry {
-        name: "tool-search",
+        name: tool_search::ID,
         build: tool_search::register,
     });
     #[cfg(feature = "skills")]
     all.push(Entry {
-        name: "skills",
+        name: skills::ID,
         build: skills::register,
     });
     #[cfg(feature = "mcp")]
     all.push(Entry {
-        name: "mcp",
+        name: mcp::ID,
         build: || mcp::register(),
     });
     #[cfg(feature = "vision")]
     all.push(Entry {
-        name: "vision",
+        name: vision::ID,
         build: vision::register,
     });
     // Last, on purpose: a plugin's hooks see the request every other capability
@@ -157,7 +157,7 @@ fn entries() -> Vec<Entry> {
     // module docs and `docs/design/plugins.md`).
     #[cfg(feature = "plugins")]
     all.push(Entry {
-        name: "plugins",
+        name: plugins::ID,
         build: plugins::register,
     });
     all

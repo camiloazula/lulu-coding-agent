@@ -51,6 +51,10 @@ pub use source::{Source, DEFAULT_REGISTRY};
 pub use status::{list_table, state_of, status_rows, PluginState};
 pub use trust::{content_hash, hash_pinned, switch_key, trust_key, PinWatch};
 
+/// The name this capability registers under: what its
+/// [`capabilities_core::Capability::name`] returns.
+pub const ID: &str = "plugins";
+
 #[must_use]
 pub fn register() -> Arc<dyn Capability> {
     Arc::new(PluginsCapability::default())

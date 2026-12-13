@@ -33,6 +33,10 @@ pub use trust::{
     off_words, skill_trust_key, switch_key, trust_key, trust_state_from_config, SkillTrustState,
 };
 
+/// The name this capability registers under: what its
+/// [`capabilities_core::Capability::name`] returns.
+pub const ID: &str = "skills";
+
 #[must_use]
 pub fn register() -> Arc<dyn Capability> {
     Arc::new(SkillsCapability::default())

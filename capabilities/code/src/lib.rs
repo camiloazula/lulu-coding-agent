@@ -44,6 +44,10 @@ pub struct CodeCapability {
     backend: Arc<RwLock<Option<Arc<dyn CodeIntelligence>>>>,
 }
 
+/// The name this capability registers under: what its
+/// [`capabilities_core::Capability::name`] returns.
+pub const ID: &str = "code";
+
 #[must_use]
 pub fn register() -> Arc<dyn Capability> {
     Arc::new(CodeCapability::default())
@@ -51,7 +55,7 @@ pub fn register() -> Arc<dyn Capability> {
 
 impl Capability for CodeCapability {
     fn name(&self) -> &'static str {
-        "code"
+        ID
     }
 
     fn description(&self) -> &'static str {

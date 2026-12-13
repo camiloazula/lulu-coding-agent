@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use capabilities_core::{Capability, CapabilityContext, CapabilityKind, ToolResponse};
 use model::Tool;
 use serde::{Deserialize, Serialize};
@@ -48,7 +46,7 @@ pub struct WebFetchCapability;
 
 impl Capability for WebFetchCapability {
     fn name(&self) -> &'static str {
-        "web-fetch-direct"
+        crate::ID
     }
 
     fn kind(&self) -> CapabilityKind {
@@ -70,10 +68,6 @@ impl Capability for WebFetchCapability {
     fn tools(&self) -> Vec<Tool<CapabilityContext>> {
         vec![self.web_fetch_tool()]
     }
-}
-
-pub fn register() -> Arc<dyn Capability> {
-    Arc::new(WebFetchCapability)
 }
 
 /// Arguments for the `web_fetch` tool.

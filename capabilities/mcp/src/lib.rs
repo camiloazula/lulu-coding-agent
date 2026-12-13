@@ -31,7 +31,9 @@ use manager::{McpManager, McpState};
 use server_config::ServerConfig;
 pub use tools::register;
 
-const MCP_CAPABILITY: &str = "mcp";
+/// The name this capability registers under: what its
+/// [`capabilities_core::Capability::name`] returns.
+pub const ID: &str = "mcp";
 const CONFIG_SERVERS: &str = "servers";
 const CONFIG_MAX_IMAGE_BYTES: &str = "max_image_bytes";
 const MAX_DYNAMIC_TOOLS: usize = 128;

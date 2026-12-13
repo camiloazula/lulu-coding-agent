@@ -31,7 +31,7 @@ pub struct CompactionCapability;
 
 impl Capability for CompactionCapability {
     fn name(&self) -> &'static str {
-        "compaction"
+        ID
     }
 
     fn description(&self) -> &'static str {
@@ -50,6 +50,10 @@ impl Capability for CompactionCapability {
         out.provide::<dyn HistoryMaintainer>(Arc::new(CompactionMaintainer));
     }
 }
+
+/// The name this capability registers under: what its
+/// [`capabilities_core::Capability::name`] returns.
+pub const ID: &str = "compaction";
 
 /// Build the compaction capability for the registry.
 #[must_use]

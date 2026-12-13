@@ -18,7 +18,7 @@ use crate::state::WorkspaceContextState;
 /// The owner of the capability's slots in a session's state, and the slot of
 /// the line naming the other checkouts in the working directory, which is
 /// fixed for a turn ([`TurnFrozen`]).
-const STATE_OWNER: &str = "workspace-context";
+const STATE_OWNER: &str = crate::ID;
 const CHECKOUTS_KEY: &str = "other-checkouts";
 
 /// The config key that turns the fallback to the other convention's guide
@@ -34,7 +34,7 @@ const SETTINGS: [CapabilitySetting; 1] = [CapabilitySetting::boolean(
 /// Whether `cfg` has the fallback to the other convention's guide on, as it is
 /// unless the setting says off (`false`, `0`, `"no"`, `"off"`).
 pub(crate) fn fallback_in(cfg: &config::Config) -> bool {
-    !cfg.capability_config_value("workspace-context", GUIDE_FALLBACK)
+    !cfg.capability_config_value(crate::ID, GUIDE_FALLBACK)
         .is_some_and(config::switched_off)
 }
 
@@ -46,7 +46,7 @@ pub struct WorkspaceContextCapability {
 
 impl Capability for WorkspaceContextCapability {
     fn name(&self) -> &'static str {
-        "workspace-context"
+        crate::ID
     }
 
     fn description(&self) -> &'static str {

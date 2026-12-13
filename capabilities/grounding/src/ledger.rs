@@ -183,7 +183,7 @@ pub(super) struct SearchHits {
     pub(super) cut_output: bool,
 }
 
-const STATE_OWNER: &str = "grounding";
+const STATE_OWNER: &str = crate::ID;
 const CARRIED_KEY: &str = "carried-read-spans";
 
 type CarriedStore = std::sync::Arc<std::sync::Mutex<Vec<ReadSpan>>>;

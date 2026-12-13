@@ -19,9 +19,7 @@ use super::images::DEFAULT_MAX_IMAGE_BYTES;
 use super::secrets::{Held, Keyed, Recheck, ServerKeys};
 use super::server_config::{file_uri, parse_server_configs};
 use super::transport::{connect_client, refresh_inventory, run_mcp_on_manager, timeout_call};
-use super::{
-    DiscoveredTool, Inventory, McpCapability, PublishedAlias, ServerConfig, MCP_CAPABILITY,
-};
+use super::{DiscoveredTool, Inventory, McpCapability, PublishedAlias, ServerConfig};
 
 #[derive(Default, Clone)]
 pub(super) struct McpState {
@@ -208,7 +206,7 @@ impl McpManager {
         applied: &config::Config,
     ) -> BTreeMap<String, ServerConfig> {
         let mut servers = parse_server_configs(user);
-        if !user.capability_enabled(MCP_CAPABILITY) {
+        if !user.capability_enabled(crate::ID) {
             return servers;
         }
         // Read from the user's own config, which a project never reaches.
@@ -1021,7 +1019,7 @@ impl McpCapability {
         // The global file holds the user's servers; `cfg`, the session's
         // config, decides the plugins'. Reading the plugin folders is file
         // work too, so it runs beside the file's read, off this task.
-        let servers = if cfg.capability_enabled(MCP_CAPABILITY) {
+        let servers = if cfg.capability_enabled(crate::ID) {
             let manager = self.manager.clone();
             tokio::task::spawn_blocking(move || {
                 load_global().map(|global| manager.server_configs(&global, &cfg))
@@ -1091,7 +1089,7 @@ pub(super) fn configure_mcp_state_applying(
     state_store: Arc<RwLock<McpState>>,
     force: bool,
 ) {
-    if cfg.capability_enabled(MCP_CAPABILITY) {
+    if cfg.capability_enabled(crate::ID) {
         let servers = manager.server_configs(cfg, applied);
         schedule_refresh(manager, state_store, servers, true, force);
     } else {

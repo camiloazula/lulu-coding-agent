@@ -27,7 +27,6 @@ use super::tool_listing::{
 use super::transport::{run_mcp_on_manager, timeout_call};
 use super::{
     DiscoveredTool, McpCapability, PublishedAlias, ServerConfig, CONFIG_SERVERS, MAX_DYNAMIC_TOOLS,
-    MCP_CAPABILITY,
 };
 use tool_macro::{tool, ToolArgs, ToolResult};
 
@@ -432,7 +431,7 @@ pub fn register() -> Arc<McpCapability> {
 
 impl Capability for McpCapability {
     fn name(&self) -> &'static str {
-        MCP_CAPABILITY
+        crate::ID
     }
 
     fn description(&self) -> &'static str {
@@ -447,7 +446,7 @@ impl Capability for McpCapability {
     }
 
     fn configure(&self, cfg: &config::Config) {
-        if !cfg.capability_enabled(MCP_CAPABILITY) {
+        if !cfg.capability_enabled(crate::ID) {
             // Clearing state and cancelling discovery are immediate; any MCP
             // client shutdown runs on the capability's background runtime.
             configure_mcp_state_applying(cfg, cfg, self.manager.clone(), self.state.clone(), false);

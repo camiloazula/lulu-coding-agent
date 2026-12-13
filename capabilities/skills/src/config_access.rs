@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::folders::same_folder;
 
-const CAPABILITY_ID: &str = "skills";
+const CAPABILITY_ID: &str = crate::ID;
 const TRUST_MODE_KEY: &str = "trust_project_skills";
 const TRUSTED_PINS_KEY: &str = "trusted";
 const OFF_KEY: &str = "off";

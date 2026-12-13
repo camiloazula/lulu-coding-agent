@@ -57,6 +57,17 @@ pub fn project_language_summary(workspace_dirs: &[PathBuf]) -> Option<String> {
         .map(|data| data.summary_line())
 }
 
+/// The name this capability registers under: what its
+/// [`capabilities_core::Capability::name`] returns.
+/// The sandbox's settings are saved under the same name.
+pub const ID: &str = capabilities_core::sandbox::CAPABILITY;
+
+/// Build the io capability for the registry, on the process's folder.
+#[must_use]
+pub fn register() -> Arc<dyn Capability> {
+    Arc::new(LocalIo::new())
+}
+
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -141,7 +152,7 @@ impl Default for LocalIo {
 
 impl Capability for LocalIo {
     fn name(&self) -> &'static str {
-        "io-local"
+        ID
     }
 
     fn kind(&self) -> CapabilityKind {

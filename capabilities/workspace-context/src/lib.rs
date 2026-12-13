@@ -54,6 +54,10 @@ mod state;
 pub use capability::WorkspaceContextCapability;
 pub use context::{branch_of, git_branch};
 
+/// The name this capability registers under: what its
+/// [`capabilities_core::Capability::name`] returns.
+pub const ID: &str = "workspace-context";
+
 /// Build the workspace-context capability for the registry.
 #[must_use]
 pub fn register() -> Arc<dyn Capability> {

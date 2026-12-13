@@ -19,7 +19,7 @@ pub struct RedactionCapability {}
 
 impl Capability for RedactionCapability {
     fn name(&self) -> &'static str {
-        "redaction"
+        ID
     }
 
     fn kind(&self) -> CapabilityKind {
@@ -80,10 +80,14 @@ impl ToolResultHooks for RedactionCapability {
 /// `thinking` seeds their process-global state).
 pub fn configure_from(cfg: &config::Config) {
     redaction::set_options(redaction::Options {
-        entropy: cfg.capability_config_str("redaction", "entropy", "false") == "true",
-        phone: cfg.capability_config_str("redaction", "phone", "false") == "true",
+        entropy: cfg.capability_config_str(ID, "entropy", "false") == "true",
+        phone: cfg.capability_config_str(ID, "phone", "false") == "true",
     });
 }
+
+/// The name this capability registers under: what its
+/// [`capabilities_core::Capability::name`] returns.
+pub const ID: &str = "redaction";
 
 /// Build the redaction capability for the registry.
 #[must_use]

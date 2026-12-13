@@ -30,7 +30,19 @@ mod golden_schemas;
 mod ssrf;
 mod tools;
 
-pub use tools::{register, WebFetchCapability, WebFetchData};
+use std::sync::Arc;
+
+use capabilities_core::Capability;
+
+pub use tools::{WebFetchCapability, WebFetchData};
+
+/// The name this capability registers under: what its
+/// [`capabilities_core::Capability::name`] returns.
+pub const ID: &str = "web-fetch-direct";
+
+pub fn register() -> Arc<dyn Capability> {
+    Arc::new(WebFetchCapability)
+}
 
 #[cfg(test)]
 use capabilities_core::ToolResponse;

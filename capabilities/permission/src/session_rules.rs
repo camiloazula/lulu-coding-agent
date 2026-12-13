@@ -11,7 +11,7 @@ use capabilities_core::{CapabilityContext, SessionRule};
 use model::RiskFinding;
 use serde_json::Value;
 
-const STATE_OWNER: &str = "permission";
+const STATE_OWNER: &str = crate::ID;
 const RULES_KEY: &str = "session_rules";
 
 type Rules = RwLock<HashSet<SessionRule>>;

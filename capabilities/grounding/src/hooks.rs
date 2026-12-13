@@ -35,7 +35,7 @@ use super::{truncate, GroundingCapability, MAX_LISTED_READS, MAX_TARGET_LEN};
 
 impl Capability for GroundingCapability {
     fn name(&self) -> &'static str {
-        "grounding"
+        crate::ID
     }
 
     fn description(&self) -> &'static str {

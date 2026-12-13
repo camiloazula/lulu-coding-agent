@@ -42,7 +42,7 @@ use crate::guides::{
     find_in, is_guide, nested_guides, owner, real_place, spelled, Folder, RootGuide, Rules,
 };
 
-const OWNER: &str = "workspace-context";
+const OWNER: &str = crate::ID;
 const GUIDES_READ: &str = "guides_read";
 
 /// The guide files this session has read, by their real paths. Kept in the

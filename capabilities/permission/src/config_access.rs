@@ -2,7 +2,7 @@
 
 use crate::Mode;
 
-const CAPABILITY_ID: &str = "permission";
+const CAPABILITY_ID: &str = crate::ID;
 const MODE_KEY: &str = "mode";
 
 /// Permission-specific configuration access layered over

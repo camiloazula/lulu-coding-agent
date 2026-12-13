@@ -31,7 +31,7 @@ use super::r11::norm_at;
 use super::shell_looked::{shell_looked, Looked};
 use super::shell_search::parse_search;
 
-const STATE_OWNER: &str = "grounding";
+const STATE_OWNER: &str = crate::ID;
 const SHOWN_KEY: &str = "shown-lines";
 
 /// How far a cited range may reach past the lines shown, and how wide a gap
