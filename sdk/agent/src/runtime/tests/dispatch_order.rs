@@ -13,6 +13,7 @@ mod boundaries;
 mod context;
 mod gate_args;
 mod gates;
+mod hook_context;
 mod hooks;
 mod slash;
 mod slash_panics;
