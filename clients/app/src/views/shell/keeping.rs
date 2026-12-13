@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use gpui_kit::{Context, Task};
 
 use super::{Env, Shell, KEEP_AFTER};
-use crate::views::Tab;
+use crate::views::{SessionView, Tab};
 use crate::window_state::WindowState;
 
 /// The window's kept state, and when it is written next.
@@ -87,6 +87,51 @@ impl Keeper {
             }
             self.kept = state;
         }
+    }
+}
+
+impl Shell {
+    /// Keep the window's state a moment from now (changes come in bursts).
+    pub(super) fn keep_soon(&mut self, cx: &mut Context<Self>) {
+        self.keeper.soon(self.env.as_ref(), cx);
+    }
+
+    /// Write the window's state: its size, the pane's width, the sidebar, the
+    /// workspaces, which of them are collapsed and whether Pinned is.
+    pub fn keep_now(&mut self, cx: &mut Context<Self>) {
+        let Some(path) = self.env.as_ref().and_then(|env| env.state_path.clone()) else {
+            return;
+        };
+        let front = self.sessions.front().map(|ws| ws.read(cx));
+        let kept = self.keeper.kept();
+        let pane_width = front.map(SessionView::pane_width).or(kept.pane_width);
+        let (pane_open, pane_tab) = front.map_or((kept.pane_open, kept.pane_tab), |ws| {
+            (ws.pane_open(), ws.pane_tab())
+        });
+        let state = WindowState {
+            size: self.keeper.size(),
+            pane_width,
+            pane_open,
+            pane_tab,
+            sidebar_hidden: self.dock.is_hidden(),
+            sidebar_width: self.dock.kept_width(),
+            workspaces: self
+                .lists
+                .groups
+                .iter()
+                .map(|group| group.path.clone())
+                .collect(),
+            collapsed: self
+                .lists
+                .groups
+                .iter()
+                .filter(|group| group.collapsed)
+                .map(|group| group.path.clone())
+                .collect(),
+            pinned_collapsed: self.lists.pinned_collapsed(),
+            group_by: self.lists.group_by(),
+        };
+        self.keeper.write(state, path, self.env.as_ref());
     }
 }
 

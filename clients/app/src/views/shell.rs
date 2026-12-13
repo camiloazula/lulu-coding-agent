@@ -47,7 +47,7 @@ use keeping::Keeper;
 pub use lists::SessionLists;
 pub(super) use menu_layer::layer as menu_layer;
 pub use open::OpenSessions;
-use open::{Glance, OpenSession, Resume, Starting};
+use open::{Glance, Resume, Starting};
 pub use project::ProjectDialog;
 pub use recent::FrontHistory;
 pub use row_menu::RowMenus;
@@ -76,7 +76,7 @@ use gpui_kit::{
 };
 
 use self::search::Search;
-use super::{settings, sidebar, Link, SessionView};
+use super::{sidebar, Link, SessionView};
 use crate::bridge::Bridge;
 use crate::clock::Clock;
 use crate::directory::{self, Group};
@@ -84,7 +84,7 @@ use crate::fleet::{Fleet, Started};
 use crate::keymap::{Act, Do};
 use crate::notify::{self, Action, Poster};
 use crate::project_dialog::Draft;
-use crate::sessions::{self, SessionRow, Tree};
+use crate::sessions::SessionRow;
 use crate::settings::Saver;
 use crate::window_state::WindowState;
 
@@ -94,8 +94,6 @@ use crate::window_state::WindowState;
 /// `~/.lulu/logs`.
 pub(crate) const POINTER_LOG: &str = "lulu_app::pointer";
 
-/// How often the sidebar reads each workspace's branch again.
-const BRANCH_EVERY: Duration = Duration::from_secs(5);
 /// The light on a running session's title moves a letter at each tick (80 ms);
 /// after it has crossed the title it rests this many ticks and one more (see
 /// `glint::head`), about three seconds, before it sweeps the title again.
@@ -415,20 +413,6 @@ impl Shell {
         &self.dock
     }
 
-    /// Put the workspace at `from` where the one at `to` is, the ones
-    /// between moving over by one. The open sessions' places follow it; an
-    /// agent on its way is named by its folder, not its place.
-    pub fn move_workspace(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
-        let Some(place) = self.lists.move_group(from, to) else {
-            return;
-        };
-        for slot in &mut self.sessions.open {
-            slot.group = place(slot.group);
-        }
-        self.keep_soon(cx);
-        cx.notify();
-    }
-
     /// The keyboard is on something the sidebar draws: a row, its search, or
     /// a row's title being edited.
     fn keyboard_in_sidebar(&self, window: &Window, cx: &App) -> bool {
@@ -536,196 +520,7 @@ impl Shell {
             .collect()
     }
 
-    /// `▸ N more` or `▾ Show fewer`: the workspace at `at` lists every session,
-    /// or the newest few. Not kept between launches.
-    pub fn toggle_fold(&mut self, at: usize, cx: &mut Context<Self>) {
-        if self.lists.toggle_fold(at) {
-            cx.notify();
-        }
-    }
-
-    /// The workspace at `at` collapses to its header (its rows and its fold
-    /// row are not drawn), or opens again. Kept between launches.
-    pub fn toggle_collapse(&mut self, at: usize, cx: &mut Context<Self>) {
-        if self.lists.toggle_collapse(at) {
-            self.keep_soon(cx);
-            cx.notify();
-        }
-    }
-
-    /// Collapse the workspace at `at` to its header, or open it again, as the
-    /// keyboard's `←` and `→` on its header do; nothing when it is so already.
-    pub fn set_collapsed(&mut self, at: usize, collapsed: bool, cx: &mut Context<Self>) {
-        if self.lists.set_collapsed(at, collapsed) {
-            self.keep_soon(cx);
-            cx.notify();
-        }
-    }
-
-    /// The Pinned section collapses to its heading, or opens again. Kept
-    /// between launches.
-    pub fn toggle_pinned_collapse(&mut self, cx: &mut Context<Self>) {
-        self.lists.toggle_pinned_collapse();
-        self.keep_soon(cx);
-        cx.notify();
-    }
-
-    /// Collapse the Pinned section, or open it, as `←` and `→` on its heading
-    /// do; nothing when it is so already.
-    pub fn set_pinned_collapsed(&mut self, collapsed: bool, cx: &mut Context<Self>) {
-        if self.lists.set_pinned_collapsed(collapsed) {
-            self.keep_soon(cx);
-            cx.notify();
-        }
-    }
-
-    /// `▸ N more` or `▾ Show fewer` on a day group of the By time view. Not
-    /// kept between launches.
-    pub fn toggle_day(&mut self, age: sessions::Age, cx: &mut Context<Self>) {
-        self.lists.toggle_day(age);
-        cx.notify();
-    }
-
     // -- opening sessions -----------------------------------------------
-
-    /// Take `ws` as an open session, listed under `path`, and bring it to the
-    /// front.
-    pub fn adopt(
-        &mut self,
-        ws: Entity<SessionView>,
-        path: PathBuf,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> usize {
-        let group = self.lists.group_index(&path, self.env.as_ref());
-        let key = self.sessions.next_key();
-        let weak = cx.weak_entity();
-        let pane = self.keeper.kept_pane_width();
-        // The first session of a launch gets the pane as it was left; those
-        // that come later start with it closed.
-        let restore = self.keeper.take_pane();
-        // ...and a workspace collapsed at the last quit stays so, even when
-        // the session this launch opens in front is in it, as does Pinned.
-        let launch_collapse = restore.is_some().then(|| {
-            (
-                self.lists.groups[group].collapsed,
-                self.lists.pinned_collapsed(),
-            )
-        });
-        ws.update(cx, |ws, cx| {
-            ws.in_window.set_shell(weak);
-            if let Some(width) = pane {
-                ws.set_pane_width(width, cx);
-            }
-            if let Some((open, tab)) = restore {
-                ws.restore_pane(open, tab, cx);
-            }
-        });
-        let last = Glance::of(ws.read(cx));
-        // A session whose folder is a worktree under its workspace's.
-        let tree = Some(ws.read(cx).folder())
-            .filter(|folder| agent::worktree::belongs_to(folder, &path))
-            .and_then(Tree::of);
-        let watch = cx.observe(&ws, move |shell, _, cx| shell.changed(key, cx));
-        self.sessions.open.push(OpenSession {
-            key,
-            ws,
-            group,
-            tree,
-            last,
-            glow: None,
-            opened: self.clock.stamp(),
-            _watch: watch,
-        });
-        let at = self.sessions.open.len() - 1;
-        self.switch_to(at, window, cx);
-        if let Some((collapsed, pinned)) = launch_collapse {
-            self.lists.groups[group].collapsed = collapsed;
-            self.lists.set_pinned_collapsed(pinned);
-        }
-        self.refresh_groups(cx);
-        self.refresh_git(cx);
-        self.keep_soon(cx);
-        at
-    }
-
-    /// Take the session the app starts with: adopted, and given its starters.
-    pub fn adopt_first(
-        &mut self,
-        ws: Entity<SessionView>,
-        path: PathBuf,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.adopt(ws.clone(), path.clone(), window, cx);
-        self.gather_starters(&ws, path, cx);
-    }
-
-    /// Bring the open session `at` to the front.
-    pub fn switch_to(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if at >= self.sessions.open.len() {
-            return;
-        }
-        // A session chosen closes the floating sidebar it was chosen from.
-        self.dock.close_float();
-        self.sessions.set_front(at);
-        if !self.history.is_cycling() {
-            self.history.touch(self.sessions.open[at].key);
-        }
-        // The session in front always has its row in sight: a fold that hides
-        // it opens (until it is folded again; it is not kept), and so does the
-        // collapse of its workspace, a session not saved yet included, or of
-        // Pinned for a pinned one, whose row is there.
-        let id = self.sessions.open[at].ws.read(cx).current.clone();
-        if let Some(id) = &id {
-            self.unfold_for(id, cx);
-        }
-        let pinned = id.is_some_and(|id| self.lists.is_pinned(&id));
-        if !self.lists.time_shown() && !pinned {
-            self.lists.reveal_group(self.sessions.open[at].group);
-        }
-        self.keep_soon(cx);
-        self.keyboard.give_back();
-        self.sync_looking(cx);
-        // What was saved while this session was behind: its tray follows.
-        if let Some(env) = &self.env {
-            let config = env
-                .saver
-                .config_in(&self.lists.groups[self.sessions.open[at].group].key);
-            self.sessions.open[at].ws.update(cx, |ws, cx| {
-                ws.facts.set_config(config);
-                cx.notify();
-            });
-        }
-        let key = self.sessions.open[at].key;
-        self.withdraw(key, cx);
-        // The session just left may be waiting on you, and no one is looking.
-        self.announce_waiting(cx);
-        if let Some(link) = self.sessions.open[at].ws.read(cx).link().cloned() {
-            let weak = self.sessions.open[at].ws.downgrade();
-            settings::register(&link, weak, cx);
-        }
-        let _ = window;
-        cx.notify();
-    }
-
-    /// Everything about the session `key` that was announced is taken back:
-    /// the person is looking at it.
-    fn withdraw(&mut self, key: u64, cx: &mut Context<Self>) {
-        if self.announcements.withdraw(key, cx) {
-            cx.notify();
-        }
-    }
-
-    fn sync_looking(&mut self, cx: &mut Context<Self>) {
-        for (at, slot) in self.sessions.open.iter().enumerate() {
-            let looking = at == self.sessions.front_index() && self.window_in_front();
-            slot.ws.update(cx, |ws, cx| ws.set_looking(looking, cx));
-        }
-        // The running line follows the session in front.
-        let front = self.sessions.front().cloned();
-        self.views.follow(front, cx);
-    }
 
     /// The views that follow the session in front.
     #[must_use]
@@ -759,13 +554,6 @@ impl Shell {
         }
     }
 
-    /// A session in the folder `path`, new: the one already there if it is
-    /// empty (outside a worktree, with nothing written in its composer), else
-    /// a fresh agent.
-    pub fn new_session(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        self.begin_session(path, None, window, cx);
-    }
-
     /// Open another folder as a project (`⌘O`, the sidebar's Open project…):
     /// the project dialog (`project.rs`) in its Open mode, with no folder
     /// chosen and the keyboard on Choose…, so the way to a project of one
@@ -778,22 +566,6 @@ impl Shell {
         } else {
             self.open_project_dialog(Draft::opening(), window, cx);
         }
-    }
-
-    /// Add `path` to the sidebar and put a session in it in front.
-    pub fn open_workspace(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        let group = self.lists.group_index(&path, self.env.as_ref());
-        self.refresh_groups(cx);
-        let there = self
-            .sessions
-            .open
-            .iter()
-            .position(|slot| slot.group == group);
-        match there {
-            Some(at) => self.switch_to(at, window, cx),
-            None => self.new_session(path, window, cx),
-        }
-        self.keep_soon(cx);
     }
 
     fn say(&mut self, text: &str, cx: &mut Context<Self>) {
@@ -920,156 +692,7 @@ impl Shell {
 
     // -- the sidebar's lists --------------------------------------------
 
-    /// Read each workspace's saved sessions and branch again, off the
-    /// window's thread. The archived sessions are read too, but only while the
-    /// Archived view is shown (the only thing that draws them): they cost a
-    /// read of the store of their own.
-    pub fn refresh_groups(&mut self, cx: &mut Context<Self>) {
-        self.name_groups();
-        let Some(env) = self.env.clone() else {
-            return;
-        };
-        self.lists.read(false, &env, self.clock, cx);
-        if self.lists.archived_shown() {
-            self.lists.read(true, &env, self.clock, cx);
-        }
-        self.refresh_branches(cx);
-    }
-
-    /// The worktree at `folder` is on `branch` (none when `HEAD` is detached or
-    /// the folder is gone): the sessions in it say so.
-    pub fn set_tree_branch(
-        &mut self,
-        folder: &Path,
-        branch: Option<String>,
-        cx: &mut Context<Self>,
-    ) {
-        let open = self
-            .sessions
-            .open
-            .iter_mut()
-            .filter_map(|slot| slot.tree.as_mut());
-        if self.lists.set_tree_branch(open, folder, branch) {
-            cx.notify();
-        }
-    }
-
-    /// Read each workspace's branch, and each worktree's, as the
-    /// workspace-context capability does.
-    fn refresh_branches(&self, cx: &mut Context<Self>) {
-        let Some(env) = self.env.clone() else {
-            return;
-        };
-        let open = self
-            .sessions
-            .open
-            .iter()
-            .filter_map(|slot| slot.tree.as_ref());
-        self.lists.refresh_branches(open, &env, cx);
-    }
-
     // -- pins --------------------------------------------------------------
-
-    /// Pin the saved session `id` (`pinned`), or take its pin off: the row
-    /// moves at once, and the lists are read again once the pin is made (see
-    /// [`pinning`]).
-    pub fn pin_session(&mut self, id: &str, pinned: bool, cx: &mut Context<Self>) {
-        pinning::mark(&mut self.lists.groups, id, pinned);
-        self.share_pins(cx);
-        cx.notify();
-        let Some(env) = self.env.clone() else {
-            return;
-        };
-        pinning::write(id, pinned, &env, cx);
-    }
-
-    /// The palette's Pin and Unpin: the session in front, or, with nothing
-    /// saved yet, the SDK's words to send a message first.
-    pub fn pin_front(&mut self, pinned: bool, cx: &mut Context<Self>) {
-        let id = self
-            .sessions
-            .front()
-            .and_then(|ws| ws.read(cx).current.clone());
-        match id {
-            Some(id) => self.pin_session(&id, pinned, cx),
-            None => self.say(agent::present::PIN_NOTHING_SAVED, cx),
-        }
-    }
-
-    /// Hand each open session whether it is pinned, as the lists say now:
-    /// what its palette offers (Pin, Unpin, or nothing before it is saved).
-    pub(super) fn share_pins(&self, cx: &mut Context<Self>) {
-        for slot in &self.sessions.open {
-            let id = slot.ws.read(cx).current.clone();
-            let pinned = id.and_then(|id| self.lists.pin_state(&id));
-            slot.ws.update(cx, |ws, cx| ws.set_pinned(pinned, cx));
-        }
-    }
-
-    /// Move the tray of each session whose agent rebuilt in the background
-    /// from a config the Settings sheet saved (`Saver::land`).
-    fn watch_reloads(&mut self, cx: &mut Context<Self>) {
-        let Some(env) = &self.env else {
-            return;
-        };
-        let (tx, mut rx) = crate::bridge::channel();
-        env.saver.landed_to(tx);
-        cx.spawn(async move |this, cx| {
-            use futures::StreamExt as _;
-            while let Some(landed) = rx.next().await {
-                if this
-                    .update(cx, |shell, cx| shell.landed(landed, cx))
-                    .is_err()
-                {
-                    break;
-                }
-            }
-        })
-        .detach();
-    }
-
-    /// An agent answered a reload of the config: when it took it, its
-    /// session's tray follows, with the renames, as the front session's does.
-    fn landed(&mut self, landed: crate::settings::Landed, cx: &mut Context<Self>) {
-        let Ok(model) = landed.answer else {
-            return;
-        };
-        for slot in &self.sessions.open {
-            let same = slot
-                .ws
-                .read(cx)
-                .link()
-                .is_some_and(|link| link.op_tx.same_channel(&landed.op_tx));
-            if same {
-                let (config, renames, model) =
-                    (landed.config.clone(), landed.renames.clone(), model.clone());
-                slot.ws.update(cx, |ws, cx| {
-                    ws.facts.reloaded(config, &renames, model);
-                    ws.check_provider(cx);
-                    cx.notify();
-                });
-            }
-        }
-    }
-
-    /// Keep the branches live while the app runs.
-    fn watch_branches(&mut self, cx: &mut Context<Self>) {
-        if self.env.is_none() {
-            return;
-        }
-        cx.spawn(async move |this, cx| loop {
-            cx.background_executor().timer(BRANCH_EVERY).await;
-            let more = this.update(cx, |shell, cx| {
-                if shell.window_in_front() {
-                    shell.refresh_branches(cx);
-                }
-            });
-            if more.is_err() {
-                break;
-            }
-        })
-        .detach();
-    }
 
     /// What the window writes before it draws, in this order: the count of
     /// its draws, the sidebar's width, the keyboard taken back from where it
@@ -1119,11 +742,6 @@ impl Shell {
 
     // -- what is kept between launches ------------------------------------
 
-    /// Keep the window's state a moment from now (changes come in bursts).
-    fn keep_soon(&mut self, cx: &mut Context<Self>) {
-        self.keeper.soon(self.env.as_ref(), cx);
-    }
-
     /// Log a press or a release that lands on the window's top rows, with what
     /// decides whether it is heard: a drag the window holds, the keyboard as
     /// the last input (no hover then), a top row's press still held, and
@@ -1149,44 +767,6 @@ impl Shell {
             sidebar_hidden = self.dock.is_hidden(),
             "{what} on a top row"
         );
-    }
-
-    /// Write the window's state: its size, the pane's width, the sidebar, the
-    /// workspaces, which of them are collapsed and whether Pinned is.
-    pub fn keep_now(&mut self, cx: &mut Context<Self>) {
-        let Some(path) = self.env.as_ref().and_then(|env| env.state_path.clone()) else {
-            return;
-        };
-        let front = self.sessions.front().map(|ws| ws.read(cx));
-        let kept = self.keeper.kept();
-        let pane_width = front.map(SessionView::pane_width).or(kept.pane_width);
-        let (pane_open, pane_tab) = front.map_or((kept.pane_open, kept.pane_tab), |ws| {
-            (ws.pane_open(), ws.pane_tab())
-        });
-        let state = WindowState {
-            size: self.keeper.size(),
-            pane_width,
-            pane_open,
-            pane_tab,
-            sidebar_hidden: self.dock.is_hidden(),
-            sidebar_width: self.dock.kept_width(),
-            workspaces: self
-                .lists
-                .groups
-                .iter()
-                .map(|group| group.path.clone())
-                .collect(),
-            collapsed: self
-                .lists
-                .groups
-                .iter()
-                .filter(|group| group.collapsed)
-                .map(|group| group.path.clone())
-                .collect(),
-            pinned_collapsed: self.lists.pinned_collapsed(),
-            group_by: self.lists.group_by(),
-        };
-        self.keeper.write(state, path, self.env.as_ref());
     }
 }
 

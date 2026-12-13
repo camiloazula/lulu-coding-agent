@@ -10,6 +10,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use agent::capabilities_core::SessionMeta;
 use gpui_kit::Context;
@@ -19,6 +20,9 @@ use crate::clock::{Clock, Zone};
 use crate::directory::{self, Group, GroupBy, View};
 use crate::sessions::{self, SessionRow, Tree};
 use crate::window_state::WindowState;
+
+/// How often the sidebar reads each workspace's branch again.
+const BRANCH_EVERY: Duration = Duration::from_secs(5);
 
 /// What the window lists in the sidebar, and how.
 pub struct SessionLists {
@@ -502,6 +506,175 @@ impl SessionLists {
                 });
             })
             .detach();
+        }
+    }
+}
+
+impl Shell {
+    /// Put the workspace at `from` where the one at `to` is, the ones
+    /// between moving over by one. The open sessions' places follow it; an
+    /// agent on its way is named by its folder, not its place.
+    pub fn move_workspace(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
+        let Some(place) = self.lists.move_group(from, to) else {
+            return;
+        };
+        for slot in &mut self.sessions.open {
+            slot.group = place(slot.group);
+        }
+        self.keep_soon(cx);
+        cx.notify();
+    }
+
+    /// `▸ N more` or `▾ Show fewer`: the workspace at `at` lists every session,
+    /// or the newest few. Not kept between launches.
+    pub fn toggle_fold(&mut self, at: usize, cx: &mut Context<Self>) {
+        if self.lists.toggle_fold(at) {
+            cx.notify();
+        }
+    }
+
+    /// The workspace at `at` collapses to its header (its rows and its fold
+    /// row are not drawn), or opens again. Kept between launches.
+    pub fn toggle_collapse(&mut self, at: usize, cx: &mut Context<Self>) {
+        if self.lists.toggle_collapse(at) {
+            self.keep_soon(cx);
+            cx.notify();
+        }
+    }
+
+    /// Collapse the workspace at `at` to its header, or open it again, as the
+    /// keyboard's `←` and `→` on its header do; nothing when it is so already.
+    pub fn set_collapsed(&mut self, at: usize, collapsed: bool, cx: &mut Context<Self>) {
+        if self.lists.set_collapsed(at, collapsed) {
+            self.keep_soon(cx);
+            cx.notify();
+        }
+    }
+
+    /// The Pinned section collapses to its heading, or opens again. Kept
+    /// between launches.
+    pub fn toggle_pinned_collapse(&mut self, cx: &mut Context<Self>) {
+        self.lists.toggle_pinned_collapse();
+        self.keep_soon(cx);
+        cx.notify();
+    }
+
+    /// Collapse the Pinned section, or open it, as `←` and `→` on its heading
+    /// do; nothing when it is so already.
+    pub fn set_pinned_collapsed(&mut self, collapsed: bool, cx: &mut Context<Self>) {
+        if self.lists.set_pinned_collapsed(collapsed) {
+            self.keep_soon(cx);
+            cx.notify();
+        }
+    }
+
+    /// `▸ N more` or `▾ Show fewer` on a day group of the By time view. Not
+    /// kept between launches.
+    pub fn toggle_day(&mut self, age: sessions::Age, cx: &mut Context<Self>) {
+        self.lists.toggle_day(age);
+        cx.notify();
+    }
+
+    /// Read each workspace's saved sessions and branch again, off the
+    /// window's thread. The archived sessions are read too, but only while the
+    /// Archived view is shown (the only thing that draws them): they cost a
+    /// read of the store of their own.
+    pub fn refresh_groups(&mut self, cx: &mut Context<Self>) {
+        self.name_groups();
+        let Some(env) = self.env.clone() else {
+            return;
+        };
+        self.lists.read(false, &env, self.clock, cx);
+        if self.lists.archived_shown() {
+            self.lists.read(true, &env, self.clock, cx);
+        }
+        self.refresh_branches(cx);
+    }
+
+    /// The worktree at `folder` is on `branch` (none when `HEAD` is detached or
+    /// the folder is gone): the sessions in it say so.
+    pub fn set_tree_branch(
+        &mut self,
+        folder: &Path,
+        branch: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let open = self
+            .sessions
+            .open
+            .iter_mut()
+            .filter_map(|slot| slot.tree.as_mut());
+        if self.lists.set_tree_branch(open, folder, branch) {
+            cx.notify();
+        }
+    }
+
+    /// Read each workspace's branch, and each worktree's, as the
+    /// workspace-context capability does.
+    pub(super) fn refresh_branches(&self, cx: &mut Context<Self>) {
+        let Some(env) = self.env.clone() else {
+            return;
+        };
+        let open = self
+            .sessions
+            .open
+            .iter()
+            .filter_map(|slot| slot.tree.as_ref());
+        self.lists.refresh_branches(open, &env, cx);
+    }
+
+    /// Keep the branches live while the app runs.
+    pub(super) fn watch_branches(&mut self, cx: &mut Context<Self>) {
+        if self.env.is_none() {
+            return;
+        }
+        cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(BRANCH_EVERY).await;
+            let more = this.update(cx, |shell, cx| {
+                if shell.window_in_front() {
+                    shell.refresh_branches(cx);
+                }
+            });
+            if more.is_err() {
+                break;
+            }
+        })
+        .detach();
+    }
+
+    /// Pin the saved session `id` (`pinned`), or take its pin off: the row
+    /// moves at once, and the lists are read again once the pin is made (see
+    /// [`pinning`]).
+    pub fn pin_session(&mut self, id: &str, pinned: bool, cx: &mut Context<Self>) {
+        pinning::mark(&mut self.lists.groups, id, pinned);
+        self.share_pins(cx);
+        cx.notify();
+        let Some(env) = self.env.clone() else {
+            return;
+        };
+        pinning::write(id, pinned, &env, cx);
+    }
+
+    /// The palette's Pin and Unpin: the session in front, or, with nothing
+    /// saved yet, the SDK's words to send a message first.
+    pub fn pin_front(&mut self, pinned: bool, cx: &mut Context<Self>) {
+        let id = self
+            .sessions
+            .front()
+            .and_then(|ws| ws.read(cx).current.clone());
+        match id {
+            Some(id) => self.pin_session(&id, pinned, cx),
+            None => self.say(agent::present::PIN_NOTHING_SAVED, cx),
+        }
+    }
+
+    /// Hand each open session whether it is pinned, as the lists say now:
+    /// what its palette offers (Pin, Unpin, or nothing before it is saved).
+    pub(in crate::views) fn share_pins(&self, cx: &mut Context<Self>) {
+        for slot in &self.sessions.open {
+            let id = slot.ws.read(cx).current.clone();
+            let pinned = id.and_then(|id| self.lists.pin_state(&id));
+            slot.ws.update(cx, |ws, cx| ws.set_pinned(pinned, cx));
         }
     }
 }

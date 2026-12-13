@@ -573,6 +573,29 @@ impl Shell {
         }
         self.drop_session(left, window, cx);
     }
+
+    /// A session in the folder `path`, new: the one already there if it is
+    /// empty (outside a worktree, with nothing written in its composer), else
+    /// a fresh agent.
+    pub fn new_session(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.begin_session(path, None, window, cx);
+    }
+
+    /// Add `path` to the sidebar and put a session in it in front.
+    pub fn open_workspace(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let group = self.lists.group_index(&path, self.env.as_ref());
+        self.refresh_groups(cx);
+        let there = self
+            .sessions
+            .open
+            .iter()
+            .position(|slot| slot.group == group);
+        match there {
+            Some(at) => self.switch_to(at, window, cx),
+            None => self.new_session(path, window, cx),
+        }
+        self.keep_soon(cx);
+    }
 }
 
 /// The turn of a saved transcript that holds `find` (any case), as the

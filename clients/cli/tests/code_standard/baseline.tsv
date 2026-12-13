@@ -917,7 +917,6 @@ long-file	clients/app/src/views/settings/kit.rs	1
 long-file	clients/app/src/views/settings/mod.rs	1
 long-file	clients/app/src/views/settings/model_pages.rs	1
 long-file	clients/app/src/views/settings/plugins.rs	1
-long-file	clients/app/src/views/shell.rs	1
 long-file	clients/app/src/views/shell/project.rs	1
 long-file	clients/app/src/views/shell/rows.rs	1
 long-file	clients/app/src/views/sidebar.rs	1
