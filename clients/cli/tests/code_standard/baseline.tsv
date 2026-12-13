@@ -896,8 +896,6 @@ long-file	capabilities/plugins/src/hooks.rs	1
 long-file	capabilities/plugins/src/install.rs	1
 long-file	capabilities/plugins/src/runner.rs	1
 long-file	capabilities/plugins/src/sheet.rs	1
-long-file	capabilities/plugins/tests/ops.rs	1
-long-file	capabilities/plugins/tests/web_search_alias.rs	1
 long-file	capabilities/skills/src/discovery.rs	1
 long-file	capabilities/skills/src/ops.rs	1
 long-file	capabilities/skills/src/tests.rs	1
