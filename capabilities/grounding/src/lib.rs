@@ -9,10 +9,12 @@
 //!
 //! Pieces (all build on a per-run evidence ledger):
 //!
-//! - **R1 — read-before-claim discipline.** [`Capability::instructions`] states
-//!   the rule once; [`Capability::before_request`] re-injects the files read
-//!   this turn and not changed since, every iteration, each read only in part
-//!   with the lines read (`a.rs (lines 1-100, 1162-1211 of 1211)`).
+//! - **R1 — read-before-claim discipline.** [`Capability::instructions`]
+//!   states the rule once;
+//!   [`RequestHooks::before_request`](capabilities_core::RequestHooks::before_request)
+//!   re-injects the files read this turn and not changed since, every
+//!   iteration, each read only in part with the lines read
+//!   (`a.rs (lines 1-100, 1162-1211 of 1211)`).
 //! - **R2 — evidence ledger.** [`Capability::after_tool`] accumulates a
 //!   turn-scoped record of what each call observed (read paths, write/edit
 //!   targets, a command + its exit code + diagnostic).

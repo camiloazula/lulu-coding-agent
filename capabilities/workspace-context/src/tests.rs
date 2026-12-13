@@ -1,5 +1,5 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-use capabilities_core::{Capability, CapabilityContext, TurnHooks};
+use capabilities_core::{Capability, CapabilityContext, RequestHooks, TurnHooks};
 
 use std::path::{Path, PathBuf};
 

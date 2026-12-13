@@ -1,6 +1,6 @@
 //! Conversation tests of markup and markers in what is saved, and of the context breakdown.
 
-use capabilities_core::{Provided, RecoverPoisonedLock};
+use capabilities_core::{Hooks, Provided, RecoverPoisonedLock, RequestHooks};
 
 use super::*;
 
@@ -277,6 +277,16 @@ impl Capability for Inspected {
         out.provide::<dyn HistoryMaintainer>(Arc::new(Inspected));
     }
 
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            request: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl RequestHooks for Inspected {
     async fn before_request(
         &self,
         _ctx: &CapabilityContext,

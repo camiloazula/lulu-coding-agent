@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{
     Capability, CapabilityContext, CapabilityKind, CapabilityResources, CapabilitySetting, Hooks,
-    Instruction, Lifecycle, Provided, RequestEdit, SessionMemory, WorkflowStep,
+    Instruction, Lifecycle, Provided, RequestEdit, RequestHooks, SessionMemory, WorkflowStep,
 };
 use model::Tool;
 
@@ -187,6 +187,17 @@ impl Capability for MemoryCapability {
         vec![crate::lookup::history_lookup_tool(self.inner.clone())]
     }
 
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            request: Some(self),
+            lifecycle: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait]
+impl RequestHooks for MemoryCapability {
     async fn before_request(&self, ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
         let Some(layout) = self.inner.handle.layout(&ctx.session.id) else {
             return;
@@ -201,13 +212,6 @@ impl Capability for MemoryCapability {
         let shown = crate::recall::Shown::of(&ctx.run.id, edit.messages);
         if let Some(block) = recall_block(&workspace_dirs, &layout, entries, &shown).await {
             edit.append_tail_context(&block);
-        }
-    }
-
-    fn hooks(&self) -> Hooks<'_> {
-        Hooks {
-            lifecycle: Some(self),
-            ..Hooks::none()
         }
     }
 }

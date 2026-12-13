@@ -42,9 +42,6 @@ impl Capability for TraitCap {
             lifecycle: Some(self),
         }
     }
-    async fn before_request(&self, _ctx: &CapabilityContext, _edit: &mut RequestEdit<'_>) {
-        panic!("{OLD}");
-    }
     async fn before_tool(
         &self,
         _ctx: &CapabilityContext,

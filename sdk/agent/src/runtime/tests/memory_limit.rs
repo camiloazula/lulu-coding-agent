@@ -3,6 +3,7 @@
 //! it, and a larger request that succeeds forgets it.
 
 use super::*;
+use capabilities_core::RequestHooks;
 
 /// The size above which the scripted server runs out of memory.
 const MEMORY: usize = 15_000;
@@ -310,6 +311,16 @@ impl Capability for GuideAndDeferral {
     fn name(&self) -> &str {
         "guide-and-deferral"
     }
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            request: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl RequestHooks for GuideAndDeferral {
     async fn before_request(&self, _ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
         edit.system_suffix.push_str(&"guide ".repeat(4_000));
         edit.tool_defs.retain(|tool| tool.name != "deferred");

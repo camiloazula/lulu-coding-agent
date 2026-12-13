@@ -8,6 +8,7 @@ use std::sync::atomic::AtomicU32;
 use crate::sent::{RequestSent, Source};
 
 use super::*;
+use capabilities_core::RequestHooks;
 
 /// A capability that adds a block to the system prompt (the same all turn,
 /// or with the secret when `secret`) and one at the end of every request,
@@ -27,6 +28,16 @@ impl Capability for Adds {
         "adds"
     }
 
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            request: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl RequestHooks for Adds {
     async fn before_request(&self, _ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
         let n = self
             .requests

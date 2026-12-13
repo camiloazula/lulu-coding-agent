@@ -3,8 +3,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{
-    Capability, CapabilityContext, CapabilityKind, Hooks, RequestEdit, SlashCmd, SlashCommandSpec,
-    SlashCommands, SlashOutcome, TurnFrozen, TurnHooks,
+    Capability, CapabilityContext, CapabilityKind, Hooks, RequestEdit, RequestHooks, SlashCmd,
+    SlashCommandSpec, SlashCommands, SlashOutcome, TurnFrozen, TurnHooks,
 };
 use model::Tool;
 use serde_json::Value;
@@ -59,6 +59,18 @@ impl Capability for SkillsCapability {
         m
     }
 
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            turn: Some(self),
+            request: Some(self),
+            slash: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait]
+impl RequestHooks for SkillsCapability {
     /// The session's Skills index goes at the end of its system prompt:
     /// its profile names the skill folders, and a session can change it.
     ///
@@ -70,14 +82,6 @@ impl Capability for SkillsCapability {
             presentation::index(self, ctx).unwrap_or_default()
         });
         edit.append_system_context(&index);
-    }
-
-    fn hooks(&self) -> Hooks<'_> {
-        Hooks {
-            turn: Some(self),
-            slash: Some(self),
-            ..Hooks::none()
-        }
     }
 }
 

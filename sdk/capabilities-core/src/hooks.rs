@@ -11,7 +11,7 @@ use async_trait::async_trait;
 use model::{ApprovalDecision, ApprovalProvider, Message, Part, RiskFinding, Role, ToolDef};
 use serde_json::Value;
 
-/// Bounded edit surface handed to [`crate::Capability::before_request`]. It
+/// Bounded edit surface handed to [`crate::RequestHooks::before_request`]. It
 /// exposes the messages, an appendable system-prompt suffix, and the tool list
 /// for *this* request only — never a raw `CompletionRequest` — so a capability
 /// can trim/redact history, inject per-turn guidance, or filter tools. The run

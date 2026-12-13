@@ -3,8 +3,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use capabilities_core::budget::WindowPlan;
 use capabilities_core::{
-    Capability, CapabilityContext, CapabilitySetting, Hooks, Instruction, RequestEdit, StatusRow,
-    ToolGate, TurnAbort, TurnFrozen, TurnHooks,
+    Capability, CapabilityContext, CapabilitySetting, Hooks, Instruction, RequestEdit,
+    RequestHooks, StatusRow, ToolGate, TurnAbort, TurnFrozen, TurnHooks,
 };
 use config::Profile;
 use serde_json::Value;
@@ -181,6 +181,17 @@ impl Capability for WorkspaceContextCapability {
         )]
     }
 
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            turn: Some(self),
+            request: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait]
+impl RequestHooks for WorkspaceContextCapability {
     async fn before_request(&self, ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
         let workspace_dirs = self.state.workspace_dirs_for(ctx);
         let project = self.state.project_for(ctx);
@@ -207,13 +218,6 @@ impl Capability for WorkspaceContextCapability {
         )
         .await;
         edit.append_system_context(&block);
-    }
-
-    fn hooks(&self) -> Hooks<'_> {
-        Hooks {
-            turn: Some(self),
-            ..Hooks::none()
-        }
     }
 }
 
