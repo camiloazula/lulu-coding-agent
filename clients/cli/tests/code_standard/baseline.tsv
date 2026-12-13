@@ -780,7 +780,7 @@ expect-too_many_lines	clients/app/src/views/transcript/step.rs	1
 expect-too_many_lines	clients/app/src/views/tray.rs	1
 expect-too_many_lines	clients/app/tests/fleet_plugins.rs	1
 expect-too_many_lines	clients/app/tests/screenshots/add_menu.rs	1
-expect-too_many_lines	clients/app/tests/screenshots/appearance.rs	1
+expect-too_many_lines	clients/app/tests/screenshots/appearance/picker_keys.rs	1
 expect-too_many_lines	clients/app/tests/screenshots/boards.rs	2
 expect-too_many_lines	clients/app/tests/screenshots/cards.rs	2
 expect-too_many_lines	clients/app/tests/screenshots/closing.rs	1
@@ -943,7 +943,6 @@ long-file	clients/app/src/views/trace/geometry.rs	1
 long-file	clients/app/src/views/trace/mod.rs	1
 long-file	clients/app/src/views/trace/timeline.rs	1
 long-file	clients/app/src/views/transcript/plan.rs	1
-long-file	clients/app/tests/screenshots/appearance.rs	1
 long-file	clients/app/tests/screenshots/boards.rs	1
 long-file	clients/app/tests/screenshots/cards.rs	1
 long-file	clients/app/tests/screenshots/commands.rs	1
