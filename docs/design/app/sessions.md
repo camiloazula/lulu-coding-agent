@@ -182,10 +182,10 @@ What the app adds is running several at once:
   it takes the clock's now and zone, which a held clock fixes at
   `clock::STILL_NOW`, so a board's days do not move)
   and `directory::archivable` the sessions Archive all done takes.
-  `views/shell/recent.rs` keeps the order the open sessions were last in front
-  and `⌃⇥`'s cycle and draws its chooser.
-  `history.rs` is the pure history (entries, cursor, cap, forgetting) and
-  `views/shell/history.rs` is Back and Forward on the shell.
+  `views/shell/recent.rs` keeps the order the open sessions were last in front,
+  `⌃⇥`'s cycle and Back and Forward's walk (`FrontHistory`), and draws the
+  chooser; `history.rs` is the pure history (entries, cursor, cap,
+  forgetting) the walk is.
   `views/shell/archiving.rs` is Archive, Restore, Archive all done and the view:
   the SDK's `archive` and `archive_current` say every outcome, the app closes
   the open session first (the agent is stopped before the mark is set, as

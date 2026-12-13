@@ -2104,7 +2104,7 @@ fn history_button(shell: &Shell, way: Way, t: &Tokens) -> impl IntoElement {
         chrome.icon(),
         way.words(),
         way.words().to_string(),
-        if shell.can_go(way) {
+        if shell.history().can_go(way) {
             Corner::Button
         } else {
             Corner::Dead

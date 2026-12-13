@@ -4568,7 +4568,7 @@ pub(crate) fn ctrl_tab_cycles_the_recent_sessions_across_workspaces(mut cx: Head
     // order with the one reached marked.
     press(&mut cx, handle, "ctrl-tab");
     assert_eq!(rig.front(&mut cx), 3);
-    assert!(cx.update(|cx| rig.shell.read(cx).is_cycling()));
+    assert!(cx.update(|cx| rig.shell.read(cx).history().is_cycling()));
     assert!(has(&mut cx, handle, "recent-overlay"));
     let rows: Vec<(String, String)> = (0..4_usize)
         .map(|at| {
@@ -4654,7 +4654,7 @@ pub(crate) fn ctrl_tab_cycles_the_recent_sessions_across_workspaces(mut cx: Head
     // last in front.
     release(&mut cx);
     assert!(!has(&mut cx, handle, "recent-overlay"));
-    assert!(!cx.update(|cx| rig.shell.read(cx).is_cycling()));
+    assert!(!cx.update(|cx| rig.shell.read(cx).history().is_cycling()));
     assert_eq!(rig.front(&mut cx), 3);
     assert_eq!(recent(&mut cx), [3, 0, 2, 1]);
 
@@ -4688,14 +4688,14 @@ pub(crate) fn ctrl_tab_cycles_the_recent_sessions_across_workspaces(mut cx: Head
     // heard, so the cycle ends as if it had been, and the session reached is
     // the one last in front (and the next click moves the list as ever).
     press(&mut cx, handle, "ctrl-tab");
-    assert!(cx.update(|cx| rig.shell.read(cx).is_cycling()));
+    assert!(cx.update(|cx| rig.shell.read(cx).history().is_cycling()));
     let reached = rig.front(&mut cx);
     cx.update(|cx| {
         rig.shell
             .update(cx, |shell, cx| shell.set_active(false, cx));
     });
     render(&mut cx, handle);
-    assert!(!cx.update(|cx| rig.shell.read(cx).is_cycling()));
+    assert!(!cx.update(|cx| rig.shell.read(cx).history().is_cycling()));
     assert!(!has(&mut cx, handle, "recent-overlay"));
     assert_eq!(recent(&mut cx)[0], reached);
     cx.update(|cx| {
@@ -4734,7 +4734,7 @@ pub(crate) fn ctrl_tab_cycles_the_recent_sessions_across_workspaces(mut cx: Head
     })
     .unwrap();
     render(&mut cx, handle);
-    assert!(cx.update(|cx| rig.shell.read(cx).is_cycling()));
+    assert!(cx.update(|cx| rig.shell.read(cx).history().is_cycling()));
     assert_eq!(front_id(&mut cx), standing, "the same session in front");
     assert_eq!(recent(&mut cx).len(), 3, "out of the list");
     assert!(
@@ -4800,8 +4800,9 @@ pub(crate) fn back_and_forward_walk_the_sessions_that_were_in_front(mut cx: Head
     use lulu_app::history::Way;
     let rig = rig_of_three(&mut cx, 1440.);
     let handle = rig.handle;
-    let can =
-        |cx: &mut HeadlessAppContext, way: Way| cx.update(|cx| rig.shell.read(cx).can_go(way));
+    let can = |cx: &mut HeadlessAppContext, way: Way| {
+        cx.update(|cx| rig.shell.read(cx).history().can_go(way))
+    };
 
     // Two buttons after the sidebar's toggle, in the sidebar's title row,
     // with the window controls' room before them.
@@ -4938,7 +4939,7 @@ pub(crate) fn back_and_forward_walk_the_sessions_that_were_in_front(mut cx: Head
     })
     .unwrap();
     render(&mut cx, handle);
-    assert!(!cx.update(|cx| cycle.shell.read(cx).is_cycling()));
+    assert!(!cx.update(|cx| cycle.shell.read(cx).history().is_cycling()));
     assert_eq!(cycle.front(&mut cx), 1);
     press(&mut cx, handle, "cmd-[");
     assert_eq!(cycle.front(&mut cx), 0, "back to where the cycle began");
@@ -4964,7 +4965,7 @@ pub(crate) fn back_and_forward_walk_the_sessions_that_were_in_front(mut cx: Head
     );
     press(&mut cx, handle, "cmd-[");
     assert_eq!(closing.front(&mut cx), 0);
-    assert!(!cx.update(|cx| closing.shell.read(cx).can_go(Way::Back)));
+    assert!(!cx.update(|cx| closing.shell.read(cx).history().can_go(Way::Back)));
 
     // Closing the session in front: its neighbour comes to the front and
     // Back does not bring it back.
@@ -4981,7 +4982,7 @@ pub(crate) fn back_and_forward_walk_the_sessions_that_were_in_front(mut cx: Head
     .unwrap();
     render(&mut cx, handle);
     assert_eq!(front.front(&mut cx), 0);
-    assert!(!cx.update(|cx| front.shell.read(cx).can_go(Way::Back)));
+    assert!(!cx.update(|cx| front.shell.read(cx).history().can_go(Way::Back)));
     press(&mut cx, handle, "cmd-]");
     assert_eq!(
         cx.update(|cx| front.shell.read(cx).front().cloned()),
@@ -5010,7 +5011,7 @@ pub(crate) fn back_and_forward_walk_the_sessions_that_were_in_front(mut cx: Head
         in_front(&mut cx, 0),
         "the history's session, not coco's neighbour"
     );
-    assert!(!cx.update(|cx| four.shell.read(cx).can_go(Way::Back)));
+    assert!(!cx.update(|cx| four.shell.read(cx).history().can_go(Way::Back)));
     for want in [2, 3, 0] {
         press(&mut cx, handle, "cmd-]");
         assert!(in_front(&mut cx, want), "Forward survives, at {want}");

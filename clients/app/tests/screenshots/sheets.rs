@@ -534,10 +534,15 @@ fn a_sheet_closes_the_windows_transients_first(mut cx: HeadlessAppContext) {
 
     // The chooser of the recent sessions.
     rig.press(&mut cx, "ctrl-tab");
-    cx.update(|cx| assert!(rig.shell.read(cx).is_cycling()));
+    cx.update(|cx| assert!(rig.shell.read(cx).history().is_cycling()));
     rig.press(&mut cx, "cmd-,");
     assert!(rig.settings_up(&mut cx));
-    cx.update(|cx| assert!(!rig.shell.read(cx).is_cycling(), "the chooser went"));
+    cx.update(|cx| {
+        assert!(
+            !rig.shell.read(cx).history().is_cycling(),
+            "the chooser went"
+        );
+    });
     rig.press(&mut cx, "escape");
     assert!(!rig.up(&mut cx));
 

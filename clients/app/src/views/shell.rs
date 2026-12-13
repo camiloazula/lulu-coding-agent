@@ -20,7 +20,6 @@ mod archiving;
 mod arranging;
 mod closing;
 mod git;
-mod history;
 mod pinning;
 mod project;
 mod recent;
@@ -32,6 +31,7 @@ mod trees;
 mod welcome;
 
 pub use arranging::Dock;
+pub use recent::FrontHistory;
 pub(super) use rows::{
     archived_key, group_key, layer as menu_layer, mirror_key, Mirror, Renaming, BACK, NEW_BUTTON,
     PINNED_HEADER, STRIP_PROJECT, STRIP_TITLE, VIEW_MENU,
@@ -67,7 +67,7 @@ use crate::bridge::Bridge;
 use crate::clock::Clock;
 use crate::directory::{self, Group, GroupBy, Open, State};
 use crate::fleet::{Fleet, Started};
-use crate::history::{History, Way};
+use crate::history::Way;
 use crate::keymap::{self, Act, Do};
 use crate::notify::{self, Action, Notice, Poster};
 use crate::platform::Platform;
@@ -253,15 +253,9 @@ pub struct Shell {
     unfolded_days: HashSet<sessions::Age>,
     /// The Pinned section is collapsed to its heading. Kept between launches.
     pinned_collapsed: bool,
-    /// The open sessions by the key of their slot, the one last in front first
-    /// (see [`recent`]).
-    recent: Vec<u64>,
-    /// The sessions that were in front one after the other, by the key of their
-    /// slot, and the one in front: what Back and Forward walk along (see
-    /// [`history`]).
-    history: History<u64>,
-    /// `ctrl-tab` is cycling through [`Self::recent`] and `ctrl` is held.
-    cycling: Option<recent::Cycle>,
+    /// The sessions that were in front, by the keys of their slots (see
+    /// [`recent`]).
+    history: FrontHistory,
     /// Sessions on their way between the lists (being archived or restored):
     /// a list read meanwhile leaves them out, so a row does not come back for
     /// the moment between the read and the change.
@@ -439,9 +433,7 @@ impl Shell {
             group_by: kept.group_by,
             unfolded_days: HashSet::new(),
             pinned_collapsed: kept.pinned_collapsed,
-            recent: Vec::new(),
-            history: History::new(),
-            cycling: None,
+            history: FrontHistory::default(),
             moving: HashSet::new(),
             fence: directory::Fence::default(),
             git: directory::GitMap::new(),
@@ -1278,10 +1270,8 @@ impl Shell {
         // A session chosen closes the floating sidebar it was chosen from.
         self.dock.close_float();
         self.front = at;
-        if self.cycling.is_none() {
-            let key = self.open[at].key;
-            self.touch_recent(key);
-            self.history.visit(key);
+        if !self.history.is_cycling() {
+            self.history.touch(self.open[at].key);
         }
         // The session in front always has its row in sight: a fold that hides
         // it opens (until it is folded again; it is not kept), and so does the
@@ -1798,6 +1788,67 @@ impl Shell {
             }
         }
         true
+    }
+
+    // -- the sessions that were in front --------------------------------
+
+    /// The sessions that were in front.
+    #[must_use]
+    pub fn history(&self) -> &FrontHistory {
+        &self.history
+    }
+
+    /// The keys of the open sessions, in the window's order.
+    fn open_keys(&self) -> Vec<u64> {
+        self.open.iter().map(|slot| slot.key).collect()
+    }
+
+    /// The places of the open sessions in the order they were last in front.
+    #[must_use]
+    pub fn recent_slots(&self) -> Vec<usize> {
+        self.history
+            .keys(&self.open_keys())
+            .into_iter()
+            .filter_map(|key| self.slot_of_key(key))
+            .collect()
+    }
+
+    /// `ctrl-tab` (`by` 1) or `ctrl-shift-tab` (`by` -1): the session `by`
+    /// places along the recent sessions comes to the front, and the chooser is
+    /// up until `ctrl` goes ([`FrontHistory::step`]).
+    pub fn cycle_recent(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_menu(cx);
+        let Some(key) = self.history.step(by, &self.open_keys()) else {
+            return;
+        };
+        if let Some(slot) = self.slot_of_key(key) {
+            self.switch_to(slot, window, cx);
+        }
+        cx.notify();
+    }
+
+    /// `ctrl` was let go, or the window left the front: the chooser closes and
+    /// the session reached is the one last in front.
+    pub(super) fn end_cycle(&mut self, cx: &mut Context<Self>) {
+        if !self.history.end() {
+            return;
+        }
+        if let Some(key) = self.open.get(self.front).map(|slot| slot.key) {
+            self.history.touch(key);
+        }
+        cx.notify();
+    }
+
+    /// Back or Forward: the session one step `way` along the history comes to
+    /// the front ([`FrontHistory::walk`]). Nowhere to go does nothing.
+    pub fn go(&mut self, way: Way, window: &mut Window, cx: &mut Context<Self>) {
+        self.end_cycle(cx);
+        self.close_menu(cx);
+        let reached = self.history.walk(way, &self.open_keys());
+        match reached.and_then(|key| self.slot_of_key(key)) {
+            Some(at) => self.switch_to(at, window, cx),
+            None => cx.notify(),
+        }
     }
 
     /// `⌘1…9`: the session in the sidebar's `n`th place, opened if it is

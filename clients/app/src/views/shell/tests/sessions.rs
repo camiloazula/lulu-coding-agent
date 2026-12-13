@@ -20,8 +20,8 @@ fn adopting_three_sessions_puts_the_last_in_front(cx: &mut TestAppContext) {
         [2, 1, 0],
         "the one last in front first"
     );
-    assert!(opened.read(cx, |shell, _| shell.can_go(Way::Back)));
-    assert!(!opened.read(cx, |shell, _| shell.can_go(Way::Forward)));
+    assert!(opened.read(cx, |shell, _| shell.history().can_go(Way::Back)));
+    assert!(!opened.read(cx, |shell, _| shell.history().can_go(Way::Forward)));
 }
 
 #[gpui::test]
@@ -83,12 +83,12 @@ fn back_and_forward_walk_the_sessions_that_were_in_front(cx: &mut TestAppContext
     };
     assert_eq!(go(Way::Back, cx), Some(1));
     assert_eq!(go(Way::Back, cx), Some(0));
-    assert!(!opened.read(cx, |shell, _| shell.can_go(Way::Back)));
+    assert!(!opened.read(cx, |shell, _| shell.history().can_go(Way::Back)));
     assert_eq!(go(Way::Back, cx), Some(0), "nowhere to go does nothing");
     assert_eq!(go(Way::Forward, cx), Some(1));
     // A session brought to the front drops what was ahead.
     opened.update(cx, |shell, window, cx| shell.switch_to(0, window, cx));
-    assert!(!opened.read(cx, |shell, _| shell.can_go(Way::Forward)));
+    assert!(!opened.read(cx, |shell, _| shell.history().can_go(Way::Forward)));
     assert_eq!(go(Way::Back, cx), Some(1));
     assert_eq!(go(Way::Forward, cx), Some(0));
 }
@@ -98,7 +98,7 @@ fn ctrl_tab_cycles_recent_first_and_lands_on_release(cx: &mut TestAppContext) {
     let opened = window_of(cx, &[&[]], &THREE);
     opened.update(cx, |shell, window, cx| shell.cycle_recent(1, window, cx));
     assert_eq!(opened.front(cx), Some(1));
-    assert!(opened.read(cx, |shell, _| shell.is_cycling()));
+    assert!(opened.read(cx, |shell, _| shell.history().is_cycling()));
     opened.update(cx, |shell, window, cx| shell.cycle_recent(1, window, cx));
     assert_eq!(opened.front(cx), Some(0));
     assert_eq!(
@@ -112,7 +112,7 @@ fn ctrl_tab_cycles_recent_first_and_lands_on_release(cx: &mut TestAppContext) {
     assert_eq!(opened.front(cx), Some(0));
     // Letting `ctrl` go lands there: first in the list, and in the history.
     opened.update(cx, |shell, _, cx| shell.end_cycle(cx));
-    assert!(!opened.read(cx, |shell, _| shell.is_cycling()));
+    assert!(!opened.read(cx, |shell, _| shell.history().is_cycling()));
     assert_eq!(opened.read(cx, |shell, _| shell.recent_slots()), [0, 2, 1]);
     opened.update(cx, |shell, window, cx| shell.go(Way::Back, window, cx));
     assert_eq!(opened.front(cx), Some(2));

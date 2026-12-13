@@ -1,6 +1,8 @@
-//! The recent sessions and `ctrl-tab` (`app.md` §7): the open sessions in the
-//! order they were last in front, the session in front first, and the keys
-//! that cycle through them across workspaces as a window switcher does.
+//! The recent sessions, `ctrl-tab`, Back and Forward (`app.md` §7): the open
+//! sessions in the order they were last in front, the session in front first,
+//! the keys that cycle through them across workspaces as a window switcher
+//! does, and the walk along the sessions that were in front, one after the
+//! other, as a browser walks its pages.
 //!
 //! The first `ctrl-tab` brings the previous session to the front and puts the
 //! chooser up, one row per open session in that order with the one reached
@@ -11,6 +13,14 @@
 //! the chooser, and the session reached becomes the one last in front. While
 //! the cycle runs the list is not rewritten, so passing through a session
 //! does not reorder anything.
+//!
+//! Back and Forward (the keys, the title row's buttons and the mouse's
+//! buttons) walk a [`History`] of slot keys. It is written by
+//! `Shell::switch_to` (every way a session comes to the front goes through
+//! it), by the end of a `ctrl-tab` cycle (which records only where it ends)
+//! and by closing, which forgets the sessions that went. Going moves the
+//! cursor first, so the `switch_to` that follows records nothing: the session
+//! is already the one in front of the history.
 
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -20,6 +30,7 @@ use gpui_kit::{
 };
 
 use super::Shell;
+use crate::history::{History, Way};
 use crate::theme::{space, tokens, Slot, Type as _};
 use crate::views::popover::{overlay, shell, Place};
 use crate::views::sidebar::{slot_icon, state_slot, workspace_label, TITLE_FLOOR};
@@ -30,7 +41,7 @@ const WIDTH: f32 = 420.;
 /// A cycle through the recent sessions, from the first `ctrl-tab` to the
 /// release of `ctrl`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(in crate::views) struct Cycle {
+struct Cycle {
     /// The slots' keys in the order they were last in front, as the cycle
     /// began: what it walks along.
     order: Vec<u64>,
@@ -38,18 +49,38 @@ pub(in crate::views) struct Cycle {
     at: usize,
 }
 
-impl Shell {
-    /// The session whose slot has `key` is in front: first in the list.
-    pub(super) fn touch_recent(&mut self, key: u64) {
+/// The sessions that were in front, by the keys of their slots: in the order
+/// they were last there, and one after the other.
+#[derive(Debug, Default)]
+pub struct FrontHistory {
+    /// The open sessions, the one last in front first.
+    recent: Vec<u64>,
+    /// The sessions that were in front one after the other, and the one in
+    /// front: what Back and Forward walk along.
+    history: History<u64>,
+    /// `ctrl-tab` is cycling through [`Self::recent`] and `ctrl` is held.
+    cycling: Option<Cycle>,
+}
+
+impl FrontHistory {
+    /// The session whose slot has `key` is in front: first in the list, and
+    /// where the history stands.
+    pub(super) fn touch(&mut self, key: u64) {
         self.recent.retain(|found| *found != key);
         self.recent.insert(0, key);
+        self.history.visit(key);
     }
 
     /// The sessions whose slots have these `keys` are gone (closed): out of the
-    /// list, and out of a cycle that runs, which keeps standing on the same
-    /// session (or the nearest one when it was that one that went) and ends
-    /// when fewer than two are left.
-    pub(super) fn forget_recent(&mut self, keys: &[u64]) {
+    /// list and the history, and out of a cycle that runs, which keeps
+    /// standing on the same session (or the nearest one when it was that one
+    /// that went) and ends when fewer than two are left.
+    pub(super) fn forget(&mut self, keys: &[u64]) {
+        self.forget_recent(keys);
+        self.history.forget(keys);
+    }
+
+    fn forget_recent(&mut self, keys: &[u64]) {
         self.recent.retain(|found| !keys.contains(found));
         let Some(cycle) = self.cycling.as_mut() else {
             return;
@@ -67,33 +98,30 @@ impl Shell {
         }
     }
 
-    /// The keys of the open sessions in the order they were last in front,
-    /// the session in front first. A session never in front yet (it cannot
-    /// happen: adopting brings one to the front) would come last.
-    fn recent_keys(&self) -> Vec<u64> {
+    /// The keys of the `open` sessions (the slots' keys, in the window's
+    /// order) in the order they were last in front, the session in front
+    /// first. A session never in front yet (it cannot happen: adopting brings
+    /// one to the front) would come last.
+    pub(super) fn keys(&self, open: &[u64]) -> Vec<u64> {
         let mut keys: Vec<u64> = self
             .recent
             .iter()
             .copied()
-            .filter(|key| self.slot_of_key(*key).is_some())
+            .filter(|key| open.contains(key))
             .collect();
-        let rest: Vec<u64> = self
-            .open
+        let rest: Vec<u64> = open
             .iter()
-            .map(|slot| slot.key)
+            .copied()
             .filter(|key| !keys.contains(key))
             .collect();
         keys.extend(rest);
         keys
     }
 
-    /// The places of the open sessions in the order they were last in front.
+    /// Whether Back (or Forward) has a session to go to.
     #[must_use]
-    pub fn recent_slots(&self) -> Vec<usize> {
-        self.recent_keys()
-            .into_iter()
-            .filter_map(|key| self.slot_of_key(key))
-            .collect()
+    pub fn can_go(&self, way: Way) -> bool {
+        self.history.can_go(way)
     }
 
     /// Whether the chooser is up (`ctrl-tab` pressed, `ctrl` not let go).
@@ -102,68 +130,86 @@ impl Shell {
         self.cycling.is_some()
     }
 
-    /// `ctrl-tab` (`by` 1) or `ctrl-shift-tab` (`by` -1): the session `by`
-    /// places along the recent sessions comes to the front, and the chooser is
-    /// up until `ctrl` goes. With fewer than two sessions open there is
-    /// nowhere to go.
-    pub fn cycle_recent(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
-        self.close_menu(cx);
+    /// The session the history stands on.
+    pub(super) fn current(&self) -> Option<u64> {
+        self.history.current().copied()
+    }
+
+    /// `ctrl-tab` (`by` 1) or `ctrl-shift-tab` (`by` -1) over the `open`
+    /// sessions: the key of the session `by` places along the recent sessions,
+    /// the cycle standing on it until `ctrl` goes. With fewer than two
+    /// sessions open there is nowhere to go.
+    pub(super) fn step(&mut self, by: isize, open: &[u64]) -> Option<u64> {
         let (order, from) = match &self.cycling {
             Some(cycle) => (cycle.order.clone(), cycle.at),
-            None => (self.recent_keys(), 0),
+            None => (self.keys(open), 0),
         };
         if order.len() < 2 {
-            return;
+            return None;
         }
         let len = order.len() as isize;
         let at = (from as isize + by).rem_euclid(len) as usize;
         let key = order[at];
         self.cycling = Some(Cycle { order, at });
-        if let Some(slot) = self.slot_of_key(key) {
-            self.switch_to(slot, window, cx);
-        }
-        cx.notify();
+        Some(key)
     }
 
-    /// `ctrl` was let go, or the window left the front: the chooser closes and
-    /// the session reached is the one last in front.
-    pub(super) fn end_cycle(&mut self, cx: &mut Context<Self>) {
-        if self.cycling.take().is_none() {
-            return;
-        }
-        if let Some(key) = self.open.get(self.front).map(|slot| slot.key) {
-            self.touch_recent(key);
-            self.history.visit(key);
-        }
-        cx.notify();
+    /// `ctrl` was let go: the cycle ends. Whether one ran.
+    pub(super) fn end(&mut self) -> bool {
+        self.cycling.take().is_some()
     }
 
-    /// The chooser's rows: for each session in the order of the cycle, its
-    /// title, its workspace and its state, and which one the cycle stands on.
-    fn chooser_rows(&self, cx: &gpui_kit::App) -> Option<(Vec<Chosen>, usize)> {
-        let cycle = self.cycling.as_ref()?;
-        let rows = cycle
-            .order
-            .iter()
-            .filter_map(|key| {
-                let at = self.slot_of_key(*key)?;
-                let slot = &self.open[at];
-                let ws = slot.ws.read(cx);
-                // The folder it works in: its worktree, else its workspace.
-                let folder = slot.tree.as_ref().map_or_else(
-                    || self.groups[slot.group].path.as_path(),
-                    |tree| tree.folder.as_path(),
-                );
-                Some(Chosen {
-                    title: self.title_of_slot(at, cx),
-                    workspace: self.groups[slot.group].name.clone(),
-                    state: ws.state(),
-                    git: self.git.get(folder).cloned(),
-                })
+    /// Back or Forward: the key of the `open` session one step `way` along
+    /// the history, where the history then stands. Every close tells the
+    /// history, so an entry that is not open any more cannot be reached today.
+    /// The walk is defensive all the same: it steps over such entries on a
+    /// copy, so the cursor stays on the session in front when none is left to
+    /// reach, and drops them whatever happens.
+    pub(super) fn walk(&mut self, way: Way, open: &[u64]) -> Option<u64> {
+        let mut walk = self.history.clone();
+        let mut stale = Vec::new();
+        let reached = loop {
+            let Some(key) = walk.go(way) else {
+                break None;
+            };
+            if open.contains(&key) {
+                break Some(key);
+            }
+            stale.push(key);
+        };
+        if reached.is_some() {
+            self.history = walk;
+        }
+        self.history.forget(&stale);
+        reached
+    }
+}
+
+/// The chooser's rows: for each session in the order of the cycle, its
+/// title, its workspace and its state, and which one the cycle stands on.
+fn chooser_rows(shell_view: &Shell, cx: &gpui_kit::App) -> Option<(Vec<Chosen>, usize)> {
+    let cycle = shell_view.history.cycling.as_ref()?;
+    let rows = cycle
+        .order
+        .iter()
+        .filter_map(|key| {
+            let at = shell_view.slot_of_key(*key)?;
+            let slot = &shell_view.open[at];
+            let ws = slot.ws.read(cx);
+            // The folder it works in: its worktree, else its workspace.
+            let folder = slot.tree.as_ref().map_or_else(
+                || shell_view.groups[slot.group].path.as_path(),
+                |tree| tree.folder.as_path(),
+            );
+            Some(Chosen {
+                title: shell_view.title_of_slot(at, cx),
+                workspace: shell_view.groups[slot.group].name.clone(),
+                state: ws.state(),
+                git: shell_view.git.get(folder).cloned(),
             })
-            .collect();
-        Some((rows, cycle.at))
-    }
+        })
+        .collect();
+    Some((rows, cycle.at))
 }
 
 /// One row of the chooser: what a sidebar row of the session draws.
@@ -198,7 +244,7 @@ pub(in crate::views) fn chooser(
     window: &Window,
     cx: &mut Context<Shell>,
 ) -> Option<AnyElement> {
-    let (rows, current) = shell_view.chooser_rows(cx)?;
+    let (rows, current) = chooser_rows(shell_view, cx)?;
     let t = *tokens(cx);
     let list = rows.iter().enumerate().map(|(at, row)| {
         let on = at == current;
@@ -260,4 +306,40 @@ pub(in crate::views) fn chooser(
         window,
         cx.listener(|shell, _: &MouseDownEvent, _, cx| shell.end_cycle(cx)),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A table of steps over the open sessions 1, 2 and 3, and the order,
+    /// the cycle and the history after each.
+    #[test]
+    fn the_history_keeps_the_order_cycles_and_walks_back() {
+        let open = [1, 2, 3];
+        let mut history = FrontHistory::default();
+        assert_eq!(history.keys(&open), [1, 2, 3], "never in front: last");
+        for key in open {
+            history.touch(key);
+        }
+        assert_eq!(history.keys(&open), [3, 2, 1]);
+        assert!(history.can_go(Way::Back) && !history.can_go(Way::Forward));
+        assert_eq!(history.step(1, &open), Some(2));
+        assert!(history.is_cycling());
+        assert_eq!(history.step(1, &open), Some(1));
+        assert_eq!(history.keys(&open), [3, 2, 1], "a cycle reorders nothing");
+        assert!(history.end());
+        assert!(!history.end(), "ended already");
+        history.touch(1);
+        assert_eq!(history.keys(&open), [1, 3, 2]);
+        assert_eq!(history.step(-1, &open), Some(2), "the least recent");
+        history.forget(&[3]);
+        assert!(history.is_cycling());
+        history.forget(&[2]);
+        assert!(!history.is_cycling(), "one left: nowhere to cycle");
+        assert_eq!(history.current(), Some(1));
+        assert_eq!(history.walk(Way::Back, &[1]), None, "2 and 3 went");
+        assert_eq!(history.current(), Some(1));
+        assert_eq!(history.step(1, &[1]), None);
+    }
 }
