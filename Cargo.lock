@@ -1285,19 +1285,17 @@ dependencies = [
  "async-trait",
  "config",
  "context-store",
+ "integrations",
  "milo-guards",
  "model",
  "schemars 1.2.2",
  "serde",
  "serde_json",
- "serde_norway",
  "session-state",
  "shell-jobs",
  "shell-syntax",
  "tempfile",
- "thiserror 2.0.21",
  "tokio",
- "tool-macro",
  "tool-types",
  "tracing",
  "tracing-subscriber",
@@ -5089,6 +5087,25 @@ dependencies = [
  "js-sys",
  "wasm-bindgen",
  "web-sys",
+]
+
+[[package]]
+name = "integrations"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "config",
+ "model",
+ "schemars 1.2.2",
+ "serde",
+ "serde_json",
+ "serde_norway",
+ "thiserror 2.0.21",
+ "tokio",
+ "tool-macro",
+ "tool-types",
+ "tracing",
+ "url",
 ]
 
 [[package]]

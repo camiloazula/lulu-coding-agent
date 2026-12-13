@@ -3,12 +3,12 @@
 //! The capability reads the user's servers from `capabilities.mcp.configurations
 //! .servers` and keeps only the ones it can run (or lists as refused). Which
 //! name a plugin's main server goes by depends on those servers
-//! ([`crate::mcp_server_name`]), and the agent, which reads the same entries as
-//! plain JSON and never loads the capability, must agree with the capability on
-//! which ones count. [`read_mcp_user_server`] is the one reader: the capability
-//! builds its servers from what it returns, and a frontend asks
-//! [`mcp_user_server_usable`] for a server that is not loaded, so the two agree
-//! by construction.
+//! ([`mcp_server_name`](tool_types::mcp_server_name)), and the agent, which
+//! reads the same entries as plain JSON and never loads the capability, must
+//! agree with the capability on which ones count. [`read_mcp_user_server`] is
+//! the one reader: the capability builds its servers from what it returns, and
+//! a frontend asks [`mcp_user_server_usable`] for a server that is not loaded,
+//! so the two agree by construction.
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;

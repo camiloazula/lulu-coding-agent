@@ -1,11 +1,13 @@
-//! Core capability abstractions shared across `agent` and every
-//! `capability-*` crate.
+//! The capability contract, shared by `agent` and every `capability-*` crate:
+//! the `Capability` trait, its hook traits and `Hooks`, the resources one
+//! capability offers the others, the context a hook is handed, the registry,
+//! and what needs that context (the plugin wire, the sandbox settings, session
+//! allow-rules, the guards' paths, the working set and the shell). It
+//! re-exports the seven crates it is built on (`shell-syntax`, `tool-types`,
+//! `session-state`, `workspace-files`, `shell-jobs`, `context-store`,
+//! `integrations`) under the names it has always exported, so a caller names
+//! all of it here.
 
-// The derives of `tool-macro` name this crate by its path, as every other
-// crate writes it: the contract's own argument type derives `ToolArgs` here.
-extern crate self as capabilities_core;
-
-mod canonical_tool;
 mod capability;
 mod code_intelligence;
 mod context;
@@ -17,32 +19,19 @@ mod hook_traits;
 mod hooks;
 mod instruction;
 mod lifecycle;
-mod mcp_server_status;
-mod mcp_user_server;
 mod permission_facts;
-mod plugin_mcp_servers;
-mod plugin_skill_roots;
 pub mod plugin_wire;
 mod registry;
 mod resources;
 pub mod sandbox;
-mod secret_env;
-mod secret_from_store;
 mod session_rule;
 mod setting;
 mod shell;
-pub mod skill_md;
 mod slash;
 mod status;
 mod turn_frozen;
 mod working_set;
 
-pub use canonical_tool::{
-    advertise_result_range, check_results, decide_claims, is_plain_name, owner_of,
-    switch_off_claims, CanonicalTool, ClaimState, Claimant, ResultRange, ToolAlias,
-    ToolAliasDeclaration, ToolClaim, ToolClaims, ToolContract, WebSearchArgs, MAX_ALIAS_NAME,
-    MAX_RESULTS_ARG, WEB_SEARCH, WEB_SEARCH_RESULTS,
-};
 pub use capability::{
     check_tool_display, check_tool_metadata, Capability, CapabilityGroup, CapabilityKind,
 };
@@ -71,30 +60,28 @@ pub use hooks::{
     TAIL_CONTEXT_OPEN,
 };
 pub use instruction::{Instruction, Position, WorkflowStep};
-pub use lifecycle::{Lifecycle, SessionEndReason, SessionSource};
-pub use mcp_server_status::McpServerStatus;
-pub use mcp_user_server::{
-    mcp_user_server_usable, read_mcp_user_server, KeysOnly, McpUserServer,
-    DEFAULT_MCP_STARTUP_TIMEOUT_SECS, DEFAULT_MCP_TOOL_TIMEOUT_SECS,
+pub use integrations::{
+    advertise_result_range, allow_words, check_results, decide_claims, export_words,
+    from_env_words, is_plain_name, is_plugin_server, mcp_user_server_usable, not_allowed_words,
+    owner_of, read_mcp_user_server, skill_md, switch_off_claims, use_words, CanonicalTool,
+    ClaimState, Claimant, EgressHow, EgressProxy, EgressProxyHost, EnvSource, KeysOnly,
+    McpServerStatus, McpUserServer, PluginMcpServer, PluginMcpServers, PluginMcpTransport,
+    PluginSkillRoot, PluginSkillRoots, ResultRange, SandboxedSpawn, SecretDeclaration, SecretEnv,
+    SecretFromStore, ServerEnv, ServerSecrets, SpawnGuard, SpawnSandbox, ToolAlias,
+    ToolAliasDeclaration, ToolClaim, ToolClaims, ToolContract, WebSearchArgs, WithheldReason,
+    WithheldTool, CONFIG_SECRET_ENV, DEFAULT_MCP_STARTUP_TIMEOUT_SECS,
+    DEFAULT_MCP_TOOL_TIMEOUT_SECS, MAX_ALIAS_NAME, MAX_RESULTS_ARG, MAX_SECRET_LABEL, WEB_SEARCH,
+    WEB_SEARCH_RESULTS,
 };
+pub use lifecycle::{Lifecycle, SessionEndReason, SessionSource};
 pub use permission_facts::{
     GuardFact, ModeFact, Outcome, PermissionFacts, ProtectedAct, ProtectedFact,
 };
-pub use plugin_mcp_servers::{
-    EgressHow, EgressProxy, EgressProxyHost, PluginMcpServer, PluginMcpServers, PluginMcpTransport,
-    SandboxedSpawn, SpawnGuard, SpawnSandbox, WithheldReason, WithheldTool,
-};
-pub use plugin_skill_roots::{PluginSkillRoot, PluginSkillRoots};
 pub use registry::{
     capability_statuses, capability_statuses_from, discover_external, discover_external_cached,
     instantiate_all, register_capability, CapabilityStatus, Registry,
 };
 pub use resources::{CapabilityResources, Provided, Resource, WorkspaceDirs};
-pub use secret_env::{
-    allow_words, export_words, from_env_words, is_plugin_server, not_allowed_words, use_words,
-    EnvSource, SecretEnv, ServerEnv, CONFIG_SECRET_ENV,
-};
-pub use secret_from_store::{SecretDeclaration, SecretFromStore, ServerSecrets, MAX_SECRET_LABEL};
 pub use session_rule::{SessionRule, OUTSIDE_WRITE_REASON, READ_OUTSIDE_RULE, WRITE_OUTSIDE_RULE};
 pub use session_state::{
     profile_setting, LiveSetting, RecoverPoisonedLock, SessionState, PROFILE_SETTING,

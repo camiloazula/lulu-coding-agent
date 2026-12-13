@@ -191,7 +191,7 @@ the app's Settings or Help page, `Sheet`
 
 **skill**: a `SKILL.md` guide the model loads with `use_skill`: `Skill`
 (`capabilities/skills/src/skill.rs`), `SkillMd`
-(`sdk/capabilities-core/src/skill_md.rs`).
+(`sdk/integrations/src/skill_md.rs`).
 
 **slot**: a mutually exclusive place in the capability set:
 `CapabilityKind::Slot` (`sdk/capabilities-core/src/capability.rs`).
