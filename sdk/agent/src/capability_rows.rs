@@ -534,11 +534,14 @@ pub fn web_search_note(on: bool) -> Option<String> {
 pub const PLUGIN_MEMBER: &str = "plugin:";
 
 /// The plugins' claims on the canonical names, from the capability that
-/// keeps them (the plugins capability), when the registry holds one.
+/// keeps them (the plugins capability), when `cfg` loads one: a capability
+/// the config switches off is passed over, as [`build_agent`](crate::build_agent)
+/// passes it over.
 fn tool_claims(cfg: &Config, registry: &Registry) -> Option<Arc<dyn ToolClaims>> {
     Provided::first::<dyn ToolClaims>(
         capability_statuses(cfg, registry)
             .iter()
+            .filter(|status| status.active())
             .map(CapabilityStatus::capability),
     )
 }
