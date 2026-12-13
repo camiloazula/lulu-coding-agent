@@ -26,12 +26,12 @@ use capabilities_core::history::{self, HistoryKind, Journal};
 use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{CapabilityContext, SessionState, ShellLine, ToolIdentity};
 
-use super::hooks::{program_of, written_by_shell};
+use super::feedback::{program_of, written_by_shell};
 use super::r11::norm_at;
 use super::shell_looked::{shell_looked, Looked};
 use super::shell_search::parse_search;
 
-const STATE_OWNER: &str = "grounding";
+const STATE_OWNER: &str = crate::ID;
 const SHOWN_KEY: &str = "shown-lines";
 
 /// How far a cited range may reach past the lines shown, and how wide a gap
@@ -84,18 +84,20 @@ pub(super) fn shown_in(session: &SessionState) -> Shown {
 /// session's journal holds no call yet.
 pub(super) async fn rebuild(ctx: &CapabilityContext) {
     if ctx
-        .session_state
+        .session
+        .state
         .get::<Mutex<Shown>>(STATE_OWNER, SHOWN_KEY)
         .is_some()
     {
         return;
     }
-    let (Some(layout), Some(workspace)) =
-        (ctx.session_layout(), ctx.workspace_dirs.first().cloned())
-    else {
+    let (Some(layout), Some(workspace)) = (
+        ctx.session_layout(),
+        ctx.session.workspace_dirs.first().cloned(),
+    ) else {
         return;
     };
-    let dirs = ctx.workspace_dirs.to_vec();
+    let dirs = ctx.session.workspace_dirs.to_vec();
     let shown = tokio::task::spawn_blocking(move || {
         let journal = match history::read_journal_nofollow(&workspace, &layout) {
             Ok(journal) => Some(journal),
@@ -107,7 +109,8 @@ pub(super) async fn rebuild(ctx: &CapabilityContext) {
     .await
     .unwrap_or_else(|_| Shown::from_journal(None, Path::new("")));
     let _ = ctx
-        .session_state
+        .session
+        .state
         .get_or_insert_with(STATE_OWNER, SHOWN_KEY, || Mutex::new(shown));
 }
 

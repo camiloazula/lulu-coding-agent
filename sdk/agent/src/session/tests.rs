@@ -111,11 +111,20 @@ struct ResetCountingCap {
     resets: Arc<std::sync::atomic::AtomicUsize>,
 }
 
-#[async_trait::async_trait]
 impl capabilities_core::Capability for ResetCountingCap {
     fn name(&self) -> &'static str {
         "reset-counting"
     }
+    fn hooks(&self) -> capabilities_core::Hooks<'_> {
+        capabilities_core::Hooks {
+            lifecycle: Some(self),
+            ..capabilities_core::Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl capabilities_core::Lifecycle for ResetCountingCap {
     async fn reset_session(&self, _source: SessionSource) {
         tokio::task::yield_now().await;
         self.resets
@@ -127,12 +136,21 @@ struct ShutdownCountingCap {
     shutdowns: Arc<std::sync::atomic::AtomicUsize>,
 }
 
-#[async_trait::async_trait]
 impl capabilities_core::Capability for ShutdownCountingCap {
     fn name(&self) -> &'static str {
         "shutdown-counting"
     }
 
+    fn hooks(&self) -> capabilities_core::Hooks<'_> {
+        capabilities_core::Hooks {
+            lifecycle: Some(self),
+            ..capabilities_core::Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl capabilities_core::Lifecycle for ShutdownCountingCap {
     async fn shutdown(&self, _reason: capabilities_core::SessionEndReason) {
         tokio::task::yield_now().await;
         self.shutdowns

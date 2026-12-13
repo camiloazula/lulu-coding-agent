@@ -86,7 +86,7 @@ guessed back. A flat string has three failure modes, all observed:
    `Anthropic` would ship the *Anthropic* reasoning-effort value on OpenAI
    requests. There is no such arm.
 3. **The same string type meaning two things.** `Config.model` would hold
-   `provider:model` while `CapabilityContext.model_name` and `Model::name()` hold
+   `provider:model` while `ModelScope::name` and `Model::name()` hold
    the **bare** name, and a parser invoked on both would read one wrongly.
 
 The class is avoided by never encoding the provider into a string that later needs
@@ -163,7 +163,7 @@ Request-time hooks need the *second*, so the model object answers two questions:
   value must be a string.
 - `Model::provider() -> Option<&ProviderName>` — the configured provider it was
   built for (`resolve_model` sets it), the key of per-provider state such as the
-  chosen effort. `CapabilityContext::provider` carries it.
+  chosen effort. `ModelScope::provider` carries it.
 
 `InstrumentedModel` wraps every production model and the trait requires decorators
 to forward default-bodied methods by hand, so a missed forward would make the

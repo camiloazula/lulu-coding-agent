@@ -10,19 +10,22 @@ use std::{fmt, future::Future, sync::Arc, time::Duration};
 
 use capabilities_core::plugin_wire::SessionSource;
 use capabilities_core::{
-    Capability, CapabilityContext, LiveSetting, OutputVerdict, RequestEdit, SlashCommandSpec,
-    SlashOutcome, StatusRow, ToolGate,
+    Capability, CapabilityContext, LiveSetting, OutputVerdict, Provided, RequestEdit, Shell,
+    SlashCommandSpec, SlashOutcome, StatusRow, ToolGate, WorkingSet,
 };
 
 use super::hook_guard::{
-    apply_verdict, catch_hook, dynamic_slash_commands, gate_failed, merge_reads, panic_message,
+    self, apply_verdict, dynamic_slash_commands, gate_failed, merge_reads, panic_message,
     static_slash_commands,
 };
 pub use super::shutdown_boundary::ShutdownBoundary;
 
-/// Deadline each capability gets for [`Capability::reset_session`] and
-/// [`Capability::shutdown`]. A hook that overruns it is cancelled and logged,
+/// Deadline each capability gets for [`Lifecycle::reset_session`] and
+/// [`Lifecycle::shutdown`]. A hook that overruns it is cancelled and logged,
 /// so one broken capability cannot wedge a session boundary or process exit.
+///
+/// [`Lifecycle::reset_session`]: capabilities_core::Lifecycle::reset_session
+/// [`Lifecycle::shutdown`]: capabilities_core::Lifecycle::shutdown
 pub const CAPABILITY_LIFECYCLE_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// The loaded capabilities, in registration order, with one dispatch method
@@ -49,7 +52,7 @@ impl fmt::Debug for CapabilitySet {
 }
 
 /// Why a turn could not start: the first capability whose
-/// [`Capability::before_turn`] failed or panicked.
+/// [`TurnHooks::before_turn`](capabilities_core::TurnHooks::before_turn) failed or panicked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct BeforeTurnAbort {
     pub(crate) capability: String,
@@ -57,10 +60,10 @@ pub(crate) struct BeforeTurnAbort {
 }
 
 /// A rejected final answer: the first capability whose
-/// [`Capability::before_finish`] answered `Retry`, and the feedback it sends
-/// the model, which reads it in lulu's frame (`FinishVeto::message`). The
-/// run's own check of a rewrite sends one too, named
-/// [`super::RUN_LOOP_NAME`].
+/// [`FinishHooks::before_finish`](capabilities_core::FinishHooks::before_finish)
+/// answered `Retry`, and the feedback it sends the model, which reads it in
+/// lulu's frame (`FinishVeto::message`). The run's own check of a rewrite sends
+/// one too, named [`super::RUN_LOOP_NAME`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct FinishVeto {
     pub(crate) capability: String,
@@ -154,14 +157,15 @@ impl CapabilitySet {
         tools_generation_of(&self.caps)
     }
 
-    /// [`Capability::before_turn`] in registration order. The first `Err` or
-    /// panic stops the walk: later capabilities are not started and the turn
-    /// aborts. Teardown of every capability still happens via `after_turn`.
+    /// [`TurnHooks::before_turn`](capabilities_core::TurnHooks::before_turn) in
+    /// registration order. The first `Err` or panic stops the walk: later
+    /// capabilities are not started and the turn aborts. Teardown of every
+    /// capability still happens via `after_turn`.
     pub(crate) async fn before_turn(&self, ctx: &CapabilityContext) -> Result<(), BeforeTurnAbort> {
         for cap in self.caps.iter() {
-            let reason = match catch_hook(cap.before_turn(ctx), cap.name(), "before_turn").await {
+            let reason = match hook_guard::before_turn(cap.as_ref(), ctx).await {
                 Some(Ok(())) => continue,
-                Some(Err(reason)) => reason,
+                Some(Err(abort)) => abort.reason,
                 None => "hook panicked".to_string(),
             };
             return Err(BeforeTurnAbort {
@@ -172,12 +176,12 @@ impl CapabilitySet {
         Ok(())
     }
 
-    /// [`Capability::before_request`] as an ordered pipeline: every
-    /// capability edits the same working copy in registration order, so a
-    /// later capability sees an earlier one's edits. A panic is a no-op.
-    /// What each capability added to the system prompt and to the request's
-    /// end is noted in `added` under its name: the edit does not know who
-    /// calls it, and a capability may write the suffix itself, so what
+    /// [`RequestHooks::before_request`](capabilities_core::RequestHooks::before_request)
+    /// as an ordered pipeline: every capability edits the same working copy in
+    /// registration order, so a later capability sees an earlier one's edits. A
+    /// panic is a no-op. What each capability added to the system prompt and to
+    /// the request's end is noted in `added` under its name: the edit does not
+    /// know who calls it, and a capability may write the suffix itself, so what
     /// changed while it ran is its own. A caller that keeps nothing (the
     /// preview) passes a throwaway; the hook order is this loop's alone.
     pub(crate) async fn before_request(
@@ -188,15 +192,15 @@ impl CapabilitySet {
     ) {
         for cap in self.caps.iter() {
             let before = super::sent::Mark::of(edit);
-            catch_hook(cap.before_request(ctx, edit), cap.name(), "before_request").await;
+            hook_guard::before_request(cap.as_ref(), ctx, edit).await;
             added.note(cap.name(), &before, edit);
         }
     }
 
     /// The three tool-gate phases, in control-flow order: every capability's
-    /// pure [`Capability::before_tool`], then every
-    /// [`Capability::before_tool_interactive`], then every
-    /// [`Capability::before_tool_egress`]. Within and across phases the first
+    /// pure [`ToolGates::before_tool`], then every
+    /// [`ToolGates::before_tool_interactive`], then every
+    /// [`ToolGates::before_tool_egress`]. Within and across phases the first
     /// `Deny` or `Defer` wins and stops the walk. `Allow` authorizes;
     /// `Proceed` abstains. A panic in a gate hook is a `Deny`: a gate that
     /// failed has not cleared the call, and an abstention would let a
@@ -210,6 +214,10 @@ impl CapabilitySet {
     /// not ends [`GateOutcome::Undecodable`], so nobody is asked about it. This
     /// plain `gate` has no such check (a frontend's own shell run and revert
     /// build their arguments themselves).
+    ///
+    /// [`ToolGates::before_tool`]: capabilities_core::ToolGates::before_tool
+    /// [`ToolGates::before_tool_interactive`]: capabilities_core::ToolGates::before_tool_interactive
+    /// [`ToolGates::before_tool_egress`]: capabilities_core::ToolGates::before_tool_egress
     pub(crate) async fn gate(
         &self,
         ctx: &CapabilityContext,
@@ -300,7 +308,7 @@ impl CapabilitySet {
             // resumed run), and a gate changed them: what was decided is not
             // what would run.
             if matches!(
-                ctx.call_decision,
+                ctx.call.decision,
                 Some(model::Decision::Approve | model::Decision::ApproveWith { .. })
             ) {
                 return GateOutcome::Denied {
@@ -316,20 +324,17 @@ impl CapabilitySet {
             rewritten(args.clone()).await;
         }
 
-        if !matches!(ctx.call_decision, Some(model::Decision::Deny { .. })) {
+        if !matches!(ctx.call.decision, Some(model::Decision::Deny { .. })) {
             if let Err(why) = decodes(args) {
                 return GateOutcome::Undecodable(why);
             }
         }
 
         for cap in self.caps.iter() {
-            let gate = catch_hook(
-                cap.before_tool_interactive(ctx, name, read_only, args),
-                cap.name(),
-                "before_tool_interactive",
-            )
-            .await
-            .unwrap_or_else(|| gate_failed(cap.name(), "before_tool_interactive"));
+            let gate =
+                hook_guard::before_tool_interactive(cap.as_ref(), ctx, name, read_only, args)
+                    .await
+                    .unwrap_or_else(|| gate_failed(cap.name(), "before_tool_interactive"));
             if let Some(stop) = apply_verdict(gate, &mut authorized) {
                 return stop;
             }
@@ -337,13 +342,9 @@ impl CapabilitySet {
 
         if read_only || authorized {
             for cap in self.caps.iter() {
-                let gate = catch_hook(
-                    cap.before_tool_egress(ctx, name, read_only, args),
-                    cap.name(),
-                    "before_tool_egress",
-                )
-                .await
-                .unwrap_or_else(|| gate_failed(cap.name(), "before_tool_egress"));
+                let gate = hook_guard::before_tool_egress(cap.as_ref(), ctx, name, read_only, args)
+                    .await
+                    .unwrap_or_else(|| gate_failed(cap.name(), "before_tool_egress"));
                 if let Some(stop) = apply_verdict(gate, &mut authorized) {
                     return stop;
                 }
@@ -362,8 +363,9 @@ impl CapabilitySet {
         }
     }
 
-    /// One walk of every capability's pure [`Capability::before_tool`], in
-    /// registration order. `Some` is the verdict that ends the call; `None`
+    /// One walk of every capability's pure
+    /// [`ToolGates::before_tool`](capabilities_core::ToolGates::before_tool),
+    /// in registration order. `Some` is the verdict that ends the call; `None`
     /// means every gate abstained or allowed.
     ///
     /// Two holds that each ask the model to read something first (the guide
@@ -383,13 +385,9 @@ impl CapabilitySet {
     ) -> Option<GateOutcome> {
         let mut owed: Option<(String, Vec<model::RiskFinding>, crate::Held)> = None;
         for cap in self.caps.iter() {
-            let gate = catch_hook(
-                cap.before_tool(ctx, name, read_only, args),
-                cap.name(),
-                "before_tool",
-            )
-            .await
-            .unwrap_or_else(|| gate_failed(cap.name(), "before_tool"));
+            let gate = hook_guard::before_tool(cap.as_ref(), ctx, name, read_only, args)
+                .await
+                .unwrap_or_else(|| gate_failed(cap.name(), "before_tool"));
             if let Some((reason, risks, held)) = owed.as_mut() {
                 match gate {
                     ToolGate::Deny {
@@ -433,8 +431,9 @@ impl CapabilitySet {
         })
     }
 
-    /// [`Capability::after_tool`] in registration order; each capability sees
-    /// the result as the previous one left it. A panic is a no-op.
+    /// [`ToolResultHooks::after_tool`](capabilities_core::ToolResultHooks::after_tool)
+    /// in registration order; each capability sees the result as the previous
+    /// one left it. A panic is a no-op.
     pub(crate) async fn after_tool(
         &self,
         ctx: &CapabilityContext,
@@ -443,26 +442,21 @@ impl CapabilitySet {
         result: &mut String,
     ) {
         for cap in self.caps.iter() {
-            catch_hook(
-                cap.after_tool(ctx, name, args, result),
-                cap.name(),
-                "after_tool",
-            )
-            .await;
+            hook_guard::after_tool(cap.as_ref(), ctx, name, args, result).await;
         }
     }
 
-    /// [`Capability::before_finish`] in registration order. The first
-    /// `Retry` wins and is returned with the name of the capability that
-    /// answered it; later validators are not asked. A panic counts as
-    /// `Accept`. `None` means accept.
+    /// [`FinishHooks::before_finish`](capabilities_core::FinishHooks::before_finish)
+    /// in registration order. The first `Retry` wins and is returned with the
+    /// name of the capability that answered it; later validators are not asked.
+    /// A panic counts as `Accept`. `None` means accept.
     pub(crate) async fn before_finish(
         &self,
         ctx: &CapabilityContext,
         output: &str,
     ) -> Option<FinishVeto> {
         for cap in self.caps.iter() {
-            let verdict = catch_hook(cap.before_finish(ctx, output), cap.name(), "before_finish")
+            let verdict = hook_guard::before_finish(cap.as_ref(), ctx, output)
                 .await
                 .unwrap_or(OutputVerdict::Accept);
             if let OutputVerdict::Retry(feedback) = verdict {
@@ -475,9 +469,10 @@ impl CapabilitySet {
         None
     }
 
-    /// [`Capability::tool_hooks_skip`]: whether any capability has a tool hook
-    /// that the call `from` meets and the call `to` would not. A panic counts
-    /// as `true`: the call is left as the model made it.
+    /// [`ToolGates::tool_hooks_skip`](capabilities_core::ToolGates::tool_hooks_skip):
+    /// whether any capability has a tool hook that the call `from` meets and
+    /// the call `to` would not. A panic counts as `true`: the call is left as
+    /// the model made it.
     pub(crate) async fn tool_hooks_skip(
         &self,
         ctx: &CapabilityContext,
@@ -485,13 +480,9 @@ impl CapabilitySet {
         to: &str,
     ) -> bool {
         for cap in self.caps.iter() {
-            if catch_hook(
-                cap.tool_hooks_skip(ctx, from, to),
-                cap.name(),
-                "tool_hooks_skip",
-            )
-            .await
-            .unwrap_or(true)
+            if hook_guard::tool_hooks_skip(cap.as_ref(), ctx, from, to)
+                .await
+                .unwrap_or(true)
             {
                 return true;
             }
@@ -499,23 +490,23 @@ impl CapabilitySet {
         false
     }
 
-    /// [`Capability::after_finish`] in registration order; each capability
-    /// sees the answer as the previous one left it. A panic is a no-op.
+    /// [`FinishHooks::after_finish`](capabilities_core::FinishHooks::after_finish)
+    /// in registration order; each capability sees the answer as the previous
+    /// one left it. A panic is a no-op.
     pub(crate) async fn after_finish(&self, ctx: &CapabilityContext, answer: &mut String) {
         for cap in self.caps.iter() {
-            catch_hook(cap.after_finish(ctx, answer), cap.name(), "after_finish").await;
+            hook_guard::after_finish(cap.as_ref(), ctx, answer).await;
         }
     }
 
-    /// [`Capability::finish_note`] in registration order: the notes the
-    /// capabilities add under `answer` (the answer after every
-    /// `after_finish`), the empty ones left out. A panic is no note.
+    /// [`FinishHooks::finish_note`](capabilities_core::FinishHooks::finish_note)
+    /// in registration order: the notes the capabilities add under `answer`
+    /// (the answer after every `after_finish`), the empty ones left out. A
+    /// panic is no note.
     pub(crate) async fn finish_notes(&self, ctx: &CapabilityContext, answer: &str) -> Vec<String> {
         let mut notes = Vec::new();
         for cap in self.caps.iter() {
-            if let Some(Some(note)) =
-                catch_hook(cap.finish_note(ctx, answer), cap.name(), "finish_note").await
-            {
+            if let Some(Some(note)) = hook_guard::finish_note(cap.as_ref(), ctx, answer).await {
                 if !note.trim().is_empty() {
                     notes.push(note);
                 }
@@ -524,16 +515,18 @@ impl CapabilitySet {
         notes
     }
 
-    /// [`Capability::after_turn`] in REVERSE registration order, so teardown
-    /// mirrors `before_turn`. Every capability runs even if a later one
-    /// panicked. Exactly-once delivery is the caller's job (`AfterTurnGuard`).
+    /// [`TurnHooks::after_turn`](capabilities_core::TurnHooks::after_turn) in
+    /// REVERSE registration order, so teardown mirrors `before_turn`. Every
+    /// capability runs even if a later one panicked. Exactly-once delivery is
+    /// the caller's job (`AfterTurnGuard`).
     pub(crate) async fn after_turn(&self, ctx: &CapabilityContext, label: &'static str) {
         for cap in self.caps.iter().rev() {
-            catch_hook(cap.after_turn(ctx), cap.name(), label).await;
+            hook_guard::after_turn(cap.as_ref(), ctx, label).await;
         }
     }
 
-    /// [`Capability::reset_session`] on every capability concurrently, each
+    /// [`Lifecycle::reset_session`](capabilities_core::Lifecycle::reset_session)
+    /// on every capability concurrently, each
     /// bounded by [`CAPABILITY_LIFECYCLE_TIMEOUT`]. A timeout cancels that
     /// hook; a timeout or panic is logged and the others still complete.
     /// `source` is what every capability is told opened the boundary.
@@ -549,7 +542,8 @@ impl CapabilitySet {
     ) {
         futures::future::join_all(self.caps.iter().cloned().map(|capability| async move {
             let name = capability.name();
-            let reset = crate::panics::catch_async(capability.reset_session(source));
+            let reset =
+                crate::panics::catch_async(hook_guard::reset_session(capability.as_ref(), source));
             match tokio::time::timeout(timeout, reset).await {
                 Err(_) => tracing::warn!(
                     capability = name,
@@ -567,7 +561,8 @@ impl CapabilitySet {
         .await;
     }
 
-    /// [`Capability::shutdown`] on every capability concurrently, each bounded
+    /// [`Lifecycle::shutdown`](capabilities_core::Lifecycle::shutdown) on every
+    /// capability concurrently, each bounded
     /// by [`CAPABILITY_LIFECYCLE_TIMEOUT`]. `boundary` names the boundary in the
     /// log and decides the reason every capability is told. A timeout cancels that hook; a timeout or panic is logged and the
     /// others still complete.
@@ -597,18 +592,18 @@ impl CapabilitySet {
         shutdown_all(retired.cloned(), boundary, CAPABILITY_LIFECYCLE_TIMEOUT).await;
     }
 
-    /// The first loaded capability's [`Capability::working_set`]: the record
-    /// of the files this session's tools wrote.
+    /// The working set the first loaded capability offers: the record of the
+    /// files this session's tools wrote.
     #[must_use]
-    pub fn working_set(&self) -> Option<Arc<dyn capabilities_core::WorkingSet>> {
-        self.caps.iter().find_map(|cap| cap.working_set())
+    pub fn working_set(&self) -> Option<Arc<dyn WorkingSet>> {
+        Provided::first::<dyn WorkingSet>(self.caps.iter())
     }
 
-    /// The first loaded capability's [`Capability::shell`]: the shell a frontend
+    /// The shell the first loaded capability offers: the shell a frontend
     /// runs one command in.
     #[must_use]
-    pub fn shell(&self) -> Option<Arc<dyn capabilities_core::Shell>> {
-        self.caps.iter().find_map(|cap| cap.shell())
+    pub fn shell(&self) -> Option<Arc<dyn Shell>> {
+        Provided::first::<dyn Shell>(self.caps.iter())
     }
 
     /// [`Capability::status_rows`] in registration order, concatenated. A
@@ -664,7 +659,8 @@ impl CapabilitySet {
 
     /// Route a slash verb to its one owner (see [`Self::slash_commands`] for
     /// the precedence) and run that capability's
-    /// [`Capability::handle_slash`] under the canonical verb name. `Err`
+    /// [`SlashCommands::handle_slash`](capabilities_core::SlashCommands::handle_slash)
+    /// under the canonical verb name. `Err`
     /// carries display text: no owner, an owner that answered `Unhandled`,
     /// or an owner that panicked (caught and logged).
     pub async fn handle_slash(
@@ -677,12 +673,8 @@ impl CapabilitySet {
             return Err(format!("Unknown command: /{verb}"));
         };
         let name = target.capability.name();
-        let handled = catch_hook(
-            target.capability.handle_slash(&target.name, arg, ctx),
-            name,
-            "handle_slash",
-        )
-        .await;
+        let handled =
+            hook_guard::handle_slash(target.capability.as_ref(), &target.name, arg, ctx).await;
         match handled {
             None => Err(format!(
                 "Capability '{name}' failed handling /{}",
@@ -697,11 +689,14 @@ impl CapabilitySet {
     }
 
     /// Every capability-contributed slash command in routing precedence:
-    /// static [`Capability::slash_commands`] of all capabilities in
-    /// registration order, then [`Capability::dynamic_slash_commands`] in the
-    /// same order. Duplicates are kept; the first entry is the one a verb
+    /// static [`SlashCommands::slash_commands`] of all capabilities in
+    /// registration order, then [`SlashCommands::dynamic_slash_commands`] in
+    /// the same order. Duplicates are kept; the first entry is the one a verb
     /// routes to. The dynamic ones are the session in `ctx`'s. A capability
     /// whose listing panics is logged and lists nothing of that kind.
+    ///
+    /// [`SlashCommands::slash_commands`]: capabilities_core::SlashCommands::slash_commands
+    /// [`SlashCommands::dynamic_slash_commands`]: capabilities_core::SlashCommands::dynamic_slash_commands
     #[must_use]
     pub fn slash_commands(&self, ctx: &CapabilityContext) -> Vec<SlashCommandSpec> {
         let mut out: Vec<SlashCommandSpec> = self
@@ -751,7 +746,8 @@ impl CapabilitySet {
     }
 }
 
-/// Concurrent, bounded, panic-isolated [`Capability::shutdown`] over `caps`.
+/// Concurrent, bounded, panic-isolated
+/// [`Lifecycle::shutdown`](capabilities_core::Lifecycle::shutdown) over `caps`.
 /// The one implementation of the shutdown policy; every shutdown entry point
 /// on [`CapabilitySet`] funnels here.
 async fn shutdown_all(
@@ -763,7 +759,8 @@ async fn shutdown_all(
     let boundary = boundary.as_str();
     futures::future::join_all(caps.map(|capability| async move {
         let name = capability.name();
-        let shutdown = crate::panics::catch_async(capability.shutdown(reason));
+        let shutdown =
+            crate::panics::catch_async(hook_guard::shutdown(capability.as_ref(), reason));
         match tokio::time::timeout(timeout, shutdown).await {
             Err(_) => tracing::warn!(
                 capability = name,

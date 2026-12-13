@@ -14,9 +14,9 @@ async fn a_stall_then_a_real_call_recovers_and_the_retry_requires_a_call() {
     let session_id = "20260926-stall-nudged";
     let layout = memory.layout(session_id).expect("valid test session id");
     let mut ctx = CapabilityContext::detached();
-    ctx.session_id = Arc::from(session_id);
-    ctx.workspace_dirs = Arc::from([workspace_dir.path().to_path_buf()]);
-    ctx.session_memory = Some(memory);
+    ctx.session.id = Arc::from(session_id);
+    ctx.session.workspace_dirs = Arc::from([workspace_dir.path().to_path_buf()]);
+    ctx.session.memory = Some(memory);
     let model = ScriptedModel::new(vec![
         text_turn("Let me read the remaining notes:\n\n\n"),
         call_turn("r1", "read", &read_args("notes.md")),

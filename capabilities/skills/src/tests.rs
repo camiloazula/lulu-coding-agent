@@ -3,7 +3,9 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use capabilities_core::RecoverPoisonedLock;
-use capabilities_core::{Capability, CapabilityContext, SlashOutcome};
+use capabilities_core::{
+    Capability, CapabilityContext, RequestHooks, SlashCommands, SlashOutcome, TurnHooks,
+};
 use model::{ApprovalDecision, ApprovalProvider, Decision, RiskFinding};
 use serde_json::Value;
 
@@ -280,7 +282,7 @@ impl ApprovalProvider for CountingApproval {
 
 fn ctx_with_approval(approval: Arc<dyn ApprovalProvider>) -> CapabilityContext {
     let mut ctx = CapabilityContext::detached();
-    ctx.approval = approval;
+    ctx.run.approval = approval;
     ctx
 }
 
@@ -828,7 +830,7 @@ async fn a_caller_decision_for_the_call_answers_the_trust_check() {
             calls: calls.clone(),
             decision: ApprovalDecision::Defer,
         }));
-        ctx.call_decision = Some(decision);
+        ctx.call.decision = Some(decision);
         ctx
     };
 
@@ -903,7 +905,7 @@ async fn oversized_non_utf8_support_file_is_rejected_not_mangled() {
 fn session_with_profile(profile: config::Profile) -> CapabilityContext {
     let ctx = CapabilityContext::detached();
     capabilities_core::profile_setting(config::DEFAULT_PROFILE)
-        .set(&ctx.session_state, profile.as_str())
+        .set(&ctx.session.state, profile.as_str())
         .expect("every profile is a value of the setting");
     ctx
 }
@@ -971,7 +973,7 @@ async fn each_session_reads_its_own_profiles_skills() {
 /// is the default a session that chose none reads.
 #[test]
 fn configure_discovers_every_profile_and_keeps_the_configured_default() {
-    crate::scratch_home();
+    scratch_home();
     let workspace = tempfile::tempdir().unwrap();
     for (folder, name) in [
         (".agents/skills", "from-agents"),
@@ -1066,7 +1068,7 @@ async fn a_turn_without_skills_stays_without_them_and_a_preview_is_live() {
 
     cap.after_turn(&ctx).await;
     let mut preview = ctx.clone();
-    preview.dry_run = true;
+    preview.run.dry_run = true;
     assert!(index_in_request(&cap, &preview)
         .await
         .contains("- new: New"));
@@ -1185,7 +1187,7 @@ async fn an_off_skill_is_in_no_index_command_or_tool() {
 async fn a_switch_written_to_the_config_reaches_the_agent() {
     use crate::ops::{run, Command, Place, Step};
 
-    crate::scratch_home();
+    scratch_home();
     let workspace = tempfile::tempdir().unwrap();
     let dirs = vec![workspace.path().to_path_buf()];
     let cap = SkillsCapability::default();
@@ -1309,7 +1311,7 @@ fn the_folders_setting_round_trips_in_the_config() {
 async fn a_folder_form_written_to_the_config_reaches_the_agent() {
     use crate::ops::{run, Command, Place, Step};
 
-    crate::scratch_home();
+    scratch_home();
     let workspace = tempfile::tempdir().unwrap();
     let dirs = vec![workspace.path().to_path_buf()];
     for (folder, name) in [
@@ -1377,4 +1379,14 @@ async fn a_folder_form_written_to_the_config_reaches_the_agent() {
     apply(Command::FolderRemove("tools/skills".to_string()), &mut cfg);
     assert!(!has("from-tools") && !has("later"));
     assert_eq!(cfg.skills_folders().len(), 1, "only the switch is left");
+}
+
+/// A Lulu home of the test process's own, so no test reads or writes the
+/// developer's `~/.lulu/skills`. Every test that discovers skills calls it
+/// first; the first call picks the folder for the whole process.
+pub(crate) fn scratch_home() -> &'static Path {
+    static HOME: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+    let home = HOME.get_or_init(|| tempfile::tempdir().unwrap());
+    let _ = config::StorageDirs::set_lulu_home_override(home.path());
+    home.path()
 }

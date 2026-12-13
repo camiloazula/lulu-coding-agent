@@ -4,6 +4,9 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::*;
+use capabilities_core::{
+    FinishHooks, Hooks, RequestHooks, ToolGates, ToolResultHooks, TurnAbort, TurnHooks,
+};
 use model::StopReason;
 use std::sync::atomic::AtomicU32 as HookU32;
 use std::sync::atomic::Ordering as HookOrdering;
@@ -550,7 +553,8 @@ type HookMutex<T> = Mutex<T>;
 /// does. The mode lives in the session's own state, so tests that switch it
 /// run in parallel without a lock.
 fn set_session_mode(ctx: &CapabilityContext, mode: capability_permission::Mode) {
-    ctx.session_state
+    ctx.session
+        .state
         .set_live_setting(capability_permission::MODE_SETTING, mode.as_str());
 }
 
@@ -631,7 +635,6 @@ impl RecordingCap {
     }
 }
 
-#[async_trait::async_trait]
 impl Capability for RecordingCap {
     #[expect(
         clippy::unnecessary_literal_bound,
@@ -640,16 +643,50 @@ impl Capability for RecordingCap {
     fn name(&self) -> &str {
         "recording"
     }
-    async fn before_turn(&self, _ctx: &CapabilityContext) -> Result<(), String> {
-        self.push("before_turn");
-        Ok(())
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            turn: Some(self),
+            request: Some(self),
+            gates: Some(self),
+            results: Some(self),
+            finish: Some(self),
+            ..Hooks::none()
+        }
     }
-    async fn after_turn(&self, _ctx: &CapabilityContext) {
-        self.push("after_turn");
+}
+
+#[async_trait::async_trait]
+impl FinishHooks for RecordingCap {
+    async fn before_finish(&self, _ctx: &CapabilityContext, _output: &str) -> OutputVerdict {
+        self.push("before_finish");
+        let left = self.retries.load(HookOrdering::SeqCst);
+        if left > 0 {
+            self.retries.store(left - 1, HookOrdering::SeqCst);
+            OutputVerdict::Retry("try again".into())
+        } else {
+            OutputVerdict::Accept
+        }
     }
-    async fn before_request(&self, _ctx: &CapabilityContext, _edit: &mut RequestEdit<'_>) {
-        self.push("before_request");
+    async fn after_finish(&self, _ctx: &CapabilityContext, _answer: &mut String) {
+        self.push("after_finish");
     }
+}
+
+#[async_trait::async_trait]
+impl ToolResultHooks for RecordingCap {
+    async fn after_tool(
+        &self,
+        _ctx: &CapabilityContext,
+        name: &str,
+        _args: &serde_json::Value,
+        _result: &mut String,
+    ) {
+        self.push(format!("after_tool:{name}"));
+    }
+}
+
+#[async_trait::async_trait]
+impl ToolGates for RecordingCap {
     async fn before_tool(
         &self,
         _ctx: &CapabilityContext,
@@ -668,27 +705,23 @@ impl Capability for RecordingCap {
         }
         ToolGate::Proceed
     }
-    async fn after_tool(
-        &self,
-        _ctx: &CapabilityContext,
-        name: &str,
-        _args: &serde_json::Value,
-        _result: &mut String,
-    ) {
-        self.push(format!("after_tool:{name}"));
+}
+
+#[async_trait::async_trait]
+impl RequestHooks for RecordingCap {
+    async fn before_request(&self, _ctx: &CapabilityContext, _edit: &mut RequestEdit<'_>) {
+        self.push("before_request");
     }
-    async fn before_finish(&self, _ctx: &CapabilityContext, _output: &str) -> OutputVerdict {
-        self.push("before_finish");
-        let left = self.retries.load(HookOrdering::SeqCst);
-        if left > 0 {
-            self.retries.store(left - 1, HookOrdering::SeqCst);
-            OutputVerdict::Retry("try again".into())
-        } else {
-            OutputVerdict::Accept
-        }
+}
+
+#[async_trait::async_trait]
+impl TurnHooks for RecordingCap {
+    async fn before_turn(&self, _ctx: &CapabilityContext) -> Result<(), TurnAbort> {
+        self.push("before_turn");
+        Ok(())
     }
-    async fn after_finish(&self, _ctx: &CapabilityContext, _answer: &mut String) {
-        self.push("after_finish");
+    async fn after_turn(&self, _ctx: &CapabilityContext) {
+        self.push("after_turn");
     }
 }
 

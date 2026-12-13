@@ -110,9 +110,9 @@ impl SessionMemory for Layouts {
 
 fn session_ctx(folder: &Path) -> CapabilityContext {
     let mut ctx = CapabilityContext::detached();
-    ctx.session_id = Arc::from("s1");
-    ctx.session_memory = Some(Arc::new(Layouts));
-    ctx.workspace_dirs = Arc::from([folder.to_path_buf()]);
+    ctx.session.id = Arc::from("s1");
+    ctx.session.memory = Some(Arc::new(Layouts));
+    ctx.session.workspace_dirs = Arc::from([folder.to_path_buf()]);
     ctx
 }
 
@@ -356,7 +356,7 @@ async fn describe_image_reads_the_path_the_result_names() {
         seen: Mutex::new(Vec::new()),
     });
     let mut ctx = session_ctx(folder);
-    ctx.model = Some(vision.clone());
+    ctx.model.handle = Some(vision.clone());
     let tools = capability_vision::VisionCapability.tools();
     let describe = tools
         .iter()

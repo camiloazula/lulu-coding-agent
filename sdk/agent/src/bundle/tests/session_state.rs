@@ -1,6 +1,7 @@
 //! Tests of the SDK's effort and profile and of the state each session keeps.
 
 use super::*;
+use capabilities_core::{Hooks, SlashCommands};
 
 /// The SDK declares `effort` itself, for the model's provider and at the
 /// configured default; no capability can take the name, and `/status`
@@ -95,9 +96,18 @@ fn the_sdk_declares_the_profile_and_each_session_keeps_its_own() {
                 "x",
             )]
         }
+        fn hooks(&self) -> Hooks<'_> {
+            Hooks {
+                slash: Some(self),
+                ..Hooks::none()
+            }
+        }
+    }
+
+    impl SlashCommands for ProfileCap {
         fn dynamic_slash_commands(&self, ctx: &CapabilityContext) -> Vec<SlashCommandSpec> {
             // A real capability keeps the configured default from `configure`.
-            let profile = ctx.session_state.profile(config::Profile::Claude);
+            let profile = ctx.session.state.profile(config::Profile::Claude);
             vec![SlashCommandSpec::new(
                 format!("{}-skill", profile.as_str()),
                 "a skill",
@@ -160,17 +170,18 @@ fn plain_bundle(registry: Arc<Registry>) -> AgentBundle {
 async fn session_context_derives_state_from_the_id_and_reset_drops_it() {
     let bundle = plain_bundle(Arc::new(Registry::new()));
     let first = bundle.session_context("session-a");
-    assert_eq!(first.session_id.as_ref(), "session-a");
-    first.session_state.set("cap", "key", 1_u32);
+    assert_eq!(first.session.id.as_ref(), "session-a");
+    first.session.state.set("cap", "key", 1_u32);
 
     let again = bundle.session_context("session-a");
-    assert_eq!(*again.session_state.get::<u32>("cap", "key").unwrap(), 1);
+    assert_eq!(*again.session.state.get::<u32>("cap", "key").unwrap(), 1);
     assert!(bundle
         .session_context("session-b")
-        .session_state
+        .session
+        .state
         .get::<u32>("cap", "key")
         .is_none());
-    assert_eq!(again.workspace_dirs, bundle.workspace_dirs());
+    assert_eq!(again.session.workspace_dirs, bundle.workspace_dirs());
 
     // A boundary for another session leaves this one's state alone.
     bundle
@@ -179,7 +190,8 @@ async fn session_context_derives_state_from_the_id_and_reset_drops_it() {
     assert_eq!(
         *bundle
             .session_context("session-a")
-            .session_state
+            .session
+            .state
             .get::<u32>("cap", "key")
             .unwrap(),
         1
@@ -189,18 +201,21 @@ async fn session_context_derives_state_from_the_id_and_reset_drops_it() {
         .await;
     assert!(bundle
         .session_context("session-a")
-        .session_state
+        .session
+        .state
         .get::<u32>("cap", "key")
         .is_none());
 
     bundle
         .session_context("session-a")
-        .session_state
+        .session
+        .state
         .set("cap", "key", 1_u32);
     bundle.reset_session().await;
     assert!(bundle
         .session_context("session-a")
-        .session_state
+        .session
+        .state
         .get::<u32>("cap", "key")
         .is_none());
 }
@@ -209,17 +224,18 @@ async fn session_context_derives_state_from_the_id_and_reset_drops_it() {
 fn a_stateless_context_keeps_nothing_between_runs() {
     let bundle = plain_bundle(Arc::new(Registry::new()));
     let first = bundle.stateless_context();
-    first.session_state.set("cap", "key", 1_u32);
+    first.session.state.set("cap", "key", 1_u32);
 
     let second = bundle.stateless_context();
-    assert!(second.session_state.get::<u32>("cap", "key").is_none());
+    assert!(second.session.state.get::<u32>("cap", "key").is_none());
     assert!(bundle
         .session_context("")
-        .session_state
+        .session
+        .state
         .get::<u32>("cap", "key")
         .is_none());
-    assert!(second.session_id.is_empty());
-    assert_eq!(second.workspace_dirs, bundle.workspace_dirs());
+    assert!(second.session.id.is_empty());
+    assert_eq!(second.session.workspace_dirs, bundle.workspace_dirs());
 }
 
 #[tokio::test]
@@ -235,7 +251,8 @@ fn a_rebuild_keeps_every_sessions_state() {
     let bundle = plain_bundle(registry.clone());
     bundle
         .session_context("session-a")
-        .session_state
+        .session
+        .state
         .set("cap", "key", 7_u32);
     let rebuilt = build_agent(BuildAgentOptions {
         model: Some("openai:other-model".parse().unwrap()),
@@ -252,7 +269,8 @@ fn a_rebuild_keeps_every_sessions_state() {
     assert_eq!(
         *rebuilt
             .session_context("session-a")
-            .session_state
+            .session
+            .state
             .get::<u32>("cap", "key")
             .unwrap(),
         7

@@ -6,6 +6,7 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::*;
+use capabilities_core::ToolGates;
 use capability_permission::{Mode, PermissionCapability};
 use model::{CallDecision, Decision, DeferredCall};
 
@@ -13,7 +14,7 @@ type Calls = Arc<HookMutex<Vec<serde_json::Value>>>;
 
 fn session_ctx(id: &str) -> CapabilityContext {
     let mut ctx = CapabilityContext::detached();
-    ctx.session_id = Arc::from(id);
+    ctx.session.id = Arc::from(id);
     ctx
 }
 
@@ -573,7 +574,7 @@ async fn the_handler_of_a_decided_call_sees_the_decision() {
         move |ctx: CapabilityContext, _args: serde_json::Value| {
             let seen = handler_seen.clone();
             async move {
-                seen.lock().expect("seen lock").push(ctx.call_decision);
+                seen.lock().expect("seen lock").push(ctx.call.decision);
                 Ok::<String, String>(r#"{"code":"ok"}"#.to_string())
             }
         },
@@ -603,12 +604,21 @@ type SeenArgs = Arc<HookMutex<Vec<(String, serde_json::Value)>>>;
 /// A pure gate that records the arguments each call shows it, by call id.
 struct ArgsSeenGate(SeenArgs);
 
-#[async_trait::async_trait]
 impl Capability for ArgsSeenGate {
     fn name(&self) -> &'static str {
         "args-seen"
     }
 
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            gates: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl ToolGates for ArgsSeenGate {
     async fn before_tool(
         &self,
         ctx: &CapabilityContext,
@@ -619,7 +629,7 @@ impl Capability for ArgsSeenGate {
         self.0
             .lock()
             .expect("seen lock")
-            .push((ctx.tool_call_id.to_string(), args.clone()));
+            .push((ctx.call.id.to_string(), args.clone()));
         ToolGate::Proceed
     }
 }

@@ -13,15 +13,12 @@ use rmcp::model::{
 use rmcp::service::{Peer, RoleClient, RunningService};
 use rmcp::ClientHandler;
 
-use capabilities_core::{McpServerStatus, PluginMcpServers};
+use capabilities_core::PluginMcpServers;
 
-use super::images::DEFAULT_MAX_IMAGE_BYTES;
+use super::inventory::{DiscoveredTool, Inventory, PublishedAlias};
 use super::secrets::{Held, Keyed, Recheck, ServerKeys};
-use super::server_config::{file_uri, parse_server_configs};
-use super::transport::{connect_client, refresh_inventory, run_mcp_on_manager, timeout_call};
-use super::{
-    DiscoveredTool, Inventory, McpCapability, PublishedAlias, ServerConfig, MCP_CAPABILITY,
-};
+use super::server_config::{file_uri, parse_server_configs, ServerConfig};
+use super::transport::{connect_client, refresh_inventory, timeout_call};
 
 #[derive(Default, Clone)]
 pub(super) struct McpState {
@@ -41,16 +38,6 @@ impl McpState {
     /// row that says why, and gives the model nothing to call.
     pub(super) fn has_usable_server(&self) -> bool {
         self.servers.values().any(|cfg| cfg.refusal().is_none())
-    }
-}
-
-impl Default for McpCapability {
-    fn default() -> Self {
-        Self {
-            state: Arc::new(RwLock::new(McpState::default())),
-            manager: Arc::new(McpManager::new()),
-            max_image_bytes: Arc::new(AtomicU64::new(DEFAULT_MAX_IMAGE_BYTES)),
-        }
     }
 }
 
@@ -208,7 +195,7 @@ impl McpManager {
         applied: &config::Config,
     ) -> BTreeMap<String, ServerConfig> {
         let mut servers = parse_server_configs(user);
-        if !user.capability_enabled(MCP_CAPABILITY) {
+        if !user.capability_enabled(crate::ID) {
             return servers;
         }
         // Read from the user's own config, which a project never reaches.
@@ -324,7 +311,7 @@ impl McpManager {
         ))
     }
 
-    fn work_ticket(&self) -> Option<u64> {
+    pub(super) fn work_ticket(&self) -> Option<u64> {
         let refresh = self.refresh.lock().recover_poisoned();
         refresh.accepting_work.then_some(refresh.generation)
     }
@@ -494,7 +481,7 @@ impl McpManager {
         }
     }
 
-    fn cancel_refresh(
+    pub(super) fn cancel_refresh(
         &self,
         state_store: &RwLock<McpState>,
         clear_state: bool,
@@ -894,7 +881,7 @@ impl Drop for McpManager {
     }
 }
 
-async fn close_entries(entries: Vec<ClientEntry>) {
+pub(super) async fn close_entries(entries: Vec<ClientEntry>) {
     let mut pending = tokio::task::JoinSet::new();
     for mut entry in entries {
         pending.spawn(async move {
@@ -919,159 +906,6 @@ pub struct McpTestReport {
     pub implementation: Option<String>,
 }
 
-impl McpCapability {
-    /// Connect to server `id` of `cfg` on a connection of its own, list its
-    /// tools and close it again. The capability's state, its tools and the
-    /// connections it keeps are left as they are, so a test of a server that
-    /// is failing neither fixes nor breaks the session; the error is the one
-    /// the connect or the listing gave, whole.
-    pub async fn test_server(
-        &self,
-        cfg: &config::Config,
-        id: &str,
-    ) -> Result<McpTestReport, String> {
-        let server = self
-            .manager
-            .server_configs(cfg, cfg)
-            .remove(id)
-            .ok_or_else(|| {
-                format!("MCP server `{id}` is not in the config, or MCP is turned off")
-            })?;
-        let id = id.to_owned();
-        run_mcp_on_manager(
-            self.manager.clone(),
-            move |manager, _generation| async move {
-                // Not recorded: this connection serves no call, so the row
-                // stays the running server's.
-                let (mut client, _) = timeout_call(
-                    server.startup_timeout(),
-                    connect_client(&id, &server, manager.client_handler(), &manager.keys, false),
-                )
-                .await?;
-                let peer = client.peer().clone();
-                let implementation =
-                    ConnectedServer::from(peer.peer_info().as_deref()).implementation;
-                let listed = timeout_call(server.startup_timeout(), peer.list_all_tools()).await;
-                let _ = client.close_with_timeout(Duration::from_secs(2)).await;
-                Ok(McpTestReport {
-                    tools: listed?.len(),
-                    implementation,
-                })
-            },
-        )
-        .await
-    }
-
-    #[must_use]
-    pub fn server_statuses(&self) -> Vec<McpServerStatus> {
-        let state = self.state.read().recover_poisoned();
-        let connected = self.manager.connection_snapshot();
-        let names = super::names::ServerNames::of(&state.servers);
-        state
-            .servers
-            .iter()
-            .map(|(id, cfg)| McpServerStatus {
-                id: id.clone(),
-                name: names.name_of(id).to_owned(),
-                transport: cfg.transport_name(),
-                trusted: cfg.trusted(),
-                source: cfg.plugin().map(str::to_owned),
-                keys: self.manager.keys.notes(id),
-                aliases: state.alias_notes.get(id).cloned().unwrap_or_default(),
-                connected: connected.contains_key(id),
-                protocol_version: connected
-                    .get(id)
-                    .and_then(|server| server.protocol_version.clone()),
-                implementation: connected
-                    .get(id)
-                    .and_then(|server| server.implementation.clone()),
-                status: state
-                    .errors
-                    .get(id)
-                    .or_else(|| state.errors.get("*"))
-                    .map_or_else(
-                        || {
-                            if state.refreshing {
-                                "discovering".to_string()
-                            } else {
-                                "ok".to_string()
-                            }
-                        },
-                        |error| format!("error: {error}"),
-                    ),
-            })
-            .collect()
-    }
-
-    pub async fn reload_global(&self, cfg: config::Config) -> Result<Vec<McpServerStatus>, String> {
-        self.reload_global_with(cfg, || {
-            config::try_load_global_config().map_err(|error| error.to_string())
-        })
-        .await
-    }
-
-    pub(super) async fn reload_global_with(
-        &self,
-        cfg: config::Config,
-        load_global: impl FnOnce() -> Result<config::Config, String> + Send + 'static,
-    ) -> Result<Vec<McpServerStatus>, String> {
-        let Some(lifecycle_epoch) = self.manager.work_ticket() else {
-            return Ok(self.server_statuses());
-        };
-        // The global file holds the user's servers; `cfg`, the session's
-        // config, decides the plugins'. Reading the plugin folders is file
-        // work too, so it runs beside the file's read, off this task.
-        let servers = if cfg.capability_enabled(MCP_CAPABILITY) {
-            let manager = self.manager.clone();
-            tokio::task::spawn_blocking(move || {
-                load_global().map(|global| manager.server_configs(&global, &cfg))
-            })
-            .await
-            .map_err(|error| format!("MCP config reload worker failed: {error}"))??
-        } else {
-            BTreeMap::new()
-        };
-        refresh_mcp_state(
-            servers,
-            self.manager.clone(),
-            self.state.clone(),
-            lifecycle_epoch,
-        )
-        .await;
-        Ok(self.server_statuses())
-    }
-
-    pub async fn disconnect_all(&self) -> Result<(), String> {
-        self.disconnect_clients(false).await
-    }
-
-    pub(super) async fn shutdown_all(&self) -> Result<(), String> {
-        self.disconnect_clients(true).await
-    }
-
-    async fn disconnect_clients(&self, clear_state: bool) -> Result<(), String> {
-        let (completions, clients) = self.manager.cancel_refresh(&self.state, clear_state);
-        // Cancellation is not, by itself, a join. Drain the current refresh
-        // and every superseded generation before taking the client map,
-        // otherwise an older task can outlive shutdown with a stdio child.
-        for completion in completions {
-            let _ = completion.await;
-        }
-        if clients.is_empty() || !self.manager.runtime_initialized() {
-            return Ok(());
-        }
-        let manager = self.manager.clone();
-        tokio::task::spawn_blocking(move || {
-            manager.block_on(async move {
-                close_entries(clients).await;
-                Ok(())
-            })
-        })
-        .await
-        .map_err(|error| format!("MCP disconnect worker failed: {error}"))?
-    }
-}
-
 #[cfg(test)]
 pub(super) fn configure_mcp_state(
     cfg: &config::Config,
@@ -1091,7 +925,7 @@ pub(super) fn configure_mcp_state_applying(
     state_store: Arc<RwLock<McpState>>,
     force: bool,
 ) {
-    if cfg.capability_enabled(MCP_CAPABILITY) {
+    if cfg.capability_enabled(crate::ID) {
         let servers = manager.server_configs(cfg, applied);
         schedule_refresh(manager, state_store, servers, true, force);
     } else {
@@ -1177,7 +1011,7 @@ fn spawn_refresh_job(
     }
 }
 
-async fn refresh_mcp_state(
+pub(super) async fn refresh_mcp_state(
     servers: BTreeMap<String, ServerConfig>,
     manager: Arc<McpManager>,
     state_store: Arc<RwLock<McpState>>,
@@ -1246,7 +1080,7 @@ pub(super) struct ConnectedServer {
 }
 
 impl ConnectedServer {
-    fn from(info: Option<&ServerPeerInfo>) -> Self {
+    pub(super) fn from(info: Option<&ServerPeerInfo>) -> Self {
         match info {
             Some(info) => Self {
                 protocol_version: Some(info.protocol_version.to_string()),

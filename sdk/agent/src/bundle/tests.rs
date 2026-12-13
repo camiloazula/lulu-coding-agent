@@ -4,11 +4,13 @@
 use super::*;
 
 use super::build::{
-    ensure_tool_metadata, ensure_unique_tool_names, find_tool_name_collision, withheld_by_ownership,
+    ensure_singleton_resource, ensure_tool_metadata, ensure_unique_tool_names,
+    find_tool_name_collision, withheld_by_ownership,
 };
 use capabilities_core::{
     AstSearchRequest, CanonicalTool, Capability, CapabilityResources, CodeIntelligence,
-    DetectLanguagesRequest, HistoryMaintenanceContext, HistoryMaintenanceOutcome, RepoMapRequest,
+    DetectLanguagesRequest, HistoryMaintenanceContext, HistoryMaintenanceOutcome, Provided,
+    RepoMapRequest, WorkspaceDirs,
 };
 use providers::resolve_model;
 use std::collections::BTreeSet;
@@ -19,6 +21,7 @@ use std::sync::{
 
 mod collisions;
 mod rebuild;
+mod resources;
 mod revert;
 mod session_state;
 mod shell;

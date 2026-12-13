@@ -21,7 +21,10 @@ use std::time::{Duration, Instant};
 
 use agent::{CapabilitySet, RunEnd, RunEvent, RunRequest, Runner};
 use capabilities_core::plugin_wire::SessionSource;
-use capabilities_core::{Capability, CapabilityContext, CapabilityResources};
+use capabilities_core::{
+    Capability, CapabilityContext, CapabilityResources, Lifecycle, ToolGates, ToolResultHooks,
+    TurnHooks,
+};
 use capability_io::LocalIo;
 use capability_plugins::PluginsCapability;
 use config::StorageDirs;
@@ -233,9 +236,9 @@ impl Fx {
     /// every tool through to the gates (the plugins are what is tested).
     fn context(&self) -> CapabilityContext {
         let mut ctx = CapabilityContext::detached();
-        ctx.session_id = Arc::from("turns");
-        ctx.workspace_dirs = Arc::from([self.workspace.path().to_path_buf()]);
-        ctx.session_state.set_live_setting(
+        ctx.session.id = Arc::from("turns");
+        ctx.session.workspace_dirs = Arc::from([self.workspace.path().to_path_buf()]);
+        ctx.session.state.set_live_setting(
             capability_permission::MODE_SETTING,
             capability_permission::Mode::Bypass.as_str(),
         );
@@ -374,8 +377,8 @@ async fn a_hook_written_for_a_plugins_own_tool_still_asks_when_the_name_moved() 
     // Moved: the tool of plugin `p`'s server `p/p` carries the name it has at
     // home. Plugin `p`'s hook is asked the same, told the name it has now;
     // plugin `q`'s is asked by that name only, so it is not.
-    ctx.call_home = Some("mcp__p__search".to_owned());
-    ctx.call_owner = Some("p/p\nsearch".to_owned());
+    ctx.call.home = Some("mcp__p__search".to_owned());
+    ctx.call.owner = Some("p/p\nsearch".to_owned());
     plugins
         .before_tool(&ctx, "mcp__p__p__search", false, &mut args)
         .await;
@@ -391,7 +394,7 @@ async fn a_hook_written_for_a_plugins_own_tool_still_asks_when_the_name_moved() 
 
     // A user's own server `p` (its id has no plugin) is no plugin's: the home
     // name does not reach a hook written for another tool.
-    ctx.call_owner = Some("p\nsearch".to_owned());
+    ctx.call.owner = Some("p\nsearch".to_owned());
     plugins
         .before_tool(&ctx, "mcp__p__p__search", false, &mut args)
         .await;
@@ -399,12 +402,12 @@ async fn a_hook_written_for_a_plugins_own_tool_still_asks_when_the_name_moved() 
 
     // Another tool of the server, moved or not, is not what it asks about; and
     // a call with no home name is asked by its own name only.
-    ctx.call_owner = Some("p/p\nother".to_owned());
-    ctx.call_home = Some("mcp__p__other".to_owned());
+    ctx.call.owner = Some("p/p\nother".to_owned());
+    ctx.call.home = Some("mcp__p__other".to_owned());
     plugins
         .before_tool(&ctx, "mcp__p__p__other", false, &mut args)
         .await;
-    ctx.call_home = None;
+    ctx.call.home = None;
     plugins
         .before_tool(&ctx, "mcp__p__p__search", false, &mut args)
         .await;
@@ -1395,7 +1398,7 @@ async fn hook_words(fx: &Fx, plugins: &[(&str, Value)]) -> Vec<Option<String>> {
     ]);
     let (status, mut words) = capabilities_core::HookStatus::channel();
     let mut ctx = fx.context();
-    ctx.hook_status = Some(status);
+    ctx.run.hook_status = Some(status);
     fx.runner(model, vec![], &fx.capability())
         .run_request(ctx, RunRequest::prompt("run it"))
         .await

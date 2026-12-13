@@ -1,6 +1,7 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 use crate::{CapabilityContext, Runner};
+use capabilities_core::{Hooks, ToolGates};
 use model::Usage;
 use std::time::Duration;
 
@@ -100,12 +101,21 @@ impl model::Model for OneCallModel {
 /// Defers every call, as a gate with no channel to the user does.
 struct DeferEverything;
 
-#[async_trait::async_trait]
 impl crate::Capability for DeferEverything {
     fn name(&self) -> &'static str {
         "defer-everything"
     }
 
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            gates: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl ToolGates for DeferEverything {
     async fn before_tool_interactive(
         &self,
         _ctx: &CapabilityContext,

@@ -8,7 +8,7 @@ use capabilities_core::{
 };
 use serde_json::Value;
 
-use super::{CONFIG_SERVERS, MCP_CAPABILITY};
+pub(crate) const CONFIG_SERVERS: &str = "servers";
 
 pub(super) fn file_uri(path: &Path) -> String {
     let mut out = String::from("file://");
@@ -27,11 +27,11 @@ pub(super) fn file_uri(path: &Path) -> String {
 }
 
 pub(super) fn parse_server_configs(cfg: &config::Config) -> BTreeMap<String, ServerConfig> {
-    if !cfg.capability_enabled(MCP_CAPABILITY) {
+    if !cfg.capability_enabled(crate::ID) {
         return BTreeMap::new();
     }
     cfg.capabilities
-        .get(MCP_CAPABILITY)
+        .get(crate::ID)
         .and_then(|entry| entry.configurations.get(CONFIG_SERVERS))
         .and_then(Value::as_object)
         .map(|servers| {

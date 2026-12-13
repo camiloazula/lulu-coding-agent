@@ -295,7 +295,7 @@ async fn bash_reports_a_line_before_the_command_ends() {
     let inner = inner_at(root);
     let (progress, mut chunks) = capabilities_core::ToolProgress::channel();
     let mut ctx = CapabilityContext::detached();
-    ctx.tool_progress = Some(progress);
+    ctx.call.progress = Some(progress);
     let command = "echo first; echo oops >&2; sleep 1; printf second";
     let run = tokio::spawn(async move { inner.bash(&ctx, command, Duration::from_secs(10)).await });
 

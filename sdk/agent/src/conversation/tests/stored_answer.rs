@@ -1,6 +1,6 @@
 //! Conversation tests of the stored answer, clearing a session, and history maintenance.
 
-use capabilities_core::RecoverPoisonedLock;
+use capabilities_core::{Provided, RecoverPoisonedLock};
 
 use super::*;
 
@@ -101,8 +101,8 @@ impl Capability for Captured {
         "test-capturing-maintainer"
     }
 
-    fn history_maintainer(&self) -> Option<Arc<dyn HistoryMaintainer>> {
-        Some(Arc::new(self.clone()))
+    fn provide(&self, out: &mut Provided) {
+        out.provide::<dyn HistoryMaintainer>(Arc::new(self.clone()));
     }
 }
 

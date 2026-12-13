@@ -6,12 +6,10 @@ use std::fmt::Debug;
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
-use capabilities_core::RecoverPoisonedLock;
+use capabilities_core::{Lifecycle, RecoverPoisonedLock};
 use tracing::field::{Field, Visit};
 use tracing_subscriber::layer::{Context, SubscriberExt as _};
 use tracing_subscriber::Layer;
-
-use capabilities_core::Capability as _;
 
 use super::{fixture_config, wait_for_refresh};
 use crate::manager::{configure_mcp_state, publish_refresh_result, McpManager, McpState};
@@ -145,7 +143,7 @@ fn a_discovery_a_newer_config_replaced_says_nothing_about_its_servers() {
         .begin_configure(&state, current, true, true)
         .unwrap();
     let failed = |server: &str| {
-        let mut inventory = crate::Inventory::default();
+        let mut inventory = crate::inventory::Inventory::default();
         inventory
             .errors
             .insert(server.to_string(), "connection refused".to_string());

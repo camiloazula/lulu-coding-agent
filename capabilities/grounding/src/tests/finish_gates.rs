@@ -1,5 +1,6 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
+use capabilities_core::{FinishHooks, ToolGates, ToolResultHooks, TurnHooks};
 use serde_json::json;
 
 #[tokio::test]
@@ -1069,7 +1070,7 @@ async fn before_finish_does_not_read_ten_as_zero() {
 async fn before_finish_refuses_truncated_answer() {
     let cap = GroundingCapability::new();
     let mut ctx = CapabilityContext::detached();
-    ctx.stop_reason = Some(StopReason::MaxTokens);
+    ctx.run.stop_reason = Some(StopReason::MaxTokens);
     assert!(matches!(
         cap.before_finish(&ctx, "Here is the answer.").await,
         OutputVerdict::Retry(_)
@@ -1107,7 +1108,7 @@ async fn after_tool_records_shell_views_the_model_saw_whole() {
     let cap = GroundingCapability::new();
     let mut ctx = CapabilityContext::detached();
     // A tiny window: the offload budget clamps to its 1000-char floor.
-    ctx.limits = model::ModelLimits::with_window(1, model::LimitSource::Engine);
+    ctx.model.limits = model::ModelLimits::with_window(1, model::LimitSource::Engine);
     // A command longer than the ledger's 200-char target cap: the view keeps
     // it whole, so a spill path at its end still matches.
     let command = format!("cd {} && head -5 call-r11.txt", "d/".repeat(120));

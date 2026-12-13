@@ -13,7 +13,7 @@ async fn leave_a_job_that_ends_between_runs(dir: &tempfile::TempDir, ctx: &Capab
     let first = play(jobs_runner(model, dir, 10), ctx.clone()).await;
     assert_eq!(first.nudged(NudgeKind::JobRunning), 1, "the job was left");
     std::fs::write(dir.path().join("go"), "").expect("the job may end");
-    let board = JobBoard::existing(&ctx.session_state).expect("a board");
+    let board = JobBoard::existing(&ctx.session.state).expect("a board");
     for _ in 0..500 {
         if board.ended() == 1 {
             return;
@@ -61,7 +61,7 @@ async fn a_job_an_earlier_run_started_is_no_news_to_a_later_answer() {
         assert!(!message.text_content().contains("Job 1"), "{message:?}");
     }
     // What the log gets of it names the job and holds none of its output.
-    let ended = JobBoard::existing(&ctx.session_state)
+    let ended = JobBoard::existing(&ctx.session.state)
         .and_then(|board| board.last_finished())
         .expect("the job ended");
     let logged = job_news::ended_log(std::slice::from_ref(&ended));
@@ -191,7 +191,7 @@ async fn a_job_ending_lets_a_read_run_again() {
 async fn a_one_shot_run_stops_the_job_it_ends_with() {
     let (dir, ctx) = workspace(&[]);
     set_session_mode(&ctx, Mode::Bypass);
-    JobBoard::of(&ctx.session_state).set_one_shot();
+    JobBoard::of(&ctx.session.state).set_one_shot();
     let model = ScriptedModel::new(vec![
         call_turn("b1", "bash", &background("sleep 300")),
         text_turn("Started it."),
@@ -213,6 +213,6 @@ async fn a_one_shot_run_stops_the_job_it_ends_with() {
         stopped.contains("job 1") && stopped.contains("stopped"),
         "{stopped}"
     );
-    let board = JobBoard::existing(&ctx.session_state).expect("a board");
+    let board = JobBoard::existing(&ctx.session.state).expect("a board");
     assert!(board.running().is_none());
 }

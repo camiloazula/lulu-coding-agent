@@ -86,7 +86,11 @@ async fn deferred_tail_is_hidden_core_is_advertised_and_named() {
             system_suffix: &mut suffix,
             tool_defs: &mut defs,
         };
-        cap.before_request(&ctx, &mut edit).await;
+        cap.hooks()
+            .request
+            .expect("tool-search names its request hook")
+            .before_request(&ctx, &mut edit)
+            .await;
     }
 
     let advertised: Vec<&str> = defs.iter().map(|d| d.name.as_str()).collect();

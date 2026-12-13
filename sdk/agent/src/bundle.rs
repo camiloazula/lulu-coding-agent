@@ -5,8 +5,9 @@ use crate::{
 };
 use capabilities_core::plugin_wire::SessionSource;
 use capabilities_core::{
-    CapabilityContext, CodeIntelligence, HistoryMaintainer, LiveSetting, Registry, SessionMemory,
-    SessionState, SlashCommandSpec, SlashOutcome, StatusRow, WorkingSet, WorkingSetError,
+    CapabilityContext, CodeIntelligence, HistoryMaintainer, LiveSetting, Registry, Resource,
+    SessionMemory, SessionState, Shell, SlashCommandSpec, SlashOutcome, StatusRow, WorkingSet,
+    WorkingSetError, WorkspaceDirs,
 };
 use capabilities_core::{ChangedFile, FileSides};
 use config::credentials::CredentialStore;
@@ -18,12 +19,22 @@ use std::sync::Arc;
 mod build;
 mod errors;
 
-use build::ensure_singleton_resource;
 pub use build::{
     build_agent, detect_model_engine, preload_model_metadata, read_model_engine_limits,
     BuildAgentError, BuildAgentOptions, ExistingCapabilities,
 };
 pub use errors::{RevertError, ShellError};
+
+/// The singleton resources [`AgentBundle::new`] refuses two owners of, in the
+/// order it checks them: six of the nine [`build_agent`] checks.
+const NEW_CHECKS: [&str; 6] = [
+    WorkspaceDirs::NAME,
+    <dyn CodeIntelligence>::NAME,
+    <dyn HistoryMaintainer>::NAME,
+    <dyn SessionMemory>::NAME,
+    <dyn WorkingSet>::NAME,
+    <dyn Shell>::NAME,
+];
 
 /// The name the permission gate sees for a frontend's shell run: the model's
 /// own shell tool, so every rule that covers a `bash` call covers it.
@@ -156,8 +167,8 @@ impl AgentBundle {
     ) -> Result<(), RevertError> {
         let working_set = self.working_set().ok_or(WorkingSetError::NoRecord)?;
         let mut ctx = self.detached_context(session_id, "revert");
-        ctx.approval = approval;
-        ctx.tool_call_id = Arc::from(call_id);
+        ctx.run.approval = approval;
+        ctx.call.id = Arc::from(call_id);
         let plan = working_set.revert_plan(&ctx, path).await?;
         let mut args = if plan.remove {
             serde_json::json!({ "path": plan.path, "action": "remove" })
@@ -181,7 +192,7 @@ impl AgentBundle {
         working_set.revert(&ctx, path).await?;
         // The model is told with its next request: its next edit must not
         // build on content that is gone.
-        crate::revert_note::note(&ctx.session_state, &plan.path, plan.remove);
+        crate::revert_note::note(&ctx.session.state, &plan.path, plan.remove);
         Ok(())
     }
 
@@ -213,8 +224,8 @@ impl AgentBundle {
             .shell()
             .ok_or(ShellError::NoShell)?;
         let mut ctx = self.detached_context(session_id, "shell");
-        ctx.approval = approval;
-        ctx.tool_call_id = Arc::from(call_id);
+        ctx.run.approval = approval;
+        ctx.call.id = Arc::from(call_id);
         let mut args = serde_json::json!({ "command": command, "timeout": timeout_secs });
         match self
             .runner
@@ -427,16 +438,18 @@ impl AgentBundle {
     fn context_with(&self, session_id: &str, session_state: SessionState) -> CapabilityContext {
         let model = self.runner.model();
         let mut ctx = CapabilityContext::detached();
-        ctx.session_id = Arc::from(session_id);
-        ctx.session_state = session_state;
-        ctx.model_name = Arc::from(model.name().to_string());
-        ctx.provider = model.provider().cloned();
-        ctx.limits = model.limits();
-        ctx.engine_profile = model.engine_profile();
-        ctx.workspace_dirs = self.workspace_dirs.clone();
-        ctx.session_memory.clone_from(&self.session_memory);
-        ctx.history_maintainer.clone_from(&self.history_maintainer);
-        ctx.transcript_label = Arc::from(self.model_label());
+        ctx.session.id = Arc::from(session_id);
+        ctx.session.state = session_state;
+        ctx.model.name = Arc::from(model.name().to_string());
+        ctx.model.provider = model.provider().cloned();
+        ctx.model.limits = model.limits();
+        ctx.model.engine_profile = model.engine_profile();
+        ctx.session.workspace_dirs = self.workspace_dirs.clone();
+        ctx.session.memory.clone_from(&self.session_memory);
+        ctx.session
+            .history_maintainer
+            .clone_from(&self.history_maintainer);
+        ctx.session.transcript_label = Arc::from(self.model_label());
         ctx
     }
 
@@ -510,9 +523,9 @@ impl AgentBundle {
     #[must_use]
     pub fn status_rows(&self, ctx: &CapabilityContext) -> Vec<StatusRow> {
         let reasoning = self
-            .reasoning_words(&ctx.session_state)
+            .reasoning_words(&ctx.session.state)
             .map(|words| StatusRow::new("reasoning", words));
-        let profile = ctx.session_state.profile(self.config.profile());
+        let profile = ctx.session.state.profile(self.config.profile());
         reasoning
             .into_iter()
             .chain([StatusRow::new("profile", profile.as_str())])
@@ -526,7 +539,7 @@ impl AgentBundle {
     #[must_use]
     pub fn detached_context(&self, session_id: &str, run_id: &str) -> CapabilityContext {
         let mut ctx = self.session_context(session_id);
-        ctx.run_id = Arc::from(run_id);
+        ctx.run.id = Arc::from(run_id);
         ctx
     }
 
@@ -538,7 +551,7 @@ impl AgentBundle {
     pub async fn status_report(&self, session_id: &str) -> StatusReport {
         let ctx = if session_id.is_empty() {
             let mut ctx = self.stateless_context();
-            ctx.run_id = Arc::from("status");
+            ctx.run.id = Arc::from("status");
             ctx
         } else {
             self.detached_context(session_id, "status")
@@ -619,7 +632,7 @@ impl AgentBundle {
     pub fn limits_worth_reading_again(&self, session_id: &str) -> Option<RereadWhy> {
         let model = self.runner.model();
         let window = model.limits().window;
-        let state = self.session_context(session_id).session_state;
+        let state = self.session_context(session_id).session.state;
         let beyond = capabilities_core::budget::RequestCount::for_session(&state)
             .take_beyond_window(model.name());
         let configured =
@@ -664,72 +677,9 @@ impl AgentBundle {
         workspace_dirs: Vec<std::path::PathBuf>,
     ) -> Result<Self, BuildAgentError> {
         let runner_generation = runner.capability_set().tools_generation();
-        let capabilities = runner.capability_set().as_slice();
-        let workspace_owners: Vec<_> = capabilities
-            .iter()
-            .filter(|capability| capability.workspace_dirs().is_some())
-            .map(|capability| capability.name())
-            .collect();
-        ensure_singleton_resource("workspace_dirs", workspace_owners)?;
-        let code_intelligence: Vec<_> = capabilities
-            .iter()
-            .filter_map(|capability| {
-                capability
-                    .code_intelligence()
-                    .map(|service| (capability.name(), service))
-            })
-            .collect();
-        ensure_singleton_resource(
-            "code_intelligence",
-            code_intelligence.iter().map(|(owner, _)| *owner),
-        )?;
-        let history_maintainer: Vec<_> = capabilities
-            .iter()
-            .filter_map(|capability| {
-                capability
-                    .history_maintainer()
-                    .map(|maintainer| (capability.name(), maintainer))
-            })
-            .collect();
-        ensure_singleton_resource(
-            "history_maintainer",
-            history_maintainer.iter().map(|(owner, _)| *owner),
-        )?;
-        let session_memory: Vec<_> = capabilities
-            .iter()
-            .filter_map(|capability| {
-                capability
-                    .session_memory()
-                    .map(|memory| (capability.name(), memory))
-            })
-            .collect();
-        ensure_singleton_resource(
-            "session_memory",
-            session_memory.iter().map(|(owner, _)| *owner),
-        )?;
-        ensure_singleton_resource(
-            "working_set",
-            capabilities
-                .iter()
-                .filter(|capability| capability.working_set().is_some())
-                .map(|capability| capability.name()),
-        )?;
-        ensure_singleton_resource(
-            "shell",
-            capabilities
-                .iter()
-                .filter(|capability| capability.shell().is_some())
-                .map(|capability| capability.name()),
-        )?;
-        let code_intelligence = code_intelligence
-            .into_iter()
-            .next()
-            .map(|(_, service)| service);
-        let history_maintainer = history_maintainer
-            .into_iter()
-            .next()
-            .map(|(_, maintainer)| maintainer);
-        let session_memory = session_memory.into_iter().next().map(|(_, memory)| memory);
+        let offers = build::offers(runner.capability_set().as_slice());
+        build::check_singletons(&offers, &NEW_CHECKS)?;
+        let offered = build::offered(offers);
 
         Ok(Self {
             runner,
@@ -741,9 +691,9 @@ impl AgentBundle {
             custom_model: None,
             stores: Arc::default(),
             workspace_dirs: Arc::from(workspace_dirs),
-            code_intelligence,
-            history_maintainer,
-            session_memory,
+            code_intelligence: offered.code_intelligence(),
+            history_maintainer: offered.get::<dyn HistoryMaintainer>(),
+            session_memory: offered.session_memory(),
             session_states: SessionStates::default(),
             tools_generation: runner_generation,
         })

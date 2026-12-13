@@ -31,7 +31,7 @@ fn repository_with_copies() -> (tempfile::TempDir, CapabilityContext) {
         std::fs::write(copy.join("lib.rs"), "pub fn lib() {}\n").expect("a copy");
     }
     let mut ctx = ctx;
-    ctx.workspace_dirs = Arc::from([root]);
+    ctx.session.workspace_dirs = Arc::from([root]);
     (dir, ctx)
 }
 

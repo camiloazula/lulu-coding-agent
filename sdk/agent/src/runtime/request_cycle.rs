@@ -149,7 +149,7 @@ impl<'build, 'run, D: Deps> RequestBuild<'build, 'run, D> {
     }
 
     fn session_state(&self) -> Option<&capabilities_core::SessionState> {
-        self.context.as_ref().map(|ctx| &ctx.session_state)
+        self.context.as_ref().map(|ctx| &ctx.session.state)
     }
 
     /// Reasoning effort for this request: the level the session holds now,
@@ -323,7 +323,7 @@ impl<'build, 'run, D: Deps> RequestBuild<'build, 'run, D> {
                 system_suffix: &mut system_suffix,
                 tool_defs: &mut tools,
             };
-            if let Some(note) = crate::revert_note::pending(&ctx.session_state) {
+            if let Some(note) = crate::revert_note::pending(&ctx.session.state) {
                 edit.append_tail_context(&note);
                 added.tail_from(crate::sent::Source::RevertNote, &note);
             }
@@ -491,7 +491,7 @@ impl<'build, 'run, D: Deps> RequestBuild<'build, 'run, D> {
         added.ledger(ledger.as_deref());
         let unscrubbed = Unscrubbed::of(&messages);
         let redaction_hits = if let Some(context) = &self.context {
-            redaction::scrub_messages_for_session(&mut messages, &context.session_state)
+            redaction::scrub_messages_for_session(&mut messages, &context.session.state)
         } else {
             redaction::scrub_messages(&mut messages)
         };

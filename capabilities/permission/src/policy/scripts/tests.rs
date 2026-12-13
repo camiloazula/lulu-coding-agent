@@ -58,7 +58,7 @@ fn each_clean(workspace: &Path, lines: &[&str]) {
 /// The stance the gate takes in `mode` on `line`, run from the workspace.
 fn stance_in(mode: Mode, workspace: &Path, line: &str) -> Stance {
     let mut ctx = CapabilityContext::detached();
-    ctx.workspace_dirs = std::sync::Arc::from(vec![workspace.to_path_buf()]);
+    ctx.session.workspace_dirs = std::sync::Arc::from(vec![workspace.to_path_buf()]);
     let judged = judge(
         &ctx,
         mode,

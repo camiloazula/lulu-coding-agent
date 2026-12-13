@@ -40,7 +40,7 @@ fn plain_workspace() -> tempfile::TempDir {
 /// The stance of `line` in `mode` for a workspace, run from `cwd` when given.
 fn stance_in(mode: Mode, workspace: &Path, line: &str, cwd: Option<&Path>) -> Stance {
     let mut ctx = CapabilityContext::detached();
-    ctx.workspace_dirs = std::sync::Arc::from(vec![workspace.to_path_buf()]);
+    ctx.session.workspace_dirs = std::sync::Arc::from(vec![workspace.to_path_buf()]);
     if let Some(cwd) = cwd {
         let started = capabilities_core::shell_cwd(&ctx, workspace);
         *started.lock().expect("the shell folder") = cwd.to_path_buf();

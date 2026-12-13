@@ -11,7 +11,7 @@ use capabilities_core::{CapabilityContext, SessionRule};
 use model::RiskFinding;
 use serde_json::Value;
 
-const STATE_OWNER: &str = "permission";
+const STATE_OWNER: &str = crate::ID;
 const RULES_KEY: &str = "session_rules";
 
 type Rules = RwLock<HashSet<SessionRule>>;
@@ -21,7 +21,7 @@ type Rules = RwLock<HashSet<SessionRule>>;
 /// is covered only by the rule `SessionRule::for_asked` gives it, or for a
 /// file call beyond the workspace by a rule kept for a folder above it
 /// (`SessionRule::covers`). A rule is bound to what the tool belongs to
-/// (`CapabilityContext::call_owner`): the tool name an MCP server gives its
+/// (`CallScope::owner`): the tool name an MCP server gives its
 /// tool can pass to another server, or to another tool of the same server,
 /// when they change, and an allow for the first never covers the second.
 pub(crate) fn allows(
@@ -33,8 +33,9 @@ pub(crate) fn allows(
     let Some(rule) = SessionRule::for_asked(tool_name, args, risks) else {
         return false;
     };
-    let rule = rule.owned_by(ctx.call_owner.as_deref());
-    ctx.session_state
+    let rule = rule.owned_by(ctx.call.owner.as_deref());
+    ctx.session
+        .state
         .get::<Rules>(STATE_OWNER, RULES_KEY)
         .is_some_and(|rules| {
             rules
@@ -50,8 +51,9 @@ pub(crate) fn allows(
 /// compound command, a risky line) is allowed once only.
 pub(crate) fn keep(ctx: &CapabilityContext, tool_name: &str, args: &Value, risks: &[RiskFinding]) {
     if let Some(rule) = SessionRule::for_asked(tool_name, args, risks) {
-        let rule = rule.owned_by(ctx.call_owner.as_deref());
-        ctx.session_state
+        let rule = rule.owned_by(ctx.call.owner.as_deref());
+        ctx.session
+            .state
             .get_or_insert_with(STATE_OWNER, RULES_KEY, Rules::default)
             .write()
             .recover_poisoned()

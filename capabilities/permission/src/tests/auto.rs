@@ -27,7 +27,7 @@ fn auto_ctx(
     classifier_calls: Arc<AtomicUsize>,
 ) -> CapabilityContext {
     let mut ctx = ctx_with(Arc::new(CountingApproval { calls: approvals }));
-    ctx.model = Some(Arc::new(ScriptedModel {
+    ctx.model.handle = Some(Arc::new(ScriptedModel {
         reply,
         calls: classifier_calls,
     }));
@@ -61,7 +61,7 @@ async fn auto_mode_falls_back_to_asking_on_ask_or_garbage() {
         let mut ctx = ctx_with(Arc::new(CountingApproval {
             calls: approvals.clone(),
         }));
-        ctx.model = Some(Arc::new(ScriptedModel {
+        ctx.model.handle = Some(Arc::new(ScriptedModel {
             // Leaked once per literal per run; fine in a test.
             reply: Box::leak(reply.to_string().into_boxed_str()),
             calls: classifier.clone(),
@@ -130,7 +130,7 @@ async fn auto_mode_times_out_a_stalled_classifier_and_asks() {
     let mut ctx = ctx_with(Arc::new(CountingApproval {
         calls: approvals.clone(),
     }));
-    ctx.model = Some(Arc::new(HangingModel));
+    ctx.model.handle = Some(Arc::new(HangingModel));
     in_mode(&ctx, Mode::Auto);
     let gate = PermissionCapability::default()
         .before_tool_interactive(&ctx, "deploy", false, &mut serde_json::json!({}))

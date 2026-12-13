@@ -45,7 +45,7 @@ fn guarded(
 ) -> (CapabilityContext, tempfile::TempDir) {
     let workspace = tempfile::tempdir().expect("a workspace");
     let mut ctx = ctx_with(provider);
-    ctx.workspace_dirs = Arc::from(vec![workspace.path().to_path_buf()]);
+    ctx.session.workspace_dirs = Arc::from(vec![workspace.path().to_path_buf()]);
     in_mode(&ctx, mode);
     (ctx, workspace)
 }
@@ -82,7 +82,7 @@ async fn auto_runs_a_safe_line_and_asks_on_a_risky_one() {
     let (provider, asked) = Recording::new(ApprovalDecision::Allow);
     let (mut ctx, _workspace) = guarded(provider, Mode::Auto);
     let classifier = Arc::new(AtomicUsize::new(0));
-    ctx.model = Some(Arc::new(ScriptedModel {
+    ctx.model.handle = Some(Arc::new(ScriptedModel {
         reply: "ALLOW",
         calls: classifier.clone(),
     }));
@@ -251,7 +251,7 @@ async fn a_refusal_carries_the_findings_whoever_said_no() {
 
     let (provider, asked) = Recording::new(ApprovalDecision::Allow);
     let (mut ctx, _workspace) = guarded(provider, Mode::Manual);
-    ctx.call_decision = Some(Decision::Deny {
+    ctx.call.decision = Some(Decision::Deny {
         reason: "the caller said no".into(),
     });
     let reason = delete_of_home(gate_bash(&ctx, "rm -rf ~").await, "the caller");
@@ -350,7 +350,7 @@ async fn an_allowed_write_beyond_the_workspace_is_granted_to_its_call() {
     let home = std::env::home_dir().expect("a home");
     let (provider, asked) = Recording::new(ApprovalDecision::Allow);
     let (mut ctx, _workspace) = guarded(provider, Mode::Manual);
-    ctx.tool_call_id = Arc::from("call-7");
+    ctx.call.id = Arc::from("call-7");
     assert!(matches!(
         gate_bash(&ctx, "echo hi > ~/lulu-grant-test.txt").await,
         ToolGate::Allow
@@ -365,7 +365,7 @@ async fn an_allowed_write_beyond_the_workspace_is_granted_to_its_call() {
 
     let (provider, _) = Recording::new(ApprovalDecision::Deny("no".into()));
     let (mut ctx, _workspace) = guarded(provider, Mode::Manual);
-    ctx.tool_call_id = Arc::from("call-8");
+    ctx.call.id = Arc::from("call-8");
     gate_bash(&ctx, "echo hi > ~/lulu-grant-test.txt").await;
     assert!(
         capabilities_core::sandbox::take_grants(&ctx, "echo hi > ~/lulu-grant-test.txt").is_empty()
@@ -471,7 +471,7 @@ async fn a_second_workspace_folder_is_inside_the_workspace() {
     let (_root, app, lib, other) = folders_outside_temp();
     let (provider, asked) = Recording::new(ApprovalDecision::Allow);
     let mut ctx = ctx_with(provider);
-    ctx.workspace_dirs = Arc::from(vec![app.clone(), lib.clone()]);
+    ctx.session.workspace_dirs = Arc::from(vec![app.clone(), lib.clone()]);
     in_mode(&ctx, Mode::Manual);
     let permission = PermissionCapability::default();
 
@@ -510,7 +510,7 @@ async fn a_missing_second_folder_is_outside_the_workspace() {
     for mode in [Mode::Manual, Mode::Auto] {
         let (provider, asked) = Recording::new(ApprovalDecision::Allow);
         let mut ctx = ctx_with(provider);
-        ctx.workspace_dirs = Arc::from(vec![app.clone(), gone.clone()]);
+        ctx.session.workspace_dirs = Arc::from(vec![app.clone(), gone.clone()]);
         in_mode(&ctx, mode);
         assert!(matches!(
             gate_bash(&ctx, &write_line(&gone)).await,

@@ -17,7 +17,7 @@
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "Input of `session_end`. Told no session, as `Capability::shutdown` is.",
+  "description": "Input of `session_end`. Told no session: a session boundary has none.",
   "properties": {
     "cwd": {
       "type": "string"

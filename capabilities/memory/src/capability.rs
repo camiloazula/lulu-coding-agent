@@ -1,3 +1,6 @@
+//! The memory capability: its type, its constructors, `impl Capability`, its request hook,
+//! which re-surfaces the session's spills, and its session boundary.
+
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
@@ -5,8 +8,8 @@ use std::sync::{Arc, RwLock};
 use async_trait::async_trait;
 use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{
-    Capability, CapabilityContext, CapabilityKind, CapabilityResources, CapabilitySetting,
-    Instruction, RequestEdit, SessionMemory, WorkflowStep,
+    Capability, CapabilityContext, CapabilityKind, CapabilityResources, CapabilitySetting, Hooks,
+    Instruction, Lifecycle, Provided, RequestEdit, RequestHooks, SessionMemory, WorkflowStep,
 };
 use model::Tool;
 
@@ -15,7 +18,7 @@ use crate::backend::{BackendKind, MemoryHandle, Placement, CONFIG_BACKEND};
 use crate::recall::recall_block;
 
 /// The capability's registered name.
-pub const CAPABILITY_NAME: &str = "memory";
+pub const CAPABILITY_NAME: &str = crate::ID;
 
 static SETTINGS: [CapabilitySetting; 1] = [CapabilitySetting::text(
     CONFIG_BACKEND,
@@ -33,10 +36,10 @@ pub(crate) struct MemoryInner {
 
 impl MemoryInner {
     pub(crate) fn workspace_dirs_for(&self, ctx: &CapabilityContext) -> Arc<[PathBuf]> {
-        if ctx.workspace_dirs.is_empty() {
+        if ctx.session.workspace_dirs.is_empty() {
             self.workspace_dirs.read().recover_poisoned().clone()
         } else {
-            ctx.workspace_dirs.clone()
+            ctx.session.workspace_dirs.clone()
         }
     }
 }
@@ -113,7 +116,6 @@ impl MemoryCapability {
     }
 }
 
-#[async_trait]
 impl Capability for MemoryCapability {
     /// The one exception to "skip hidden files": a path under the folder this
     /// backend keeps session state in, when one of lulu's own notes (a
@@ -137,7 +139,7 @@ impl Capability for MemoryCapability {
     }
 
     fn name(&self) -> &'static str {
-        CAPABILITY_NAME
+        crate::ID
     }
 
     fn kind(&self) -> CapabilityKind {
@@ -179,14 +181,45 @@ impl Capability for MemoryCapability {
         self.inner.handle.follow(resources.storage());
     }
 
-    fn session_memory(&self) -> Option<Arc<dyn SessionMemory>> {
-        Some(self.handle())
+    fn provide(&self, out: &mut Provided) {
+        out.provide::<dyn SessionMemory>(self.handle());
     }
 
     fn tools(&self) -> Vec<Tool<CapabilityContext>> {
         vec![crate::lookup::history_lookup_tool(self.inner.clone())]
     }
 
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            request: Some(self),
+            lifecycle: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait]
+impl RequestHooks for MemoryCapability {
+    async fn before_request(&self, ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
+        let Some(layout) = self.inner.handle.layout(&ctx.session.id) else {
+            return;
+        };
+        let workspace_dirs = self.inner.workspace_dirs_for(ctx);
+        // How many spills recall lists is the plan's, like every share of the window.
+        let entries = capabilities_core::budget::WindowPlan::compute(
+            &ctx.model.limits,
+            &ctx.model.engine_profile,
+        )
+        .recall_entries;
+        let shown = crate::recall::Shown::of(&ctx.run.id, edit.messages);
+        if let Some(block) = recall_block(&workspace_dirs, &layout, entries, &shown).await {
+            edit.append_tail_context(&block);
+        }
+    }
+}
+
+#[async_trait]
+impl Lifecycle for MemoryCapability {
     /// A session boundary. Which writer locks the memory keeps is the
     /// agent's to say, since only it knows which session it moves to
     /// ([`SessionMemory::let_go_sessions`]), so a boundary lets go of none.
@@ -205,20 +238,5 @@ impl Capability for MemoryCapability {
     /// The agent ends: every writer lock it held is let go.
     async fn shutdown(&self, _reason: capabilities_core::SessionEndReason) {
         self.inner.handle.let_go_sessions(None);
-    }
-
-    async fn before_request(&self, ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
-        let Some(layout) = self.inner.handle.layout(&ctx.session_id) else {
-            return;
-        };
-        let workspace_dirs = self.inner.workspace_dirs_for(ctx);
-        // How many spills recall lists is the plan's, like every share of the window.
-        let entries =
-            capabilities_core::budget::WindowPlan::compute(&ctx.limits, &ctx.engine_profile)
-                .recall_entries;
-        let shown = crate::recall::Shown::of(&ctx.run_id, edit.messages);
-        if let Some(block) = recall_block(&workspace_dirs, &layout, entries, &shown).await {
-            edit.append_tail_context(&block);
-        }
     }
 }

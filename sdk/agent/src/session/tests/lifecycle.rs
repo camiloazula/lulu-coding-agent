@@ -1,17 +1,26 @@
 //! Session tests of the capability lifecycle: reset, turn cleanup, shutdown, and a panic in one.
 
-use capabilities_core::RecoverPoisonedLock;
+use capabilities_core::{Hooks, RecoverPoisonedLock};
 
 use super::*;
 
 struct PanickingLifecycleCap;
 
-#[async_trait::async_trait]
 impl capabilities_core::Capability for PanickingLifecycleCap {
     fn name(&self) -> &'static str {
         "panicking-lifecycle"
     }
 
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            lifecycle: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl capabilities_core::Lifecycle for PanickingLifecycleCap {
     async fn reset_session(&self, _source: SessionSource) {
         panic!("reset panic");
     }
@@ -26,12 +35,21 @@ struct FullLifecycleCountingCap {
     shutdowns: Arc<std::sync::atomic::AtomicUsize>,
 }
 
-#[async_trait::async_trait]
 impl capabilities_core::Capability for FullLifecycleCountingCap {
     fn name(&self) -> &'static str {
         "full-lifecycle-counting"
     }
 
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            lifecycle: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl capabilities_core::Lifecycle for FullLifecycleCountingCap {
     async fn reset_session(&self, _source: SessionSource) {
         self.resets
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -75,13 +93,26 @@ struct TurnCleanupOrderingCap {
     shutdown_before_cleanup: Arc<std::sync::atomic::AtomicBool>,
 }
 
-#[async_trait::async_trait]
 impl capabilities_core::Capability for TurnCleanupOrderingCap {
     fn name(&self) -> &'static str {
         "turn-cleanup-ordering"
     }
 
-    async fn before_turn(&self, _ctx: &capabilities_core::CapabilityContext) -> Result<(), String> {
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            turn: Some(self),
+            lifecycle: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl capabilities_core::TurnHooks for TurnCleanupOrderingCap {
+    async fn before_turn(
+        &self,
+        _ctx: &capabilities_core::CapabilityContext,
+    ) -> Result<(), capabilities_core::TurnAbort> {
         if let Some(started) = self.started.lock().recover_poisoned().take() {
             let _ = started.send(());
         }
@@ -93,7 +124,10 @@ impl capabilities_core::Capability for TurnCleanupOrderingCap {
         self.cleaned
             .store(true, std::sync::atomic::Ordering::SeqCst);
     }
+}
 
+#[async_trait::async_trait]
+impl capabilities_core::Lifecycle for TurnCleanupOrderingCap {
     async fn shutdown(&self, _reason: capabilities_core::SessionEndReason) {
         if !self.cleaned.load(std::sync::atomic::Ordering::SeqCst) {
             self.shutdown_before_cleanup
@@ -163,13 +197,26 @@ struct BlockingTurnCleanupCap {
     shutdown_before_cleanup: Arc<std::sync::atomic::AtomicBool>,
 }
 
-#[async_trait::async_trait]
 impl capabilities_core::Capability for BlockingTurnCleanupCap {
     fn name(&self) -> &'static str {
         "blocking-turn-cleanup"
     }
 
-    async fn before_turn(&self, _ctx: &capabilities_core::CapabilityContext) -> Result<(), String> {
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            turn: Some(self),
+            lifecycle: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl capabilities_core::TurnHooks for BlockingTurnCleanupCap {
+    async fn before_turn(
+        &self,
+        _ctx: &capabilities_core::CapabilityContext,
+    ) -> Result<(), capabilities_core::TurnAbort> {
         if let Some(started) = self.before_started.lock().recover_poisoned().take() {
             let _ = started.send(());
         }
@@ -184,7 +231,10 @@ impl capabilities_core::Capability for BlockingTurnCleanupCap {
         self.cleaned
             .store(true, std::sync::atomic::Ordering::SeqCst);
     }
+}
 
+#[async_trait::async_trait]
+impl capabilities_core::Lifecycle for BlockingTurnCleanupCap {
     async fn shutdown(&self, _reason: capabilities_core::SessionEndReason) {
         if !self.cleaned.load(std::sync::atomic::Ordering::SeqCst) {
             self.shutdown_before_cleanup

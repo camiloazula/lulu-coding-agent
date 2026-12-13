@@ -4,6 +4,7 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::*;
+use capabilities_core::FinishHooks;
 use capability_io::LocalIo;
 use capability_permission::{Mode, PermissionCapability};
 
@@ -139,8 +140,8 @@ async fn real_tools_command_output_is_cleaned_and_file_text_and_arguments_are_no
     let dir = tempfile::tempdir().expect("temp workspace");
     std::fs::write(dir.path().join("noisy.txt"), NOISY_FILE).expect("write fixture");
     let mut ctx = CapabilityContext::detached();
-    ctx.session_id = Arc::from("sanitizer");
-    ctx.workspace_dirs = Arc::from([dir.path().to_path_buf()]);
+    ctx.session.id = Arc::from("sanitizer");
+    ctx.session.workspace_dirs = Arc::from([dir.path().to_path_buf()]);
     set_session_mode(&ctx, Mode::Bypass);
 
     let edit_args = serde_json::json!({
@@ -219,11 +220,20 @@ async fn real_tools_command_output_is_cleaned_and_file_text_and_arguments_are_no
 /// `before_finish` is asked about.
 struct SeesAnswer(Arc<HookMutex<Vec<String>>>);
 
-#[async_trait::async_trait]
 impl Capability for SeesAnswer {
     fn name(&self) -> &'static str {
         "sees-answer"
     }
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            finish: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl FinishHooks for SeesAnswer {
     async fn before_finish(&self, _ctx: &CapabilityContext, output: &str) -> OutputVerdict {
         self.0.lock().expect("seen lock").push(output.to_string());
         OutputVerdict::Accept

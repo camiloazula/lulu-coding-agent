@@ -5,7 +5,10 @@
 
 use super::*;
 use crate::runtime::capability_set::{GateCall, GateOutcome, ShutdownBoundary};
-use capabilities_core::{SessionSource, SlashCmd, SlashCommandSpec, SlashOutcome, StatusRow};
+use capabilities_core::{
+    FinishHooks, Hooks, RequestHooks, SessionSource, SlashCmd, SlashCommandSpec, SlashOutcome,
+    StatusRow, ToolGates, ToolResultHooks, TurnAbort, TurnHooks,
+};
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::time::Duration;
 
@@ -13,6 +16,8 @@ mod boundaries;
 mod context;
 mod gate_args;
 mod gates;
+mod hook_context;
+mod hook_traits;
 mod hooks;
 mod slash;
 mod slash_panics;
@@ -42,46 +47,24 @@ impl OrderCap {
     }
 }
 
-#[async_trait::async_trait]
 impl Capability for OrderCap {
     fn name(&self) -> &str {
         self.tag
     }
-    async fn before_turn(&self, _ctx: &CapabilityContext) -> Result<(), String> {
-        self.push("before_turn");
-        Ok(())
-    }
-    async fn after_turn(&self, _ctx: &CapabilityContext) {
-        self.push("after_turn");
-    }
-    async fn before_request(&self, _ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
-        self.push("before_request");
-        if !edit.system_suffix.is_empty() {
-            edit.system_suffix.push(' ');
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            turn: Some(self),
+            request: Some(self),
+            gates: Some(self),
+            results: Some(self),
+            finish: Some(self),
+            ..Hooks::none()
         }
-        edit.system_suffix.push('[');
-        edit.system_suffix.push_str(self.tag);
-        edit.system_suffix.push(']');
     }
-    async fn before_tool(
-        &self,
-        _ctx: &CapabilityContext,
-        _name: &str,
-        _read_only: bool,
-        _args: &mut serde_json::Value,
-    ) -> ToolGate {
-        self.push("before_tool");
-        ToolGate::Proceed
-    }
-    async fn after_tool(
-        &self,
-        _ctx: &CapabilityContext,
-        _name: &str,
-        _args: &serde_json::Value,
-        _result: &mut String,
-    ) {
-        self.push("after_tool");
-    }
+}
+
+#[async_trait::async_trait]
+impl FinishHooks for OrderCap {
     async fn before_finish(&self, _ctx: &CapabilityContext, _output: &str) -> OutputVerdict {
         self.push("before_finish");
         OutputVerdict::Accept
@@ -95,6 +78,57 @@ impl Capability for OrderCap {
     async fn finish_note(&self, _ctx: &CapabilityContext, answer: &str) -> Option<String> {
         self.push("finish_note");
         Some(format!("{} saw {answer}", self.tag))
+    }
+}
+
+#[async_trait::async_trait]
+impl ToolResultHooks for OrderCap {
+    async fn after_tool(
+        &self,
+        _ctx: &CapabilityContext,
+        _name: &str,
+        _args: &serde_json::Value,
+        _result: &mut String,
+    ) {
+        self.push("after_tool");
+    }
+}
+
+#[async_trait::async_trait]
+impl ToolGates for OrderCap {
+    async fn before_tool(
+        &self,
+        _ctx: &CapabilityContext,
+        _name: &str,
+        _read_only: bool,
+        _args: &mut serde_json::Value,
+    ) -> ToolGate {
+        self.push("before_tool");
+        ToolGate::Proceed
+    }
+}
+
+#[async_trait::async_trait]
+impl RequestHooks for OrderCap {
+    async fn before_request(&self, _ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
+        self.push("before_request");
+        if !edit.system_suffix.is_empty() {
+            edit.system_suffix.push(' ');
+        }
+        edit.system_suffix.push('[');
+        edit.system_suffix.push_str(self.tag);
+        edit.system_suffix.push(']');
+    }
+}
+
+#[async_trait::async_trait]
+impl TurnHooks for OrderCap {
+    async fn before_turn(&self, _ctx: &CapabilityContext) -> Result<(), TurnAbort> {
+        self.push("before_turn");
+        Ok(())
+    }
+    async fn after_turn(&self, _ctx: &CapabilityContext) {
+        self.push("after_turn");
     }
 }
 
@@ -127,11 +161,20 @@ impl PhaseCap {
     }
 }
 
-#[async_trait::async_trait]
 impl Capability for PhaseCap {
     fn name(&self) -> &'static str {
         "phase"
     }
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            gates: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl ToolGates for PhaseCap {
     async fn before_tool(
         &self,
         _ctx: &CapabilityContext,

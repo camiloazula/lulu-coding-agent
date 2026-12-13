@@ -18,9 +18,9 @@ fn the_io_capability_works_in_the_start_folders_sources() {
         guides: None,
     });
     let dirs = |cwd: &std::path::Path| {
-        project_io(&global, cwd)
-            .expect("an io capability")
-            .workspace_dirs()
+        let io = project_io(&global, cwd).expect("an io capability");
+        agent::capabilities_core::Provided::of(io.as_ref())
+            .take::<agent::capabilities_core::WorkspaceDirs>()
             .expect("io names its folders")
     };
     assert_eq!(

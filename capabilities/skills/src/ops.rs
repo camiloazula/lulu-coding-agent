@@ -846,7 +846,7 @@ mod tests {
     }
 
     fn place<'a>(cfg: &'a Config, profile: Profile, dirs: &'a [PathBuf]) -> Place<'a> {
-        crate::scratch_home();
+        crate::tests::scratch_home();
         Place {
             config: cfg,
             profile,
@@ -1043,7 +1043,7 @@ mod tests {
             panic!("a removal asks first");
         };
         // A global skill of the name wins the clash before the answer.
-        let global = crate::scratch_home().join(LULU_GLOBAL_RELATIVE);
+        let global = crate::tests::scratch_home().join(LULU_GLOBAL_RELATIVE);
         write_skill(&global, "shadowed");
         let words = refused(removal.confirm(&place(&cfg, Profile::Off, &dirs)));
         std::fs::remove_dir_all(global.join("shadowed")).unwrap();
@@ -1102,7 +1102,7 @@ mod tests {
         let dirs = [workspace.path().to_path_buf()];
         let plugin = PluginSkillRoot {
             plugin: "notes".to_string(),
-            plugin_dir: crate::scratch_home().join("plugins/ops-notes"),
+            plugin_dir: crate::tests::scratch_home().join("plugins/ops-notes"),
         };
         let mut cfg = Config::default();
         let roots = std::slice::from_ref(&plugin);
@@ -1548,7 +1548,7 @@ mod tests {
         let dirs = [workspace.path().to_path_buf()];
         let plugin = PluginSkillRoot {
             plugin: "notes".to_string(),
-            plugin_dir: crate::scratch_home().join("plugins/ops-notes"),
+            plugin_dir: crate::tests::scratch_home().join("plugins/ops-notes"),
         };
         let roots = std::slice::from_ref(&plugin);
         let mut cfg = Config::default();
@@ -1603,7 +1603,7 @@ mod tests {
         assert_eq!(words, format!("Skills folder {spelled} is on."));
 
         // Lulu's own folders and a plugin's: whose they are, and no switch.
-        let own_global = crate::scratch_home().join(LULU_GLOBAL_RELATIVE);
+        let own_global = crate::tests::scratch_home().join(LULU_GLOBAL_RELATIVE);
         for own in [inside(".lulu/skills"), own_global] {
             let words = refused(pick(&own, &place_with(&cfg, &dirs, roots)));
             assert!(words.contains("lulu's own folder"), "{words}");

@@ -293,6 +293,17 @@ pub(crate) fn run_detect_languages_with(
     ToolResponse::ok(summary, data)
 }
 
+/// The `summary` of a `detect_languages` result for the workspace root: one
+/// line of languages and ecosystems, within the summary limit. `None` if
+/// detection errored. Cheap (a gitignore-aware extension scan). Nothing in the
+/// workspace calls it.
+#[must_use]
+pub fn project_language_summary(workspace_dirs: &[std::path::PathBuf]) -> Option<String> {
+    run_detect_languages(workspace_dirs, None)
+        .data
+        .map(|data| data.summary_line())
+}
+
 #[cfg(test)]
 mod tests {
     #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]

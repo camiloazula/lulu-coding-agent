@@ -57,7 +57,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use agent::capabilities_core::RecoverPoisonedLock;
-use agent::capabilities_core::{Capability, SessionEndReason, SessionMemory};
+use agent::capabilities_core::{Capability, Lifecycle, SessionEndReason, SessionMemory};
 use agent::{Agent, AgentEvent, AgentOp, AgentTask, Config, StorageDirs};
 use lulu_sdk::capabilities::plugins::PluginsCapability;
 use tokio::sync::mpsc;
@@ -131,8 +131,8 @@ impl Shared {
     /// `async` hooks and their `session_end`. A capability an agent already
     /// ended is ended again for nothing.
     async fn shutdown(&self) {
-        self.mcp.shutdown(SessionEndReason::AgentShutdown).await;
-        self.plugins.shutdown(SessionEndReason::AgentShutdown).await;
+        Lifecycle::shutdown(self.mcp.as_ref(), SessionEndReason::AgentShutdown).await;
+        Lifecycle::shutdown(self.plugins.as_ref(), SessionEndReason::AgentShutdown).await;
     }
 }
 
@@ -426,7 +426,7 @@ impl Fleet {
         let _ = task.await;
         if tokio::time::timeout(
             SHUTDOWN_LIMIT,
-            memory.shutdown(SessionEndReason::AgentShutdown),
+            Lifecycle::shutdown(memory.as_ref(), SessionEndReason::AgentShutdown),
         )
         .await
         .is_err()
@@ -1064,9 +1064,11 @@ mod tests {
         let wanted = reserved;
         let taken = bridge
             .block_on_for(Duration::from_secs(10), async move {
-                boundary
-                    .reset_session(agent::capabilities_core::SessionSource::New)
-                    .await;
+                Lifecycle::reset_session(
+                    boundary.as_ref(),
+                    agent::capabilities_core::SessionSource::New,
+                )
+                .await;
                 boundary.handle().let_go_sessions(None);
                 boundary.handle().hold_session(&wanted).await
             })

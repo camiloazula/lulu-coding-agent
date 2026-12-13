@@ -6,7 +6,8 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use capabilities_core::{
-    Capability, CapabilityContext, DeferredApproval, Registry, WorkingSet, WorkingSetError,
+    Capability, CapabilityContext, DeferredApproval, Provided, Registry, WorkingSet,
+    WorkingSetError,
 };
 use capability_io::LocalIo;
 use config::Config;
@@ -271,7 +272,7 @@ async fn a_revert_is_asked_every_time_and_a_stale_allow_for_the_session_keeps_no
     assert_eq!(session.text("b.txt").as_deref(), Some("edited\n"));
     // A `write` still has to ask.
     let mut ctx = session.ctx();
-    ctx.approval = Arc::new(DeferredApproval);
+    ctx.run.approval = Arc::new(DeferredApproval);
     let outcome = session
         .bundle
         .runner
@@ -344,15 +345,15 @@ fn two_working_set_providers_are_refused() {
         fn name(&self) -> &'static str {
             self.0
         }
-        fn working_set(&self) -> Option<Arc<dyn WorkingSet>> {
-            Some(self.1.clone())
+        fn provide(&self, out: &mut Provided) {
+            out.provide::<dyn WorkingSet>(self.1.clone());
         }
     }
     let dir = tempfile::tempdir().unwrap();
     let io = LocalIo::with_workspace(vec![dir.path().to_path_buf()])
         .unwrap()
         .without_sandbox();
-    let set = io.working_set().unwrap();
+    let set = Provided::of(&io).take::<dyn WorkingSet>().unwrap();
     let registry = Arc::new(Registry::new());
     for name in ["records-a", "records-b"] {
         let set = set.clone();

@@ -42,7 +42,7 @@ use crate::guides::{
     find_in, is_guide, nested_guides, owner, real_place, spelled, Folder, RootGuide, Rules,
 };
 
-const OWNER: &str = "workspace-context";
+const OWNER: &str = crate::ID;
 const GUIDES_READ: &str = "guides_read";
 
 /// The guide files this session has read, by their real paths. Kept in the
@@ -63,7 +63,8 @@ impl GuidesRead {
 }
 
 fn guides_read(ctx: &CapabilityContext) -> std::sync::Arc<GuidesRead> {
-    ctx.session_state
+    ctx.session
+        .state
         .get_or_insert_with(OWNER, GUIDES_READ, GuidesRead::default)
 }
 
@@ -102,7 +103,7 @@ pub(crate) fn gate(
         return ToolGate::Proceed;
     }
     if matches!(
-        ctx.call_decision,
+        ctx.call.decision,
         Some(Decision::Approve | Decision::ApproveWith { .. })
     ) {
         return ToolGate::Proceed;
@@ -241,15 +242,17 @@ pub(crate) fn note_read(ctx: &CapabilityContext, place: PathBuf) {
 /// detached context), is left as it is.
 pub(crate) async fn rebuild(ctx: &CapabilityContext) {
     if ctx
-        .session_state
+        .session
+        .state
         .get::<GuidesRead>(OWNER, GUIDES_READ)
         .is_some()
     {
         return;
     }
-    let (Some(layout), Some(workspace)) =
-        (ctx.session_layout(), ctx.workspace_dirs.first().cloned())
-    else {
+    let (Some(layout), Some(workspace)) = (
+        ctx.session_layout(),
+        ctx.session.workspace_dirs.first().cloned(),
+    ) else {
         return;
     };
     let read = tokio::task::spawn_blocking(move || {
@@ -260,7 +263,8 @@ pub(crate) async fn rebuild(ctx: &CapabilityContext) {
     .await
     .unwrap_or_default();
     let _ = ctx
-        .session_state
+        .session
+        .state
         .get_or_insert_with(OWNER, GUIDES_READ, || GuidesRead(Mutex::new(read)));
 }
 
@@ -339,7 +343,8 @@ mod tests {
         let ctx = CapabilityContext::detached();
         rebuild(&ctx).await;
         assert!(ctx
-            .session_state
+            .session
+            .state
             .get::<GuidesRead>(OWNER, GUIDES_READ)
             .is_none());
         note_read(&ctx, PathBuf::from("/ws/AGENTS.md"));

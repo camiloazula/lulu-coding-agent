@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 
 use agent::{AgentBundle, RunRequest};
 use capabilities_core::RecoverPoisonedLock;
-use capabilities_core::{CanonicalTool, Capability, CapabilityContext};
+use capabilities_core::{CanonicalTool, Capability, CapabilityContext, Lifecycle};
 use capability_mcp::McpCapability;
 use capability_plugins::{PluginsCapability, PluginsConfigExt as _};
 use config::{Config, Profile, StorageDirs};
@@ -669,7 +669,7 @@ async fn a_model_calling_the_vendors_search_tool_is_told_to_call_web_search() {
         .build()
         .expect("the agent builds");
     let ctx = bundle.session_context("incident");
-    ctx.session_state.set_live_setting(
+    ctx.session.state.set_live_setting(
         capability_permission::MODE_SETTING,
         capability_permission::Mode::Bypass.as_str(),
     );

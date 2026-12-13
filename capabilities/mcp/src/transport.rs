@@ -13,13 +13,46 @@ use rmcp::transport::{
 use rmcp::ServiceExt;
 
 use super::dynamic_tools::{dedupe_exposed_tool_names, discovered_tool};
+use super::inventory::{DiscoveredTool, Inventory, PublishedAlias};
 use super::manager::{LuluClientHandler, McpClient, McpManager};
 use super::names::ServerNames;
 use super::secrets::{Held, Keyed, ServerKeys, Spawn};
-use super::{DiscoveredTool, Inventory, PublishedAlias, ServerConfig, SAFE_ENV_PASSTHROUGH};
+use super::server_config::ServerConfig;
 use config::credentials::ExposeSecret as _;
 use config::schema::is_variable_name;
 use tracing::Instrument as _;
+
+/// Environment variables preserved when launching a stdio MCP server. lulu's
+/// own environment (which holds provider API keys) is cleared first so a
+/// possibly-untrusted server can't read it; this base keeps the child able to
+/// find executables and behave normally. Server-specific secrets come from the
+/// explicit `env` / `env_from` config, never from inheritance.
+pub(crate) const SAFE_ENV_PASSTHROUGH: &[&str] = &[
+    "PATH",
+    "HOME",
+    "TMPDIR",
+    "TMP",
+    "TEMP",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "TERM",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+    // Windows equivalents so `npx` / `node` / etc. still resolve there.
+    "SYSTEMROOT",
+    "SYSTEMDRIVE",
+    "PATHEXT",
+    "USERPROFILE",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "PROGRAMDATA",
+    "PROGRAMFILES",
+    "PROGRAMFILES(X86)",
+    "COMSPEC",
+    "WINDIR",
+];
 
 /// Connect to the server `id` as `cfg` says: spawn it, or open its address.
 /// The secrets it declares are read from `keys`' credential store here, for

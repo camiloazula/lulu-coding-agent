@@ -96,7 +96,7 @@ pub(super) fn all_tool_defs<D>(runner: &RunnerCore<D>, finish: Option<&ToolDef>)
 /// the run makes its own.
 pub(super) fn caller_run_id<D: Deps>(runner: &RunnerCore<D>, deps: &D) -> Option<String> {
     let adapter = runner.capability_adapter.as_ref()?;
-    let run_id = (adapter.hook_context)(deps).run_id;
+    let run_id = (adapter.hook_context)(deps).run.id;
     (!run_id.is_empty()).then(|| run_id.to_string())
 }
 
@@ -109,8 +109,8 @@ pub(super) fn bind_tool<D>(runner: &RunnerCore<D>, context: &mut CapabilityConte
         .iter()
         .find(|tool| tool.def.name.as_str() == name)
         .map(|tool| &tool.def);
-    context.call_owner = def.and_then(|def| def.owner.clone());
-    context.call_home = def.and_then(|def| def.home_name.clone());
+    context.call.owner = def.and_then(|def| def.owner.clone());
+    context.call.home = def.and_then(|def| def.home_name.clone());
 }
 
 /// Build a per-fire [`CapabilityContext`] for a lifecycle hook from the
@@ -140,11 +140,11 @@ pub(super) fn hook_ctx<D: Deps>(
 ) -> Option<CapabilityContext> {
     let adapter = runner.capability_adapter.as_ref()?;
     let mut ctx = (adapter.hook_context)(deps);
-    ctx.run_id = Arc::from(run_id);
-    ctx.step = step;
-    ctx.usage = usage.clone();
-    ctx.model_name = Arc::from(runner.model.name().to_string());
-    ctx.provider = runner.model.provider().cloned();
+    ctx.run.id = Arc::from(run_id);
+    ctx.run.step = step;
+    ctx.run.usage = usage.clone();
+    ctx.model.name = Arc::from(runner.model.name().to_string());
+    ctx.model.provider = runner.model.provider().cloned();
     // The handle a capability gets is the redaction pass wrapped around
     // the live client, not the client itself. The agent's own requests are
     // scrubbed in the request cycle; a request a capability builds and
@@ -152,13 +152,13 @@ pub(super) fn hook_ctx<D: Deps>(
     // on the handle instead — every auxiliary caller is covered without
     // knowing it. Metadata (provider, settings, effort levels) is forwarded,
     // so the wrapped handle answers exactly as the client would.
-    ctx.model = Some(Arc::new(redaction::RedactingModel::new(
+    ctx.model.handle = Some(Arc::new(redaction::RedactingModel::new(
         runner.model.clone(),
     )));
     // The limits as the model reports them now: a window read again or a
     // limit learned mid-session reaches the next hook.
-    ctx.limits = runner.model.limits();
-    ctx.engine_profile = runner.model.engine_profile();
+    ctx.model.limits = runner.model.limits();
+    ctx.model.engine_profile = runner.model.engine_profile();
     Some(ctx)
 }
 
@@ -174,7 +174,7 @@ pub(super) fn request_count_for<D: Deps>(
         .as_ref()
         .map_or_else(Arc::default, |adapter| {
             capabilities_core::budget::RequestCount::for_session(
-                &(adapter.hook_context)(deps).session_state,
+                &(adapter.hook_context)(deps).session.state,
             )
         })
 }
@@ -190,13 +190,13 @@ pub(super) fn last_sent_for<D: Deps>(
         .capability_adapter
         .as_ref()
         .map_or_else(Arc::default, |adapter| {
-            super::sent::LastSent::for_session(&(adapter.hook_context)(deps).session_state)
+            super::sent::LastSent::for_session(&(adapter.hook_context)(deps).session.state)
         })
 }
 
 /// Ask every capability whether a call sent to the tool `to` in place of
 /// the tool `from` would miss a tool hook the call as made would meet
-/// ([`Capability::tool_hooks_skip`](capabilities_core::Capability::tool_hooks_skip)).
+/// ([`ToolGates::tool_hooks_skip`](capabilities_core::ToolGates::tool_hooks_skip)).
 /// With no capabilities there is no hook to miss.
 pub(super) async fn tool_hooks_skip<D: Deps>(run: &OpenRun<'_, D>, from: &str, to: &str) -> bool {
     match run.hook_ctx() {
@@ -226,7 +226,7 @@ pub(super) async fn run_before_finish<D: Deps>(
     output: &str,
 ) -> Option<FinishVeto> {
     let mut ctx = run.hook_ctx()?;
-    ctx.stop_reason = stop;
+    ctx.run.stop_reason = stop;
     run.runner.capabilities.before_finish(&ctx, output).await
 }
 

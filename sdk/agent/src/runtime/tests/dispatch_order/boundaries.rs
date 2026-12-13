@@ -1,15 +1,25 @@
 //! Dispatch tests of session boundaries: every capability told, concurrent, bounded.
 
 use super::*;
+use capabilities_core::{Hooks, Lifecycle};
 
 /// A capability that records what the dispatcher told it at each boundary.
 struct BoundaryLog(Arc<HookMutex<Vec<String>>>);
 
-#[async_trait::async_trait]
 impl Capability for BoundaryLog {
     fn name(&self) -> &'static str {
         "boundary-log"
     }
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            lifecycle: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl Lifecycle for BoundaryLog {
     async fn reset_session(&self, source: SessionSource) {
         self.0
             .lock()
@@ -81,11 +91,20 @@ impl BoundaryCap {
     }
 }
 
-#[async_trait::async_trait]
 impl Capability for BoundaryCap {
     fn name(&self) -> &'static str {
         "boundary"
     }
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            lifecycle: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl Lifecycle for BoundaryCap {
     async fn reset_session(&self, _source: SessionSource) {
         self.act().await;
     }

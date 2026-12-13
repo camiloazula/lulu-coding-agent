@@ -3,7 +3,7 @@
 //! `Inner` holds immutable workspace roots plus the actual filesystem/shell
 //! methods. Lives behind an `Arc` in `LocalIo` so the tool closures the agent
 //! invokes can capture it cheaply. Mutable per-session state, such as bash cwd,
-//! is stored on `CapabilityContext::session_state`.
+//! is stored on `SessionScope::state`.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
@@ -16,7 +16,7 @@ use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{CapabilityContext, ShellFlavor, ShellLine};
 
 pub(crate) use capabilities_core::jobs::{CWD_MARKER, PIPE_MARKER};
-pub(crate) const STATE_OWNER: &str = "io-local";
+pub(crate) const STATE_OWNER: &str = crate::ID;
 
 /// Largest file `read` returns whole when no line range is given, one number
 /// with the run loop's rerouting of a plain `cat` to `read`.
@@ -511,7 +511,8 @@ impl Inner {
         // A call run by the run loop also reports the lines as they come
         // (`ToolProgress`); the result stays the one record of them.
         let sink = ctx
-            .tool_progress
+            .call
+            .progress
             .clone()
             .map(|progress| Box::new(progress::ProgressSink::new(progress)) as Box<dyn Sink>);
         Ok(Spawned {
@@ -541,7 +542,7 @@ impl Inner {
     ) -> SandboxResult<BashEnd> {
         let spawned = self.spawn_command(ctx, command)?;
         let run = spawned.run.clone();
-        let board = JobBoard::of(&ctx.session_state);
+        let board = JobBoard::of(&ctx.session.state);
         // A job already running keeps the command in the foreground.
         let mut beside = None;
 
@@ -552,7 +553,7 @@ impl Inner {
             if let Some((after, origin)) =
                 limits.job_after.filter(|(after, _)| *after < limits.hard)
             {
-                match board.register(&run, command, origin, &ctx.run_id) {
+                match board.register(&run, command, origin, &ctx.run.id) {
                     Ok(job) => {
                         run.detach();
                         self.keep_sandbox_words(ctx, job.id, spawned.sandbox.as_deref());
@@ -581,7 +582,7 @@ impl Inner {
             // A job already runs: the one this line started cannot be it.
             let mut refused = false;
             if limits.job_after.is_some() && backgrounded {
-                match board.register(&run, command, JobOrigin::Adopted, &ctx.run_id) {
+                match board.register(&run, command, JobOrigin::Adopted, &ctx.run.id) {
                     Ok(job) => {
                         run.detach();
                         self.keep_sandbox_words(ctx, job.id, spawned.sandbox.as_deref());
@@ -692,7 +693,8 @@ impl Inner {
     /// Remember what the sandbox of job `id` allows, for the result of the
     /// `wait` that sees it end.
     fn keep_sandbox_words(&self, ctx: &CapabilityContext, id: u32, words: Option<&str>) {
-        ctx.session_state
+        ctx.session
+            .state
             .get_or_insert_with(STATE_OWNER, JOB_SANDBOX_SLOT, JobSandbox::default)
             .set(id, words.map(str::to_string));
     }

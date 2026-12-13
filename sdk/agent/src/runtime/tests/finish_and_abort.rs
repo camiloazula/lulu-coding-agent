@@ -1,5 +1,6 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
+use capabilities_core::{Hooks, TurnAbort, TurnHooks};
 
 #[tokio::test]
 async fn before_finish_retry_reinvokes_then_accepts() {
@@ -230,9 +231,9 @@ async fn before_finish_rejection_is_journalled() {
         Arc::new(capability_memory::FileMemory::at(home.path().to_path_buf()));
     let layout = memory.layout(session_id).expect("valid test session id");
     let mut ctx = CapabilityContext::detached();
-    ctx.session_id = Arc::from(session_id);
-    ctx.workspace_dirs = Arc::from([workspace.path().to_path_buf()]);
-    ctx.session_memory = Some(memory);
+    ctx.session.id = Arc::from(session_id);
+    ctx.session.workspace_dirs = Arc::from([workspace.path().to_path_buf()]);
+    ctx.session.memory = Some(memory);
 
     let out = agent
         .run_request(ctx, RunRequest::prompt("go"))
@@ -385,7 +386,6 @@ struct FailingStartCap {
     after_done: Arc<std::sync::atomic::AtomicBool>,
 }
 
-#[async_trait::async_trait]
 impl Capability for FailingStartCap {
     #[expect(
         clippy::unnecessary_literal_bound,
@@ -395,8 +395,18 @@ impl Capability for FailingStartCap {
         "failing-start"
     }
 
-    async fn before_turn(&self, _ctx: &CapabilityContext) -> Result<(), String> {
-        Err("start failed".to_string())
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            turn: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl TurnHooks for FailingStartCap {
+    async fn before_turn(&self, _ctx: &CapabilityContext) -> Result<(), TurnAbort> {
+        Err("start failed".to_string().into())
     }
 
     async fn after_turn(&self, _ctx: &CapabilityContext) {
@@ -427,9 +437,9 @@ async fn run_with_events_waits_for_error_teardown_and_journal() {
         Arc::new(capability_memory::FileMemory::at(home.path().to_path_buf()));
     let layout = memory.layout(session_id).expect("valid test session id");
     let mut ctx = CapabilityContext::detached();
-    ctx.session_id = Arc::from(session_id);
-    ctx.workspace_dirs = Arc::from([workspace.path().to_path_buf()]);
-    ctx.session_memory = Some(memory);
+    ctx.session.id = Arc::from(session_id);
+    ctx.session.workspace_dirs = Arc::from([workspace.path().to_path_buf()]);
+    ctx.session.memory = Some(memory);
 
     let Err(err) = agent.run_request(ctx, RunRequest::prompt("go")).await else {
         panic!("before_turn failure should surface as the existing error");

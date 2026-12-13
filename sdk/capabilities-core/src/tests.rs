@@ -664,3 +664,131 @@ mod slot_warnings {
         assert_eq!(say_three_times(&cfg).len(), 3, "picked, not registered");
     }
 }
+
+/// A detached context holds no session, run, model or call: every field is
+/// empty, its approval channel defers, and its session state is its own.
+#[tokio::test]
+async fn a_detached_context_is_empty() {
+    let ctx = CapabilityContext::detached();
+    assert_eq!(&*ctx.session.id, "");
+    assert!(ctx.session.workspace_dirs.is_empty());
+    assert!(ctx.session.memory.is_none());
+    assert!(ctx.session.history_maintainer.is_none());
+    assert_eq!(&*ctx.session.transcript_label, "");
+    let other = CapabilityContext::detached();
+    other.session.state.set("test", "value", 1_u8);
+    assert!(ctx.session.state.get::<u8>("test", "value").is_none());
+
+    assert_eq!(&*ctx.run.id, "");
+    assert_eq!(ctx.run.usage.input_tokens, 0);
+    assert_eq!(ctx.run.usage.output_tokens, 0);
+    assert_eq!(ctx.run.step, 0);
+    assert!(ctx.run.stop_reason.is_none());
+    assert!(matches!(
+        ctx.run
+            .approval
+            .approve("tool", &serde_json::json!({}), "call", &[])
+            .await,
+        model::ApprovalDecision::Defer
+    ));
+    assert!(ctx.run.hook_status.is_none());
+    assert!(!ctx.run.dry_run);
+    ctx.cleanup_tracker().wait().await;
+
+    assert_eq!(&*ctx.model.name, "");
+    assert!(ctx.model.provider.is_none());
+    assert!(ctx.model.handle.is_none());
+    assert_eq!(ctx.model.limits, model::ModelLimits::UNKNOWN);
+    assert_eq!(ctx.model.engine_profile, model::EngineProfile::UNKNOWN);
+
+    assert_eq!(&*ctx.call.id, "");
+    assert!(ctx.call.decision.is_none());
+    assert!(ctx.call.guarded.is_empty());
+    assert!(ctx.call.owner.is_none());
+    assert!(ctx.call.home.is_none());
+    assert!(ctx.call.progress.is_none());
+}
+
+/// A capability that offers one resource twice in one `provide` keeps the
+/// later handle; what was offered is named in the order first offered, and a
+/// handle taken out is gone.
+#[test]
+fn a_second_offer_of_a_resource_keeps_the_later_handle() {
+    struct Twice;
+
+    impl Capability for Twice {
+        fn name(&self) -> &'static str {
+            "twice"
+        }
+
+        fn provide(&self, out: &mut Provided) {
+            out.provide::<WorkspaceDirs>(vec![std::path::PathBuf::from("/first")]);
+            out.provide::<dyn PluginSkillRoots>(Arc::new(NoRoots));
+            out.provide::<WorkspaceDirs>(vec![std::path::PathBuf::from("/later")]);
+        }
+    }
+
+    struct NoRoots;
+
+    impl PluginSkillRoots for NoRoots {
+        fn skill_roots(&self, _cfg: &Config) -> Vec<PluginSkillRoot> {
+            Vec::new()
+        }
+    }
+
+    let mut provided = Provided::of(&Twice);
+    assert_eq!(
+        provided.names().collect::<Vec<_>>(),
+        ["workspace_dirs", "plugin_skill_roots"]
+    );
+    assert_eq!(
+        provided.take::<WorkspaceDirs>(),
+        Some(vec![std::path::PathBuf::from("/later")])
+    );
+    assert_eq!(provided.take::<WorkspaceDirs>(), None);
+    assert!(provided.take::<dyn HistoryMaintainer>().is_none());
+    assert_eq!(provided.names().collect::<Vec<_>>(), ["plugin_skill_roots"]);
+}
+
+/// No two of the nine resources share a name: a collision is reported under
+/// the name, so two that did would read as one.
+#[test]
+fn the_nine_resources_have_distinct_names() {
+    let names = [
+        WorkspaceDirs::NAME,
+        <dyn CodeIntelligence>::NAME,
+        <dyn HistoryMaintainer>::NAME,
+        <dyn PluginSkillRoots>::NAME,
+        <dyn PluginMcpServers>::NAME,
+        <dyn SessionMemory>::NAME,
+        <dyn WorkingSet>::NAME,
+        <dyn Shell>::NAME,
+        <dyn ToolClaims>::NAME,
+    ];
+    let distinct: std::collections::BTreeSet<&str> = names.into_iter().collect();
+    assert_eq!(distinct.len(), names.len(), "{names:?}");
+}
+
+/// `with(None)` takes a resource's handle out; `with_offered` keeps the handle
+/// already there, so of two offers the first stands; the workspace folders
+/// set by the agent are the `WorkspaceDirs` resource too.
+#[test]
+fn the_resources_hold_one_handle_per_resource() {
+    let folders = |folder: &str| vec![std::path::PathBuf::from(folder)];
+    let offer = |folder: &str| {
+        let mut provided = Provided::default();
+        provided.provide::<WorkspaceDirs>(folders(folder));
+        provided
+    };
+
+    let resources = CapabilityResources::default()
+        .with_offered(offer("/first"))
+        .with_offered(offer("/second"));
+    assert_eq!(resources.get::<WorkspaceDirs>(), Some(folders("/first")));
+    let resources = resources.with::<WorkspaceDirs>(None);
+    assert_eq!(resources.get::<WorkspaceDirs>(), None);
+
+    let resources = resources.with_workspace_dirs(folders("/agent"));
+    assert_eq!(resources.get::<WorkspaceDirs>(), Some(folders("/agent")));
+    assert_eq!(*resources.workspace_dirs(), *folders("/agent"));
+}

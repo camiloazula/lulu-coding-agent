@@ -1,14 +1,24 @@
 //! Dispatch tests of a retired set's shutdown, and of what the context and the gate are told.
 
 use super::*;
+use capabilities_core::{Hooks, Lifecycle, RequestHooks, ToolGates, ToolResultHooks};
 
 struct CountingShutdownCap(Arc<AtomicUsize>);
 
-#[async_trait::async_trait]
 impl Capability for CountingShutdownCap {
     fn name(&self) -> &'static str {
         "counting-shutdown"
     }
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            lifecycle: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl Lifecycle for CountingShutdownCap {
     async fn shutdown(&self, _reason: capabilities_core::SessionEndReason) {
         self.0.fetch_add(1, HookOrdering::SeqCst);
     }
@@ -35,16 +45,25 @@ async fn shutdown_retired_skips_capabilities_shared_with_the_successor() {
 /// Records the limits and engine profile a request hook is handed.
 struct ModelFactsCap(Arc<HookMutex<Vec<(model::ModelLimits, model::EngineProfile)>>>);
 
-#[async_trait::async_trait]
 impl Capability for ModelFactsCap {
     fn name(&self) -> &'static str {
         "model-facts"
     }
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            request: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl RequestHooks for ModelFactsCap {
     async fn before_request(&self, ctx: &CapabilityContext, _edit: &mut RequestEdit<'_>) {
         self.0
             .lock()
             .expect("log lock")
-            .push((ctx.limits, ctx.engine_profile));
+            .push((ctx.model.limits, ctx.model.engine_profile));
     }
 }
 
@@ -77,27 +96,22 @@ type OwnerSeen = Arc<HookMutex<Vec<(&'static str, Option<String>, Option<String>
 /// and the name it has at home.
 struct OwnerSeenGate(OwnerSeen);
 
-#[async_trait::async_trait]
 impl Capability for OwnerSeenGate {
     fn name(&self) -> &'static str {
         "owner-seen"
     }
 
-    async fn before_tool(
-        &self,
-        ctx: &CapabilityContext,
-        _name: &str,
-        _read_only: bool,
-        _args: &mut serde_json::Value,
-    ) -> ToolGate {
-        self.0.lock().expect("seen lock").push((
-            "before",
-            ctx.call_owner.clone(),
-            ctx.call_home.clone(),
-        ));
-        ToolGate::Proceed
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            gates: Some(self),
+            results: Some(self),
+            ..Hooks::none()
+        }
     }
+}
 
+#[async_trait::async_trait]
+impl ToolResultHooks for OwnerSeenGate {
     async fn after_tool(
         &self,
         ctx: &CapabilityContext,
@@ -107,9 +121,27 @@ impl Capability for OwnerSeenGate {
     ) {
         self.0.lock().expect("seen lock").push((
             "after",
-            ctx.call_owner.clone(),
-            ctx.call_home.clone(),
+            ctx.call.owner.clone(),
+            ctx.call.home.clone(),
         ));
+    }
+}
+
+#[async_trait::async_trait]
+impl ToolGates for OwnerSeenGate {
+    async fn before_tool(
+        &self,
+        ctx: &CapabilityContext,
+        _name: &str,
+        _read_only: bool,
+        _args: &mut serde_json::Value,
+    ) -> ToolGate {
+        self.0.lock().expect("seen lock").push((
+            "before",
+            ctx.call.owner.clone(),
+            ctx.call.home.clone(),
+        ));
+        ToolGate::Proceed
     }
 }
 

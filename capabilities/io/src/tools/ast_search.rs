@@ -1,6 +1,7 @@
 //! The `ast_search` tool implementation. Structural code search with an
 //! ast-grep pattern, over [`crate::search`]. The schema and wiring live with
-//! the `#[tool] ast_search` method in `lib.rs`.
+//! the `#[tool] ast_search` method in the `capability-code` crate's
+//! `capability.rs`, which reaches this through `CodeIntelligence`.
 
 use std::collections::HashMap;
 

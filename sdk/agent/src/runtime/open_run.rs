@@ -65,7 +65,7 @@ impl<D: Deps> OpenRun<'_, D> {
     /// capabilities has none.
     pub(super) fn job_board(&self) -> Option<Arc<JobBoard>> {
         let context = self.hook_ctx()?;
-        JobBoard::existing(&context.session_state)
+        JobBoard::existing(&context.session.state)
     }
 }
 
@@ -147,7 +147,7 @@ pub(super) async fn open<D: Deps>(
     state.sent.last_sent = last_sent_for(runner, &deps);
     // Jobs that ended before this run began are no change in it.
     let board = hook_ctx(runner, &deps, 0, &state.total_usage, &state.run_id)
-        .and_then(|context| JobBoard::existing(&context.session_state));
+        .and_then(|context| JobBoard::existing(&context.session.state));
     if let Some(board) = board {
         state.memory.jobs_ended(board.ended());
     }

@@ -19,6 +19,7 @@
 
 use super::*;
 use capabilities_core::jobs::JobBoard;
+use capabilities_core::{Hooks, RequestHooks, ToolGates, TurnAbort, TurnHooks};
 use capability_io::LocalIo;
 
 /// The name of this file's capability, which the errors it causes carry.
@@ -44,27 +45,23 @@ struct ExitCap {
     meddle: Meddle,
 }
 
-#[async_trait::async_trait]
 impl Capability for ExitCap {
     fn name(&self) -> &str {
         CAPABILITY
     }
 
-    async fn before_turn(&self, _ctx: &CapabilityContext) -> Result<(), String> {
-        if self.meddle == Meddle::FailStart {
-            return Err("no".to_string());
-        }
-        Ok(())
-    }
-
-    async fn before_request(&self, _ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
-        match self.meddle {
-            Meddle::ClearRequest => edit.messages.clear(),
-            Meddle::InflateRequest => edit.append_tail_context(&"lorem ipsum ".repeat(8_000)),
-            Meddle::Nothing | Meddle::FailStart => {}
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            turn: Some(self),
+            request: Some(self),
+            gates: Some(self),
+            ..Hooks::none()
         }
     }
+}
 
+#[async_trait::async_trait]
+impl ToolGates for ExitCap {
     async fn before_tool(
         &self,
         _ctx: &CapabilityContext,
@@ -76,6 +73,27 @@ impl Capability for ExitCap {
             return ToolGate::Defer(Vec::new());
         }
         ToolGate::Allow
+    }
+}
+
+#[async_trait::async_trait]
+impl RequestHooks for ExitCap {
+    async fn before_request(&self, _ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
+        match self.meddle {
+            Meddle::ClearRequest => edit.messages.clear(),
+            Meddle::InflateRequest => edit.append_tail_context(&"lorem ipsum ".repeat(8_000)),
+            Meddle::Nothing | Meddle::FailStart => {}
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl TurnHooks for ExitCap {
+    async fn before_turn(&self, _ctx: &CapabilityContext) -> Result<(), TurnAbort> {
+        if self.meddle == Meddle::FailStart {
+            return Err("no".to_string().into());
+        }
+        Ok(())
     }
 }
 
@@ -115,9 +133,9 @@ impl Session {
         let memory: Arc<dyn capabilities_core::SessionMemory> =
             Arc::new(capability_memory::FileMemory::at(home.path().to_path_buf()));
         let mut ctx = CapabilityContext::detached();
-        ctx.session_id = Arc::from("20261212-exits");
-        ctx.workspace_dirs = Arc::from([dir.path().to_path_buf()]);
-        ctx.session_memory = Some(memory.clone());
+        ctx.session.id = Arc::from("20261212-exits");
+        ctx.session.workspace_dirs = Arc::from([dir.path().to_path_buf()]);
+        ctx.session.memory = Some(memory.clone());
         let session = Self {
             dir,
             _home: home,
@@ -139,7 +157,7 @@ impl Session {
         let (mut rx, handle) = runner.run_stream(session.ctx.clone(), "start it", vec![]);
         while rx.recv().await.is_some() {}
         handle.await.expect("joins").expect("the first run ends");
-        let board = JobBoard::existing(&session.ctx.session_state).expect("a board");
+        let board = JobBoard::existing(&session.ctx.session.state).expect("a board");
         assert!(board.running().is_some(), "the job runs");
         board.set_one_shot();
         session
@@ -226,7 +244,7 @@ impl Session {
             );
         }
         let returned = result.map(|_| ()).map_err(|error| error.to_string());
-        let board = JobBoard::existing(&self.ctx.session_state).expect("a board");
+        let board = JobBoard::existing(&self.ctx.session.state).expect("a board");
         let job = if board.running().is_some() {
             Job::LeftRunning
         } else {

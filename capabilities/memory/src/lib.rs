@@ -40,6 +40,10 @@ pub use backend::{BackendKind, CONFIG_BACKEND};
 pub use capability::{MemoryCapability, CAPABILITY_NAME};
 pub use identity::mint_session_id;
 
+/// The name this capability registers under: what its
+/// [`capabilities_core::Capability::name`] returns.
+pub const ID: &str = "memory";
+
 /// Build the memory capability with Lulu's defaults: transcripts in
 /// `~/.lulu/sessions`. The frontends keep the returned instance to reach the
 /// same handle the bundle exposes.

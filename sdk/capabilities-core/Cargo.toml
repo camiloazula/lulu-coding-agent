@@ -1,7 +1,7 @@
 [package]
 publish = false
 name = "capabilities-core"
-description = "Defines the Capability trait and its lifecycle hooks, the capability registry, the context budget, tool responses, and workspace file guards."
+description = "Defines the capability contract (the Capability trait, its hook traits, the resources capabilities share, the context a hook is handed, the registry) and re-exports the seven crates it is built on: shell syntax, tool types, session state, workspace files, shell jobs, the context store and integrations."
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
@@ -13,29 +13,25 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+integrations      = { path = "../integrations" }
+context-store     = { path = "../context-store" }
+shell-jobs        = { path = "../shell-jobs" }
+workspace-files   = { path = "../workspace-files" }
+session-state     = { path = "../session-state" }
+tool-types        = { path = "../tool-types" }
+shell-syntax      = { path = "../shell-syntax" }
 model             = { path = "../model" }
 config            = { path = "../config" }
-# `#[derive(ToolArgs)]` for the canonical tools' argument types.
-tool-macro        = { path = "../tool-macro" }
 milo-guards = { workspace = true }
 async-trait       = { workspace = true }
-base64            = { workspace = true }
 serde             = { workspace = true }
-serde_yaml        = { workspace = true }
-thiserror         = { workspace = true }
 serde_json        = { workspace = true, features = ["preserve_order"] } # model_body keeps an envelope's key order
 schemars          = { workspace = true }
-sha2              = { workspace = true }
 tracing           = { workspace = true }
 tokio             = { workspace = true }
-ignore            = "0.4"
 # Reads the address a tool follows (the guard crate re-judges it; `url` shows
 # it without its user-info).
 url               = "2"
-
-[target.'cfg(unix)'.dependencies]
-libc = { workspace = true }
-nix  = { workspace = true }
 
 [dev-dependencies]
 tempfile = "3"

@@ -89,7 +89,10 @@ impl capabilities_core::Capability for StatusRowCap {
     ) -> Vec<capabilities_core::StatusRow> {
         vec![capabilities_core::StatusRow::new(
             "seen provider",
-            ctx.provider.as_ref().map_or("none", ProviderName::as_str),
+            ctx.model
+                .provider
+                .as_ref()
+                .map_or("none", ProviderName::as_str),
         )]
     }
 }
@@ -136,7 +139,6 @@ const MOCK_SLASH: &[capabilities_core::SlashCmd] = &[capabilities_core::SlashCmd
 
 struct DynamicSlashCap;
 
-#[async_trait::async_trait]
 impl capabilities_core::Capability for DynamicSlashCap {
     fn name(&self) -> &'static str {
         "dynamic-slash-test"
@@ -146,6 +148,16 @@ impl capabilities_core::Capability for DynamicSlashCap {
         capabilities_core::CapabilityKind::Mandatory
     }
 
+    fn hooks(&self) -> capabilities_core::Hooks<'_> {
+        capabilities_core::Hooks {
+            slash: Some(self),
+            ..capabilities_core::Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl capabilities_core::SlashCommands for DynamicSlashCap {
     fn slash_commands(&self) -> &[capabilities_core::SlashCmd] {
         MOCK_SLASH
     }

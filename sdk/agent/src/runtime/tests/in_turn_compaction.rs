@@ -199,9 +199,9 @@ async fn run_turn_with(
             .expect("test agent has a model"),
     );
     let mut ctx = CapabilityContext::detached();
-    ctx.session_id = Arc::from(SESSION);
-    ctx.session_memory = Some(memory);
-    ctx.history_maintainer = maintainer
+    ctx.session.id = Arc::from(SESSION);
+    ctx.session.memory = Some(memory);
+    ctx.session.history_maintainer = maintainer
         .clone()
         .map(|maintainer| maintainer as Arc<dyn HistoryMaintainer>);
     let (mut rx, handle) = agent.run_stream(ctx, &turn.prompt, carried);

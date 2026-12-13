@@ -71,7 +71,8 @@ impl ShellFlavor {
 /// uses [`shell_cwd_now`].
 #[must_use]
 pub fn shell_cwd(ctx: &CapabilityContext, root: &Path) -> Arc<Mutex<PathBuf>> {
-    ctx.session_state
+    ctx.session
+        .state
         .get_or_insert_with(STATE_OWNER, CWD_KEY, || Mutex::new(root.to_path_buf()))
 }
 
@@ -82,7 +83,8 @@ pub fn shell_cwd(ctx: &CapabilityContext, root: &Path) -> Arc<Mutex<PathBuf>> {
 #[must_use]
 pub fn shell_cwd_now(ctx: &CapabilityContext) -> Option<PathBuf> {
     let cwd = ctx
-        .session_state
+        .session
+        .state
         .get::<Mutex<PathBuf>>(STATE_OWNER, CWD_KEY)?;
     let cwd = cwd.lock().recover_poisoned();
     Some(cwd.clone())

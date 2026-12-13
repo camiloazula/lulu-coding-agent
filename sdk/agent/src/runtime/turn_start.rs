@@ -48,7 +48,7 @@ pub(super) async fn start_turn<D: Deps>(
     // The conversation this run belongs to is the session on the hook
     // context; a generic agent without capability deps has none.
     let conversation_id = hook_ctx(runner, deps, 0, &Usage::default(), run_id)
-        .map(|ctx| ctx.session_id)
+        .map(|ctx| ctx.session.id)
         .filter(|id| !id.is_empty());
     let mut history = TurnHistory::new(history, run_id, conversation_id.as_deref());
     // Append the user message. The caller-supplied prefix is frozen inside
@@ -91,13 +91,13 @@ pub(super) async fn start_turn<D: Deps>(
         TurnOpening::Resume { summary } => (history::HistoryKind::TurnResumed, summary),
     };
     if let Some(ctx) = hook_ctx(runner, deps, 0, &Usage::default(), run_id) {
-        let mut event = history::HistoryEvent::new(&ctx.session_id, &ctx.run_id, 0, kind);
+        let mut event = history::HistoryEvent::new(&ctx.session.id, &ctx.run.id, 0, kind);
         event.summary = Some(summary);
         append_history_event(&ctx, event).await;
         if let Some(recovery) = resumed {
             let mut event = history::HistoryEvent::new(
-                &ctx.session_id,
-                &ctx.run_id,
+                &ctx.session.id,
+                &ctx.run.id,
                 0,
                 history::HistoryKind::TurnRecovered,
             );

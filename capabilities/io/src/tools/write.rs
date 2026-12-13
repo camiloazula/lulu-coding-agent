@@ -1,6 +1,6 @@
 //! The `write` tool implementation. Atomically writes full file content,
 //! capturing the prior content for the diff renderer. The schema and wiring
-//! live with the `#[tool] write` method in `lib.rs`.
+//! live with the `#[tool] write` method in `capability.rs`.
 
 use std::path::Path;
 use std::sync::Arc;

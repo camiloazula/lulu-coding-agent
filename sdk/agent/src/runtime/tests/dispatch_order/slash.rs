@@ -1,6 +1,7 @@
 //! Dispatch tests of slash commands: which capability a command resolves to.
 
 use super::*;
+use capabilities_core::{Hooks, SlashCommands};
 
 struct SlashCap {
     tag: &'static str,
@@ -8,11 +9,19 @@ struct SlashCap {
     dynamic: &'static [&'static str],
 }
 
-#[async_trait::async_trait]
 impl Capability for SlashCap {
     fn name(&self) -> &str {
         self.tag
     }
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            slash: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+impl SlashCommands for SlashCap {
     fn slash_commands(&self) -> &[SlashCmd] {
         self.statics
     }
@@ -74,11 +83,20 @@ struct AnsweringCap {
     statics: &'static [SlashCmd],
 }
 
-#[async_trait::async_trait]
 impl Capability for AnsweringCap {
     fn name(&self) -> &str {
         self.tag
     }
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            slash: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl SlashCommands for AnsweringCap {
     fn slash_commands(&self) -> &[SlashCmd] {
         self.statics
     }

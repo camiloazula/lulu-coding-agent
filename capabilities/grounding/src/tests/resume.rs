@@ -7,7 +7,10 @@
 use super::*;
 use async_trait::async_trait;
 use capabilities_core::history::{self, HistoryEvent, HistoryKind, ReadCoverage};
-use capabilities_core::{MemoryError, SessionLayout, SessionMemory, SessionMeta, SessionState};
+use capabilities_core::{
+    FinishHooks, MemoryError, SessionLayout, SessionMemory, SessionMeta, SessionState, ToolGates,
+    ToolResultHooks, TurnHooks,
+};
 use model::Message;
 use serde_json::json;
 use std::fmt::Write as _;
@@ -75,10 +78,10 @@ fn workspace() -> tempfile::TempDir {
 /// process has.
 fn context(dir: &Path) -> CapabilityContext {
     let mut ctx = CapabilityContext::detached();
-    ctx.workspace_dirs = Arc::from([dir.to_path_buf()]);
-    ctx.session_id = Arc::from(SESSION);
-    ctx.session_memory = Some(Arc::new(Layouts));
-    ctx.session_state = SessionState::new();
+    ctx.session.workspace_dirs = Arc::from([dir.to_path_buf()]);
+    ctx.session.id = Arc::from(SESSION);
+    ctx.session.memory = Some(Arc::new(Layouts));
+    ctx.session.state = SessionState::new();
     ctx
 }
 

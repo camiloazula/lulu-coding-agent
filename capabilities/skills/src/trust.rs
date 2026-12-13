@@ -7,7 +7,7 @@ use capabilities_core::CapabilityContext;
 use crate::skill::{Skill, SkillRoot};
 use crate::SkillsConfigExt;
 
-pub(crate) const STATE_OWNER: &str = "skills";
+pub(crate) const STATE_OWNER: &str = crate::ID;
 const GRANTED_KEY: &str = "granted";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,7 +48,7 @@ pub fn trust_state_from_config(skill: &Skill, cfg: &config::Config) -> SkillTrus
 }
 
 pub(super) fn session_grants(ctx: &CapabilityContext) -> Arc<RwLock<HashSet<String>>> {
-    ctx.session_state.get_or_insert_with(
+    ctx.session.state.get_or_insert_with(
         STATE_OWNER,
         GRANTED_KEY,
         RwLock::<HashSet<String>>::default,

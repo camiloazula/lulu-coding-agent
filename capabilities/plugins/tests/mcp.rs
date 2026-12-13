@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 
 use agent::AgentBundle;
 use capabilities_core::RecoverPoisonedLock;
-use capabilities_core::{Capability, CapabilityContext};
+use capabilities_core::{Capability, CapabilityContext, Lifecycle, Provided};
 use capability_io::LocalIo;
 use capability_mcp::McpCapability;
 use capability_plugins::{content_hash, Component, PluginsCapability, PluginsConfigExt as _, Rung};
@@ -960,7 +960,9 @@ async fn a_server_is_not_spawned_unguarded_when_the_proxy_cannot_run() {
     fx.mcp.bind_resources(
         &capabilities_core::CapabilityResources::new(None)
             .with_workspace_dirs(vec![fx.workspace.path().to_path_buf()])
-            .with_plugin_mcp_servers(fx.plugins.plugin_mcp_servers()),
+            .with_plugin_mcp_servers(
+                Provided::of(fx.plugins.as_ref()).take::<dyn capabilities_core::PluginMcpServers>(),
+            ),
     );
     fx.mcp.configure(&config());
     fx.settled();

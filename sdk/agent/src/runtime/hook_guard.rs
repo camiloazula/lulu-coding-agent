@@ -1,27 +1,44 @@
 //! Capability hooks held to their fail-safe value: the panic guard around each
-//! call, a panicking gate's verdict, and how gate verdicts fold.
+//! call, a panicking gate's verdict, and how gate verdicts fold. Each hook has
+//! one function here that asks a capability through the hook trait its
+//! [`Capability::hooks`] names, and answers that trait's default when it
+//! names none.
 
 use std::future::Future;
 
-use capabilities_core::{Capability, CapabilityContext, SlashCmd, SlashCommandSpec, ToolGate};
+use capabilities_core::{
+    Capability, CapabilityContext, OutputVerdict, RequestEdit, SessionEndReason, SessionSource,
+    SlashCmd, SlashCommandSpec, SlashOutcome, ToolGate, TurnAbort,
+};
+use serde_json::Value;
 
 use super::capability_set::GateOutcome;
 
-/// `cap`'s [`Capability::slash_commands`], or none if the call panics.
+/// `cap`'s `slash_commands`: its
+/// [`SlashCommands`](capabilities_core::SlashCommands)' when
+/// [`Capability::hooks`] names them, else none; none if the call panics.
 pub(super) fn static_slash_commands(cap: &dyn Capability) -> &[SlashCmd] {
-    crate::panics::catch(|| cap.slash_commands()).unwrap_or_else(|payload| {
+    let listed = || match cap.hooks().slash {
+        Some(slash) => slash.slash_commands(),
+        None => &[],
+    };
+    crate::panics::catch(listed).unwrap_or_else(|payload| {
         warn_listing_panic(cap, "slash_commands", payload.as_ref());
         &[]
     })
 }
 
-/// `cap`'s [`Capability::dynamic_slash_commands`], or none if the call
-/// panics.
+/// `cap`'s `dynamic_slash_commands`, as [`static_slash_commands`] asks it;
+/// none if the call panics.
 pub(super) fn dynamic_slash_commands(
     cap: &dyn Capability,
     ctx: &CapabilityContext,
 ) -> Vec<SlashCommandSpec> {
-    crate::panics::catch(|| cap.dynamic_slash_commands(ctx)).unwrap_or_else(|payload| {
+    let listed = || match cap.hooks().slash {
+        Some(slash) => slash.dynamic_slash_commands(ctx),
+        None => Vec::new(),
+    };
+    crate::panics::catch(listed).unwrap_or_else(|payload| {
         warn_listing_panic(cap, "dynamic_slash_commands", payload.as_ref());
         Vec::new()
     })
@@ -94,11 +111,7 @@ pub(super) fn apply_verdict(gate: ToolGate, authorized: &mut bool) -> Option<Gat
 /// warn-logged and the hook treated as a no-op: `Some(output)` on success,
 /// `None` on panic. Each dispatch method picks the fail-safe default for
 /// `None` (a gate denies, a validator accepts, a `before_turn` aborts).
-pub(super) async fn catch_hook<T>(
-    fut: impl Future<Output = T>,
-    cap_name: &str,
-    hook: &str,
-) -> Option<T> {
+async fn catch_hook<T>(fut: impl Future<Output = T>, cap_name: &str, hook: &str) -> Option<T> {
     match crate::panics::catch_async(fut).await {
         Ok(output) => Some(output),
         Err(payload) => {
@@ -117,4 +130,218 @@ pub(super) async fn catch_hook<T>(
 /// with no text is reported opaquely.
 pub(super) fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
     crate::panics::message(payload).unwrap_or_else(|| "non-string panic payload".to_string())
+}
+
+/// `cap`'s `before_turn`, through [`catch_hook`]: its
+/// [`TurnHooks`](capabilities_core::TurnHooks)' when [`Capability::hooks`]
+/// names them, else `Ok`. `None` is a panic, one in `hooks` too.
+pub(super) async fn before_turn(
+    cap: &dyn Capability,
+    ctx: &CapabilityContext,
+) -> Option<Result<(), TurnAbort>> {
+    let hook = async {
+        match cap.hooks().turn {
+            Some(turn) => turn.before_turn(ctx).await,
+            None => Ok(()),
+        }
+    };
+    catch_hook(hook, cap.name(), "before_turn").await
+}
+
+/// `cap`'s `after_turn`, as [`before_turn`] asks it; a panic is logged
+/// under `label`.
+pub(super) async fn after_turn(cap: &dyn Capability, ctx: &CapabilityContext, label: &str) {
+    let hook = async {
+        if let Some(turn) = cap.hooks().turn {
+            turn.after_turn(ctx).await;
+        }
+    };
+    catch_hook(hook, cap.name(), label).await;
+}
+
+/// `cap`'s `before_request`, through [`catch_hook`]: its
+/// [`RequestHooks`](capabilities_core::RequestHooks)' when named, else no
+/// edit.
+pub(super) async fn before_request(
+    cap: &dyn Capability,
+    ctx: &CapabilityContext,
+    edit: &mut RequestEdit<'_>,
+) {
+    let hook = async {
+        if let Some(request) = cap.hooks().request {
+            request.before_request(ctx, edit).await;
+        }
+    };
+    catch_hook(hook, cap.name(), "before_request").await;
+}
+
+/// `cap`'s `before_tool`, through [`catch_hook`]: its
+/// [`ToolGates`](capabilities_core::ToolGates)' when named, else
+/// [`ToolGate::Proceed`] (abstain). `None` is a panic.
+pub(super) async fn before_tool(
+    cap: &dyn Capability,
+    ctx: &CapabilityContext,
+    name: &str,
+    read_only: bool,
+    args: &mut Value,
+) -> Option<ToolGate> {
+    let hook = async {
+        match cap.hooks().gates {
+            Some(gates) => gates.before_tool(ctx, name, read_only, args).await,
+            None => ToolGate::Proceed,
+        }
+    };
+    catch_hook(hook, cap.name(), "before_tool").await
+}
+
+/// `cap`'s `before_tool_interactive`, as [`before_tool`] asks it.
+pub(super) async fn before_tool_interactive(
+    cap: &dyn Capability,
+    ctx: &CapabilityContext,
+    name: &str,
+    read_only: bool,
+    args: &mut Value,
+) -> Option<ToolGate> {
+    let hook = async {
+        match cap.hooks().gates {
+            Some(gates) => {
+                gates
+                    .before_tool_interactive(ctx, name, read_only, args)
+                    .await
+            }
+            None => ToolGate::Proceed,
+        }
+    };
+    catch_hook(hook, cap.name(), "before_tool_interactive").await
+}
+
+/// `cap`'s `before_tool_egress`, as [`before_tool`] asks it.
+pub(super) async fn before_tool_egress(
+    cap: &dyn Capability,
+    ctx: &CapabilityContext,
+    name: &str,
+    read_only: bool,
+    args: &mut Value,
+) -> Option<ToolGate> {
+    let hook = async {
+        match cap.hooks().gates {
+            Some(gates) => gates.before_tool_egress(ctx, name, read_only, args).await,
+            None => ToolGate::Proceed,
+        }
+    };
+    catch_hook(hook, cap.name(), "before_tool_egress").await
+}
+
+/// `cap`'s `tool_hooks_skip`, as [`before_tool`] asks it; `false` when
+/// `hooks()` names no gates.
+pub(super) async fn tool_hooks_skip(
+    cap: &dyn Capability,
+    ctx: &CapabilityContext,
+    from: &str,
+    to: &str,
+) -> Option<bool> {
+    let hook = async {
+        match cap.hooks().gates {
+            Some(gates) => gates.tool_hooks_skip(ctx, from, to).await,
+            None => false,
+        }
+    };
+    catch_hook(hook, cap.name(), "tool_hooks_skip").await
+}
+
+/// `cap`'s `after_tool`, through [`catch_hook`]: its
+/// [`ToolResultHooks`](capabilities_core::ToolResultHooks)' when named, else
+/// the result is left as it is.
+pub(super) async fn after_tool(
+    cap: &dyn Capability,
+    ctx: &CapabilityContext,
+    name: &str,
+    args: &Value,
+    result: &mut String,
+) {
+    let hook = async {
+        if let Some(results) = cap.hooks().results {
+            results.after_tool(ctx, name, args, result).await;
+        }
+    };
+    catch_hook(hook, cap.name(), "after_tool").await;
+}
+
+/// `cap`'s `before_finish`, through [`catch_hook`]: its
+/// [`FinishHooks`](capabilities_core::FinishHooks)' when named, else
+/// [`OutputVerdict::Accept`]. `None` is a panic.
+pub(super) async fn before_finish(
+    cap: &dyn Capability,
+    ctx: &CapabilityContext,
+    output: &str,
+) -> Option<OutputVerdict> {
+    let hook = async {
+        match cap.hooks().finish {
+            Some(finish) => finish.before_finish(ctx, output).await,
+            None => OutputVerdict::Accept,
+        }
+    };
+    catch_hook(hook, cap.name(), "before_finish").await
+}
+
+/// `cap`'s `after_finish`, as [`before_finish`] asks it.
+pub(super) async fn after_finish(
+    cap: &dyn Capability,
+    ctx: &CapabilityContext,
+    answer: &mut String,
+) {
+    let hook = async {
+        if let Some(finish) = cap.hooks().finish {
+            finish.after_finish(ctx, answer).await;
+        }
+    };
+    catch_hook(hook, cap.name(), "after_finish").await;
+}
+
+/// `cap`'s `finish_note`, as [`before_finish`] asks it.
+pub(super) async fn finish_note(
+    cap: &dyn Capability,
+    ctx: &CapabilityContext,
+    answer: &str,
+) -> Option<Option<String>> {
+    let hook = async {
+        match cap.hooks().finish {
+            Some(finish) => finish.finish_note(ctx, answer).await,
+            None => None,
+        }
+    };
+    catch_hook(hook, cap.name(), "finish_note").await
+}
+
+/// `cap`'s `handle_slash`, as [`static_slash_commands`] asks it, through
+/// [`catch_hook`]. `None` is a panic.
+pub(super) async fn handle_slash(
+    cap: &dyn Capability,
+    verb: &str,
+    arg: &str,
+    ctx: &CapabilityContext,
+) -> Option<SlashOutcome> {
+    let hook = async {
+        match cap.hooks().slash {
+            Some(slash) => slash.handle_slash(verb, arg, ctx).await,
+            None => SlashOutcome::Unhandled,
+        }
+    };
+    catch_hook(hook, cap.name(), "handle_slash").await
+}
+
+/// `cap`'s `reset_session`: its [`Lifecycle`](capabilities_core::Lifecycle)'s
+/// when [`Capability::hooks`] names one, else nothing. Unguarded: the caller
+/// holds it to its deadline and catches its panic.
+pub(super) async fn reset_session(cap: &dyn Capability, source: SessionSource) {
+    if let Some(lifecycle) = cap.hooks().lifecycle {
+        lifecycle.reset_session(source).await;
+    }
+}
+
+/// `cap`'s `shutdown`, as [`reset_session`] asks it.
+pub(super) async fn shutdown(cap: &dyn Capability, reason: SessionEndReason) {
+    if let Some(lifecycle) = cap.hooks().lifecycle {
+        lifecycle.shutdown(reason).await;
+    }
 }

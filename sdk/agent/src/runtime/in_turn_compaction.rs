@@ -34,7 +34,9 @@ use super::{AgentError, Deps, RunEvent};
 /// Whether `ctx` can compact the saved conversation: a session with a
 /// memory store and a history maintainer.
 pub(super) fn available(ctx: &CapabilityContext) -> bool {
-    !ctx.session_id.is_empty() && ctx.session_memory.is_some() && ctx.history_maintainer.is_some()
+    !ctx.session.id.is_empty()
+        && ctx.session.memory.is_some()
+        && ctx.session.history_maintainer.is_some()
 }
 
 /// A compaction of the saved conversation, ready to run: the maintainer,
@@ -55,26 +57,27 @@ pub(super) async fn prepare(
     model: Arc<dyn Model>,
     history: &TurnHistory,
 ) -> Option<Pass> {
-    let memory = ctx.session_memory.clone()?;
-    let maintainer = ctx.history_maintainer.clone()?;
-    let saved = memory.load_transcript(&ctx.session_id).await.ok()?;
+    let memory = ctx.session.memory.clone()?;
+    let maintainer = ctx.session.history_maintainer.clone()?;
+    let saved = memory.load_transcript(&ctx.session.id).await.ok()?;
     let Some(left_out) = history.left_out_of(&saved) else {
         tracing::debug!("the turn carries its own conversation; no in-turn compaction");
         return None;
     };
     let cwd = ctx
+        .session
         .workspace_dirs
         .first()
         .map_or_else(|| ".".to_string(), |dir| dir.to_string_lossy().to_string());
     let context = HistoryMaintenanceContext {
         trigger: HistoryMaintenanceTrigger::InTurn,
-        session_id: Arc::clone(&ctx.session_id),
+        session_id: Arc::clone(&ctx.session.id),
         memory: Arc::clone(&memory),
-        model_label: Arc::clone(&ctx.transcript_label),
+        model_label: Arc::clone(&ctx.session.transcript_label),
         cwd: Arc::from(cwd),
         model,
-        limits: ctx.limits,
-        engine_profile: ctx.engine_profile,
+        limits: ctx.model.limits,
+        engine_profile: ctx.model.engine_profile,
         // The in-turn trigger has no threshold to measure against.
         used_tokens: 0,
     };

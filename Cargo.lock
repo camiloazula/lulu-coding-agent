@@ -1283,25 +1283,24 @@ name = "capabilities-core"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "base64 0.23.1",
  "config",
- "ignore",
- "libc",
+ "context-store",
+ "integrations",
  "milo-guards",
  "model",
- "nix 0.31.3",
  "schemars 1.2.2",
  "serde",
  "serde_json",
- "serde_norway",
- "sha2 0.11.0",
+ "session-state",
+ "shell-jobs",
+ "shell-syntax",
  "tempfile",
- "thiserror 2.0.21",
  "tokio",
- "tool-macro",
+ "tool-types",
  "tracing",
  "tracing-subscriber",
  "url",
+ "workspace-files",
 ]
 
 [[package]]
@@ -1550,7 +1549,6 @@ dependencies = [
 name = "capability-web-fetch"
 version = "0.1.0"
 dependencies = [
- "async-trait",
  "capabilities-core",
  "htmd",
  "milo-guards",
@@ -1963,6 +1961,25 @@ dependencies = [
  "getrandom 0.2.17",
  "once_cell",
  "tiny-keccak",
+]
+
+[[package]]
+name = "context-store"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "model",
+ "schemars 1.2.2",
+ "serde",
+ "serde_json",
+ "session-state",
+ "sha2 0.11.0",
+ "shell-syntax",
+ "tempfile",
+ "tokio",
+ "tool-types",
+ "tracing",
+ "workspace-files",
 ]
 
 [[package]]
@@ -5070,6 +5087,25 @@ dependencies = [
  "js-sys",
  "wasm-bindgen",
  "web-sys",
+]
+
+[[package]]
+name = "integrations"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "config",
+ "model",
+ "schemars 1.2.2",
+ "serde",
+ "serde_json",
+ "serde_norway",
+ "thiserror 2.0.21",
+ "tokio",
+ "tool-macro",
+ "tool-types",
+ "tracing",
+ "url",
 ]
 
 [[package]]
@@ -9050,6 +9086,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "session-state"
+version = "0.1.0"
+dependencies = [
+ "config",
+]
+
+[[package]]
 name = "sessions"
 version = "0.1.0"
 dependencies = [
@@ -9101,6 +9144,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f40ca3c46823713e0d4209592e8d6e826aa57e928f09752619fc696c499637f6"
 dependencies = [
  "lazy_static",
+]
+
+[[package]]
+name = "shell-jobs"
+version = "0.1.0"
+dependencies = [
+ "nix 0.31.3",
+ "session-state",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "shell-syntax"
+version = "0.1.0"
+dependencies = [
+ "model",
+ "tempfile",
 ]
 
 [[package]]
@@ -10319,6 +10380,18 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "tool-types"
+version = "0.1.0"
+dependencies = [
+ "model",
+ "schemars 1.2.2",
+ "serde",
+ "serde_json",
+ "shell-syntax",
+ "tokio",
 ]
 
 [[package]]
@@ -12496,6 +12569,18 @@ name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
+
+[[package]]
+name = "workspace-files"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "ignore",
+ "libc",
+ "model",
+ "tempfile",
+ "tokio",
+]
 
 [[package]]
 name = "writeable"

@@ -1,7 +1,9 @@
 //! Nested guides, the project's guide scope, the fallback to the other
 //! convention's file, and what the prompt says of them (issue 891).
 
-use capabilities_core::{Capability, CapabilityContext, Held, ToolGate};
+use capabilities_core::{
+    Capability, CapabilityContext, Held, ToolGate, ToolGates, ToolResultHooks,
+};
 use config::{GuideScope, Profile};
 use serde_json::{json, Value};
 
@@ -29,7 +31,7 @@ fn over(
     cfg.set_capability_config_value("workspace-context", "guide_fallback", json!(fallback));
     cap.configure(&cfg);
     let mut ctx = CapabilityContext::detached();
-    ctx.workspace_dirs = std::sync::Arc::from(dirs);
+    ctx.session.workspace_dirs = std::sync::Arc::from(dirs);
     (cap, ctx)
 }
 

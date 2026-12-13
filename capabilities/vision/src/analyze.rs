@@ -106,7 +106,7 @@ fn instructions(question: &str) -> String {
     )
 }
 
-/// Test doubles shared by this module's and `lib.rs`'s tests.
+/// Test doubles shared by this module's tests and `tests.rs`.
 #[cfg(test)]
 pub(crate) mod test_support {
     use std::sync::atomic::{AtomicUsize, Ordering};

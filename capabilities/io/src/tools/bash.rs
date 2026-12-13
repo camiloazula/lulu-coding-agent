@@ -1,7 +1,7 @@
 //! The `bash` tool implementation. Runs a shell command and returns the exit
 //! code, the output (a test run's passing tests folded into counts, then
 //! clamped head-and-tail when long). The schema and wiring live with the
-//! `#[tool] bash` method in `lib.rs`.
+//! `#[tool] bash` method in `capability.rs`.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -80,7 +80,7 @@ pub(crate) async fn run_bash(
     // asked to run in the background while a job runs is not started: there
     // is one job, and the model is told which.
     if matches!(mode, Mode::Model { .. }) {
-        if let Some(job) = JobBoard::of(&ctx.session_state).running() {
+        if let Some(job) = JobBoard::of(&ctx.session.state).running() {
             if bash_guard::is_the_jobs(&job.command, &command) {
                 return cut_note(jobs::status_again(ctx, &job), exec_cat_cut);
             }
@@ -177,9 +177,10 @@ pub(crate) async fn run_bash(
     // not for a line a capped `read` asked the model to run.
     if let Some(data) = response.data.as_mut() {
         data.inspection_hint = ctx
-            .session_state
+            .session
+            .state
             .get_or_insert_with(STATE_OWNER, shell_hint::SLOT_NAME, ShellHint::default)
-            .hint_for(&ctx.run_id, &command, |word| {
+            .hint_for(&ctx.run.id, &command, |word| {
                 inner.resolve(Path::new(word)).display().to_string()
             });
     }
@@ -704,7 +705,7 @@ mod tests {
         std::fs::write(dir.path().join("a.txt"), "one\n").unwrap();
         let inner = Arc::new(Inner::unsandboxed(vec![dir.path().to_path_buf()]));
         let mut ctx = CapabilityContext::detached();
-        ctx.run_id = Arc::from("turn-1");
+        ctx.run.id = Arc::from("turn-1");
         // Commands that do not only read get none, and use none up: a build,
         // and a line that starts with `cat` but writes a file.
         assert_eq!(hint_of(&inner, &ctx, "echo built").await, None);
@@ -725,12 +726,12 @@ mod tests {
             assert_eq!(hint_of(&inner, &ctx, later).await, None, "{later}");
         }
         // The next turn is told again, once.
-        ctx.run_id = Arc::from("turn-2");
+        ctx.run.id = Arc::from("turn-2");
         assert!(hint_of(&inner, &ctx, "cd . && ls").await.is_some());
         assert_eq!(hint_of(&inner, &ctx, "ls").await, None);
         // Another session is told too.
         let mut other = CapabilityContext::detached();
-        other.run_id = Arc::from("turn-2");
+        other.run.id = Arc::from("turn-2");
         assert!(hint_of(&inner, &other, "ls").await.is_some());
     }
 
@@ -935,7 +936,7 @@ mod tests {
         assert!(error.contains("write `eval\\(` or use `-F`"), "{error}");
         let after = run("pwd").await.data.expect("ran").output;
         assert!(after.trim().ends_with("/sub"), "{after}");
-        assert!(JobBoard::of(&ctx.session_state).running().is_none());
+        assert!(JobBoard::of(&ctx.session.state).running().is_none());
         // A line that moved the shell before the search is not run again: the
         // folder it ran in is not the one it started in.
         let out = run("cd .. && grep -E 'eval(' -rn . 2>/dev/null | head").await;

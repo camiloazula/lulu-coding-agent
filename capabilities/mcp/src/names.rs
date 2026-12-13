@@ -18,8 +18,10 @@
 
 use std::collections::BTreeMap;
 
+use capabilities_core::MAX_TOOL_NAME_LEN;
+
 use super::dynamic_tools::{clamp_tool_name, sanitize_name};
-use super::{ServerConfig, MAX_TOOL_NAME_LEN};
+use super::server_config::ServerConfig;
 
 /// One server: the name the model is shown and the parts its tools' names are
 /// made of.

@@ -1,6 +1,6 @@
 //! The `edit` tool implementation. Replaces a unique string in a file,
 //! capturing before/after for the unified-diff renderer. The schema and wiring
-//! live with the `#[tool] edit` method in `lib.rs`.
+//! live with the `#[tool] edit` method in `capability.rs`.
 
 use std::path::Path;
 use std::sync::Arc;

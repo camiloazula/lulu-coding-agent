@@ -1,21 +1,19 @@
+//! The plugins capability: its type, its state, how it finds and runs the plugins it holds,
+//! and `impl Capability`; its hook and resource impls are in `capability/`.
+
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
-use async_trait::async_trait;
 use capabilities_core::plugin_wire::{
-    AckReply, AfterFinishIn, AfterFinishReply, AfterToolIn, AfterToolReply, BeforeFinishIn,
-    BeforeFinishReply, BeforeRequestIn, BeforeRequestReply, BeforeTurnIn, BeforeTurnReply,
-    EgressGateReply, HookPoint, SessionEndIn, SessionEndReason, SessionSource, SessionStartIn,
-    ToolGateIn, ToolGateReply, ToolPhase, TurnCommon,
+    AckReply, EgressGateReply, HookPoint, SessionSource, SessionStartIn, ToolGateIn, ToolGateReply,
+    ToolPhase, TurnCommon,
 };
 use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{
-    CanonicalTool, Capability, CapabilityContext, CapabilityKind, EgressProxy, EgressProxyHost,
-    OutputVerdict, PluginMcpServer, PluginMcpServers, PluginMcpTransport, PluginSkillRoot,
-    PluginSkillRoots, RequestEdit, SlashCmd, SlashOutcome, StatusRow, ToolClaim, ToolClaims,
-    ToolGate, WithheldTool,
+    CanonicalTool, Capability, CapabilityContext, CapabilityKind, PluginMcpServers,
+    PluginSkillRoots, Provided, StatusRow, ToolClaims, ToolGate,
 };
 use config::{Profile, StorageDirs};
 use serde::Serialize;
@@ -25,9 +23,19 @@ use crate::config_access::PluginsConfigExt as _;
 use crate::discovery::{discover, Roots};
 use crate::hooks::HookSpec;
 use crate::plugin::{Found, Plugin};
-use crate::runner::{run_hook, AsyncProcesses, AsyncStart, Outcome, RunContext};
-use crate::status::{list_table, state_of, status_rows, PluginState};
+use crate::runner::{run_hook, AsyncProcesses, Outcome, RunContext};
+use crate::status::{state_of, status_rows, PluginState};
 use crate::trust::{hash_pinned, PinWatch};
+
+mod finish;
+mod lifecycle;
+mod resources;
+mod slash;
+mod tool_hooks;
+mod turn;
+
+pub(crate) use tool_hooks::clean_reason;
+use tool_hooks::gate_failed;
 
 /// A plugin that runs: loaded, switched on and trusted. The dispatcher's
 /// order is the order of the list: global before project, then by name.
@@ -43,7 +51,8 @@ struct Active {
 /// Whether the tool of the call belongs to a server of `plugin`: its owner is
 /// `<server id>\n<tool>`, and a plugin's server id is `<plugin>/<server>`.
 fn owned_by_plugin(ctx: &CapabilityContext, plugin: &str) -> bool {
-    ctx.call_owner
+    ctx.call
+        .owner
         .as_deref()
         .and_then(|owner| owner.split('\n').next())
         .and_then(|server| server.split_once('/'))
@@ -240,7 +249,7 @@ impl PluginsCapability {
             .read()
             .recover_poisoned()
             .unwrap_or(config::DEFAULT_PROFILE);
-        ctx.session_state.profile(default).as_str()
+        ctx.session.state.profile(default).as_str()
     }
 
     fn common(&self, active: &Active, ctx: &CapabilityContext) -> TurnCommon {
@@ -276,14 +285,15 @@ impl PluginsCapability {
     /// Whether `spec`'s hook, a hook of `plugin`, is asked about the call of
     /// `name`: by the name the tool has now, or, when the tool is one of this
     /// plugin's own servers, by the one it has at home
-    /// (`CapabilityContext::call_home`: a plugin's main server goes by another
+    /// (`CallScope::home`: a plugin's main server goes by another
     /// name while the user has a server of the plugin's name, and the hooks
     /// written for the first still apply). Another plugin's hooks, and hooks
     /// written for the user's own server, match the name it has now only.
     fn asked_about(spec: &HookSpec, ctx: &CapabilityContext, plugin: &str, name: &str) -> bool {
         spec.asks_about(name)
             || ctx
-                .call_home
+                .call
+                .home
                 .as_deref()
                 .is_some_and(|home| owned_by_plugin(ctx, plugin) && spec.asks_about(home))
     }
@@ -365,13 +375,13 @@ impl PluginsCapability {
             let input = ToolGateIn {
                 common: self.common(active, ctx),
                 phase: tool_phase,
-                call_id: ctx.tool_call_id.to_string(),
+                call_id: ctx.call.id.to_string(),
                 name: name.to_owned(),
                 read_only,
                 args: args.clone(),
             };
-            let run = self.run_context(active, &ctx.session_id);
-            let _word = Self::word(active, phase, ctx.hook_status.as_ref());
+            let run = self.run_context(active, &ctx.session.id);
+            let _word = Self::word(active, phase, ctx.run.hook_status.as_ref());
             let (verdict, updated) = if phase == HookPoint::BeforeTool {
                 match run_hook::<ToolGateReply>(&run, phase, spec, input).await {
                     Outcome::Reply(reply) => reply.into_gate(),
@@ -507,182 +517,9 @@ impl PluginsCapability {
     }
 }
 
-impl PluginSkillRoots for PluginsCapability {
-    fn skill_roots(&self, cfg: &config::Config) -> Vec<PluginSkillRoot> {
-        crate::skill_roots::skill_roots(cfg, &self.roots())
-    }
-}
-
-impl ToolClaims for PluginsCapability {
-    fn claims(
-        &self,
-        cfg: &config::Config,
-        workspace_dirs: &[PathBuf],
-        storage: Option<&StorageDirs>,
-    ) -> Vec<ToolClaim> {
-        crate::tool_claims::claims(cfg, &self.roots_with(workspace_dirs, storage))
-            .into_iter()
-            .map(|(_, claim)| claim)
-            .collect()
-    }
-
-    fn choose(
-        &self,
-        cfg: &mut config::Config,
-        workspace_dirs: &[PathBuf],
-        tool: CanonicalTool,
-        plugin: Option<&str>,
-    ) -> bool {
-        crate::tool_claims::choose(cfg, &self.roots_in(workspace_dirs), tool, plugin)
-    }
-}
-
-impl PluginMcpServers for PluginsCapability {
-    fn mcp_servers(&self, cfg: &config::Config) -> Vec<PluginMcpServer> {
-        let mut servers = Vec::new();
-        let claims = crate::tool_claims::claims(cfg, &self.roots());
-        // A server runs only once its plugin's data folder exists, and MCP
-        // starts it in the background right after this returns, ahead of this
-        // capability's own `configure` (it is configured last). A folder that
-        // cannot be made stops the stdio servers at their spawn, which says so
-        // on each server's row.
-        for mut plugin in crate::skill_roots::plugins_with_servers(cfg, &self.roots()) {
-            if let Err(error) = plugin.ensure_data_dir() {
-                tracing::warn!(
-                    plugin = %plugin.name,
-                    error = %error,
-                    "cannot create the plugin's data folder"
-                );
-            }
-            // The server a plugin asked to have guarded gets the way to the
-            // proxy. The proxy itself starts when that server spawns.
-            if let Some(stanza) = plugin.hooks.egress_proxy.clone() {
-                let host: Arc<dyn EgressProxyHost> = self.state.egress.clone();
-                for server in &mut plugin.mcp_servers {
-                    if let PluginMcpTransport::Stdio { egress, .. } = &mut server.transport {
-                        if server.name == stanza.server {
-                            *egress = Some(EgressProxy::new(stanza.how.clone(), Arc::clone(&host)));
-                        }
-                    }
-                }
-            }
-            // The server that serves a canonical name the plugin owns gets
-            // the alias; a shadowed claimant's server gets none.
-            let owned: Vec<CanonicalTool> =
-                crate::tool_claims::owned_by(&claims, &plugin.name).collect();
-            // The tool an alias names for a name the config switches off, or
-            // that another plugin owns, is withheld on its server under every
-            // name: there is one way to search.
-            let withheld: Vec<(String, WithheldTool)> =
-                crate::tool_claims::withheld_by(&claims, &plugin)
-                    .map(|(server, tool, reason)| {
-                        (
-                            server.to_owned(),
-                            WithheldTool {
-                                tool: tool.to_owned(),
-                                reason,
-                            },
-                        )
-                    })
-                    .collect();
-            for server in &mut plugin.mcp_servers {
-                server.aliases = plugin
-                    .hooks
-                    .tools
-                    .iter()
-                    .filter(|alias| alias.server == server.name && owned.contains(&alias.canonical))
-                    .cloned()
-                    .collect();
-                server.withheld_tools = withheld
-                    .iter()
-                    .filter(|(of, _)| *of == server.name)
-                    .map(|(_, held)| held.clone())
-                    .collect();
-            }
-            // Each server gets the secrets the plugin declares for it; MCP
-            // reads their values from the credential store as it spawns.
-            for server in &mut plugin.mcp_servers {
-                if let PluginMcpTransport::Stdio { secrets, .. } = &mut server.transport {
-                    *secrets = plugin
-                        .hooks
-                        .secrets
-                        .iter()
-                        .filter(|declared| declared.server == server.name)
-                        .map(capabilities_core::SecretDeclaration::secret)
-                        .collect();
-                }
-            }
-            // Each stdio server starts in the OS sandbox, but one the plugin
-            // declared outside it (a browser, which runs its own). The
-            // settings are `cfg`'s: MCP spawns ahead of this capability's own
-            // `configure`.
-            let sandbox = (!self.unsandboxed)
-                .then(|| capabilities_core::sandbox::Settings::from_config(cfg))
-                .filter(|settings| {
-                    settings.enabled && capabilities_core::sandbox::PLATFORM_HAS_SANDBOX
-                });
-            for server in &mut plugin.mcp_servers {
-                let outside = plugin
-                    .hooks
-                    .outside_sandbox
-                    .iter()
-                    .any(|declared| declared.server == server.name);
-                if let PluginMcpTransport::Stdio {
-                    root,
-                    data,
-                    sandbox: slot,
-                    ..
-                } = &mut server.transport
-                {
-                    if let (Some(settings), false) = (&sandbox, outside) {
-                        *slot = Some(spawn_sandbox(settings.clone(), root.clone(), data.clone()));
-                    }
-                }
-            }
-            servers.extend(plugin.mcp_servers);
-        }
-        servers
-    }
-}
-
-/// How a plugin's stdio server in `root`, with its data in `data`, starts in
-/// the OS sandbox under `settings`: it reads its folder, writes its data
-/// folder and may use the network (a server reaches its service; the egress
-/// proxy filters a browser's). The key changes with what the plan reads from
-/// the settings, so a change of them restarts the server.
-fn spawn_sandbox(
-    settings: capabilities_core::sandbox::Settings,
-    root: PathBuf,
-    data: PathBuf,
-) -> capabilities_core::SpawnSandbox {
-    let key = format!(
-        "sandbox credentials {}",
-        if settings.secrets {
-            "hidden"
-        } else {
-            "readable"
-        }
-    );
-    let access = capability_io::sandbox::ProgramAccess {
-        reads: vec![root],
-        cache: Some(data.join(".cache")),
-        writes: vec![data],
-        network: true,
-    };
-    capabilities_core::SpawnSandbox::new(key, move |command, args| {
-        let launch = capability_io::sandbox::Launch::program(command, args, &access, &settings)?;
-        Ok(launch.map(|launch| capabilities_core::SandboxedSpawn {
-            program: launch.launcher().to_path_buf(),
-            env: launch.env(),
-            failure_mark: launch.failure_mark(),
-        }))
-    })
-}
-
-#[async_trait]
 impl Capability for PluginsCapability {
     fn name(&self) -> &'static str {
-        crate::config_access::CAPABILITY_ID
+        crate::ID
     }
 
     fn kind(&self) -> CapabilityKind {
@@ -693,16 +530,10 @@ impl Capability for PluginsCapability {
         "Skills, MCP servers and hooks from plugin folders"
     }
 
-    fn plugin_skill_roots(&self) -> Option<Arc<dyn PluginSkillRoots>> {
-        Some(Arc::new(self.clone()))
-    }
-
-    fn plugin_mcp_servers(&self) -> Option<Arc<dyn PluginMcpServers>> {
-        Some(Arc::new(self.clone()))
-    }
-
-    fn tool_claims(&self) -> Option<Arc<dyn ToolClaims>> {
-        Some(Arc::new(self.clone()))
+    fn provide(&self, out: &mut Provided) {
+        out.provide::<dyn PluginSkillRoots>(Arc::new(self.clone()));
+        out.provide::<dyn PluginMcpServers>(Arc::new(self.clone()));
+        out.provide::<dyn ToolClaims>(Arc::new(self.clone()));
     }
 
     /// Binding a capability that was shut down opens it again (`reopen`): an
@@ -731,40 +562,6 @@ impl Capability for PluginsCapability {
         self.scan(cfg.plugins_off(), cfg.plugins_trusted_pins());
     }
 
-    fn slash_commands(&self) -> &[SlashCmd] {
-        &PLUGINS_SLASH
-    }
-
-    async fn handle_slash(&self, verb: &str, arg: &str, _ctx: &CapabilityContext) -> SlashOutcome {
-        if verb != "plugins" {
-            return SlashOutcome::Unhandled;
-        }
-        match crate::ops::parse(arg) {
-            crate::ops::Command::Open(filter) => {
-                let off = self.state.off.read().recover_poisoned();
-                let pins = self.state.pins.read().recover_poisoned();
-                SlashOutcome::SysMsg(list_table(&self.found_now(), &off, &pins, &filter))
-            }
-            crate::ops::Command::Reload => {
-                // The switches and pins last configured, on the folders as
-                // they are now. A client that writes the config rebuilds the
-                // agent instead (`ops::run`).
-                let (off, pins) = (
-                    self.state.off.read().recover_poisoned().clone(),
-                    self.state.pins.read().recover_poisoned().clone(),
-                );
-                self.scan(off.clone(), pins.clone());
-                let found = self.found_now();
-                let on = found
-                    .iter()
-                    .filter(|entry| state_of(entry, &off, &pins) == PluginState::On)
-                    .count();
-                SlashOutcome::SysMsg(format!("Reloaded plugins: {} found, {on} on.", found.len()))
-            }
-            _ => SlashOutcome::SysMsg(ELSEWHERE.to_owned()),
-        }
-    }
-
     fn status_rows(&self, _ctx: &CapabilityContext) -> Vec<StatusRow> {
         let found = self.found_now();
         let off = self.state.off.read().recover_poisoned();
@@ -786,304 +583,15 @@ impl Capability for PluginsCapability {
         rows
     }
 
-    async fn reset_session(&self, source: SessionSource) {
-        self.state.started.store(true, Ordering::SeqCst);
-        self.next_turn();
-        self.session_start(source).await;
-    }
-
-    /// Close the door on `async` hooks, kill the ones that run, then run
-    /// every plugin's `session_end` once, an `async` one waited for up to its
-    /// timeout and then killed. Called again, it only kills again.
-    async fn shutdown(&self, reason: SessionEndReason) {
-        let first = !self.state.closed.swap(true, Ordering::SeqCst);
-        self.state.egress.shutdown().await;
-        let active = self.active();
-        for entry in active.iter() {
-            entry.processes.kill_all().await;
-        }
-        if !first {
-            return;
-        }
-        let cwd = self.workspace_cwd();
-        for entry in active.iter() {
-            let Some(spec) = entry.spec(HookPoint::SessionEnd) else {
-                continue;
-            };
-            let input = SessionEndIn {
-                protocol: capabilities_core::plugin_wire::Protocol,
-                plugin: entry.plugin.name.clone(),
-                cwd: cwd.clone(),
-                reason,
-            };
-            let run = self.run_context(entry, "");
-            if spec.is_async {
-                // The event that closes the session: started after the kill
-                // above, its reply unread. Nothing outlives lulu, so it is
-                // waited for up to its timeout, and then its group is killed;
-                // the dispatcher's deadline, cancelling this, kills it too.
-                if let AsyncStart::Started = entry.processes.start_for(
-                    &run,
-                    HookPoint::SessionEnd,
-                    spec,
-                    input,
-                    spec.timeout,
-                ) {
-                    entry.processes.wait_all().await;
-                }
-            } else {
-                let _ = run_hook::<AckReply>(&run, HookPoint::SessionEnd, spec, input).await;
-            }
+    fn hooks(&self) -> capabilities_core::Hooks<'_> {
+        capabilities_core::Hooks {
+            turn: Some(self),
+            request: Some(self),
+            gates: Some(self),
+            results: Some(self),
+            finish: Some(self),
+            slash: Some(self),
+            lifecycle: Some(self),
         }
     }
-
-    async fn before_turn(&self, ctx: &CapabilityContext) -> Result<(), String> {
-        // Each pinned project plugin's folder is looked at once this turn, at
-        // its first hook: a change made mid-turn counts from the next turn.
-        self.next_turn();
-        // A capability a rebuild created after the session began has not been
-        // told it: its plugins' `session_start` runs before their first turn.
-        if !self.state.started.swap(true, Ordering::SeqCst) {
-            self.session_start(SessionSource::New).await;
-        }
-        for active in self.active().iter() {
-            let Some(spec) = active.spec(HookPoint::BeforeTurn) else {
-                continue;
-            };
-            let input = BeforeTurnIn {
-                common: self.common(active, ctx),
-            };
-            let run = self.run_context(active, &ctx.session_id);
-            let _word = Self::word(active, HookPoint::BeforeTurn, ctx.hook_status.as_ref());
-            match run_hook::<BeforeTurnReply>(&run, HookPoint::BeforeTurn, spec, input).await {
-                Outcome::Reply(reply) => reply.into_result().map_err(|reason| {
-                    format!("plugin {}: {}", active.plugin.name, clean_reason(&reason))
-                })?,
-                // A broken hook is a panicking hook: it aborts the turn.
-                Outcome::Failed(_) => {
-                    return Err(format!(
-                        "the {} plugin's before_turn hook failed",
-                        active.plugin.name
-                    ));
-                }
-            }
-        }
-        Ok(())
-    }
-
-    async fn after_turn(&self, ctx: &CapabilityContext) {
-        for active in self.active().iter() {
-            let Some(spec) = active.spec(HookPoint::AfterTurn) else {
-                continue;
-            };
-            let input = capabilities_core::plugin_wire::AfterTurnIn {
-                common: self.common(active, ctx),
-            };
-            let run = self.run_context(active, &ctx.session_id);
-            self.observe(
-                active,
-                HookPoint::AfterTurn,
-                spec,
-                &run,
-                ctx.hook_status.as_ref(),
-                input,
-            )
-            .await;
-        }
-    }
-
-    async fn before_request(&self, ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
-        // The tools the plugins dropped from this request, for `add_tools`.
-        let mut taken_off = Vec::new();
-        for active in self.active().iter() {
-            let Some(spec) = active.spec(HookPoint::BeforeRequest) else {
-                continue;
-            };
-            let input = BeforeRequestIn::from_edit(self.common(active, ctx), ctx.dry_run, edit);
-            let run = self.run_context(active, &ctx.session_id);
-            let _word = Self::word(active, HookPoint::BeforeRequest, ctx.hook_status.as_ref());
-            if let Outcome::Reply(reply) =
-                run_hook::<BeforeRequestReply>(&run, HookPoint::BeforeRequest, spec, input).await
-            {
-                reply.apply(edit, &mut taken_off);
-            }
-        }
-    }
-
-    async fn before_tool(
-        &self,
-        ctx: &CapabilityContext,
-        name: &str,
-        read_only: bool,
-        args: &mut Value,
-    ) -> ToolGate {
-        self.gate(HookPoint::BeforeTool, ctx, name, read_only, args)
-            .await
-    }
-
-    async fn before_tool_egress(
-        &self,
-        ctx: &CapabilityContext,
-        name: &str,
-        read_only: bool,
-        args: &mut Value,
-    ) -> ToolGate {
-        self.gate(HookPoint::BeforeToolEgress, ctx, name, read_only, args)
-            .await
-    }
-
-    async fn after_tool(
-        &self,
-        ctx: &CapabilityContext,
-        name: &str,
-        args: &Value,
-        result: &mut String,
-    ) {
-        for active in self.active().iter() {
-            let Some(spec) = active.spec(HookPoint::AfterTool) else {
-                continue;
-            };
-            if !Self::asked_about(spec, ctx, &active.plugin.name, name) {
-                continue;
-            }
-            let input = AfterToolIn {
-                common: self.common(active, ctx),
-                call_id: ctx.tool_call_id.to_string(),
-                name: name.to_owned(),
-                args: args.clone(),
-                result: result.clone(),
-            };
-            let run = self.run_context(active, &ctx.session_id);
-            if spec.is_async {
-                self.observe(
-                    active,
-                    HookPoint::AfterTool,
-                    spec,
-                    &run,
-                    ctx.hook_status.as_ref(),
-                    input,
-                )
-                .await;
-            } else if let Outcome::Reply(reply) = {
-                let _word = Self::word(active, HookPoint::AfterTool, ctx.hook_status.as_ref());
-                run_hook::<AfterToolReply>(&run, HookPoint::AfterTool, spec, input).await
-            } {
-                reply.apply(result);
-            }
-        }
-    }
-
-    async fn before_finish(&self, ctx: &CapabilityContext, output: &str) -> OutputVerdict {
-        for active in self.active().iter() {
-            let Some(spec) = active.spec(HookPoint::BeforeFinish) else {
-                continue;
-            };
-            let input = BeforeFinishIn {
-                common: self.common(active, ctx),
-                draft: output.to_owned(),
-            };
-            let run = self.run_context(active, &ctx.session_id);
-            let _word = Self::word(active, HookPoint::BeforeFinish, ctx.hook_status.as_ref());
-            // A failed hook is `Accept`, the in-tree fail-safe.
-            if let Outcome::Reply(reply) =
-                run_hook::<BeforeFinishReply>(&run, HookPoint::BeforeFinish, spec, input).await
-            {
-                if let OutputVerdict::Retry(feedback) = reply.into_verdict() {
-                    return OutputVerdict::Retry(clean_reason(&feedback));
-                }
-            }
-        }
-        OutputVerdict::Accept
-    }
-
-    /// A plugin hook on a tool point (`before_tool`, `before_tool_egress`,
-    /// `after_tool`) whose matcher names `from` and not `to` would be skipped
-    /// by a call sent to `to` in its place: a `matcher: "bash"` hook that
-    /// guards shell lines does not see the `read` the harness serves a plain
-    /// file read with.
-    async fn tool_hooks_skip(&self, ctx: &CapabilityContext, from: &str, to: &str) -> bool {
-        self.active().iter().any(|active| {
-            [
-                HookPoint::BeforeTool,
-                HookPoint::BeforeToolEgress,
-                HookPoint::AfterTool,
-            ]
-            .into_iter()
-            .filter_map(|point| active.spec(point))
-            .any(|spec| {
-                Self::asked_about(spec, ctx, &active.plugin.name, from)
-                    && !Self::asked_about(spec, ctx, &active.plugin.name, to)
-            })
-        })
-    }
-
-    async fn after_finish(&self, ctx: &CapabilityContext, answer: &mut String) {
-        for active in self.active().iter() {
-            let Some(spec) = active.spec(HookPoint::AfterFinish) else {
-                continue;
-            };
-            let input = AfterFinishIn {
-                common: self.common(active, ctx),
-                answer: answer.clone(),
-            };
-            let run = self.run_context(active, &ctx.session_id);
-            let _word = Self::word(active, HookPoint::AfterFinish, ctx.hook_status.as_ref());
-            if let Outcome::Reply(reply) =
-                run_hook::<AfterFinishReply>(&run, HookPoint::AfterFinish, spec, input).await
-            {
-                reply.apply(answer);
-            }
-        }
-    }
-}
-
-/// The command every client lists. Its own forms are the clients' (they write
-/// the config and rebuild the agent: `ops::run`); here only the list and a
-/// reload answer, which is all a run with no client of its own has.
-const PLUGINS_SLASH: [SlashCmd; 1] = [SlashCmd {
-    name: "plugins",
-    desc: "List, switch, trust, remove or reload plugins",
-    aliases: &[],
-    input_hint: Some("text | reload | on | off | trust | untrust | remove <name>"),
-    starts_model_turn: false,
-}];
-
-/// What `/plugins` says where it is not a client's own command (a one-shot
-/// run): the forms that change a plugin need a client to write the config.
-const ELSEWHERE: &str = "Usage: /plugins [text | reload]. To turn a plugin on or off, trust \
-     or remove one, use /plugins in lulu's terminal, app or editor session.";
-
-/// The longest reason a plugin may give the model, in characters.
-const MAX_REASON_CHARS: usize = 500;
-
-/// A plugin's reason for a refusal as the model sees it: its control
-/// characters (a newline included) become spaces or are dropped, and it is cut
-/// at [`MAX_REASON_CHARS`]. A plugin's words are data, not a way to put a
-/// screen's worth of text or an escape sequence into the conversation.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(crate) fn clean_reason(reason: &str) -> String {
-    let plain: String = reason
-        .chars()
-        .filter_map(|c| match c {
-            '\n' | '\r' | '\t' => Some(' '),
-            c if c.is_control() => None,
-            c => Some(c),
-        })
-        .collect();
-    let plain = plain.trim();
-    if plain.chars().count() <= MAX_REASON_CHARS {
-        return plain.to_owned();
-    }
-    let mut cut: String = plain.chars().take(MAX_REASON_CHARS).collect();
-    cut.push('…');
-    cut
-}
-
-/// What a plugin's gate that failed counts as: a refusal that says so and
-/// nothing of why (the log has that). A failed gate has not cleared the call.
-fn gate_failed(plugin: &str, phase: HookPoint) -> ToolGate {
-    ToolGate::deny(format!(
-        "the {plugin} plugin's {} gate failed and did not clear this call, so it was not run",
-        phase.as_str()
-    ))
 }

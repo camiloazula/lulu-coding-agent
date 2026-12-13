@@ -1,12 +1,14 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
+use capabilities_core::{
+    FinishHooks, Hooks, RequestHooks, ToolGates, ToolResultHooks, TurnAbort, TurnHooks,
+};
 
 /// A capability that panics in exactly one named hook (and behaves normally
 /// in the others) — used to prove a hook panic is isolated, not fatal.
 struct PanickyCap {
     at: &'static str,
 }
-#[async_trait::async_trait]
 impl Capability for PanickyCap {
     #[expect(
         clippy::unnecessary_literal_bound,
@@ -15,13 +17,44 @@ impl Capability for PanickyCap {
     fn name(&self) -> &str {
         "panicky"
     }
-    async fn before_turn(&self, _ctx: &CapabilityContext) -> Result<(), String> {
-        assert!(self.at != "before_turn", "boom");
-        Ok(())
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            turn: Some(self),
+            request: Some(self),
+            gates: Some(self),
+            results: Some(self),
+            finish: Some(self),
+            ..Hooks::none()
+        }
     }
-    async fn before_request(&self, _ctx: &CapabilityContext, _e: &mut RequestEdit<'_>) {
-        assert!(self.at != "before_request", "boom");
+}
+
+#[async_trait::async_trait]
+impl FinishHooks for PanickyCap {
+    async fn before_finish(&self, _ctx: &CapabilityContext, _o: &str) -> OutputVerdict {
+        assert!(self.at != "before_finish", "boom");
+        OutputVerdict::Accept
     }
+    async fn after_finish(&self, _ctx: &CapabilityContext, _a: &mut String) {
+        assert!(self.at != "after_finish", "boom");
+    }
+}
+
+#[async_trait::async_trait]
+impl ToolResultHooks for PanickyCap {
+    async fn after_tool(
+        &self,
+        _ctx: &CapabilityContext,
+        _n: &str,
+        _a: &serde_json::Value,
+        _r: &mut String,
+    ) {
+        assert!(self.at != "after_tool", "boom");
+    }
+}
+
+#[async_trait::async_trait]
+impl ToolGates for PanickyCap {
     async fn before_tool(
         &self,
         _ctx: &CapabilityContext,
@@ -52,21 +85,20 @@ impl Capability for PanickyCap {
         assert!(self.at != "before_tool_egress", "boom");
         ToolGate::Proceed
     }
-    async fn after_tool(
-        &self,
-        _ctx: &CapabilityContext,
-        _n: &str,
-        _a: &serde_json::Value,
-        _r: &mut String,
-    ) {
-        assert!(self.at != "after_tool", "boom");
+}
+
+#[async_trait::async_trait]
+impl RequestHooks for PanickyCap {
+    async fn before_request(&self, _ctx: &CapabilityContext, _e: &mut RequestEdit<'_>) {
+        assert!(self.at != "before_request", "boom");
     }
-    async fn before_finish(&self, _ctx: &CapabilityContext, _o: &str) -> OutputVerdict {
-        assert!(self.at != "before_finish", "boom");
-        OutputVerdict::Accept
-    }
-    async fn after_finish(&self, _ctx: &CapabilityContext, _a: &mut String) {
-        assert!(self.at != "after_finish", "boom");
+}
+
+#[async_trait::async_trait]
+impl TurnHooks for PanickyCap {
+    async fn before_turn(&self, _ctx: &CapabilityContext) -> Result<(), TurnAbort> {
+        assert!(self.at != "before_turn", "boom");
+        Ok(())
     }
     async fn after_turn(&self, _ctx: &CapabilityContext) {
         assert!(self.at != "after_turn", "boom");
@@ -234,7 +266,6 @@ fn record(into: &std::sync::atomic::AtomicU8) {
 
 /// A capability that records, then panics, in `after_tool`.
 struct RecordingPanicCap;
-#[async_trait::async_trait]
 impl Capability for RecordingPanicCap {
     #[expect(
         clippy::unnecessary_literal_bound,
@@ -243,6 +274,16 @@ impl Capability for RecordingPanicCap {
     fn name(&self) -> &str {
         "recording-panic"
     }
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            results: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl ToolResultHooks for RecordingPanicCap {
     async fn after_tool(
         &self,
         _ctx: &CapabilityContext,

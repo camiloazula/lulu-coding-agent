@@ -2,8 +2,8 @@
 //!
 //! It contributes a [`capabilities_core::HistoryMaintainer`] (the LLM-summary
 //! strategy with a mechanical fallback, plus the trigger/acceptance policy) via
-//! the [`Capability::history_maintainer`] typed-resource contributor — exactly
-//! parallel to `workspace_dirs`. Bundle assembly enforces a single contributor,
+//! [`Capability::provide`], as a typed resource — exactly parallel to
+//! `workspace_dirs`. Bundle assembly enforces a single contributor,
 //! and the agent triggers it at safe lifecycle points (manual `/compact`, after
 //! a settled turn), supplying the current model and the session-memory store per
 //! call. The maintainer loads the conversation from that store, compacts it, and
@@ -16,42 +16,20 @@
 //! context-overflow protection is independent (it lives in the agent run loop
 //! via [`capabilities_core::budget`]).
 
+mod capability;
 mod compact;
 mod compactor;
 mod maintainer;
 
 use std::sync::Arc;
 
-use async_trait::async_trait;
-use capabilities_core::{Capability, HistoryMaintainer};
+use capabilities_core::Capability;
 
-use crate::maintainer::CompactionMaintainer;
+pub use capability::CompactionCapability;
 
-/// The session-compaction capability.
-pub struct CompactionCapability;
-
-#[async_trait]
-impl Capability for CompactionCapability {
-    fn name(&self) -> &'static str {
-        "compaction"
-    }
-
-    fn description(&self) -> &'static str {
-        "Summarises older turns near the context limit"
-    }
-
-    fn group(&self) -> capabilities_core::CapabilityGroup {
-        capabilities_core::CapabilityGroup::Context
-    }
-
-    /// Contribute the history-maintenance strategy. Bundle assembly validates
-    /// and snapshots this singleton; the agent triggers it at safe lifecycle
-    /// points, while all compaction policy and the store rewrite live in the
-    /// maintainer.
-    fn history_maintainer(&self) -> Option<Arc<dyn HistoryMaintainer>> {
-        Some(Arc::new(CompactionMaintainer))
-    }
-}
+/// The name this capability registers under: what its
+/// [`capabilities_core::Capability::name`] returns.
+pub const ID: &str = "compaction";
 
 /// Build the compaction capability for the registry.
 #[must_use]

@@ -139,7 +139,7 @@ async fn play(runner: Arc<Runner<CapabilityContext, String>>, ctx: CapabilityCon
 /// The job the session still has, if any, ended so no process outlives the
 /// test.
 fn end_job(ctx: &CapabilityContext) {
-    if let Some(board) = JobBoard::existing(&ctx.session_state) {
+    if let Some(board) = JobBoard::existing(&ctx.session.state) {
         board.kill_now();
     }
 }

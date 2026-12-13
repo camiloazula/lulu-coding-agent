@@ -68,7 +68,7 @@ impl Env {
     }
 
     fn board(&self) -> Arc<JobBoard> {
-        JobBoard::of(&self.ctx.session_state)
+        JobBoard::of(&self.ctx.session.state)
     }
 
     fn path(&self, name: &str) -> PathBuf {
@@ -301,8 +301,8 @@ async fn wait_reports_the_jobs_lines_as_they_come_and_never_twice() {
 
     let (progress, mut chunks) = capabilities_core::ToolProgress::channel();
     let mut ctx = CapabilityContext::detached();
-    ctx.session_state = env.ctx.session_state.clone();
-    ctx.tool_progress = Some(progress);
+    ctx.session.state = env.ctx.session.state.clone();
+    ctx.call.progress = Some(progress);
     // A short wait: the cap is the soft limit.
     env.inner.set_timing(Timing {
         soft: Duration::from_millis(1_500),
@@ -333,8 +333,8 @@ async fn wait_reports_the_jobs_lines_as_they_come_and_never_twice() {
     // The next wait starts after what that one gave.
     let (progress, mut chunks) = capabilities_core::ToolProgress::channel();
     let mut ctx = CapabilityContext::detached();
-    ctx.session_state = env.ctx.session_state.clone();
-    ctx.tool_progress = Some(progress);
+    ctx.session.state = env.ctx.session.state.clone();
+    ctx.call.progress = Some(progress);
     let inner = env.inner.clone();
     let call = tokio::spawn(async move { run_wait(&inner, &ctx).await });
     env.go("two");
@@ -574,7 +574,7 @@ async fn the_same_command_sent_again_is_the_job_not_a_second_run() {
 async fn a_later_run_that_asks_after_the_job_is_interested_in_it() {
     let env = Env::new(300, 150, 20_000);
     let mut first = env.ctx.clone();
-    first.run_id = Arc::from("run-1");
+    first.run.id = Arc::from("run-1");
     let started = run_bash(
         &env.inner,
         &first,
@@ -586,7 +586,7 @@ async fn a_later_run_that_asks_after_the_job_is_interested_in_it() {
     assert!(env.board().running().expect("a job").interested.is_empty());
 
     let mut again = env.ctx.clone();
-    again.run_id = Arc::from("run-2");
+    again.run.id = Arc::from("run-2");
     let repeat = run_bash(
         &env.inner,
         &again,
@@ -596,7 +596,7 @@ async fn a_later_run_that_asks_after_the_job_is_interested_in_it() {
     .await;
     assert!(data(&repeat).again, "{repeat:?}");
     let mut waits = env.ctx.clone();
-    waits.run_id = Arc::from("run-3");
+    waits.run.id = Arc::from("run-3");
     let waited = run_wait(&env.inner, &waits).await;
     assert_eq!(data(&waited).job, Some(1), "still running: {waited:?}");
 
@@ -649,7 +649,7 @@ async fn a_shell_that_leaves_a_process_behind_hands_it_over_as_the_job() {
 async fn wait_after_a_stop_says_the_stop_ended_the_job_and_gives_no_older_result() {
     let env = Env::new(300, 150, 20_000);
     let mut first = env.ctx.clone();
-    first.run_id = Arc::from("run-1");
+    first.run.id = Arc::from("run-1");
     let old = run_bash(
         &env.inner,
         &first,
@@ -664,7 +664,7 @@ async fn wait_after_a_stop_says_the_stop_ended_the_job_and_gives_no_older_result
     assert_eq!(env.board().take_news(&["run-1".to_string()]).own.len(), 1);
 
     let mut second = env.ctx.clone();
-    second.run_id = Arc::from("run-2");
+    second.run.id = Arc::from("run-2");
     let live = run_bash(
         &env.inner,
         &second,

@@ -7,6 +7,7 @@
 
 use super::*;
 use crate::Held;
+use capabilities_core::ToolGates;
 
 /// One call's end as the frontend received it.
 struct Ended {
@@ -291,12 +292,21 @@ async fn a_hard_refusal_wins_over_a_hold_for_a_read() {
     struct WaitsForARead;
     struct Refuses;
 
-    #[async_trait::async_trait]
     impl Capability for WaitsForARead {
         fn name(&self) -> &'static str {
             "waits-for-a-read"
         }
 
+        fn hooks(&self) -> Hooks<'_> {
+            Hooks {
+                gates: Some(self),
+                ..Hooks::none()
+            }
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl ToolGates for WaitsForARead {
         async fn before_tool(
             &self,
             _ctx: &CapabilityContext,
@@ -311,12 +321,21 @@ async fn a_hard_refusal_wins_over_a_hold_for_a_read() {
         }
     }
 
-    #[async_trait::async_trait]
     impl Capability for Refuses {
         fn name(&self) -> &'static str {
             "refuses"
         }
 
+        fn hooks(&self) -> Hooks<'_> {
+            Hooks {
+                gates: Some(self),
+                ..Hooks::none()
+            }
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl ToolGates for Refuses {
         async fn before_tool(
             &self,
             _ctx: &CapabilityContext,

@@ -60,9 +60,9 @@ fn context(
 ) -> (CapabilityContext, tempfile::TempDir, Arc<AtomicUsize>) {
     let workspace = tempfile::tempdir().expect("a workspace");
     let mut ctx = ctx_with(provider);
-    ctx.workspace_dirs = Arc::from(vec![workspace.path().to_path_buf()]);
+    ctx.session.workspace_dirs = Arc::from(vec![workspace.path().to_path_buf()]);
     let classifier = Arc::new(AtomicUsize::new(0));
-    ctx.model = Some(Arc::new(ScriptedModel {
+    ctx.model.handle = Some(Arc::new(ScriptedModel {
         reply: "ALLOW",
         calls: classifier.clone(),
     }));
@@ -296,7 +296,7 @@ async fn an_allow_for_the_session_of_an_mcp_tool_is_bound_to_its_server() {
     let (provider, asked) = answering(ApprovalDecision::AllowForSession);
     let (mut ctx, _workspace, _) = context(provider, Mode::Manual);
     let args = serde_json::json!({ "query": "x" });
-    ctx.call_owner = Some("p".to_owned());
+    ctx.call.owner = Some("p".to_owned());
     for _ in 0..2 {
         assert!(matches!(
             gate(&ctx, "mcp__p__search", false, args.clone()).await,
@@ -306,7 +306,7 @@ async fn an_allow_for_the_session_of_an_mcp_tool_is_bound_to_its_server() {
     assert_eq!(asked.lock().unwrap().len(), 1, "the second call is covered");
 
     // The same name, another server: asked again, and its own allow is its own.
-    ctx.call_owner = Some("p/p".to_owned());
+    ctx.call.owner = Some("p/p".to_owned());
     assert!(matches!(
         gate(&ctx, "mcp__p__search", false, args.clone()).await,
         ToolGate::Allow
@@ -319,7 +319,7 @@ async fn an_allow_for_the_session_of_an_mcp_tool_is_bound_to_its_server() {
     assert_eq!(asked.lock().unwrap().len(), 2);
 
     // The first server's rule still stands for it.
-    ctx.call_owner = Some("p".to_owned());
+    ctx.call.owner = Some("p".to_owned());
     assert!(matches!(
         gate(&ctx, "mcp__p__search", false, args.clone()).await,
         ToolGate::Allow
@@ -327,7 +327,7 @@ async fn an_allow_for_the_session_of_an_mcp_tool_is_bound_to_its_server() {
     assert_eq!(asked.lock().unwrap().len(), 2);
 
     // A tool of no owner is none of theirs.
-    ctx.call_owner = None;
+    ctx.call.owner = None;
     assert!(matches!(
         gate(&ctx, "mcp__p__search", false, args).await,
         ToolGate::Allow
@@ -338,7 +338,7 @@ async fn an_allow_for_the_session_of_an_mcp_tool_is_bound_to_its_server() {
 /// A call decision with edited arguments, as the run loop sets it: the gate
 /// sees the edited arguments.
 fn edited(ctx: &mut CapabilityContext, args: &Value) {
-    ctx.call_decision = Some(Decision::ApproveWith { args: args.clone() });
+    ctx.call.decision = Some(Decision::ApproveWith { args: args.clone() });
 }
 
 /// An edit with no finding runs with no question in every mode, for every
@@ -376,7 +376,7 @@ async fn an_edit_with_no_finding_runs_and_an_approval_of_the_models_call_is_fina
         }
         // The model's own call, risky as it is, was shown to the user with its
         // findings: their approval is final.
-        ctx.call_decision = Some(Decision::Approve);
+        ctx.call.decision = Some(Decision::Approve);
         for (tool, args) in [
             ("bash", serde_json::json!({ "command": "rm -rf ~" })),
             ("web_fetch", serde_json::json!({ "url": METADATA })),
@@ -567,7 +567,7 @@ async fn bypass_treats_an_edit_like_a_call_the_model_made() {
 #[tokio::test]
 async fn an_edit_with_a_finding_and_nobody_to_ask_is_denied() {
     let mut ctx = CapabilityContext::detached();
-    ctx.approval = Arc::new(DeferredApproval);
+    ctx.run.approval = Arc::new(DeferredApproval);
     in_mode(&ctx, Mode::Manual);
     let risky = serde_json::json!({ "url": METADATA });
     edited(&mut ctx, &risky);

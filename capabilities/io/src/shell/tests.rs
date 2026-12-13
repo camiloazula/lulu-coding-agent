@@ -1,7 +1,7 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use std::sync::Arc;
 
-use capabilities_core::{Capability, CapabilityContext, SessionState};
+use capabilities_core::{Capability, CapabilityContext, Provided, SessionState, Shell};
 use serde_json::Value;
 
 use crate::LocalIo;
@@ -22,14 +22,18 @@ impl Session {
 
     fn ctx(&self, state: SessionState) -> CapabilityContext {
         let mut ctx = CapabilityContext::detached();
-        ctx.session_id = Arc::from("s1");
-        ctx.session_state = state;
-        ctx.workspace_dirs = Arc::from([self.dir.path().to_path_buf()]);
+        ctx.session.id = Arc::from("s1");
+        ctx.session.state = state;
+        ctx.session.workspace_dirs = Arc::from([self.dir.path().to_path_buf()]);
         ctx
     }
 
     async fn run(&self, ctx: &CapabilityContext, command: &str) -> String {
-        self.io.shell().unwrap().run(ctx, command, 30).await
+        Provided::of(&self.io)
+            .take::<dyn Shell>()
+            .unwrap()
+            .run(ctx, command, 30)
+            .await
     }
 
     /// What the `bash` tool answers for the same command.
@@ -94,9 +98,8 @@ async fn the_working_directory_persists_per_session_and_is_shared_with_the_tool(
 async fn a_command_killed_at_its_limit_keeps_what_it_wrote() {
     let session = Session::new();
     let ctx = session.ctx(SessionState::default());
-    let answer = session
-        .io
-        .shell()
+    let answer = Provided::of(&session.io)
+        .take::<dyn Shell>()
         .unwrap()
         .run(&ctx, "echo partial; sleep 30", 1)
         .await;
@@ -110,9 +113,8 @@ async fn a_command_killed_at_its_limit_keeps_what_it_wrote() {
     assert!(!error.contains("background"), "{error}");
     assert!(!error.contains("`wait`"), "{error}");
     // Not refused when it is sent again: there is no timeout to raise.
-    let again = session
-        .io
-        .shell()
+    let again = Provided::of(&session.io)
+        .take::<dyn Shell>()
         .unwrap()
         .run(&ctx, "echo partial; sleep 30", 1)
         .await;
@@ -126,9 +128,8 @@ async fn the_users_shell_is_never_a_job() {
     let session = Session::new();
     let ctx = session.ctx(SessionState::default());
     let started = std::time::Instant::now();
-    let answer = session
-        .io
-        .shell()
+    let answer = Provided::of(&session.io)
+        .take::<dyn Shell>()
         .unwrap()
         .run(&ctx, "sleep 30 & echo started", 2)
         .await;
@@ -140,7 +141,7 @@ async fn the_users_shell_is_never_a_job() {
         .as_str()
         .unwrap()
         .contains("started"));
-    assert!(capabilities_core::jobs::JobBoard::of(&ctx.session_state)
+    assert!(capabilities_core::jobs::JobBoard::of(&ctx.session.state)
         .running()
         .is_none());
 }

@@ -330,15 +330,15 @@ impl AgentBundle {
             self.join_turn_jobs(&session_id, &run_id, &recovery.runs);
         }
         let mut ctx = self.session_context(&session_id);
-        ctx.run_id = Arc::from(run_id);
-        ctx.approval = approval;
+        ctx.run.id = Arc::from(run_id);
+        ctx.run.approval = approval;
         ctx.set_cleanup_tracker(cleanup_tracker);
 
         // A slow hook's word reaches the frontend as a run event, in the
         // order it was said, while the run goes on.
         let mut words = events.as_ref().map(|_| {
             let (status, words) = capabilities_core::HookStatus::channel();
-            ctx.hook_status = Some(status);
+            ctx.run.hook_status = Some(status);
             words
         });
         let result = {
@@ -626,7 +626,7 @@ impl AgentBundle {
             return breakdown;
         }
         let count = capabilities_core::budget::RequestCount::for_session(
-            &self.session_context(session_id).session_state,
+            &self.session_context(session_id).session.state,
         );
         breakdown.counted(&count, self.runner.model().name())
     }
@@ -640,8 +640,8 @@ impl AgentBundle {
         history: &[Message],
     ) -> (Vec<Message>, Vec<ToolDef>, String) {
         let mut ctx: CapabilityContext = self.detached_context(session_id, "context-preview");
-        ctx.step = 1;
-        ctx.dry_run = true;
+        ctx.run.step = 1;
+        ctx.run.dry_run = true;
         self.runner.preview_request_parts(&ctx, history).await
     }
 
@@ -694,7 +694,7 @@ impl AgentBundle {
             return estimate.used_tokens;
         }
         let session = self.session_context(session_id);
-        let count = capabilities_core::budget::RequestCount::for_session(&session.session_state);
+        let count = capabilities_core::budget::RequestCount::for_session(&session.session.state);
         let model = self.runner.model();
         let counted = estimate.clone().counted(&count, model.name()).used_tokens;
         // The window_plan the compaction maintainer decides on: the model's limits.
@@ -716,7 +716,7 @@ impl AgentBundle {
                 tool_choice: model::ToolChoice::Auto,
             },
             estimate.used_tokens,
-            Some(&session.session_state),
+            Some(&session.session.state),
         )
         .await
         .unwrap_or(counted)

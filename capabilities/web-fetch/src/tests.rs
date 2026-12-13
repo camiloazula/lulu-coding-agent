@@ -1,5 +1,10 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
+use capabilities_core::ToolResponse;
+
+use crate::content::{cap_and_clean, dispatch, strip_blocks};
+use crate::fetch::{FetchError, DEFAULT_MAX_CHARS};
+use crate::ssrf::validate_url;
 
 #[test]
 fn tool_metadata_is_complete() {
@@ -595,7 +600,7 @@ fn a_capped_fetch_is_truncated_and_a_whole_one_is_ok() {
         final_url: "https://example.com/".to_string(),
         content_type: "text/html".to_string(),
     };
-    let capped = tools::fetched(fetch_of(true));
+    let capped = capability::fetched(fetch_of(true));
     assert_eq!(capped.code, capabilities_core::ToolCode::Truncated);
     // The tool has no second page to ask for, and its remedy says so.
     let next = capped
@@ -608,6 +613,6 @@ fn a_capped_fetch_is_truncated_and_a_whole_one_is_ok() {
         capped.data.expect("data").truncated_at_chars,
         Some(DEFAULT_MAX_CHARS)
     );
-    let whole = tools::fetched(fetch_of(false));
+    let whole = capability::fetched(fetch_of(false));
     assert_eq!(whole.code, capabilities_core::ToolCode::Ok);
 }

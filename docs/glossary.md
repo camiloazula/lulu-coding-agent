@@ -15,7 +15,7 @@ convention (`sdk/config/src/schema/profile.rs`).
 `ApprovalProvider` asks and `ApprovalDecision` answers
 (`sdk/model/src/approval.rs`).
 Also used for: `Slot("approval")`, the permission capability's slot
-(`capabilities/permission/src/lib.rs`, `PermissionCapability::kind`).
+(`capabilities/permission/src/capability.rs`, `PermissionCapability::kind`).
 
 **backend**: the part behind an interface: the HTTP backends (`sdk/providers`),
 io's file system and shell, and memory's store, `BackendKind`
@@ -25,9 +25,9 @@ Also used for: a wire protocol, `BackendProtocol`
 
 **budget**: the share of the context window a part of a request may use:
 `capabilities_core::budget`, every threshold from `WindowPlan`
-(`sdk/capabilities-core/src/budget.rs`).
+(`sdk/context-store/src/budget.rs`).
 Also used for: a command's foreground time before it becomes a job
-(`sdk/capabilities-core/src/jobs.rs`, its module doc).
+(`sdk/shell-jobs/src/jobs.rs`, its module doc).
 
 **bundle**: an agent as built: runner, config, model, registry and
 capabilities, `AgentBundle` (`sdk/agent/src/bundle.rs`).
@@ -35,8 +35,9 @@ Also used for: the macOS app, `Lulu.app` ("The app bundle",
 `CONTRIBUTING.md`).
 
 **capability**: a feature plugged into the agent: a `capability-*` crate
-implementing `Capability` (`sdk/capabilities-core/src/capability.rs`); the
-loaded set is `CapabilitySet` (`sdk/agent/src/runtime/capability_set.rs`).
+implementing `Capability` (`sdk/capabilities-core/src/capability.rs`), which
+offers the others its resources (`provide`) and names its hooks (`hooks`);
+the loaded set is `CapabilitySet` (`sdk/agent/src/runtime/capability_set.rs`).
 Also used for: `CapabilityContext`, the run's context, which is not a
 capability (`sdk/capabilities-core/src/context.rs`).
 
@@ -47,10 +48,10 @@ Also used for: the editor in ACP (`ConnectionTo<Client>`,
 (`sdk/keyed-http`).
 
 **compaction**: replacing old turns with a summary in memory's store:
-`CompactionCapability` (`capabilities/compaction/src/lib.rs`), a
+`CompactionCapability` (`capabilities/compaction/src/capability.rs`), a
 `HistoryMaintainer`.
 Also used for: the proactive shed of old tool output from one request, which
-the compaction capability also does (`sdk/capabilities-core/src/budget.rs`,
+the compaction capability also does (`sdk/context-store/src/budget.rs`,
 its module doc).
 
 **conversation**: a session's messages, kept in memory's store between turns;
@@ -76,7 +77,8 @@ way"), all four reading one reducer, `agent::turn::Transcript`.
 Also used for: the enum `Frontend`, `Tui` or `App`, which leaves out ACP and
 one-shot (`sdk/agent/src/present/provider.rs`).
 
-**gate**: the check a tool call passes before it runs: `ToolGate`
+**gate**: the check a tool call passes before it runs: a `ToolGates` hook
+(`sdk/capabilities-core/src/hook_traits.rs`), which answers a `ToolGate`
 (`sdk/capabilities-core/src/hooks.rs`).
 Also used for: the permission mode, `question::Gate`
 (`sdk/agent/src/question.rs`); grounding as a draft gate on answer text
@@ -90,18 +92,20 @@ Also used for: a structural fix in the harness for a weak model
 (`sdk/capabilities-core/src/hook_status.rs`).
 
 **hook**: a point where a capability acts on the run (`before_turn`,
-`before_tool`, `after_tool`): a method of `Capability`
-(`sdk/capabilities-core/src/capability.rs`).
+`before_tool`, `after_tool`): a method of a hook trait the capability names
+in `Capability::hooks` (`Hooks`, `sdk/capabilities-core/src/hook_traits.rs`).
 Also used for: a plugin's hook, a program run at those points, `HookSpec`
-(`capabilities/plugins/src/hooks.rs`).
+(`capabilities/plugins/src/hooks.rs`); and the plugins crate's own `Hooks`, a
+plugin's parsed hooks declaration (`capabilities/plugins/src/hooks.rs`), not
+the core's `Hooks`.
 
 **job**: a shell command that outlives its call, kept on the session's
-`JobBoard` (`sdk/capabilities-core/src/jobs.rs`); a step names its job with
+`JobBoard` (`sdk/shell-jobs/src/jobs.rs`); a step names its job with
 `JobLink` (`sdk/agent/src/turn/job.rs`).
 
 **memory**: the memory capability, which owns sessions and the transcript
 store: `MemoryCapability` (`capabilities/memory/src/capability.rs`),
-exposing `SessionMemory` (`sdk/capabilities-core/src/memory.rs`).
+exposing `SessionMemory` (`sdk/context-store/src/memory.rs`).
 Also used for: RAM (`LimitSource::Memory`, `sdk/model/src/limits.rs`); an
 in-process secret store, `MemoryStore` (`sdk/credential-store/src/lib.rs`).
 
@@ -137,7 +141,7 @@ answered by `Agent::handle_busy_op` (`sdk/agent/src/session/busy.rs`). It is
 not the run loop, which drives one run (`sdk/agent/src/runtime/run_loop.rs`).
 
 **permission**: the policy that decides whether a call runs:
-`PermissionCapability` (`capabilities/permission/src/lib.rs`) fills the
+`PermissionCapability` (`capabilities/permission/src/capability.rs`) fills the
 approval slot and reads each call with the mode and the guards.
 Also used for: the TUI's `/permissions` sheet, which sets the mode only
 (`PermissionsSheet`, `clients/cli/src/panels/settings.rs`).
@@ -167,7 +171,7 @@ Also used for: the crate `sdk/providers`, the protocol backends;
 **run**: one pass of the run loop, to an output, a deferral or an incomplete
 end: `Runner` and `RunEnd` (`sdk/agent/src/runtime.rs`).
 Also used for: a process, `jobs::Run`
-(`sdk/capabilities-core/src/jobs.rs`); a finished `!cmd`, `shell::Run`
+(`sdk/shell-jobs/src/jobs.rs`); a finished `!cmd`, `shell::Run`
 (`sdk/agent/src/shell.rs`); a run of settled reads, `steps::fold_runs`.
 
 **sandbox**: the OS sandbox a `bash` child runs in: `capability_io::sandbox`,
@@ -189,7 +193,7 @@ the app's Settings or Help page, `Sheet`
 
 **skill**: a `SKILL.md` guide the model loads with `use_skill`: `Skill`
 (`capabilities/skills/src/skill.rs`), `SkillMd`
-(`sdk/capabilities-core/src/skill_md.rs`).
+(`sdk/integrations/src/skill_md.rs`).
 
 **slot**: a mutually exclusive place in the capability set:
 `CapabilityKind::Slot` (`sdk/capabilities-core/src/capability.rs`).
@@ -213,7 +217,7 @@ Also used for: a picture in the app's scene, `Tool`
 
 **trace**: a conversation's turns as a graph of typed nodes:
 `agent::turn::trace::Trace` (`sdk/agent/src/turn/trace.rs`), saved as
-`<id>.trace` (`TraceFile`, `sdk/capabilities-core/src/memory.rs`).
+`<id>.trace` (`TraceFile`, `sdk/context-store/src/memory.rs`).
 Also used for: tracing spans and their export (`sdk/telemetry/src/lib.rs`, its
 module doc).
 
@@ -221,7 +225,7 @@ module doc).
 (`sdk/agent/src/turn/transcript.rs`).
 Also used for: the stored conversation, "the transcript store"
 (`capabilities/memory/src/lib.rs`, its module doc; `TranscriptHit`,
-`sdk/capabilities-core/src/memory.rs`).
+`sdk/context-store/src/memory.rs`).
 
 **turn**: one user message and all that follows to its final answer:
 `TurnRequest` and `TurnEnd`, saved as `TurnRecord`
@@ -236,13 +240,15 @@ Also used for: three types named `View`: the sidebar's list
 (`clients/app/src/views/trace/geometry.rs`).
 
 **window**: the model's context window: `WindowPlan::window`
-(`sdk/capabilities-core/src/budget.rs`).
+(`sdk/context-store/src/budget.rs`).
 Also used for: the app's OS window (`docs/design/app/foundations.md` "2. What
 the terminal decided, and the window undoes"); a frontend's screen ("The asides
 of a window", `Asides`, `sdk/agent/src/aside/card.rs`).
 
-**workspace**: the folder a session works in, `CapabilityContext::workspace_dirs`
-(`sdk/capabilities-core/src/context.rs`).
+**workspace**: the folder a session works in, `SessionScope::workspace_dirs`
+(`sdk/capabilities-core/src/context.rs`), which the capability that anchors
+them offers as the `WorkspaceDirs` resource
+(`sdk/capabilities-core/src/resources.rs`).
 Also used for: the Cargo workspace (`docs/design/architecture.md` "The
 layers"); a sidebar group, `Group` (`clients/app/src/directory.rs`); a
 session's view in the app, `Workspace` (`docs/design/architecture.md` "The

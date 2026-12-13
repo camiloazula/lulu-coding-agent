@@ -1,6 +1,7 @@
 //! Run-limit tests: an empty reply, a window too small, the iteration cap and the repeat guard.
 
 use super::*;
+use capabilities_core::ToolGates;
 
 /// A model that emits the exact same tool call on every turn — the
 /// pathological "stuck" loop the repeated-call guard exists to break.
@@ -365,11 +366,20 @@ async fn a_successful_mutation_resets_the_repeat_guard() {
     use std::sync::atomic::{AtomicU32, Ordering};
 
     struct AllowAll;
-    #[async_trait::async_trait]
     impl Capability for AllowAll {
         fn name(&self) -> &'static str {
             "allow-all"
         }
+        fn hooks(&self) -> Hooks<'_> {
+            Hooks {
+                gates: Some(self),
+                ..Hooks::none()
+            }
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl ToolGates for AllowAll {
         async fn before_tool_interactive(
             &self,
             _ctx: &CapabilityContext,

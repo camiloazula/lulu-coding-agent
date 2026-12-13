@@ -27,7 +27,7 @@ pub(super) async fn finalize_tool_result<D: Deps>(
     // The call's id rides on the context as the gates had it, so an
     // `after_tool` hook can match a result to the call it came from.
     let context = run.hook_ctx().map(|mut context| {
-        context.tool_call_id = std::sync::Arc::from(call_id);
+        context.call.id = std::sync::Arc::from(call_id);
         bind_tool(runner, &mut context, name);
         context
     });
@@ -46,8 +46,12 @@ pub(super) async fn finalize_tool_result<D: Deps>(
         }
         let after = match &freshness_basis {
             capabilities_core::spill::FreshnessBasis::Dependencies { .. } => {
-                crate::tool_offload::capture_tool_basis_in(&context.workspace_dirs, name, args)
-                    .await
+                crate::tool_offload::capture_tool_basis_in(
+                    &context.session.workspace_dirs,
+                    name,
+                    args,
+                )
+                .await
             }
             other => other.clone(),
         };
@@ -58,9 +62,9 @@ pub(super) async fn finalize_tool_result<D: Deps>(
             &result,
         );
         let mut event = history::tool_event_from_result(
-            &context.session_id,
-            &context.run_id,
-            context.step,
+            &context.session.id,
+            &context.run.id,
+            context.run.step,
             name,
             args,
             &result,
@@ -109,7 +113,7 @@ pub(super) async fn finalize_tool_result<D: Deps>(
             capabilities_core::budget::effective_plan(runner.model.as_ref()).offload_chars;
         let workspace_dirs = context
             .as_ref()
-            .map_or_else(Vec::new, |context| context.workspace_dirs.to_vec());
+            .map_or_else(Vec::new, |context| context.session.workspace_dirs.to_vec());
         let layout = context
             .as_ref()
             .and_then(capabilities_core::CapabilityContext::session_layout);
@@ -177,7 +181,7 @@ fn reads_external_spill<D: Deps>(
     let path = Path::new(path);
     let (Some(layout), Some(workspace), Some(file)) = (
         context.session_layout(),
-        context.workspace_dirs.first(),
+        context.session.workspace_dirs.first(),
         path.file_name(),
     ) else {
         return false;

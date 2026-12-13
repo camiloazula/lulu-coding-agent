@@ -512,9 +512,9 @@ pub const REDUNDANT_RESULT_LIMIT: u32 = 2;
 /// are also cheap to re-inject, so nothing is lost by never deduping them.
 pub const REDUNDANT_RESULT_MIN_BYTES: usize = 512;
 
-/// How many times a capability's [`Capability::before_finish`] may bounce the
-/// final answer back for another pass before the run loop accepts it regardless.
-/// Bounds the retry so a misbehaving validator can't loop the turn forever
+/// How many times a capability's [`before_finish`](capabilities_core::FinishHooks::before_finish)
+/// may bounce the final answer back for another pass before the run loop accepts it
+/// regardless. Bounds the retry so a misbehaving validator can't loop the turn forever
 /// (same anti-runaway posture as the structured-output repair budget).
 const FINISH_RETRY_LIMIT: u32 = 3;
 
@@ -750,9 +750,9 @@ impl CapabilityAdapter<CapabilityContext> {
             hook_context: Clone::clone,
             handler_context: std::convert::identity,
             with_tool_call: |mut ctx, id, decision, progress| {
-                ctx.tool_call_id = Arc::from(id);
-                ctx.call_decision = decision.cloned();
-                ctx.tool_progress = Some(progress);
+                ctx.call.id = Arc::from(id);
+                ctx.call.decision = decision.cloned();
+                ctx.call.progress = Some(progress);
                 ctx
             },
         }

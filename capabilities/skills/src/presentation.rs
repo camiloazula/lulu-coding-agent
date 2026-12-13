@@ -97,13 +97,6 @@ fn skill_invocation_prompt(skill_name: &str, arg: &str) -> String {
     }
 }
 
-impl SkillsCapability {
-    pub(crate) fn list_message(&self, ctx: &CapabilityContext) -> String {
-        let skills = self.skills(ctx);
-        format_skills_list(&skills, |skill| self.trust_state(ctx, skill))
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SkillsSubcommand {
     List,

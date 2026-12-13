@@ -17,7 +17,6 @@ capabilities-core = { path = "../../sdk/capabilities-core" }
 milo-guards = { workspace = true }
 model             = { path = "../../sdk/model" }
 tool-macro        = { path = "../../sdk/tool-macro" }
-async-trait       = { workspace = true }
 serde             = { workspace = true }
 serde_json        = { workspace = true }
 schemars          = { workspace = true }

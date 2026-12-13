@@ -236,9 +236,9 @@ pub(super) async fn record_finish_veto<D: Deps>(
         .await;
     if let Some(ctx) = run.hook_ctx() {
         let mut event = history::HistoryEvent::new(
-            &ctx.session_id,
-            &ctx.run_id,
-            ctx.step,
+            &ctx.session.id,
+            &ctx.run.id,
+            ctx.run.step,
             history::HistoryKind::FinishRejected,
         );
         event.summary = Some(truncate_for_history(
@@ -279,9 +279,9 @@ pub(super) async fn record_stall<D: Deps>(run: &OpenRun<'_, D>, signal: StallSig
     );
     if let Some(ctx) = run.hook_ctx() {
         let mut event = history::HistoryEvent::new(
-            &ctx.session_id,
-            &ctx.run_id,
-            ctx.step,
+            &ctx.session.id,
+            &ctx.run.id,
+            ctx.run.step,
             history::HistoryKind::StallNudged,
         );
         let summary = if opening.is_empty() {

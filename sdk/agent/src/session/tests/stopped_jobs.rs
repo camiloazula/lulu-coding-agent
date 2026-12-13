@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use capabilities_core::jobs::JobBoard;
-use capabilities_core::{history, Capability, CapabilityContext};
+use capabilities_core::{history, Capability, CapabilityContext, Hooks, TurnHooks};
 use model::{ModelRef, ProviderName, StopReason, StreamEvent, Usage};
 use tokio::sync::Notify;
 
@@ -24,11 +24,20 @@ struct HoldsTeardown {
     release: Arc<Notify>,
 }
 
-#[async_trait::async_trait]
 impl Capability for HoldsTeardown {
     fn name(&self) -> &'static str {
         "holds-teardown"
     }
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            turn: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl TurnHooks for HoldsTeardown {
     async fn after_turn(&self, _ctx: &CapabilityContext) {
         self.entered.notify_one();
         self.release.notified().await;

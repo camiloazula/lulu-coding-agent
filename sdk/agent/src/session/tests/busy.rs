@@ -42,7 +42,7 @@ async fn set_session_setting_is_applied_at_once_while_busy() {
             if session_id == "s-1" && name == "mode" && value == "bypass"
     ));
     assert_eq!(
-        running_turn.session_state.live_setting("mode").as_deref(),
+        running_turn.session.state.live_setting("mode").as_deref(),
         Some("bypass"),
         "the running turn's context sees the change"
     );

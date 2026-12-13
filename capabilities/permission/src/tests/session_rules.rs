@@ -72,7 +72,7 @@ async fn a_rule_for_the_session_covers_its_program_only() {
     // Auto mode: a safe line runs before the classifier is asked.
     let classifier = Arc::new(AtomicUsize::new(0));
     let mut auto = ctx.clone();
-    auto.model = Some(Arc::new(ScriptedModel {
+    auto.model.handle = Some(Arc::new(ScriptedModel {
         reply: "ASK",
         calls: classifier.clone(),
     }));
@@ -108,7 +108,7 @@ async fn allow_once_keeps_no_rule_and_a_boundary_drops_them() {
     run_bash(&permission, &ctx, "cargo test").await;
     run_bash(&permission, &ctx, "cargo test").await;
     assert_eq!(asked.lock().unwrap().len(), 1);
-    ctx.session_state.clear();
+    ctx.session.state.clear();
     run_bash(&permission, &ctx, "cargo test").await;
     assert_eq!(asked.lock().unwrap().len(), 2, "asked after the boundary");
 }
@@ -121,7 +121,7 @@ async fn a_deny_decision_wins_over_a_session_rule() {
         asked: Arc::default(),
     }));
     run_bash(&permission, &ctx, "cargo test").await;
-    ctx.call_decision = Some(Decision::Deny {
+    ctx.call.decision = Some(Decision::Deny {
         reason: "not now".into(),
     });
     let gate = permission

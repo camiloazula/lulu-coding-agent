@@ -34,6 +34,10 @@
 //! clippy, coverage and the `cargo lint` alias cover the whole workspace, the
 //! desktop app included. Only [`APP`] reaches a GPUI crate anywhere in the
 //! resolved graph, so the SDK and the other clients stay free of it.
+//!
+//! Fourth rule: the seven crates `capabilities-core` is built on keep the
+//! arrows `core_parts` lists, and nothing but the core and the seven names
+//! one of them, so callers take what they hold from `capabilities_core`.
 
 #![expect(
     clippy::expect_used,
@@ -49,6 +53,10 @@ use std::process::Command;
 
 use serde_json::Value;
 
+#[path = "architecture/capability_crates.rs"]
+mod capability_crates;
+#[path = "architecture/core_parts.rs"]
+mod core_parts;
 #[path = "architecture/gates.rs"]
 mod gates;
 #[path = "architecture/rust.rs"]
@@ -550,7 +558,7 @@ fn packages_with(extra: Package) -> Vec<Package> {
         package("providers", "sdk/providers", &["model"]),
         package("lulu-sdk", "sdk/lulu-sdk", &["agent", "capability-io"]),
         package("sdk-agent", "examples/sdk-agent", &["lulu-sdk"]),
-        package("sessions", "capabilities/sessions", &["capabilities-core"]),
+        package("sessions", "sdk/sessions", &["capabilities-core"]),
         package(
             "capability-memory",
             "capabilities/memory",
@@ -645,11 +653,11 @@ fn breaking_a_folder_rule_names_the_crate_and_the_rule() {
                 "capabilities/web",
                 &["capabilities-core", "sessions"],
             ),
-            "`capability-web` (capabilities/) depends on `sessions` (capabilities/): `sessions` is `capability-memory`'s transcript backend: nothing else may use it",
+            "`capability-web` (capabilities/) depends on `sessions` (sdk/): `sessions` is `capability-memory`'s transcript backend: nothing else may use it",
         ),
         (
             package("zed", "clients/zed", &["agent", "sessions"]),
-            "`zed` (clients/) depends on `sessions` (capabilities/): `sessions` is `capability-memory`'s transcript backend: nothing else may use it",
+            "`zed` (clients/) depends on `sessions` (sdk/): `sessions` is `capability-memory`'s transcript backend: nothing else may use it",
         ),
     ];
     for (extra, expected) in cases {

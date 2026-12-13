@@ -194,7 +194,11 @@ fn a_shared_io_wins_over_the_entrys_own() {
             .find(|capability| capability.name() == "io-local")
             .expect("io is registered");
         assert!(Arc::ptr_eq(&handed, &io));
-        assert_eq!(handed.workspace_dirs(), Some(folders.clone()));
+        assert_eq!(
+            agent::capabilities_core::Provided::of(handed.as_ref())
+                .take::<agent::capabilities_core::WorkspaceDirs>(),
+            Some(folders.clone())
+        );
     }
 }
 
@@ -487,4 +491,164 @@ async fn a_turns_record_costs_little_with_a_real_prompt_and_tool_set() {
     );
     assert!(bytes[1] < 64 * 1024, "{bytes:?}");
     assert!(bytes[0] < 512 * 1024, "{bytes:?}");
+}
+
+/// What each capability says it is, in registration order: its name, kind,
+/// group, whether it is locked, the name frontends show, and whether it
+/// describes itself.
+#[cfg(all(
+    feature = "io",
+    feature = "code",
+    feature = "permission",
+    feature = "compaction",
+    feature = "sanitizer",
+    feature = "redaction",
+    feature = "workspace-context",
+    feature = "memory",
+    feature = "grounding",
+    feature = "tool-search",
+    feature = "skills",
+    feature = "mcp",
+    feature = "vision",
+    feature = "web-fetch",
+    feature = "plugins",
+))]
+#[test]
+fn each_capability_is_what_it_says() {
+    let said: Vec<String> = crate::capabilities::enabled()
+        .iter()
+        .map(|capability| {
+            format!(
+                "{} {:?} {:?} locked={} display={:?} described={}",
+                capability.name(),
+                capability.kind(),
+                capability.group(),
+                capability.locked(),
+                capability.display_name(),
+                !capability.description().is_empty(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [
+            r#"io-local Slot("io") Core locked=true display="io" described=true"#,
+            r#"code Open Tools locked=false display="code" described=true"#,
+            r#"permission Slot("approval") Core locked=true display="permission" described=true"#,
+            r#"compaction Open Context locked=false display="compaction" described=true"#,
+            r#"sanitizer Open Core locked=false display="sanitizer" described=true"#,
+            r#"redaction Mandatory Core locked=true display="redaction" described=true"#,
+            r#"workspace-context Open Context locked=false display="workspace context" described=true"#,
+            r#"memory Mandatory Context locked=true display="memory" described=true"#,
+            r#"grounding Open Core locked=true display="grounding" described=true"#,
+            r#"web-fetch-direct Slot("web-fetch") Web locked=false display="web fetch" described=true"#,
+            r#"tool-search Open Tools locked=false display="tool search" described=true"#,
+            r#"skills Open Tools locked=false display="skills" described=true"#,
+            r#"mcp Open Tools locked=false display="mcp" described=true"#,
+            r#"vision Open Tools locked=true display="vision" described=true"#,
+            r#"plugins Open Tools locked=false display="plugins" described=true"#,
+        ]
+    );
+}
+
+/// The hook traits each capability names ([`Capability::hooks`]), in
+/// registration order. A trait a capability implements and does not name is
+/// never asked, so a name missing here is a hook that never fires.
+#[cfg(all(
+    feature = "io",
+    feature = "code",
+    feature = "permission",
+    feature = "compaction",
+    feature = "sanitizer",
+    feature = "redaction",
+    feature = "workspace-context",
+    feature = "memory",
+    feature = "grounding",
+    feature = "tool-search",
+    feature = "skills",
+    feature = "mcp",
+    feature = "vision",
+    feature = "web-fetch",
+    feature = "plugins",
+))]
+#[test]
+fn each_capability_names_its_hooks() {
+    const ALL: &[&str] = &[
+        "turn",
+        "request",
+        "gates",
+        "results",
+        "finish",
+        "slash",
+        "lifecycle",
+    ];
+    let names: [(&str, &[&str]); 15] = [
+        ("io-local", &[]),
+        ("code", &[]),
+        ("permission", &["gates"]),
+        ("compaction", &[]),
+        ("sanitizer", &["results", "finish"]),
+        ("redaction", &["results"]),
+        (
+            "workspace-context",
+            &["turn", "request", "gates", "results"],
+        ),
+        ("memory", &["request", "lifecycle"]),
+        (
+            "grounding",
+            &["turn", "request", "gates", "results", "finish"],
+        ),
+        ("web-fetch-direct", &[]),
+        ("tool-search", &["request", "results"]),
+        ("skills", &["turn", "request", "slash"]),
+        ("mcp", &["lifecycle"]),
+        ("vision", &[]),
+        ("plugins", ALL),
+    ];
+    let built = crate::capabilities::enabled();
+    assert_eq!(built.len(), names.len());
+    for (capability, (name, hooks)) in built.iter().zip(names) {
+        assert_eq!(capability.name(), name);
+        assert_eq!(capability.hooks().names(), hooks, "{name}");
+    }
+}
+
+/// Every entry of the list builds a capability of the name it registers
+/// under.
+#[test]
+fn every_entry_builds_a_capability_of_its_name() {
+    let order = crate::capabilities::order();
+    let built = crate::capabilities::enabled();
+    assert_eq!(built.len(), order.len());
+    for (name, capability) in order.into_iter().zip(&built) {
+        assert_eq!(capability.name(), name, "the entry {name} builds another");
+    }
+}
+
+/// Every entry of the list is named by its crate's `ID`, never by a text of
+/// its own, so the name it registers under is the one its crate declares.
+#[test]
+fn every_entry_is_named_by_its_crates_id() {
+    let source = include_str!("capabilities.rs");
+    let list = source
+        .split_once("fn entries()")
+        .map(|(_, list)| list)
+        .expect("capabilities.rs holds the list");
+    let names: Vec<&str> = list
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("name: "))
+        .collect();
+    assert_eq!(names.len(), 15, "{names:?}");
+    for name in names {
+        let named_by = name
+            .strip_suffix("::ID,")
+            .unwrap_or_else(|| panic!("an entry is named `{name}`, not by its crate's ID"));
+        assert!(
+            !named_by.is_empty()
+                && named_by
+                    .chars()
+                    .all(|ch| ch.is_ascii_lowercase() || ch == '_'),
+            "an entry is named `{name}`, not by its crate's ID"
+        );
+    }
 }

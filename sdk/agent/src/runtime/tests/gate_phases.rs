@@ -1,5 +1,6 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
+use capabilities_core::ToolGates;
 
 #[tokio::test]
 async fn pure_gate_deny_skips_interactive_and_egress_phases() {
@@ -7,12 +8,21 @@ async fn pure_gate_deny_skips_interactive_and_egress_phases() {
 
     struct PureDenyCap;
 
-    #[async_trait::async_trait]
     impl Capability for PureDenyCap {
         fn name(&self) -> &'static str {
             "pure-deny"
         }
 
+        fn hooks(&self) -> Hooks<'_> {
+            Hooks {
+                gates: Some(self),
+                ..Hooks::none()
+            }
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl ToolGates for PureDenyCap {
         async fn before_tool(
             &self,
             _ctx: &CapabilityContext,
@@ -29,12 +39,21 @@ async fn pure_gate_deny_skips_interactive_and_egress_phases() {
         egress: Arc<AtomicUsize>,
     }
 
-    #[async_trait::async_trait]
     impl Capability for CountingPhaseCap {
         fn name(&self) -> &'static str {
             "counting-phase"
         }
 
+        fn hooks(&self) -> Hooks<'_> {
+            Hooks {
+                gates: Some(self),
+                ..Hooks::none()
+            }
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl ToolGates for CountingPhaseCap {
         async fn before_tool_interactive(
             &self,
             _ctx: &CapabilityContext,
@@ -104,12 +123,21 @@ async fn interactive_deny_skips_egress_phase() {
         calls: Arc<AtomicUsize>,
     }
 
-    #[async_trait::async_trait]
     impl Capability for InteractiveDenyCap {
         fn name(&self) -> &'static str {
             "interactive-deny"
         }
 
+        fn hooks(&self) -> Hooks<'_> {
+            Hooks {
+                gates: Some(self),
+                ..Hooks::none()
+            }
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl ToolGates for InteractiveDenyCap {
         async fn before_tool_interactive(
             &self,
             _ctx: &CapabilityContext,
@@ -126,12 +154,21 @@ async fn interactive_deny_skips_egress_phase() {
         calls: Arc<AtomicUsize>,
     }
 
-    #[async_trait::async_trait]
     impl Capability for EgressCap {
         fn name(&self) -> &'static str {
             "egress"
         }
 
+        fn hooks(&self) -> Hooks<'_> {
+            Hooks {
+                gates: Some(self),
+                ..Hooks::none()
+            }
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl ToolGates for EgressCap {
         async fn before_tool_egress(
             &self,
             _ctx: &CapabilityContext,
@@ -201,12 +238,21 @@ async fn gate_phases_are_grouped_before_capability_order_advances_phase() {
         log: Arc<HookMutex<Vec<String>>>,
     }
 
-    #[async_trait::async_trait]
     impl Capability for LogPhaseCap {
         fn name(&self) -> &'static str {
             self.name
         }
 
+        fn hooks(&self) -> Hooks<'_> {
+            Hooks {
+                gates: Some(self),
+                ..Hooks::none()
+            }
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl ToolGates for LogPhaseCap {
         async fn before_tool(
             &self,
             _ctx: &CapabilityContext,
@@ -295,12 +341,21 @@ struct DeferringCap {
     egress: Arc<std::sync::atomic::AtomicUsize>,
 }
 
-#[async_trait::async_trait]
 impl Capability for DeferringCap {
     fn name(&self) -> &'static str {
         "deferring"
     }
 
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            gates: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl ToolGates for DeferringCap {
     async fn before_tool_interactive(
         &self,
         _ctx: &CapabilityContext,
@@ -358,12 +413,21 @@ async fn an_interactive_defer_stops_the_walk_and_skips_egress() {
 async fn a_pure_deny_wins_over_a_later_interactive_defer() {
     struct PureDenyCap;
 
-    #[async_trait::async_trait]
     impl Capability for PureDenyCap {
         fn name(&self) -> &'static str {
             "pure-deny"
         }
 
+        fn hooks(&self) -> Hooks<'_> {
+            Hooks {
+                gates: Some(self),
+                ..Hooks::none()
+            }
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl ToolGates for PureDenyCap {
         async fn before_tool(
             &self,
             _ctx: &CapabilityContext,
@@ -413,12 +477,21 @@ async fn a_pure_deny_wins_over_a_later_interactive_defer() {
 async fn a_refused_calls_findings_are_journalled() {
     struct RefusingCap;
 
-    #[async_trait::async_trait]
     impl Capability for RefusingCap {
         fn name(&self) -> &'static str {
             "refusing"
         }
 
+        fn hooks(&self) -> Hooks<'_> {
+            Hooks {
+                gates: Some(self),
+                ..Hooks::none()
+            }
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl ToolGates for RefusingCap {
         async fn before_tool_interactive(
             &self,
             _ctx: &CapabilityContext,
@@ -478,9 +551,9 @@ async fn a_refused_calls_findings_are_journalled() {
         Arc::new(capability_memory::FileMemory::at(home.path().to_path_buf()));
     let layout = memory.layout(session_id).expect("valid test session id");
     let mut ctx = CapabilityContext::detached();
-    ctx.session_id = Arc::from(session_id);
-    ctx.workspace_dirs = Arc::from([workspace.path().to_path_buf()]);
-    ctx.session_memory = Some(memory);
+    ctx.session.id = Arc::from(session_id);
+    ctx.session.workspace_dirs = Arc::from([workspace.path().to_path_buf()]);
+    ctx.session.memory = Some(memory);
 
     let out = agent
         .run_request(ctx, RunRequest::prompt("go"))

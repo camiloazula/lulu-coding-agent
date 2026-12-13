@@ -498,8 +498,8 @@ impl Capability for ClaimsCap {
         CLAIMS
     }
 
-    fn tool_claims(&self) -> Option<Arc<dyn ToolClaims>> {
-        Some(Arc::new(Claims))
+    fn provide(&self, out: &mut Provided) {
+        out.provide::<dyn ToolClaims>(Arc::new(Claims));
     }
 }
 
@@ -592,4 +592,57 @@ fn with_no_search_plugin_the_chooser_says_so_and_how_to_add_one() {
         "{words}"
     );
     assert!(words.contains("`lulu plugin add lulu-tavily`"), "{words}");
+}
+
+/// Claims on no canonical name, from a capability registered after
+/// [`ClaimsCap`].
+struct NoClaimsCap;
+
+struct NoClaims;
+
+impl ToolClaims for NoClaims {
+    fn claims(
+        &self,
+        _cfg: &Config,
+        _workspace_dirs: &[PathBuf],
+        _storage: Option<&config::StorageDirs>,
+    ) -> Vec<capabilities_core::ToolClaim> {
+        Vec::new()
+    }
+
+    fn choose(
+        &self,
+        _cfg: &mut Config,
+        _workspace_dirs: &[PathBuf],
+        _tool: CanonicalTool,
+        _plugin: Option<&str>,
+    ) -> bool {
+        false
+    }
+}
+
+impl Capability for NoClaimsCap {
+    fn name(&self) -> &'static str {
+        "no-claims-stub"
+    }
+
+    fn provide(&self, out: &mut Provided) {
+        out.provide::<dyn ToolClaims>(Arc::new(NoClaims));
+    }
+}
+
+/// The chooser reads the claims of the first capability of the registry that
+/// offers them, whether or not the config has it on.
+#[test]
+fn the_web_search_chooser_reads_claims_off_any_status() {
+    let registry = registry_with_claims();
+    registry.register(|_| Arc::new(NoClaimsCap));
+    let mut cfg = Config::default();
+    cfg.capabilities
+        .entry(CLAIMS.to_string())
+        .or_default()
+        .enabled = false;
+    let (members, _) = web_search_members(&cfg, &registry, &[]);
+    let ids: Vec<&str> = members.iter().map(|member| member.id.as_str()).collect();
+    assert_eq!(ids, ["plugin:keyed-like", "plugin:plain-like"]);
 }

@@ -10,14 +10,15 @@ pub(crate) fn truncate_job_command(command: &str) -> String {
     truncate_for_history(command, JOB_COMMAND_CHARS)
 }
 
-/// Runs every capability's [`Capability::after_turn`] exactly once, on whatever
-/// path the turn ends. Normal exits call [`AfterTurnGuard::run`] (awaited, so
-/// teardown completes deterministically before the turn returns); if the run
-/// loop's task is dropped mid-await (cancellation), `Drop` registers the async
-/// teardown with the run-scoped cleanup tracker. The agent awaits that tracker
-/// before its next boundary or capability shutdown. Disarmed (empty) when no
-/// typed capability adapter was installed, so generic test agents incur
-/// nothing.
+/// Runs every capability's
+/// [`TurnHooks::after_turn`](capabilities_core::TurnHooks::after_turn) exactly
+/// once, on whatever path the turn ends. Normal exits call
+/// [`AfterTurnGuard::run`] (awaited, so teardown completes deterministically
+/// before the turn returns); if the run loop's task is dropped mid-await
+/// (cancellation), `Drop` registers the async teardown with the run-scoped
+/// cleanup tracker. The agent awaits that tracker before its next boundary or
+/// capability shutdown. Disarmed (empty) when no typed capability adapter was
+/// installed, so generic test agents incur nothing.
 pub(super) struct AfterTurnGuard {
     /// Boxed: the context is large, and the guard travels inside the
     /// turn-start result by value.
@@ -69,12 +70,12 @@ impl Drop for AfterTurnGuard {
             let ended = if std::thread::panicking() {
                 Vec::new()
             } else {
-                crate::session_states::end_run_jobs(&ctx.session_state, &ctx.run_id)
+                crate::session_states::end_run_jobs(&ctx.session.state, &ctx.run.id)
             };
             let mut event = history::HistoryEvent::new(
-                &ctx.session_id,
-                &ctx.run_id,
-                ctx.step,
+                &ctx.session.id,
+                &ctx.run.id,
+                ctx.run.step,
                 history::HistoryKind::TurnCancelled,
             );
             event.summary = Some("turn cancelled before completion".to_string());
@@ -104,7 +105,7 @@ pub(super) async fn append_history_event(ctx: &CapabilityContext, event: history
     let Some(layout) = ctx.session_layout() else {
         return;
     };
-    let Some(workspace) = ctx.workspace_dirs.first().cloned() else {
+    let Some(workspace) = ctx.session.workspace_dirs.first().cloned() else {
         return;
     };
     let _ = tokio::task::spawn_blocking(move || {
@@ -136,7 +137,6 @@ mod tests {
 
     struct Quiet;
 
-    #[async_trait::async_trait]
     impl Capability for Quiet {
         fn name(&self) -> &'static str {
             "quiet"
@@ -158,8 +158,8 @@ mod tests {
         let group = process_group_id(&child);
         let run = Run::spawn(child, group, None);
         let mut ctx = CapabilityContext::detached();
-        ctx.run_id = Arc::from(run_id);
-        JobBoard::of(&ctx.session_state)
+        ctx.run.id = Arc::from(run_id);
+        JobBoard::of(&ctx.session.state)
             .register(&run, "sleep 300", JobOrigin::Explicit, run_id)
             .expect("no job yet");
         (ctx, run)
@@ -177,7 +177,7 @@ mod tests {
     #[tokio::test]
     async fn a_dropped_guard_ends_its_runs_job_unless_it_is_unwinding() {
         let (ctx, run) = with_job("run-1");
-        let board = JobBoard::of(&ctx.session_state);
+        let board = JobBoard::of(&ctx.session.state);
         let held = guard(&ctx);
         let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
             let _held = held;

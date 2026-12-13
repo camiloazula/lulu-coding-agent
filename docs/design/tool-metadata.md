@@ -27,7 +27,7 @@ enforces it.
   call runs and what each holds (`model::GuardedArg`, on `ToolDef::guarded`,
   never serialized): a path the call reads or writes, an address, a shell
   line, text that leaves the machine. The run loop puts a tool's declaration on the call's context
-  (`CapabilityContext::call_guarded`), and the permission gate judges the
+  (`CallScope::guarded`), and the permission gate judges the
   call by it, each argument with the matching guard, instead of by the
   tool's name ([Approvals](approvals.md)). `web_fetch`
   declares its `url`, `describe_image` its `path`;
@@ -530,7 +530,7 @@ hidden, there is nothing to list: the summary says that no tool can be listed
 and that a tool can still be called by its name. With nothing hidden, the
 summary says that everything is already available. Calling a hidden tool by
 name loads it too
-([`Capability::after_tool`](capability-hooks.md)), so the list is enough to go
+([`ToolResultHooks::after_tool`](capability-hooks.md)), so the list is enough to go
 on.
 
 `not_loaded` holds at most 40 names (`MAX_NAMED`) in every answer, matched-too
@@ -912,7 +912,7 @@ the job, `wait` and `stop`, so that the model is never held for the hard limit
 by a request that could not be a job.
 
 **A job knows its run.** `JobBoard::register` takes the id of the run that
-started it (`CapabilityContext::run_id`: the agent's run loop for one model
+started it (`RunScope::id`: the agent's run loop for one model
 turn's pass), and the board's `JobInfo` and `Finished` keep it as `run_id`.
 It is how a job is tied to who asked for it: what the board says of it
 (whether the next request is told of its end, and what a stopped turn takes
@@ -1065,7 +1065,7 @@ end, cancel kills the group, a session's teardown, the working directory left
 alone by a late job, a second command at the hard limit, a second
 `background` refused at once, `wait` giving the result of its own job, the
 same command again, an adopted `&`, a helper a program starts for itself left
-untracked), `sdk/capabilities-core/src/jobs.rs` (the run, the board, a result
+untracked), `sdk/shell-jobs/src/jobs.rs` (the run, the board, a result
 taken by its job, a run that is over never signalled, a released run let go,
 a sink attached to a run, the board's subject, `job_label`, a stopped run's
 job ended with its group and no news, another run's job left running, the jobs
@@ -1121,7 +1121,7 @@ step names it, in three places that each take it from one source:
 ## What `bash` reports while it runs
 
 Not part of the tool's arguments or result, so no metadata changes: a tool
-call has `CapabilityContext::tool_progress` (`capabilities_core::ToolProgress`),
+call has `CallScope::progress` (`capabilities_core::ToolProgress`),
 and `bash` reports the whole lines its command prints as they arrive, both
 streams together, up to `MAX_EXCERPT_CHARS` bytes (the budget its result is
 clamped to) and never the wrapper's working-directory line. The run loop sends

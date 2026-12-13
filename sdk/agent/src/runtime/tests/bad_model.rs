@@ -20,8 +20,8 @@ fn workspace(files: &[(&str, &str)]) -> (tempfile::TempDir, CapabilityContext) {
         std::fs::write(dir.path().join(name), body).expect("write fixture");
     }
     let mut ctx = CapabilityContext::detached();
-    ctx.session_id = Arc::from("bad-model");
-    ctx.workspace_dirs = Arc::from([dir.path().to_path_buf()]);
+    ctx.session.id = Arc::from("bad-model");
+    ctx.session.workspace_dirs = Arc::from([dir.path().to_path_buf()]);
     (dir, ctx)
 }
 
@@ -306,8 +306,8 @@ fn journaled_workspace(
         capability_memory::FileMemory::at(dir.path().join(".memory-home")),
     );
     let layout = memory.layout(session_id).expect("valid test session id");
-    ctx.session_id = Arc::from(session_id);
-    ctx.session_memory = Some(memory);
+    ctx.session.id = Arc::from(session_id);
+    ctx.session.memory = Some(memory);
     (dir, ctx, layout)
 }
 

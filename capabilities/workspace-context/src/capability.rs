@@ -1,10 +1,15 @@
+//! The workspace-context capability: its type, `impl Capability`, its request hook, which adds
+//! the workspace's facts to the request, and its turn, gate and tool-result hooks, which keep a
+//! change waiting until the guides above it have been read.
+
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use capabilities_core::budget::WindowPlan;
 use capabilities_core::{
-    Capability, CapabilityContext, CapabilitySetting, Instruction, RequestEdit, StatusRow,
-    ToolGate, TurnFrozen,
+    Capability, CapabilityContext, CapabilitySetting, Hooks, Instruction, RequestEdit,
+    RequestHooks, StatusRow, ToolGate, ToolGates, ToolResultHooks, TurnAbort, TurnFrozen,
+    TurnHooks,
 };
 use config::Profile;
 use serde_json::Value;
@@ -17,7 +22,7 @@ use crate::state::WorkspaceContextState;
 /// The owner of the capability's slots in a session's state, and the slot of
 /// the line naming the other checkouts in the working directory, which is
 /// fixed for a turn ([`TurnFrozen`]).
-const STATE_OWNER: &str = "workspace-context";
+const STATE_OWNER: &str = crate::ID;
 const CHECKOUTS_KEY: &str = "other-checkouts";
 
 /// The config key that turns the fallback to the other convention's guide
@@ -33,7 +38,7 @@ const SETTINGS: [CapabilitySetting; 1] = [CapabilitySetting::boolean(
 /// Whether `cfg` has the fallback to the other convention's guide on, as it is
 /// unless the setting says off (`false`, `0`, `"no"`, `"off"`).
 pub(crate) fn fallback_in(cfg: &config::Config) -> bool {
-    !cfg.capability_config_value("workspace-context", GUIDE_FALLBACK)
+    !cfg.capability_config_value(crate::ID, GUIDE_FALLBACK)
         .is_some_and(config::switched_off)
 }
 
@@ -43,10 +48,9 @@ pub struct WorkspaceContextCapability {
     pub(crate) state: Arc<WorkspaceContextState>,
 }
 
-#[async_trait]
 impl Capability for WorkspaceContextCapability {
     fn name(&self) -> &'static str {
-        "workspace-context"
+        crate::ID
     }
 
     fn description(&self) -> &'static str {
@@ -102,13 +106,79 @@ impl Capability for WorkspaceContextCapability {
         self.state.set_projects(projects, cfg.profile());
     }
 
+    /// The `guide` row of `/status`: the root guides named in the prompt.
+    fn status_rows(&self, ctx: &CapabilityContext) -> Vec<StatusRow> {
+        let project = self.state.project_for(ctx);
+        let workspace_dirs = self.state.workspace_dirs_for(ctx);
+        vec![StatusRow::new(
+            "guide",
+            crate::guides::guide_row(
+                &project,
+                &workspace_dirs,
+                self.state.scope(),
+                self.state.rules_for(ctx),
+            ),
+        )]
+    }
+
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            turn: Some(self),
+            request: Some(self),
+            gates: Some(self),
+            results: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait]
+impl TurnHooks for WorkspaceContextCapability {
     /// Rebuild the guides this session read from its journal, when the session
     /// was resumed in this process.
-    async fn before_turn(&self, ctx: &CapabilityContext) -> Result<(), String> {
+    async fn before_turn(&self, ctx: &CapabilityContext) -> Result<(), TurnAbort> {
         guard::rebuild(ctx).await;
         Ok(())
     }
 
+    async fn after_turn(&self, ctx: &CapabilityContext) {
+        TurnFrozen::thaw(ctx, STATE_OWNER, CHECKOUTS_KEY);
+    }
+}
+
+#[async_trait]
+impl RequestHooks for WorkspaceContextCapability {
+    async fn before_request(&self, ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
+        let workspace_dirs = self.state.workspace_dirs_for(ctx);
+        let project = self.state.project_for(ctx);
+        let guide_bytes =
+            WindowPlan::compute(&ctx.model.limits, &ctx.model.engine_profile).guide_bytes;
+        // The checkouts below the working directory are looked for once a turn
+        // (a few file reads, off the runtime) and the line stays as it was for
+        // every request of it, so an engine that reuses the start of the last
+        // request keeps it.
+        let checkouts = if let Some(line) = TurnFrozen::frozen(ctx, STATE_OWNER, CHECKOUTS_KEY) {
+            line
+        } else {
+            let made = other_checkouts_line(&workspace_dirs)
+                .await
+                .unwrap_or_default();
+            TurnFrozen::text(ctx, STATE_OWNER, CHECKOUTS_KEY, || made)
+        };
+        let block = render_context(
+            &workspace_dirs,
+            &project,
+            guide_bytes,
+            &ctx.session.id,
+            Some(&checkouts),
+        )
+        .await;
+        edit.append_system_context(&block);
+    }
+}
+
+#[async_trait]
+impl ToolGates for WorkspaceContextCapability {
     /// Refuse a change until the model has `read` the root guide of the file's
     /// folder and the nearest guide above the file. A workspace with no guide
     /// is unaffected.
@@ -133,7 +203,10 @@ impl Capability for WorkspaceContextCapability {
             },
         )
     }
+}
 
+#[async_trait]
+impl ToolResultHooks for WorkspaceContextCapability {
     async fn after_tool(
         &self,
         ctx: &CapabilityContext,
@@ -171,51 +244,5 @@ impl Capability for WorkspaceContextCapability {
             }
         }
         guard::note_read(ctx, place);
-    }
-
-    /// The `guide` row of `/status`: the root guides named in the prompt.
-    fn status_rows(&self, ctx: &CapabilityContext) -> Vec<StatusRow> {
-        let project = self.state.project_for(ctx);
-        let workspace_dirs = self.state.workspace_dirs_for(ctx);
-        vec![StatusRow::new(
-            "guide",
-            crate::guide_row(
-                &project,
-                &workspace_dirs,
-                self.state.scope(),
-                self.state.rules_for(ctx),
-            ),
-        )]
-    }
-
-    async fn before_request(&self, ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
-        let workspace_dirs = self.state.workspace_dirs_for(ctx);
-        let project = self.state.project_for(ctx);
-        let guide_bytes = WindowPlan::compute(&ctx.limits, &ctx.engine_profile).guide_bytes;
-        // The checkouts below the working directory are looked for once a turn
-        // (a few file reads, off the runtime) and the line stays as it was for
-        // every request of it, so an engine that reuses the start of the last
-        // request keeps it.
-        let checkouts = if let Some(line) = TurnFrozen::frozen(ctx, STATE_OWNER, CHECKOUTS_KEY) {
-            line
-        } else {
-            let made = other_checkouts_line(&workspace_dirs)
-                .await
-                .unwrap_or_default();
-            TurnFrozen::text(ctx, STATE_OWNER, CHECKOUTS_KEY, || made)
-        };
-        let block = render_context(
-            &workspace_dirs,
-            &project,
-            guide_bytes,
-            &ctx.session_id,
-            Some(&checkouts),
-        )
-        .await;
-        edit.append_system_context(&block);
-    }
-
-    async fn after_turn(&self, ctx: &CapabilityContext) {
-        TurnFrozen::thaw(ctx, STATE_OWNER, CHECKOUTS_KEY);
     }
 }

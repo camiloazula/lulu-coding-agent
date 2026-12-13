@@ -8,8 +8,8 @@ use capabilities_core::budget::WindowPlan;
 use capabilities_core::history::{self, HistoryEvent, HistoryKind};
 use capabilities_core::spill::{self, SpillEntry};
 use capabilities_core::{
-    Capability, CapabilityContext, CapabilityKind, CapabilityResources, RequestEdit, SessionLayout,
-    SessionMemory, SessionMeta,
+    Capability, CapabilityContext, CapabilityKind, CapabilityResources, Lifecycle, Provided,
+    RequestEdit, RequestHooks, SessionLayout, SessionMemory, SessionMeta,
 };
 use model::Message;
 
@@ -71,10 +71,10 @@ async fn run_before_request(cap: &MemoryCapability, ctx: &CapabilityContext) -> 
 
 fn session_ctx(cap: &MemoryCapability, workspace: &Path, session_id: &str) -> CapabilityContext {
     let mut ctx = CapabilityContext::detached();
-    ctx.session_id = Arc::from(session_id);
-    ctx.workspace_dirs = Arc::from([workspace.to_path_buf()]);
-    ctx.session_memory = Some(cap.handle());
-    ctx.limits = model::ModelLimits::with_window(100_000, model::LimitSource::Engine);
+    ctx.session.id = Arc::from(session_id);
+    ctx.session.workspace_dirs = Arc::from([workspace.to_path_buf()]);
+    ctx.session.memory = Some(cap.handle());
+    ctx.model.limits = model::ModelLimits::with_window(100_000, model::LimitSource::Engine);
     ctx
 }
 
@@ -195,7 +195,7 @@ async fn before_request_lists_as_many_spills_as_the_plan_says() {
         let workspace = workspace.path();
         async move {
             let mut ctx = session_ctx(cap, workspace, SESSION);
-            ctx.limits = model::ModelLimits::with_window(window, model::LimitSource::Engine);
+            ctx.model.limits = model::ModelLimits::with_window(window, model::LimitSource::Engine);
             let messages = run_before_request(cap, &ctx).await;
             messages[0].text_content().matches(".txt").count()
         }
@@ -314,7 +314,7 @@ async fn before_request_of(
     mut messages: Vec<Message>,
 ) -> String {
     let mut ctx = session_ctx(cap, workspace, SESSION);
-    ctx.run_id = Arc::from(run_id);
+    ctx.run.id = Arc::from(run_id);
     let mut system_suffix = String::new();
     let mut tool_defs = Vec::new();
     let mut edit = RequestEdit {
@@ -1258,7 +1258,7 @@ fn memory_is_a_mandatory_owner_of_session_memory() {
     assert_eq!(cap.name(), CAPABILITY_NAME);
     assert_eq!(cap.kind(), CapabilityKind::Mandatory);
     assert!(cap.locked());
-    assert!(cap.session_memory().is_some());
+    assert!(Provided::of(&cap).take::<dyn SessionMemory>().is_some());
     assert_eq!(
         cap.default_config().get("backend"),
         Some(&serde_json::json!("file"))
@@ -1304,7 +1304,7 @@ fn bound_workspace_is_the_fallback_for_detached_contexts() {
         &CapabilityResources::new(None).with_workspace_dirs(vec![workspace.path().to_path_buf()]),
     );
     let mut ctx = CapabilityContext::detached();
-    ctx.session_id = Arc::from(SESSION);
+    ctx.session.id = Arc::from(SESSION);
     assert_eq!(
         cap.inner_workspace_dirs_for_test(&ctx).as_ref(),
         [workspace.path().to_path_buf()]

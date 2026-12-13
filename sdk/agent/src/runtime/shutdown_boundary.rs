@@ -38,7 +38,7 @@ impl ShutdownBoundary {
         }
     }
 
-    /// What every capability's [`Capability::shutdown`](capabilities_core::Capability::shutdown) is told: only a
+    /// What every capability's [`Lifecycle::shutdown`](capabilities_core::Lifecycle::shutdown) is told: only a
     /// rebuild that retires it is [`SessionEndReason::BundleRebuild`].
     #[must_use]
     pub const fn reason(self) -> SessionEndReason {

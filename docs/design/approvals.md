@@ -19,7 +19,7 @@ run waits.
   - The rule is the tool, bound to what the tool belongs to when it declared
     one (`ToolDef::owner`, set on a discovered MCP tool to its server's id and
     the tool's own name there; the run loop hands it to the gate and the after
-    hooks as `CapabilityContext::call_owner`). A
+    hooks as `CallScope::owner`). A
     tool's `mcp__` name can pass to another server when the servers change (a
     user's server `p` is deleted and a plugin's main server takes
     `mcp__p__…`), and an allow for the first never covers the second. The
@@ -388,7 +388,7 @@ it.
   travel with the deferral through the gate (`ToolGate::Defer`), never beside
   it. A risky line defers, and Bypass denies.
 - A resume runs the unanswered calls (original ids, same gates) with the
-  decision on `CapabilityContext::call_decision`, which permission honours
+  decision on `CallScope::decision`, which permission honours
   before modes or rules.
 - A batch stops at its first deferred call: no later call in it runs or is
   gated.
@@ -876,7 +876,7 @@ judged by the same URL guard.
   writes = "path", address = "url", command = "command", text = "text"))]`
   puts a `model::GuardedArg` for each on `ToolDef::guarded`, the run loop
   puts the tool's list on the call's context
-  (`CapabilityContext::call_guarded`), and `policy::judge` reads the call by
+  (`CallScope::guarded`), and `policy::judge` reads the call by
   it before any name: the file guard for a path the call reads or writes
   (judged as `read`'s or `write`'s path is, on the disk too; the tool says
   which, since a tool that is not read-only may still only read a path, as

@@ -9,7 +9,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use capabilities_core::{
-    CanonicalTool, Capability as _, CapabilityContext, PluginMcpTransport, ToolAlias,
+    CanonicalTool, Capability as _, CapabilityContext, Lifecycle, PluginMcpTransport, ToolAlias,
     WithheldReason, WithheldTool, MAX_ERROR_BYTES,
 };
 use rmcp::model::{JsonObject, Tool as McpTool};
@@ -22,8 +22,9 @@ use super::{
 };
 use crate::dynamic_tools::{dedupe_exposed_tool_names, discovered_tool};
 use crate::names::ServerNames;
+use crate::server_config::ServerConfig;
 use crate::transport::split_tools;
-use crate::{McpCapability, ServerConfig};
+use crate::McpCapability;
 
 /// `web_search` served by the fixture's `echo`, `query` as its `message`.
 fn echo_alias(server: &str) -> ToolAlias {

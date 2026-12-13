@@ -15,7 +15,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use capabilities_core::{Capability, CapabilityContext, SessionState};
+use capabilities_core::{Capability, CapabilityContext, Provided, SessionState, Shell};
 use capability_io::sandbox::{self, Support};
 use capability_io::LocalIo;
 use serde_json::Value;
@@ -32,9 +32,9 @@ impl Session {
         let source = dir.path().canonicalize().unwrap();
         let io = LocalIo::with_workspace(vec![source.clone()]).unwrap();
         let mut ctx = CapabilityContext::detached();
-        ctx.session_id = Arc::from("sandbox-test");
-        ctx.session_state = SessionState::default();
-        ctx.workspace_dirs = Arc::from([source]);
+        ctx.session.id = Arc::from("sandbox-test");
+        ctx.session.state = SessionState::default();
+        ctx.session.workspace_dirs = Arc::from([source]);
         Self { dir, io, ctx }
     }
 
@@ -56,9 +56,8 @@ impl Session {
     }
 
     async fn run_for(&self, command: &str, seconds: u32) -> Value {
-        let answer = self
-            .io
-            .shell()
+        let answer = Provided::of(&self.io)
+            .take::<dyn Shell>()
             .unwrap()
             .run(&self.ctx, command, seconds)
             .await;
@@ -597,7 +596,7 @@ async fn an_approved_write_beyond_the_workspace_runs_for_that_call() {
     let refused = session.run(&command).await;
     assert!(!target.exists(), "written without an approval: {refused}");
 
-    session.ctx.tool_call_id = Arc::from("call-approved");
+    session.ctx.call.id = Arc::from("call-approved");
     capabilities_core::sandbox::grant(
         &session.ctx,
         "call-approved",

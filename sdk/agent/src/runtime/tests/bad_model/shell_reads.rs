@@ -6,7 +6,7 @@
 
 use super::*;
 use crate::CallDecision;
-use capabilities_core::SessionLayout;
+use capabilities_core::{RequestHooks, SessionLayout, ToolGates};
 
 /// The calls that started, as `(tool, arguments)`, and the results the model
 /// was sent.
@@ -251,12 +251,21 @@ async fn a_rerouted_read_is_the_read_tool_and_a_read_beyond_the_workspace_is_not
 /// (a plugin's `matcher: "bash"`): the harness leaves the call as made.
 struct GuardsBashLines;
 
-#[async_trait::async_trait]
 impl Capability for GuardsBashLines {
     fn name(&self) -> &'static str {
         "guards-bash-lines"
     }
 
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            gates: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl ToolGates for GuardsBashLines {
     async fn tool_hooks_skip(&self, _ctx: &CapabilityContext, from: &str, to: &str) -> bool {
         from == "bash" && to != "bash"
     }
@@ -266,12 +275,21 @@ impl Capability for GuardsBashLines {
 /// plugin's `drop_tools` does.
 struct DropsRead;
 
-#[async_trait::async_trait]
 impl Capability for DropsRead {
     fn name(&self) -> &'static str {
         "drops-read"
     }
 
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            request: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl RequestHooks for DropsRead {
     async fn before_request(&self, _ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
         edit.tool_defs.retain(|tool| tool.name != "read");
     }
@@ -364,12 +382,21 @@ async fn find_exec_cat_through_the_loop_returns_the_listing_not_the_files() {
 /// A capability that asks about every `read`, so the call is deferred.
 struct AsksAboutReads;
 
-#[async_trait::async_trait]
 impl Capability for AsksAboutReads {
     fn name(&self) -> &'static str {
         "asks-about-reads"
     }
 
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            gates: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl ToolGates for AsksAboutReads {
     async fn before_tool_interactive(
         &self,
         ctx: &CapabilityContext,
@@ -377,7 +404,7 @@ impl Capability for AsksAboutReads {
         _read_only: bool,
         _args: &mut serde_json::Value,
     ) -> ToolGate {
-        if name == "read" && ctx.call_decision.is_none() {
+        if name == "read" && ctx.call.decision.is_none() {
             ToolGate::Defer(Vec::new())
         } else {
             ToolGate::Proceed

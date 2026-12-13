@@ -8,6 +8,7 @@ use std::sync::atomic::AtomicU32;
 use crate::sent::{RequestSent, Source};
 
 use super::*;
+use capabilities_core::RequestHooks;
 
 /// A capability that adds a block to the system prompt (the same all turn,
 /// or with the secret when `secret`) and one at the end of every request,
@@ -17,7 +18,6 @@ struct Adds {
     requests: AtomicU32,
 }
 
-#[async_trait::async_trait]
 impl Capability for Adds {
     #[expect(
         clippy::unnecessary_literal_bound,
@@ -27,6 +27,16 @@ impl Capability for Adds {
         "adds"
     }
 
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            request: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl RequestHooks for Adds {
     async fn before_request(&self, _ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
         let n = self
             .requests
@@ -142,7 +152,7 @@ async fn a_request_carries_only_what_the_session_has_not_sent() {
 
     // A session that starts over has nothing to compare with.
     let mut fresh = ctx;
-    fresh.session_state = capabilities_core::SessionState::default();
+    fresh.session.state = capabilities_core::SessionState::default();
     let over = sent_in_a_turn(vec![adds(false)], fresh).await;
     assert!(over[0].system.text.is_some());
     assert!(over[0].blocks[0].text.is_some());

@@ -2,8 +2,10 @@
 
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
-use capabilities_core::DeniedApproval;
-use model::ApprovalProvider;
+use async_trait::async_trait;
+use capabilities_core::{CapabilityContext, DeniedApproval, ToolGate, ToolGates};
+use model::{ApprovalDecision, ApprovalProvider, Decision, RiskFinding};
+use serde_json::Value;
 
 mod addresses;
 mod auto;
@@ -39,7 +41,7 @@ impl ApprovalProvider for CountingApproval {
 
 fn ctx_with(approval: Arc<dyn ApprovalProvider>) -> CapabilityContext {
     let mut ctx = CapabilityContext::detached();
-    ctx.approval = approval;
+    ctx.run.approval = approval;
     ctx
 }
 
@@ -51,7 +53,7 @@ fn ctx_with(approval: Arc<dyn ApprovalProvider>) -> CapabilityContext {
 pub(crate) fn for_call(ctx: &CapabilityContext, tool: &str) -> CapabilityContext {
     use model::GuardedArg;
     let mut ctx = ctx.clone();
-    ctx.call_guarded = match tool {
+    ctx.call.guarded = match tool {
         "web_fetch" | "mcp__pages__open" => vec![GuardedArg::address("url")],
         "describe_image" => vec![GuardedArg::path_read("path")],
         "type_text" => vec![GuardedArg::text("text")],
@@ -62,7 +64,8 @@ pub(crate) fn for_call(ctx: &CapabilityContext, tool: &str) -> CapabilityContext
 
 /// Put `ctx`'s session in `mode`, as `SetSessionSetting` does.
 fn in_mode(ctx: &CapabilityContext, mode: Mode) {
-    ctx.session_state
+    ctx.session
+        .state
         .set_live_setting(MODE_SETTING, mode.as_str());
 }
 

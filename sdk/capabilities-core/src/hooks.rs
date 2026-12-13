@@ -1,17 +1,18 @@
 //! Capability lifecycle-hook surface: the types a capability uses to
 //! participate in a turn beyond contributing static tools. The hooks
-//! themselves are methods on [`crate::Capability`]; this module defines the
-//! values they exchange with the agent run loop.
+//! themselves are the methods of the hook traits a capability names in
+//! [`crate::Hooks`]; this module defines the values they exchange with the
+//! agent run loop.
 //!
 //! The run loop fires these at fixed points in a turn, in the order and with
-//! the combining rules tabled under "Hook ordering" on [`crate::Capability`].
+//! the combining rules tabled under "Hook ordering" on [`crate::Hooks`].
 //! Each is defaulted to a no-op so existing capabilities are unaffected.
 
 use async_trait::async_trait;
 use model::{ApprovalDecision, ApprovalProvider, Message, Part, RiskFinding, Role, ToolDef};
 use serde_json::Value;
 
-/// Bounded edit surface handed to [`crate::Capability::before_request`]. It
+/// Bounded edit surface handed to [`crate::RequestHooks::before_request`]. It
 /// exposes the messages, an appendable system-prompt suffix, and the tool list
 /// for *this* request only — never a raw `CompletionRequest` — so a capability
 /// can trim/redact history, inject per-turn guidance, or filter tools. The run
@@ -98,10 +99,10 @@ impl RequestEdit<'_> {
     }
 }
 
-/// A capability's verdict on a tool call from [`crate::Capability::before_tool`].
+/// A capability's verdict on a tool call from [`crate::ToolGates::before_tool`].
 ///
 /// The run loop combines verdicts across all capabilities (phase by phase, see
-/// "Hook ordering" on [`crate::Capability`]): any [`ToolGate::Deny`]
+/// "Hook ordering" on [`crate::Hooks`]): any [`ToolGate::Deny`]
 /// short-circuits (first wins); otherwise any [`ToolGate::Allow`] authorizes the
 /// call; otherwise (all [`ToolGate::Proceed`]) a read-only tool runs and a
 /// writable tool is denied for lack of an authorizing gate (fail-safe).
@@ -163,7 +164,7 @@ impl ToolGate {
 }
 
 /// A capability's verdict on the final turn output from
-/// [`crate::Capability::before_finish`].
+/// [`crate::FinishHooks::before_finish`].
 #[derive(Debug, Clone)]
 pub enum OutputVerdict {
     /// Let the turn finish with this output.
@@ -192,7 +193,7 @@ impl ApprovalProvider for DeniedApproval {
 }
 
 /// The approval channel of a run with nobody to ask: defers every request.
-/// The default [`crate::CapabilityContext::approval`] until an interactive
+/// The default [`crate::RunScope::approval`] until an interactive
 /// provider is injected (by the agent, per turn). A deferred call never
 /// runs: the run ends listing it, and only a caller's decision on a
 /// follow-up run can let it through the gate. Deferring, like denying, keeps
@@ -209,5 +210,27 @@ impl ApprovalProvider for DeferredApproval {
         _risks: &[RiskFinding],
     ) -> ApprovalDecision {
         ApprovalDecision::Defer
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{lulu_notice, NOTICE_TAG};
+
+    /// The two hand-written halves of the context label (a constant cannot be
+    /// built from the tag) are what `lulu_notice` writes for kind `context`.
+    #[test]
+    fn the_tail_context_label_is_the_notice_label() {
+        let notice = lulu_notice("context", "body");
+        assert_eq!(
+            notice,
+            format!(
+                "{}\nbody\n{}",
+                crate::TAIL_CONTEXT_OPEN,
+                crate::TAIL_CONTEXT_CLOSE
+            )
+        );
+        assert!(crate::TAIL_CONTEXT_OPEN.starts_with(&format!("<{NOTICE_TAG} ")));
+        assert_eq!(crate::TAIL_CONTEXT_CLOSE, format!("</{NOTICE_TAG}>"));
     }
 }

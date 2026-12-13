@@ -1,7 +1,7 @@
 //! Plugins: Agent Plugins 1.0.0 folders of skills, MCP servers and hooks that
 //! run as commands. This crate finds them, validates each by the failure
 //! ladder of `docs/design/plugins.md`, reports them, and runs the hooks of the
-//! ones that are on and trusted as the `Capability` hooks. Discovery never
+//! ones that are on and trusted as hook-trait hooks. Discovery never
 //! starts a process; a hook does, through [`runner`].
 
 use std::sync::Arc;
@@ -50,6 +50,10 @@ pub use skill_roots::{mcp_servers, session_mcp_servers, session_skill_roots, ski
 pub use source::{Source, DEFAULT_REGISTRY};
 pub use status::{list_table, state_of, status_rows, PluginState};
 pub use trust::{content_hash, hash_pinned, switch_key, trust_key, PinWatch};
+
+/// The name this capability registers under: what its
+/// [`capabilities_core::Capability::name`] returns.
+pub const ID: &str = "plugins";
 
 #[must_use]
 pub fn register() -> Arc<dyn Capability> {

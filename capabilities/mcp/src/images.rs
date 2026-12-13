@@ -13,7 +13,7 @@ use base64::Engine as _;
 use capabilities_core::{workspace_fs, CapabilityContext};
 use rmcp::model::{CallToolResult, ContentBlock};
 
-use super::{CONFIG_MAX_IMAGE_BYTES, MCP_CAPABILITY};
+pub(crate) const CONFIG_MAX_IMAGE_BYTES: &str = "max_image_bytes";
 
 /// The most a single image may weigh once decoded, unless
 /// `capabilities.mcp.configurations.max_image_bytes` says otherwise.
@@ -26,7 +26,7 @@ pub(super) const CEILING_MAX_IMAGE_BYTES: u64 = 64 * 1024 * 1024;
 /// number.
 pub(super) fn max_image_bytes(cfg: &config::Config) -> u64 {
     cfg.capabilities
-        .get(MCP_CAPABILITY)
+        .get(crate::ID)
         .and_then(|entry| entry.configurations.get(CONFIG_MAX_IMAGE_BYTES))
         .and_then(serde_json::Value::as_u64)
         .map_or(DEFAULT_MAX_IMAGE_BYTES, |bytes| {
@@ -106,7 +106,7 @@ pub(super) async fn save_images(
     }
     let place = ctx
         .session_layout()
-        .zip(ctx.workspace_dirs.first().cloned());
+        .zip(ctx.session.workspace_dirs.first().cloned());
     let Some((layout, workspace)) = place else {
         return images
             .iter()

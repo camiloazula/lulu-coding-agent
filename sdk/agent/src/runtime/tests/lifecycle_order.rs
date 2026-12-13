@@ -1,5 +1,6 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
+use capabilities_core::{Hooks, ToolGates, ToolResultHooks, TurnAbort, TurnHooks};
 
 #[tokio::test]
 async fn lifecycle_hooks_fire_in_turn_order() {
@@ -47,18 +48,22 @@ async fn capability_context_state_and_call_id_flow_into_tool() {
 
     struct StateCap;
 
-    #[async_trait::async_trait]
     impl Capability for StateCap {
         fn name(&self) -> &'static str {
             OWNER
         }
 
-        async fn before_turn(&self, ctx: &CapabilityContext) -> Result<(), String> {
-            ctx.session_state
-                .set(OWNER, VALUE, "from-before-turn".to_string());
-            Ok(())
+        fn hooks(&self) -> Hooks<'_> {
+            Hooks {
+                turn: Some(self),
+                gates: Some(self),
+                ..Hooks::none()
+            }
         }
+    }
 
+    #[async_trait::async_trait]
+    impl ToolGates for StateCap {
         async fn before_tool(
             &self,
             ctx: &CapabilityContext,
@@ -67,11 +72,22 @@ async fn capability_context_state_and_call_id_flow_into_tool() {
             _args: &mut serde_json::Value,
         ) -> ToolGate {
             let got = ctx
-                .session_state
+                .session
+                .state
                 .get::<String>(OWNER, VALUE)
                 .map(|v| v.as_str().to_string());
             assert_eq!(got.as_deref(), Some("from-before-turn"));
             ToolGate::Proceed
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl TurnHooks for StateCap {
+        async fn before_turn(&self, ctx: &CapabilityContext) -> Result<(), TurnAbort> {
+            ctx.session
+                .state
+                .set(OWNER, VALUE, "from-before-turn".to_string());
+            Ok(())
         }
     }
 
@@ -87,11 +103,12 @@ async fn capability_context_state_and_call_id_flow_into_tool() {
             let seen = seen_for_tool.clone();
             async move {
                 let state = ctx
-                    .session_state
+                    .session
+                    .state
                     .get::<String>(OWNER, VALUE)
                     .map(|v| v.as_str().to_string());
                 *seen.lock().expect("seen lock") =
-                    state.map(|value| (value, ctx.tool_call_id.to_string()));
+                    state.map(|value| (value, ctx.call.id.to_string()));
                 Ok::<String, String>("{}".to_string())
             }
         },
@@ -324,24 +341,21 @@ async fn before_tool_can_rewrite_args() {
 async fn after_tool_sees_the_calls_id() {
     struct IdCap(Arc<HookMutex<Vec<String>>>);
 
-    #[async_trait::async_trait]
     impl Capability for IdCap {
         fn name(&self) -> &'static str {
             "ids"
         }
-        async fn before_tool(
-            &self,
-            ctx: &CapabilityContext,
-            _name: &str,
-            _read_only: bool,
-            _args: &mut serde_json::Value,
-        ) -> ToolGate {
-            self.0
-                .lock()
-                .expect("ids lock")
-                .push(format!("gate:{}", ctx.tool_call_id));
-            ToolGate::Proceed
+        fn hooks(&self) -> Hooks<'_> {
+            Hooks {
+                gates: Some(self),
+                results: Some(self),
+                ..Hooks::none()
+            }
         }
+    }
+
+    #[async_trait::async_trait]
+    impl ToolResultHooks for IdCap {
         async fn after_tool(
             &self,
             ctx: &CapabilityContext,
@@ -352,7 +366,24 @@ async fn after_tool_sees_the_calls_id() {
             self.0
                 .lock()
                 .expect("ids lock")
-                .push(format!("result:{}", ctx.tool_call_id));
+                .push(format!("result:{}", ctx.call.id));
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl ToolGates for IdCap {
+        async fn before_tool(
+            &self,
+            ctx: &CapabilityContext,
+            _name: &str,
+            _read_only: bool,
+            _args: &mut serde_json::Value,
+        ) -> ToolGate {
+            self.0
+                .lock()
+                .expect("ids lock")
+                .push(format!("gate:{}", ctx.call.id));
+            ToolGate::Proceed
         }
     }
 

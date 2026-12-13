@@ -1,5 +1,5 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-use capabilities_core::{Capability, CapabilityContext};
+use capabilities_core::{Capability, CapabilityContext, RequestHooks, TurnHooks};
 
 use std::path::{Path, PathBuf};
 
@@ -165,18 +165,18 @@ pub(super) async fn injected_block(
 async fn the_block_carries_the_sessions_id_and_none_without_a_session() {
     let cap = WorkspaceContextCapability::default();
     let mut ctx = CapabilityContext::detached();
-    ctx.session_id = std::sync::Arc::from("20261206-abc123");
+    ctx.session.id = std::sync::Arc::from("20261206-abc123");
     let block = injected_block(&cap, &ctx).await;
     assert!(block.contains("- Session id: 20261206-abc123"), "{block}");
     assert_eq!(block, injected_block(&cap, &ctx).await, "stable");
     let mut other = ctx.clone();
-    other.session_id = std::sync::Arc::from("20261206-def456");
+    other.session.id = std::sync::Arc::from("20261206-def456");
     assert!(injected_block(&cap, &other)
         .await
         .contains("- Session id: 20261206-def456"));
 
     let detached = CapabilityContext::detached();
-    assert!(detached.session_id.is_empty());
+    assert!(detached.session.id.is_empty());
     let none = injected_block(&cap, &detached).await;
     assert!(none.starts_with("# Workspace context"), "{none}");
     assert!(!none.contains("Session id"), "{none}");
@@ -201,7 +201,7 @@ async fn each_session_injects_its_own_profiles_guide() {
 
     let setting = capabilities_core::profile_setting(cfg.profile());
     let (agents, claude) = (CapabilityContext::detached(), CapabilityContext::detached());
-    setting.set(&agents.session_state, "agents");
+    setting.set(&agents.session.state, "agents");
     let default = injected_block(&cap, &claude).await;
     assert!(default.contains("`CLAUDE.md`") && !default.contains("`AGENTS.md`"));
     let block = injected_block(&cap, &agents).await;
@@ -211,7 +211,7 @@ async fn each_session_injects_its_own_profiles_guide() {
         "the guide is named, never injected"
     );
 
-    setting.set(&agents.session_state, "claude");
+    setting.set(&agents.session.state, "claude");
     let block = injected_block(&cap, &agents).await;
     assert!(block.contains("`CLAUDE.md`"), "the next request follows");
 }
@@ -1262,7 +1262,7 @@ fn the_read_the_guide_instruction_is_per_session_not_static() {
 }
 
 mod guide_guard {
-    use capabilities_core::{Capability, CapabilityContext, ToolGate};
+    use capabilities_core::{Capability, CapabilityContext, ToolGate, ToolGates, ToolResultHooks};
     use serde_json::{json, Value};
 
     use super::TEST_GUIDE_FILE;
@@ -1290,7 +1290,7 @@ mod guide_guard {
         );
         cap.configure(&config::Config::default());
         let mut ctx = CapabilityContext::detached();
-        ctx.workspace_dirs = std::sync::Arc::from([dir.path().to_path_buf()]);
+        ctx.session.workspace_dirs = std::sync::Arc::from([dir.path().to_path_buf()]);
         (dir, cap, ctx)
     }
 
@@ -1369,7 +1369,7 @@ mod guide_guard {
             format!("././{TEST_GUIDE_FILE}"),
             absolute,
         ] {
-            ctx.session_state.clear();
+            ctx.session.state.clear();
             assert!(matches!(
                 gate(&cap, &ctx, "write").await,
                 ToolGate::Deny { .. }
@@ -1424,7 +1424,7 @@ mod guide_guard {
             gate(&cap, &other, "write").await,
             ToolGate::Deny { .. }
         ));
-        ctx.session_state.clear();
+        ctx.session.state.clear();
         assert!(matches!(
             gate(&cap, &ctx, "write").await,
             ToolGate::Deny { .. }
@@ -1445,9 +1445,9 @@ mod guide_guard {
     #[tokio::test]
     async fn a_call_the_caller_approved_is_not_refused() {
         let (_dir, cap, mut ctx) = guarded(true);
-        ctx.call_decision = Some(model::Decision::Approve);
+        ctx.call.decision = Some(model::Decision::Approve);
         assert!(matches!(gate(&cap, &ctx, "write").await, ToolGate::Proceed));
-        ctx.call_decision = Some(model::Decision::Deny {
+        ctx.call.decision = Some(model::Decision::Deny {
             reason: "no".into(),
         });
         assert!(matches!(
@@ -1479,7 +1479,9 @@ mod guide_guard {
 }
 
 mod off_profile {
-    use capabilities_core::{profile_setting, Capability, CapabilityContext, ToolGate};
+    use capabilities_core::{
+        profile_setting, Capability, CapabilityContext, ToolGate, ToolGates, ToolResultHooks,
+    };
     use serde_json::json;
 
     use super::TEST_GUIDE_FILE;
@@ -1528,9 +1530,9 @@ mod off_profile {
         cfg.set_profile(profile);
         cap.configure(&cfg);
         let mut ctx = CapabilityContext::detached();
-        ctx.workspace_dirs = std::sync::Arc::from([dir.path().to_path_buf()]);
+        ctx.session.workspace_dirs = std::sync::Arc::from([dir.path().to_path_buf()]);
         if let Some(choice) = choice {
-            profile_setting(profile).set(&ctx.session_state, choice);
+            profile_setting(profile).set(&ctx.session.state, choice);
         }
         (dir, cap, ctx)
     }
@@ -1560,8 +1562,8 @@ mod off_profile {
     async fn a_read_made_before_off_still_counts_when_the_session_returns() {
         let (_dir, cap, ctx) = with_profile(config::Profile::Claude, Some("claude"));
         read(&cap, &ctx, "CLAUDE.md", OK).await;
-        profile_setting(config::Profile::Claude).set(&ctx.session_state, "off");
-        profile_setting(config::Profile::Claude).set(&ctx.session_state, "claude");
+        profile_setting(config::Profile::Claude).set(&ctx.session.state, "off");
+        profile_setting(config::Profile::Claude).set(&ctx.session.state, "claude");
         let gate = cap
             .before_tool(&ctx, "write", false, &mut json!({ "path": "x.txt" }))
             .await;
@@ -1572,7 +1574,7 @@ mod off_profile {
     async fn a_read_made_while_off_does_not_count_once_the_session_returns() {
         let (_dir, cap, ctx) = with_profile(config::Profile::Claude, Some("off"));
         read(&cap, &ctx, "CLAUDE.md", OK).await;
-        profile_setting(config::Profile::Claude).set(&ctx.session_state, "claude");
+        profile_setting(config::Profile::Claude).set(&ctx.session.state, "claude");
         let gate = cap
             .before_tool(&ctx, "write", false, &mut json!({ "path": "x.txt" }))
             .await;
@@ -1593,7 +1595,7 @@ mod off_profile {
         cfg.project_instructions = Some("house-rule-marker: run the gates.".to_string());
         cap.configure(&cfg);
         let mut ctx = CapabilityContext::detached();
-        ctx.workspace_dirs = std::sync::Arc::from([dir.path().to_path_buf()]);
+        ctx.session.workspace_dirs = std::sync::Arc::from([dir.path().to_path_buf()]);
         let project = cap.state.project_for(&ctx);
         let block = crate::context::render_context(
             &[dir.path().to_path_buf()],
@@ -1758,7 +1760,7 @@ async fn the_line_of_checkouts_does_not_change_within_a_turn() {
         &capabilities_core::CapabilityResources::new(None).with_workspace_dirs(vec![root.clone()]),
     );
     let mut ctx = CapabilityContext::detached();
-    ctx.run_id = std::sync::Arc::from("turn-1");
+    ctx.run.id = std::sync::Arc::from("turn-1");
 
     let first = injected_block(&cap, &ctx).await;
     assert!(
@@ -1773,7 +1775,7 @@ async fn the_line_of_checkouts_does_not_change_within_a_turn() {
     );
 
     cap.after_turn(&ctx).await;
-    ctx.run_id = std::sync::Arc::from("turn-2");
+    ctx.run.id = std::sync::Arc::from("turn-2");
     let next = injected_block(&cap, &ctx).await;
     assert!(
         next.contains("- Other checkouts inside it: copies/one, copies/two ("),
@@ -1782,6 +1784,6 @@ async fn the_line_of_checkouts_does_not_change_within_a_turn() {
     // A turn that ends with none left says nothing of them.
     std::fs::remove_dir_all(root.join(".git/worktrees")).unwrap();
     cap.after_turn(&ctx).await;
-    ctx.run_id = std::sync::Arc::from("turn-3");
+    ctx.run.id = std::sync::Arc::from("turn-3");
     assert!(!injected_block(&cap, &ctx).await.contains("Other checkouts"));
 }

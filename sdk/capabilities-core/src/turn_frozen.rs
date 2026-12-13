@@ -5,7 +5,7 @@
 //! change while a turn runs (the skills index, when a skill is discovered)
 //! freezes it at the turn's first request instead: the text the model sees
 //! then moves between turns, never inside one. The capability thaws it in
-//! [`crate::Capability::after_turn`], which runs on every way a turn ends.
+//! [`crate::TurnHooks::after_turn`], which runs on every way a turn ends.
 
 use std::sync::{Arc, Mutex};
 
@@ -23,53 +23,54 @@ pub struct TurnFrozen {
 impl TurnFrozen {
     /// The text `owner` froze for `name` this turn, or what `make` builds,
     /// frozen for the requests that follow. A preview of the next request
-    /// (`ctx.dry_run`) neither reads nor sets it: it shows the live text.
+    /// (`ctx.run.dry_run`) neither reads nor sets it: it shows the live text.
     pub fn text(
         ctx: &CapabilityContext,
         owner: &'static str,
         name: &'static str,
         make: impl FnOnce() -> String,
     ) -> String {
-        if ctx.dry_run {
+        if ctx.run.dry_run {
             return make();
         }
         let frozen = ctx
-            .session_state
+            .session
+            .state
             .get_or_insert_with(owner, name, TurnFrozen::default);
         let mut text = frozen.text.lock().recover_poisoned();
         if let Some((run, text)) = text.as_ref() {
-            if *run == ctx.run_id {
+            if *run == ctx.run.id {
                 return text.clone();
             }
         }
         let made = make();
-        *text = Some((ctx.run_id.clone(), made.clone()));
+        *text = Some((ctx.run.id.clone(), made.clone()));
         made
     }
 
     /// The text `owner` froze for `name` in this run, if it has: for a caller
     /// whose text takes an `await` to build, which [`Self::text`] cannot wait
     /// for. It builds the text only when this is `None`, then freezes it with
-    /// [`Self::text`]. A preview (`ctx.dry_run`) has none.
+    /// [`Self::text`]. A preview (`ctx.run.dry_run`) has none.
     #[must_use]
     pub fn frozen(
         ctx: &CapabilityContext,
         owner: &'static str,
         name: &'static str,
     ) -> Option<String> {
-        if ctx.dry_run {
+        if ctx.run.dry_run {
             return None;
         }
-        let frozen = ctx.session_state.get::<TurnFrozen>(owner, name)?;
+        let frozen = ctx.session.state.get::<TurnFrozen>(owner, name)?;
         let text = frozen.text.lock().recover_poisoned();
         text.as_ref()
-            .filter(|(run, _)| *run == ctx.run_id)
+            .filter(|(run, _)| *run == ctx.run.id)
             .map(|(_, text)| text.clone())
     }
 
     /// The turn is over: the next request builds the text afresh.
     pub fn thaw(ctx: &CapabilityContext, owner: &'static str, name: &'static str) {
-        if let Some(frozen) = ctx.session_state.get::<TurnFrozen>(owner, name) {
+        if let Some(frozen) = ctx.session.state.get::<TurnFrozen>(owner, name) {
             *frozen.text.lock().recover_poisoned() = None;
         }
     }
@@ -108,24 +109,24 @@ mod tests {
     #[test]
     fn a_preview_neither_reads_nor_sets_the_frozen_text() {
         let mut ctx = CapabilityContext::detached();
-        ctx.dry_run = true;
+        ctx.run.dry_run = true;
         assert_eq!(text(&ctx, "preview"), "preview");
         assert_eq!(text(&ctx, "again"), "again");
-        ctx.dry_run = false;
+        ctx.run.dry_run = false;
         assert_eq!(text(&ctx, "live"), "live");
-        ctx.dry_run = true;
+        ctx.run.dry_run = true;
         assert_eq!(text(&ctx, "preview"), "preview", "not the turn's text");
-        ctx.dry_run = false;
+        ctx.run.dry_run = false;
         assert_eq!(text(&ctx, "later"), "live");
     }
 
     #[test]
     fn a_text_frozen_in_another_run_is_stale_even_if_never_thawed() {
         let mut ctx = CapabilityContext::detached();
-        ctx.run_id = Arc::from("run-1");
+        ctx.run.id = Arc::from("run-1");
         assert_eq!(text(&ctx, "first"), "first");
         assert_eq!(text(&ctx, "changed"), "first");
-        ctx.run_id = Arc::from("run-2");
+        ctx.run.id = Arc::from("run-2");
         assert_eq!(text(&ctx, "second"), "second");
     }
 
