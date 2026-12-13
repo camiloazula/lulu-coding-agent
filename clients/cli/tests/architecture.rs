@@ -556,7 +556,7 @@ fn packages_with(extra: Package) -> Vec<Package> {
         package("providers", "sdk/providers", &["model"]),
         package("lulu-sdk", "sdk/lulu-sdk", &["agent", "capability-io"]),
         package("sdk-agent", "examples/sdk-agent", &["lulu-sdk"]),
-        package("sessions", "capabilities/sessions", &["capabilities-core"]),
+        package("sessions", "sdk/sessions", &["capabilities-core"]),
         package(
             "capability-memory",
             "capabilities/memory",
@@ -651,11 +651,11 @@ fn breaking_a_folder_rule_names_the_crate_and_the_rule() {
                 "capabilities/web",
                 &["capabilities-core", "sessions"],
             ),
-            "`capability-web` (capabilities/) depends on `sessions` (capabilities/): `sessions` is `capability-memory`'s transcript backend: nothing else may use it",
+            "`capability-web` (capabilities/) depends on `sessions` (sdk/): `sessions` is `capability-memory`'s transcript backend: nothing else may use it",
         ),
         (
             package("zed", "clients/zed", &["agent", "sessions"]),
-            "`zed` (clients/) depends on `sessions` (capabilities/): `sessions` is `capability-memory`'s transcript backend: nothing else may use it",
+            "`zed` (clients/) depends on `sessions` (sdk/): `sessions` is `capability-memory`'s transcript backend: nothing else may use it",
         ),
     ];
     for (extra, expected) in cases {
