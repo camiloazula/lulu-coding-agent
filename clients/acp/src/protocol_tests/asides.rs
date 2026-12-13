@@ -7,7 +7,7 @@ use super::*;
 /// nothing reaches the session agent's op queue either way.
 #[tokio::test]
 async fn an_aside_never_reaches_the_sessions_agent() {
-    let (stops, harness) = run("allow", None, async |cx, harness| {
+    let (stops, harness) = run(Script::new(), "allow", None, async |cx, harness| {
         let sid = initialize_and_open(&cx, &harness.dir.0).await?;
         let mut stops = Vec::new();
         for text in ["/aside why?", "/aside"] {
@@ -43,19 +43,24 @@ async fn an_aside_never_reaches_the_sessions_agent() {
 #[tokio::test]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_server_out_of_memory_reaches_the_editor_as_its_own_problem() {
-    let (stop, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        let response = cx
-            .send_request(PromptRequest::new(
-                sid,
-                vec![ContentBlock::Text(TextContent::new(
-                    OUT_OF_MEMORY_PROMPT.to_string(),
-                ))],
-            ))
-            .block_task()
-            .await?;
-        Ok(response.stop_reason)
-    })
+    let (stop, harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let response = cx
+                .send_request(PromptRequest::new(
+                    sid,
+                    vec![ContentBlock::Text(TextContent::new(
+                        OUT_OF_MEMORY_PROMPT.to_string(),
+                    ))],
+                ))
+                .block_task()
+                .await?;
+            Ok(response.stop_reason)
+        },
+    )
     .await;
     assert_eq!(stop, StopReason::EndTurn);
     let client = harness.client.lock().unwrap();
@@ -82,17 +87,22 @@ async fn a_server_out_of_memory_reaches_the_editor_as_its_own_problem() {
 /// after the text held back so far and before the rest of the answer.
 #[tokio::test]
 async fn a_silent_cut_reaches_the_editor_as_its_notice() {
-    let (stop, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        let response = cx
-            .send_request(PromptRequest::new(
-                sid,
-                vec![ContentBlock::Text(TextContent::new(CUT_PROMPT))],
-            ))
-            .block_task()
-            .await?;
-        Ok(response.stop_reason)
-    })
+    let (stop, harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let response = cx
+                .send_request(PromptRequest::new(
+                    sid,
+                    vec![ContentBlock::Text(TextContent::new(CUT_PROMPT))],
+                ))
+                .block_task()
+                .await?;
+            Ok(response.stop_reason)
+        },
+    )
     .await;
     assert_eq!(stop, StopReason::EndTurn);
     let client = harness.client.lock().unwrap();
@@ -110,18 +120,23 @@ async fn a_silent_cut_reaches_the_editor_as_its_notice() {
 /// once, as it did before thoughts could wait behind text.
 #[tokio::test]
 async fn a_thought_after_blank_text_is_not_held() {
-    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        cx.send_request(PromptRequest::new(
-            sid,
-            vec![ContentBlock::Text(TextContent::new(
-                BLANK_THEN_THOUGHT_PROMPT,
-            ))],
-        ))
-        .block_task()
-        .await?;
-        Ok(())
-    })
+    let ((), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            cx.send_request(PromptRequest::new(
+                sid,
+                vec![ContentBlock::Text(TextContent::new(
+                    BLANK_THEN_THOUGHT_PROMPT,
+                ))],
+            ))
+            .block_task()
+            .await?;
+            Ok(())
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     let kinds: Vec<_> = update_kinds(&client.updates)
@@ -136,17 +151,22 @@ async fn a_thought_after_blank_text_is_not_held() {
 /// notice (§9.9), after the text held back so far.
 #[tokio::test]
 async fn a_repeat_cut_reaches_the_editor_as_its_notice() {
-    let (stop, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        let response = cx
-            .send_request(PromptRequest::new(
-                sid,
-                vec![ContentBlock::Text(TextContent::new(REPEAT_CUT_PROMPT))],
-            ))
-            .block_task()
-            .await?;
-        Ok(response.stop_reason)
-    })
+    let (stop, harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let response = cx
+                .send_request(PromptRequest::new(
+                    sid,
+                    vec![ContentBlock::Text(TextContent::new(REPEAT_CUT_PROMPT))],
+                ))
+                .block_task()
+                .await?;
+            Ok(response.stop_reason)
+        },
+    )
     .await;
     assert_eq!(stop, StopReason::EndTurn);
     let client = harness.client.lock().unwrap();
@@ -164,18 +184,23 @@ async fn a_repeat_cut_reaches_the_editor_as_its_notice() {
 /// the one that was accepted.
 #[tokio::test]
 async fn a_repeat_cut_reply_that_is_then_rejected_is_not_sent_as_the_answer() {
-    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        cx.send_request(PromptRequest::new(
-            sid,
-            vec![ContentBlock::Text(TextContent::new(
-                REPEAT_CUT_REJECTED_PROMPT,
-            ))],
-        ))
-        .block_task()
-        .await?;
-        Ok(())
-    })
+    let ((), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            cx.send_request(PromptRequest::new(
+                sid,
+                vec![ContentBlock::Text(TextContent::new(
+                    REPEAT_CUT_REJECTED_PROMPT,
+                ))],
+            ))
+            .block_task()
+            .await?;
+            Ok(())
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     assert_eq!(
@@ -209,18 +234,23 @@ async fn a_repeat_cut_reply_that_is_then_rejected_is_not_sent_as_the_answer() {
 /// shows them.
 #[tokio::test]
 async fn text_after_a_repeat_cut_follows_its_notice() {
-    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        cx.send_request(PromptRequest::new(
-            sid,
-            vec![ContentBlock::Text(TextContent::new(
-                REPEAT_CUT_THEN_TEXT_PROMPT,
-            ))],
-        ))
-        .block_task()
-        .await?;
-        Ok(())
-    })
+    let ((), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            cx.send_request(PromptRequest::new(
+                sid,
+                vec![ContentBlock::Text(TextContent::new(
+                    REPEAT_CUT_THEN_TEXT_PROMPT,
+                ))],
+            ))
+            .block_task()
+            .await?;
+            Ok(())
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     assert_eq!(
@@ -294,18 +324,23 @@ async fn a_draft_split_by_a_repeat_cut_notice_is_never_a_message() {
 /// shows it: text, notice, thought, then the new text.
 #[tokio::test]
 async fn a_thought_after_a_repeat_cut_follows_its_notice() {
-    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        cx.send_request(PromptRequest::new(
-            sid,
-            vec![ContentBlock::Text(TextContent::new(
-                REPEAT_CUT_THEN_THOUGHT_PROMPT,
-            ))],
-        ))
-        .block_task()
-        .await?;
-        Ok(())
-    })
+    let ((), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            cx.send_request(PromptRequest::new(
+                sid,
+                vec![ContentBlock::Text(TextContent::new(
+                    REPEAT_CUT_THEN_THOUGHT_PROMPT,
+                ))],
+            ))
+            .block_task()
+            .await?;
+            Ok(())
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     let kinds: Vec<_> = update_kinds(&client.updates)
@@ -322,17 +357,22 @@ async fn a_thought_after_a_repeat_cut_follows_its_notice() {
 /// though a thought followed it.
 #[tokio::test]
 async fn a_thinking_cut_off_reaches_the_editor_as_its_notice() {
-    let (stop, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        let response = cx
-            .send_request(PromptRequest::new(
-                sid,
-                vec![ContentBlock::Text(TextContent::new(THINKING_CUT_PROMPT))],
-            ))
-            .block_task()
-            .await?;
-        Ok(response.stop_reason)
-    })
+    let (stop, harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let response = cx
+                .send_request(PromptRequest::new(
+                    sid,
+                    vec![ContentBlock::Text(TextContent::new(THINKING_CUT_PROMPT))],
+                ))
+                .block_task()
+                .await?;
+            Ok(response.stop_reason)
+        },
+    )
     .await;
     assert_eq!(stop, StopReason::EndTurn);
     let client = harness.client.lock().unwrap();
@@ -368,17 +408,22 @@ async fn a_thinking_cut_off_reaches_the_editor_as_its_notice() {
 /// thinking.
 #[tokio::test]
 async fn a_stopped_thought_the_model_was_told_of_reaches_the_editor_as_its_notice() {
-    let (stop, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        let response = cx
-            .send_request(PromptRequest::new(
-                sid,
-                vec![ContentBlock::Text(TextContent::new(THINKING_TOLD_PROMPT))],
-            ))
-            .block_task()
-            .await?;
-        Ok(response.stop_reason)
-    })
+    let (stop, harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let response = cx
+                .send_request(PromptRequest::new(
+                    sid,
+                    vec![ContentBlock::Text(TextContent::new(THINKING_TOLD_PROMPT))],
+                ))
+                .block_task()
+                .await?;
+            Ok(response.stop_reason)
+        },
+    )
     .await;
     assert_eq!(stop, StopReason::EndTurn);
     let client = harness.client.lock().unwrap();
@@ -393,16 +438,21 @@ async fn a_stopped_thought_the_model_was_told_of_reaches_the_editor_as_its_notic
 
 /// Run `prompt` against the scripted agent; what the editor was sent.
 async fn editor_updates_for(prompt: &'static str) -> Vec<SessionUpdate> {
-    let ((), harness) = run("allow", Some("openai:alpha"), async move |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        cx.send_request(PromptRequest::new(
-            sid,
-            vec![ContentBlock::Text(TextContent::new(prompt))],
-        ))
-        .block_task()
-        .await?;
-        Ok(())
-    })
+    let ((), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async move |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            cx.send_request(PromptRequest::new(
+                sid,
+                vec![ContentBlock::Text(TextContent::new(prompt))],
+            ))
+            .block_task()
+            .await?;
+            Ok(())
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     client.updates.clone()
@@ -511,11 +561,16 @@ async fn a_draft_split_by_a_thought_is_never_a_message() {
 async fn settings_show_a_learned_memory_limit() {
     let model: ModelRef = "openai:memory-acp".parse().unwrap();
     agent::providers::resolve_model(&model, &Config::default()).memory_limit(Some(13_000));
-    let ((), harness) = run("allow", Some("openai:memory-acp"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        prompt(&cx, &sid, "/settings").await?;
-        Ok(())
-    })
+    let ((), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:memory-acp"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &sid, "/settings").await?;
+            Ok(())
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     let text = all_agent_text(&client);

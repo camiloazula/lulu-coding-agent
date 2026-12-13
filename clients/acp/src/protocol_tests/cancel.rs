@@ -29,25 +29,30 @@ fn bang_calls(updates: &[SessionUpdate]) -> Vec<(&'static str, String, Option<St
 #[tokio::test]
 async fn a_bang_command_is_one_call_that_starts_and_ends_on_either_path() {
     for terminal in [false, true] {
-        let ((), harness) = run("allow", Some("openai:alpha"), async move |cx, harness| {
-            cx.send_request(
-                InitializeRequest::new(ProtocolVersion::LATEST)
-                    .client_capabilities(ClientCapabilities::new().terminal(terminal)),
-            )
-            .block_task()
-            .await?;
-            let session = cx
-                .send_request(NewSessionRequest::new(harness.dir.0.clone()))
+        let ((), harness) = run(
+            Script::new(),
+            "allow",
+            Some("openai:alpha"),
+            async move |cx, harness| {
+                cx.send_request(
+                    InitializeRequest::new(ProtocolVersion::LATEST)
+                        .client_capabilities(ClientCapabilities::new().terminal(terminal)),
+                )
                 .block_task()
                 .await?;
-            cx.send_request(PromptRequest::new(
-                session.session_id,
-                vec![ContentBlock::Text(TextContent::new("!pwd".to_string()))],
-            ))
-            .block_task()
-            .await?;
-            Ok(())
-        })
+                let session = cx
+                    .send_request(NewSessionRequest::new(harness.dir.0.clone()))
+                    .block_task()
+                    .await?;
+                cx.send_request(PromptRequest::new(
+                    session.session_id,
+                    vec![ContentBlock::Text(TextContent::new("!pwd".to_string()))],
+                ))
+                .block_task()
+                .await?;
+                Ok(())
+            },
+        )
         .await;
         let client = harness.client.lock().unwrap();
         let calls = bang_calls(&client.updates);
@@ -144,21 +149,26 @@ async fn gone_soon(pid: &str) -> bool {
 #[tokio::test]
 async fn a_cancel_stops_a_bang_command_the_fallback_runs() {
     let started = std::time::Instant::now();
-    let ((stop, pids), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let (shell, child) = (harness.dir.0.join("shell"), harness.dir.0.join("child"));
-        let cmd = format!(
-            "!echo $$ > {}; sleep 30 & echo $! > {}; wait",
-            shell.display(),
-            child.display()
-        );
-        let thread = open_thread(&cx, false, &harness.dir.0).await?;
-        let stop = bang_then_cancel(&cx, &thread, &thread, cmd, || {
-            std::fs::read_to_string(&child).is_ok_and(|pid| pid.ends_with('\n'))
-        })
-        .await?;
-        let pid = |file: &Path| std::fs::read_to_string(file).unwrap().trim().to_string();
-        Ok((stop, [pid(&shell), pid(&child)]))
-    })
+    let ((stop, pids), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let (shell, child) = (harness.dir.0.join("shell"), harness.dir.0.join("child"));
+            let cmd = format!(
+                "!echo $$ > {}; sleep 30 & echo $! > {}; wait",
+                shell.display(),
+                child.display()
+            );
+            let thread = open_thread(&cx, false, &harness.dir.0).await?;
+            let stop = bang_then_cancel(&cx, &thread, &thread, cmd, || {
+                std::fs::read_to_string(&child).is_ok_and(|pid| pid.ends_with('\n'))
+            })
+            .await?;
+            let pid = |file: &Path| std::fs::read_to_string(file).unwrap().trim().to_string();
+            Ok((stop, [pid(&shell), pid(&child)]))
+        },
+    )
     .await;
     assert_eq!(stop, StopReason::Cancelled);
     assert!(started.elapsed() < Duration::from_secs(10));
@@ -216,20 +226,25 @@ async fn a_cancel_stops_a_bang_command_the_editors_terminal_runs() {
         (Duration::ZERO, "wait"),
         (Duration::from_millis(300), "create"),
     ] {
-        let (stop, harness) = run("allow", Some("openai:alpha"), async move |cx, harness| {
-            {
-                let mut client = harness.client.lock().unwrap();
-                client.terminal.hold = true;
-                client.terminal.create_delay = create_delay;
-            }
-            let client = harness.client.clone();
-            let thread = open_thread(&cx, true, &harness.dir.0).await?;
-            let stop = bang_then_cancel(&cx, &thread, &thread, "!sleep 30".into(), || {
-                client.lock().unwrap().asked(started)
-            })
-            .await?;
-            Ok(stop)
-        })
+        let (stop, harness) = run(
+            Script::new(),
+            "allow",
+            Some("openai:alpha"),
+            async move |cx, harness| {
+                {
+                    let mut client = harness.client.lock().unwrap();
+                    client.terminal.hold = true;
+                    client.terminal.create_delay = create_delay;
+                }
+                let client = harness.client.clone();
+                let thread = open_thread(&cx, true, &harness.dir.0).await?;
+                let stop = bang_then_cancel(&cx, &thread, &thread, "!sleep 30".into(), || {
+                    client.lock().unwrap().asked(started)
+                })
+                .await?;
+                Ok(stop)
+            },
+        )
         .await;
         assert_eq!(stop, StopReason::Cancelled, "{started}");
         let client = harness.client.lock().unwrap();
@@ -258,20 +273,25 @@ async fn a_cancel_stops_a_bang_command_the_editors_terminal_runs() {
 #[tokio::test]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_cancel_for_another_thread_does_not_stop_a_bang_command() {
-    let ((first, second), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let started = harness.dir.0.join("started");
-        let ready = || std::fs::read_to_string(&started).is_ok_and(|text| text.ends_with('\n'));
-        let (a, b) = (TempDir::new(), TempDir::new());
-        let thread_a = open_thread(&cx, false, &a.0).await?;
-        let thread_b = new_thread(&cx, &b.0).await?;
-        let cmd = format!("!echo up > {}; sleep 1; echo finished", started.display());
-        // B's cancel arrives while A's command runs.
-        let first = bang_then_cancel(&cx, &thread_a, &thread_b, cmd, ready).await?;
-        std::fs::remove_file(&started).unwrap();
-        let cmd = format!("!echo up > {}; exec sleep 30", started.display());
-        let second = bang_then_cancel(&cx, &thread_a, &thread_a, cmd, ready).await?;
-        Ok((first, second))
-    })
+    let ((first, second), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let started = harness.dir.0.join("started");
+            let ready = || std::fs::read_to_string(&started).is_ok_and(|text| text.ends_with('\n'));
+            let (a, b) = (TempDir::new(), TempDir::new());
+            let thread_a = open_thread(&cx, false, &a.0).await?;
+            let thread_b = new_thread(&cx, &b.0).await?;
+            let cmd = format!("!echo up > {}; sleep 1; echo finished", started.display());
+            // B's cancel arrives while A's command runs.
+            let first = bang_then_cancel(&cx, &thread_a, &thread_b, cmd, ready).await?;
+            std::fs::remove_file(&started).unwrap();
+            let cmd = format!("!echo up > {}; exec sleep 30", started.display());
+            let second = bang_then_cancel(&cx, &thread_a, &thread_a, cmd, ready).await?;
+            Ok((first, second))
+        },
+    )
     .await;
     assert_eq!(first, StopReason::EndTurn);
     assert_eq!(second, StopReason::Cancelled);
@@ -344,26 +364,31 @@ async fn ends(prompt: impl std::future::Future<Output = Result<StopReason>>) -> 
 #[tokio::test]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_cancel_ends_a_queued_prompt_without_running_it() {
-    let ((a, b), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let dir = &harness.dir.0;
-        let (started, release) = (dir.join("started"), dir.join("release"));
-        let thread_a = open_thread(&cx, false, dir).await?;
-        let thread_b = new_thread(&cx, dir).await?;
-        let a = send_prompt(&cx, &thread_a, held_command(&started, &release));
-        until("A's command runs", || started.exists()).await;
-        let b = send_prompt(
-            &cx,
-            &thread_b,
-            format!("!touch {}", dir.join("b-ran").display()),
-        );
-        until("B waits", || harness.state.queued_prompts() == 1).await;
-        cx.send_notification(CancelNotification::new(thread_b))?;
-        // A's command is held until `release`, so B ends before A does or
-        // not within the bound.
-        let b = ends(b).await;
-        std::fs::write(&release, "").unwrap();
-        Ok((ends(a).await, b))
-    })
+    let ((a, b), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let dir = &harness.dir.0;
+            let (started, release) = (dir.join("started"), dir.join("release"));
+            let thread_a = open_thread(&cx, false, dir).await?;
+            let thread_b = new_thread(&cx, dir).await?;
+            let a = send_prompt(&cx, &thread_a, held_command(&started, &release));
+            until("A's command runs", || started.exists()).await;
+            let b = send_prompt(
+                &cx,
+                &thread_b,
+                format!("!touch {}", dir.join("b-ran").display()),
+            );
+            until("B waits", || harness.state.queued_prompts() == 1).await;
+            cx.send_notification(CancelNotification::new(thread_b))?;
+            // A's command is held until `release`, so B ends before A does or
+            // not within the bound.
+            let b = ends(b).await;
+            std::fs::write(&release, "").unwrap();
+            Ok((ends(a).await, b))
+        },
+    )
     .await;
     assert_eq!(b, StopReason::Cancelled);
     assert_eq!(a, StopReason::EndTurn);
@@ -383,29 +408,34 @@ async fn a_cancel_ends_a_queued_prompt_without_running_it() {
 #[tokio::test]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_cancel_does_not_carry_over_to_the_next_prompt() {
-    let (texts, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let dir = &harness.dir.0;
-        let (started, release) = (dir.join("started"), dir.join("release"));
-        let thread_a = open_thread(&cx, false, dir).await?;
-        let thread_b = new_thread(&cx, dir).await?;
-        let a = send_prompt(&cx, &thread_a, held_command(&started, &release));
-        until("A's command runs", || started.exists()).await;
-        harness
-            .state
-            .set_startup_notices(vec!["a boot notice".into()]);
-        let touch = format!("!touch {}", dir.join("b-ran").display());
-        let first = send_prompt(&cx, &thread_b, touch.clone());
-        until("B waits", || harness.state.queued_prompts() == 1).await;
-        cx.send_notification(CancelNotification::new(thread_b.clone()))?;
-        assert_eq!(ends(first).await, StopReason::Cancelled);
-        let seen = message_texts(&harness.client.lock().unwrap().updates);
-        let second = send_prompt(&cx, &thread_b, touch);
-        until("B waits again", || harness.state.queued_prompts() == 1).await;
-        std::fs::write(&release, "").unwrap();
-        assert_eq!(ends(a).await, StopReason::EndTurn);
-        assert_eq!(ends(second).await, StopReason::EndTurn);
-        Ok(seen)
-    })
+    let (texts, harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let dir = &harness.dir.0;
+            let (started, release) = (dir.join("started"), dir.join("release"));
+            let thread_a = open_thread(&cx, false, dir).await?;
+            let thread_b = new_thread(&cx, dir).await?;
+            let a = send_prompt(&cx, &thread_a, held_command(&started, &release));
+            until("A's command runs", || started.exists()).await;
+            harness
+                .state
+                .set_startup_notices(vec!["a boot notice".into()]);
+            let touch = format!("!touch {}", dir.join("b-ran").display());
+            let first = send_prompt(&cx, &thread_b, touch.clone());
+            until("B waits", || harness.state.queued_prompts() == 1).await;
+            cx.send_notification(CancelNotification::new(thread_b.clone()))?;
+            assert_eq!(ends(first).await, StopReason::Cancelled);
+            let seen = message_texts(&harness.client.lock().unwrap().updates);
+            let second = send_prompt(&cx, &thread_b, touch);
+            until("B waits again", || harness.state.queued_prompts() == 1).await;
+            std::fs::write(&release, "").unwrap();
+            assert_eq!(ends(a).await, StopReason::EndTurn);
+            assert_eq!(ends(second).await, StopReason::EndTurn);
+            Ok(seen)
+        },
+    )
     .await;
     assert!(texts.is_empty(), "the cancelled prompt showed {texts:?}");
     assert!(harness.dir.0.join("b-ran").exists(), "the new prompt ran");
@@ -419,23 +449,28 @@ async fn a_cancel_does_not_carry_over_to_the_next_prompt() {
 #[tokio::test]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_cancel_with_nothing_queued_is_not_kept() {
-    let ((idle, busy), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let dir = &harness.dir.0;
-        let (started, release) = (dir.join("started"), dir.join("release"));
-        let thread_a = open_thread(&cx, false, dir).await?;
-        let thread_b = new_thread(&cx, dir).await?;
-        let touch = |name: &str| format!("!touch {}", dir.join(name).display());
-        cx.send_notification(CancelNotification::new(thread_b.clone()))?;
-        let idle = ends(send_prompt(&cx, &thread_b, touch("idle"))).await;
-        let a = send_prompt(&cx, &thread_a, held_command(&started, &release));
-        until("A's command runs", || started.exists()).await;
-        cx.send_notification(CancelNotification::new(thread_b.clone()))?;
-        let busy = send_prompt(&cx, &thread_b, touch("busy"));
-        until("B waits", || harness.state.queued_prompts() == 1).await;
-        std::fs::write(&release, "").unwrap();
-        assert_eq!(ends(a).await, StopReason::EndTurn);
-        Ok((idle, ends(busy).await))
-    })
+    let ((idle, busy), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let dir = &harness.dir.0;
+            let (started, release) = (dir.join("started"), dir.join("release"));
+            let thread_a = open_thread(&cx, false, dir).await?;
+            let thread_b = new_thread(&cx, dir).await?;
+            let touch = |name: &str| format!("!touch {}", dir.join(name).display());
+            cx.send_notification(CancelNotification::new(thread_b.clone()))?;
+            let idle = ends(send_prompt(&cx, &thread_b, touch("idle"))).await;
+            let a = send_prompt(&cx, &thread_a, held_command(&started, &release));
+            until("A's command runs", || started.exists()).await;
+            cx.send_notification(CancelNotification::new(thread_b.clone()))?;
+            let busy = send_prompt(&cx, &thread_b, touch("busy"));
+            until("B waits", || harness.state.queued_prompts() == 1).await;
+            std::fs::write(&release, "").unwrap();
+            assert_eq!(ends(a).await, StopReason::EndTurn);
+            Ok((idle, ends(busy).await))
+        },
+    )
     .await;
     assert_eq!((idle, busy), (StopReason::EndTurn, StopReason::EndTurn));
     assert!(harness.dir.0.join("idle").exists());
@@ -449,23 +484,28 @@ async fn a_cancel_with_nothing_queued_is_not_kept() {
 #[tokio::test]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_cancel_right_behind_its_prompt_still_cancels_it() {
-    let ((idle, busy, a), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let dir = &harness.dir.0;
-        let (started, release) = (dir.join("started"), dir.join("release"));
-        let thread_a = open_thread(&cx, false, dir).await?;
-        let thread_b = new_thread(&cx, dir).await?;
-        let touch = |name: &str| format!("!touch {}", dir.join(name).display());
-        let idle = send_prompt(&cx, &thread_b, touch("idle"));
-        cx.send_notification(CancelNotification::new(thread_b.clone()))?;
-        let idle = ends(idle).await;
-        let a = send_prompt(&cx, &thread_a, held_command(&started, &release));
-        until("A's command runs", || started.exists()).await;
-        let busy = send_prompt(&cx, &thread_b, touch("busy"));
-        cx.send_notification(CancelNotification::new(thread_b))?;
-        let busy = ends(busy).await;
-        std::fs::write(&release, "").unwrap();
-        Ok((idle, busy, ends(a).await))
-    })
+    let ((idle, busy, a), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let dir = &harness.dir.0;
+            let (started, release) = (dir.join("started"), dir.join("release"));
+            let thread_a = open_thread(&cx, false, dir).await?;
+            let thread_b = new_thread(&cx, dir).await?;
+            let touch = |name: &str| format!("!touch {}", dir.join(name).display());
+            let idle = send_prompt(&cx, &thread_b, touch("idle"));
+            cx.send_notification(CancelNotification::new(thread_b.clone()))?;
+            let idle = ends(idle).await;
+            let a = send_prompt(&cx, &thread_a, held_command(&started, &release));
+            until("A's command runs", || started.exists()).await;
+            let busy = send_prompt(&cx, &thread_b, touch("busy"));
+            cx.send_notification(CancelNotification::new(thread_b))?;
+            let busy = ends(busy).await;
+            std::fs::write(&release, "").unwrap();
+            Ok((idle, busy, ends(a).await))
+        },
+    )
     .await;
     assert_eq!(
         (idle, busy, a),
@@ -484,24 +524,29 @@ async fn a_cancel_right_behind_its_prompt_still_cancels_it() {
 #[tokio::test]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_cancel_skips_only_the_queued_prompt_of_its_thread() {
-    let ((a, b, c), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let dir = &harness.dir.0;
-        let (started, release) = (dir.join("started"), dir.join("release"));
-        let thread_a = open_thread(&cx, false, dir).await?;
-        let thread_b = new_thread(&cx, dir).await?;
-        let thread_c = new_thread(&cx, dir).await?;
-        let a = send_prompt(&cx, &thread_a, held_command(&started, &release));
-        until("A's command runs", || started.exists()).await;
-        let touch = |name: &str| format!("!touch {}", dir.join(name).display());
-        let b = send_prompt(&cx, &thread_b, touch("b-ran"));
-        until("B waits", || harness.state.queued_prompts() == 1).await;
-        let c = send_prompt(&cx, &thread_c, touch("c-ran"));
-        until("C waits", || harness.state.queued_prompts() == 2).await;
-        cx.send_notification(CancelNotification::new(thread_b))?;
-        let b = ends(b).await;
-        std::fs::write(&release, "").unwrap();
-        Ok((ends(a).await, b, ends(c).await))
-    })
+    let ((a, b, c), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let dir = &harness.dir.0;
+            let (started, release) = (dir.join("started"), dir.join("release"));
+            let thread_a = open_thread(&cx, false, dir).await?;
+            let thread_b = new_thread(&cx, dir).await?;
+            let thread_c = new_thread(&cx, dir).await?;
+            let a = send_prompt(&cx, &thread_a, held_command(&started, &release));
+            until("A's command runs", || started.exists()).await;
+            let touch = |name: &str| format!("!touch {}", dir.join(name).display());
+            let b = send_prompt(&cx, &thread_b, touch("b-ran"));
+            until("B waits", || harness.state.queued_prompts() == 1).await;
+            let c = send_prompt(&cx, &thread_c, touch("c-ran"));
+            until("C waits", || harness.state.queued_prompts() == 2).await;
+            cx.send_notification(CancelNotification::new(thread_b))?;
+            let b = ends(b).await;
+            std::fs::write(&release, "").unwrap();
+            Ok((ends(a).await, b, ends(c).await))
+        },
+    )
     .await;
     assert_eq!(
         (a, b, c),
@@ -548,21 +593,26 @@ async fn cancelled_before_its_first_step(
 #[tokio::test]
 async fn a_cancel_before_the_first_step_starts_nothing() {
     for terminal in [false, true] {
-        let (stops, harness) = run("allow", Some("openai:alpha"), async move |cx, harness| {
-            let dir = &harness.dir.0;
-            let thread = open_thread(&cx, terminal, dir).await?;
-            let mut stops = Vec::new();
-            for text in [
-                "say hi".to_string(),
-                format!("!touch {}", dir.join("ran").display()),
-                "/aside why?".to_string(),
-                "/compact".to_string(),
-                "/clear".to_string(),
-            ] {
-                stops.push(cancelled_before_its_first_step(&cx, harness, &thread, text).await?);
-            }
-            Ok(stops)
-        })
+        let (stops, harness) = run(
+            Script::new(),
+            "allow",
+            Some("openai:alpha"),
+            async move |cx, harness| {
+                let dir = &harness.dir.0;
+                let thread = open_thread(&cx, terminal, dir).await?;
+                let mut stops = Vec::new();
+                for text in [
+                    "say hi".to_string(),
+                    format!("!touch {}", dir.join("ran").display()),
+                    "/aside why?".to_string(),
+                    "/compact".to_string(),
+                    "/clear".to_string(),
+                ] {
+                    stops.push(cancelled_before_its_first_step(&cx, harness, &thread, text).await?);
+                }
+                Ok(stops)
+            },
+        )
         .await;
         assert_eq!(stops, [StopReason::Cancelled; 5], "terminal: {terminal}");
         assert!(!harness.dir.0.join("ran").exists(), "terminal: {terminal}");
@@ -585,16 +635,21 @@ async fn a_cancel_before_the_first_step_starts_nothing() {
 /// the agent and the turn stops on the agent's `Cancel`.
 #[tokio::test]
 async fn a_cancel_after_the_chat_still_stops_the_turn() {
-    let (stop, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let thread = open_thread(&cx, false, &harness.dir.0).await?;
-        let prompt = send_prompt(&cx, &thread, HELD_TURN_PROMPT.to_string());
-        until("the turn runs", || {
-            !harness.seen.lock().unwrap().chats.is_empty()
-        })
-        .await;
-        cx.send_notification(CancelNotification::new(thread))?;
-        Ok(ends(prompt).await)
-    })
+    let (stop, harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let thread = open_thread(&cx, false, &harness.dir.0).await?;
+            let prompt = send_prompt(&cx, &thread, HELD_TURN_PROMPT.to_string());
+            until("the turn runs", || {
+                !harness.seen.lock().unwrap().chats.is_empty()
+            })
+            .await;
+            cx.send_notification(CancelNotification::new(thread))?;
+            Ok(ends(prompt).await)
+        },
+    )
     .await;
     assert_eq!(stop, StopReason::Cancelled);
     let seen = harness.seen.lock().unwrap();
@@ -606,20 +661,25 @@ async fn a_cancel_after_the_chat_still_stops_the_turn() {
 /// one opened last does not take the other's commands.
 #[tokio::test]
 async fn a_bang_command_runs_in_the_folder_of_its_own_thread() {
-    let (wanted, harness) = run("allow", Some("openai:alpha"), async |cx, _| {
-        let (first_dir, second_dir) = (TempDir::new(), TempDir::new());
-        let first = initialize_and_open(&cx, &first_dir.0).await?;
-        cx.send_request(NewSessionRequest::new(second_dir.0.clone()))
+    let (wanted, harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, _| {
+            let (first_dir, second_dir) = (TempDir::new(), TempDir::new());
+            let first = initialize_and_open(&cx, &first_dir.0).await?;
+            cx.send_request(NewSessionRequest::new(second_dir.0.clone()))
+                .block_task()
+                .await?;
+            cx.send_request(PromptRequest::new(
+                first,
+                vec![ContentBlock::Text(TextContent::new("!pwd".to_string()))],
+            ))
             .block_task()
             .await?;
-        cx.send_request(PromptRequest::new(
-            first,
-            vec![ContentBlock::Text(TextContent::new("!pwd".to_string()))],
-        ))
-        .block_task()
-        .await?;
-        Ok(first_dir.0.canonicalize().unwrap())
-    })
+            Ok(first_dir.0.canonicalize().unwrap())
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     let shown: Vec<String> = client

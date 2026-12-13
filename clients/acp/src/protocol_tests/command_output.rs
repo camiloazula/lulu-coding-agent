@@ -6,12 +6,17 @@ use super::*;
 /// `/profile <name>` the profile, as the TUI's do; each also says so.
 #[tokio::test]
 async fn effort_and_profile_save_the_default() {
-    let (config_file, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        prompt(&cx, &sid, "/effort high").await?;
-        prompt(&cx, &sid, "/profile claude").await?;
-        Ok(harness.dir.0.join("config.yaml"))
-    })
+    let (config_file, harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &sid, "/effort high").await?;
+            prompt(&cx, &sid, "/profile claude").await?;
+            Ok(harness.dir.0.join("config.yaml"))
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     let text = all_agent_text(&client);
@@ -38,22 +43,27 @@ async fn effort_and_profile_save_the_default() {
 #[tokio::test]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn skills_forms_save_the_switch_and_refuse_another_agents_skill() {
-    let (config_file, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let skill = harness.dir.0.join(".agents/skills/theirs");
-        std::fs::create_dir_all(&skill).map_err(|e| util::internal_error(e.to_string()))?;
-        std::fs::write(
-            skill.join("SKILL.md"),
-            "---\nname: theirs\ndescription: Theirs\n---\nBody\n",
-        )
-        .map_err(|e| util::internal_error(e.to_string()))?;
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        prompt(&cx, &sid, "/skills off theirs").await?;
-        prompt(&cx, &sid, "/skills remove theirs").await?;
-        prompt(&cx, &sid, "/skills new").await?;
-        prompt(&cx, &sid, "/skills new mine --project").await?;
-        prompt(&cx, &sid, "/skills remove mine").await?;
-        Ok(harness.dir.0.join("config.yaml"))
-    })
+    let (config_file, harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let skill = harness.dir.0.join(".agents/skills/theirs");
+            std::fs::create_dir_all(&skill).map_err(|e| util::internal_error(e.to_string()))?;
+            std::fs::write(
+                skill.join("SKILL.md"),
+                "---\nname: theirs\ndescription: Theirs\n---\nBody\n",
+            )
+            .map_err(|e| util::internal_error(e.to_string()))?;
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &sid, "/skills off theirs").await?;
+            prompt(&cx, &sid, "/skills remove theirs").await?;
+            prompt(&cx, &sid, "/skills new").await?;
+            prompt(&cx, &sid, "/skills new mine --project").await?;
+            prompt(&cx, &sid, "/skills remove mine").await?;
+            Ok(harness.dir.0.join("config.yaml"))
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     let text = all_agent_text(&client);
@@ -91,22 +101,27 @@ async fn skills_forms_save_the_switch_and_refuse_another_agents_skill() {
 #[tokio::test]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn skills_folder_forms_save_the_folder_and_refuse_in_words() {
-    let (config_file, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let skill = harness.dir.0.join("tools/one");
-        std::fs::create_dir_all(&skill).map_err(|e| util::internal_error(e.to_string()))?;
-        std::fs::write(
-            skill.join("SKILL.md"),
-            "---\nname: one\ndescription: One\n---\nBody\n",
-        )
-        .map_err(|e| util::internal_error(e.to_string()))?;
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        prompt(&cx, &sid, "/skills folder add ./tools/").await?;
-        prompt(&cx, &sid, "/skills folder add ../outside").await?;
-        prompt(&cx, &sid, "/skills folder remove .agents/skills").await?;
-        prompt(&cx, &sid, "/skills folder add").await?;
-        prompt(&cx, &sid, "/skills folder off tools").await?;
-        Ok(harness.dir.0.join("config.yaml"))
-    })
+    let (config_file, harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let skill = harness.dir.0.join("tools/one");
+            std::fs::create_dir_all(&skill).map_err(|e| util::internal_error(e.to_string()))?;
+            std::fs::write(
+                skill.join("SKILL.md"),
+                "---\nname: one\ndescription: One\n---\nBody\n",
+            )
+            .map_err(|e| util::internal_error(e.to_string()))?;
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &sid, "/skills folder add ./tools/").await?;
+            prompt(&cx, &sid, "/skills folder add ../outside").await?;
+            prompt(&cx, &sid, "/skills folder remove .agents/skills").await?;
+            prompt(&cx, &sid, "/skills folder add").await?;
+            prompt(&cx, &sid, "/skills folder off tools").await?;
+            Ok(harness.dir.0.join("config.yaml"))
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     let text = all_agent_text(&client);
@@ -143,12 +158,17 @@ async fn skills_folder_forms_save_the_folder_and_refuse_in_words() {
 /// its folder and rebuilds the agent.
 #[tokio::test]
 async fn skills_remove_deletes_a_lulu_skill_once_the_editor_answers_remove() {
-    let ((), harness) = run("delete", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        prompt(&cx, &sid, "/skills new mine --project").await?;
-        prompt(&cx, &sid, "/skills remove mine").await?;
-        Ok(())
-    })
+    let ((), harness) = run(
+        Script::new(),
+        "delete",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &sid, "/skills new mine --project").await?;
+            prompt(&cx, &sid, "/skills remove mine").await?;
+            Ok(())
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     let text = all_agent_text(&client);
@@ -165,18 +185,23 @@ async fn skills_remove_deletes_a_lulu_skill_once_the_editor_answers_remove() {
 /// refused in words.
 #[tokio::test]
 async fn plugins_forms_save_the_change_and_keep_a_plugin_the_editor_keeps() {
-    let (config_file, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let dir = write_project_plugin(&harness.dir.0, "acp-proj");
-        assert!(dir.exists());
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        prompt(&cx, &sid, "/plugins trust acp-proj").await?;
-        prompt(&cx, &sid, "/plugins off acp-proj").await?;
-        prompt(&cx, &sid, "/plugins reload").await?;
-        prompt(&cx, &sid, "/plugins remove acp-proj").await?;
-        prompt(&cx, &sid, "/plugins remove missing").await?;
-        prompt(&cx, &sid, "/plugins on").await?;
-        Ok(harness.dir.0.join("config.yaml"))
-    })
+    let (config_file, harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let dir = write_project_plugin(&harness.dir.0, "acp-proj");
+            assert!(dir.exists());
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &sid, "/plugins trust acp-proj").await?;
+            prompt(&cx, &sid, "/plugins off acp-proj").await?;
+            prompt(&cx, &sid, "/plugins reload").await?;
+            prompt(&cx, &sid, "/plugins remove acp-proj").await?;
+            prompt(&cx, &sid, "/plugins remove missing").await?;
+            prompt(&cx, &sid, "/plugins on").await?;
+            Ok(harness.dir.0.join("config.yaml"))
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     let text = all_agent_text(&client);
@@ -208,12 +233,17 @@ async fn plugins_forms_save_the_change_and_keep_a_plugin_the_editor_keeps() {
 /// rebuilds the agent.
 #[tokio::test]
 async fn plugins_remove_deletes_the_folder_once_the_editor_answers_remove() {
-    let ((), harness) = run("delete", Some("openai:alpha"), async |cx, harness| {
-        write_project_plugin(&harness.dir.0, "acp-gone");
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        prompt(&cx, &sid, "/plugins remove acp-gone").await?;
-        Ok(())
-    })
+    let ((), harness) = run(
+        Script::new(),
+        "delete",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            write_project_plugin(&harness.dir.0, "acp-gone");
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &sid, "/plugins remove acp-gone").await?;
+            Ok(())
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     let text = all_agent_text(&client);
@@ -228,23 +258,28 @@ async fn plugins_remove_deletes_the_folder_once_the_editor_answers_remove() {
 #[tokio::test]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn title_names_the_threads_saved_conversation() {
-    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        prompt(&cx, &sid, "/title too early").await?;
-        harness
-            .store
-            .save_transcript(
-                RESERVED_ID,
-                &[Message::user("fix the bridge")],
-                "openai:alpha",
-                &harness.dir.0.to_string_lossy(),
-            )
-            .await
-            .map_err(|e| util::internal_error(e.to_string()))?;
-        prompt(&cx, &sid, "/title  Bridge   rewrite").await?;
-        prompt(&cx, &sid, "/title").await?;
-        Ok(())
-    })
+    let ((), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &sid, "/title too early").await?;
+            harness
+                .store
+                .save_transcript(
+                    RESERVED_ID,
+                    &[Message::user("fix the bridge")],
+                    "openai:alpha",
+                    &harness.dir.0.to_string_lossy(),
+                )
+                .await
+                .map_err(|e| util::internal_error(e.to_string()))?;
+            prompt(&cx, &sid, "/title  Bridge   rewrite").await?;
+            prompt(&cx, &sid, "/title").await?;
+            Ok(())
+        },
+    )
     .await;
     let titled = harness.store.session_meta(RESERVED_ID).await.unwrap();
     assert_eq!(titled.title.as_deref(), Some("Bridge rewrite"));
@@ -267,23 +302,28 @@ async fn title_names_the_threads_saved_conversation() {
 #[tokio::test]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn archive_puts_the_threads_conversation_away_and_moves_the_thread_on() {
-    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        prompt(&cx, &sid, "/archive").await?;
-        harness
-            .store
-            .save_transcript(
-                RESERVED_ID,
-                &[Message::user("fix the bridge")],
-                "openai:alpha",
-                &harness.dir.0.to_string_lossy(),
-            )
-            .await
-            .map_err(|e| util::internal_error(e.to_string()))?;
-        prompt(&cx, &sid, "/archive").await?;
-        prompt(&cx, &sid, "hello").await?;
-        Ok(())
-    })
+    let ((), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &sid, "/archive").await?;
+            harness
+                .store
+                .save_transcript(
+                    RESERVED_ID,
+                    &[Message::user("fix the bridge")],
+                    "openai:alpha",
+                    &harness.dir.0.to_string_lossy(),
+                )
+                .await
+                .map_err(|e| util::internal_error(e.to_string()))?;
+            prompt(&cx, &sid, "/archive").await?;
+            prompt(&cx, &sid, "hello").await?;
+            Ok(())
+        },
+    )
     .await;
     let kept = harness.store.session_meta(RESERVED_ID).await.unwrap();
     assert!(kept.archived, "kept, and put away");
@@ -317,24 +357,29 @@ async fn archive_puts_the_threads_conversation_away_and_moves_the_thread_on() {
 #[tokio::test]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn resume_list_leaves_archived_out_and_archived_lists_them_alone() {
-    let ((kept, away), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let a = initialize_and_open(&cx, &harness.dir.0).await?;
-        let kept = saved_session(harness).await?;
-        let away = saved_session(harness).await?;
-        agent::sessions::archive(harness.store.as_ref(), &away, true, false).await;
-        // The agent's load takes an archived session out of the archive and
-        // says so (tested in the session layer); the fake answers as it would.
-        harness
-            .seen
-            .lock()
-            .unwrap()
-            .restores
-            .insert(away.clone(), "Restored earlier".to_string());
-        prompt(&cx, &a, "/resume list").await?;
-        prompt(&cx, &a, "/resume --archived").await?;
-        prompt(&cx, &a, &format!("/resume load {away}")).await?;
-        Ok((kept, away))
-    })
+    let ((kept, away), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let a = initialize_and_open(&cx, &harness.dir.0).await?;
+            let kept = saved_session(harness).await?;
+            let away = saved_session(harness).await?;
+            agent::sessions::archive(harness.store.as_ref(), &away, true, false).await;
+            // The agent's load takes an archived session out of the archive and
+            // says so (tested in the session layer); the fake answers as it would.
+            harness
+                .seen
+                .lock()
+                .unwrap()
+                .restores
+                .insert(away.clone(), "Restored earlier".to_string());
+            prompt(&cx, &a, "/resume list").await?;
+            prompt(&cx, &a, "/resume --archived").await?;
+            prompt(&cx, &a, &format!("/resume load {away}")).await?;
+            Ok((kept, away))
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     let said = agent_messages(&client);
@@ -357,15 +402,20 @@ async fn resume_list_leaves_archived_out_and_archived_lists_them_alone() {
 #[tokio::test]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn resume_list_puts_pinned_sessions_first_and_marks_them() {
-    let ((oldest, newest), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let a = initialize_and_open(&cx, &harness.dir.0).await?;
-        let oldest = saved_session(harness).await?;
-        let newest = saved_session(harness).await?;
-        prompt(&cx, &a, "/resume list").await?;
-        agent::sessions::pin(harness.store.as_ref(), &oldest, true).await;
-        prompt(&cx, &a, "/resume list").await?;
-        Ok((oldest, newest))
-    })
+    let ((oldest, newest), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let a = initialize_and_open(&cx, &harness.dir.0).await?;
+            let oldest = saved_session(harness).await?;
+            let newest = saved_session(harness).await?;
+            prompt(&cx, &a, "/resume list").await?;
+            agent::sessions::pin(harness.store.as_ref(), &oldest, true).await;
+            prompt(&cx, &a, "/resume list").await?;
+            Ok((oldest, newest))
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     let said = agent_messages(&client);
@@ -394,21 +444,26 @@ async fn resume_list_puts_pinned_sessions_first_and_marks_them() {
 async fn resume_delete_asks_and_deletes_only_on_delete() {
     // A question the editor closes unanswered keeps the session too.
     for (answer, deleted) in [("delete", true), ("keep", false), ("cancelled", false)] {
-        let ((), harness) = run(answer, Some("openai:alpha"), async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-            harness
-                .store
-                .save_transcript(
-                    "20250101-000000-old",
-                    &[Message::user("old")],
-                    "openai:alpha",
-                    &harness.dir.0.to_string_lossy(),
-                )
-                .await
-                .map_err(|e| util::internal_error(e.to_string()))?;
-            prompt(&cx, &sid, "/resume delete 20250101-000000-old").await?;
-            Ok(())
-        })
+        let ((), harness) = run(
+            Script::new(),
+            answer,
+            Some("openai:alpha"),
+            async |cx, harness| {
+                let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+                harness
+                    .store
+                    .save_transcript(
+                        "20250101-000000-old",
+                        &[Message::user("old")],
+                        "openai:alpha",
+                        &harness.dir.0.to_string_lossy(),
+                    )
+                    .await
+                    .map_err(|e| util::internal_error(e.to_string()))?;
+                prompt(&cx, &sid, "/resume delete 20250101-000000-old").await?;
+                Ok(())
+            },
+        )
         .await;
         assert_eq!(
             harness

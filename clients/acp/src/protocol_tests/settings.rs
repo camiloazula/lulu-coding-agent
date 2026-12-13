@@ -15,8 +15,11 @@ fn mode_value(options: &[SessionConfigOption]) -> serde_json::Value {
 #[tokio::test]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn effort_on_one_session_is_where_a_new_session_starts() {
-    let ((a_options, b_options), harness) =
-        run("allow", Some("openai:alpha"), async |cx, harness| {
+    let ((a_options, b_options), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
             let a = initialize_and_open(&cx, &harness.dir.0).await?;
             let a_options = cx
                 .send_request(SetSessionConfigOptionRequest::new(
@@ -42,8 +45,9 @@ async fn effort_on_one_session_is_where_a_new_session_starts() {
                 .await?
                 .config_options;
             Ok((a_options, b_options))
-        })
-        .await;
+        },
+    )
+    .await;
     assert_eq!(option_value(&a_options, "effort"), "high");
     assert_eq!(option_value(&b_options, "effort"), "xhigh");
     assert_eq!(
@@ -110,31 +114,32 @@ fn advertised_skills(client: &ClientSide) -> Vec<String> {
 #[tokio::test]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_profile_on_one_session_is_where_a_new_session_starts() {
-    let ((a_options, b_options), harness) = run("allow", None, async |cx, harness| {
-        let a = initialize_and_open(&cx, &harness.dir.0).await?;
-        let a_options = cx
-            .send_request(SetSessionConfigOptionRequest::new(a, "profile", "claude"))
-            .block_task()
-            .await?
-            .config_options;
-        let b = cx
-            .send_request(NewSessionRequest::new(harness.dir.0.clone()))
-            .block_task()
-            .await?
-            .session_id;
-        let b_options = cx
-            .send_request(SetSessionConfigOptionRequest::new(
-                b.clone(),
-                "mode",
-                "manual",
-            ))
-            .block_task()
-            .await?
-            .config_options;
-        prompt(&cx, &b, "/profile Codex").await?;
-        Ok((a_options, b_options))
-    })
-    .await;
+    let ((a_options, b_options), harness) =
+        run(Script::new(), "allow", None, async |cx, harness| {
+            let a = initialize_and_open(&cx, &harness.dir.0).await?;
+            let a_options = cx
+                .send_request(SetSessionConfigOptionRequest::new(a, "profile", "claude"))
+                .block_task()
+                .await?
+                .config_options;
+            let b = cx
+                .send_request(NewSessionRequest::new(harness.dir.0.clone()))
+                .block_task()
+                .await?
+                .session_id;
+            let b_options = cx
+                .send_request(SetSessionConfigOptionRequest::new(
+                    b.clone(),
+                    "mode",
+                    "manual",
+                ))
+                .block_task()
+                .await?
+                .config_options;
+            prompt(&cx, &b, "/profile Codex").await?;
+            Ok((a_options, b_options))
+        })
+        .await;
     assert_eq!(option_value(&a_options, "profile"), "claude");
     assert_eq!(option_value(&b_options, "profile"), "claude");
     let seen = harness.seen.lock().unwrap();
@@ -166,14 +171,19 @@ async fn a_profile_on_one_session_is_where_a_new_session_starts() {
 
 #[tokio::test]
 async fn config_options_change_the_agent_and_answer_with_the_refreshed_set() {
-    let (options, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        let response = cx
-            .send_request(SetSessionConfigOptionRequest::new(sid, "mode", "bypass"))
-            .block_task()
-            .await?;
-        Ok(response.config_options)
-    })
+    let (options, harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let response = cx
+                .send_request(SetSessionConfigOptionRequest::new(sid, "mode", "bypass"))
+                .block_task()
+                .await?;
+            Ok(response.config_options)
+        },
+    )
     .await;
     assert_eq!(mode_value(&options), "bypass");
     assert_eq!(
@@ -190,8 +200,11 @@ async fn config_options_change_the_agent_and_answer_with_the_refreshed_set() {
 #[tokio::test]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn bypass_on_one_session_is_where_a_new_session_starts() {
-    let ((a_options, b_options), harness) =
-        run("allow", Some("openai:alpha"), async |cx, harness| {
+    let ((a_options, b_options), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
             let a = initialize_and_open(&cx, &harness.dir.0).await?;
             cx.send_request(SetSessionModeRequest::new(a.clone(), "bypass"))
                 .block_task()
@@ -224,8 +237,9 @@ async fn bypass_on_one_session_is_where_a_new_session_starts() {
                 .await?
                 .config_options;
             Ok((a_options, b_options))
-        })
-        .await;
+        },
+    )
+    .await;
     assert_eq!(mode_value(&a_options), "bypass");
     assert_eq!(mode_value(&b_options), "manual");
     assert_eq!(
@@ -267,18 +281,23 @@ async fn bypass_on_one_session_is_where_a_new_session_starts() {
 /// so its mode picker follows.
 #[tokio::test]
 async fn the_permissions_command_announces_the_new_mode() {
-    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        cx.send_request(PromptRequest::new(
-            sid,
-            vec![ContentBlock::Text(TextContent::new(
-                "/permissions auto".to_string(),
-            ))],
-        ))
-        .block_task()
-        .await?;
-        Ok(())
-    })
+    let ((), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            cx.send_request(PromptRequest::new(
+                sid,
+                vec![ContentBlock::Text(TextContent::new(
+                    "/permissions auto".to_string(),
+                ))],
+            ))
+            .block_task()
+            .await?;
+            Ok(())
+        },
+    )
     .await;
     assert_eq!(
         harness.seen.lock().unwrap().settings,
@@ -314,8 +333,8 @@ fn announced_modes(client: &ClientSide) -> Vec<String> {
 #[tokio::test]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn opening_or_loading_another_thread_keeps_a_threads_stricter_mode() {
-    let (saved, harness) = run_in(
-        "bypass",
+    let (saved, harness) = run(
+        Script::new().default_mode("bypass"),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
@@ -382,32 +401,37 @@ async fn opening_or_loading_another_thread_keeps_a_threads_stricter_mode() {
 #[tokio::test]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn loading_or_clearing_a_threads_session_announces_the_default() {
-    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let b = initialize_and_open(&cx, &harness.dir.0).await?;
-        let a = cx
-            .send_request(NewSessionRequest::new(harness.dir.0.clone()))
-            .block_task()
-            .await?
-            .session_id;
-        let saved = saved_session(harness).await?;
-        cx.send_request(SetSessionModeRequest::new(a.clone(), "bypass"))
-            .block_task()
-            .await?;
-        cx.send_request(SetSessionModeRequest::new(b.clone(), "manual"))
-            .block_task()
-            .await?;
-        prompt(&cx, &a, &format!("/session load {saved}")).await?;
-        prompt(&cx, &a, "run it").await?;
-        cx.send_request(SetSessionModeRequest::new(a.clone(), "bypass"))
-            .block_task()
-            .await?;
-        cx.send_request(SetSessionModeRequest::new(b, "manual"))
-            .block_task()
-            .await?;
-        prompt(&cx, &a, "/clear").await?;
-        prompt(&cx, &a, "run it").await?;
-        Ok(())
-    })
+    let ((), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let b = initialize_and_open(&cx, &harness.dir.0).await?;
+            let a = cx
+                .send_request(NewSessionRequest::new(harness.dir.0.clone()))
+                .block_task()
+                .await?
+                .session_id;
+            let saved = saved_session(harness).await?;
+            cx.send_request(SetSessionModeRequest::new(a.clone(), "bypass"))
+                .block_task()
+                .await?;
+            cx.send_request(SetSessionModeRequest::new(b.clone(), "manual"))
+                .block_task()
+                .await?;
+            prompt(&cx, &a, &format!("/session load {saved}")).await?;
+            prompt(&cx, &a, "run it").await?;
+            cx.send_request(SetSessionModeRequest::new(a.clone(), "bypass"))
+                .block_task()
+                .await?;
+            cx.send_request(SetSessionModeRequest::new(b, "manual"))
+                .block_task()
+                .await?;
+            prompt(&cx, &a, "/clear").await?;
+            prompt(&cx, &a, "run it").await?;
+            Ok(())
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     assert_eq!(
@@ -432,12 +456,17 @@ async fn loading_or_clearing_a_threads_session_announces_the_default() {
 #[tokio::test]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn loading_a_session_ends_the_conversation_the_thread_left() {
-    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let a = initialize_and_open(&cx, &harness.dir.0).await?;
-        let saved = saved_session(harness).await?;
-        prompt(&cx, &a, &format!("/session load {saved}")).await?;
-        Ok(())
-    })
+    let ((), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let a = initialize_and_open(&cx, &harness.dir.0).await?;
+            let saved = saved_session(harness).await?;
+            prompt(&cx, &a, &format!("/session load {saved}")).await?;
+            Ok(())
+        },
+    )
     .await;
     let seen = harness.seen.lock().unwrap();
     assert_eq!(
@@ -453,12 +482,17 @@ async fn loading_a_session_ends_the_conversation_the_thread_left() {
 #[tokio::test]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn loading_a_session_says_it_shows_the_words_only() {
-    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let a = initialize_and_open(&cx, &harness.dir.0).await?;
-        let saved = saved_session(harness).await?;
-        prompt(&cx, &a, &format!("/session load {saved}")).await?;
-        Ok(())
-    })
+    let ((), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let a = initialize_and_open(&cx, &harness.dir.0).await?;
+            let saved = saved_session(harness).await?;
+            prompt(&cx, &a, &format!("/session load {saved}")).await?;
+            Ok(())
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     assert!(

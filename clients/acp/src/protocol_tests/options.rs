@@ -65,8 +65,8 @@ async fn serve_model_list(id: &'static str) -> String {
 #[tokio::test]
 async fn every_named_providers_models_are_offered_and_a_switch_is_saved_without_keys() {
     let ((advertised, after), harness) = run_with(
+        Script::new(),
         named_providers_config().await,
-        "manual",
         "allow",
         Some("Groq:llama-3.3-70b"),
         async |cx, harness| {
@@ -155,8 +155,8 @@ fn option_ids(options: &[SessionConfigOption]) -> Vec<String> {
 #[tokio::test]
 async fn thinking_is_its_own_option_where_the_engine_has_a_switch() {
     let (options, harness) = run_with(
+        Script::new(),
         llamacpp_config(),
-        "manual",
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
@@ -209,21 +209,26 @@ async fn thinking_is_its_own_option_where_the_engine_has_a_switch() {
 /// instead of picking a level, and `/settings` shows only the effort.
 #[tokio::test]
 async fn thinking_is_refused_where_the_engine_has_no_switch() {
-    let (refusal, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        let refusal = cx
-            .send_request(SetSessionConfigOptionRequest::new(
-                sid.clone(),
-                "thinking",
-                "off",
-            ))
-            .block_task()
-            .await;
-        prompt(&cx, &sid, "/thinking off").await?;
-        prompt(&cx, &sid, "/thinking").await?;
-        prompt(&cx, &sid, "/settings").await?;
-        Ok(refusal.is_err())
-    })
+    let (refusal, harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let refusal = cx
+                .send_request(SetSessionConfigOptionRequest::new(
+                    sid.clone(),
+                    "thinking",
+                    "off",
+                ))
+                .block_task()
+                .await;
+            prompt(&cx, &sid, "/thinking off").await?;
+            prompt(&cx, &sid, "/thinking").await?;
+            prompt(&cx, &sid, "/settings").await?;
+            Ok(refusal.is_err())
+        },
+    )
     .await;
     assert!(refusal, "the option is refused");
     assert!(
@@ -258,8 +263,8 @@ async fn settings_shows_no_effort_for_a_provider_without_effort_levels() {
     cfg.providers
         .insert(ProviderName::new("Stray").unwrap(), provider);
     let ((), harness) = run_with(
+        Script::new(),
         cfg,
-        "manual",
         "allow",
         Some("Stray:alpha"),
         async |cx, harness| {
@@ -317,8 +322,8 @@ async fn the_thinking_option_is_announced_when_a_detected_engine_lands() {
     cfg.providers.insert(ProviderName::openai(), provider);
     let detect_at = base_url.clone();
     let ((before, after_repeat), harness) = run_with(
+        Script::new(),
         cfg,
-        "manual",
         "allow",
         Some("openai:alpha"),
         async move |cx, harness| {
@@ -379,8 +384,8 @@ async fn the_thinking_option_is_announced_when_a_detected_engine_lands() {
 #[tokio::test]
 async fn thinking_saves_the_default() {
     let (config_file, harness) = run_with(
+        Script::new(),
         llamacpp_config(),
-        "manual",
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
@@ -424,25 +429,30 @@ async fn a_save_waiting_for_the_config_lock_does_not_stall_the_runtime() {
             }
         })
     };
-    let ((), _harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        // Another process is saving: the lock is held for a while, then freed.
-        let lock = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(agent::config::lock_path(&harness.dir.0.join("config.yaml")))
-            .expect("the lock file opens");
-        lock.lock().expect("the lock is free");
-        let release = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(800));
-            drop(lock);
-        });
-        prompt(&cx, &sid, "/mode bypass").await?;
-        release.join().expect("the lock holder ends");
-        Ok(())
-    })
+    let ((), _harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            // Another process is saving: the lock is held for a while, then freed.
+            let lock = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .open(agent::config::lock_path(&harness.dir.0.join("config.yaml")))
+                .expect("the lock file opens");
+            lock.lock().expect("the lock is free");
+            let release = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(800));
+                drop(lock);
+            });
+            prompt(&cx, &sid, "/mode bypass").await?;
+            release.join().expect("the lock holder ends");
+            Ok(())
+        },
+    )
     .await;
     // Let the ticker take its turn after the save, so a stall shows in its gaps.
     tokio::time::sleep(Duration::from_millis(60)).await;
@@ -472,8 +482,8 @@ fn omlx_config() -> Config {
 #[tokio::test]
 async fn effort_is_not_offered_where_the_engine_ignores_it() {
     let (options, harness) = run_with(
+        Script::new(),
         omlx_config(),
-        "manual",
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
@@ -541,8 +551,8 @@ async fn effort_options_are_the_models_published_levels() {
         vec!["low", "medium", "xhigh"],
     );
     let (options, harness) = run_with(
+        Script::new(),
         cfg,
-        "manual",
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
@@ -603,8 +613,8 @@ async fn effort_is_not_offered_where_lulu_cannot_back_it() {
         provider.effort_levels = None;
     }
     let (options, harness) = run_with(
+        Script::new(),
         cfg,
-        "manual",
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {

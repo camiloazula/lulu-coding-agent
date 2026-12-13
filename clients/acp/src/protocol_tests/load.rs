@@ -9,89 +9,94 @@ use super::*;
 #[tokio::test]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_reopened_session_shows_a_held_call_as_held() {
-    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        use agent::turn::trace::RecordWriter;
-        let cwd = harness.dir.0.clone();
-        let refusal = agent::capabilities_core::error_envelope("repeated call: not run again");
-        let call = |id: &str, path: &str| Part::ToolCall {
-            id: id.into(),
-            name: "read".into(),
-            args: json!({ "path": path }),
-        };
-        let result = |id: &str| Part::ToolResult {
-            call_id: id.into(),
-            content: refusal.clone().into(),
-        };
-        let messages = vec![
-            Message::user("read it again"),
-            Message::new(
-                Role::Assistant,
-                vec![call("held", "a.rs"), call("failed", "b.rs")],
-            ),
-            Message::new(Role::User, vec![result("held"), result("failed")]),
-            Message::new(
-                Role::Assistant,
-                vec![Part::Text {
-                    content: "Done.".into(),
-                }],
-            ),
-        ];
-        // The record the run wrote of that turn: the first call held back.
-        let mut turn = agent::turn::Transcript::new();
-        turn.begin(Some(agent::turn::UserMessage {
-            text: "read it again".to_string(),
-            verb_len: None,
-        }));
-        for (id, path, held) in [
-            ("held", "a.rs", Some(agent::Held::Repeated)),
-            ("failed", "b.rs", None),
-        ] {
-            let args = json!({ "path": path });
-            turn.apply(&AgentEvent::ToolStart {
-                label: agent::capabilities_core::tool_label("read", &args),
-                name: "read".to_string(),
-                args,
-                call_id: id.to_string(),
+    let ((), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            use agent::turn::trace::RecordWriter;
+            let cwd = harness.dir.0.clone();
+            let refusal = agent::capabilities_core::error_envelope("repeated call: not run again");
+            let call = |id: &str, path: &str| Part::ToolCall {
+                id: id.into(),
+                name: "read".into(),
+                args: json!({ "path": path }),
+            };
+            let result = |id: &str| Part::ToolResult {
+                call_id: id.into(),
+                content: refusal.clone().into(),
+            };
+            let messages = vec![
+                Message::user("read it again"),
+                Message::new(
+                    Role::Assistant,
+                    vec![call("held", "a.rs"), call("failed", "b.rs")],
+                ),
+                Message::new(Role::User, vec![result("held"), result("failed")]),
+                Message::new(
+                    Role::Assistant,
+                    vec![Part::Text {
+                        content: "Done.".into(),
+                    }],
+                ),
+            ];
+            // The record the run wrote of that turn: the first call held back.
+            let mut turn = agent::turn::Transcript::new();
+            turn.begin(Some(agent::turn::UserMessage {
+                text: "read it again".to_string(),
+                verb_len: None,
+            }));
+            for (id, path, held) in [
+                ("held", "a.rs", Some(agent::Held::Repeated)),
+                ("failed", "b.rs", None),
+            ] {
+                let args = json!({ "path": path });
+                turn.apply(&AgentEvent::ToolStart {
+                    label: agent::capabilities_core::tool_label("read", &args),
+                    name: "read".to_string(),
+                    args,
+                    call_id: id.to_string(),
+                });
+                turn.apply(&AgentEvent::ToolEnd {
+                    call_id: id.to_string(),
+                    result: refusal.clone(),
+                    held,
+                });
+            }
+            turn.apply(&AgentEvent::TextDelta {
+                data: "Done.".to_string(),
             });
-            turn.apply(&AgentEvent::ToolEnd {
-                call_id: id.to_string(),
-                result: refusal.clone(),
-                held,
+            turn.apply(&AgentEvent::Done {
+                input_tokens: 1,
+                output_tokens: 1,
             });
-        }
-        turn.apply(&AgentEvent::TextDelta {
-            data: "Done.".to_string(),
-        });
-        turn.apply(&AgentEvent::Done {
-            input_tokens: 1,
-            output_tokens: 1,
-        });
-        turn.apply(&AgentEvent::TurnIdle);
-        let lines = RecordWriter::new(None).turn_lines(&turn, 0, "r1");
-        assert!(!lines.is_empty(), "the turn is recorded");
-        let id = harness
-            .store
-            .reserve_session_id(&cwd)
-            .await
-            .map_err(|e| util::internal_error(e.to_string()))?;
-        harness
-            .store
-            .save_transcript(&id, &messages, "openai:alpha", &cwd.to_string_lossy())
-            .await
-            .map_err(|e| util::internal_error(e.to_string()))?;
-        harness
-            .store
-            .append_trace(&id, lines)
-            .await
-            .map_err(|e| util::internal_error(e.to_string()))?;
-        cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
-            .block_task()
-            .await?;
-        cx.send_request(LoadSessionRequest::new(id, cwd))
-            .block_task()
-            .await?;
-        Ok(())
-    })
+            turn.apply(&AgentEvent::TurnIdle);
+            let lines = RecordWriter::new(None).turn_lines(&turn, 0, "r1");
+            assert!(!lines.is_empty(), "the turn is recorded");
+            let id = harness
+                .store
+                .reserve_session_id(&cwd)
+                .await
+                .map_err(|e| util::internal_error(e.to_string()))?;
+            harness
+                .store
+                .save_transcript(&id, &messages, "openai:alpha", &cwd.to_string_lossy())
+                .await
+                .map_err(|e| util::internal_error(e.to_string()))?;
+            harness
+                .store
+                .append_trace(&id, lines)
+                .await
+                .map_err(|e| util::internal_error(e.to_string()))?;
+            cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
+                .block_task()
+                .await?;
+            cx.send_request(LoadSessionRequest::new(id, cwd))
+                .block_task()
+                .await?;
+            Ok(())
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     let ends: HashMap<_, _> = call_ends(&client).into_iter().collect();
@@ -119,71 +124,76 @@ async fn a_reopened_session_shows_a_held_call_as_held() {
 #[tokio::test]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_reopened_session_replays_its_recorded_steps_as_calls() {
-    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        use agent::turn::trace::RecordWriter;
-        let cwd = harness.dir.0.clone();
-        let mut turn = agent::turn::Transcript::new();
-        turn.begin(Some(agent::turn::UserMessage {
-            text: "read both".to_string(),
-            verb_len: None,
-        }));
-        for (path, result) in [
-            ("a.rs", json!({ "code": "ok", "summary": "FILE a.rs" })),
-            ("b.rs", json!({ "code": "error", "error": "no such file" })),
-        ] {
-            let args = json!({ "path": path });
-            // The model gave both calls one id; the replay must not.
-            turn.apply(&AgentEvent::ToolStart {
-                label: agent::capabilities_core::tool_label("read", &args),
-                name: "read".to_string(),
-                args,
-                call_id: "call_0".to_string(),
+    let ((), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            use agent::turn::trace::RecordWriter;
+            let cwd = harness.dir.0.clone();
+            let mut turn = agent::turn::Transcript::new();
+            turn.begin(Some(agent::turn::UserMessage {
+                text: "read both".to_string(),
+                verb_len: None,
+            }));
+            for (path, result) in [
+                ("a.rs", json!({ "code": "ok", "summary": "FILE a.rs" })),
+                ("b.rs", json!({ "code": "error", "error": "no such file" })),
+            ] {
+                let args = json!({ "path": path });
+                // The model gave both calls one id; the replay must not.
+                turn.apply(&AgentEvent::ToolStart {
+                    label: agent::capabilities_core::tool_label("read", &args),
+                    name: "read".to_string(),
+                    args,
+                    call_id: "call_0".to_string(),
+                });
+                turn.apply(&AgentEvent::ToolEnd {
+                    call_id: "call_0".to_string(),
+                    result: result.to_string(),
+                    held: None,
+                });
+            }
+            turn.apply(&AgentEvent::TextDelta {
+                data: "One of them.".to_string(),
             });
-            turn.apply(&AgentEvent::ToolEnd {
-                call_id: "call_0".to_string(),
-                result: result.to_string(),
-                held: None,
+            turn.apply(&AgentEvent::Done {
+                input_tokens: 1,
+                output_tokens: 1,
             });
-        }
-        turn.apply(&AgentEvent::TextDelta {
-            data: "One of them.".to_string(),
-        });
-        turn.apply(&AgentEvent::Done {
-            input_tokens: 1,
-            output_tokens: 1,
-        });
-        turn.apply(&AgentEvent::TurnIdle);
-        let lines = RecordWriter::new(None).turn_lines(&turn, 0, "r1");
-        let mut messages = vec![
-            Message::user("read both"),
-            Message::assistant_text("One of them."),
-        ];
-        for message in &mut messages {
-            message.run_id = Some("r1".into());
-        }
-        let id = harness
-            .store
-            .reserve_session_id(&cwd)
-            .await
-            .map_err(|e| util::internal_error(e.to_string()))?;
-        harness
-            .store
-            .save_transcript(&id, &messages, "openai:alpha", &cwd.to_string_lossy())
-            .await
-            .map_err(|e| util::internal_error(e.to_string()))?;
-        harness
-            .store
-            .append_trace(&id, lines)
-            .await
-            .map_err(|e| util::internal_error(e.to_string()))?;
-        cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
-            .block_task()
-            .await?;
-        cx.send_request(LoadSessionRequest::new(id, cwd))
-            .block_task()
-            .await?;
-        Ok(())
-    })
+            turn.apply(&AgentEvent::TurnIdle);
+            let lines = RecordWriter::new(None).turn_lines(&turn, 0, "r1");
+            let mut messages = vec![
+                Message::user("read both"),
+                Message::assistant_text("One of them."),
+            ];
+            for message in &mut messages {
+                message.run_id = Some("r1".into());
+            }
+            let id = harness
+                .store
+                .reserve_session_id(&cwd)
+                .await
+                .map_err(|e| util::internal_error(e.to_string()))?;
+            harness
+                .store
+                .save_transcript(&id, &messages, "openai:alpha", &cwd.to_string_lossy())
+                .await
+                .map_err(|e| util::internal_error(e.to_string()))?;
+            harness
+                .store
+                .append_trace(&id, lines)
+                .await
+                .map_err(|e| util::internal_error(e.to_string()))?;
+            cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
+                .block_task()
+                .await?;
+            cx.send_request(LoadSessionRequest::new(id, cwd))
+                .block_task()
+                .await?;
+            Ok(())
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     let shown: Vec<&str> = update_kinds(&client.updates)
@@ -230,41 +240,46 @@ async fn a_reopened_session_replays_its_recorded_steps_as_calls() {
 #[tokio::test]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_saved_session_is_listed_and_reopens_with_its_transcript() {
-    let (listed, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let cwd = harness.dir.0.clone();
-        let messages = vec![
-            Message::user("what does add return?"),
-            Message::new(
-                Role::Assistant,
-                vec![Part::Text {
-                    content: "42".into(),
-                }],
-            ),
-        ];
-        let id = harness
-            .store
-            .reserve_session_id(&cwd)
-            .await
-            .map_err(|e| util::internal_error(e.to_string()))?;
-        harness
-            .store
-            .save_transcript(&id, &messages, "openai:alpha", &cwd.to_string_lossy())
-            .await
-            .map_err(|e| util::internal_error(e.to_string()))?;
-        cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
-            .block_task()
-            .await?;
-        let listed = cx
-            .send_request(ListSessionsRequest::new().cwd(cwd.clone()))
-            .block_task()
-            .await?;
-        let loaded = cx
-            .send_request(LoadSessionRequest::new(id.clone(), cwd))
-            .block_task()
-            .await?;
-        assert!(loaded.config_options.is_some());
-        Ok((listed, id))
-    })
+    let (listed, harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let cwd = harness.dir.0.clone();
+            let messages = vec![
+                Message::user("what does add return?"),
+                Message::new(
+                    Role::Assistant,
+                    vec![Part::Text {
+                        content: "42".into(),
+                    }],
+                ),
+            ];
+            let id = harness
+                .store
+                .reserve_session_id(&cwd)
+                .await
+                .map_err(|e| util::internal_error(e.to_string()))?;
+            harness
+                .store
+                .save_transcript(&id, &messages, "openai:alpha", &cwd.to_string_lossy())
+                .await
+                .map_err(|e| util::internal_error(e.to_string()))?;
+            cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
+                .block_task()
+                .await?;
+            let listed = cx
+                .send_request(ListSessionsRequest::new().cwd(cwd.clone()))
+                .block_task()
+                .await?;
+            let loaded = cx
+                .send_request(LoadSessionRequest::new(id.clone(), cwd))
+                .block_task()
+                .await?;
+            assert!(loaded.config_options.is_some());
+            Ok((listed, id))
+        },
+    )
     .await;
     let (listed, id) = listed;
     assert_eq!(listed.sessions.len(), 1);
@@ -301,23 +316,28 @@ async fn a_saved_session_is_listed_and_reopens_with_its_transcript() {
 /// takes it out of the archive, and is told in the agent's words.
 #[tokio::test]
 async fn reopening_an_archived_session_says_it_was_restored() {
-    let (id, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let id = saved_session(harness).await?;
-        agent::sessions::archive(harness.store.as_ref(), &id, true, false).await;
-        harness
-            .seen
-            .lock()
-            .unwrap()
-            .restores
-            .insert(id.clone(), "Restored earlier".to_string());
-        cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
-            .block_task()
-            .await?;
-        cx.send_request(LoadSessionRequest::new(id.clone(), harness.dir.0.clone()))
-            .block_task()
-            .await?;
-        Ok(id)
-    })
+    let (id, harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let id = saved_session(harness).await?;
+            agent::sessions::archive(harness.store.as_ref(), &id, true, false).await;
+            harness
+                .seen
+                .lock()
+                .unwrap()
+                .restores
+                .insert(id.clone(), "Restored earlier".to_string());
+            cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
+                .block_task()
+                .await?;
+            cx.send_request(LoadSessionRequest::new(id.clone(), harness.dir.0.clone()))
+                .block_task()
+                .await?;
+            Ok(id)
+        },
+    )
     .await;
     assert_eq!(harness.seen.lock().unwrap().loaded, [id]);
     let client = harness.client.lock().unwrap();
@@ -330,21 +350,26 @@ async fn reopening_an_archived_session_says_it_was_restored() {
 
 #[tokio::test]
 async fn an_unknown_session_reopens_empty_under_its_id() {
-    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
+    let ((), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
+                .block_task()
+                .await?;
+            cx.send_request(LoadSessionRequest::new("lulu-1", harness.dir.0.clone()))
+                .block_task()
+                .await?;
+            cx.send_request(PromptRequest::new(
+                "lulu-1",
+                vec![ContentBlock::Text(TextContent::new("hello".to_string()))],
+            ))
             .block_task()
             .await?;
-        cx.send_request(LoadSessionRequest::new("lulu-1", harness.dir.0.clone()))
-            .block_task()
-            .await?;
-        cx.send_request(PromptRequest::new(
-            "lulu-1",
-            vec![ContentBlock::Text(TextContent::new("hello".to_string()))],
-        ))
-        .block_task()
-        .await?;
-        Ok(())
-    })
+            Ok(())
+        },
+    )
     .await;
     let seen = harness.seen.lock().unwrap();
     assert!(seen.loaded.is_empty(), "nothing is saved to load");
@@ -393,14 +418,18 @@ async fn a_loaded_session_saved_under_no_known_folder_uses_the_requests() {
 /// edited `src/a.rs`, and the folder the load request named.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn loaded_diff_paths(saved_in: &'static str) -> (Vec<PathBuf>, PathBuf) {
-    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let cwd = harness.dir.0.clone();
-        let call = Part::ToolCall {
-            id: "c1".into(),
-            name: "edit".into(),
-            args: json!({ "path": "src/a.rs" }),
-        };
-        let result = Part::ToolResult {
+    let ((), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let cwd = harness.dir.0.clone();
+            let call = Part::ToolCall {
+                id: "c1".into(),
+                name: "edit".into(),
+                args: json!({ "path": "src/a.rs" }),
+            };
+            let result = Part::ToolResult {
             call_id: "c1".into(),
             content: json!({
                 "code": "ok",
@@ -410,30 +439,31 @@ async fn loaded_diff_paths(saved_in: &'static str) -> (Vec<PathBuf>, PathBuf) {
             .to_string()
             .into(),
         };
-        let messages = vec![
-            Message::user("bump a"),
-            Message::new(Role::Assistant, vec![call]),
-            Message::new(Role::User, vec![result]),
-            Message::assistant_text("Done."),
-        ];
-        let id = harness
-            .store
-            .reserve_session_id(Path::new(saved_in))
-            .await
-            .map_err(|e| util::internal_error(e.to_string()))?;
-        harness
-            .store
-            .save_transcript(&id, &messages, "openai:alpha", saved_in)
-            .await
-            .map_err(|e| util::internal_error(e.to_string()))?;
-        cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
-            .block_task()
-            .await?;
-        cx.send_request(LoadSessionRequest::new(id, cwd))
-            .block_task()
-            .await?;
-        Ok(())
-    })
+            let messages = vec![
+                Message::user("bump a"),
+                Message::new(Role::Assistant, vec![call]),
+                Message::new(Role::User, vec![result]),
+                Message::assistant_text("Done."),
+            ];
+            let id = harness
+                .store
+                .reserve_session_id(Path::new(saved_in))
+                .await
+                .map_err(|e| util::internal_error(e.to_string()))?;
+            harness
+                .store
+                .save_transcript(&id, &messages, "openai:alpha", saved_in)
+                .await
+                .map_err(|e| util::internal_error(e.to_string()))?;
+            cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
+                .block_task()
+                .await?;
+            cx.send_request(LoadSessionRequest::new(id, cwd))
+                .block_task()
+                .await?;
+            Ok(())
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     let paths: Vec<PathBuf> = client

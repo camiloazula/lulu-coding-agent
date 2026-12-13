@@ -7,16 +7,21 @@ use super::*;
 /// thread's folder), a failed run its last 3 lines of output.
 #[tokio::test]
 async fn a_step_ends_with_its_meta_its_diff_or_its_failure() {
-    let (cwd, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        cx.send_request(PromptRequest::new(
-            sid,
-            vec![ContentBlock::Text(TextContent::new(STEPS_PROMPT))],
-        ))
-        .block_task()
-        .await?;
-        Ok(harness.dir.0.clone())
-    })
+    let (cwd, harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            cx.send_request(PromptRequest::new(
+                sid,
+                vec![ContentBlock::Text(TextContent::new(STEPS_PROMPT))],
+            ))
+            .block_task()
+            .await?;
+            Ok(harness.dir.0.clone())
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     let ends = call_ends(&client);
@@ -67,16 +72,21 @@ async fn a_step_ends_with_its_meta_its_diff_or_its_failure() {
 /// the guard's text for the model.
 #[tokio::test]
 async fn a_held_call_ends_completed_with_lulus_notice() {
-    let (_cwd, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        cx.send_request(PromptRequest::new(
-            sid,
-            vec![ContentBlock::Text(TextContent::new(HELD_CALL_PROMPT))],
-        ))
-        .block_task()
-        .await?;
-        Ok(harness.dir.0.clone())
-    })
+    let (_cwd, harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            cx.send_request(PromptRequest::new(
+                sid,
+                vec![ContentBlock::Text(TextContent::new(HELD_CALL_PROMPT))],
+            ))
+            .block_task()
+            .await?;
+            Ok(harness.dir.0.clone())
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     let ends = call_ends(&client);
@@ -100,16 +110,21 @@ async fn a_held_call_ends_completed_with_lulus_notice() {
 /// output.
 #[tokio::test]
 async fn a_held_end_with_no_start_has_no_raw_output() {
-    let (_cwd, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        cx.send_request(PromptRequest::new(
-            sid,
-            vec![ContentBlock::Text(TextContent::new(HELD_END_ONLY_PROMPT))],
-        ))
-        .block_task()
-        .await?;
-        Ok(harness.dir.0.clone())
-    })
+    let (_cwd, harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            cx.send_request(PromptRequest::new(
+                sid,
+                vec![ContentBlock::Text(TextContent::new(HELD_END_ONLY_PROMPT))],
+            ))
+            .block_task()
+            .await?;
+            Ok(harness.dir.0.clone())
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     let ends = call_ends(&client);
@@ -131,16 +146,21 @@ async fn a_held_end_with_no_start_has_no_raw_output() {
 /// code is one meaning for every tool; ACP must not read it as a failure.
 #[tokio::test]
 async fn a_clamped_bash_step_ends_as_a_whole_one_does() {
-    let (_cwd, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        cx.send_request(PromptRequest::new(
-            sid,
-            vec![ContentBlock::Text(TextContent::new(CLAMPED_RUN_PROMPT))],
-        ))
-        .block_task()
-        .await?;
-        Ok(harness.dir.0.clone())
-    })
+    let (_cwd, harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            cx.send_request(PromptRequest::new(
+                sid,
+                vec![ContentBlock::Text(TextContent::new(CLAMPED_RUN_PROMPT))],
+            ))
+            .block_task()
+            .await?;
+            Ok(harness.dir.0.clone())
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     let ends = call_ends(&client);
@@ -169,50 +189,55 @@ async fn a_clamped_bash_step_ends_as_a_whole_one_does() {
 #[tokio::test]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_replayed_step_ends_as_a_live_one() {
-    let (cwd, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let cwd = harness.dir.0.clone();
-        let mut calls = Vec::new();
-        let mut results = Vec::new();
-        for (at, (tool, args, result)) in scripted_steps().into_iter().take(2).enumerate() {
-            calls.push(Part::ToolCall {
-                id: format!("call_{at}"),
-                name: tool.to_string(),
-                args,
-            });
-            results.push(Part::ToolResult {
-                call_id: format!("call_{at}"),
-                content: result.to_string().into(),
-            });
-        }
-        let messages = vec![
-            Message::user("change a"),
-            Message::new(Role::Assistant, calls),
-            Message::new(Role::User, results),
-            Message::new(
-                Role::Assistant,
-                vec![Part::Text {
-                    content: "Done.".into(),
-                }],
-            ),
-        ];
-        let id = harness
-            .store
-            .reserve_session_id(&cwd)
-            .await
-            .map_err(|e| util::internal_error(e.to_string()))?;
-        harness
-            .store
-            .save_transcript(&id, &messages, "openai:alpha", &cwd.to_string_lossy())
-            .await
-            .map_err(|e| util::internal_error(e.to_string()))?;
-        cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
-            .block_task()
-            .await?;
-        cx.send_request(LoadSessionRequest::new(id, cwd.clone()))
-            .block_task()
-            .await?;
-        Ok(cwd)
-    })
+    let (cwd, harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let cwd = harness.dir.0.clone();
+            let mut calls = Vec::new();
+            let mut results = Vec::new();
+            for (at, (tool, args, result)) in scripted_steps().into_iter().take(2).enumerate() {
+                calls.push(Part::ToolCall {
+                    id: format!("call_{at}"),
+                    name: tool.to_string(),
+                    args,
+                });
+                results.push(Part::ToolResult {
+                    call_id: format!("call_{at}"),
+                    content: result.to_string().into(),
+                });
+            }
+            let messages = vec![
+                Message::user("change a"),
+                Message::new(Role::Assistant, calls),
+                Message::new(Role::User, results),
+                Message::new(
+                    Role::Assistant,
+                    vec![Part::Text {
+                        content: "Done.".into(),
+                    }],
+                ),
+            ];
+            let id = harness
+                .store
+                .reserve_session_id(&cwd)
+                .await
+                .map_err(|e| util::internal_error(e.to_string()))?;
+            harness
+                .store
+                .save_transcript(&id, &messages, "openai:alpha", &cwd.to_string_lossy())
+                .await
+                .map_err(|e| util::internal_error(e.to_string()))?;
+            cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
+                .block_task()
+                .await?;
+            cx.send_request(LoadSessionRequest::new(id, cwd.clone()))
+                .block_task()
+                .await?;
+            Ok(cwd)
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     let ends = call_ends(&client);

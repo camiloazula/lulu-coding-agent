@@ -6,10 +6,15 @@ use super::*;
 /// then the agent's commands (§10): every name and alias of each, once.
 #[tokio::test]
 async fn the_advertised_commands_are_the_table_and_the_agents() {
-    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        initialize_and_open(&cx, &harness.dir.0).await?;
-        Ok(())
-    })
+    let ((), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            initialize_and_open(&cx, &harness.dir.0).await?;
+            Ok(())
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     let advertised: Vec<String> = client
@@ -48,11 +53,16 @@ async fn the_advertised_commands_are_the_table_and_the_agents() {
 /// words `/model` and `/status` use (`present::model_fact_rows`).
 #[tokio::test]
 async fn settings_show_the_engine_and_limits_in_the_shared_words() {
-    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        prompt(&cx, &sid, "/settings").await?;
-        Ok(())
-    })
+    let ((), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &sid, "/settings").await?;
+            Ok(())
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     let text = all_agent_text(&client);
@@ -87,13 +97,18 @@ async fn settings_show_the_engine_and_limits_in_the_shared_words() {
 /// no word of the command any more.
 #[tokio::test]
 async fn mode_saves_the_default_under_its_old_name_too() {
-    let (config_file, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        prompt(&cx, &sid, "/mode auto").await?;
-        prompt(&cx, &sid, "/permissions bypass").await?;
-        prompt(&cx, &sid, "/mode auto --save").await?;
-        Ok(harness.dir.0.join("config.yaml"))
-    })
+    let (config_file, harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &sid, "/mode auto").await?;
+            prompt(&cx, &sid, "/permissions bypass").await?;
+            prompt(&cx, &sid, "/mode auto --save").await?;
+            Ok(harness.dir.0.join("config.yaml"))
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     let text = all_agent_text(&client);
@@ -126,13 +141,18 @@ async fn mode_saves_the_default_under_its_old_name_too() {
 #[cfg(all(unix, not(lulu_no_sandbox)))]
 #[tokio::test]
 async fn sandbox_says_its_state_and_saves_a_switch() {
-    let (config_file, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        prompt(&cx, &sid, "/sandbox").await?;
-        prompt(&cx, &sid, "/sandbox network off").await?;
-        prompt(&cx, &sid, "/sandbox sideways").await?;
-        Ok(harness.dir.0.join("config.yaml"))
-    })
+    let (config_file, harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &sid, "/sandbox").await?;
+            prompt(&cx, &sid, "/sandbox network off").await?;
+            prompt(&cx, &sid, "/sandbox sideways").await?;
+            Ok(harness.dir.0.join("config.yaml"))
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     let text = all_agent_text(&client);
@@ -191,9 +211,9 @@ async fn sandbox_off_says_the_other_switches_apply_when_it_is_on() {
         .insert("alpha".to_string(), agent::config::ModelSettings::default());
     cfg.providers.insert(ProviderName::openai(), provider);
     let (config_file, harness) = run_registered(
+        Script::new(),
         cfg,
         Arc::new(registry),
-        "manual",
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
@@ -255,12 +275,17 @@ async fn sandbox_off_says_the_other_switches_apply_when_it_is_on() {
 /// from the thread's own mode, and takes no other argument than `keys`.
 #[tokio::test]
 async fn security_prints_the_page_and_takes_only_the_keys_argument() {
-    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        prompt(&cx, &sid, "/security").await?;
-        prompt(&cx, &sid, "/security now").await?;
-        Ok(())
-    })
+    let ((), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &sid, "/security").await?;
+            prompt(&cx, &sid, "/security now").await?;
+            Ok(())
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     let text = all_agent_text(&client);
@@ -300,23 +325,28 @@ async fn security_prints_the_page_and_takes_only_the_keys_argument() {
 #[tokio::test]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn security_shows_the_threads_own_mode_not_the_saved_default() {
-    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let a = initialize_and_open(&cx, &harness.dir.0).await?;
-        cx.send_request(SetSessionModeRequest::new(a.clone(), "bypass"))
-            .block_task()
-            .await?;
-        let b = cx
-            .send_request(NewSessionRequest::new(harness.dir.0.clone()))
-            .block_task()
-            .await?
-            .session_id;
-        cx.send_request(SetSessionModeRequest::new(b.clone(), "manual"))
-            .block_task()
-            .await?;
-        prompt(&cx, &a, "/security").await?;
-        prompt(&cx, &b, "/security").await?;
-        Ok(())
-    })
+    let ((), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let a = initialize_and_open(&cx, &harness.dir.0).await?;
+            cx.send_request(SetSessionModeRequest::new(a.clone(), "bypass"))
+                .block_task()
+                .await?;
+            let b = cx
+                .send_request(NewSessionRequest::new(harness.dir.0.clone()))
+                .block_task()
+                .await?
+                .session_id;
+            cx.send_request(SetSessionModeRequest::new(b.clone(), "manual"))
+                .block_task()
+                .await?;
+            prompt(&cx, &a, "/security").await?;
+            prompt(&cx, &b, "/security").await?;
+            Ok(())
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     let pages: Vec<String> = agent_messages(&client)
@@ -348,13 +378,18 @@ async fn security_shows_the_threads_own_mode_not_the_saved_default() {
 /// wrong word gets the usage. The Keys table marks the saved choice.
 #[tokio::test]
 async fn security_keys_saves_the_key_store() {
-    let (config_file, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        prompt(&cx, &sid, "/security keys env").await?;
-        prompt(&cx, &sid, "/security").await?;
-        prompt(&cx, &sid, "/security keys memory").await?;
-        Ok(harness.dir.0.join("config.yaml"))
-    })
+    let (config_file, harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &sid, "/security keys env").await?;
+            prompt(&cx, &sid, "/security").await?;
+            prompt(&cx, &sid, "/security keys memory").await?;
+            Ok(harness.dir.0.join("config.yaml"))
+        },
+    )
     .await;
     let text = all_agent_text(&harness.client.lock().unwrap());
     assert!(
@@ -370,12 +405,17 @@ async fn security_keys_saves_the_key_store() {
     let saved = std::fs::read_to_string(&config_file).expect("the setting is saved");
     assert!(saved.contains("key_store: env"), "{saved}");
 
-    let (config_file, _harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        prompt(&cx, &sid, "/security keys env").await?;
-        prompt(&cx, &sid, "/security keys keyring").await?;
-        Ok(harness.dir.0.join("config.yaml"))
-    })
+    let (config_file, _harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &sid, "/security keys env").await?;
+            prompt(&cx, &sid, "/security keys keyring").await?;
+            Ok(harness.dir.0.join("config.yaml"))
+        },
+    )
     .await;
     let saved = std::fs::read_to_string(&config_file).expect("the setting is saved");
     assert!(
@@ -389,15 +429,20 @@ async fn security_keys_saves_the_key_store() {
 /// keyring as the saved choice, and the file is as it was.
 #[tokio::test]
 async fn security_keys_says_when_the_save_fails() {
-    let (file, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        let file = harness.dir.0.join("config.yaml");
-        // A file that does not parse is never written over.
-        std::fs::write(&file, "model: [unclosed\n").expect("break the file");
-        prompt(&cx, &sid, "/security keys env").await?;
-        prompt(&cx, &sid, "/security").await?;
-        Ok(file)
-    })
+    let (file, harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let file = harness.dir.0.join("config.yaml");
+            // A file that does not parse is never written over.
+            std::fs::write(&file, "model: [unclosed\n").expect("break the file");
+            prompt(&cx, &sid, "/security keys env").await?;
+            prompt(&cx, &sid, "/security").await?;
+            Ok(file)
+        },
+    )
     .await;
     let text = all_agent_text(&harness.client.lock().unwrap());
     assert!(

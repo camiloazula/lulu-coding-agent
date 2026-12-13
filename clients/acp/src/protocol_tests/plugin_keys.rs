@@ -6,15 +6,20 @@ use super::*;
 /// state in the skills sheet's words, its folder, and its hooks.
 #[tokio::test]
 async fn plugins_lists_the_sheets_rows_and_a_filter_narrows_them() {
-    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        write_project_plugin(&harness.dir.0, "acp-alpha");
-        write_project_plugin(&harness.dir.0, "acp-beta");
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        prompt(&cx, &sid, "/plugins").await?;
-        prompt(&cx, &sid, "/plugins beta").await?;
-        prompt(&cx, &sid, "/plugins nothing-like-it").await?;
-        Ok(())
-    })
+    let ((), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            write_project_plugin(&harness.dir.0, "acp-alpha");
+            write_project_plugin(&harness.dir.0, "acp-beta");
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &sid, "/plugins").await?;
+            prompt(&cx, &sid, "/plugins beta").await?;
+            prompt(&cx, &sid, "/plugins nothing-like-it").await?;
+            Ok(())
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     let text = all_agent_text(&client);
@@ -76,8 +81,8 @@ async fn a_servers_key_is_a_config_option_that_takes_no_key_and_forgets() {
     let store = Arc::new(MemoryStore::new());
     let kept = store.clone();
     let ((opened, refusal, after_refusal, checked, forgot), _) = run_with(
+        Script::new(),
         config_with_a_keyed_server(),
-        "manual",
         "allow",
         Some("openai:alpha"),
         async move |cx, harness| {
@@ -229,8 +234,8 @@ async fn a_servers_key_under_env_is_one_read_only_choice_that_names_its_variable
         serde_json::json!({"mine": {"MINE_KEY": SOURCE}}),
     );
     let ((opened, sent, forgotten, checked), _) = run_with(
+        Script::new(),
         cfg,
-        "manual",
         "allow",
         Some("openai:alpha"),
         async move |cx, harness| {
@@ -311,8 +316,8 @@ async fn a_plugins_key_under_env_waits_for_use_and_stop_takes_it_back() {
     use agent::server_keys::KeyBook;
     const OPTION: &str = "key:mcp:acp-env/acp-env:ENV_KEY";
     let ((opened, used, stopped, config_after_use, config_after_stop), _) = run_with(
+        Script::new(),
         Config::default(),
-        "manual",
         "allow",
         Some("openai:alpha"),
         async move |cx, harness| {
@@ -407,28 +412,33 @@ async fn a_plugins_key_under_env_waits_for_use_and_stop_takes_it_back() {
 async fn plugins_says_a_plugins_missing_key_under_it() {
     use agent::credentials::MemoryStore;
     use agent::server_keys::KeyBook;
-    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        harness
-            .state
-            .set_server_keys(KeyBook::new(Arc::new(MemoryStore::new())));
-        let dir = write_project_plugin(&harness.dir.0, "acp-keyed");
-        std::fs::write(
-            dir.join("mcp.json"),
-            r#"{"$schema":"https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+    let ((), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            harness
+                .state
+                .set_server_keys(KeyBook::new(Arc::new(MemoryStore::new())));
+            let dir = write_project_plugin(&harness.dir.0, "acp-keyed");
+            std::fs::write(
+                dir.join("mcp.json"),
+                r#"{"$schema":"https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
                 "mcpServers":{"local":{"type":"stdio","command":"server"}}}"#,
-        )
-        .unwrap();
-        std::fs::create_dir_all(dir.join("dev.lulu")).unwrap();
-        std::fs::write(
-            dir.join("dev.lulu/hooks.json"),
-            r#"{"protocol":1,"secrets":[{"server":"local","env":"SEARCH_API_KEY",
+            )
+            .unwrap();
+            std::fs::create_dir_all(dir.join("dev.lulu")).unwrap();
+            std::fs::write(
+                dir.join("dev.lulu/hooks.json"),
+                r#"{"protocol":1,"secrets":[{"server":"local","env":"SEARCH_API_KEY",
                 "label":"Search API key","url":"https://example.com/keys"}]}"#,
-        )
-        .unwrap();
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        prompt(&cx, &sid, "/plugins acp-keyed").await?;
-        Ok(())
-    })
+            )
+            .unwrap();
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &sid, "/plugins acp-keyed").await?;
+            Ok(())
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     let text = all_agent_text(&client);
@@ -479,24 +489,29 @@ async fn a_plugin_servers_key_option_is_named_for_the_server_as_the_model_sees_i
     };
     let pair = |id: &str, name: &str| (id.to_owned(), name.to_owned());
 
-    let (opened, _) = run("allow", Some("openai:alpha"), async move |cx, harness| {
-        harness
-            .state
-            .set_server_keys(KeyBook::new(Arc::new(MemoryStore::new())));
-        harness
-            .state
-            .set_workspace_dirs(vec![harness.dir.0.clone()]);
-        keyed_plugin(&harness.dir.0);
-        let session = {
-            cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
-                .block_task()
-                .await?;
-            cx.send_request(NewSessionRequest::new(harness.dir.0.clone()))
-                .block_task()
-                .await?
-        };
-        Ok(session.config_options.unwrap_or_default())
-    })
+    let (opened, _) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async move |cx, harness| {
+            harness
+                .state
+                .set_server_keys(KeyBook::new(Arc::new(MemoryStore::new())));
+            harness
+                .state
+                .set_workspace_dirs(vec![harness.dir.0.clone()]);
+            keyed_plugin(&harness.dir.0);
+            let session = {
+                cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
+                    .block_task()
+                    .await?;
+                cx.send_request(NewSessionRequest::new(harness.dir.0.clone()))
+                    .block_task()
+                    .await?
+            };
+            Ok(session.config_options.unwrap_or_default())
+        },
+    )
     .await;
     assert_eq!(
         names(&opened),
@@ -519,8 +534,8 @@ async fn a_plugin_servers_key_option_is_named_for_the_server_as_the_model_sees_i
             serde_json::json!({"acp-exa": {"transport": "stdio", "command": "mine"}}),
         );
     let ((opened,), _) = run_with(
+        Script::new(),
         cfg,
-        "manual",
         "allow",
         Some("openai:alpha"),
         async move |cx, harness| {

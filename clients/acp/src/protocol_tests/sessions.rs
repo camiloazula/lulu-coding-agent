@@ -5,8 +5,11 @@ use super::*;
 /// `session/list` leaves archived sessions out, as `/resume list` does.
 #[tokio::test]
 async fn the_editors_session_list_leaves_archived_sessions_out() {
-    let ((kept, _away, listed), _harness) =
-        run("allow", Some("openai:alpha"), async |cx, harness| {
+    let ((kept, _away, listed), _harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
             let kept = saved_session(harness).await?;
             let away = saved_session(harness).await?;
             agent::sessions::archive(harness.store.as_ref(), &away, true, false).await;
@@ -18,8 +21,9 @@ async fn the_editors_session_list_leaves_archived_sessions_out() {
                 .block_task()
                 .await?;
             Ok((kept, away, listed))
-        })
-        .await;
+        },
+    )
+    .await;
     let ids: Vec<&str> = listed
         .sessions
         .iter()
@@ -32,8 +36,11 @@ async fn the_editors_session_list_leaves_archived_sessions_out() {
 /// newer ones.
 #[tokio::test]
 async fn the_editors_session_list_puts_pinned_sessions_first() {
-    let ((oldest, middle, newest, listed), _harness) =
-        run("allow", Some("openai:alpha"), async |cx, harness| {
+    let ((oldest, middle, newest, listed), _harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
             let oldest = saved_session(harness).await?;
             let middle = saved_session(harness).await?;
             let newest = saved_session(harness).await?;
@@ -47,8 +54,9 @@ async fn the_editors_session_list_puts_pinned_sessions_first() {
                 .block_task()
                 .await?;
             Ok((oldest, middle, newest, listed))
-        })
-        .await;
+        },
+    )
+    .await;
     let ids: Vec<&str> = listed
         .sessions
         .iter()
@@ -84,8 +92,11 @@ async fn saved_in(harness: &Harness, cwd: &Path) -> Result<String> {
 /// and leaves another folder's out.
 #[tokio::test]
 async fn the_editors_session_list_holds_its_worktrees_sessions() {
-    let ((in_folder, in_tree, listed), _harness) =
-        run("allow", Some("openai:alpha"), async |cx, harness| {
+    let ((in_folder, in_tree, listed), _harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
             let folder = harness.dir.0.clone();
             let in_folder = saved_in(harness, &folder).await?;
             let in_tree = saved_in(harness, &folder.join(".lulu/worktrees/ab12cd34")).await?;
@@ -98,8 +109,9 @@ async fn the_editors_session_list_holds_its_worktrees_sessions() {
                 .block_task()
                 .await?;
             Ok((in_folder, in_tree, listed))
-        })
-        .await;
+        },
+    )
+    .await;
     let mut ids: Vec<&str> = listed
         .sessions
         .iter()
@@ -185,54 +197,59 @@ impl Deleted {
 /// repository, the editor answering with `decision`.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn deleted_in_worktree(decision: &'static str, worktree: Worktree) -> Deleted {
-    let (found, harness) = run(decision, Some("openai:alpha"), async move |cx, harness| {
-        let repo = harness.dir.0.join("repo");
-        std::fs::create_dir_all(&repo).map_err(|e| util::internal_error(e.to_string()))?;
-        git(&repo, &["init", "-q", "-b", "main"]);
-        std::fs::write(repo.join("a.txt"), "one\n").unwrap();
-        git(&repo, &["add", "a.txt"]);
-        git(&repo, &["commit", "-q", "-m", "one"]);
-        let made = agent::worktree::add(&repo, "ab12cd34").unwrap();
-        let id = if worktree.active_session {
-            // The conversation the thread opens on, saved where it ran.
-            harness
-                .store
-                .save_transcript(
-                    RESERVED_ID,
-                    &[Message::user("earlier")],
-                    "openai:alpha",
-                    &made.folder.to_string_lossy(),
-                )
-                .await
-                .map_err(|e| util::internal_error(e.to_string()))?;
-            RESERVED_ID.to_string()
-        } else {
-            saved_in(harness, &made.folder).await?
-        };
-        if worktree.other_session {
-            saved_in(harness, &made.folder).await?;
-        }
-        if worktree.dirty {
-            std::fs::write(made.folder.join("notes.txt"), "not committed\n").unwrap();
-        }
-        if worktree.broken {
-            std::fs::write(repo.join(".git/worktrees/ab12cd34/HEAD"), "garbage\n").unwrap();
-        }
-        if worktree.agent_folder_in_it {
-            harness.state.set_workspace_dirs(vec![made.folder.clone()]);
-        }
-        let opened_in = if worktree.thread_in_it || worktree.active_session {
-            made.folder.clone()
-        } else {
-            harness.dir.0.clone()
-        };
-        let sid = initialize_and_open(&cx, &opened_in).await?;
-        if worktree.folder_gone {
-            std::fs::remove_dir_all(&made.folder).unwrap();
-        }
-        prompt(&cx, &sid, &format!("/resume delete {id}")).await?;
-        Ok((repo, made.folder, id))
-    })
+    let (found, harness) = run(
+        Script::new(),
+        decision,
+        Some("openai:alpha"),
+        async move |cx, harness| {
+            let repo = harness.dir.0.join("repo");
+            std::fs::create_dir_all(&repo).map_err(|e| util::internal_error(e.to_string()))?;
+            git(&repo, &["init", "-q", "-b", "main"]);
+            std::fs::write(repo.join("a.txt"), "one\n").unwrap();
+            git(&repo, &["add", "a.txt"]);
+            git(&repo, &["commit", "-q", "-m", "one"]);
+            let made = agent::worktree::add(&repo, "ab12cd34").unwrap();
+            let id = if worktree.active_session {
+                // The conversation the thread opens on, saved where it ran.
+                harness
+                    .store
+                    .save_transcript(
+                        RESERVED_ID,
+                        &[Message::user("earlier")],
+                        "openai:alpha",
+                        &made.folder.to_string_lossy(),
+                    )
+                    .await
+                    .map_err(|e| util::internal_error(e.to_string()))?;
+                RESERVED_ID.to_string()
+            } else {
+                saved_in(harness, &made.folder).await?
+            };
+            if worktree.other_session {
+                saved_in(harness, &made.folder).await?;
+            }
+            if worktree.dirty {
+                std::fs::write(made.folder.join("notes.txt"), "not committed\n").unwrap();
+            }
+            if worktree.broken {
+                std::fs::write(repo.join(".git/worktrees/ab12cd34/HEAD"), "garbage\n").unwrap();
+            }
+            if worktree.agent_folder_in_it {
+                harness.state.set_workspace_dirs(vec![made.folder.clone()]);
+            }
+            let opened_in = if worktree.thread_in_it || worktree.active_session {
+                made.folder.clone()
+            } else {
+                harness.dir.0.clone()
+            };
+            let sid = initialize_and_open(&cx, &opened_in).await?;
+            if worktree.folder_gone {
+                std::fs::remove_dir_all(&made.folder).unwrap();
+            }
+            prompt(&cx, &sid, &format!("/resume delete {id}")).await?;
+            Ok((repo, made.folder, id))
+        },
+    )
     .await;
     let (repo, folder, id) = found;
     Deleted {
@@ -498,17 +515,22 @@ async fn deleting_a_session_whose_worktree_folder_is_gone_prunes_it_quietly() {
 /// A session that ran outside a worktree is deleted as before.
 #[tokio::test]
 async fn deleting_a_session_outside_a_worktree_says_only_that_it_is_deleted() {
-    let ((id, said, asked), _harness) = run("delete", Some("openai:alpha"), async |cx, harness| {
-        let id = saved_in(harness, &harness.dir.0.join("plain")).await?;
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        prompt(&cx, &sid, &format!("/resume delete {id}")).await?;
-        let client = harness.client.lock().unwrap();
-        Ok((
-            id,
-            all_agent_text(&client),
-            client.permission_requests.len(),
-        ))
-    })
+    let ((id, said, asked), _harness) = run(
+        Script::new(),
+        "delete",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let id = saved_in(harness, &harness.dir.0.join("plain")).await?;
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &sid, &format!("/resume delete {id}")).await?;
+            let client = harness.client.lock().unwrap();
+            Ok((
+                id,
+                all_agent_text(&client),
+                client.permission_requests.len(),
+            ))
+        },
+    )
     .await;
     assert_eq!(said, format!("Session deleted: `{id}`."));
     assert_eq!(asked, 1);
@@ -518,23 +540,28 @@ async fn deleting_a_session_outside_a_worktree_says_only_that_it_is_deleted() {
 /// folders still lists them: the listing grows until it finds them.
 #[tokio::test]
 async fn the_editors_session_list_reaches_past_other_folders_newer_sessions() {
-    let ((old, listed), _harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let folder = harness.dir.0.clone();
-        let old = saved_in(harness, &folder).await?;
-        tokio::time::sleep(Duration::from_millis(20)).await;
-        let busy = folder.join("busy");
-        for _ in 0..210 {
-            saved_in(harness, &busy).await?;
-        }
-        cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
-            .block_task()
-            .await?;
-        let listed = cx
-            .send_request(ListSessionsRequest::new().cwd(folder))
-            .block_task()
-            .await?;
-        Ok((old, listed))
-    })
+    let ((old, listed), _harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let folder = harness.dir.0.clone();
+            let old = saved_in(harness, &folder).await?;
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            let busy = folder.join("busy");
+            for _ in 0..210 {
+                saved_in(harness, &busy).await?;
+            }
+            cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
+                .block_task()
+                .await?;
+            let listed = cx
+                .send_request(ListSessionsRequest::new().cwd(folder))
+                .block_task()
+                .await?;
+            Ok((old, listed))
+        },
+    )
     .await;
     let ids: Vec<&str> = listed
         .sessions

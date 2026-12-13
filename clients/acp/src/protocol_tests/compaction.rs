@@ -7,23 +7,28 @@ use super::*;
 /// reply, and its event never opens the next prompt.
 #[tokio::test]
 async fn a_compaction_in_the_turn_reaches_the_editor_as_its_notice() {
-    let (stop, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        cx.send_request(PromptRequest::new(
-            sid.clone(),
-            vec![ContentBlock::Text(TextContent::new("/compact"))],
-        ))
-        .block_task()
-        .await?;
-        let response = cx
-            .send_request(PromptRequest::new(
-                sid,
-                vec![ContentBlock::Text(TextContent::new(COMPACTING_PROMPT))],
+    let (stop, harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            cx.send_request(PromptRequest::new(
+                sid.clone(),
+                vec![ContentBlock::Text(TextContent::new("/compact"))],
             ))
             .block_task()
             .await?;
-        Ok(response.stop_reason)
-    })
+            let response = cx
+                .send_request(PromptRequest::new(
+                    sid,
+                    vec![ContentBlock::Text(TextContent::new(COMPACTING_PROMPT))],
+                ))
+                .block_task()
+                .await?;
+            Ok(response.stop_reason)
+        },
+    )
     .await;
     assert_eq!(stop, StopReason::EndTurn);
     assert_eq!(harness.seen.lock().unwrap().slashes, ["compact"]);
@@ -39,19 +44,24 @@ async fn a_compaction_in_the_turn_reaches_the_editor_as_its_notice() {
 /// not (its reply said it).
 #[tokio::test]
 async fn a_compaction_inside_the_turn_reaches_the_editor_as_its_notice() {
-    let (stop, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        let response = cx
-            .send_request(PromptRequest::new(
-                sid,
-                vec![ContentBlock::Text(TextContent::new(
-                    COMPACTING_IN_TURN_PROMPT,
-                ))],
-            ))
-            .block_task()
-            .await?;
-        Ok(response.stop_reason)
-    })
+    let (stop, harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let response = cx
+                .send_request(PromptRequest::new(
+                    sid,
+                    vec![ContentBlock::Text(TextContent::new(
+                        COMPACTING_IN_TURN_PROMPT,
+                    ))],
+                ))
+                .block_task()
+                .await?;
+            Ok(response.stop_reason)
+        },
+    )
     .await;
     assert_eq!(stop, StopReason::EndTurn);
     let client = harness.client.lock().unwrap();
@@ -80,17 +90,22 @@ async fn a_compaction_inside_the_turn_reaches_the_editor_as_its_notice() {
 /// unexpectedly` (§9.10) with ACP's own cause, not a protocol error.
 #[tokio::test]
 async fn a_gone_agent_reads_as_its_problem() {
-    let (stop, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        let response = cx
-            .send_request(PromptRequest::new(
-                sid,
-                vec![ContentBlock::Text(TextContent::new(DYING_PROMPT))],
-            ))
-            .block_task()
-            .await?;
-        Ok(response.stop_reason)
-    })
+    let (stop, harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let response = cx
+                .send_request(PromptRequest::new(
+                    sid,
+                    vec![ContentBlock::Text(TextContent::new(DYING_PROMPT))],
+                ))
+                .block_task()
+                .await?;
+            Ok(response.stop_reason)
+        },
+    )
     .await;
     assert_eq!(stop, StopReason::EndTurn);
     let client = harness.client.lock().unwrap();
@@ -105,19 +120,24 @@ async fn a_gone_agent_reads_as_its_problem() {
 /// The calls it stopped are settled; nothing else the turn held is said.
 #[tokio::test]
 async fn a_gone_agent_sends_nothing_it_held_back() {
-    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        let _ = cx
-            .send_request(PromptRequest::new(
-                sid,
-                vec![ContentBlock::Text(TextContent::new(
-                    DYING_WITH_HELD_TEXT_PROMPT,
-                ))],
-            ))
-            .block_task()
-            .await;
-        Ok(())
-    })
+    let ((), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let _ = cx
+                .send_request(PromptRequest::new(
+                    sid,
+                    vec![ContentBlock::Text(TextContent::new(
+                        DYING_WITH_HELD_TEXT_PROMPT,
+                    ))],
+                ))
+                .block_task()
+                .await;
+            Ok(())
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     assert_eq!(

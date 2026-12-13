@@ -44,19 +44,24 @@ async fn an_idle_turn_ending_a_permission_wait_settles_the_asked_call() {
 /// in the TUI's words, so no call stays in progress after the turn.
 #[tokio::test]
 async fn a_stop_settles_the_call_still_running() {
-    let (stop, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        let response = cx
-            .send_request(PromptRequest::new(
-                sid,
-                vec![ContentBlock::Text(TextContent::new(
-                    STOPPED_MID_CALL_PROMPT,
-                ))],
-            ))
-            .block_task()
-            .await?;
-        Ok(response.stop_reason)
-    })
+    let (stop, harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let response = cx
+                .send_request(PromptRequest::new(
+                    sid,
+                    vec![ContentBlock::Text(TextContent::new(
+                        STOPPED_MID_CALL_PROMPT,
+                    ))],
+                ))
+                .block_task()
+                .await?;
+            Ok(response.stop_reason)
+        },
+    )
     .await;
     assert_eq!(stop, StopReason::Cancelled);
     let client = harness.client.lock().unwrap();
@@ -91,16 +96,21 @@ fn title_ms(client: &ClientSide, call_id: &str) -> u128 {
 
 /// Run one `prompt` as the editor, answering permission requests with `decision`.
 async fn prompted(prompt: &'static str, decision: &'static str) -> Harness {
-    let ((), harness) = run(decision, Some("openai:alpha"), async move |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        cx.send_request(PromptRequest::new(
-            sid,
-            vec![ContentBlock::Text(TextContent::new(prompt))],
-        ))
-        .block_task()
-        .await?;
-        Ok(())
-    })
+    let ((), harness) = run(
+        Script::new(),
+        decision,
+        Some("openai:alpha"),
+        async move |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            cx.send_request(PromptRequest::new(
+                sid,
+                vec![ContentBlock::Text(TextContent::new(prompt))],
+            ))
+            .block_task()
+            .await?;
+            Ok(())
+        },
+    )
     .await;
     harness
 }
@@ -189,17 +199,22 @@ async fn a_turn_that_ends_settles_the_call_that_lost_its_end() {
 /// nothing will end it, and the editor must not keep it in progress.
 #[tokio::test]
 async fn a_gone_agent_settles_the_call_still_running() {
-    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        let _ = cx
-            .send_request(PromptRequest::new(
-                sid,
-                vec![ContentBlock::Text(TextContent::new(DYING_MID_CALL_PROMPT))],
-            ))
-            .block_task()
-            .await;
-        Ok(())
-    })
+    let ((), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let _ = cx
+                .send_request(PromptRequest::new(
+                    sid,
+                    vec![ContentBlock::Text(TextContent::new(DYING_MID_CALL_PROMPT))],
+                ))
+                .block_task()
+                .await;
+            Ok(())
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     assert_eq!(

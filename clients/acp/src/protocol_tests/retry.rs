@@ -7,17 +7,22 @@ use super::*;
 #[tokio::test]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn retry_runs_the_threads_last_question_as_a_turn() {
-    let (stop, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        let response = cx
-            .send_request(PromptRequest::new(
-                sid,
-                vec![ContentBlock::Text(TextContent::new("/retry".to_string()))],
-            ))
-            .block_task()
-            .await?;
-        Ok(response.stop_reason)
-    })
+    let (stop, harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let response = cx
+                .send_request(PromptRequest::new(
+                    sid,
+                    vec![ContentBlock::Text(TextContent::new("/retry".to_string()))],
+                ))
+                .block_task()
+                .await?;
+            Ok(response.stop_reason)
+        },
+    )
     .await;
     assert_eq!(stop, StopReason::EndTurn);
     let seen = harness.seen.lock().unwrap();
@@ -53,16 +58,21 @@ async fn retry_runs_the_threads_last_question_as_a_turn() {
 #[tokio::test]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_terminal_only_command_is_never_advertised() {
-    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        cx.send_request(PromptRequest::new(
-            sid,
-            vec![ContentBlock::Text(TextContent::new("/expand".to_string()))],
-        ))
-        .block_task()
-        .await?;
-        Ok(())
-    })
+    let ((), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            cx.send_request(PromptRequest::new(
+                sid,
+                vec![ContentBlock::Text(TextContent::new("/expand".to_string()))],
+            ))
+            .block_task()
+            .await?;
+            Ok(())
+        },
+    )
     .await;
     let seen = harness.seen.lock().unwrap();
     assert!(!seen.command_sessions.is_empty(), "the agent listed it");
@@ -92,22 +102,27 @@ async fn a_terminal_only_command_is_never_advertised() {
 
 #[tokio::test]
 async fn clear_keeps_the_threads_session_id() {
-    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        cx.send_request(PromptRequest::new(
-            sid.clone(),
-            vec![ContentBlock::Text(TextContent::new("/clear".to_string()))],
-        ))
-        .block_task()
-        .await?;
-        cx.send_request(PromptRequest::new(
-            sid,
-            vec![ContentBlock::Text(TextContent::new("hello".to_string()))],
-        ))
-        .block_task()
-        .await?;
-        Ok(())
-    })
+    let ((), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            cx.send_request(PromptRequest::new(
+                sid.clone(),
+                vec![ContentBlock::Text(TextContent::new("/clear".to_string()))],
+            ))
+            .block_task()
+            .await?;
+            cx.send_request(PromptRequest::new(
+                sid,
+                vec![ContentBlock::Text(TextContent::new("hello".to_string()))],
+            ))
+            .block_task()
+            .await?;
+            Ok(())
+        },
+    )
     .await;
     let seen = harness.seen.lock().unwrap();
     assert_eq!(seen.slashes, ["clear"]);
@@ -122,34 +137,39 @@ async fn clear_keeps_the_threads_session_id() {
 #[tokio::test]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn deleting_the_threads_conversation_moves_the_thread_to_a_new_one() {
-    let ((), harness) = run("delete", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        harness
-            .store
-            .save_transcript(
-                RESERVED_ID,
-                &[Message::user("forget me")],
-                "openai:alpha",
-                &harness.dir.0.to_string_lossy(),
-            )
-            .await
-            .map_err(|e| util::internal_error(e.to_string()))?;
-        cx.send_request(PromptRequest::new(
-            sid.clone(),
-            vec![ContentBlock::Text(TextContent::new(format!(
-                "/session delete {RESERVED_ID}"
-            )))],
-        ))
-        .block_task()
-        .await?;
-        cx.send_request(PromptRequest::new(
-            sid,
-            vec![ContentBlock::Text(TextContent::new("hello".to_string()))],
-        ))
-        .block_task()
-        .await?;
-        Ok(())
-    })
+    let ((), harness) = run(
+        Script::new(),
+        "delete",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            harness
+                .store
+                .save_transcript(
+                    RESERVED_ID,
+                    &[Message::user("forget me")],
+                    "openai:alpha",
+                    &harness.dir.0.to_string_lossy(),
+                )
+                .await
+                .map_err(|e| util::internal_error(e.to_string()))?;
+            cx.send_request(PromptRequest::new(
+                sid.clone(),
+                vec![ContentBlock::Text(TextContent::new(format!(
+                    "/session delete {RESERVED_ID}"
+                )))],
+            ))
+            .block_task()
+            .await?;
+            cx.send_request(PromptRequest::new(
+                sid,
+                vec![ContentBlock::Text(TextContent::new("hello".to_string()))],
+            ))
+            .block_task()
+            .await?;
+            Ok(())
+        },
+    )
     .await;
     assert!(
         harness.store.load_transcript(RESERVED_ID).await.is_err(),

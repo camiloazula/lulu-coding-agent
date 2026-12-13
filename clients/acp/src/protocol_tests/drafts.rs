@@ -5,19 +5,24 @@ use super::*;
 #[tokio::test]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn text_held_back_before_a_run_error_still_reaches_the_editor() {
-    let (stop, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        let response = cx
-            .send_request(PromptRequest::new(
-                sid,
-                vec![ContentBlock::Text(TextContent::new(
-                    FAILING_PROMPT.to_string(),
-                ))],
-            ))
-            .block_task()
-            .await?;
-        Ok(response.stop_reason)
-    })
+    let (stop, harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let response = cx
+                .send_request(PromptRequest::new(
+                    sid,
+                    vec![ContentBlock::Text(TextContent::new(
+                        FAILING_PROMPT.to_string(),
+                    ))],
+                ))
+                .block_task()
+                .await?;
+            Ok(response.stop_reason)
+        },
+    )
     .await;
     assert_eq!(stop, StopReason::EndTurn);
     let client = harness.client.lock().unwrap();
@@ -52,17 +57,22 @@ async fn text_held_back_before_a_run_error_still_reaches_the_editor() {
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn an_incomplete_turn_shows_the_notice_not_its_narration() {
     for (text, reason, recovery_spent) in INCOMPLETE_PROMPTS {
-        let (stop, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-            let response = cx
-                .send_request(PromptRequest::new(
-                    sid,
-                    vec![ContentBlock::Text(TextContent::new(text.to_string()))],
-                ))
-                .block_task()
-                .await?;
-            Ok(response.stop_reason)
-        })
+        let (stop, harness) = run(
+            Script::new(),
+            "allow",
+            Some("openai:alpha"),
+            async |cx, harness| {
+                let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+                let response = cx
+                    .send_request(PromptRequest::new(
+                        sid,
+                        vec![ContentBlock::Text(TextContent::new(text.to_string()))],
+                    ))
+                    .block_task()
+                    .await?;
+                Ok(response.stop_reason)
+            },
+        )
         .await;
         let expected = if reason == agent::IncompleteReason::MaxTokens {
             StopReason::MaxTokens
@@ -150,10 +160,15 @@ async fn an_incomplete_turn_shows_the_notice_not_its_narration() {
 /// messages of their own.
 #[tokio::test]
 async fn a_live_turns_chunks_name_their_messages() {
-    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        prompt(&cx, &sid, MESSAGES_PROMPT).await
-    })
+    let ((), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &sid, MESSAGES_PROMPT).await
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     let chunks = chunk_messages(&client.updates);
@@ -193,24 +208,29 @@ async fn a_live_turns_chunks_name_their_messages() {
 
 #[tokio::test]
 async fn a_mentioned_file_reaches_the_agent_as_an_at_reference() {
-    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        cx.send_request(PromptRequest::new(
-            sid,
-            vec![
-                ContentBlock::Resource(EmbeddedResource::new(
-                    EmbeddedResourceResource::TextResourceContents(TextResourceContents::new(
-                        String::new(),
-                        "file:///proj/src/lib.rs".to_string(),
+    let ((), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            cx.send_request(PromptRequest::new(
+                sid,
+                vec![
+                    ContentBlock::Resource(EmbeddedResource::new(
+                        EmbeddedResourceResource::TextResourceContents(TextResourceContents::new(
+                            String::new(),
+                            "file:///proj/src/lib.rs".to_string(),
+                        )),
                     )),
-                )),
-                ContentBlock::Text(TextContent::new(" explain".to_string())),
-            ],
-        ))
-        .block_task()
-        .await?;
-        Ok(())
-    })
+                    ContentBlock::Text(TextContent::new(" explain".to_string())),
+                ],
+            ))
+            .block_task()
+            .await?;
+            Ok(())
+        },
+    )
     .await;
     let seen = harness.seen.lock().unwrap();
     assert_eq!(seen.chats, ["@/proj/src/lib.rs\n explain"]);

@@ -5,14 +5,19 @@ use super::*;
 #[tokio::test]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_new_session_carries_a_persistent_id_and_the_pickers() {
-    let (session, harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        let response = cx
-            .send_request(NewSessionRequest::new(harness.dir.0.clone()))
-            .block_task()
-            .await?;
-        Ok((sid, response))
-    })
+    let (session, harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let response = cx
+                .send_request(NewSessionRequest::new(harness.dir.0.clone()))
+                .block_task()
+                .await?;
+            Ok((sid, response))
+        },
+    )
     .await;
     let (sid, response) = session;
     assert_eq!(
@@ -43,19 +48,24 @@ async fn the_clients_permission_answer_reaches_the_waiting_request() {
             "completed",
         ),
     ] {
-        let (stop, harness) = run(decision, Some("openai:alpha"), async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-            let response = cx
-                .send_request(PromptRequest::new(
-                    sid,
-                    vec![ContentBlock::Text(TextContent::new(
-                        "run echo hi".to_string(),
-                    ))],
-                ))
-                .block_task()
-                .await?;
-            Ok(response.stop_reason)
-        })
+        let (stop, harness) = run(
+            Script::new(),
+            decision,
+            Some("openai:alpha"),
+            async |cx, harness| {
+                let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+                let response = cx
+                    .send_request(PromptRequest::new(
+                        sid,
+                        vec![ContentBlock::Text(TextContent::new(
+                            "run echo hi".to_string(),
+                        ))],
+                    ))
+                    .block_task()
+                    .await?;
+                Ok(response.stop_reason)
+            },
+        )
         .await;
         assert_eq!(stop, StopReason::EndTurn, "{decision}");
         let seen = harness.seen.lock().unwrap();
@@ -205,24 +215,29 @@ fn card_choices() -> Vec<(String, String, serde_json::Value)> {
 /// user says why next. That next prompt runs a turn of its own.
 #[tokio::test]
 async fn a_reject_denies_the_call_and_stops_the_turn() {
-    let ((first, next), harness) = run("reject", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        let first = cx
-            .send_request(PromptRequest::new(
-                sid.clone(),
-                vec![ContentBlock::Text(TextContent::new("run echo hi"))],
-            ))
-            .block_task()
-            .await?;
-        let next = cx
-            .send_request(PromptRequest::new(
-                sid,
-                vec![ContentBlock::Text(TextContent::new("/retry"))],
-            ))
-            .block_task()
-            .await?;
-        Ok((first.stop_reason, next.stop_reason))
-    })
+    let ((first, next), harness) = run(
+        Script::new(),
+        "reject",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let first = cx
+                .send_request(PromptRequest::new(
+                    sid.clone(),
+                    vec![ContentBlock::Text(TextContent::new("run echo hi"))],
+                ))
+                .block_task()
+                .await?;
+            let next = cx
+                .send_request(PromptRequest::new(
+                    sid,
+                    vec![ContentBlock::Text(TextContent::new("/retry"))],
+                ))
+                .block_task()
+                .await?;
+            Ok((first.stop_reason, next.stop_reason))
+        },
+    )
     .await;
     assert_eq!(first, StopReason::Cancelled);
     assert_eq!(next, StopReason::EndTurn);
@@ -271,16 +286,21 @@ async fn a_reject_denies_the_call_and_stops_the_turn() {
 /// no, never "for this session", as in the TUI.
 #[tokio::test]
 async fn a_call_no_rule_covers_offers_no_session_option() {
-    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        cx.send_request(PromptRequest::new(
-            sid,
-            vec![ContentBlock::Text(TextContent::new(COMPOUND_PROMPT))],
-        ))
-        .block_task()
-        .await?;
-        Ok(())
-    })
+    let ((), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            cx.send_request(PromptRequest::new(
+                sid,
+                vec![ContentBlock::Text(TextContent::new(COMPOUND_PROMPT))],
+            ))
+            .block_task()
+            .await?;
+            Ok(())
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     let ids: Vec<String> = client.permission_requests[0]
@@ -299,16 +319,21 @@ async fn a_call_no_rule_covers_offers_no_session_option() {
 /// each finding, as the TUI's card words them, and offers no session option.
 #[tokio::test]
 async fn a_risky_call_shows_its_findings_to_the_editor() {
-    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        cx.send_request(PromptRequest::new(
-            sid,
-            vec![ContentBlock::Text(TextContent::new(RISKY_PROMPT))],
-        ))
-        .block_task()
-        .await?;
-        Ok(())
-    })
+    let ((), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            cx.send_request(PromptRequest::new(
+                sid,
+                vec![ContentBlock::Text(TextContent::new(RISKY_PROMPT))],
+            ))
+            .block_task()
+            .await?;
+            Ok(())
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     let request = &client.permission_requests[0];
@@ -334,11 +359,16 @@ async fn a_risky_call_shows_its_findings_to_the_editor() {
 /// that run, before the call ends.
 #[tokio::test]
 async fn a_rewritten_call_is_updated_in_the_editor_with_its_new_title_and_input() {
-    let ((), harness) = run("allow", Some("openai:alpha"), async |cx, harness| {
-        let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-        prompt(&cx, &sid, REWRITE_THEN_ASK_PROMPT).await?;
-        Ok(())
-    })
+    let ((), harness) = run(
+        Script::new(),
+        "allow",
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &sid, REWRITE_THEN_ASK_PROMPT).await?;
+            Ok(())
+        },
+    )
     .await;
     let client = harness.client.lock().unwrap();
     let started = client.updates.iter().find_map(|update| match update {
