@@ -23,7 +23,6 @@ impl ArgsCap {
     }
 }
 
-#[async_trait::async_trait]
 impl Capability for ArgsCap {
     fn name(&self) -> &'static str {
         "args"

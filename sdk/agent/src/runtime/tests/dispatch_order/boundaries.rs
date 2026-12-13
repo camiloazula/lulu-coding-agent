@@ -6,7 +6,6 @@ use capabilities_core::{Hooks, Lifecycle};
 /// A capability that records what the dispatcher told it at each boundary.
 struct BoundaryLog(Arc<HookMutex<Vec<String>>>);
 
-#[async_trait::async_trait]
 impl Capability for BoundaryLog {
     fn name(&self) -> &'static str {
         "boundary-log"
@@ -92,7 +91,6 @@ impl BoundaryCap {
     }
 }
 
-#[async_trait::async_trait]
 impl Capability for BoundaryCap {
     fn name(&self) -> &'static str {
         "boundary"

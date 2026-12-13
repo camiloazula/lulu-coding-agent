@@ -10,7 +10,6 @@ struct PanickingSlashCap {
     panics_in: &'static str,
 }
 
-#[async_trait::async_trait]
 impl Capability for PanickingSlashCap {
     fn name(&self) -> &str {
         self.tag

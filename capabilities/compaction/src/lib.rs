@@ -22,7 +22,6 @@ mod maintainer;
 
 use std::sync::Arc;
 
-use async_trait::async_trait;
 use capabilities_core::{Capability, HistoryMaintainer, Provided};
 
 use crate::maintainer::CompactionMaintainer;
@@ -30,7 +29,6 @@ use crate::maintainer::CompactionMaintainer;
 /// The session-compaction capability.
 pub struct CompactionCapability;
 
-#[async_trait]
 impl Capability for CompactionCapability {
     fn name(&self) -> &'static str {
         "compaction"

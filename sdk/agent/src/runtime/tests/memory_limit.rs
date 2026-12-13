@@ -302,7 +302,6 @@ async fn a_refusal_near_the_smallest_request_learns_no_limit() {
 /// search do.
 struct GuideAndDeferral;
 
-#[async_trait::async_trait]
 impl Capability for GuideAndDeferral {
     #[expect(
         clippy::unnecessary_literal_bound,

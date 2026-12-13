@@ -22,7 +22,6 @@ pub struct SkillsCapability {
     pub(crate) state: Arc<SkillsState>,
 }
 
-#[async_trait]
 impl Capability for SkillsCapability {
     fn name(&self) -> &'static str {
         "skills"

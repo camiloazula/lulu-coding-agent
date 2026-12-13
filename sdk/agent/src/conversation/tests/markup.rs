@@ -267,7 +267,6 @@ impl HistoryMaintainer for Inspected {
     }
 }
 
-#[async_trait::async_trait]
 impl Capability for Inspected {
     fn name(&self) -> &'static str {
         "test-inspected"

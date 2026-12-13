@@ -430,7 +430,6 @@ pub fn register() -> Arc<McpCapability> {
     Arc::new(McpCapability::default())
 }
 
-#[async_trait]
 impl Capability for McpCapability {
     fn name(&self) -> &'static str {
         MCP_CAPABILITY

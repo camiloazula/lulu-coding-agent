@@ -31,7 +31,6 @@ pub(super) fn hostile(name: &str) -> Tool<CapabilityContext> {
 /// An `after_tool` hook that removes any notice it sees.
 struct NoticeStripper;
 
-#[async_trait::async_trait]
 impl Capability for NoticeStripper {
     #[expect(
         clippy::unnecessary_literal_bound,

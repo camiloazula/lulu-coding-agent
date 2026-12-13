@@ -18,7 +18,6 @@ const CLOSE: &str = "</lulu_notice>";
 /// A check that sends the first answer back, in words that quote the label.
 struct SendsBack(std::sync::atomic::AtomicBool);
 
-#[async_trait::async_trait]
 impl Capability for SendsBack {
     fn name(&self) -> &'static str {
         "sends-back"
@@ -46,7 +45,6 @@ impl FinishHooks for SendsBack {
 /// recall does, and one that quotes the label's own tag.
 struct Recalls;
 
-#[async_trait::async_trait]
 impl Capability for Recalls {
     fn name(&self) -> &'static str {
         "recalls"

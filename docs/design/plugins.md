@@ -237,7 +237,7 @@ both is rejected. The programs the hooks run live under `dev.lulu/`.
 | `outside_sandbox` | Not a hook: the plugin's stdio servers that start outside the [OS sandbox](sandbox.md#plugins), a list of `{ "server": "<name in mcp.json>", "why": "Chrome runs its own sandbox, which macOS does not start inside another" }`. `why` is one line of 120 characters at most, shown on the server's line of the sheet. Every other stdio server, and every hook, starts in the sandbox. A stanza lulu cannot read invalidates the whole declaration, since it could have named any server. An entry that names a server `mcp.json` lacks, or a remote one, lets nothing out and is reported on the row: the server meant starts in the sandbox |
 
 The hooks are lulu's own, and nothing in the contract is lulu-specific. The
-points are the `Capability` trait's hooks, the payloads are JSON, the framing
+points are the capability hooks (`Hooks`), the payloads are JSON, the framing
 is JSON-RPC 2.0, and the fail-safe rule is a plain rule.
 
 ## The egress proxy
@@ -652,9 +652,9 @@ lulu reads each entry into.
 
 ### A hook has the power of the in-tree hook, and no more
 
-Each hook can do what the `Capability` hook of the same name can do at that
-point, and nothing else. A `before_request` hook edits the request through the
-same `RequestEdit` an in-tree capability gets. An `after_tool` hook replaces
+Each hook can do what the in-tree hook (its hook trait's method) of the same
+name can do at that point, and nothing else. A `before_request` hook edits the
+request through the same `RequestEdit` an in-tree capability gets. An `after_tool` hook replaces
 the result. A gate says `proceed` or `deny`.
 
 - **A plugin can never answer `allow`.** A gate's reply has `proceed` and
@@ -767,7 +767,7 @@ are: their input has `protocol`, `plugin` and `cwd` only, and their own field.
 ## The hooks
 
 One section per hook point. *Combines* is how the dispatcher joins the
-plugins' answers, mirrored from the Hook ordering table on `Capability`. In
+plugins' answers, mirrored from the Hook ordering table on `Hooks`. In
 the examples, the first line is the request on stdin and the second the
 response on stdout. An observe-only hook answers `{"protocol":1}`; a reply
 that breaks the contract is only logged.

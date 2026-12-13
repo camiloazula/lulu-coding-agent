@@ -47,7 +47,6 @@ impl OrderCap {
     }
 }
 
-#[async_trait::async_trait]
 impl Capability for OrderCap {
     fn name(&self) -> &str {
         self.tag
@@ -162,7 +161,6 @@ impl PhaseCap {
     }
 }
 
-#[async_trait::async_trait]
 impl Capability for PhaseCap {
     fn name(&self) -> &'static str {
         "phase"

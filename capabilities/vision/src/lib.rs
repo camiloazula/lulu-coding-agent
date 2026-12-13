@@ -15,7 +15,6 @@ mod golden_schemas;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use async_trait::async_trait;
 use capabilities_core::attach::{resolve_image_path, try_load_image_part, LoadedImage};
 use capabilities_core::{workspace_fs, Capability, CapabilityContext, ToolResponse};
 use model::Tool;
@@ -61,7 +60,6 @@ pub struct DescribeImageArgs {
 #[derive(Clone)]
 pub struct VisionCapability;
 
-#[async_trait]
 impl Capability for VisionCapability {
     fn name(&self) -> &'static str {
         "vision"

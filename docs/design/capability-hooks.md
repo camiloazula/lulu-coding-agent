@@ -2,8 +2,16 @@
 
 How a capability plugs into a run: the order its hooks fire in, the phases of
 a tool gate, its per-session state and its lifecycle boundaries. The authority
-for hook order is the table on the `Capability` trait (`capabilities-core`,
-"Hook ordering"); tests pin it. This page is the summary.
+for hook order is the table on `Hooks` (`capabilities-core`, "Hook
+ordering"); tests pin it. This page is the summary.
+
+A capability's hooks are the methods of seven hook traits, grouped by when
+they fire: `TurnHooks`, `RequestHooks`, `ToolGates`, `ToolResultHooks`,
+`FinishHooks`, `SlashCommands` and `Lifecycle`. A capability implements the
+ones it needs and names each in `Capability::hooks`
+(`Hooks { results: Some(self), ..Hooks::none() }`); a trait it implements and
+does not name is never asked. `lulu-sdk`'s tests pin which traits each
+capability names.
 
 ## Hook order is the dispatcher's, not the capability's
 

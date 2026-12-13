@@ -48,7 +48,6 @@ async fn capability_context_state_and_call_id_flow_into_tool() {
 
     struct StateCap;
 
-    #[async_trait::async_trait]
     impl Capability for StateCap {
         fn name(&self) -> &'static str {
             OWNER
@@ -342,7 +341,6 @@ async fn before_tool_can_rewrite_args() {
 async fn after_tool_sees_the_calls_id() {
     struct IdCap(Arc<HookMutex<Vec<String>>>);
 
-    #[async_trait::async_trait]
     impl Capability for IdCap {
         fn name(&self) -> &'static str {
             "ids"

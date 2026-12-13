@@ -22,7 +22,6 @@ struct Vetoing {
     reason: &'static str,
 }
 
-#[async_trait::async_trait]
 impl Capability for Vetoing {
     #[expect(
         clippy::unnecessary_literal_bound,

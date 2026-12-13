@@ -7,9 +7,35 @@ use serde_json::Value;
 use crate::{CapabilityContext, Lifecycle, OutputVerdict, RequestEdit, SlashCommands, ToolGate};
 
 /// The hook traits a capability implements, each named so the dispatcher
-/// asks it. A group left `None` is answered by the [`Capability`](crate::Capability)
-/// methods of that group. A capability names its own:
+/// asks it ([`Capability::hooks`](crate::Capability::hooks)). A group left
+/// `None` is not asked: its trait's defaults stand. A capability names its own:
 /// `Hooks { results: Some(self), finish: Some(self), ..Hooks::none() }`.
+///
+/// # Hook ordering
+///
+/// Every hook is fired by one dispatcher (`agent::CapabilitySet`), which
+/// owns the policy below. Registration order (the order capabilities are
+/// discovered and handed to the agent) is the only order in which hooks run
+/// one after another; no capability can reorder itself or its peers. Every
+/// hook in the table is panic-isolated: a panic is caught, logged, and
+/// treated as the fail-safe value in the last column.
+///
+/// | Hook | Order | How results combine | A panic counts as |
+/// |---|---|---|---|
+/// | [`before_turn`](TurnHooks::before_turn) | registration | first `Err` aborts the turn; later capabilities are not started | `Err` |
+/// | [`before_request`](RequestHooks::before_request) | registration | pipeline: each edits the same working copy and sees earlier edits | no-op |
+/// | [`before_tool`](ToolGates::before_tool), [`before_tool_interactive`](ToolGates::before_tool_interactive), [`before_tool_egress`](ToolGates::before_tool_egress) | phase, then registration | all capabilities finish one phase before the next starts; the first `Deny` or `Defer` wins and stops every phase (`Defer` ends the run with the call deferred; nothing after it in the batch runs or is gated, and each later call is listed with it, except one the caller denied, which gets its refusal); `Allow` authorizes; egress runs only for read-only or authorized calls; if nobody decides, read-only runs and writable is denied; when any `before_tool` gate changed the arguments, the whole `before_tool` phase runs once more on the new ones, and a change in that second pass denies the call | `Deny` (the gate failed; the call does not run) |
+/// | [`after_tool`](ToolResultHooks::after_tool) | registration | pipeline over the same result | no-op |
+/// | [`tool_hooks_skip`](ToolGates::tool_hooks_skip) | registration | any `true` leaves a `bash` line that only reads a file as the model made it; asked once per such call, before it is rerouted to `read` | `true` (not rerouted) |
+/// | [`before_finish`](FinishHooks::before_finish) | registration | first `Retry` wins; later validators are not asked | `Accept` |
+/// | [`after_finish`](FinishHooks::after_finish) | registration | pipeline over the accepted text answer, after every `before_finish` | no-op |
+/// | [`finish_note`](FinishHooks::finish_note) | registration | each note is added under the accepted text answer, after every `after_finish`, as text the answer streams | no note |
+/// | [`after_turn`](TurnHooks::after_turn) | **reverse** registration | every capability runs exactly once, on every exit path | no-op |
+/// | [`reset_session`](Lifecycle::reset_session), [`shutdown`](Lifecycle::shutdown) | concurrent | each bounded by a 20 s deadline; a timeout cancels that hook only; `reset_session` is told its [`SessionSource`](crate::SessionSource), `shutdown` its [`SessionEndReason`](crate::SessionEndReason) | no-op |
+/// | [`slash_commands`](SlashCommands::slash_commands), [`dynamic_slash_commands`](SlashCommands::dynamic_slash_commands) | registration | concatenated, every static listing before every dynamic one; also consulted to route a verb | no commands |
+/// | [`handle_slash`](SlashCommands::handle_slash) | one target | a static verb on any capability beats every dynamic verb; otherwise first registered wins | an error naming the capability and verb |
+/// | [`status_rows`](crate::Capability::status_rows) | registration | concatenated into one `/status` section | no rows |
+/// | [`live_settings`](crate::Capability::live_settings) | registration | concatenated; the first declaration of a name owns it | no settings |
 #[derive(Clone, Copy)]
 pub struct Hooks<'a> {
     /// [`TurnHooks`]: `before_turn`, `after_turn`.
