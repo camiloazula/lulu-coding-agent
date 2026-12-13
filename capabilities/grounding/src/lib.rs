@@ -15,7 +15,8 @@
 //!   with the lines read (`a.rs (lines 1-100, 1162-1211 of 1211)`).
 //! - **R2 — evidence ledger.** [`Capability::after_tool`] accumulates a
 //!   turn-scoped record of what each call observed (read paths, write/edit
-//!   targets, a command + its exit code + diagnostic). [`Capability::before_turn`]
+//!   targets, a command + its exit code + diagnostic).
+//!   [`TurnHooks::before_turn`](capabilities_core::TurnHooks::before_turn)
 //!   resets it.
 //! - **R4 — read-before-edit + read-only-test gates.** The pure
 //!   [`Capability::before_tool`] phase denies editing a file never read this

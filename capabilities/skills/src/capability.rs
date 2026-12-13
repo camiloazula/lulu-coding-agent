@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{
     Capability, CapabilityContext, CapabilityKind, Hooks, RequestEdit, SlashCmd, SlashCommandSpec,
-    SlashCommands, SlashOutcome, TurnFrozen,
+    SlashCommands, SlashOutcome, TurnFrozen, TurnHooks,
 };
 use model::Tool;
 use serde_json::Value;
@@ -72,15 +72,19 @@ impl Capability for SkillsCapability {
         edit.append_system_context(&index);
     }
 
-    async fn after_turn(&self, ctx: &CapabilityContext) {
-        TurnFrozen::thaw(ctx, STATE_OWNER, INDEX_KEY);
-    }
-
     fn hooks(&self) -> Hooks<'_> {
         Hooks {
+            turn: Some(self),
             slash: Some(self),
             ..Hooks::none()
         }
+    }
+}
+
+#[async_trait]
+impl TurnHooks for SkillsCapability {
+    async fn after_turn(&self, ctx: &CapabilityContext) {
+        TurnFrozen::thaw(ctx, STATE_OWNER, INDEX_KEY);
     }
 }
 

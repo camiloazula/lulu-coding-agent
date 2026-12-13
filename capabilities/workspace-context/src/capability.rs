@@ -3,8 +3,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use capabilities_core::budget::WindowPlan;
 use capabilities_core::{
-    Capability, CapabilityContext, CapabilitySetting, Instruction, RequestEdit, StatusRow,
-    ToolGate, TurnFrozen,
+    Capability, CapabilityContext, CapabilitySetting, Hooks, Instruction, RequestEdit, StatusRow,
+    ToolGate, TurnAbort, TurnFrozen, TurnHooks,
 };
 use config::Profile;
 use serde_json::Value;
@@ -100,13 +100,6 @@ impl Capability for WorkspaceContextCapability {
             })
             .collect();
         self.state.set_projects(projects, cfg.profile());
-    }
-
-    /// Rebuild the guides this session read from its journal, when the session
-    /// was resumed in this process.
-    async fn before_turn(&self, ctx: &CapabilityContext) -> Result<(), String> {
-        guard::rebuild(ctx).await;
-        Ok(())
     }
 
     /// Refuse a change until the model has `read` the root guide of the file's
@@ -214,6 +207,23 @@ impl Capability for WorkspaceContextCapability {
         )
         .await;
         edit.append_system_context(&block);
+    }
+
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            turn: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait]
+impl TurnHooks for WorkspaceContextCapability {
+    /// Rebuild the guides this session read from its journal, when the session
+    /// was resumed in this process.
+    async fn before_turn(&self, ctx: &CapabilityContext) -> Result<(), TurnAbort> {
+        guard::rebuild(ctx).await;
+        Ok(())
     }
 
     async fn after_turn(&self, ctx: &CapabilityContext) {

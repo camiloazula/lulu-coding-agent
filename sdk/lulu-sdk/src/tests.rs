@@ -582,7 +582,7 @@ fn each_capability_names_its_hooks() {
         "slash",
         "lifecycle",
     ];
-    const MIGRATED: &[&str] = &["slash", "lifecycle"];
+    const MIGRATED: &[&str] = &["turn", "slash", "lifecycle"];
     let names: [(&str, &[&str]); 15] = [
         ("io-local", &[]),
         ("code", &[]),

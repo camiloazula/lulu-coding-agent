@@ -1,5 +1,6 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
+use capabilities_core::{Hooks, TurnAbort, TurnHooks};
 
 #[tokio::test]
 async fn before_finish_retry_reinvokes_then_accepts() {
@@ -395,8 +396,18 @@ impl Capability for FailingStartCap {
         "failing-start"
     }
 
-    async fn before_turn(&self, _ctx: &CapabilityContext) -> Result<(), String> {
-        Err("start failed".to_string())
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            turn: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl TurnHooks for FailingStartCap {
+    async fn before_turn(&self, _ctx: &CapabilityContext) -> Result<(), TurnAbort> {
+        Err("start failed".to_string().into())
     }
 
     async fn after_turn(&self, _ctx: &CapabilityContext) {

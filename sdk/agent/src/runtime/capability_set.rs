@@ -52,7 +52,7 @@ impl fmt::Debug for CapabilitySet {
 }
 
 /// Why a turn could not start: the first capability whose
-/// [`Capability::before_turn`] failed or panicked.
+/// [`TurnHooks::before_turn`](capabilities_core::TurnHooks::before_turn) failed or panicked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct BeforeTurnAbort {
     pub(crate) capability: String,
@@ -157,9 +157,10 @@ impl CapabilitySet {
         tools_generation_of(&self.caps)
     }
 
-    /// [`Capability::before_turn`] in registration order. The first `Err` or
-    /// panic stops the walk: later capabilities are not started and the turn
-    /// aborts. Teardown of every capability still happens via `after_turn`.
+    /// [`TurnHooks::before_turn`](capabilities_core::TurnHooks::before_turn) in
+    /// registration order. The first `Err` or panic stops the walk: later
+    /// capabilities are not started and the turn aborts. Teardown of every
+    /// capability still happens via `after_turn`.
     pub(crate) async fn before_turn(&self, ctx: &CapabilityContext) -> Result<(), BeforeTurnAbort> {
         for cap in self.caps.iter() {
             let reason = match hook_guard::before_turn(cap.as_ref(), ctx).await {
@@ -505,9 +506,10 @@ impl CapabilitySet {
         notes
     }
 
-    /// [`Capability::after_turn`] in REVERSE registration order, so teardown
-    /// mirrors `before_turn`. Every capability runs even if a later one
-    /// panicked. Exactly-once delivery is the caller's job (`AfterTurnGuard`).
+    /// [`TurnHooks::after_turn`](capabilities_core::TurnHooks::after_turn) in
+    /// REVERSE registration order, so teardown mirrors `before_turn`. Every
+    /// capability runs even if a later one panicked. Exactly-once delivery is
+    /// the caller's job (`AfterTurnGuard`).
     pub(crate) async fn after_turn(&self, ctx: &CapabilityContext, label: &'static str) {
         for cap in self.caps.iter().rev() {
             hook_guard::after_turn(cap.as_ref(), ctx, label).await;

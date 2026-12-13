@@ -1,5 +1,6 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
+use capabilities_core::{Hooks, TurnAbort, TurnHooks};
 
 /// A capability that panics in exactly one named hook (and behaves normally
 /// in the others) — used to prove a hook panic is isolated, not fatal.
@@ -14,10 +15,6 @@ impl Capability for PanickyCap {
     )]
     fn name(&self) -> &str {
         "panicky"
-    }
-    async fn before_turn(&self, _ctx: &CapabilityContext) -> Result<(), String> {
-        assert!(self.at != "before_turn", "boom");
-        Ok(())
     }
     async fn before_request(&self, _ctx: &CapabilityContext, _e: &mut RequestEdit<'_>) {
         assert!(self.at != "before_request", "boom");
@@ -67,6 +64,20 @@ impl Capability for PanickyCap {
     }
     async fn after_finish(&self, _ctx: &CapabilityContext, _a: &mut String) {
         assert!(self.at != "after_finish", "boom");
+    }
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            turn: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl TurnHooks for PanickyCap {
+    async fn before_turn(&self, _ctx: &CapabilityContext) -> Result<(), TurnAbort> {
+        assert!(self.at != "before_turn", "boom");
+        Ok(())
     }
     async fn after_turn(&self, _ctx: &CapabilityContext) {
         assert!(self.at != "after_turn", "boom");

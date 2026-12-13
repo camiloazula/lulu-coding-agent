@@ -1,6 +1,7 @@
 //! Dispatch tests of the turn and request hooks: registration order, and a panic or failure.
 
 use super::*;
+use capabilities_core::{Hooks, TurnAbort, TurnHooks};
 
 fn system_text(messages: &[Message]) -> String {
     let first = messages.first().expect("request has a system message");
@@ -130,6 +131,16 @@ async fn after_turn_is_reverse_order_and_a_panic_does_not_skip_peers() {
         fn name(&self) -> &'static str {
             "panics"
         }
+        fn hooks(&self) -> Hooks<'_> {
+            Hooks {
+                turn: Some(self),
+                ..Hooks::none()
+            }
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl TurnHooks for PanicAfterTurn {
         async fn after_turn(&self, _ctx: &CapabilityContext) {
             panic!("boom");
         }
@@ -157,7 +168,17 @@ async fn before_turn_stops_at_the_first_failure_and_names_it() {
         fn name(&self) -> &'static str {
             "fails"
         }
-        async fn before_turn(&self, _ctx: &CapabilityContext) -> Result<(), String> {
+        fn hooks(&self) -> Hooks<'_> {
+            Hooks {
+                turn: Some(self),
+                ..Hooks::none()
+            }
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl TurnHooks for FailStart {
+        async fn before_turn(&self, _ctx: &CapabilityContext) -> Result<(), TurnAbort> {
             Err("no socket".into())
         }
     }

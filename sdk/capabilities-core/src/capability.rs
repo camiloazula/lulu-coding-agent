@@ -421,7 +421,7 @@ impl std::error::Error for SettingInputError {}
 ///
 /// | Hook | Order | How results combine | A panic counts as |
 /// |---|---|---|---|
-/// | [`before_turn`](Self::before_turn) | registration | first `Err` aborts the turn; later capabilities are not started | `Err` |
+/// | [`before_turn`](crate::TurnHooks::before_turn) | registration | first `Err` aborts the turn; later capabilities are not started | `Err` |
 /// | [`before_request`](Self::before_request) | registration | pipeline: each edits the same working copy and sees earlier edits | no-op |
 /// | [`before_tool`](Self::before_tool), [`before_tool_interactive`](Self::before_tool_interactive), [`before_tool_egress`](Self::before_tool_egress) | phase, then registration | all capabilities finish one phase before the next starts; the first `Deny` or `Defer` wins and stops every phase (`Defer` ends the run with the call deferred; nothing after it in the batch runs or is gated, and each later call is listed with it, except one the caller denied, which gets its refusal); `Allow` authorizes; egress runs only for read-only or authorized calls; if nobody decides, read-only runs and writable is denied; when any `before_tool` gate changed the arguments, the whole `before_tool` phase runs once more on the new ones, and a change in that second pass denies the call | `Deny` (the gate failed; the call does not run) |
 /// | [`after_tool`](Self::after_tool) | registration | pipeline over the same result | no-op |
@@ -429,7 +429,7 @@ impl std::error::Error for SettingInputError {}
 /// | [`before_finish`](Self::before_finish) | registration | first `Retry` wins; later validators are not asked | `Accept` |
 /// | [`after_finish`](Self::after_finish) | registration | pipeline over the accepted text answer, after every `before_finish` | no-op |
 /// | [`finish_note`](Self::finish_note) | registration | each note is added under the accepted text answer, after every `after_finish`, as text the answer streams | no note |
-/// | [`after_turn`](Self::after_turn) | **reverse** registration | every capability runs exactly once, on every exit path | no-op |
+/// | [`after_turn`](crate::TurnHooks::after_turn) | **reverse** registration | every capability runs exactly once, on every exit path | no-op |
 /// | [`reset_session`](crate::Lifecycle::reset_session), [`shutdown`](crate::Lifecycle::shutdown) | concurrent | each bounded by a 20 s deadline; a timeout cancels that hook only; `reset_session` is told its [`SessionSource`](crate::SessionSource), `shutdown` its [`SessionEndReason`](crate::SessionEndReason) | no-op |
 /// | [`slash_commands`](crate::SlashCommands::slash_commands), [`dynamic_slash_commands`](crate::SlashCommands::dynamic_slash_commands) | registration | concatenated, every static listing before every dynamic one; also consulted to route a verb | no commands |
 /// | [`handle_slash`](crate::SlashCommands::handle_slash) | one target | a static verb on any capability beats every dynamic verb; otherwise first registered wins | an error naming the capability and verb |
@@ -540,25 +540,6 @@ pub trait Capability: Send + Sync + 'static {
     // existing capability that doesn't care is unaffected. The naming is a
     // strict `before_`/`after_` convention keyed to the three nested scopes
     // (turn → request → tool), so a hook's position in the turn is unambiguous.
-
-    /// Open per-turn resources before the first model request of the turn
-    /// (a network/MCP/sandbox session, an HTTP pool). Returning `Err` aborts
-    /// the turn cleanly instead of letting every tool error lazily. Paired with
-    /// [`Capability::after_turn`]. Default: no-op.
-    async fn before_turn(&self, _ctx: &CapabilityContext) -> Result<(), String> {
-        Ok(())
-    }
-
-    /// Tear down what [`Capability::before_turn`] opened. Capabilities are torn
-    /// down in reverse registration order, mirroring `before_turn`. Runs on EVERY
-    /// turn-exit path — normal completion, error, and task cancellation —
-    /// exactly once per turn, including a turn whose `before_turn` failed
-    /// partway, so it must tolerate finding nothing to tear down. Cancellation registers
-    /// the hook with the run's cleanup tracker; the agent awaits that boundary
-    /// before starting another turn or shutting capabilities down. Scope
-    /// per-turn resources by the supplied turn/session identity. Default:
-    /// no-op.
-    async fn after_turn(&self, _ctx: &CapabilityContext) {}
 
     /// Edit the messages / system text / tool list sent to the model for THIS
     /// request, through the bounded [`RequestEdit`] facade — a throwaway
