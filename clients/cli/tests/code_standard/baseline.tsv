@@ -751,7 +751,7 @@ expect-too_many_lines	capabilities/plugins/src/tests/failure_ladder.rs	1
 expect-too_many_lines	capabilities/plugins/src/tests/manifest.rs	1
 expect-too_many_lines	capabilities/plugins/tests/live_browsers.rs	1
 expect-too_many_lines	capabilities/plugins/tests/live_chrome.rs	1
-expect-too_many_lines	capabilities/plugins/tests/mcp.rs	1
+expect-too_many_lines	capabilities/plugins/tests/mcp/listing.rs	1
 expect-too_many_lines	capabilities/plugins/tests/parity_search_plugin.rs	1
 expect-too_many_lines	capabilities/skills/src/ops.rs	1
 expect-too_many_lines	clients/acp/src/commands/handlers.rs	1
@@ -896,9 +896,7 @@ long-file	capabilities/plugins/src/hooks.rs	1
 long-file	capabilities/plugins/src/install.rs	1
 long-file	capabilities/plugins/src/runner.rs	1
 long-file	capabilities/plugins/src/sheet.rs	1
-long-file	capabilities/plugins/tests/mcp.rs	1
 long-file	capabilities/plugins/tests/ops.rs	1
-long-file	capabilities/plugins/tests/turns.rs	1
 long-file	capabilities/plugins/tests/web_search_alias.rs	1
 long-file	capabilities/skills/src/discovery.rs	1
 long-file	capabilities/skills/src/ops.rs	1
