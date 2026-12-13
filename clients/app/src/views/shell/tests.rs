@@ -4,10 +4,12 @@
 //! a frame lays out is the boards'.
 
 mod lists;
+mod redraw;
 mod sessions;
 mod sidebar;
 
 use gpui::{TestAppContext, WindowHandle};
+use gpui_kit::component::Root;
 
 use agent::model::Message;
 
@@ -90,7 +92,8 @@ const FOLDERS: [&str; 4] = ["alpha", "beta", "gamma", "delta"];
 /// A window of scripted sessions: the shell, the sessions in the order they
 /// were adopted, and each workspace's folder.
 pub(super) struct Opened {
-    pub(super) window: WindowHandle<Shell>,
+    pub(super) window: WindowHandle<Root>,
+    pub(super) shell: Entity<Shell>,
     pub(super) sessions: Vec<Entity<Workspace>>,
     pub(super) folders: Vec<PathBuf>,
     /// Where the folders are; gone with the window.
@@ -195,28 +198,35 @@ pub(super) fn window_with(
         theme::install(cx);
     });
     let mut sessions = Vec::new();
+    let mut made = None;
+    // Under the root the app opens its window with, as the app's shell is.
     let window = cx.add_window(|window, cx| {
-        let mut shell = Shell::new(env, WindowState::default(), window, cx);
-        shell.hold_clock_still();
-        for (folder, rows) in folders.iter().zip(groups) {
-            shell.set_saved(folder, saved(rows), None);
-        }
-        for (at, id) in open {
-            let folder = folders[*at].clone();
-            let ws = cx.new(|cx| {
-                let mut ws = Workspace::new(None, None, facts(), folder.clone(), window, cx);
-                ws.hold_clock_still();
-                ws.set_sessions(Vec::new(), id.map(str::to_string));
-                ws
-            });
-            shell.adopt(ws.clone(), folder, window, cx);
-            sessions.push(ws);
-        }
-        shell
+        let shell = cx.new(|cx| {
+            let mut shell = Shell::new(env, WindowState::default(), window, cx);
+            shell.hold_clock_still();
+            for (folder, rows) in folders.iter().zip(groups) {
+                shell.set_saved(folder, saved(rows), None);
+            }
+            for (at, id) in open {
+                let folder = folders[*at].clone();
+                let ws = cx.new(|cx| {
+                    let mut ws = Workspace::new(None, None, facts(), folder.clone(), window, cx);
+                    ws.hold_clock_still();
+                    ws.set_sessions(Vec::new(), id.map(str::to_string));
+                    ws
+                });
+                shell.adopt(ws.clone(), folder, window, cx);
+                sessions.push(ws);
+            }
+            shell
+        });
+        made = Some(shell.clone());
+        Root::new(shell, window, cx)
     });
     settle(cx);
     Opened {
         window,
+        shell: made.unwrap(),
         sessions,
         folders,
         home,
@@ -235,7 +245,11 @@ impl Opened {
         cx: &mut TestAppContext,
         act: impl FnOnce(&mut Shell, &mut Window, &mut Context<Shell>) -> R,
     ) -> R {
-        let result = self.window.update(cx, act).unwrap();
+        let result = cx
+            .update_window(self.window.into(), |_, window, cx| {
+                self.shell.update(cx, |shell, cx| act(shell, window, cx))
+            })
+            .unwrap();
         settle(cx);
         result
     }
@@ -246,9 +260,7 @@ impl Opened {
         cx: &mut TestAppContext,
         look: impl FnOnce(&Shell, &App) -> R,
     ) -> R {
-        self.window
-            .update(cx, |shell, _, cx| look(shell, cx))
-            .unwrap()
+        cx.update(|cx| look(self.shell.read(cx), cx))
     }
 
     /// Wait for `done` while the runtime works, settling the window: what
