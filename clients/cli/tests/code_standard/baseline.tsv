@@ -833,7 +833,7 @@ foreign-impl	clients/acp::AcpState	7
 foreign-impl	clients/app::Look	1
 foreign-impl	clients/app::Pane	1
 foreign-impl	clients/app::SettingsSheet	12
-foreign-impl	clients/app::Shell	10
+foreign-impl	clients/app::Shell	9
 foreign-impl	clients/app::StepKey	1
 foreign-impl	clients/app::Workspace	21
 foreign-impl	clients/cli::App	12

@@ -1345,9 +1345,7 @@ impl Shell {
         // Before the first row is the search field; after the last, the
         // composer.
         if at == 0 && by < 0 {
-            self.search
-                .input
-                .update(cx, |state, cx| state.focus(window, cx));
+            self.search.focus(window, cx);
             return;
         }
         if at + 1 == self.row_order.len() && by > 0 {

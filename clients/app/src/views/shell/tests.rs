@@ -12,6 +12,7 @@ mod sidebar;
 use gpui::{TestAppContext, WindowHandle};
 use gpui_kit::component::Root;
 
+use agent::capabilities_core::SessionMeta;
 use agent::model::Message;
 
 use super::*;

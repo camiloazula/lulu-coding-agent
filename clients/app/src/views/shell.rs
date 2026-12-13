@@ -40,6 +40,7 @@ pub(super) use rows::{
     archived_key, group_key, layer as menu_layer, mirror_key, Mirror, Renaming, BACK, NEW_BUTTON,
     PINNED_HEADER, STRIP_PROJECT, STRIP_TITLE, VIEW_MENU,
 };
+pub(super) use search::Hit;
 pub use selecting::Selection;
 pub(super) use sheet::{
     help_up, in_main_window, open_help, open_settings, search_field, settings_up, Close,
@@ -53,9 +54,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use agent::capabilities_core::{SessionMemory, SessionMeta};
+use agent::capabilities_core::SessionMemory;
 use gpui_kit::base::InteractiveElementExt as _;
-use gpui_kit::component::input::InputState;
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::TITLE_BAR_HEIGHT;
 use gpui_kit::{
     div, App, AppContext as _, Bounds, ClickEvent, Context, Div, Entity, FocusHandle,
@@ -64,6 +65,7 @@ use gpui_kit::{
     Styled as _, Subscription, Task, TestSupportExt as _, WeakEntity, Window, WindowControlArea,
 };
 
+use self::search::Search;
 use self::selecting::Pickable;
 use self::trees::Place;
 use super::{settings, sidebar, strip, toast, Link, Tab, Workspace};
@@ -88,8 +90,6 @@ use crate::window_state::WindowState;
 /// `~/.lulu/logs`.
 pub(crate) const POINTER_LOG: &str = "lulu_app::pointer";
 
-/// How long the search waits after a keystroke before it reads transcripts.
-const SEARCH_PAUSE: Duration = Duration::from_millis(150);
 /// How often the sidebar reads each workspace's branch again.
 const BRANCH_EVERY: Duration = Duration::from_secs(5);
 /// The light on a running session's title moves a letter at each tick (80 ms);
@@ -98,8 +98,6 @@ const BRANCH_EVERY: Duration = Duration::from_secs(5);
 const GLINT_REST: usize = 40;
 /// How long the window waits after a change before it keeps its state.
 const KEEP_AFTER: Duration = Duration::from_millis(400);
-/// The most results the search lists.
-const RESULTS: usize = 20;
 
 /// What starts agents and reads sessions: absent in a window of scripted
 /// sessions (a test's).
@@ -165,38 +163,6 @@ pub(super) struct Sidebar {
     pub groups: Vec<(usize, directory::Listing)>,
     /// The By time view's day groups; empty unless that view is the one drawn.
     pub days: Vec<directory::Day>,
-}
-
-/// A match of the search.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Hit {
-    pub id: String,
-    pub title: String,
-    pub cwd: PathBuf,
-    /// The folder, resolved when the hit was read (off the window's thread):
-    /// what the groups are compared by.
-    pub key: PathBuf,
-    /// The words around the match in the transcript; none for a title.
-    pub quote: Option<String>,
-    /// The match in [`Self::quote`], in bytes: the capability's own, marked in
-    /// the sidebar. Empty for a title.
-    pub matched: std::ops::Range<usize>,
-    pub when: String,
-    /// The session is archived: the result says so, and opening it restores it.
-    pub archived: bool,
-}
-
-/// The sidebar's search.
-pub(super) struct Search {
-    pub input: Entity<InputState>,
-    /// The filter as typed.
-    pub query: String,
-    /// The newest sessions of every workspace with their folders resolved,
-    /// for matching titles.
-    all: Vec<(SessionMeta, PathBuf)>,
-    /// Transcript matches for [`Self::query`].
-    found: Vec<Hit>,
-    waiting: Option<Task<()>>,
 }
 
 /// How a session is opened: by id, and perhaps at a turn that holds `find`.
@@ -303,7 +269,8 @@ pub struct Shell {
     /// The row the pointer is on (its key, as [`rows::row_key`] says): its meta
     /// gives way to its actions.
     hovered_row: Option<String>,
-    pub(super) search: Search,
+    /// The sidebar's search (see [`search`]).
+    search: Search,
     clock: Clock,
     /// The front session's composer takes the keyboard at the next frame.
     refocus: bool,
@@ -422,13 +389,7 @@ impl Shell {
             projects: ProjectDialogs::default(),
             pane_to_restore: Some((kept.pane_open, kept.pane_tab)),
             kept,
-            search: Search {
-                input,
-                query: String::new(),
-                all: Vec::new(),
-                found: Vec::new(),
-                waiting: None,
-            },
+            search: Search::new(input),
             clock: Clock::default(),
             refocus: false,
             keys: cx.focus_handle(),
@@ -792,7 +753,7 @@ impl Shell {
         self.row_focus
             .values()
             .any(|row| row.handle.is_focused(window))
-            || field(&self.search.input)
+            || field(self.search.input())
             || self
                 .renaming
                 .as_ref()
@@ -942,7 +903,7 @@ impl Shell {
     /// and its row in the workspace are two entries with one id. Nothing in
     /// the search's results.
     fn selectable(&self, cx: &App) -> Vec<Pickable> {
-        if !self.search.query.trim().is_empty() {
+        if !self.search.query().trim().is_empty() {
             return Vec::new();
         }
         if self.archived_shown() {
@@ -1931,6 +1892,83 @@ impl Shell {
         self.git.set(folder, status)
     }
 
+    // -- the sidebar's search --------------------------------------------
+
+    /// The sidebar's search.
+    pub(in crate::views) fn search(&self) -> &Search {
+        &self.search
+    }
+
+    /// `⇧⌘F`: the sidebar's search takes the keyboard.
+    pub fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.dock.show();
+        self.search.refresh_all(self.env.as_ref(), cx);
+        self.search.focus(window, cx);
+        cx.notify();
+    }
+
+    fn on_search_input(
+        &mut self,
+        _: &Entity<InputState>,
+        event: &InputEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            InputEvent::Change => {
+                let query = self.search.input().read(cx).value().to_string();
+                self.set_query(query, window, cx);
+            }
+            InputEvent::PressEnter { .. } => {
+                if let Some(hit) = self.results(cx).first().cloned() {
+                    self.open_hit(&hit, window, cx);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The search is for `query` now: titles match at once, transcripts once
+    /// the typing pauses, and the selection goes.
+    pub fn set_query(&mut self, query: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.search.set_query(&query) {
+            self.clear_selection(cx);
+            self.search.refresh_all(self.env.as_ref(), cx);
+            self.search
+                .search_transcripts(query, self.env.as_ref(), window, cx);
+        }
+        cx.notify();
+    }
+
+    /// What the search lists ([`Search::results`]).
+    pub(in crate::views) fn results(&self, _cx: &App) -> Vec<Hit> {
+        self.search.results(&self.groups, self.clock.now_utc())
+    }
+
+    /// Open a match: its session, at the turn that holds the words.
+    pub(in crate::views) fn open_hit(
+        &mut self,
+        hit: &Hit,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let find = hit
+            .quote
+            .as_ref()
+            .map(|_| self.search.query().trim().to_string())
+            .filter(|query| !query.is_empty());
+        self.clear_search(window, cx);
+        self.open_session(&hit.id.clone(), find, window, cx);
+    }
+
+    /// Leave the search: the filter is emptied and the keyboard goes back to
+    /// the session.
+    pub fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search.clear(window, cx);
+        self.refocus = true;
+        cx.notify();
+    }
+
     /// `⌘1…9`: the session in the sidebar's `n`th place, opened if it is
     /// only saved.
     fn switch_nth(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -2278,14 +2316,6 @@ impl Shell {
     pub fn kept_pane_width(&self) -> Option<f32> {
         self.kept.pane_width
     }
-}
-
-/// A session's name for a list: its title, else `New session`.
-fn title_of(meta: &SessionMeta) -> String {
-    meta.title
-        .clone()
-        .filter(|title| !title.trim().is_empty())
-        .unwrap_or_else(|| "New session".to_string())
 }
 
 /// The turn of a saved transcript that holds `find` (any case), as the

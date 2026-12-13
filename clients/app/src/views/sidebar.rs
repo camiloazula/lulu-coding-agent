@@ -129,7 +129,7 @@ pub(super) fn floating(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
-    let searching = !shell.search.query.trim().is_empty();
+    let searching = !shell.search().query().trim().is_empty();
     div()
         .id("sidebar-float")
         .test_support()
@@ -174,7 +174,7 @@ pub(super) fn render(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>
     } else {
         shell.dock().width()
     };
-    let searching = !shell.search.query.trim().is_empty();
+    let searching = !shell.search().query().trim().is_empty();
     let body = if searching {
         results(shell, &t, cx)
     } else if shell.archived_shown() {
@@ -264,7 +264,7 @@ fn search_field(
                 .child(Chrome::Search.painted(t.hint))
                 .child(
                     div().flex_1().min_w_0().child(
-                        Input::new(&shell.search.input)
+                        Input::new(shell.search().input())
                             .appearance(false)
                             .bordered(false)
                             .aria_label("Search sessions"),
