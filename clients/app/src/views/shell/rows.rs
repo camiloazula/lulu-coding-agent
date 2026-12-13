@@ -18,6 +18,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -34,7 +35,7 @@ use super::row_menu::{Chip, Item, Menu, Step, Target, SWITCH_AFTER_FIRST};
 use super::selecting::{Pickable, Picked, Selection};
 use super::trees::{self, Departure, Removal};
 use super::{Shell, Sidebar};
-use crate::directory::{ArchivedRow, Entry, View};
+use crate::directory::{self, ArchivedRow, Entry, View};
 use crate::sessions;
 
 /// How far the `…` button's right edge is inside its row's.
@@ -363,7 +364,7 @@ impl Shell {
     /// target.
     fn target_of(&self, group: usize, entry: &Entry) -> Target {
         Target {
-            group,
+            folder: self.folder_at(group),
             workspace: false,
             strip: false,
             archived: false,
@@ -381,6 +382,12 @@ impl Shell {
         }
     }
 
+    /// The folder, resolved, of the workspace at `group`: what a menu's
+    /// target finds it by.
+    fn folder_at(&self, group: usize) -> Option<PathBuf> {
+        self.lists.groups.get(group).map(|found| found.key.clone())
+    }
+
     /// Open the view menu (By workspace, By time, Archived), hung from its button at
     /// the search field's right, or at the pointer.
     pub fn open_view_menu(
@@ -390,7 +397,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let target = Target {
-            group: 0,
+            folder: None,
             workspace: false,
             strip: false,
             archived: false,
@@ -416,7 +423,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let mut target = Target {
-            group: row.group,
+            folder: self.folder_at(row.group),
             workspace: false,
             strip: false,
             archived: true,
@@ -463,7 +470,7 @@ impl Shell {
         };
         let why_not = (!self.still_empty(key, cx)).then_some(SWITCH_AFTER_FIRST);
         let target = Target {
-            group,
+            folder: Some(found.key.clone()),
             workspace: false,
             strip: false,
             archived: false,
@@ -492,7 +499,7 @@ impl Shell {
             return;
         };
         let target = Target {
-            group,
+            folder: Some(found.key.clone()),
             workspace: true,
             strip: false,
             archived: false,
@@ -648,6 +655,15 @@ impl Shell {
             return;
         }
         self.close_menu(cx);
+        // The workspace the menu was opened under, where it is now: a close
+        // while the menu was up may have moved it, or taken it.
+        let group = target
+            .folder
+            .as_deref()
+            .and_then(|key| directory::position_of(&self.lists.groups, key));
+        let path = group
+            .and_then(|at| self.lists.groups.get(at))
+            .map(|found| found.path.clone());
         match (item, target.id.as_deref()) {
             (Item::SwitchProject, _) => self.switch_front_project(window, cx),
             (Item::Rename, Some(id)) if target.strip => {
@@ -655,8 +671,8 @@ impl Shell {
             }
             (Item::Rename, Some(id)) => self.rename_session(id, window, cx),
             (Item::Reveal, _) => {
-                if let Some(group) = self.lists.groups.get(target.group) {
-                    cx.reveal_path(&group.path);
+                if let Some(path) = path {
+                    cx.reveal_path(&path);
                 }
             }
             (Item::CopyId, Some(id)) => {
@@ -693,32 +709,34 @@ impl Shell {
                 }
             }
             (Item::Restore, Some(id)) => self.restore_session(id, cx),
-            (Item::ArchiveAll, _) => self.archive_all_done(target.group, window, cx),
+            (Item::ArchiveAll, _) => {
+                if let Some(at) = group {
+                    self.archive_all_done(at, window, cx);
+                }
+            }
             (Item::ViewWorkspaces, _) => self.show_view(View::Workspaces, window, cx),
             (Item::ViewTime, _) => self.show_view(View::Time, window, cx),
             (Item::ViewArchived, _) => self.show_view(View::Archived, window, cx),
             (Item::NewSession, _) => {
-                if let Some(path) = self
-                    .lists
-                    .groups
-                    .get(target.group)
-                    .map(|group| group.path.clone())
-                {
+                if let Some(path) = path {
                     self.new_session(path, window, cx);
                 }
             }
             (Item::NewWorktree, _) => {
-                if let Some(path) = self
-                    .lists
-                    .groups
-                    .get(target.group)
-                    .map(|group| group.path.clone())
-                {
+                if let Some(path) = path {
                     self.new_worktree_session(path, window, cx);
                 }
             }
-            (Item::CloseWorkspace, _) => self.close_workspace(target.group, window, cx),
-            (Item::EditProject, _) => self.edit_project(target.group, window, cx),
+            (Item::CloseWorkspace, _) => {
+                if let Some(at) = group {
+                    self.close_workspace(at, window, cx);
+                }
+            }
+            (Item::EditProject, _) => {
+                if let Some(at) = group {
+                    self.edit_project(at, window, cx);
+                }
+            }
             _ => {}
         }
     }

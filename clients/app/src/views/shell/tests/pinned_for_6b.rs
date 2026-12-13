@@ -38,8 +38,7 @@ fn session<R>(
 }
 
 #[gpui::test]
-fn a_menu_on_a_workspace_keeps_its_place_when_one_above_closes(cx: &mut TestAppContext) {
-    // today's behaviour; phase 6b
+fn a_menu_on_a_workspace_follows_it_when_one_above_closes(cx: &mut TestAppContext) {
     let opened = window_of(cx, &[&[], &[], &[]], &[(1, None), (2, None), (0, None)]);
     let folders = opened.folders.clone();
     let paths = |cx: &mut TestAppContext| {
@@ -54,12 +53,13 @@ fn a_menu_on_a_workspace_keeps_its_place_when_one_above_closes(cx: &mut TestAppC
     };
     assert_eq!(paths(cx), folders);
     assert_eq!(opened.front(cx), Some(2), "the session of the first, idle");
+    let second = opened.read(cx, |shell, _| shell.lists().groups()[1].key.clone());
     // The second workspace's menu, then the front session's workspace closes
     // under it by its chord.
     opened.update(cx, |shell, window, cx| {
         shell.open_group_menu(1, None, window, cx);
     });
-    assert!(opened.read(cx, |shell, _| shell.menus().is_for_group(1)));
+    assert!(opened.read(cx, |shell, _| shell.menus().is_for_workspace(&second)));
     opened.update(cx, |shell, window, cx| {
         shell.run(Act::CloseWorkspace, window, cx)
     });
@@ -68,11 +68,30 @@ fn a_menu_on_a_workspace_keeps_its_place_when_one_above_closes(cx: &mut TestAppC
         opened.read(cx, |shell, _| shell.menus().is_open()),
         "the menu stays up"
     );
-    // Close project closes the workspace that slid into the menu's place.
+    // Close project closes the workspace the menu was opened on.
     opened.update(cx, |shell, window, cx| {
         shell.choose(Item::CloseWorkspace, window, cx);
     });
-    assert_eq!(paths(cx), [folders[1].clone()]);
+    assert_eq!(paths(cx), [folders[2].clone()]);
+}
+
+#[gpui::test]
+fn a_menu_closes_with_its_workspace(cx: &mut TestAppContext) {
+    let opened = window_of(cx, &[&[], &[]], &[(1, None), (0, None)]);
+    assert_eq!(opened.front(cx), Some(1), "the session of the first, idle");
+    opened.update(cx, |shell, window, cx| {
+        shell.open_group_menu(0, None, window, cx);
+    });
+    assert!(opened.read(cx, |shell, _| shell.menus().is_open()));
+    opened.update(cx, |shell, window, cx| {
+        shell.run(Act::CloseWorkspace, window, cx)
+    });
+    assert_eq!(
+        opened.read(cx, |shell, _| shell.lists().groups().len()),
+        1,
+        "the first closed"
+    );
+    assert!(!opened.read(cx, |shell, _| shell.menus().is_open()));
 }
 
 #[gpui::test]

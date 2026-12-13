@@ -19,7 +19,7 @@
 //! (Archive / Keep), by its button alone.
 
 use std::fmt::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_kit::component::{h_flex, v_flex};
@@ -421,12 +421,7 @@ impl Shell {
 
     /// Take the workspace with this folder (resolved) out of the sidebar, its
     /// sessions out of the window and its agents stopped; the app forgets it.
-    fn drop_workspace(
-        &mut self,
-        key: &std::path::Path,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn drop_workspace(&mut self, key: &Path, window: &mut Window, cx: &mut Context<Self>) {
         let Some(group) = crate::directory::position_of(&self.lists.groups, key) else {
             return;
         };
@@ -441,6 +436,10 @@ impl Shell {
         let stops = self.take_slots(&here, window, cx);
         self.sessions.count_close(key);
         self.lists.groups.remove(group);
+        // A menu on a row of it would act on what is gone.
+        if self.menus.is_in(key) {
+            self.close_menu(cx);
+        }
         for slot in &mut self.sessions.open {
             if slot.group > group {
                 slot.group -= 1;
