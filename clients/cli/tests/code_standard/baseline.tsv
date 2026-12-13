@@ -607,8 +607,9 @@ expect-min_ident_chars	sdk/config/src/loader/key_route/tests.rs	1
 expect-min_ident_chars	sdk/config/src/loader/project_providers/tests.rs	1
 expect-min_ident_chars	sdk/config/src/loader/tests.rs	1
 expect-min_ident_chars	sdk/config/src/loader/writer.rs	2
-expect-min_ident_chars	sdk/config/src/loader/writer_tests.rs	5
+expect-min_ident_chars	sdk/config/src/loader/writer_tests.rs	1
 expect-min_ident_chars	sdk/config/src/loader/writer_tests/binding.rs	1
+expect-min_ident_chars	sdk/config/src/loader/writer_tests/two_processes.rs	4
 expect-min_ident_chars	sdk/config/src/schema/app.rs	1
 expect-min_ident_chars	sdk/config/src/schema/model_access.rs	1
 expect-min_ident_chars	sdk/config/src/schema/model_ref_compat.rs	1
@@ -941,8 +942,6 @@ long-file	sdk/capabilities-core/src/sandbox.rs	1
 long-file	sdk/capabilities-core/src/session_rule.rs	1
 long-file	sdk/config/src/credentials/tests.rs	1
 long-file	sdk/config/src/loader/project_overrides/tests.rs	1
-long-file	sdk/config/src/loader/tests.rs	1
-long-file	sdk/config/src/loader/writer_tests.rs	1
 long-file	sdk/context-store/src/budget.rs	1
 long-file	sdk/context-store/src/history/state.rs	1
 long-file	sdk/context-store/src/memory.rs	1
