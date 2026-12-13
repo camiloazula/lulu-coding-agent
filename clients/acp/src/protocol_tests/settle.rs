@@ -6,7 +6,7 @@ use super::*;
 /// call as stopped: it never reads as completed with an empty result.
 #[tokio::test]
 async fn an_idle_turn_settles_the_call_still_running_as_stopped() {
-    let harness = prompted(IDLE_WITH_CALL_PROMPT, "allow").await;
+    let harness = prompted(Script::new(), IDLE_WITH_CALL_PROMPT, "allow").await;
     let client = harness.client.lock().unwrap();
     assert_eq!(
         call_statuses(&client.updates, "call_idle"),
@@ -25,7 +25,7 @@ async fn an_idle_turn_settles_the_call_still_running_as_stopped() {
 /// announced settles as stopped, not as a call that completed.
 #[tokio::test]
 async fn an_idle_turn_ending_a_permission_wait_settles_the_asked_call() {
-    let harness = prompted(IDLE_WHILE_ASKING_PROMPT, "allow_late").await;
+    let harness = prompted(Script::new(), IDLE_WHILE_ASKING_PROMPT, "allow_late").await;
     let client = harness.client.lock().unwrap();
     assert_eq!(
         call_statuses(&client.updates, "call_ask"),
@@ -94,10 +94,11 @@ fn title_ms(client: &ClientSide, call_id: &str) -> u128 {
         .unwrap_or_else(|| panic!("a time in ms: {title}"))
 }
 
-/// Run one `prompt` as the editor, answering permission requests with `decision`.
-async fn prompted(prompt: &'static str, decision: &'static str) -> Harness {
+/// Run one `prompt` as the editor against `script`, answering permission
+/// requests with `decision`.
+async fn prompted(script: Script, prompt: &'static str, decision: &'static str) -> Harness {
     let ((), harness) = run(
-        Script::new(),
+        script,
         decision,
         Some("openai:alpha"),
         async move |cx, harness| {
@@ -115,12 +116,25 @@ async fn prompted(prompt: &'static str, decision: &'static str) -> Harness {
     harness
 }
 
+/// How long the call of [`slow_approval`] waits between its request and its
+/// start.
+const SLOW_APPROVAL_WAIT: Duration = Duration::from_millis(400);
+
+/// A call announced by its permission request whose start follows
+/// [`SLOW_APPROVAL_WAIT`] later; it ends at once.
+fn slow_approval() -> Turn {
+    let call = Call::bash("echo hi", "call_slow").returning(r#"{"summary":"exit=0: hi"}"#);
+    let asked = Turn::sends(call.request(7)).then(Turn::holds(SLOW_APPROVAL_WAIT));
+    asked.then(Turn::calls(&call)).done()
+}
+
 /// A call announced by its permission request counts its time from when its
 /// `ToolStart` arrives, as the TUI's does, not from the request: a start that
-/// comes `SLOW_APPROVAL_WAIT` after the request leaves that wait out.
+/// comes [`SLOW_APPROVAL_WAIT`] after the request leaves that wait out.
 #[tokio::test]
 async fn a_calls_time_counts_from_its_start_not_from_its_request() {
-    let harness = prompted(SLOW_APPROVAL_PROMPT, "allow").await;
+    let prompt = "ask, then start late";
+    let harness = prompted(Script::new().on(prompt, slow_approval()), prompt, "allow").await;
     let client = harness.client.lock().unwrap();
     let ms = title_ms(&client, "call_slow");
     assert!(
@@ -135,8 +149,13 @@ async fn a_calls_time_counts_from_its_start_not_from_its_request() {
 /// after the request (held behind it) or won the race against it.
 #[tokio::test]
 async fn a_start_that_arrives_during_the_wait_counts_the_wait() {
-    for prompt in ["run echo hi", START_FIRST_PROMPT] {
-        let harness = prompted(prompt, "allow_late").await;
+    let ask = Ask::new(bash_question("echo hi", Vec::new()));
+    let start_first = approval_turn_with(Turn::starts(&echo_hi()), ask);
+    for (prompt, turn) in [
+        ("run echo hi", approval_turn()),
+        ("start, then ask", start_first),
+    ] {
+        let harness = prompted(Script::new().on(prompt, turn), prompt, "allow_late").await;
         let client = harness.client.lock().unwrap();
         let ms = title_ms(&client, "call_1");
         assert!(
@@ -153,7 +172,7 @@ async fn a_start_that_arrives_during_the_wait_counts_the_wait() {
 #[tokio::test]
 async fn a_turn_that_ends_settles_the_call_that_lost_its_end() {
     for (prompt, incomplete) in LOST_END_PROMPTS {
-        let harness = prompted(prompt, "allow").await;
+        let harness = prompted(Script::new(), prompt, "allow").await;
         let client = harness.client.lock().unwrap();
         assert_eq!(
             call_statuses(&client.updates, "call_lost"),

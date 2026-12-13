@@ -49,7 +49,7 @@ async fn the_clients_permission_answer_reaches_the_waiting_request() {
         ),
     ] {
         let (stop, harness) = run(
-            Script::new(),
+            Script::new().on("run echo hi", approval_turn()),
             decision,
             Some("openai:alpha"),
             async |cx, harness| {
@@ -216,7 +216,7 @@ fn card_choices() -> Vec<(String, String, serde_json::Value)> {
 #[tokio::test]
 async fn a_reject_denies_the_call_and_stops_the_turn() {
     let ((first, next), harness) = run(
-        Script::new(),
+        Script::new().on("run echo hi", approval_turn()),
         "reject",
         Some("openai:alpha"),
         async |cx, harness| {
@@ -286,15 +286,17 @@ async fn a_reject_denies_the_call_and_stops_the_turn() {
 /// no, never "for this session", as in the TUI.
 #[tokio::test]
 async fn a_call_no_rule_covers_offers_no_session_option() {
+    let ask = Ask::new(bash_question("echo hi && echo there", Vec::new()));
+    let turn = approval_turn_with(Turn::default(), ask.behind(echo_hi().start()));
     let ((), harness) = run(
-        Script::new(),
+        Script::new().on("run two commands", turn),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
             let sid = initialize_and_open(&cx, &harness.dir.0).await?;
             cx.send_request(PromptRequest::new(
                 sid,
-                vec![ContentBlock::Text(TextContent::new(COMPOUND_PROMPT))],
+                vec![ContentBlock::Text(TextContent::new("run two commands"))],
             ))
             .block_task()
             .await?;
@@ -319,15 +321,23 @@ async fn a_call_no_rule_covers_offers_no_session_option() {
 /// each finding, as the TUI's card words them, and offers no session option.
 #[tokio::test]
 async fn a_risky_call_shows_its_findings_to_the_editor() {
+    let finding = agent::model::RiskFinding {
+        rule: "delete".to_string(),
+        reason: "deletes your home directory".to_string(),
+        target: Some("~".to_string()),
+        instead: None,
+    };
+    let ask = Ask::new(bash_question("rm -rf ~", vec![finding]));
+    let turn = approval_turn_with(Turn::default(), ask.behind(echo_hi().start()));
     let ((), harness) = run(
-        Script::new(),
+        Script::new().on("run a risky command", turn),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
             let sid = initialize_and_open(&cx, &harness.dir.0).await?;
             cx.send_request(PromptRequest::new(
                 sid,
-                vec![ContentBlock::Text(TextContent::new(RISKY_PROMPT))],
+                vec![ContentBlock::Text(TextContent::new("run a risky command"))],
             ))
             .block_task()
             .await?;
@@ -353,19 +363,38 @@ async fn a_risky_call_shows_its_findings_to_the_editor() {
     );
 }
 
+/// A call a gate rewrites before the person is asked: the model's arguments,
+/// then the question (it comes straight from the gate and overtakes the
+/// rewrite, carrying the arguments that run), then the rewrite, then the end.
+fn rewrite_then_ask() -> Turn {
+    let model_call = Call::new("read", json!({ "path": "a.txt" }), "call_rw");
+    let run_call = Call::new("read", json!({ "path": "docs/b.txt" }), "call_rw");
+    let rewritten = AgentEvent::ToolArgsRewritten {
+        call_id: "call_rw".to_string(),
+        label: agent::capabilities_core::tool_label("read", &json!({ "path": "docs/b.txt" })),
+        args: json!({ "path": "docs/b.txt" }),
+    };
+    let ask = Ask::new(run_call.request(5)).behind(rewritten);
+    let ask = ask
+        .allowed(Turn::ends(&run_call))
+        .denied(Turn::ends(&run_call));
+    Turn::starts(&model_call).then(Turn::asks(ask)).done()
+}
+
 /// A gate that rewrites a call's arguments reaches the editor: the question
 /// about the call, which may overtake the rewrite, names what would run, and
 /// the rewrite is a `tool_call_update` with the new title and the raw input
 /// that run, before the call ends.
 #[tokio::test]
 async fn a_rewritten_call_is_updated_in_the_editor_with_its_new_title_and_input() {
+    let script = Script::new().on("a gate rewrites the call", rewrite_then_ask());
     let ((), harness) = run(
-        Script::new(),
+        script,
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
             let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-            prompt(&cx, &sid, REWRITE_THEN_ASK_PROMPT).await?;
+            prompt(&cx, &sid, "a gate rewrites the call").await?;
             Ok(())
         },
     )

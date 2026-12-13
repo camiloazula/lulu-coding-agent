@@ -322,7 +322,7 @@ async fn the_thinking_option_is_announced_when_a_detected_engine_lands() {
     cfg.providers.insert(ProviderName::openai(), provider);
     let detect_at = base_url.clone();
     let ((before, after_repeat), harness) = run_with(
-        Script::new(),
+        Script::new().on("hello", approval_turn()),
         cfg,
         "allow",
         Some("openai:alpha"),

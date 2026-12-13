@@ -631,17 +631,26 @@ async fn a_cancel_before_the_first_step_starts_nothing() {
     }
 }
 
+/// A prompt whose turn works until the agent is sent a `Cancel`.
+const HELD_TURN: &str = "work until stopped";
+
+/// "Working.", then nothing until the turn is cancelled.
+fn held_turn() -> Turn {
+    let working = Turn::says("Working.").then(Turn::awaits_cancel());
+    working.then(Turn::stopped())
+}
+
 /// A cancel that comes after the first step keeps its path: the `Chat` is at
 /// the agent and the turn stops on the agent's `Cancel`.
 #[tokio::test]
 async fn a_cancel_after_the_chat_still_stops_the_turn() {
     let (stop, harness) = run(
-        Script::new(),
+        Script::new().on(HELD_TURN, held_turn()),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
             let thread = open_thread(&cx, false, &harness.dir.0).await?;
-            let prompt = send_prompt(&cx, &thread, HELD_TURN_PROMPT.to_string());
+            let prompt = send_prompt(&cx, &thread, HELD_TURN.to_string());
             until("the turn runs", || {
                 !harness.seen.lock().unwrap().chats.is_empty()
             })
@@ -653,7 +662,7 @@ async fn a_cancel_after_the_chat_still_stops_the_turn() {
     .await;
     assert_eq!(stop, StopReason::Cancelled);
     let seen = harness.seen.lock().unwrap();
-    assert_eq!(seen.chats, [HELD_TURN_PROMPT]);
+    assert_eq!(seen.chats, [HELD_TURN]);
     assert_eq!(seen.cancels, 1);
 }
 

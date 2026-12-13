@@ -228,7 +228,7 @@ impl FakeAgent {
         }
         match turn {
             Some(turn) => self.play(turn, bypass).await,
-            None => legacy_turn(&mut self.ops, &self.events, &self.seen, bypass, text).await,
+            None => legacy_turn(&self.events, text).await,
         }
     }
 
@@ -247,6 +247,7 @@ impl FakeAgent {
                     None => return ControlFlow::Continue(()),
                 },
                 Step::AwaitCancel => self.await_cancel().await,
+                Step::Hold(wait) => tokio::time::sleep(wait).await,
             }
         }
         ControlFlow::Continue(())

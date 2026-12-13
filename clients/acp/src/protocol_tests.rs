@@ -52,7 +52,7 @@ mod settle;
 mod steps;
 
 use fake_agent::FakeAgent;
-use script::Script;
+use script::{approval_turn, approval_turn_with, bash_question, echo_hi, Ask, Call, Script, Turn};
 
 /// The id the scripted agent reserves for a new session.
 const RESERVED_ID: &str = "20260101-000000-proto-test-0000";
@@ -170,18 +170,9 @@ const COMPACTING_PROMPT: &str = "answer, then compact";
 const COMPACTING_IN_TURN_PROMPT: &str = "compact, then answer";
 /// A prompt whose call is still running when the turn stops.
 const STOPPED_MID_CALL_PROMPT: &str = "stop while it runs";
-/// A prompt whose turn works until the agent is sent a `Cancel`.
-const HELD_TURN_PROMPT: &str = "work until stopped";
-/// A prompt whose call is announced by its permission request, and starts
-/// [`SLOW_APPROVAL_WAIT`] later.
-const SLOW_APPROVAL_PROMPT: &str = "ask, then start late";
-const SLOW_APPROVAL_WAIT: Duration = Duration::from_millis(400);
 
 /// How long a `<choice>_late` decision waits before the editor answers.
 const LATE_ANSWER_WAIT: Duration = Duration::from_millis(400);
-
-/// A prompt whose call starts before its permission request is raised.
-const START_FIRST_PROMPT: &str = "start, then ask";
 
 /// How the turn of [`LOST_END_PROMPTS`] ends when it ends incomplete.
 fn lost_end_ending() -> agent::TurnIncomplete {
@@ -235,11 +226,6 @@ const REPEAT_CUT_REJECTED_PROMPT: &str = "the model repeats itself and is vetoed
 /// cut text (a stall nudge, say).
 const REPEAT_CUT_THEN_TEXT_PROMPT: &str = "the model repeats itself and goes on";
 
-/// A call a gate rewrites before the person is asked: the model's arguments,
-/// then the question (it comes straight from the gate and overtakes the
-/// rewrite, carrying the arguments that run), then the rewrite, then the end.
-const REWRITE_THEN_ASK_PROMPT: &str = "a gate rewrites the call";
-
 /// Text, then a notice the run raises before its gate (a silent prompt cut, an
 /// in-turn compaction), then the gate rejects the text.
 const NOTICE_THEN_REJECTED_PROMPTS: [(&str, &str); 2] = [
@@ -271,13 +257,6 @@ const IDLE_WITH_CALL_PROMPT: &str = "go idle with a call running";
 /// A prompt whose turn goes idle while a permission request is open.
 const IDLE_WHILE_ASKING_PROMPT: &str = "go idle while asking";
 
-/// A prompt whose call is a compound command, which no session rule covers.
-const COMPOUND_PROMPT: &str = "run two commands";
-
-/// A prompt whose call the gate judged risky: its request carries the
-/// findings and no session rule.
-const RISKY_PROMPT: &str = "run a risky command";
-
 /// Prompts the scripted agent answers with some narration and then ends the
 /// turn incomplete, for that reason, and whether it was the second strike.
 const INCOMPLETE_PROMPTS: [(&str, agent::IncompleteReason, bool); 3] = [
@@ -290,17 +269,10 @@ const INCOMPLETE_PROMPTS: [(&str, agent::IncompleteReason, bool); 3] = [
     ("stall again", agent::IncompleteReason::Stalled, true),
 ];
 
-/// Today's turns, for a prompt the test's script does not name: the
-/// default is a `bash` call that needs approval, the tool's result, a
-/// sentence, done. `Break` is the agent going away.
+/// Today's turns, for a prompt the test's script does not name; a prompt
+/// none of them knows panics. `Break` is the agent going away.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-async fn legacy_turn(
-    op_rx: &mut mpsc::Receiver<AgentOp>,
-    event_tx: &mpsc::Sender<AgentEvent>,
-    record: &Arc<StdMutex<Seen>>,
-    bypass: bool,
-    text: String,
-) -> ControlFlow<()> {
+async fn legacy_turn(event_tx: &mpsc::Sender<AgentEvent>, text: String) -> ControlFlow<()> {
     let fail = text == FAILING_PROMPT;
     let out_of_memory = text == OUT_OF_MEMORY_PROMPT;
     let steps = text == STEPS_PROMPT;
@@ -315,9 +287,6 @@ async fn legacy_turn(
     let compacts = text == COMPACTING_PROMPT;
     let compacts_in_turn = text == COMPACTING_IN_TURN_PROMPT;
     let stops_mid_call = text == STOPPED_MID_CALL_PROMPT;
-    let held_turn = text == HELD_TURN_PROMPT;
-    let slow_approval = text == SLOW_APPROVAL_PROMPT;
-    let start_first = text == START_FIRST_PROMPT;
     let lost_end = LOST_END_PROMPTS
         .iter()
         .find(|(prompt, _)| *prompt == text)
@@ -339,22 +308,13 @@ async fn legacy_turn(
     let repeat_cut = text == REPEAT_CUT_PROMPT;
     let repeat_cut_rejected = text == REPEAT_CUT_REJECTED_PROMPT;
     let repeat_cut_then_text = text == REPEAT_CUT_THEN_TEXT_PROMPT;
-    let rewrite_then_ask = text == REWRITE_THEN_ASK_PROMPT;
     let repeat_cut_then_thought = text == REPEAT_CUT_THEN_THOUGHT_PROMPT;
     let repeat_cut_then_text_rejected = text == REPEAT_CUT_THEN_TEXT_REJECTED_PROMPT;
     let notice_then_rejected = NOTICE_THEN_REJECTED_PROMPTS
         .iter()
         .find(|(prompt, _)| *prompt == text)
         .map(|(_, which)| *which);
-    let risky = text == RISKY_PROMPT;
     let messages = text == MESSAGES_PROMPT;
-    let command = if text == COMPOUND_PROMPT {
-        "echo hi && echo there"
-    } else if risky {
-        "rm -rf ~"
-    } else {
-        "echo hi"
-    };
     let incomplete = INCOMPLETE_PROMPTS
         .iter()
         .find(|(prompt, ..)| *prompt == text)
@@ -472,59 +432,6 @@ async fn legacy_turn(
             },
             AgentEvent::TextDelta {
                 data: "Then.".to_string(),
-            },
-            AgentEvent::Done {
-                input_tokens: 1,
-                output_tokens: 1,
-            },
-            AgentEvent::TurnIdle,
-        ] {
-            let _ = event_tx.send(event).await;
-        }
-        return ControlFlow::Continue(());
-    }
-    if rewrite_then_ask {
-        let model_args = json!({ "path": "a.txt" });
-        let run_args = json!({ "path": "docs/b.txt" });
-        for event in [
-            AgentEvent::ToolStart {
-                label: agent::capabilities_core::tool_label("read", &model_args),
-                name: "read".to_string(),
-                args: model_args,
-                call_id: "call_rw".to_string(),
-            },
-            AgentEvent::ApprovalRequest {
-                approval_id: 5,
-                tool_name: "read".to_string(),
-                label: agent::capabilities_core::tool_label("read", &run_args),
-                args: run_args.clone(),
-                call_id: "call_rw".to_string(),
-                session_rule: None,
-                findings: Vec::new(),
-            },
-            AgentEvent::ToolArgsRewritten {
-                call_id: "call_rw".to_string(),
-                label: agent::capabilities_core::tool_label("read", &run_args),
-                args: run_args,
-            },
-        ] {
-            let _ = event_tx.send(event).await;
-        }
-        // The run waits on the answer, as the real one does.
-        loop {
-            match op_rx.recv().await {
-                Some(
-                    AgentOp::ApprovalResponse { .. } | AgentOp::Cancel | AgentOp::CancelDenied,
-                )
-                | None => break,
-                Some(_) => {}
-            }
-        }
-        for event in [
-            AgentEvent::ToolEnd {
-                call_id: "call_rw".to_string(),
-                result: "{}".to_string(),
-                held: None,
             },
             AgentEvent::Done {
                 input_tokens: 1,
@@ -884,45 +791,6 @@ async fn legacy_turn(
         }
         return ControlFlow::Continue(());
     }
-    if slow_approval {
-        // The request is announced first, the start follows
-        // it a while later (the answer is awaited), and the
-        // call ends at once.
-        let args = json!({ "command": "echo hi" });
-        let _ = event_tx
-            .send(AgentEvent::ApprovalRequest {
-                approval_id: 7,
-                tool_name: "bash".to_string(),
-                session_rule: None,
-                label: agent::capabilities_core::tool_label("bash", &args),
-                args: args.clone(),
-                call_id: "call_slow".to_string(),
-                findings: Vec::new(),
-            })
-            .await;
-        tokio::time::sleep(SLOW_APPROVAL_WAIT).await;
-        for event in [
-            AgentEvent::ToolStart {
-                label: agent::capabilities_core::tool_label("bash", &args),
-                name: "bash".to_string(),
-                args,
-                call_id: "call_slow".to_string(),
-            },
-            AgentEvent::ToolEnd {
-                call_id: "call_slow".to_string(),
-                result: r#"{"summary":"exit=0: hi"}"#.to_string(),
-                held: None,
-            },
-            AgentEvent::Done {
-                input_tokens: 1,
-                output_tokens: 1,
-            },
-            AgentEvent::TurnIdle,
-        ] {
-            let _ = event_tx.send(event).await;
-        }
-        return ControlFlow::Continue(());
-    }
     if let Some(incomplete) = lost_end {
         // A call that starts and never ends, then the turn
         // finishes (or stops before finishing).
@@ -944,28 +812,6 @@ async fn legacy_turn(
         });
         events.push(AgentEvent::TurnIdle);
         for event in events {
-            let _ = event_tx.send(event).await;
-        }
-        return ControlFlow::Continue(());
-    }
-    if held_turn {
-        let _ = event_tx
-            .send(AgentEvent::TextDelta {
-                data: "Working.".to_string(),
-            })
-            .await;
-        while !matches!(
-            op_rx.recv().await,
-            Some(AgentOp::Cancel | AgentOp::CancelDenied) | None
-        ) {}
-        record.lock().unwrap().cancels += 1;
-        for event in [
-            AgentEvent::Error {
-                source: AgentErrorSource::Cancel,
-                message: "Cancelled".to_string(),
-            },
-            AgentEvent::TurnIdle,
-        ] {
             let _ = event_tx.send(event).await;
         }
         return ControlFlow::Continue(());
@@ -1140,135 +986,7 @@ async fn legacy_turn(
         let _ = event_tx.send(AgentEvent::TurnIdle).await;
         return ControlFlow::Continue(());
     }
-    // Text before the call, streamed in two pieces.
-    for piece in ["Let me ", "run it."] {
-        let _ = event_tx
-            .send(AgentEvent::TextDelta {
-                data: piece.to_string(),
-            })
-            .await;
-    }
-    let allow = bypass || {
-        let args = json!({ "command": command });
-        let start = AgentEvent::ToolStart {
-            label: agent::capabilities_core::tool_label("bash", &json!({ "command": "echo hi" })),
-            name: "bash".to_string(),
-            args: json!({ "command": "echo hi" }),
-            call_id: "call_1".to_string(),
-        };
-        // The start can win the race against the request.
-        let start = if start_first {
-            let _ = event_tx.send(start).await;
-            None
-        } else {
-            Some(start)
-        };
-        let _ = event_tx
-            .send(AgentEvent::ApprovalRequest {
-                approval_id: 7,
-                tool_name: "bash".to_string(),
-                session_rule: SessionRule::for_call("bash", &args)
-                    .map(|rule| rule.words().to_string()),
-                label: agent::capabilities_core::tool_label("bash", &args),
-                args,
-                call_id: "call_1".to_string(),
-                findings: if risky {
-                    vec![agent::model::RiskFinding {
-                        rule: "delete".to_string(),
-                        reason: "deletes your home directory".to_string(),
-                        target: Some("~".to_string()),
-                        instead: None,
-                    }]
-                } else {
-                    Vec::new()
-                },
-            })
-            .await;
-        // The call's start comes through the run's relay,
-        // the request straight from the gate: as with the
-        // real agent, the start follows the request.
-        if let Some(start) = start {
-            let _ = event_tx.send(start).await;
-        }
-        let answer = loop {
-            match op_rx.recv().await {
-                Some(AgentOp::ApprovalResponse { answer, .. }) => break answer,
-                Some(AgentOp::Cancel | AgentOp::CancelDenied) | None => break ApprovalAnswer::Deny,
-                Some(_) => {}
-            }
-        };
-        record.lock().unwrap().approvals.push(answer);
-        // A deny is followed by a stop, as the TUI sends
-        // it: the turn ends cancelled, as the real agent
-        // ends it, with an error and then `TurnIdle`.
-        if answer == ApprovalAnswer::Deny {
-            // Without the stop the test fails here, at once.
-            let next = tokio::time::timeout(Duration::from_millis(500), op_rx.recv()).await;
-            if let Ok(Some(AgentOp::CancelDenied)) = next {
-                record.lock().unwrap().stops_after_deny += 1;
-                let _ = event_tx
-                    .send(AgentEvent::Error {
-                        source: AgentErrorSource::Cancel,
-                        message: "Cancelled".to_string(),
-                    })
-                    .await;
-                let _ = event_tx.send(AgentEvent::TurnIdle).await;
-                return ControlFlow::Continue(());
-            }
-        }
-        answer != ApprovalAnswer::Deny
-    };
-    if bypass {
-        let _ = event_tx
-            .send(AgentEvent::ToolStart {
-                label: agent::capabilities_core::tool_label(
-                    "bash",
-                    &json!({ "command": "echo hi" }),
-                ),
-                name: "bash".to_string(),
-                args: json!({ "command": "echo hi" }),
-                call_id: "call_1".to_string(),
-            })
-            .await;
-    }
-    let result = if allow {
-        r#"{"summary":"exit=0: hi"}"#
-    } else {
-        r#"{"code":"error","error":"denied"}"#
-    };
-    let _ = event_tx
-        .send(AgentEvent::ToolEnd {
-            call_id: "call_1".to_string(),
-            result: result.to_string(),
-            held: None,
-        })
-        .await;
-    // A draft a capability sends back, then the answer.
-    let _ = event_tx
-        .send(AgentEvent::TextDelta {
-            data: "It printed something.".to_string(),
-        })
-        .await;
-    let _ = event_tx
-        .send(AgentEvent::DraftRejected {
-            capability: "grounding".to_string(),
-            reason: "say what it printed\nquote the output".to_string(),
-            draft_solid_bytes: None,
-        })
-        .await;
-    let _ = event_tx
-        .send(AgentEvent::TextDelta {
-            data: "The command printed hi.".to_string(),
-        })
-        .await;
-    let _ = event_tx
-        .send(AgentEvent::Done {
-            input_tokens: 1,
-            output_tokens: 1,
-        })
-        .await;
-    let _ = event_tx.send(AgentEvent::TurnIdle).await;
-    ControlFlow::Continue(())
+    panic!("a prompt with no turn: {text:?}")
 }
 
 /// What the client side collected while a scenario ran.

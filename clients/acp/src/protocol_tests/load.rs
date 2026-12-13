@@ -351,7 +351,7 @@ async fn reopening_an_archived_session_says_it_was_restored() {
 #[tokio::test]
 async fn an_unknown_session_reopens_empty_under_its_id() {
     let ((), harness) = run(
-        Script::new(),
+        Script::new().on("hello", approval_turn()),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {

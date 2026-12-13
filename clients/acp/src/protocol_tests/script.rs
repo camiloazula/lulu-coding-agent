@@ -45,6 +45,54 @@ impl Script {
     }
 }
 
+/// The turn most tests share: "Let me run it.", a `bash` call that needs
+/// approval, its result, a draft a capability sends back, the answer, done.
+pub(super) fn approval_turn() -> Turn {
+    let ask = Ask::new(bash_question("echo hi", Vec::new())).behind(echo_hi().start());
+    approval_turn_with(Turn::default(), ask)
+}
+
+/// [`approval_turn`] asking `ask`, with `before` sent between its text and its
+/// question.
+pub(super) fn approval_turn_with(before: Turn, ask: Ask) -> Turn {
+    let ran = echo_hi().returning(r#"{"summary":"exit=0: hi"}"#);
+    let denied = echo_hi().returning(r#"{"code":"error","error":"denied"}"#);
+    let ask = ask.allowed(Turn::ends(&ran)).denied(Turn::ends(&denied));
+    let rejected = AgentEvent::DraftRejected {
+        capability: "grounding".to_string(),
+        reason: "say what it printed\nquote the output".to_string(),
+        draft_solid_bytes: None,
+    };
+    Turn::says("Let me ")
+        .then(Turn::says("run it."))
+        .then(before)
+        .then(Turn::asks(ask))
+        .then(Turn::says("It printed something."))
+        .then(Turn::sends(rejected))
+        .then(Turn::says("The command printed hi."))
+        .done()
+}
+
+/// The call [`approval_turn`] runs.
+pub(super) fn echo_hi() -> Call {
+    Call::bash("echo hi", "call_1")
+}
+
+/// The question for `bash` running `command`, as approval 7 of `call_1`: the
+/// session rule the command earns, and the gate's `findings`.
+pub(super) fn bash_question(command: &str, findings: Vec<agent::model::RiskFinding>) -> AgentEvent {
+    let args = json!({ "command": command });
+    AgentEvent::ApprovalRequest {
+        approval_id: 7,
+        tool_name: "bash".to_string(),
+        session_rule: SessionRule::for_call("bash", &args).map(|rule| rule.words().to_string()),
+        label: agent::capabilities_core::tool_label("bash", &args),
+        args,
+        call_id: "call_1".to_string(),
+        findings,
+    }
+}
+
 /// One turn as the agent sends it: steps, played in order.
 #[derive(Clone, Default)]
 pub(super) struct Turn {
@@ -60,6 +108,8 @@ pub(super) enum Step {
     Ask(Box<Ask>),
     /// Wait for a `Cancel`, as a turn that works until it is stopped.
     AwaitCancel,
+    /// Wait this long, as a run whose call waits on something.
+    Hold(Duration),
 }
 
 impl Turn {
@@ -122,6 +172,11 @@ impl Turn {
     /// The turn waits for a `Cancel`.
     pub(super) fn awaits_cancel() -> Self {
         Self::step(Step::AwaitCancel)
+    }
+
+    /// The turn waits `wait`.
+    pub(super) fn holds(wait: Duration) -> Self {
+        Self::step(Step::Hold(wait))
     }
 
     /// This turn, then `next`.
@@ -214,6 +269,12 @@ impl Call {
             result: "{}".to_string(),
             held: None,
         }
+    }
+
+    /// The call ends with `result`.
+    pub(super) fn returning(mut self, result: &str) -> Self {
+        self.result = result.to_string();
+        self
     }
 
     /// `bash` running `command`.

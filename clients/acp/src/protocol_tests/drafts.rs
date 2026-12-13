@@ -209,7 +209,7 @@ async fn a_live_turns_chunks_name_their_messages() {
 #[tokio::test]
 async fn a_mentioned_file_reaches_the_agent_as_an_at_reference() {
     let ((), harness) = run(
-        Script::new(),
+        Script::new().on("@/proj/src/lib.rs\n explain", approval_turn()),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {

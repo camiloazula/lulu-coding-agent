@@ -334,7 +334,9 @@ fn announced_modes(client: &ClientSide) -> Vec<String> {
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn opening_or_loading_another_thread_keeps_a_threads_stricter_mode() {
     let (saved, harness) = run(
-        Script::new().default_mode("bypass"),
+        Script::new()
+            .default_mode("bypass")
+            .on("run it", approval_turn()),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
@@ -402,7 +404,7 @@ async fn opening_or_loading_another_thread_keeps_a_threads_stricter_mode() {
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn loading_or_clearing_a_threads_session_announces_the_default() {
     let ((), harness) = run(
-        Script::new(),
+        Script::new().on("run it", approval_turn()),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {

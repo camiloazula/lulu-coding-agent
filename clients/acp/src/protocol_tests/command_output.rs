@@ -303,7 +303,7 @@ async fn title_names_the_threads_saved_conversation() {
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn archive_puts_the_threads_conversation_away_and_moves_the_thread_on() {
     let ((), harness) = run(
-        Script::new(),
+        Script::new().on("hello", approval_turn()),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {

@@ -59,7 +59,7 @@ async fn retry_runs_the_threads_last_question_as_a_turn() {
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn a_terminal_only_command_is_never_advertised() {
     let ((), harness) = run(
-        Script::new(),
+        Script::new().on("/expand", approval_turn()),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
@@ -103,7 +103,7 @@ async fn a_terminal_only_command_is_never_advertised() {
 #[tokio::test]
 async fn clear_keeps_the_threads_session_id() {
     let ((), harness) = run(
-        Script::new(),
+        Script::new().on("hello", approval_turn()),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
@@ -138,7 +138,7 @@ async fn clear_keeps_the_threads_session_id() {
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn deleting_the_threads_conversation_moves_the_thread_to_a_new_one() {
     let ((), harness) = run(
-        Script::new(),
+        Script::new().on("hello", approval_turn()),
         "delete",
         Some("openai:alpha"),
         async |cx, harness| {
