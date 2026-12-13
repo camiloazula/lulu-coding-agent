@@ -13,10 +13,6 @@
 //! The agent routes a change (`AgentOp::SetSessionSetting`) to the declaration
 //! by name without knowing what the setting means.
 
-use std::collections::HashMap;
-use std::sync::RwLock;
-
-use crate::RecoverPoisonedLock;
 use crate::SessionState;
 
 /// One live setting a capability or the SDK declares.
@@ -85,73 +81,6 @@ impl LiveSetting {
             .live_setting(&self.key)
             .and_then(|value| self.canonical(&value))
             .unwrap_or(self.default)
-    }
-}
-
-/// The values a session chose, by setting name.
-#[derive(Default)]
-struct LiveValues(RwLock<HashMap<String, String>>);
-
-const OWNER: &str = "capabilities-core";
-const KEY: &str = "live-settings";
-
-impl SessionState {
-    /// The value this session chose for the live setting `name`, or `None`
-    /// when it kept the default. Cleared with the rest of the state at a
-    /// session boundary.
-    #[must_use]
-    pub fn live_setting(&self, name: &str) -> Option<String> {
-        self.get::<LiveValues>(OWNER, KEY)?
-            .0
-            .read()
-            .recover_poisoned()
-            .get(name)
-            .cloned()
-    }
-
-    /// Record this session's value for the live setting `name`. The caller
-    /// validates it against the declaration first.
-    pub fn set_live_setting(&self, name: &str, value: &str) {
-        self.get_or_insert_with(OWNER, KEY, LiveValues::default)
-            .0
-            .write()
-            .recover_poisoned()
-            .insert(name.to_string(), value.to_string());
-    }
-
-    /// Move this session's value of the live setting kept under `old` to
-    /// `new`, replacing whatever `new` held; nothing happens when it chose
-    /// none under `old`. For a setting kept per scope (the agent's effort, per
-    /// provider) whose scope was renamed.
-    pub fn move_live_setting(&self, old: &str, new: &str) {
-        self.move_live_settings(&[(old.to_string(), new.to_string())]);
-    }
-
-    /// [`Self::move_live_setting`] for several `(old, new)` at once: every value
-    /// leaves its old key before any is stored under a new one, so moves that
-    /// chain or swap (`a` to `b` with `b` to `a`) lose nothing.
-    pub fn move_live_settings(&self, moves: &[(String, String)]) {
-        let Some(values) = self.get::<LiveValues>(OWNER, KEY) else {
-            return;
-        };
-        let mut values = values.0.write().recover_poisoned();
-        let taken: Vec<_> = moves
-            .iter()
-            .filter_map(|(old, new)| Some((new, values.remove(old)?)))
-            .collect();
-        for (new, value) in taken {
-            values.insert(new.clone(), value);
-        }
-    }
-
-    /// Forget this session's value of the live setting kept under `key`, so it
-    /// runs at the declared default again; nothing happens when it chose none.
-    /// For a setting kept per scope whose scope is gone.
-    pub fn forget_live_setting(&self, key: &str) {
-        let Some(values) = self.get::<LiveValues>(OWNER, KEY) else {
-            return;
-        };
-        values.0.write().recover_poisoned().remove(key);
     }
 }
 
