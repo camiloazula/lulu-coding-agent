@@ -37,7 +37,8 @@ fn asked(cx: &mut HeadlessAppContext, rig: &Rig) -> Option<(String, String)> {
     cx.update(|cx| {
         rig.shell
             .read(cx)
-            .close_asked()
+            .closing()
+            .asked()
             .map(|(title, body)| (title.to_string(), body.to_string()))
     })
 }
@@ -430,7 +431,7 @@ pub(crate) fn then_close_and_own_config(
     .unwrap();
     cx.update(|cx| {
         let shell = shell.read(cx);
-        assert_eq!(shell.close_asked(), None, "nothing is running in it");
+        assert_eq!(shell.closing().asked(), None, "nothing is running in it");
         assert_eq!(shell.open_count(), before_open - there);
         assert_eq!(shell.groups().len(), 1, "it left the sidebar");
         assert_eq!(
@@ -580,7 +581,7 @@ pub(crate) fn then_close_and_own_config(
     press(cx_ref(cx), handle_of(handle), "cmd-w");
     cx.update(|cx| {
         let shell = shell.read(cx);
-        let (title, body) = shell.close_asked().expect("a running turn asks first");
+        let (title, body) = shell.closing().asked().expect("a running turn asks first");
         assert_eq!(title, "Close “stuck answer”?");
         assert_eq!(body, "A turn is running; closing stops it.");
         assert_eq!(shell.open_count(), open_now, "still open");
@@ -588,14 +589,14 @@ pub(crate) fn then_close_and_own_config(
     assert_eq!(fleet.running(), running_now, "its agent runs on");
     // `⏎` is the composer's: it keeps, and never sends or closes.
     press(cx_ref(cx), handle_of(handle), "enter");
-    assert!(cx.update(|cx| shell.read(cx).close_asked().is_none()));
+    assert!(cx.update(|cx| shell.read(cx).closing().asked().is_none()));
     assert!(
         cx.update(|cx| stuck.read(cx).conversation.running()),
         "kept"
     );
     press(cx_ref(cx), handle_of(handle), "cmd-w");
     press(cx_ref(cx), handle_of(handle), "escape");
-    assert!(cx.update(|cx| shell.read(cx).close_asked().is_none()));
+    assert!(cx.update(|cx| shell.read(cx).closing().asked().is_none()));
     press(cx_ref(cx), handle_of(handle), "cmd-w");
     click(cx_ref(cx), handle_of(handle), "close-ask-yes");
     cx.update(|cx| assert_eq!(shell.read(cx).open_count(), open_now - 1));

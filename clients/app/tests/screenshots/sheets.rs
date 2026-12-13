@@ -551,12 +551,12 @@ fn a_sheet_closes_the_windows_transients_first(mut cx: HeadlessAppContext) {
     cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("work", cx)));
     rig.frame(&mut cx);
     rig.press(&mut cx, "cmd-w");
-    cx.update(|cx| assert!(rig.shell.read(cx).close_asked().is_some(), "it asks"));
+    cx.update(|cx| assert!(rig.shell.read(cx).closing().asked().is_some(), "it asks"));
     rig.press(&mut cx, "cmd-,");
     assert!(rig.settings_up(&mut cx));
     cx.update(|cx| {
         let shell = rig.shell.read(cx);
-        assert!(shell.close_asked().is_none(), "the ask went");
+        assert!(shell.closing().asked().is_none(), "the ask went");
         assert_eq!(shell.open_count(), 2, "and kept the session");
     });
     assert!(!rig.has(&mut cx, "close-ask"), "and is not drawn");

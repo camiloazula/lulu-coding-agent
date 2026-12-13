@@ -322,7 +322,8 @@ fn asked(cx: &mut HeadlessAppContext, rig: &Rig) -> Option<(String, String)> {
     cx.update(|cx| {
         rig.shell
             .read(cx)
-            .close_asked()
+            .closing()
+            .asked()
             .map(|(title, body)| (title.to_string(), body.to_string()))
     })
 }

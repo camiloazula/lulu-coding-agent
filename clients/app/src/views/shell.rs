@@ -32,6 +32,7 @@ mod welcome;
 
 pub use announce::Announcements;
 pub use arranging::Dock;
+pub use closing::PendingClose;
 pub use git::GitReads;
 pub use recent::FrontHistory;
 pub(super) use rows::{
@@ -259,9 +260,7 @@ pub struct Shell {
     /// until their agents are stopped and `trees::abandon_all` settles them.
     abandoning: Vec<(PathBuf, String)>,
     /// A close that waits for your word (see [`closing`]).
-    asking: Option<closing::Ask>,
-    /// The listener for the ask's keys, up while the ask is.
-    asking_keys: Option<Subscription>,
+    closing: PendingClose,
     /// The Create project or Edit project dialog, while it is up (see
     /// [`project`]).
     project: Option<project::Dialog>,
@@ -421,8 +420,7 @@ impl Shell {
             fence: directory::Fence::default(),
             git: GitReads::new(),
             abandoning: Vec::new(),
-            asking: None,
-            asking_keys: None,
+            closing: PendingClose::default(),
             project: None,
             project_dialogs: 0,
             pane_to_restore: Some((kept.pane_open, kept.pane_tab)),
@@ -553,6 +551,12 @@ impl Shell {
     #[must_use]
     pub fn notices(&self) -> &Announcements {
         &self.notices
+    }
+
+    /// The close that waits for your word, if one does.
+    #[must_use]
+    pub fn closing(&self) -> &PendingClose {
+        &self.closing
     }
 
     /// A top row is pressed (`true`) or let go: while it is, a move with the
@@ -1698,17 +1702,17 @@ impl Shell {
             // A close that asked is answered by the key that asked again; the
             // workspace's own key, with a session's ask up, asks about the
             // workspace instead.
-            Act::CloseWorkspace if self.asks_about_a_session() => {
+            Act::CloseWorkspace if self.closing.about_a_session() => {
                 self.widen_close_to_workspace(window, cx);
             }
             // A question about deleting, or about archiving many, is answered
             // by its button alone: a close key keeps the sessions.
             Act::CloseTop | Act::CloseSession | Act::CloseWorkspace
-                if self.asks_of_the_button() =>
+                if self.closing.of_the_button() =>
             {
                 self.answer_close(false, window, cx);
             }
-            Act::CloseTop | Act::CloseSession | Act::CloseWorkspace if self.asking.is_some() => {
+            Act::CloseTop | Act::CloseSession | Act::CloseWorkspace if self.closing.is_up() => {
                 self.answer_close(true, window, cx);
             }
             Act::CloseTop if self.menu.is_some() => self.close_menu(cx),

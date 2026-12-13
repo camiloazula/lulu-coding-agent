@@ -25,7 +25,8 @@ use std::sync::Arc;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     div, point, px, AnyElement, BoxShadow, Context, InteractiveElement as _, IntoElement,
-    MouseDownEvent, ParentElement as _, SharedString, Styled as _, TestSupportExt as _, Window,
+    MouseDownEvent, ParentElement as _, SharedString, Styled as _, Subscription,
+    TestSupportExt as _, Window,
 };
 
 use super::selecting::closed_words;
@@ -178,47 +179,84 @@ pub(super) fn in_use_stay(n: usize) -> String {
     format!("{} in use {verb}.", sessions(n))
 }
 
-impl Shell {
+/// A close that waits for your word, and the listener for its keys, up while
+/// it is.
+#[derive(Default)]
+pub struct PendingClose {
+    ask: Option<Ask>,
+    keys: Option<Subscription>,
+}
+
+impl PendingClose {
     /// Whether a close is waiting for your word.
     #[must_use]
-    pub fn is_asking_to_close(&self) -> bool {
-        self.asking.is_some()
+    pub fn is_up(&self) -> bool {
+        self.ask.is_some()
     }
 
     /// The title and the words of the close waiting for your word.
     #[must_use]
-    pub fn close_asked(&self) -> Option<(&str, &str)> {
-        self.asking
+    pub fn asked(&self) -> Option<(&str, &str)> {
+        self.ask
             .as_ref()
             .map(|ask| (ask.title.as_str(), ask.body.as_str()))
     }
 
+    /// Whether the ask up is answered by its button alone: a delete or an
+    /// archive of many. A close key keeps what is asked about.
+    pub(super) fn of_the_button(&self) -> bool {
+        self.ask.as_ref().is_some_and(|ask| ask.what.button_only())
+    }
+
+    /// Whether the ask up is about one session.
+    pub(super) fn about_a_session(&self) -> bool {
+        self.ask
+            .as_ref()
+            .is_some_and(|ask| matches!(ask.what, Closing::Session(_)))
+    }
+
+    /// Put `ask` up and listen for its keys: `⏎` and `esc` keep, so a send
+    /// typed past the card never closes anything. The field and the composer
+    /// have these keys for themselves, so they are taken before they get
+    /// there, while the ask is up and only then.
+    pub(super) fn put_up(&mut self, ask: Ask, window: &mut Window, cx: &mut Context<Shell>) {
+        let (this, own) = (cx.weak_entity(), window.window_handle());
+        self.keys = Some(cx.intercept_keystrokes(move |event, window, cx| {
+            let key = &event.keystroke;
+            if window.window_handle() != own || key.modifiers.modified() {
+                return;
+            }
+            // The composer has `⏎` for itself and the card guards a turn: both
+            // keys keep. Only `⌘W` again and the button close.
+            if !matches!(key.key.as_str(), "enter" | "escape") {
+                return;
+            }
+            let _ = this.update(cx, |shell, cx| shell.answer_close(false, window, cx));
+            cx.stop_propagation();
+        }));
+        self.ask = Some(ask);
+        cx.notify();
+    }
+
+    /// Take the ask down, and its keys with it.
+    pub(super) fn take(&mut self) -> Option<Ask> {
+        let ask = self.ask.take()?;
+        self.keys = None;
+        Some(ask)
+    }
+}
+
+impl Shell {
     /// How many times the workspace of this folder (resolved) was closed.
     pub(super) fn closes_of(&self, key: &std::path::Path) -> u64 {
         self.closed.get(key).copied().unwrap_or(0)
     }
 
-    /// Whether the ask up is answered by its button alone: a delete or an
-    /// archive of many. A close key keeps what is asked about.
-    pub(super) fn asks_of_the_button(&self) -> bool {
-        self.asking
-            .as_ref()
-            .is_some_and(|ask| ask.what.button_only())
-    }
-
-    /// Whether the ask up is about one session.
-    pub(super) fn asks_about_a_session(&self) -> bool {
-        self.asking
-            .as_ref()
-            .is_some_and(|ask| matches!(ask.what, Closing::Session(_)))
-    }
-
     /// The ask about a session becomes the ask about its workspace.
     pub(super) fn widen_close_to_workspace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Closing::Session(key)) = self.asking.take().map(|ask| ask.what) else {
+        let Some(Closing::Session(key)) = self.closing.take().map(|ask| ask.what) else {
             return;
         };
-        self.asking_keys = None;
         if let Some(at) = self.slot_of_key(key) {
             self.close_workspace(self.open[at].group, window, cx);
         }
@@ -258,7 +296,7 @@ impl Shell {
             yes: "Close session",
             no: "Keep open",
         };
-        self.put_up(ask, window, cx);
+        self.closing.put_up(ask, window, cx);
     }
 
     /// `⌘W` with nothing else open: the session in front closes, or, when it
@@ -369,7 +407,7 @@ impl Shell {
             yes: "Close project",
             no: "Keep open",
         };
-        self.put_up(ask, window, cx);
+        self.closing.put_up(ask, window, cx);
     }
 
     /// `⇧⌘W`: the workspace of the session in front.
@@ -419,10 +457,9 @@ impl Shell {
 
     /// Your word on the close that asked: `true` closes, `false` keeps.
     pub fn answer_close(&mut self, close: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(ask) = self.asking.take() else {
+        let Some(ask) = self.closing.take() else {
             return;
         };
-        self.asking_keys = None;
         cx.notify();
         if !close {
             // The session still leaves; only its worktree's files are kept.
@@ -439,29 +476,6 @@ impl Shell {
             Closing::ArchiveAll(path) => self.archive_all_now(&path, window, cx),
             Closing::Tree(pending) => self.answer_tree(pending, true, window, cx),
         }
-    }
-
-    /// Put `ask` up and listen for its keys: `⏎` and `esc` keep, so a send
-    /// typed past the card never closes anything. The field and the composer
-    /// have these keys for themselves, so they are taken before they get
-    /// there, while the ask is up and only then.
-    pub(super) fn put_up(&mut self, ask: Ask, window: &mut Window, cx: &mut Context<Self>) {
-        let (this, own) = (cx.weak_entity(), window.window_handle());
-        self.asking_keys = Some(cx.intercept_keystrokes(move |event, window, cx| {
-            let key = &event.keystroke;
-            if window.window_handle() != own || key.modifiers.modified() {
-                return;
-            }
-            // The composer has `⏎` for itself and the card guards a turn: both
-            // keys keep. Only `⌘W` again and the button close.
-            if !matches!(key.key.as_str(), "enter" | "escape") {
-                return;
-            }
-            let _ = this.update(cx, |shell, cx| shell.answer_close(false, window, cx));
-            cx.stop_propagation();
-        }));
-        self.asking = Some(ask);
-        cx.notify();
     }
 
     // -- what closing does ---------------------------------------------------
@@ -630,7 +644,7 @@ pub(super) fn render(
     window: &Window,
     cx: &mut Context<Shell>,
 ) -> Option<AnyElement> {
-    let ask = shell.asking.clone()?;
+    let ask = shell.closing.ask.clone()?;
     let t = *tokens(cx);
     let entity = cx.entity();
     let (yes, no) = (entity.clone(), entity);

@@ -649,7 +649,7 @@ impl Workspace {
     /// Whether the window is asking whether to close a session or a workspace.
     fn shell_asks(&self, cx: &Context<Self>) -> bool {
         self.shell()
-            .is_some_and(|shell| shell.read(cx).is_asking_to_close())
+            .is_some_and(|shell| shell.read(cx).closing().is_up())
     }
 
     /// Ask the window this session is one of to do `act`, once this update is

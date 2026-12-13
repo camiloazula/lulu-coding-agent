@@ -502,7 +502,7 @@ pub(crate) fn then_queue_a_revert_during_a_turn(
     })
     .unwrap();
     cx.update(|cx| {
-        let (_, body) = shell.read(cx).close_asked().expect("it asks");
+        let (_, body) = shell.read(cx).closing().asked().expect("it asks");
         assert!(
             body.ends_with("It also drops the queued Revert d.txt."),
             "{body}"

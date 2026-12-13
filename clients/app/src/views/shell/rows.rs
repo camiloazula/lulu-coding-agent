@@ -1158,7 +1158,7 @@ impl Shell {
             yes: "Delete",
             no: "Keep",
         };
-        self.put_up(ask, window, cx);
+        self.closing.put_up(ask, window, cx);
     }
 
     /// Whether a turn of the open session saved as `id` runs or waits on you:
@@ -1496,7 +1496,7 @@ impl Shell {
             yes: "Delete",
             no: "Keep",
         };
-        self.put_up(ask, window, cx);
+        self.closing.put_up(ask, window, cx);
     }
 
     /// The answer was Delete: a turn may have started while the card was up,

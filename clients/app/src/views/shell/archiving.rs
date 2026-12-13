@@ -406,7 +406,7 @@ impl Shell {
             yes: "Archive",
             no: "Keep",
         };
-        self.put_up(ask, window, cx);
+        self.closing.put_up(ask, window, cx);
     }
 
     /// The answer was Archive: the workspace's sessions are read again (a turn

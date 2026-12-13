@@ -35,7 +35,7 @@ fn closing_the_front_session_goes_to_the_one_the_history_stands_on(cx: &mut Test
     opened.update(cx, |shell, window, cx| shell.close_session(0, window, cx));
     assert_eq!(opened.open(cx), [1, 2]);
     assert_eq!(opened.front(cx), Some(2));
-    assert!(!opened.read(cx, |shell, _| shell.is_asking_to_close()));
+    assert!(!opened.read(cx, |shell, _| shell.closing().is_up()));
     // With nothing left to stand on, the nearest session before it.
     opened.update(cx, |shell, window, cx| shell.close_session(1, window, cx));
     assert_eq!(opened.open(cx), [1]);
@@ -51,7 +51,8 @@ fn a_close_with_a_turn_running_asks_and_a_quiet_one_does_not(cx: &mut TestAppCon
     opened.update(cx, |shell, window, cx| shell.close_session(0, window, cx));
     assert_eq!(
         opened.read(cx, |shell, _| shell
-            .close_asked()
+            .closing()
+            .asked()
             .map(|(title, body)| (title.to_string(), body.to_string()))),
         Some((
             "Close “Fix the flaky test”?".to_string(),
@@ -63,13 +64,13 @@ fn a_close_with_a_turn_running_asks_and_a_quiet_one_does_not(cx: &mut TestAppCon
     opened.update(cx, |shell, window, cx| {
         shell.answer_close(false, window, cx);
     });
-    assert!(!opened.read(cx, |shell, _| shell.is_asking_to_close()));
+    assert!(!opened.read(cx, |shell, _| shell.closing().is_up()));
     opened.update(cx, |shell, window, cx| shell.close_session(1, window, cx));
-    assert!(!opened.read(cx, |shell, _| shell.is_asking_to_close()));
+    assert!(!opened.read(cx, |shell, _| shell.closing().is_up()));
     assert_eq!(opened.open(cx), [0]);
     // Asked again, Close session closes it.
     opened.update(cx, |shell, window, cx| shell.close_session(0, window, cx));
-    assert!(opened.read(cx, |shell, _| shell.is_asking_to_close()));
+    assert!(opened.read(cx, |shell, _| shell.closing().is_up()));
     opened.update(cx, |shell, window, cx| shell.answer_close(true, window, cx));
     assert_eq!(opened.open(cx), Vec::<usize>::new());
 }

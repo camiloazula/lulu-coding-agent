@@ -365,7 +365,7 @@ impl Shell {
                     yes: "Remove",
                     no: "Keep the files",
                 };
-                self.put_up(ask, window, cx);
+                self.closing.put_up(ask, window, cx);
             }
             // Another session works in it: it stays, whatever it holds, and
             // that is said; the session leaves.
