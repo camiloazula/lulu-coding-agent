@@ -25,7 +25,7 @@ const WIDTH: f32 = 380.;
 pub(super) fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<impl IntoElement> {
     let t = *tokens(cx);
     let notices: Vec<Notice> = shell
-        .notices()
+        .announced()
         .toasts()
         .iter()
         .map(|toast| toast.notice.clone())

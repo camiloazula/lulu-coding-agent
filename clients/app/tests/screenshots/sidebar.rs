@@ -264,7 +264,7 @@ pub(crate) fn design_rig(cx: &mut HeadlessAppContext) -> Rig {
     let handle = rig.handle;
     render(cx, handle);
     assert!(
-        cx.update(|cx| rig.shell.read(cx).notices().announced().is_empty()),
+        cx.update(|cx| rig.shell.read(cx).announced().announced().is_empty()),
         "no card over the board"
     );
     rig
@@ -4561,7 +4561,8 @@ pub(crate) fn ctrl_tab_cycles_the_recent_sessions_across_workspaces(mut cx: Head
         ]
     });
     let handle = rig.handle;
-    let recent = |cx: &mut HeadlessAppContext| cx.update(|cx| rig.shell.read(cx).recent_slots());
+    let recent =
+        |cx: &mut HeadlessAppContext| cx.update(|cx| rig.shell.read(cx).recent_open_sessions());
     let release = |cx: &mut HeadlessAppContext| {
         cx.update_window(handle.into(), |_, window, cx| {
             window.dispatch_event(

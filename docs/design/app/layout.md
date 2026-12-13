@@ -761,7 +761,7 @@ by default.
     trackpad swipe reaches it as a scroll and is not.
   - **`⌃⇥` and `⌃⇧⇥` cycle the recent sessions**. The window keeps the
     open sessions in the order they were last in front, the one in front first
-    (`Shell::recent`, by the key of each session's slot, so a close or a move of
+    (`FrontHistory`, by the key of each open session, so a close or a move of
     a project does not disturb it). `⌃⇥` brings the session before this one
     to the front, across projects, and puts up the **chooser**: the overlay
     shell of §9.12, centred in the window, 420 px, a `RECENT SESSIONS`

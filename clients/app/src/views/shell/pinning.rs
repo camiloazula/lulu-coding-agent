@@ -8,6 +8,11 @@
 //! so the row moves with the click, and reads the lists again once the pin is
 //! made.
 
+use std::sync::Arc;
+
+use gpui_kit::Context;
+
+use super::{Env, Shell};
 use crate::directory::Group;
 
 /// The place a pin made in the window takes until the lists are read again:
@@ -39,4 +44,29 @@ pub(super) fn pin_state(groups: &[Group], id: &str) -> Option<bool> {
         .flat_map(|group| &group.saved)
         .find(|row| row.id == id)
         .map(|row| row.pinned.is_some())
+}
+
+/// Pin the saved session `id` (`pinned`), or take its pin off, in the
+/// memory capability; once it is made, the lists are read again.
+pub(super) fn write(id: &str, pinned: bool, env: &Env, cx: &mut Context<Shell>) {
+    let (memory, wanted, id) = (Arc::clone(&env.memory), id.to_string(), id.to_string());
+    // The session in front may hold an id not saved yet: the SDK says to
+    // send a message first.
+    let made = env.bridge.run(async move {
+        agent::sessions::pin_current(memory.as_ref(), Some(&wanted), pinned).await
+    });
+    cx.spawn(async move |this, cx| {
+        let said = match made.await {
+            Ok(outcome) => outcome.words().to_string(),
+            Err(failed) => agent::present::session_pin_failed(pinned, &failed.to_string()),
+        };
+        let _ = this.update(cx, |shell, cx| {
+            // A read issued before the pin would bring the row back as it
+            // was.
+            shell.lists.end_change(&[id]);
+            shell.say(&said, cx);
+            shell.refresh_groups(cx);
+        });
+    })
+    .detach();
 }

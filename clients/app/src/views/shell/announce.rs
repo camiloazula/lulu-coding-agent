@@ -109,7 +109,7 @@ impl Announcements {
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(FINISHED_FOR).await;
                 let _ = this.update(cx, |shell, cx| {
-                    shell.notices.toasts.retain(|toast| {
+                    shell.announced.toasts.retain(|toast| {
                         !(toast.notice.session == key && toast.notice.kind == Kind::Finished)
                     });
                     cx.notify();
@@ -230,7 +230,7 @@ impl Shell {
         }
         // A turn began or ended: the folder it works in may have changed.
         if (now.state == State::Running) != (before.state == State::Running) {
-            self.refresh_git_of_slot(at, cx);
+            self.refresh_git_of_open_session(at, cx);
         }
         if now.id != before.id {
             // The agent's session, for a config handed to it from Settings.
@@ -242,11 +242,11 @@ impl Shell {
                 link.saver.set_agent_session(&link.op_tx, id);
             }
         }
-        let seen = at == self.sessions.front_index() && self.notices.is_active();
+        let seen = at == self.sessions.front_index() && self.announced.is_active();
         if before.question != now.question {
             // The question this session asked is over, or a new one is.
             if let Some(old) = before.question {
-                self.notices
+                self.announced
                     .take_back(key, Kind::Question { approval_id: old }, cx);
             }
             if let Some(approval_id) = now.question {
@@ -289,7 +289,7 @@ impl Shell {
 
     pub(super) fn show_badge(&mut self, cx: &App) {
         let count = directory::waiting(&self.sessions.opens(&self.lists, cx));
-        self.notices.show_badge(count);
+        self.announced.show_badge(count);
     }
 
     /// Whether notifications are on (`app.notifications`).
@@ -351,7 +351,7 @@ impl Shell {
             body: notify::asks(&prompt),
         };
         let sounding = self.sounding();
-        self.notices.announce(notice, sounding, cx);
+        self.announced.announce(notice, sounding, cx);
     }
 
     /// A session not in front finished a turn.
@@ -381,7 +381,7 @@ impl Shell {
             body,
         };
         let sounding = self.sounding();
-        self.notices.announce(notice, sounding, cx);
+        self.announced.announce(notice, sounding, cx);
     }
 
     /// Announce every question that waits in a session nobody is looking at
@@ -394,7 +394,7 @@ impl Shell {
             .open
             .iter()
             .enumerate()
-            .filter(|(at, _)| !(*at == self.sessions.front_index() && self.notices.is_active()))
+            .filter(|(at, _)| !(*at == self.sessions.front_index() && self.announced.is_active()))
             .filter_map(|(at, slot)| {
                 slot.ws
                     .read(cx)
@@ -410,7 +410,7 @@ impl Shell {
                         approval_id: *approval_id,
                     },
                 );
-                !self.notices.is_announced(&tag)
+                !self.announced.is_announced(&tag)
             })
             .collect();
         for (at, approval_id) in waiting {
@@ -421,7 +421,7 @@ impl Shell {
     /// The window came to the front, or went behind.
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn activation(&mut self, active: bool, cx: &mut Context<Self>) {
-        if !self.notices.set_active(active) {
+        if !self.announced.set_active(active) {
             return;
         }
         self.sync_looking(cx);
@@ -435,7 +435,7 @@ impl Shell {
             // in the window now: the questions still waiting (below) and the
             // turns that finished and were not looked at.
             let (open, front) = (&self.sessions.open, self.sessions.front_index());
-            self.notices.bring_in(cx, |notice, cx| {
+            self.announced.bring_in(cx, |notice, cx| {
                 notice.kind == Kind::Finished
                     && open
                         .iter()
@@ -470,7 +470,7 @@ impl Shell {
             self.refresh_git(cx);
         } else {
             // A card in a window nobody sees is posted to the system.
-            self.notices.post_cards(cx);
+            self.announced.post_cards(cx);
             // And a question asked while its session was in front, which
             // nobody was told of, is told now.
             self.announce_waiting(cx);
@@ -495,7 +495,7 @@ impl Shell {
         };
         match (action, kind) {
             (Action::Open, _) => {
-                self.notices.take_back(session, kind, cx);
+                self.announced.take_back(session, kind, cx);
                 self.switch_to(at, window, cx);
             }
             (Action::AllowOnce | Action::Deny, Kind::Question { approval_id }) => {
@@ -514,7 +514,7 @@ impl Shell {
                 if waits {
                     ws.update(cx, |ws, cx| ws.answer_question_from_afar(choice, cx));
                 }
-                self.notices.take_back(session, kind, cx);
+                self.announced.take_back(session, kind, cx);
             }
             // A finished turn has nothing to allow.
             (Action::AllowOnce | Action::Deny, Kind::Finished) => {}

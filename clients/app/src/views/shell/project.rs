@@ -109,6 +109,11 @@ impl ProjectDialogs {
         });
     }
 
+    /// The dialog up, for its drawing.
+    const fn dialog(&self) -> Option<&Dialog> {
+        self.dialog.as_ref()
+    }
+
     /// The dialog goes; whether one was up.
     pub(super) fn close(&mut self) -> bool {
         self.dialog.take().is_some()
@@ -230,7 +235,7 @@ impl Shell {
             input.update(cx, |state, cx| state.focus(window, cx));
         }
         let events = cx.subscribe_in(&input, window, Self::on_project_name);
-        self.projects.put_up(draft, input, choose, events);
+        self.project_dialog.put_up(draft, input, choose, events);
         cx.notify();
     }
 
@@ -249,7 +254,7 @@ impl Shell {
     /// Cancel: the dialog goes and nothing is saved.
     pub fn close_project_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let _ = window;
-        if self.projects.close() {
+        if self.project_dialog.close() {
             self.keyboard.give_back();
             cx.notify();
         }
@@ -265,7 +270,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let Some(dialog) = self
-            .projects
+            .project_dialog
             .dialog
             .as_mut()
             .filter(|dialog| dialog.choosing.is_none())
@@ -305,7 +310,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(dialog) = self.projects.of(generation) else {
+        let Some(dialog) = self.project_dialog.of(generation) else {
             return;
         };
         let pick = dialog.choosing.take();
@@ -349,7 +354,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let global = global_of(self.env.as_ref());
-        let Some(dialog) = self.projects.dialog.as_mut() else {
+        let Some(dialog) = self.project_dialog.dialog.as_mut() else {
             return;
         };
         let typed = dialog.input.read(cx).value().to_string();
@@ -382,7 +387,7 @@ impl Shell {
 
     /// The remove button of the folder at `at` (never the primary's).
     pub fn remove_project_folder(&mut self, at: usize, cx: &mut Context<Self>) {
-        if self.projects.remove_folder(at) {
+        if self.project_dialog.remove_folder(at) {
             cx.notify();
         }
     }
@@ -394,7 +399,7 @@ impl Shell {
     pub fn save_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let env = self.env.clone();
         let Some(dialog) = self
-            .projects
+            .project_dialog
             .dialog
             .as_mut()
             .filter(|dialog| !dialog.saving)
@@ -413,7 +418,7 @@ impl Shell {
         // written, the folder is only added to the sidebar.
         if !dialog.draft.writes_record() {
             let primary = dialog.draft.folders[0].clone();
-            self.projects.close();
+            self.project_dialog.close();
             self.keyboard.give_back();
             self.open_workspace(primary, window, cx);
             cx.notify();
@@ -468,7 +473,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         if let Err(why) = saved {
-            if let Some(dialog) = self.projects.of(generation) {
+            if let Some(dialog) = self.project_dialog.of(generation) {
                 dialog.saving = false;
                 dialog.draft.refused(&why);
             } else {
@@ -482,8 +487,8 @@ impl Shell {
             cx.notify();
             return;
         }
-        if self.projects.of(generation).is_some() {
-            self.projects.close();
+        if self.project_dialog.of(generation).is_some() {
+            self.project_dialog.close();
             self.keyboard.give_back();
         }
         if self.env.is_some() {
@@ -541,7 +546,7 @@ pub(super) fn render(
     window: &Window,
     cx: &mut Context<Shell>,
 ) -> Option<AnyElement> {
-    let dialog = shell.projects.dialog.as_ref()?;
+    let dialog = shell.project_dialog.dialog()?;
     let t = *tokens(cx);
     let draft = &dialog.draft;
     let form = if draft.opening {
@@ -645,7 +650,7 @@ fn chooser_button(
 /// the primary.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn create_form(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
-    let Some(dialog) = shell.projects.dialog.as_ref() else {
+    let Some(dialog) = shell.project_dialog.dialog() else {
         return div().into_any_element();
     };
     let home = shell.clock.home();
@@ -692,7 +697,7 @@ fn open_form(
     t: &Tokens,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
-    let Some(dialog) = shell.projects.dialog.as_ref() else {
+    let Some(dialog) = shell.project_dialog.dialog() else {
         return div().into_any_element();
     };
     let home = shell.clock.home();

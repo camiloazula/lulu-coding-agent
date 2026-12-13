@@ -61,7 +61,6 @@ pub(super) use sheet::{
     help_up, in_main_window, open_help, open_settings, search_field, settings_up, Close,
     SECTIONS_WIDTH,
 };
-use top_row::Press;
 pub use top_row::TopRow;
 
 use std::path::{Path, PathBuf};
@@ -170,14 +169,14 @@ pub struct Shell {
     /// The sessions open in the window (see [`open`]).
     sessions: OpenSessions,
     /// What was announced of the sessions not in front (see [`announce`]).
-    notices: Announcements,
-    /// The sessions that were in front, by the keys of their slots (see
+    announced: Announcements,
+    /// The sessions that were in front, by their keys as open sessions (see
     /// [`recent`]).
     history: FrontHistory,
     /// A close that waits for your word (see [`closing`]).
     closing: PendingClose,
     /// The Create project or Edit project dialog (see [`project`]).
-    projects: ProjectDialogs,
+    project_dialog: ProjectDialogs,
     /// Where each folder the sidebar lists stands with git (see [`git`]).
     git: GitReads,
     /// What the window keeps between launches (see [`keeping`]).
@@ -229,7 +228,7 @@ impl Shell {
             }),
             // What this launch posted does not outlive it.
             cx.on_app_quit(|shell, cx| {
-                shell.notices.dismiss_all(cx);
+                shell.announced.dismiss_all(cx);
                 shell.abandon_empty_trees(cx);
                 async {}
             }),
@@ -274,11 +273,11 @@ impl Shell {
             lists: SessionLists::new(groups, &kept),
             env,
             sessions: OpenSessions::default(),
-            notices: Announcements::new(window.is_window_active()),
+            announced: Announcements::new(window.is_window_active()),
             history: FrontHistory::default(),
             git: GitReads::new(),
             closing: PendingClose::default(),
-            projects: ProjectDialogs::default(),
+            project_dialog: ProjectDialogs::default(),
             keeper: Keeper::new(kept),
             search: Search::new(input),
             clock: Clock::default(),
@@ -339,7 +338,7 @@ impl Shell {
 
     /// Show notifications through `poster` instead of the system (a test's).
     pub fn set_poster(&mut self, poster: Box<dyn Poster>) {
-        self.notices.set_poster(poster);
+        self.announced.set_poster(poster);
     }
 
     /// Say the window is, or is not, in front; for a scripted window (a
@@ -380,8 +379,14 @@ impl Shell {
 
     /// What was announced of the sessions not in front.
     #[must_use]
-    pub fn notices(&self) -> &Announcements {
-        &self.notices
+    pub fn announced(&self) -> &Announcements {
+        &self.announced
+    }
+
+    /// Whether the window is in front.
+    #[must_use]
+    pub fn window_in_front(&self) -> bool {
+        self.announced.is_active()
     }
 
     /// The close that waits for your word, if one does.
@@ -392,8 +397,8 @@ impl Shell {
 
     /// The project dialog, while it is up.
     #[must_use]
-    pub fn projects(&self) -> &ProjectDialogs {
-        &self.projects
+    pub fn project_dialog(&self) -> &ProjectDialogs {
+        &self.project_dialog
     }
 
     /// The menu of a row, while it is open.
@@ -784,14 +789,14 @@ impl Shell {
     /// Everything about the session `key` that was announced is taken back:
     /// the person is looking at it.
     fn withdraw(&mut self, key: u64, cx: &mut Context<Self>) {
-        if self.notices.withdraw(key, cx) {
+        if self.announced.withdraw(key, cx) {
             cx.notify();
         }
     }
 
     fn sync_looking(&mut self, cx: &mut Context<Self>) {
         for (at, slot) in self.sessions.open.iter().enumerate() {
-            let looking = at == self.sessions.front_index() && self.notices.is_active();
+            let looking = at == self.sessions.front_index() && self.window_in_front();
             slot.ws.update(cx, |ws, cx| ws.set_looking(looking, cx));
         }
         // The running line follows the session in front.
@@ -1129,7 +1134,7 @@ impl Shell {
     /// a folder picked, `enter`. With the dialog already up, `⌘O` is Choose…:
     /// the platform's chooser for the main folder.
     pub fn choose_workspace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.projects.opening() {
+        if self.project_dialog.opening() {
             self.choose_project_folder(project::Pick::Main, window, cx);
         } else {
             self.open_project_dialog(Draft::opening(), window, cx);
@@ -1177,7 +1182,7 @@ impl Shell {
             Act::CreateProject => self.create_project(window, cx),
             Act::EditProject => self.edit_front_project(window, cx),
             // The project dialog is the top of the window while it is up.
-            Act::CloseTop if self.projects.is_up() => self.close_project_dialog(window, cx),
+            Act::CloseTop if self.project_dialog.is_up() => self.close_project_dialog(window, cx),
             Act::SearchSessions => self.focus_search(window, cx),
             Act::Switch(n) => self.switch_nth(usize::from(n), window, cx),
             // A close that asked is answered by the key that asked again; the
@@ -1253,7 +1258,7 @@ impl Shell {
 
     /// The places of the open sessions in the order they were last in front.
     #[must_use]
-    pub fn recent_slots(&self) -> Vec<usize> {
+    pub fn recent_open_sessions(&self) -> Vec<usize> {
         self.history
             .keys(&self.open_keys())
             .into_iter()
@@ -1300,12 +1305,6 @@ impl Shell {
     }
 
     // -- where the folders stand with git --------------------------------
-
-    /// Where each folder the sidebar lists stands with git.
-    #[must_use]
-    pub fn git(&self) -> &GitReads {
-        &self.git
-    }
 
     /// Every folder a row can show the state of, each with the workspace whose
     /// branch it is measured against when its branch has no upstream (none for
@@ -1387,7 +1386,7 @@ impl Shell {
 
     /// Read the folder of the open session `at` again: a turn began or ended in
     /// it.
-    pub(super) fn refresh_git_of_slot(&mut self, at: usize, cx: &mut Context<Self>) {
+    pub(super) fn refresh_git_of_open_session(&mut self, at: usize, cx: &mut Context<Self>) {
         if let Some(folder) = self.git_folder_of(at) {
             self.refresh_git_in(&folder, cx);
         }
@@ -1403,7 +1402,7 @@ impl Shell {
             .iter()
             .position(|slot| slot.ws.entity_id() == session)
         {
-            self.refresh_git_of_slot(at, cx);
+            self.refresh_git_of_open_session(at, cx);
         }
     }
 
@@ -1574,7 +1573,7 @@ impl Shell {
         let Some(env) = self.env.clone() else {
             return;
         };
-        self.lists.pin(id, pinned, &env, cx);
+        pinning::write(id, pinned, &env, cx);
     }
 
     /// The palette's Pin and Unpin: the session in front, or, with nothing
@@ -1654,7 +1653,7 @@ impl Shell {
         cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(BRANCH_EVERY).await;
             let more = this.update(cx, |shell, cx| {
-                if shell.notices.is_active() {
+                if shell.window_in_front() {
                     shell.refresh_branches(cx);
                 }
             });
@@ -1672,10 +1671,31 @@ impl Shell {
         self.keeper.soon(self.env.as_ref(), cx);
     }
 
-    /// Log a press or a release that lands on the window's top rows (see
-    /// [`TopRow::log`]).
-    fn log_top_row(&self, what: &'static str, press: Press, window: &Window, cx: &App) {
-        self.top.log(what, press, self.dock.is_hidden(), window, cx);
+    /// Log a press or a release that lands on the window's top rows, with what
+    /// decides whether it is heard: a drag the window holds, the keyboard as
+    /// the last input (no hover then), a top row's press still held, and
+    /// whether the sidebar is hidden.
+    fn log_top_row(
+        &self,
+        what: &'static str,
+        button: MouseButton,
+        at: gpui_kit::Point<gpui_kit::Pixels>,
+        window: &Window,
+        cx: &App,
+    ) {
+        if at.y >= TITLE_BAR_HEIGHT {
+            return;
+        }
+        tracing::debug!(
+            target: POINTER_LOG,
+            ?button,
+            ?at,
+            dragging = cx.has_active_drag(),
+            keyboard_last = window.last_input_was_keyboard(),
+            top_pressed = self.top.pressed(),
+            sidebar_hidden = self.dock.is_hidden(),
+            "{what} on a top row"
+        );
     }
 
     /// Write the window's state: its size, the pane's width, the sidebar, the
@@ -1937,19 +1957,11 @@ impl Render for Shell {
                     // got it, before anything under it does (`POINTER_LOG`).
                     .capture_any_mouse_down(cx.listener(
                         |shell, event: &MouseDownEvent, window, cx| {
-                            let press = Press {
-                                button: event.button,
-                                at: event.position,
-                            };
-                            shell.log_top_row("press", press, window, cx);
+                            shell.log_top_row("press", event.button, event.position, window, cx);
                         },
                     ))
                     .capture_any_mouse_up(cx.listener(|shell, event: &MouseUpEvent, window, cx| {
-                        let press = Press {
-                            button: event.button,
-                            at: event.position,
-                        };
-                        shell.log_top_row("release", press, window, cx);
+                        shell.log_top_row("release", event.button, event.position, window, cx);
                     }))
                     // The mouse's back and forward buttons (and the system's
                     // swipe, which arrives as them) go along the history. A

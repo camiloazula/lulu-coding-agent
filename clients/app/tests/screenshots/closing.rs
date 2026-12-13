@@ -379,10 +379,10 @@ pub(crate) fn closing_a_workspace(mut cx: HeadlessAppContext) {
     }
 
     // And the window still hears its keys: `⌘O` opens Open project.
-    assert!(!cx.update(|cx| rig.shell.read(cx).projects().opening()));
+    assert!(!cx.update(|cx| rig.shell.read(cx).project_dialog().opening()));
     press(&mut cx, rig.handle, "cmd-o");
     assert!(
-        cx.update(|cx| rig.shell.read(cx).projects().opening()),
+        cx.update(|cx| rig.shell.read(cx).project_dialog().opening()),
         "⌘O with no project open opens Open project"
     );
 }

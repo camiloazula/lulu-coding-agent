@@ -19,7 +19,7 @@ fn adopting_three_sessions_puts_the_last_in_front(cx: &mut TestAppContext) {
     );
     assert_eq!(opened.front(cx), Some(2));
     assert_eq!(
-        opened.read(cx, |shell, _| shell.recent_slots()),
+        opened.read(cx, |shell, _| shell.recent_open_sessions()),
         [2, 1, 0],
         "the one last in front first"
     );
@@ -106,7 +106,7 @@ fn ctrl_tab_cycles_recent_first_and_lands_on_release(cx: &mut TestAppContext) {
     opened.update(cx, |shell, window, cx| shell.cycle_recent(1, window, cx));
     assert_eq!(opened.front(cx), Some(0));
     assert_eq!(
-        opened.read(cx, |shell, _| shell.recent_slots()),
+        opened.read(cx, |shell, _| shell.recent_open_sessions()),
         [2, 1, 0],
         "passing through a session reorders nothing"
     );
@@ -117,7 +117,10 @@ fn ctrl_tab_cycles_recent_first_and_lands_on_release(cx: &mut TestAppContext) {
     // Letting `ctrl` go lands there: first in the list, and in the history.
     opened.update(cx, |shell, _, cx| shell.end_cycle(cx));
     assert!(!opened.read(cx, |shell, _| shell.history().is_cycling()));
-    assert_eq!(opened.read(cx, |shell, _| shell.recent_slots()), [0, 2, 1]);
+    assert_eq!(
+        opened.read(cx, |shell, _| shell.recent_open_sessions()),
+        [0, 2, 1]
+    );
     opened.update(cx, |shell, window, cx| shell.go(Way::Back, window, cx));
     assert_eq!(opened.front(cx), Some(2));
     // A first `ctrl-shift-tab` reaches the session least recently in front.

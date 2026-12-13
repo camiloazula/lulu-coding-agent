@@ -365,7 +365,7 @@ fn the_windows_chords_are_not_heard_under_a_sheet(mut cx: HeadlessAppContext) {
         assert!(rig.ws.read(cx).palette().is_none(), "⌘K opened no palette");
         assert!(!rig.shell.read(cx).dock().is_hidden(), "⌘B hid nothing");
         assert!(
-            !rig.shell.read(cx).projects().opening(),
+            !rig.shell.read(cx).project_dialog().opening(),
             "⌘O opened no dialog"
         );
     });
@@ -407,7 +407,7 @@ fn the_windows_chords_are_not_heard_under_a_sheet(mut cx: HeadlessAppContext) {
     rig.press(&mut cx, "cmd-o");
     cx.update(|cx| {
         assert!(
-            rig.shell.read(cx).projects().opening(),
+            rig.shell.read(cx).project_dialog().opening(),
             "⌘O opens Open project"
         );
     });

@@ -197,9 +197,11 @@ the app's Settings or Help page, `Sheet`
 
 **slot**: a mutually exclusive place in the capability set:
 `CapabilityKind::Slot` (`sdk/capabilities-core/src/capability.rs`).
-Also used for: the app's text size (`Slot`, `clients/app/src/theme.rs`); the
-TUI's hint (`Slot`, `clients/cli/src/keymap.rs`). The app's open session is
-an `OpenSession` (`clients/app/src/views/shell/open.rs`).
+Also used for: the app's text size (`Slot`, `clients/app/src/theme.rs`);
+where the app paints the running line's critter (`Slot`,
+`clients/app/src/views/live_mark.rs`); what the app's picture cache holds for
+a size (`Slot`, `clients/app/src/pictures.rs`); the TUI's hint (`Slot`,
+`clients/cli/src/keymap.rs`).
 
 **step**: one tool call as a turn shows it, `Block::ToolCall`, or several
 folded, `Block::Steps` (`sdk/agent/src/turn/block.rs`).

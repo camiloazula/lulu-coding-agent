@@ -15,7 +15,7 @@
 //! does not reorder anything.
 //!
 //! Back and Forward (the keys, the title row's buttons and the mouse's
-//! buttons) walk a [`History`] of slot keys. It is written by
+//! buttons) walk a [`History`] of open sessions' keys. It is written by
 //! `Shell::switch_to` (every way a session comes to the front goes through
 //! it), by the end of a `ctrl-tab` cycle (which records only where it ends)
 //! and by closing, which forgets the sessions that went. Going moves the
@@ -42,15 +42,15 @@ const WIDTH: f32 = 420.;
 /// release of `ctrl`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Cycle {
-    /// The slots' keys in the order they were last in front, as the cycle
-    /// began: what it walks along.
+    /// The open sessions' keys in the order they were last in front, as the
+    /// cycle began: what it walks along.
     order: Vec<u64>,
     /// Where in `order` the cycle stands.
     at: usize,
 }
 
-/// The sessions that were in front, by the keys of their slots: in the order
-/// they were last there, and one after the other.
+/// The sessions that were in front, by their keys as open sessions: in the
+/// order they were last there, and one after the other.
 #[derive(Debug, Default)]
 pub struct FrontHistory {
     /// The open sessions, the one last in front first.
@@ -63,7 +63,7 @@ pub struct FrontHistory {
 }
 
 impl FrontHistory {
-    /// The session whose slot has `key` is in front: first in the list, and
+    /// The open session with `key` is in front: first in the list, and
     /// where the history stands.
     pub(super) fn touch(&mut self, key: u64) {
         self.recent.retain(|found| *found != key);
@@ -71,7 +71,7 @@ impl FrontHistory {
         self.history.visit(key);
     }
 
-    /// The sessions whose slots have these `keys` are gone (closed): out of the
+    /// The open sessions with these `keys` are gone (closed): out of the
     /// list and the history, and out of a cycle that runs, which keeps
     /// standing on the same session (or the nearest one when it was that one
     /// that went) and ends when fewer than two are left.
@@ -98,9 +98,8 @@ impl FrontHistory {
         }
     }
 
-    /// The keys of the `open` sessions (the slots' keys, in the window's
-    /// order) in the order they were last in front, the session in front
-    /// first. A session never in front yet (it cannot happen: adopting brings
+    /// The keys of the `open` sessions (in the window's order) in the order
+    /// they were last in front, the session in front first. A session never in front yet (it cannot happen: adopting brings
     /// one to the front) would come last.
     pub(super) fn keys(&self, open: &[u64]) -> Vec<u64> {
         let mut keys: Vec<u64> = self
@@ -128,6 +127,11 @@ impl FrontHistory {
     #[must_use]
     pub fn is_cycling(&self) -> bool {
         self.cycling.is_some()
+    }
+
+    /// The cycle that runs, for the chooser to draw.
+    const fn cycle(&self) -> Option<&Cycle> {
+        self.cycling.as_ref()
     }
 
     /// The session the history stands on.
@@ -188,7 +192,7 @@ impl FrontHistory {
 /// The chooser's rows: for each session in the order of the cycle, its
 /// title, its workspace and its state, and which one the cycle stands on.
 fn chooser_rows(shell_view: &Shell, cx: &gpui_kit::App) -> Option<(Vec<Chosen>, usize)> {
-    let cycle = shell_view.history.cycling.as_ref()?;
+    let cycle = shell_view.history.cycle()?;
     let rows = cycle
         .order
         .iter()

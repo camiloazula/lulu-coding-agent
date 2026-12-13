@@ -3,20 +3,13 @@
 //! own title bar never starts a move: the row takes the press first.
 
 use gpui_kit::base::InteractiveElementExt as _;
-use gpui_kit::component::TITLE_BAR_HEIGHT;
 use gpui_kit::{
-    App, ClickEvent, Context, Div, InteractiveElement as _, MouseButton, MouseDownEvent,
-    MouseMoveEvent, Pixels, Point, Stateful, Window, WindowControlArea,
+    ClickEvent, Context, Div, InteractiveElement as _, MouseButton, MouseDownEvent, MouseMoveEvent,
+    Stateful, Window, WindowControlArea,
 };
 
 use super::{Shell, POINTER_LOG};
 use crate::platform::Platform;
-
-/// A press or a release on the window, as it got it: which button, and where.
-pub(super) struct Press {
-    pub(super) button: MouseButton,
-    pub(super) at: Point<Pixels>,
-}
 
 /// A top row's press, and what the top rows asked of the window.
 #[derive(Default)]
@@ -59,34 +52,6 @@ impl TopRow {
                 "a top row's press was let go elsewhere: no window move"
             );
         }
-    }
-
-    /// Log a press or a release that lands on the window's top rows, with what
-    /// decides whether it is heard: a drag the window holds, the keyboard as
-    /// the last input (no hover then), a top row's press still held, and
-    /// whether the sidebar is hidden.
-    pub(super) fn log(
-        &self,
-        what: &'static str,
-        press: Press,
-        sidebar_hidden: bool,
-        window: &Window,
-        cx: &App,
-    ) {
-        let Press { button, at } = press;
-        if at.y >= TITLE_BAR_HEIGHT {
-            return;
-        }
-        tracing::debug!(
-            target: POINTER_LOG,
-            ?button,
-            ?at,
-            dragging = cx.has_active_drag(),
-            keyboard_last = window.last_input_was_keyboard(),
-            top_pressed = self.pressed,
-            sidebar_hidden,
-            "{what} on a top row"
-        );
     }
 
     /// A top row is pressed and not yet let go.

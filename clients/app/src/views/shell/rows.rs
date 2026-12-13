@@ -28,9 +28,10 @@ use gpui_kit::{
     Point, Subscription, Window,
 };
 
+use super::archiving::{delete_body, deleted_words};
 use super::closing::{in_use_stay, sessions, Ask, Closing};
 use super::row_menu::{Chip, Item, Menu, Step, Target, SWITCH_AFTER_FIRST};
-use super::selecting::{delete_body, deleted_words, Pickable, Picked, Selection};
+use super::selecting::{Pickable, Picked, Selection};
 use super::trees::{self, Departure, Removal};
 use super::{Shell, Sidebar};
 use crate::directory::{ArchivedRow, Entry, View};

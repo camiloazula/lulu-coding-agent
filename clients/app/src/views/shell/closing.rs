@@ -29,7 +29,7 @@ use gpui_kit::{
     TestSupportExt as _, Window,
 };
 
-use super::selecting::closed_words;
+use super::archiving::closed_words;
 use super::trees::{self, Pending, Place};
 use super::{Shell, Starting};
 use crate::directory::State;
@@ -192,6 +192,11 @@ impl PendingClose {
     #[must_use]
     pub fn is_up(&self) -> bool {
         self.ask.is_some()
+    }
+
+    /// The close waiting for your word, for the card to draw.
+    const fn ask(&self) -> Option<&Ask> {
+        self.ask.as_ref()
     }
 
     /// The title and the words of the close waiting for your word.
@@ -655,7 +660,7 @@ pub(super) fn render(
     window: &Window,
     cx: &mut Context<Shell>,
 ) -> Option<AnyElement> {
-    let ask = shell.closing.ask.clone()?;
+    let ask = shell.closing.ask().cloned()?;
     let t = *tokens(cx);
     let entity = cx.entity();
     let (yes, no) = (entity.clone(), entity);

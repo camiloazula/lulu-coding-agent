@@ -22,9 +22,6 @@
 //! ask's card, and Restore is Restore's.
 
 use std::collections::HashSet;
-use std::fmt::Write as _;
-
-use super::closing::{in_use_stay, sessions};
 
 /// The sessions selected in the sidebar, by id, in the order they were
 /// selected, with the row a range grows from. Never more than the rows drawn
@@ -56,36 +53,6 @@ pub(in crate::views) struct Picked {
 pub(super) struct Pickable {
     pub(super) key: String,
     pub(super) id: Option<String>,
-}
-
-/// How many titles the Delete ask names before `and N more`.
-const NAMED: usize = 3;
-
-/// What Close says when it is done: how many closed and how many stay.
-pub(super) fn closed_words(closed: usize, staying: usize) -> String {
-    match (closed, staying) {
-        (0, staying) => in_use_stay(staying),
-        (closed, 0) => format!("Closed {}", sessions(closed)),
-        (closed, staying) => format!("Closed {}; {}", sessions(closed), in_use_stay(staying)),
-    }
-}
-
-/// The words under the title of the Delete ask: the first few titles, then how
-/// many more, and how many sessions in use stay.
-pub(super) fn delete_body(titles: &[String], staying: usize) -> String {
-    let mut body = titles
-        .iter()
-        .take(NAMED)
-        .cloned()
-        .collect::<Vec<_>>()
-        .join(", ");
-    if titles.len() > NAMED {
-        let _ = write!(body, " and {} more", titles.len() - NAMED);
-    }
-    if staying > 0 {
-        let _ = write!(body, ". {}", in_use_stay(staying));
-    }
-    body
 }
 
 impl Selection {
@@ -228,21 +195,8 @@ impl Selection {
     }
 }
 
-/// What many deletes came to, in one line: the SDK's own words for one
-/// session, how many for several, and the first thing that went wrong when
-/// something did.
-pub(super) fn deleted_words(outcomes: &[agent::sessions::Outcome]) -> String {
-    super::archiving::many_words(
-        outcomes,
-        |outcome| matches!(outcome, agent::sessions::Outcome::Deleted(_)),
-        "Deleted",
-    )
-}
-
 #[cfg(test)]
 mod tests {
-    use agent::sessions::Outcome;
-
     use super::*;
 
     fn rows(keys: &[(&str, Option<&str>)]) -> Vec<Pickable> {
@@ -293,50 +247,5 @@ mod tests {
         assert_eq!(selection.ids(), ["a", "b", "c", "d"]);
         assert!(selection.clear());
         assert!(!selection.clear());
-    }
-
-    #[test]
-    fn close_says_how_many_closed_and_how_many_in_use_stay() {
-        assert_eq!(closed_words(2, 0), "Closed 2 sessions");
-        assert_eq!(closed_words(1, 0), "Closed 1 session");
-        assert_eq!(
-            closed_words(2, 1),
-            "Closed 2 sessions; 1 session in use stays."
-        );
-        assert_eq!(
-            closed_words(1, 2),
-            "Closed 1 session; 2 sessions in use stay."
-        );
-        assert_eq!(closed_words(0, 2), "2 sessions in use stay.");
-    }
-
-    #[test]
-    fn the_delete_ask_names_three_titles_and_counts_the_rest() {
-        let titles: Vec<String> = ["A", "B", "C", "D", "E"]
-            .iter()
-            .map(ToString::to_string)
-            .collect();
-        assert_eq!(delete_body(&titles[..2], 0), "A, B");
-        assert_eq!(delete_body(&titles[..3], 0), "A, B, C");
-        assert_eq!(delete_body(&titles, 0), "A, B, C and 2 more");
-        assert_eq!(
-            delete_body(&titles[..2], 1),
-            "A, B. 1 session in use stays."
-        );
-    }
-
-    #[test]
-    fn many_deletes_say_how_many_and_the_first_thing_that_went_wrong() {
-        let two = [
-            Outcome::Deleted("Session a deleted".into()),
-            Outcome::Deleted("Session b deleted".into()),
-        ];
-        assert_eq!(deleted_words(&two), "Deleted 2 sessions");
-        assert_eq!(deleted_words(&two[..1]), "Session a deleted");
-        let trouble = [
-            Outcome::Deleted("Session a deleted".into()),
-            Outcome::Failed("Could not delete b".into()),
-        ];
-        assert_eq!(deleted_words(&trouble), "Could not delete b");
     }
 }

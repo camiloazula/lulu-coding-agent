@@ -314,6 +314,8 @@ pub(super) fn items(target: &Target) -> Vec<Item> {
     out
 }
 
+/// The menu's width at the text `size`: its frame, and its words' room grown
+/// as far as `Ui` text has, so the longest item stays inside the sheet.
 pub(super) fn menu_width(target: &Target, size: TextSize) -> f32 {
     let words = if target.chip.is_some() {
         CHIP_WORDS
