@@ -14,8 +14,8 @@
 //! the `find` runs. [`find_exec_cat`] cuts it to the `find`, and the io
 //! capability lists the paths instead.
 
+use crate::shell_kind::has_writing_form;
 use crate::shell_line::sole_plain_command;
-use crate::tool_identity::has_writing_form;
 
 /// A plain read of one file: the path as the line spells it, and the lines
 /// asked for (1-based, inclusive; `None` is the start or the end of the file).
