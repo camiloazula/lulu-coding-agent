@@ -37,7 +37,6 @@ async fn a_new_session_carries_a_persistent_id_and_the_pickers() {
 }
 
 #[tokio::test]
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn the_clients_permission_answer_reaches_the_waiting_request() {
     for (decision, allowed, status) in [
@@ -48,25 +47,7 @@ async fn the_clients_permission_answer_reaches_the_waiting_request() {
             "completed",
         ),
     ] {
-        let (stop, harness) = run(
-            Script::new().on("run echo hi", approval_turn()),
-            decision,
-            Some("openai:alpha"),
-            async |cx, harness| {
-                let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-                let response = cx
-                    .send_request(PromptRequest::new(
-                        sid,
-                        vec![ContentBlock::Text(TextContent::new(
-                            "run echo hi".to_string(),
-                        ))],
-                    ))
-                    .block_task()
-                    .await?;
-                Ok(response.stop_reason)
-            },
-        )
-        .await;
+        let (stop, harness) = answered(decision).await;
         assert_eq!(stop, StopReason::EndTurn, "{decision}");
         let seen = harness.seen.lock().unwrap();
         assert_eq!(
@@ -114,55 +95,7 @@ async fn the_clients_permission_answer_reaches_the_waiting_request() {
             Some("Run echo hi"),
             "{decision}"
         );
-        let text_of = |chunk: &ContentChunk| match &chunk.content {
-            ContentBlock::Text(text) => Some(text.text.clone()),
-            _ => None,
-        };
-        let messages: Vec<String> = client
-            .updates
-            .iter()
-            .filter_map(|u| match u {
-                SessionUpdate::AgentMessageChunk(chunk) => text_of(chunk),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(
-            messages,
-            ["Let me run it.", "The command printed hi."],
-            "{decision}: each segment arrives whole, and the draft is not a message"
-        );
-        let first = |kind: &str| kinds.iter().position(|k| *k == kind);
-        assert!(
-            first("agent") < first("call"),
-            "{decision}: the text before the call precedes it: {kinds:?}"
-        );
-        let thoughts: Vec<String> = client
-            .updates
-            .iter()
-            .filter_map(|u| match u {
-                SessionUpdate::AgentThoughtChunk(chunk) => text_of(chunk),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(
-            thoughts[0],
-            "\n↻ grounding rejected this draft: say what it printed\n\nIt printed something.\n",
-            "{decision}: the rejected draft reaches the editor as a thought"
-        );
-        // The turn footer is the turn's last thought (§9.8), after the
-        // answer, and says the turn's one step first, as the TUI's does:
-        // `1 step · <time> · 1 in · 1 out`.
-        assert_eq!(thoughts.len(), 2, "{decision}: {thoughts:?}");
-        assert!(
-            thoughts[1].starts_with("1 step · ") && thoughts[1].ends_with(" · 1 in · 1 out"),
-            "{decision}: {thoughts:?}"
-        );
-        let footer = kinds.iter().rposition(|kind| *kind == "thought");
-        let answer = kinds.iter().rposition(|kind| *kind == "agent");
-        assert!(
-            answer < footer,
-            "{decision}: the footer follows the answer: {kinds:?}"
-        );
+        assert_the_text_reads_as_the_tuis(decision, &client);
         let last_status = client.updates.iter().rev().find_map(|u| match u {
             SessionUpdate::ToolCallUpdate(update) => update.fields.status,
             _ => None,
@@ -173,6 +106,85 @@ async fn the_clients_permission_answer_reaches_the_waiting_request() {
             "{decision}"
         );
     }
+}
+
+/// "run echo hi" in a new thread, the client answering `decision`: how the
+/// prompt ended, and what both sides saw.
+async fn answered(decision: &'static str) -> (StopReason, Harness) {
+    run(
+        Script::new().on("run echo hi", approval_turn()),
+        decision,
+        Some("openai:alpha"),
+        async |cx, harness| {
+            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let response = cx
+                .send_request(PromptRequest::new(
+                    sid,
+                    vec![ContentBlock::Text(TextContent::new(
+                        "run echo hi".to_string(),
+                    ))],
+                ))
+                .block_task()
+                .await?;
+            Ok(response.stop_reason)
+        },
+    )
+    .await
+}
+
+/// The turn's text reads as the TUI's does: each segment arrives whole, the
+/// rejected draft is a thought, and the footer follows the answer.
+fn assert_the_text_reads_as_the_tuis(decision: &str, client: &ClientSide) {
+    let kinds = update_kinds(&client.updates);
+    let text_of = |chunk: &ContentChunk| match &chunk.content {
+        ContentBlock::Text(text) => Some(text.text.clone()),
+        _ => None,
+    };
+    let messages: Vec<String> = client
+        .updates
+        .iter()
+        .filter_map(|update| match update {
+            SessionUpdate::AgentMessageChunk(chunk) => text_of(chunk),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        messages,
+        ["Let me run it.", "The command printed hi."],
+        "{decision}: each segment arrives whole, and the draft is not a message"
+    );
+    let first = |kind: &str| kinds.iter().position(|found| *found == kind);
+    assert!(
+        first("agent") < first("call"),
+        "{decision}: the text before the call precedes it: {kinds:?}"
+    );
+    let thoughts: Vec<String> = client
+        .updates
+        .iter()
+        .filter_map(|update| match update {
+            SessionUpdate::AgentThoughtChunk(chunk) => text_of(chunk),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        thoughts[0],
+        "\n↻ grounding rejected this draft: say what it printed\n\nIt printed something.\n",
+        "{decision}: the rejected draft reaches the editor as a thought"
+    );
+    // The turn footer is the turn's last thought (§9.8), after the
+    // answer, and says the turn's one step first, as the TUI's does:
+    // `1 step · <time> · 1 in · 1 out`.
+    assert_eq!(thoughts.len(), 2, "{decision}: {thoughts:?}");
+    assert!(
+        thoughts[1].starts_with("1 step · ") && thoughts[1].ends_with(" · 1 in · 1 out"),
+        "{decision}: {thoughts:?}"
+    );
+    let footer = kinds.iter().rposition(|kind| *kind == "thought");
+    let answer = kinds.iter().rposition(|kind| *kind == "agent");
+    assert!(
+        answer < footer,
+        "{decision}: the footer follows the answer: {kinds:?}"
+    );
 }
 
 /// The options a permission request offers: id, label, kind.

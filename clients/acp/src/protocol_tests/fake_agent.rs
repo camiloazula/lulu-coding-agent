@@ -7,6 +7,50 @@ use std::sync::MutexGuard;
 use super::script::{Ask, Script, Step, Turn};
 use super::*;
 
+/// The id the fake agent reserves for a new session.
+pub(super) const RESERVED_ID: &str = "20260101-000000-proto-test-0000";
+
+/// The id every later reservation gets.
+pub(super) const NEXT_RESERVED_ID: &str = "20260101-000000-proto-test-0001";
+
+/// What the fake agent saw, for the assertions.
+#[derive(Default, Debug)]
+pub(super) struct Seen {
+    pub(super) chats: Vec<String>,
+    /// `Cancel`s the agent was sent, in a turn or not.
+    pub(super) cancels: usize,
+    pub(super) approvals: Vec<ApprovalAnswer>,
+    pub(super) loaded: Vec<String>,
+    /// The sessions the adapter reset (`ResetSession`), in order.
+    pub(super) resets: Vec<String>,
+    /// Global boundaries (`NewSession`), which reset every session.
+    pub(super) global_resets: usize,
+    /// Session ids the adapter reserved.
+    pub(super) reservations: usize,
+    pub(super) slashes: Vec<String>,
+    /// The session id each `Chat` and `Slash` named, in order.
+    pub(super) chat_sessions: Vec<String>,
+    pub(super) slash_sessions: Vec<String>,
+    /// The session id each `Retry` named, in order.
+    pub(super) retries: Vec<String>,
+    /// Every `SetSessionSetting` as `session=name=value`, in order.
+    pub(super) settings: Vec<String>,
+    /// The session id each `SlashCommands` listing named, in order.
+    pub(super) command_sessions: Vec<String>,
+    /// `ReloadConfig`s: a new config the adapter handed the agent.
+    pub(super) config_reloads: usize,
+    /// `RefreshConfig`s: a saved default the agent takes at its next idle
+    /// boundary.
+    pub(super) refreshes: usize,
+    /// `Cancel`s that came right after a denied approval, stopping the turn.
+    pub(super) stops_after_deny: usize,
+    /// The words the agent's `LoadSession` replies with for a session, as
+    /// for an archived one it takes out of the archive.
+    pub(super) restores: HashMap<String, String>,
+    /// Prompts the script gave no turn; the harness fails a test on any.
+    pub(super) unscripted: Vec<String>,
+}
+
 /// How long a denial waits for the client's stop before the turn goes on.
 const STOP_AFTER_DENY: Duration = Duration::from_millis(500);
 
