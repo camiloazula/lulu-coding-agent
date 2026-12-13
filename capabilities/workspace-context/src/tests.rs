@@ -1758,7 +1758,7 @@ async fn the_line_of_checkouts_does_not_change_within_a_turn() {
         &capabilities_core::CapabilityResources::new(None).with_workspace_dirs(vec![root.clone()]),
     );
     let mut ctx = CapabilityContext::detached();
-    ctx.run_id = std::sync::Arc::from("turn-1");
+    ctx.run.id = std::sync::Arc::from("turn-1");
 
     let first = injected_block(&cap, &ctx).await;
     assert!(
@@ -1773,7 +1773,7 @@ async fn the_line_of_checkouts_does_not_change_within_a_turn() {
     );
 
     cap.after_turn(&ctx).await;
-    ctx.run_id = std::sync::Arc::from("turn-2");
+    ctx.run.id = std::sync::Arc::from("turn-2");
     let next = injected_block(&cap, &ctx).await;
     assert!(
         next.contains("- Other checkouts inside it: copies/one, copies/two ("),
@@ -1782,6 +1782,6 @@ async fn the_line_of_checkouts_does_not_change_within_a_turn() {
     // A turn that ends with none left says nothing of them.
     std::fs::remove_dir_all(root.join(".git/worktrees")).unwrap();
     cap.after_turn(&ctx).await;
-    ctx.run_id = std::sync::Arc::from("turn-3");
+    ctx.run.id = std::sync::Arc::from("turn-3");
     assert!(!injected_block(&cap, &ctx).await.contains("Other checkouts"));
 }

@@ -314,7 +314,7 @@ async fn before_request_of(
     mut messages: Vec<Message>,
 ) -> String {
     let mut ctx = session_ctx(cap, workspace, SESSION);
-    ctx.run_id = Arc::from(run_id);
+    ctx.run.id = Arc::from(run_id);
     let mut system_suffix = String::new();
     let mut tool_defs = Vec::new();
     let mut edit = RequestEdit {

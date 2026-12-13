@@ -105,7 +105,7 @@ fn still_running(
 pub(crate) fn status_again(ctx: &CapabilityContext, job: &JobInfo) -> ToolResponse<BashData> {
     let board = JobBoard::of(&ctx.session_state);
     // The run that asks after the job is told when it ends, whoever started it.
-    board.note_interest(&ctx.run_id);
+    board.note_interest(&ctx.run.id);
     let output = board.take_unseen_output();
     let mut response = still_running(
         job,
@@ -204,7 +204,7 @@ pub(crate) async fn run_wait(
     let board = JobBoard::of(&ctx.session_state);
     let cap = inner.timing().soft;
     if let Some((job, run)) = board.current() {
-        board.note_waited(&ctx.run_id);
+        board.note_waited(&ctx.run.id);
         let began = std::time::Instant::now();
         let attached = Attached::new(&run, &board, ctx);
         let phase = run.finished(cap).await;

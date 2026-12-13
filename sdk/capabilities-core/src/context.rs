@@ -85,33 +85,12 @@ pub struct CapabilityContext {
     /// Stable identity of the active conversation/session. Empty only for
     /// detached, out-of-turn contexts.
     pub session_id: Arc<str>,
-    /// Unique identity for the active agent run. Empty only for detached,
-    /// out-of-turn contexts. A context handed to a run with this already
-    /// set names the run (the caller chose the id); empty, the run makes one.
-    pub run_id: Arc<str>,
+    /// The run a hook fires in: its id, step, usage and approval channel.
+    pub run: RunScope,
     /// The model this run sends to: its name, provider, handle and limits.
     pub model: ModelScope,
-    /// Cumulative token usage so far this run (a snapshot, refreshed per fire).
-    pub usage: Usage,
-    /// The current run iteration (turn step), starting at 1; `0` out-of-turn.
-    pub step: u32,
-    /// Why the model's most recent generation stopped, when known. Only
-    /// populated for [`crate::Capability::before_finish`] (the one hook that fires
-    /// after a generation completes); `None` everywhere else and out-of-turn.
-    /// `Some(StopReason::MaxTokens)` lets a grounding/abstention validator tell a
-    /// truncated, likely-incomplete answer from a natural stop before trusting
-    /// (or bouncing) it.
-    pub stop_reason: Option<StopReason>,
-    /// The interactive "ask the user" channel a gate delegates to when it needs
-    /// confirmation. Defaults to [`DeferredApproval`] (the run ends with the
-    /// call deferred and nothing runs) until a real provider is injected.
-    pub approval: Arc<dyn ApprovalProvider>,
     /// The tool call a hook or a handler is working on: empty outside one.
     pub call: CallScope,
-    /// Where a slow hook says what it is doing: the word the live area shows
-    /// while it runs ([`HookStatus`]). Set by the conversation layer for a
-    /// turn; `None` for a detached context and a run with no frontend.
-    pub hook_status: Option<HookStatus>,
     /// Per-session capability state, kept by the agent bundle under
     /// [`Self::session_id`] and cleared on session boundaries. Detached
     /// contexts get an empty private store.
@@ -132,11 +111,6 @@ pub struct CapabilityContext {
     /// model selection, the same one every save of the session writes. Empty
     /// for detached contexts and bundles with no selection.
     pub transcript_label: Arc<str>,
-    /// True when the runtime is previewing the next request for accounting or
-    /// display. Hooks should still edit the request copy, but skip publishing
-    /// durable/live state.
-    pub dry_run: bool,
-    cleanup_tracker: AsyncCleanupTracker,
 }
 
 impl CapabilityContext {
@@ -147,21 +121,14 @@ impl CapabilityContext {
     pub fn detached() -> Self {
         Self {
             session_id: Arc::from(""),
-            run_id: Arc::from(""),
+            run: RunScope::default(),
             model: ModelScope::default(),
-            usage: Usage::default(),
-            step: 0,
-            stop_reason: None,
-            approval: Arc::new(DeferredApproval),
             call: CallScope::default(),
-            hook_status: None,
             session_state: SessionState::new(),
             workspace_dirs: Arc::from([]),
             session_memory: None,
             history_maintainer: None,
             transcript_label: Arc::from(""),
-            dry_run: false,
-            cleanup_tracker: AsyncCleanupTracker::default(),
         }
     }
 
@@ -183,12 +150,12 @@ impl CapabilityContext {
     }
 
     pub fn set_cleanup_tracker(&mut self, tracker: AsyncCleanupTracker) {
-        self.cleanup_tracker = tracker;
+        self.run.cleanup_tracker = tracker;
     }
 
     #[must_use]
     pub fn cleanup_tracker(&self) -> AsyncCleanupTracker {
-        self.cleanup_tracker.clone()
+        self.run.cleanup_tracker.clone()
     }
 }
 
@@ -283,6 +250,57 @@ impl Default for ModelScope {
             handle: None,
             limits: ModelLimits::UNKNOWN,
             engine_profile: EngineProfile::UNKNOWN,
+        }
+    }
+}
+
+/// The run a hook fires in, as the run loop says it ([`CapabilityContext::run`]).
+/// Empty for a detached context, whose approval channel defers.
+#[derive(Clone)]
+pub struct RunScope {
+    /// Unique identity for the active agent run. Empty only for detached,
+    /// out-of-turn contexts. A context handed to a run with this already
+    /// set names the run (the caller chose the id); empty, the run makes one.
+    pub id: Arc<str>,
+    /// Cumulative token usage so far this run (a snapshot, refreshed per fire).
+    pub usage: Usage,
+    /// The current run iteration (turn step), starting at 1; `0` out-of-turn.
+    pub step: u32,
+    /// Why the model's most recent generation stopped, when known. Only
+    /// populated for [`crate::Capability::before_finish`] (the one hook that fires
+    /// after a generation completes); `None` everywhere else and out-of-turn.
+    /// `Some(StopReason::MaxTokens)` lets a grounding/abstention validator tell a
+    /// truncated, likely-incomplete answer from a natural stop before trusting
+    /// (or bouncing) it.
+    pub stop_reason: Option<StopReason>,
+    /// The interactive "ask the user" channel a gate delegates to when it needs
+    /// confirmation. Defaults to [`DeferredApproval`] (the run ends with the
+    /// call deferred and nothing runs) until a real provider is injected.
+    pub approval: Arc<dyn ApprovalProvider>,
+    /// Where a slow hook says what it is doing: the word the live area shows
+    /// while it runs ([`HookStatus`]). Set by the conversation layer for a
+    /// turn; `None` for a detached context and a run with no frontend.
+    pub hook_status: Option<HookStatus>,
+    /// True when the runtime is previewing the next request for accounting or
+    /// display. Hooks should still edit the request copy, but skip publishing
+    /// durable/live state.
+    pub dry_run: bool,
+    cleanup_tracker: AsyncCleanupTracker,
+}
+
+impl Default for RunScope {
+    /// No run: no id, step or usage, and an approval channel that defers
+    /// every request ([`DeferredApproval`]).
+    fn default() -> Self {
+        Self {
+            id: Arc::from(""),
+            usage: Usage::default(),
+            step: 0,
+            stop_reason: None,
+            approval: Arc::new(DeferredApproval),
+            hook_status: None,
+            dry_run: false,
+            cleanup_tracker: AsyncCleanupTracker::default(),
         }
     }
 }

@@ -567,7 +567,7 @@ async fn bypass_treats_an_edit_like_a_call_the_model_made() {
 #[tokio::test]
 async fn an_edit_with_a_finding_and_nobody_to_ask_is_denied() {
     let mut ctx = CapabilityContext::detached();
-    ctx.approval = Arc::new(DeferredApproval);
+    ctx.run.approval = Arc::new(DeferredApproval);
     in_mode(&ctx, Mode::Manual);
     let risky = serde_json::json!({ "url": METADATA });
     edited(&mut ctx, &risky);

@@ -132,7 +132,7 @@ impl Capability for ToolSearchCapability {
         // Publish the catalog for the `search_tools` handler (overwrite per
         // turn). Dry-run request previews need the filtered tools and discovery
         // note, but must not replace the live catalog used by the agent.
-        if !ctx.dry_run {
+        if !ctx.run.dry_run {
             catalog(ctx).write().recover_poisoned().clone_from(&hidden);
         }
 

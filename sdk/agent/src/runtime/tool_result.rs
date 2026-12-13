@@ -59,8 +59,8 @@ pub(super) async fn finalize_tool_result<D: Deps>(
         );
         let mut event = history::tool_event_from_result(
             &context.session_id,
-            &context.run_id,
-            context.step,
+            &context.run.id,
+            context.run.step,
             name,
             args,
             &result,

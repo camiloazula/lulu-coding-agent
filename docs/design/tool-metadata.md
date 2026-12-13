@@ -912,7 +912,7 @@ the job, `wait` and `stop`, so that the model is never held for the hard limit
 by a request that could not be a job.
 
 **A job knows its run.** `JobBoard::register` takes the id of the run that
-started it (`CapabilityContext::run_id`: the agent's run loop for one model
+started it (`RunScope::id`: the agent's run loop for one model
 turn's pass), and the board's `JobInfo` and `Finished` keep it as `run_id`.
 It is how a job is tied to who asked for it: what the board says of it
 (whether the next request is told of its end, and what a stopped turn takes

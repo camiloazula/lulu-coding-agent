@@ -330,15 +330,15 @@ impl AgentBundle {
             self.join_turn_jobs(&session_id, &run_id, &recovery.runs);
         }
         let mut ctx = self.session_context(&session_id);
-        ctx.run_id = Arc::from(run_id);
-        ctx.approval = approval;
+        ctx.run.id = Arc::from(run_id);
+        ctx.run.approval = approval;
         ctx.set_cleanup_tracker(cleanup_tracker);
 
         // A slow hook's word reaches the frontend as a run event, in the
         // order it was said, while the run goes on.
         let mut words = events.as_ref().map(|_| {
             let (status, words) = capabilities_core::HookStatus::channel();
-            ctx.hook_status = Some(status);
+            ctx.run.hook_status = Some(status);
             words
         });
         let result = {
@@ -640,8 +640,8 @@ impl AgentBundle {
         history: &[Message],
     ) -> (Vec<Message>, Vec<ToolDef>, String) {
         let mut ctx: CapabilityContext = self.detached_context(session_id, "context-preview");
-        ctx.step = 1;
-        ctx.dry_run = true;
+        ctx.run.step = 1;
+        ctx.run.dry_run = true;
         self.runner.preview_request_parts(&ctx, history).await
     }
 

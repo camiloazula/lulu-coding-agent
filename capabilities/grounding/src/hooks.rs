@@ -86,7 +86,7 @@ impl Capability for GroundingCapability {
         ledger.roots = ctx.workspace_dirs.to_vec();
         ledger.manifest_baseline = baseline;
         ledger.session_layout = session_layout;
-        ledger.run_id = ctx.run_id.to_string();
+        ledger.run_id = ctx.run.id.to_string();
         Ok(())
     }
 
@@ -348,7 +348,7 @@ impl Capability for GroundingCapability {
     async fn before_finish(&self, ctx: &CapabilityContext, output: &str) -> OutputVerdict {
         // R8 — the previous generation was cut off; finishing now would accept a
         // half-written answer. Send it back to complete.
-        if ctx.stop_reason == Some(StopReason::MaxTokens) {
+        if ctx.run.stop_reason == Some(StopReason::MaxTokens) {
             return OutputVerdict::Retry(
                 "Your previous answer was cut off at the token limit — it is incomplete. \
                  Continue and finish it; do not claim completion until it is done."

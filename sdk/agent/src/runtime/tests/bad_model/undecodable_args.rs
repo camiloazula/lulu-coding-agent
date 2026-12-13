@@ -37,7 +37,7 @@ async fn send(
     let (dir, mut ctx) = workspace(&[("notes.md", "alpha\n")]);
     let asked = Arc::new(AtomicUsize::new(0));
     if approver {
-        ctx.approval = Arc::new(Allowing(Arc::clone(&asked)));
+        ctx.run.approval = Arc::new(Allowing(Arc::clone(&asked)));
     }
     set_session_mode(&ctx, mode);
     let model = ScriptedModel::new(vec![call_turn("c1", tool, args), text_turn("done")]);

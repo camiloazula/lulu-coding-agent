@@ -679,19 +679,20 @@ async fn a_detached_context_is_empty() {
     other.session_state.set("test", "value", 1_u8);
     assert!(ctx.session_state.get::<u8>("test", "value").is_none());
 
-    assert_eq!(&*ctx.run_id, "");
-    assert_eq!(ctx.usage.input_tokens, 0);
-    assert_eq!(ctx.usage.output_tokens, 0);
-    assert_eq!(ctx.step, 0);
-    assert!(ctx.stop_reason.is_none());
+    assert_eq!(&*ctx.run.id, "");
+    assert_eq!(ctx.run.usage.input_tokens, 0);
+    assert_eq!(ctx.run.usage.output_tokens, 0);
+    assert_eq!(ctx.run.step, 0);
+    assert!(ctx.run.stop_reason.is_none());
     assert!(matches!(
-        ctx.approval
+        ctx.run
+            .approval
             .approve("tool", &serde_json::json!({}), "call", &[])
             .await,
         model::ApprovalDecision::Defer
     ));
-    assert!(ctx.hook_status.is_none());
-    assert!(!ctx.dry_run);
+    assert!(ctx.run.hook_status.is_none());
+    assert!(!ctx.run.dry_run);
     ctx.cleanup_tracker().wait().await;
 
     assert_eq!(&*ctx.model.name, "");

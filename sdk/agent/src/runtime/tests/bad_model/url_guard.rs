@@ -67,7 +67,7 @@ async fn a_fetch_of_the_metadata_service_asks_even_respelled_and_a_public_page_r
     for mode in [Mode::Manual, Mode::Auto] {
         let (dir, mut ctx) = workspace(&[]);
         let asked = Asked::default();
-        ctx.approval = Arc::new(Denying(Arc::clone(&asked)));
+        ctx.run.approval = Arc::new(Denying(Arc::clone(&asked)));
         set_session_mode(&ctx, mode);
         let fetched = Arc::new(Mutex::new(Vec::new()));
         let model = ScriptedModel::new(vec![

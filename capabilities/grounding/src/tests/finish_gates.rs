@@ -1069,7 +1069,7 @@ async fn before_finish_does_not_read_ten_as_zero() {
 async fn before_finish_refuses_truncated_answer() {
     let cap = GroundingCapability::new();
     let mut ctx = CapabilityContext::detached();
-    ctx.stop_reason = Some(StopReason::MaxTokens);
+    ctx.run.stop_reason = Some(StopReason::MaxTokens);
     assert!(matches!(
         cap.before_finish(&ctx, "Here is the answer.").await,
         OutputVerdict::Retry(_)

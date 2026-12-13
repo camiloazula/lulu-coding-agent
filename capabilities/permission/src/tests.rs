@@ -39,7 +39,7 @@ impl ApprovalProvider for CountingApproval {
 
 fn ctx_with(approval: Arc<dyn ApprovalProvider>) -> CapabilityContext {
     let mut ctx = CapabilityContext::detached();
-    ctx.approval = approval;
+    ctx.run.approval = approval;
     ctx
 }
 

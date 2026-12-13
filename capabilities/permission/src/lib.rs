@@ -22,8 +22,8 @@
 //!   the call (below).
 //! - writable tool → in `Bypass`, `Allow`; in `Manual`, ask the user (bar a
 //!   `bash` line that only reads inside the workspace, which runs; see below)
-//!   via the
-//!   interactive channel carried on [`CapabilityContext::approval`]; in
+//!   via the interactive channel carried on
+//!   [`RunScope::approval`](capabilities_core::RunScope::approval); in
 //!   `Auto`, a separate classifier request (the `auto` module) decides between
 //!   allowing outright and falling back to the `Manual` ask — with every
 //!   classifier failure degrading to the ask, never to an allow.
@@ -366,6 +366,7 @@ async fn ask_user(
     risks: &[RiskFinding],
 ) -> ToolGate {
     match ctx
+        .run
         .approval
         .approve(tool_name, args, &ctx.call.id, risks)
         .await

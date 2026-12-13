@@ -280,7 +280,7 @@ impl ApprovalProvider for CountingApproval {
 
 fn ctx_with_approval(approval: Arc<dyn ApprovalProvider>) -> CapabilityContext {
     let mut ctx = CapabilityContext::detached();
-    ctx.approval = approval;
+    ctx.run.approval = approval;
     ctx
 }
 
@@ -1066,7 +1066,7 @@ async fn a_turn_without_skills_stays_without_them_and_a_preview_is_live() {
 
     cap.after_turn(&ctx).await;
     let mut preview = ctx.clone();
-    preview.dry_run = true;
+    preview.run.dry_run = true;
     assert!(index_in_request(&cap, &preview)
         .await
         .contains("- new: New"));

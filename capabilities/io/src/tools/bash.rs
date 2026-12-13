@@ -179,7 +179,7 @@ pub(crate) async fn run_bash(
         data.inspection_hint = ctx
             .session_state
             .get_or_insert_with(STATE_OWNER, shell_hint::SLOT_NAME, ShellHint::default)
-            .hint_for(&ctx.run_id, &command, |word| {
+            .hint_for(&ctx.run.id, &command, |word| {
                 inner.resolve(Path::new(word)).display().to_string()
             });
     }
@@ -704,7 +704,7 @@ mod tests {
         std::fs::write(dir.path().join("a.txt"), "one\n").unwrap();
         let inner = Arc::new(Inner::unsandboxed(vec![dir.path().to_path_buf()]));
         let mut ctx = CapabilityContext::detached();
-        ctx.run_id = Arc::from("turn-1");
+        ctx.run.id = Arc::from("turn-1");
         // Commands that do not only read get none, and use none up: a build,
         // and a line that starts with `cat` but writes a file.
         assert_eq!(hint_of(&inner, &ctx, "echo built").await, None);
@@ -725,12 +725,12 @@ mod tests {
             assert_eq!(hint_of(&inner, &ctx, later).await, None, "{later}");
         }
         // The next turn is told again, once.
-        ctx.run_id = Arc::from("turn-2");
+        ctx.run.id = Arc::from("turn-2");
         assert!(hint_of(&inner, &ctx, "cd . && ls").await.is_some());
         assert_eq!(hint_of(&inner, &ctx, "ls").await, None);
         // Another session is told too.
         let mut other = CapabilityContext::detached();
-        other.run_id = Arc::from("turn-2");
+        other.run.id = Arc::from("turn-2");
         assert!(hint_of(&inner, &other, "ls").await.is_some());
     }
 

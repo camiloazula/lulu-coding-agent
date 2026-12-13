@@ -156,7 +156,7 @@ impl AgentBundle {
     ) -> Result<(), RevertError> {
         let working_set = self.working_set().ok_or(WorkingSetError::NoRecord)?;
         let mut ctx = self.detached_context(session_id, "revert");
-        ctx.approval = approval;
+        ctx.run.approval = approval;
         ctx.call.id = Arc::from(call_id);
         let plan = working_set.revert_plan(&ctx, path).await?;
         let mut args = if plan.remove {
@@ -213,7 +213,7 @@ impl AgentBundle {
             .shell()
             .ok_or(ShellError::NoShell)?;
         let mut ctx = self.detached_context(session_id, "shell");
-        ctx.approval = approval;
+        ctx.run.approval = approval;
         ctx.call.id = Arc::from(call_id);
         let mut args = serde_json::json!({ "command": command, "timeout": timeout_secs });
         match self
@@ -526,7 +526,7 @@ impl AgentBundle {
     #[must_use]
     pub fn detached_context(&self, session_id: &str, run_id: &str) -> CapabilityContext {
         let mut ctx = self.session_context(session_id);
-        ctx.run_id = Arc::from(run_id);
+        ctx.run.id = Arc::from(run_id);
         ctx
     }
 
@@ -538,7 +538,7 @@ impl AgentBundle {
     pub async fn status_report(&self, session_id: &str) -> StatusReport {
         let ctx = if session_id.is_empty() {
             let mut ctx = self.stateless_context();
-            ctx.run_id = Arc::from("status");
+            ctx.run.id = Arc::from("status");
             ctx
         } else {
             self.detached_context(session_id, "status")

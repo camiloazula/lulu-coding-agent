@@ -1395,7 +1395,7 @@ async fn hook_words(fx: &Fx, plugins: &[(&str, Value)]) -> Vec<Option<String>> {
     ]);
     let (status, mut words) = capabilities_core::HookStatus::channel();
     let mut ctx = fx.context();
-    ctx.hook_status = Some(status);
+    ctx.run.hook_status = Some(status);
     fx.runner(model, vec![], &fx.capability())
         .run_request(ctx, RunRequest::prompt("run it"))
         .await
