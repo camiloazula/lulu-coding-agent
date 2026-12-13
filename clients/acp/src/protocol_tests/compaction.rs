@@ -91,7 +91,7 @@ async fn a_compaction_inside_the_turn_reaches_the_editor_as_its_notice() {
 #[tokio::test]
 async fn a_gone_agent_reads_as_its_problem() {
     let (stop, harness) = run(
-        Script::new(),
+        Script::new().on("stop the agent", Turn::dies()),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
@@ -99,7 +99,7 @@ async fn a_gone_agent_reads_as_its_problem() {
             let response = cx
                 .send_request(PromptRequest::new(
                     sid,
-                    vec![ContentBlock::Text(TextContent::new(DYING_PROMPT))],
+                    vec![ContentBlock::Text(TextContent::new("stop the agent"))],
                 ))
                 .block_task()
                 .await?;
@@ -121,7 +121,12 @@ async fn a_gone_agent_reads_as_its_problem() {
 #[tokio::test]
 async fn a_gone_agent_sends_nothing_it_held_back() {
     let ((), harness) = run(
-        Script::new(),
+        Script::new().on(
+            "stop the agent with text held",
+            Turn::says("A draft the gate may still reject.")
+                .then(Turn::thinks("held behind the text"))
+                .then(Turn::dies()),
+        ),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
@@ -130,7 +135,7 @@ async fn a_gone_agent_sends_nothing_it_held_back() {
                 .send_request(PromptRequest::new(
                     sid,
                     vec![ContentBlock::Text(TextContent::new(
-                        DYING_WITH_HELD_TEXT_PROMPT,
+                        "stop the agent with text held",
                     ))],
                 ))
                 .block_task()

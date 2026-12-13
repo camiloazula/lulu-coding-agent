@@ -232,7 +232,7 @@ impl FakeAgent {
         }
     }
 
-    /// Play `turn`'s steps in order.
+    /// Play `turn`'s steps in order; a `Die` stops the agent.
     async fn play(&mut self, turn: Turn, bypass: bool) -> ControlFlow<()> {
         let mut steps: VecDeque<Step> = turn.into_steps().into();
         while let Some(step) = steps.pop_front() {
@@ -248,6 +248,7 @@ impl FakeAgent {
                 },
                 Step::AwaitCancel => self.await_cancel().await,
                 Step::Hold(wait) => tokio::time::sleep(wait).await,
+                Step::Die => return ControlFlow::Break(()),
             }
         }
         ControlFlow::Continue(())

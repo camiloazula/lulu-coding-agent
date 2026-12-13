@@ -99,109 +99,15 @@ struct Seen {
 const FAILING_PROMPT: &str = "fail the run";
 const OUT_OF_MEMORY_PROMPT: &str = "run out of memory";
 
-/// A prompt the scripted agent answers with three settled steps (a read, an
-/// edit and a failing run, no approval asked) and a sentence.
-const STEPS_PROMPT: &str = "read, edit, then fail a run";
-
-/// A prompt the scripted agent answers with one `bash` step whose output was
-/// clamped: its code is `truncated`, as the io tools report it.
-const CLAMPED_RUN_PROMPT: &str = "run a command with a clamped output";
-
-/// A prompt the scripted agent answers with one `read` the run held back (a
-/// guard's refusal): the guard's text for the model, and the held marker on
-/// its end.
-const HELD_CALL_PROMPT: &str = "read the same file again";
-/// The same refusal, whose end reaches ACP with no start before it.
-const HELD_END_ONLY_PROMPT: &str = "a held end with no start";
-
-/// The step [`CLAMPED_RUN_PROMPT`] runs: a command that succeeded, its output
-/// clamped to a head and a tail.
-fn clamped_bash_step() -> (&'static str, serde_json::Value, serde_json::Value) {
-    (
-        "bash",
-        json!({ "command": "cargo build" }),
-        json!({
-            "code": "truncated",
-            "summary": "exit=0: Compiling lulu",
-            "data": {
-                "exit": 0,
-                "output": "Compiling lulu\n…[9000 chars omitted]…\nFinished",
-                "truncated": true,
-                "total_bytes": 90000,
-            },
-        }),
-    )
-}
-
-/// The steps [`STEPS_PROMPT`] runs: tool, arguments, result.
-fn scripted_steps() -> [(&'static str, serde_json::Value, serde_json::Value); 3] {
-    [
-        (
-            "read",
-            json!({ "path": "a.rs" }),
-            json!({ "code": "ok", "summary": "FILE a.rs", "data": { "lines": 3 } }),
-        ),
-        (
-            "edit",
-            json!({ "path": "a.rs" }),
-            json!({
-                "code": "ok",
-                "summary": "EDITED a.rs",
-                "data": { "path": "a.rs", "before": "let a = 1;\n", "after": "let a = 2;\n" },
-            }),
-        ),
-        (
-            "bash",
-            json!({ "command": "cargo test" }),
-            json!({
-                "code": "error",
-                "error": "exit 101",
-                "data": { "exit": 101, "output": "one\ntwo\nthree\nfour\n" },
-            }),
-        ),
-    ]
-}
-
 /// A prompt the scripted agent answers, then compacts the history, inside
 /// the turn, as the real agent's auto-compaction does.
 const COMPACTING_PROMPT: &str = "answer, then compact";
 /// A prompt at which the scripted agent compacts the saved conversation
 /// inside the turn, before it answers, as a turn too large to send does.
 const COMPACTING_IN_TURN_PROMPT: &str = "compact, then answer";
-/// A prompt whose call is still running when the turn stops.
-const STOPPED_MID_CALL_PROMPT: &str = "stop while it runs";
 
 /// How long a `<choice>_late` decision waits before the editor answers.
 const LATE_ANSWER_WAIT: Duration = Duration::from_millis(400);
-
-/// How the turn of [`LOST_END_PROMPTS`] ends when it ends incomplete.
-fn lost_end_ending() -> agent::TurnIncomplete {
-    agent::TurnIncomplete {
-        reason: agent::IncompleteReason::Stalled,
-        promised: "Let me read the rest:".to_string(),
-        recovery_spent: false,
-    }
-}
-
-/// Prompts whose call never ends: the turn finishes (`false`) or ends
-/// incomplete (`true`) with it still running.
-const LOST_END_PROMPTS: [(&str, bool); 2] = [
-    ("finish with a call running", false),
-    ("stall with a call running", true),
-];
-
-/// A prompt at which the scripted agent stops: its channels close.
-const DYING_PROMPT: &str = "stop the agent";
-/// A prompt whose agent dies with a call running.
-const DYING_MID_CALL_PROMPT: &str = "stop the agent mid call";
-
-/// A prompt at which the agent goes away with answer text, and a thought
-/// behind it, still held back.
-const DYING_WITH_HELD_TEXT_PROMPT: &str = "stop the agent with text held";
-/// A prompt whose turn goes idle (no `Done`) with a call still running.
-const IDLE_WITH_CALL_PROMPT: &str = "go idle with a call running";
-/// A prompt whose turn goes idle while a permission request is open.
-const IDLE_WHILE_ASKING_PROMPT: &str = "go idle while asking";
 
 /// Prompts the scripted agent answers with some narration and then ends the
 /// turn incomplete, for that reason, and whether it was the second strike.
@@ -217,137 +123,15 @@ const INCOMPLETE_PROMPTS: [(&str, agent::IncompleteReason, bool); 3] = [
 
 /// Today's turns, for a prompt the test's script does not name; a prompt
 /// none of them knows panics. `Break` is the agent going away.
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 async fn legacy_turn(event_tx: &mpsc::Sender<AgentEvent>, text: String) -> ControlFlow<()> {
     let fail = text == FAILING_PROMPT;
     let out_of_memory = text == OUT_OF_MEMORY_PROMPT;
-    let steps = text == STEPS_PROMPT;
-    let clamped_run = text == CLAMPED_RUN_PROMPT;
-    let held_end_only = text == HELD_END_ONLY_PROMPT;
-    let held_call = text == HELD_CALL_PROMPT || held_end_only;
-    let dies = text == DYING_PROMPT;
-    let dies_mid_call = text == DYING_MID_CALL_PROMPT;
-    let dies_with_text = text == DYING_WITH_HELD_TEXT_PROMPT;
-    let idle_with_call = text == IDLE_WITH_CALL_PROMPT;
-    let idle_while_asking = text == IDLE_WHILE_ASKING_PROMPT;
     let compacts = text == COMPACTING_PROMPT;
     let compacts_in_turn = text == COMPACTING_IN_TURN_PROMPT;
-    let stops_mid_call = text == STOPPED_MID_CALL_PROMPT;
-    let lost_end = LOST_END_PROMPTS
-        .iter()
-        .find(|(prompt, _)| *prompt == text)
-        .map(|(_, incomplete)| *incomplete);
     let incomplete = INCOMPLETE_PROMPTS
         .iter()
         .find(|(prompt, ..)| *prompt == text)
         .map(|(_, reason, spent)| (*reason, *spent));
-    if dies {
-        return ControlFlow::Break(());
-    }
-    if dies_with_text {
-        for event in [
-            AgentEvent::TextDelta {
-                data: "A draft the gate may still reject.".to_string(),
-            },
-            AgentEvent::ThinkingDelta {
-                data: "held behind the text".to_string(),
-            },
-        ] {
-            let _ = event_tx.send(event).await;
-        }
-        return ControlFlow::Break(());
-    }
-    if idle_with_call {
-        let args = json!({ "command": "sleep 60" });
-        for event in [
-            AgentEvent::ToolStart {
-                label: agent::capabilities_core::tool_label("bash", &args),
-                name: "bash".to_string(),
-                args,
-                call_id: "call_idle".to_string(),
-            },
-            AgentEvent::TurnIdle,
-        ] {
-            let _ = event_tx.send(event).await;
-        }
-        return ControlFlow::Continue(());
-    }
-    if idle_while_asking {
-        for event in [
-            AgentEvent::ApprovalRequest {
-                approval_id: 77,
-                tool_name: "bash".to_string(),
-                args: json!({ "command": "sleep 60" }),
-                label: agent::capabilities_core::tool_label(
-                    "bash",
-                    &json!({ "command": "sleep 60" }),
-                ),
-                call_id: "call_ask".to_string(),
-                session_rule: None,
-                findings: Vec::new(),
-            },
-            AgentEvent::TurnIdle,
-        ] {
-            let _ = event_tx.send(event).await;
-        }
-        return ControlFlow::Continue(());
-    }
-    if dies_mid_call {
-        let args = json!({ "command": "sleep 60" });
-        let _ = event_tx
-            .send(AgentEvent::ToolStart {
-                label: agent::capabilities_core::tool_label("bash", &args),
-                name: "bash".to_string(),
-                args,
-                call_id: "call_8".to_string(),
-            })
-            .await;
-        return ControlFlow::Break(());
-    }
-    if let Some(incomplete) = lost_end {
-        // A call that starts and never ends, then the turn
-        // finishes (or stops before finishing).
-        let args = json!({ "command": "sleep 60" });
-        let mut events = vec![AgentEvent::ToolStart {
-            label: agent::capabilities_core::tool_label("bash", &args),
-            name: "bash".to_string(),
-            args,
-            call_id: "call_lost".to_string(),
-        }];
-        if incomplete {
-            events.push(AgentEvent::TurnIncomplete {
-                ending: lost_end_ending(),
-            });
-        }
-        events.push(AgentEvent::Done {
-            input_tokens: 1,
-            output_tokens: 1,
-        });
-        events.push(AgentEvent::TurnIdle);
-        for event in events {
-            let _ = event_tx.send(event).await;
-        }
-        return ControlFlow::Continue(());
-    }
-    if stops_mid_call {
-        let args = json!({ "command": "sleep 60" });
-        for event in [
-            AgentEvent::ToolStart {
-                label: agent::capabilities_core::tool_label("bash", &args),
-                name: "bash".to_string(),
-                args,
-                call_id: "call_9".to_string(),
-            },
-            AgentEvent::Error {
-                source: AgentErrorSource::Cancel,
-                message: "Cancelled".to_string(),
-            },
-            AgentEvent::TurnIdle,
-        ] {
-            let _ = event_tx.send(event).await;
-        }
-        return ControlFlow::Continue(());
-    }
     if compacts_in_turn {
         for event in [
             AgentEvent::Compacting,
@@ -389,57 +173,6 @@ async fn legacy_turn(event_tx: &mpsc::Sender<AgentEvent>, text: String) -> Contr
         ] {
             let _ = event_tx.send(event).await;
         }
-        return ControlFlow::Continue(());
-    }
-    if steps || clamped_run || held_call {
-        let script: Vec<_> = if clamped_run {
-            vec![clamped_bash_step()]
-        } else if held_call {
-            vec![(
-                "read",
-                json!({ "path": "a.rs" }),
-                json!({
-                    "code": "error",
-                    "error": "repeated call: you already made this exact `read` \
-                              call and nothing has changed since, so it was not \
-                              run again.",
-                }),
-            )]
-        } else {
-            scripted_steps().into_iter().collect()
-        };
-        for (at, (tool, args, result)) in script.into_iter().enumerate() {
-            let call_id = format!("step_{at}");
-            if !held_end_only {
-                let _ = event_tx
-                    .send(AgentEvent::ToolStart {
-                        label: agent::capabilities_core::tool_label(tool, &args),
-                        name: tool.to_string(),
-                        args,
-                        call_id: call_id.clone(),
-                    })
-                    .await;
-            }
-            let _ = event_tx
-                .send(AgentEvent::ToolEnd {
-                    call_id,
-                    result: result.to_string(),
-                    held: held_call.then_some(agent::Held::Repeated),
-                })
-                .await;
-        }
-        let _ = event_tx
-            .send(AgentEvent::TextDelta {
-                data: "Done.".to_string(),
-            })
-            .await;
-        let _ = event_tx
-            .send(AgentEvent::Done {
-                input_tokens: 1,
-                output_tokens: 1,
-            })
-            .await;
-        let _ = event_tx.send(AgentEvent::TurnIdle).await;
         return ControlFlow::Continue(());
     }
     if out_of_memory {

@@ -110,6 +110,8 @@ pub(super) enum Step {
     AwaitCancel,
     /// Wait this long, as a run whose call waits on something.
     Hold(Duration),
+    /// Go away: the agent's channels close.
+    Die,
 }
 
 impl Turn {
@@ -177,6 +179,11 @@ impl Turn {
     /// The turn waits for a `Cancel`.
     pub(super) fn awaits_cancel() -> Self {
         Self::step(Step::AwaitCancel)
+    }
+
+    /// The agent goes away: its channels close.
+    pub(super) fn dies() -> Self {
+        Self::step(Step::Die)
     }
 
     /// The turn waits `wait`.
@@ -279,6 +286,12 @@ impl Call {
     /// The call ends with `result`.
     pub(super) fn returning(mut self, result: &str) -> Self {
         self.result = result.to_string();
+        self
+    }
+
+    /// The run held the call back.
+    pub(super) fn held(mut self, held: agent::Held) -> Self {
+        self.held = Some(held);
         self
     }
 

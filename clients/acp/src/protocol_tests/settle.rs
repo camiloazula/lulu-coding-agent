@@ -6,7 +6,12 @@ use super::*;
 /// call as stopped: it never reads as completed with an empty result.
 #[tokio::test]
 async fn an_idle_turn_settles_the_call_still_running_as_stopped() {
-    let harness = prompted(Script::new(), IDLE_WITH_CALL_PROMPT, "allow").await;
+    let harness = prompted(
+        "go idle with a call running",
+        Turn::starts(&Call::bash("sleep 60", "call_idle")).idle(),
+        "allow",
+    )
+    .await;
     let client = harness.client.lock().unwrap();
     assert_eq!(
         call_statuses(&client.updates, "call_idle"),
@@ -25,7 +30,12 @@ async fn an_idle_turn_settles_the_call_still_running_as_stopped() {
 /// announced settles as stopped, not as a call that completed.
 #[tokio::test]
 async fn an_idle_turn_ending_a_permission_wait_settles_the_asked_call() {
-    let harness = prompted(Script::new(), IDLE_WHILE_ASKING_PROMPT, "allow_late").await;
+    let harness = prompted(
+        "go idle while asking",
+        Turn::sends(Call::bash("sleep 60", "call_ask").request(77)).idle(),
+        "allow_late",
+    )
+    .await;
     let client = harness.client.lock().unwrap();
     assert_eq!(
         call_statuses(&client.updates, "call_ask"),
@@ -45,7 +55,10 @@ async fn an_idle_turn_ending_a_permission_wait_settles_the_asked_call() {
 #[tokio::test]
 async fn a_stop_settles_the_call_still_running() {
     let (stop, harness) = run(
-        Script::new(),
+        Script::new().on(
+            "stop while it runs",
+            Turn::starts(&Call::bash("sleep 60", "call_9")).then(Turn::stopped()),
+        ),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
@@ -53,9 +66,7 @@ async fn a_stop_settles_the_call_still_running() {
             let response = cx
                 .send_request(PromptRequest::new(
                     sid,
-                    vec![ContentBlock::Text(TextContent::new(
-                        STOPPED_MID_CALL_PROMPT,
-                    ))],
+                    vec![ContentBlock::Text(TextContent::new("stop while it runs"))],
                 ))
                 .block_task()
                 .await?;
@@ -94,11 +105,11 @@ fn title_ms(client: &ClientSide, call_id: &str) -> u128 {
         .unwrap_or_else(|| panic!("a time in ms: {title}"))
 }
 
-/// Run one `prompt` as the editor against `script`, answering permission
-/// requests with `decision`.
-async fn prompted(script: Script, prompt: &'static str, decision: &'static str) -> Harness {
+/// Run one `prompt`, answered with `turn`, as the editor, answering
+/// permission requests with `decision`.
+async fn prompted(prompt: &'static str, turn: Turn, decision: &'static str) -> Harness {
     let ((), harness) = run(
-        script,
+        Script::new().on(prompt, turn),
         decision,
         Some("openai:alpha"),
         async move |cx, harness| {
@@ -134,7 +145,7 @@ fn slow_approval() -> Turn {
 #[tokio::test]
 async fn a_calls_time_counts_from_its_start_not_from_its_request() {
     let prompt = "ask, then start late";
-    let harness = prompted(Script::new().on(prompt, slow_approval()), prompt, "allow").await;
+    let harness = prompted(prompt, slow_approval(), "allow").await;
     let client = harness.client.lock().unwrap();
     let ms = title_ms(&client, "call_slow");
     assert!(
@@ -155,7 +166,7 @@ async fn a_start_that_arrives_during_the_wait_counts_the_wait() {
         ("run echo hi", approval_turn()),
         ("start, then ask", start_first),
     ] {
-        let harness = prompted(Script::new().on(prompt, turn), prompt, "allow_late").await;
+        let harness = prompted(prompt, turn, "allow_late").await;
         let client = harness.client.lock().unwrap();
         let ms = title_ms(&client, "call_1");
         assert!(
@@ -165,14 +176,38 @@ async fn a_start_that_arrives_during_the_wait_counts_the_wait() {
     }
 }
 
+/// How the turn of [`lost_end`] ends when it ends incomplete.
+fn lost_end_ending() -> agent::TurnIncomplete {
+    agent::TurnIncomplete {
+        reason: agent::IncompleteReason::Stalled,
+        promised: "Let me read the rest:".to_string(),
+        recovery_spent: false,
+    }
+}
+
+/// A call that starts and never ends, then the turn finishes, or stops
+/// before finishing when `incomplete`.
+fn lost_end(incomplete: bool) -> Turn {
+    let started = Turn::starts(&Call::bash("sleep 60", "call_lost"));
+    let ending = if incomplete {
+        Turn::incomplete(lost_end_ending())
+    } else {
+        Turn::default()
+    };
+    started.then(ending).done()
+}
+
 /// A turn that finishes, or ends incomplete, with a call that never reported
 /// a result settles it in the editor, as the TUI's step does: failed, saying
 /// why, ahead of the problem (an incomplete turn) or the footer (a finished
 /// one).
 #[tokio::test]
 async fn a_turn_that_ends_settles_the_call_that_lost_its_end() {
-    for (prompt, incomplete) in LOST_END_PROMPTS {
-        let harness = prompted(Script::new(), prompt, "allow").await;
+    for (prompt, incomplete) in [
+        ("finish with a call running", false),
+        ("stall with a call running", true),
+    ] {
+        let harness = prompted(prompt, lost_end(incomplete), "allow").await;
         let client = harness.client.lock().unwrap();
         assert_eq!(
             call_statuses(&client.updates, "call_lost"),
@@ -219,7 +254,10 @@ async fn a_turn_that_ends_settles_the_call_that_lost_its_end() {
 #[tokio::test]
 async fn a_gone_agent_settles_the_call_still_running() {
     let ((), harness) = run(
-        Script::new(),
+        Script::new().on(
+            "stop the agent mid call",
+            Turn::starts(&Call::bash("sleep 60", "call_8")).then(Turn::dies()),
+        ),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
@@ -227,7 +265,9 @@ async fn a_gone_agent_settles_the_call_still_running() {
             let _ = cx
                 .send_request(PromptRequest::new(
                     sid,
-                    vec![ContentBlock::Text(TextContent::new(DYING_MID_CALL_PROMPT))],
+                    vec![ContentBlock::Text(TextContent::new(
+                        "stop the agent mid call",
+                    ))],
                 ))
                 .block_task()
                 .await;

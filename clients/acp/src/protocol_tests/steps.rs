@@ -2,20 +2,104 @@
 
 use super::*;
 
+/// The step [`clamped_run`] runs: a command that succeeded, its output
+/// clamped to a head and a tail.
+fn clamped_bash_step() -> (&'static str, serde_json::Value, serde_json::Value) {
+    (
+        "bash",
+        json!({ "command": "cargo build" }),
+        json!({
+            "code": "truncated",
+            "summary": "exit=0: Compiling lulu",
+            "data": {
+                "exit": 0,
+                "output": "Compiling lulu\n…[9000 chars omitted]…\nFinished",
+                "truncated": true,
+                "total_bytes": 90000,
+            },
+        }),
+    )
+}
+
+/// The steps [`stepped`] runs: tool, arguments, result.
+fn scripted_steps() -> [(&'static str, serde_json::Value, serde_json::Value); 3] {
+    [
+        (
+            "read",
+            json!({ "path": "a.rs" }),
+            json!({ "code": "ok", "summary": "FILE a.rs", "data": { "lines": 3 } }),
+        ),
+        (
+            "edit",
+            json!({ "path": "a.rs" }),
+            json!({
+                "code": "ok",
+                "summary": "EDITED a.rs",
+                "data": { "path": "a.rs", "before": "let a = 1;\n", "after": "let a = 2;\n" },
+            }),
+        ),
+        (
+            "bash",
+            json!({ "command": "cargo test" }),
+            json!({
+                "code": "error",
+                "error": "exit 101",
+                "data": { "exit": 101, "output": "one\ntwo\nthree\nfour\n" },
+            }),
+        ),
+    ]
+}
+
+/// `steps` as calls `step_0`, `step_1` and on, each its start and its end, then
+/// "Done.": settled steps, no approval asked.
+fn stepped(steps: Vec<(&'static str, serde_json::Value, serde_json::Value)>) -> Turn {
+    let mut turn = Turn::default();
+    for (at, (tool, args, result)) in steps.into_iter().enumerate() {
+        let call = Call::new(tool, args, &format!("step_{at}"));
+        turn = turn.then(Turn::calls(&call.returning(&result.to_string())));
+    }
+    turn.then(Turn::says("Done.")).done()
+}
+
+/// The same `read` a second time, which the run held back: the guard's text
+/// for the model, and the held marker on its end.
+fn repeated_read() -> Call {
+    let refusal = json!({
+        "code": "error",
+        "error": "repeated call: you already made this exact `read` \
+                  call and nothing has changed since, so it was not \
+                  run again.",
+    });
+    Call::new("read", json!({ "path": "a.rs" }), "step_0")
+        .returning(&refusal.to_string())
+        .held(agent::Held::Repeated)
+}
+
+/// A `bash` step whose output was clamped: its code is `truncated`, as the io
+/// tools report it.
+fn clamped_run() -> Turn {
+    stepped(vec![clamped_bash_step()])
+}
+
 /// A step ends as the TUI's row does (§9.6, §9.7): a read titled with its
 /// size and time, an edit carrying its diff (path made absolute against the
 /// thread's folder), a failed run its last 3 lines of output.
 #[tokio::test]
 async fn a_step_ends_with_its_meta_its_diff_or_its_failure() {
     let (cwd, harness) = run(
-        Script::new(),
+        Script::new().on(
+            "read, edit, then fail a run",
+            stepped(scripted_steps().into()),
+        ),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
             let sid = initialize_and_open(&cx, &harness.dir.0).await?;
             cx.send_request(PromptRequest::new(
                 sid,
-                vec![ContentBlock::Text(TextContent::new(STEPS_PROMPT))],
+                vec![ContentBlock::Text(TextContent::new(
+                    "read, edit, then fail a run",
+                ))],
             ))
             .block_task()
             .await?;
@@ -73,14 +157,21 @@ async fn a_step_ends_with_its_meta_its_diff_or_its_failure() {
 #[tokio::test]
 async fn a_held_call_ends_completed_with_lulus_notice() {
     let (_cwd, harness) = run(
-        Script::new(),
+        Script::new().on(
+            "read the same file again",
+            Turn::calls(&repeated_read())
+                .then(Turn::says("Done."))
+                .done(),
+        ),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
             let sid = initialize_and_open(&cx, &harness.dir.0).await?;
             cx.send_request(PromptRequest::new(
                 sid,
-                vec![ContentBlock::Text(TextContent::new(HELD_CALL_PROMPT))],
+                vec![ContentBlock::Text(TextContent::new(
+                    "read the same file again",
+                ))],
             ))
             .block_task()
             .await?;
@@ -111,14 +202,21 @@ async fn a_held_call_ends_completed_with_lulus_notice() {
 #[tokio::test]
 async fn a_held_end_with_no_start_has_no_raw_output() {
     let (_cwd, harness) = run(
-        Script::new(),
+        Script::new().on(
+            "a held end with no start",
+            Turn::ends(&repeated_read())
+                .then(Turn::says("Done."))
+                .done(),
+        ),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
             let sid = initialize_and_open(&cx, &harness.dir.0).await?;
             cx.send_request(PromptRequest::new(
                 sid,
-                vec![ContentBlock::Text(TextContent::new(HELD_END_ONLY_PROMPT))],
+                vec![ContentBlock::Text(TextContent::new(
+                    "a held end with no start",
+                ))],
             ))
             .block_task()
             .await?;
@@ -147,14 +245,16 @@ async fn a_held_end_with_no_start_has_no_raw_output() {
 #[tokio::test]
 async fn a_clamped_bash_step_ends_as_a_whole_one_does() {
     let (_cwd, harness) = run(
-        Script::new(),
+        Script::new().on("run a command with a clamped output", clamped_run()),
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
             let sid = initialize_and_open(&cx, &harness.dir.0).await?;
             cx.send_request(PromptRequest::new(
                 sid,
-                vec![ContentBlock::Text(TextContent::new(CLAMPED_RUN_PROMPT))],
+                vec![ContentBlock::Text(TextContent::new(
+                    "run a command with a clamped output",
+                ))],
             ))
             .block_task()
             .await?;

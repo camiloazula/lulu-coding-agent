@@ -755,7 +755,7 @@ expect-too_many_lines	capabilities/plugins/tests/mcp.rs	1
 expect-too_many_lines	capabilities/plugins/tests/parity_search_plugin.rs	1
 expect-too_many_lines	capabilities/skills/src/ops.rs	1
 expect-too_many_lines	clients/acp/src/commands/handlers.rs	1
-expect-too_many_lines	clients/acp/src/protocol_tests.rs	2
+expect-too_many_lines	clients/acp/src/protocol_tests.rs	1
 expect-too_many_lines	clients/acp/src/protocol_tests/permission.rs	1
 expect-too_many_lines	clients/acp/src/server.rs	1
 expect-too_many_lines	clients/acp/src/tests.rs	1
@@ -899,7 +899,6 @@ long-file	capabilities/tool-search/src/capability/tests.rs	1
 long-file	capabilities/workspace-context/src/tests.rs	1
 long-file	clients/acp/src/commands/handlers.rs	1
 long-file	clients/acp/src/history.rs	1
-long-file	clients/acp/src/protocol_tests.rs	1
 long-file	clients/acp/src/settings.rs	1
 long-file	clients/acp/src/tests.rs	1
 long-file	clients/acp/src/turn.rs	1
