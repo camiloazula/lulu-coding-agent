@@ -96,6 +96,7 @@ members = [
     "sdk/model",
     "sdk/providers",
     "sdk/capabilities-core",
+    "sdk/shell-syntax",
     "sdk/config",
     "sdk/secure-storage",
     "sdk/credential-store",

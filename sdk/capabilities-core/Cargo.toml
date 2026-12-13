@@ -13,6 +13,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+shell-syntax      = { path = "../shell-syntax" }
 model             = { path = "../model" }
 config            = { path = "../config" }
 # `#[derive(ToolArgs)]` for the canonical tools' argument types.

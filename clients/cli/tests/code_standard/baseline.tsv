@@ -622,9 +622,6 @@ expect-min_ident_chars	sdk/capabilities-core/src/profile.rs	1
 expect-min_ident_chars	sdk/capabilities-core/src/sandbox.rs	2
 expect-min_ident_chars	sdk/capabilities-core/src/secret_from_store.rs	1
 expect-min_ident_chars	sdk/capabilities-core/src/session_rule.rs	4
-expect-min_ident_chars	sdk/capabilities-core/src/shell_cut.rs	2
-expect-min_ident_chars	sdk/capabilities-core/src/shell_line.rs	6
-expect-min_ident_chars	sdk/capabilities-core/src/shell_read.rs	1
 expect-min_ident_chars	sdk/capabilities-core/src/skill_md.rs	2
 expect-min_ident_chars	sdk/capabilities-core/src/spill.rs	3
 expect-min_ident_chars	sdk/capabilities-core/src/spill/freshness.rs	1
@@ -689,6 +686,9 @@ expect-min_ident_chars	sdk/redaction/src/tests.rs	1
 expect-min_ident_chars	sdk/redaction/src/tests_guard.rs	1
 expect-min_ident_chars	sdk/redaction/src/tests_supplements.rs	1
 expect-min_ident_chars	sdk/secure-storage/src/lib.rs	1
+expect-min_ident_chars	sdk/shell-syntax/src/shell_cut.rs	2
+expect-min_ident_chars	sdk/shell-syntax/src/shell_line.rs	6
+expect-min_ident_chars	sdk/shell-syntax/src/shell_read.rs	1
 expect-min_ident_chars	sdk/telemetry/src/lib.rs	3
 expect-min_ident_chars	sdk/telemetry/src/report.rs	1
 expect-min_ident_chars	sdk/tool-macro/src/lib.rs	3
@@ -838,12 +838,12 @@ expect-too_many_lines	sdk/agent/src/turn/trace/record.rs	2
 expect-too_many_lines	sdk/agent/src/turn/trace/saved.rs	2
 expect-too_many_lines	sdk/agent/src/turn/transcript.rs	1
 expect-too_many_lines	sdk/capabilities-core/src/session_rule.rs	1
-expect-too_many_lines	sdk/capabilities-core/src/shell_line.rs	1
 expect-too_many_lines	sdk/lulu-sdk/src/tests.rs	1
 expect-too_many_lines	sdk/providers/src/anthropic/stream_decoder.rs	1
 expect-too_many_lines	sdk/providers/src/auth_wire_tests.rs	1
 expect-too_many_lines	sdk/providers/src/engine/cloud_thinking_tests.rs	1
 expect-too_many_lines	sdk/providers/src/openai/stream_decoder.rs	1
+expect-too_many_lines	sdk/shell-syntax/src/shell_line.rs	1
 expect-too_many_lines	sdk/tool-macro/src/lib.rs	1
 foreign-impl	capabilities/grounding::GroundingCapability	1
 foreign-impl	capabilities/mcp::McpCapability	2
@@ -995,7 +995,6 @@ long-file	sdk/capabilities-core/src/memory.rs	1
 long-file	sdk/capabilities-core/src/plugin_wire.rs	1
 long-file	sdk/capabilities-core/src/sandbox.rs	1
 long-file	sdk/capabilities-core/src/session_rule.rs	1
-long-file	sdk/capabilities-core/src/shell_line.rs	1
 long-file	sdk/capabilities-core/src/workspace_fs/tests.rs	1
 long-file	sdk/config/src/credentials/tests.rs	1
 long-file	sdk/config/src/loader/project_overrides/tests.rs	1
@@ -1011,6 +1010,7 @@ long-file	sdk/providers/src/engine/thinking.rs	1
 long-file	sdk/providers/src/engine/thinking_wire_tests.rs	1
 long-file	sdk/providers/src/engine/tier2_tests.rs	1
 long-file	sdk/providers/src/resolver.rs	1
+long-file	sdk/shell-syntax/src/shell_line.rs	1
 long-file	sdk/telemetry/src/lib.rs	1
 poison-recovery	capabilities/sessions/src/store/index.rs	1
 poison-recovery	sdk/capabilities-core/src/poisoned_lock.rs	1

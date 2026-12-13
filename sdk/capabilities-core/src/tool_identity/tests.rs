@@ -5,7 +5,7 @@ use super::{
     server_name_problem, tool_label, tool_name_part, ToolIdentity, MAX_SERVER_NAME,
     MAX_TOOL_NAME_PART,
 };
-use crate::shell_line::ShellScope;
+use crate::ShellScope;
 
 #[test]
 fn parses_every_canonical_name_round_trip() {
