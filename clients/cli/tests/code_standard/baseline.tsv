@@ -824,10 +824,10 @@ expect-too_many_lines	sdk/shell-syntax/src/shell_line.rs	1
 expect-too_many_lines	sdk/tool-macro/src/lib.rs	1
 foreign-impl	clients/acp::AcpState	7
 foreign-impl	clients/app::Look	1
-foreign-impl	clients/app::SessionView	19
+foreign-impl	clients/app::SessionView	14
 foreign-impl	clients/app::SettingsSheet	12
-foreign-impl	clients/app::Shell	8
-foreign-impl	clients/cli::App	12
+foreign-impl	clients/app::Shell	4
+foreign-impl	clients/cli::App	11
 foreign-impl	clients/cli::ProviderForm	1
 foreign-impl	clients/cli::Sheet	1
 foreign-impl	sdk/agent::Agent	8
@@ -840,8 +840,8 @@ foreign-impl	sdk/agent::RunnerBuilder	1
 foreign-impl	sdk/agent::StreamFilter	1
 foreign-impl	sdk/agent::Trace	1
 foreign-impl	sdk/agent::TraceTurn	3
-foreign-impl	sdk/agent::Transcript	11
-foreign-impl	sdk/config::Config	7
+foreign-impl	sdk/agent::Transcript	8
+foreign-impl	sdk/config::Config	5
 foreign-impl	sdk/sessions::SessionStore	1
 inner-allow	clients/app/src/main.rs	1
 inner-allow	clients/app/tests/screenshots.rs	1

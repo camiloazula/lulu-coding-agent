@@ -23,6 +23,9 @@ pub(crate) struct ItemFacts {
     pub(crate) declared: Vec<String>,
     /// The types production code writes an inherent `impl` for.
     pub(crate) inherent_impls: Vec<String>,
+    /// `(struct, the types of its named fields)` for each production struct,
+    /// each type by its last name ([`held_type`]).
+    pub(crate) held: Vec<(String, Vec<String>)>,
     /// Production functions, visible beyond their module, with
     /// `Result<_, String>` in their signature.
     pub(crate) string_errors: usize,
@@ -68,14 +71,19 @@ fn walk(items: &[Item], within: &[String], in_test: bool, facts: &mut ItemFacts)
     for item in items {
         match item {
             Item::Struct(item) => {
+                let test = in_test || is_cfg_test(&item.attrs);
                 if let Fields::Named(fields) = &item.fields {
                     if fields.named.len() > MAX_FIELDS {
                         facts
                             .wide_structs
                             .push((item.ident.to_string(), fields.named.len()));
                     }
+                    if !test {
+                        let held = fields.named.iter().filter_map(|field| held_type(&field.ty));
+                        facts.held.push((item.ident.to_string(), held.collect()));
+                    }
                 }
-                declare(facts, in_test || is_cfg_test(&item.attrs), &item.ident);
+                declare(facts, test, &item.ident);
             }
             Item::Enum(item) => declare(facts, in_test || is_cfg_test(&item.attrs), &item.ident),
             Item::Union(item) => declare(facts, in_test || is_cfg_test(&item.attrs), &item.ident),
@@ -411,6 +419,26 @@ fn mutable_types(signature: &Signature, self_name: Option<&str>) -> Vec<String> 
             }
         })
         .collect()
+}
+
+/// The type a field holds, by its last name, read through `Option`, `Vec`
+/// and `Box` only: `Dock` of `Option<Box<dock::Dock>>`, but `Rc` of
+/// `Rc<Dock>` and `Entity` of `Entity<Dock>`, for a handle holds no part.
+fn held_type(written: &Type) -> Option<String> {
+    let Type::Path(path) = written else {
+        return None;
+    };
+    let last = path.path.segments.last()?;
+    if !matches!(last.ident.to_string().as_str(), "Option" | "Vec" | "Box") {
+        return Some(last.ident.to_string());
+    }
+    match &last.arguments {
+        PathArguments::AngleBracketed(arguments) => match arguments.args.first() {
+            Some(GenericArgument::Type(inner)) => held_type(inner),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 /// The last name of a type written as a path: `Shell` of `super::Shell`.

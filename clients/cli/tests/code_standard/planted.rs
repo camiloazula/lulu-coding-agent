@@ -100,6 +100,49 @@ fn finds_an_inherent_impl_in_another_file() {
 }
 
 #[test]
+fn a_file_that_alone_declares_a_part_may_tie_it_to_the_whole() {
+    let files = [
+        (
+            "p/src/shell.rs",
+            "pub struct Shell { dock: dock::Dock, menu: Option<Box<Menu>>, rows: Vec<Row>, \
+             git: Rc<Git>, view: Entity<View>, lists: Lists, state: State, pair: (Pair, u8) }",
+        ),
+        // A part held by value, or through `Option`, `Vec` and `Box`.
+        ("p/src/dock.rs", "pub struct Dock; impl Shell { fn a() {} }"),
+        (
+            "p/src/menu.rs",
+            "pub enum Menu { Open } impl Shell { fn b() {} }",
+        ),
+        ("p/src/rows.rs", "pub struct Row; impl Shell { fn c() {} }"),
+        // A handle exempts nothing.
+        ("p/src/git.rs", "pub struct Git; impl Shell { fn d() {} }"),
+        ("p/src/view.rs", "pub struct View; impl Shell { fn e() {} }"),
+        // Nor does a field of a field.
+        ("p/src/lists.rs", "pub struct Lists { group: Group }"),
+        (
+            "p/src/group.rs",
+            "pub struct Group; impl Shell { fn f() {} }",
+        ),
+        // Nor a name declared twice in the package.
+        (
+            "p/src/state.rs",
+            "pub struct State; impl Shell { fn g() {} }",
+        ),
+        ("p/src/other.rs", "pub enum State { On }"),
+        // Nor a type held some other way (in a tuple).
+        ("p/src/pair.rs", "pub struct Pair; impl Shell { fn h() {} }"),
+        // Every other file still counts, a part of a test's struct too.
+        ("p/src/keys.rs", "pub struct Keys; impl Shell { fn i() {} }"),
+        (
+            "p/src/fake.rs",
+            "pub struct Fake; impl Shell { fn j() {} } \
+             #[cfg(test)] struct Shell { fake: Fake }",
+        ),
+    ];
+    assert_eq!(found("foreign-impl", &files), one("p::Shell", 7));
+}
+
+#[test]
 fn finds_a_file_name_and_a_type_name_used_in_two_files_of_a_package() {
     let files = [
         ("p/src/a/place.rs", "pub struct Place;"),

@@ -10,7 +10,7 @@
 //! |---|---|---|
 //! | `long-file`: a file over 800 lines, tests included | file | 1 |
 //! | `wide-struct`: a struct with more than 20 named fields | `file:Type` | fields |
-//! | `foreign-impl`: an inherent `impl` outside the file declaring the type | `package::Type` | files |
+//! | `foreign-impl`: an inherent `impl` outside the file declaring the type, but in a file that alone in the package declares the type of one of its named fields (read through `Option`, `Vec` and `Box` only) | `package::Type` | files |
 //! | `duplicate-file-name`: a file name used twice in a package, but [`SHARED_FILE_NAMES`] | `package::name.rs` | files |
 //! | `duplicate-type-name`: a struct, enum, union or trait name declared in two files of a package | `package::Name` | files |
 //! | `audit-tag`: an audit tag, `C`, `H`, `M` or `L` and a number in brackets | file | tags |
@@ -103,6 +103,7 @@ struct FileReport {
     test_modules: Vec<TestModule>,
     declared: Vec<String>,
     inherent_impls: Vec<String>,
+    held: Vec<(String, Vec<String>)>,
     renders: Vec<String>,
     mutable_draws: Vec<Vec<String>>,
     aliases: Vec<(String, String)>,
@@ -315,6 +316,7 @@ fn file_report(file: &SourceFile) -> Result<FileReport, String> {
         test_modules: facts.test_modules,
         declared: facts.declared,
         inherent_impls: facts.inherent_impls,
+        held: facts.held,
         renders: facts.renders,
         mutable_draws: facts.mutable_draws,
         aliases: facts.aliases,
@@ -453,12 +455,32 @@ fn package_rows(parsed: &[(&SourceFile, FileReport)]) -> Vec<(String, String, Ve
                 homes.entry(declared).or_default().insert(&file.path);
             }
         }
+        let mut held: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        for (_, report) in &files {
+            for (owner, fields) in &report.held {
+                held.entry(owner)
+                    .or_default()
+                    .extend(fields.iter().map(String::as_str));
+            }
+        }
+        // A file that alone declares the type of one of the target's fields
+        // holds one of its parts, and may tie the part to the whole.
+        let holds_a_part = |target: &str, path: &str| {
+            held.get(target).is_some_and(|fields| {
+                fields.iter().any(|field| {
+                    homes
+                        .get(field)
+                        .is_some_and(|home| home.len() == 1 && home.contains(path))
+                })
+            })
+        };
         let mut foreign: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
         for (file, report) in &files {
             for target in &report.inherent_impls {
                 if homes
                     .get(target.as_str())
                     .is_some_and(|home| !home.contains(file.path.as_str()))
+                    && !holds_a_part(target, &file.path)
                 {
                     foreign.entry(target).or_default().insert(&file.path);
                 }
