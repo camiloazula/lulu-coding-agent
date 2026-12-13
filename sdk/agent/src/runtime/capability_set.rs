@@ -15,7 +15,7 @@ use capabilities_core::{
 };
 
 use super::hook_guard::{
-    apply_verdict, catch_hook, dynamic_slash_commands, gate_failed, merge_reads, panic_message,
+    self, apply_verdict, dynamic_slash_commands, gate_failed, merge_reads, panic_message,
     static_slash_commands,
 };
 pub use super::shutdown_boundary::ShutdownBoundary;
@@ -159,9 +159,9 @@ impl CapabilitySet {
     /// aborts. Teardown of every capability still happens via `after_turn`.
     pub(crate) async fn before_turn(&self, ctx: &CapabilityContext) -> Result<(), BeforeTurnAbort> {
         for cap in self.caps.iter() {
-            let reason = match catch_hook(cap.before_turn(ctx), cap.name(), "before_turn").await {
+            let reason = match hook_guard::before_turn(cap.as_ref(), ctx).await {
                 Some(Ok(())) => continue,
-                Some(Err(reason)) => reason,
+                Some(Err(abort)) => abort.reason,
                 None => "hook panicked".to_string(),
             };
             return Err(BeforeTurnAbort {
@@ -188,7 +188,7 @@ impl CapabilitySet {
     ) {
         for cap in self.caps.iter() {
             let before = super::sent::Mark::of(edit);
-            catch_hook(cap.before_request(ctx, edit), cap.name(), "before_request").await;
+            hook_guard::before_request(cap.as_ref(), ctx, edit).await;
             added.note(cap.name(), &before, edit);
         }
     }
@@ -323,13 +323,10 @@ impl CapabilitySet {
         }
 
         for cap in self.caps.iter() {
-            let gate = catch_hook(
-                cap.before_tool_interactive(ctx, name, read_only, args),
-                cap.name(),
-                "before_tool_interactive",
-            )
-            .await
-            .unwrap_or_else(|| gate_failed(cap.name(), "before_tool_interactive"));
+            let gate =
+                hook_guard::before_tool_interactive(cap.as_ref(), ctx, name, read_only, args)
+                    .await
+                    .unwrap_or_else(|| gate_failed(cap.name(), "before_tool_interactive"));
             if let Some(stop) = apply_verdict(gate, &mut authorized) {
                 return stop;
             }
@@ -337,13 +334,9 @@ impl CapabilitySet {
 
         if read_only || authorized {
             for cap in self.caps.iter() {
-                let gate = catch_hook(
-                    cap.before_tool_egress(ctx, name, read_only, args),
-                    cap.name(),
-                    "before_tool_egress",
-                )
-                .await
-                .unwrap_or_else(|| gate_failed(cap.name(), "before_tool_egress"));
+                let gate = hook_guard::before_tool_egress(cap.as_ref(), ctx, name, read_only, args)
+                    .await
+                    .unwrap_or_else(|| gate_failed(cap.name(), "before_tool_egress"));
                 if let Some(stop) = apply_verdict(gate, &mut authorized) {
                     return stop;
                 }
@@ -383,13 +376,9 @@ impl CapabilitySet {
     ) -> Option<GateOutcome> {
         let mut owed: Option<(String, Vec<model::RiskFinding>, crate::Held)> = None;
         for cap in self.caps.iter() {
-            let gate = catch_hook(
-                cap.before_tool(ctx, name, read_only, args),
-                cap.name(),
-                "before_tool",
-            )
-            .await
-            .unwrap_or_else(|| gate_failed(cap.name(), "before_tool"));
+            let gate = hook_guard::before_tool(cap.as_ref(), ctx, name, read_only, args)
+                .await
+                .unwrap_or_else(|| gate_failed(cap.name(), "before_tool"));
             if let Some((reason, risks, held)) = owed.as_mut() {
                 match gate {
                     ToolGate::Deny {
@@ -443,12 +432,7 @@ impl CapabilitySet {
         result: &mut String,
     ) {
         for cap in self.caps.iter() {
-            catch_hook(
-                cap.after_tool(ctx, name, args, result),
-                cap.name(),
-                "after_tool",
-            )
-            .await;
+            hook_guard::after_tool(cap.as_ref(), ctx, name, args, result).await;
         }
     }
 
@@ -462,7 +446,7 @@ impl CapabilitySet {
         output: &str,
     ) -> Option<FinishVeto> {
         for cap in self.caps.iter() {
-            let verdict = catch_hook(cap.before_finish(ctx, output), cap.name(), "before_finish")
+            let verdict = hook_guard::before_finish(cap.as_ref(), ctx, output)
                 .await
                 .unwrap_or(OutputVerdict::Accept);
             if let OutputVerdict::Retry(feedback) = verdict {
@@ -485,13 +469,9 @@ impl CapabilitySet {
         to: &str,
     ) -> bool {
         for cap in self.caps.iter() {
-            if catch_hook(
-                cap.tool_hooks_skip(ctx, from, to),
-                cap.name(),
-                "tool_hooks_skip",
-            )
-            .await
-            .unwrap_or(true)
+            if hook_guard::tool_hooks_skip(cap.as_ref(), ctx, from, to)
+                .await
+                .unwrap_or(true)
             {
                 return true;
             }
@@ -503,7 +483,7 @@ impl CapabilitySet {
     /// sees the answer as the previous one left it. A panic is a no-op.
     pub(crate) async fn after_finish(&self, ctx: &CapabilityContext, answer: &mut String) {
         for cap in self.caps.iter() {
-            catch_hook(cap.after_finish(ctx, answer), cap.name(), "after_finish").await;
+            hook_guard::after_finish(cap.as_ref(), ctx, answer).await;
         }
     }
 
@@ -513,9 +493,7 @@ impl CapabilitySet {
     pub(crate) async fn finish_notes(&self, ctx: &CapabilityContext, answer: &str) -> Vec<String> {
         let mut notes = Vec::new();
         for cap in self.caps.iter() {
-            if let Some(Some(note)) =
-                catch_hook(cap.finish_note(ctx, answer), cap.name(), "finish_note").await
-            {
+            if let Some(Some(note)) = hook_guard::finish_note(cap.as_ref(), ctx, answer).await {
                 if !note.trim().is_empty() {
                     notes.push(note);
                 }
@@ -529,7 +507,7 @@ impl CapabilitySet {
     /// panicked. Exactly-once delivery is the caller's job (`AfterTurnGuard`).
     pub(crate) async fn after_turn(&self, ctx: &CapabilityContext, label: &'static str) {
         for cap in self.caps.iter().rev() {
-            catch_hook(cap.after_turn(ctx), cap.name(), label).await;
+            hook_guard::after_turn(cap.as_ref(), ctx, label).await;
         }
     }
 
@@ -549,7 +527,8 @@ impl CapabilitySet {
     ) {
         futures::future::join_all(self.caps.iter().cloned().map(|capability| async move {
             let name = capability.name();
-            let reset = crate::panics::catch_async(capability.reset_session(source));
+            let reset =
+                crate::panics::catch_async(hook_guard::reset_session(capability.as_ref(), source));
             match tokio::time::timeout(timeout, reset).await {
                 Err(_) => tracing::warn!(
                     capability = name,
@@ -677,12 +656,8 @@ impl CapabilitySet {
             return Err(format!("Unknown command: /{verb}"));
         };
         let name = target.capability.name();
-        let handled = catch_hook(
-            target.capability.handle_slash(&target.name, arg, ctx),
-            name,
-            "handle_slash",
-        )
-        .await;
+        let handled =
+            hook_guard::handle_slash(target.capability.as_ref(), &target.name, arg, ctx).await;
         match handled {
             None => Err(format!(
                 "Capability '{name}' failed handling /{}",
@@ -763,7 +738,8 @@ async fn shutdown_all(
     let boundary = boundary.as_str();
     futures::future::join_all(caps.map(|capability| async move {
         let name = capability.name();
-        let shutdown = crate::panics::catch_async(capability.shutdown(reason));
+        let shutdown =
+            crate::panics::catch_async(hook_guard::shutdown(capability.as_ref(), reason));
         match tokio::time::timeout(timeout, shutdown).await {
             Err(_) => tracing::warn!(
                 capability = name,

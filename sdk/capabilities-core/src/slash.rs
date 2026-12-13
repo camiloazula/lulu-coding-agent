@@ -1,5 +1,9 @@
 //! Slash command metadata and invocation outcomes.
 
+use async_trait::async_trait;
+
+use crate::CapabilityContext;
+
 /// A user-facing slash command this capability contributes to the
 /// palette. The capability owns the handler; the CLI is just a
 /// dispatcher.
@@ -162,4 +166,35 @@ pub enum SlashOutcome {
     /// This capability does not handle this verb; try the next one (or
     /// fall through to the built-in dispatcher).
     Unhandled,
+}
+
+/// The slash commands a capability contributes and answers.
+#[async_trait]
+pub trait SlashCommands: Send + Sync {
+    /// Slash commands this capability contributes to the palette. The
+    /// CLI merges these with the built-in commands; the same capability
+    /// receives the invocation via `handle_slash`.
+    fn slash_commands(&self) -> &[SlashCmd] {
+        &[]
+    }
+
+    /// Runtime command metadata in addition to [`Self::slash_commands`], for
+    /// the session in `ctx`. Use this for command names discovered after
+    /// startup or that depend on the session (its skills follow its profile).
+    /// Frontends refresh this list whenever their command menus are rebuilt.
+    fn dynamic_slash_commands(&self, _ctx: &CapabilityContext) -> Vec<SlashCommandSpec> {
+        Vec::new()
+    }
+
+    /// Handle a slash invocation. `verb` is the bare verb (no leading
+    /// slash). Default returns `Unhandled` so capabilities only need to
+    /// override if they claimed verbs via `slash_commands`.
+    async fn handle_slash(
+        &self,
+        _verb: &str,
+        _arg: &str,
+        _ctx: &CapabilityContext,
+    ) -> SlashOutcome {
+        SlashOutcome::Unhandled
+    }
 }

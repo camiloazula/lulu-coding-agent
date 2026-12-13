@@ -18,6 +18,7 @@ pub mod guard_paths;
 pub mod held;
 pub mod history;
 mod history_maintenance;
+mod hook_traits;
 mod hooks;
 pub mod jobs;
 mod lifecycle;
@@ -30,7 +31,7 @@ mod plain_text;
 mod plugin_mcp_servers;
 mod plugin_skill_roots;
 pub mod plugin_wire;
-pub use lifecycle::{SessionEndReason, SessionSource};
+pub use lifecycle::{Lifecycle, SessionEndReason, SessionSource};
 mod hook_status;
 mod poisoned_lock;
 pub mod process;
@@ -87,6 +88,9 @@ pub use history_maintenance::{
     HistoryMaintenanceTrigger, SummaryCall,
 };
 pub use hook_status::{HookStatus, HookStatusGuard, SHOW_AFTER};
+pub use hook_traits::{
+    FinishHooks, Hooks, RequestHooks, ToolGates, ToolResultHooks, TurnAbort, TurnHooks,
+};
 pub use hooks::{
     DeferredApproval, DeniedApproval, OutputVerdict, RequestEdit, ToolGate, TAIL_CONTEXT_CLOSE,
     TAIL_CONTEXT_OPEN,
@@ -130,7 +134,7 @@ pub use shell_line::{
     shell_line_redirects_to_file, shell_line_words, shell_line_writes_file, sole_plain_command,
     ShellLine, ShellScope,
 };
-pub use slash::{CommandScope, SlashCmd, SlashCommandSpec, SlashOutcome};
+pub use slash::{CommandScope, SlashCmd, SlashCommandSpec, SlashCommands, SlashOutcome};
 pub use status::StatusRow;
 pub use tool_golden::{check as check_golden, model_schema, render as render_golden};
 pub use tool_identity::{
