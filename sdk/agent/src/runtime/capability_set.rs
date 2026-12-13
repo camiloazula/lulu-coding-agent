@@ -648,7 +648,8 @@ impl CapabilitySet {
 
     /// Route a slash verb to its one owner (see [`Self::slash_commands`] for
     /// the precedence) and run that capability's
-    /// [`Capability::handle_slash`] under the canonical verb name. `Err`
+    /// [`SlashCommands::handle_slash`](capabilities_core::SlashCommands::handle_slash)
+    /// under the canonical verb name. `Err`
     /// carries display text: no owner, an owner that answered `Unhandled`,
     /// or an owner that panicked (caught and logged).
     pub async fn handle_slash(
@@ -677,11 +678,14 @@ impl CapabilitySet {
     }
 
     /// Every capability-contributed slash command in routing precedence:
-    /// static [`Capability::slash_commands`] of all capabilities in
-    /// registration order, then [`Capability::dynamic_slash_commands`] in the
-    /// same order. Duplicates are kept; the first entry is the one a verb
+    /// static [`SlashCommands::slash_commands`] of all capabilities in
+    /// registration order, then [`SlashCommands::dynamic_slash_commands`] in
+    /// the same order. Duplicates are kept; the first entry is the one a verb
     /// routes to. The dynamic ones are the session in `ctx`'s. A capability
     /// whose listing panics is logged and lists nothing of that kind.
+    ///
+    /// [`SlashCommands::slash_commands`]: capabilities_core::SlashCommands::slash_commands
+    /// [`SlashCommands::dynamic_slash_commands`]: capabilities_core::SlashCommands::dynamic_slash_commands
     #[must_use]
     pub fn slash_commands(&self, ctx: &CapabilityContext) -> Vec<SlashCommandSpec> {
         let mut out: Vec<SlashCommandSpec> = self

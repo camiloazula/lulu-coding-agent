@@ -1,6 +1,7 @@
 //! Dispatch tests of a slash handler or listing that panics.
 
 use super::*;
+use capabilities_core::{Hooks, SlashCommands};
 
 /// Owns the static verb `x`, and panics in whichever slash hook `panics_in`
 /// names: `"handle"`, `"static"`, or `"dynamic"`.
@@ -14,6 +15,16 @@ impl Capability for PanickingSlashCap {
     fn name(&self) -> &str {
         self.tag
     }
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            slash: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl SlashCommands for PanickingSlashCap {
     fn slash_commands(&self) -> &[SlashCmd] {
         assert_ne!(self.panics_in, "static", "slash_commands panic");
         X_COMMANDS

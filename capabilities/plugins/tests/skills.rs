@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use agent::AgentBundle;
 use capabilities_core::RecoverPoisonedLock;
-use capabilities_core::{Capability, CapabilityContext, SlashOutcome};
+use capabilities_core::{CapabilityContext, SlashCommands, SlashOutcome};
 use capability_io::LocalIo;
 use capability_plugins::{
     content_hash, session_skill_roots, PluginsCapability, PluginsConfigExt as _,

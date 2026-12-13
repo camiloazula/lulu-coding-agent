@@ -8,7 +8,6 @@ use tokio::sync::mpsc;
 
 use super::support::{build_main_agent_options, CompactionEnd, Interrupted};
 use super::*;
-use capabilities_core::Hooks;
 use std::ops::ControlFlow;
 
 // A real bundle built offline: `build_agent` only constructs a provider
@@ -117,10 +116,10 @@ impl capabilities_core::Capability for ResetCountingCap {
     fn name(&self) -> &'static str {
         "reset-counting"
     }
-    fn hooks(&self) -> Hooks<'_> {
-        Hooks {
+    fn hooks(&self) -> capabilities_core::Hooks<'_> {
+        capabilities_core::Hooks {
             lifecycle: Some(self),
-            ..Hooks::none()
+            ..capabilities_core::Hooks::none()
         }
     }
 }
@@ -144,10 +143,10 @@ impl capabilities_core::Capability for ShutdownCountingCap {
         "shutdown-counting"
     }
 
-    fn hooks(&self) -> Hooks<'_> {
-        Hooks {
+    fn hooks(&self) -> capabilities_core::Hooks<'_> {
+        capabilities_core::Hooks {
             lifecycle: Some(self),
-            ..Hooks::none()
+            ..capabilities_core::Hooks::none()
         }
     }
 }

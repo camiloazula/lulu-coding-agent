@@ -149,6 +149,16 @@ impl capabilities_core::Capability for DynamicSlashCap {
         capabilities_core::CapabilityKind::Mandatory
     }
 
+    fn hooks(&self) -> capabilities_core::Hooks<'_> {
+        capabilities_core::Hooks {
+            slash: Some(self),
+            ..capabilities_core::Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl capabilities_core::SlashCommands for DynamicSlashCap {
     fn slash_commands(&self) -> &[capabilities_core::SlashCmd] {
         MOCK_SLASH
     }
