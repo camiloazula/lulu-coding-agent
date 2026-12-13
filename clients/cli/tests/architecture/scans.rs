@@ -94,7 +94,7 @@ pub(super) fn capability_violations(workspace: &Workspace) -> Vec<String> {
 
 /// Every `impl ... Capability for` outside test code in the module trees
 /// under `roots`, as `(file, line)`.
-fn capability_impls(roots: &[PathBuf]) -> Vec<(PathBuf, usize)> {
+pub(super) fn capability_impls(roots: &[PathBuf]) -> Vec<(PathBuf, usize)> {
     let mut found = Vec::new();
     let mut queue: Vec<(PathBuf, PathBuf)> = roots
         .iter()
