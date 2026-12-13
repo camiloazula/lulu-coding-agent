@@ -2238,8 +2238,8 @@ fn the_capability_hands_its_roots_to_skills_as_a_resource() {
     let fx = Fx::new();
     fx.full_plugin(Scope::Global, "notes");
     let cap = fx.capability();
-    let provider = cap
-        .plugin_skill_roots()
+    let provider = capabilities_core::Provided::of(&cap)
+        .take::<dyn capabilities_core::PluginSkillRoots>()
         .expect("the plugins capability contributes the roots");
     // Asked before it has configured at all, as skills asks in a rebuild.
     let roots = provider.skill_roots(&config::Config::default());

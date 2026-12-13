@@ -498,8 +498,8 @@ impl Capability for ClaimsCap {
         CLAIMS
     }
 
-    fn tool_claims(&self) -> Option<Arc<dyn ToolClaims>> {
-        Some(Arc::new(Claims))
+    fn provide(&self, out: &mut Provided) {
+        out.provide::<dyn ToolClaims>(Arc::new(Claims));
     }
 }
 
@@ -626,8 +626,8 @@ impl Capability for NoClaimsCap {
         "no-claims-stub"
     }
 
-    fn tool_claims(&self) -> Option<Arc<dyn ToolClaims>> {
-        Some(Arc::new(NoClaims))
+    fn provide(&self, out: &mut Provided) {
+        out.provide::<dyn ToolClaims>(Arc::new(NoClaims));
     }
 }
 

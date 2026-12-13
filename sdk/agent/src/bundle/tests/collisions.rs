@@ -63,8 +63,8 @@ impl Capability for CodeProviderCap {
         self.0
     }
 
-    fn code_intelligence(&self) -> Option<Arc<dyn CodeIntelligence>> {
-        Some(Arc::new(CollisionCodeIntelligence))
+    fn provide(&self, out: &mut Provided) {
+        out.provide::<dyn CodeIntelligence>(Arc::new(CollisionCodeIntelligence));
     }
 }
 
@@ -75,8 +75,8 @@ impl Capability for HistoryProviderCap {
         self.0
     }
 
-    fn history_maintainer(&self) -> Option<Arc<dyn HistoryMaintainer>> {
-        Some(Arc::new(CollisionHistoryMaintainer))
+    fn provide(&self, out: &mut Provided) {
+        out.provide::<dyn HistoryMaintainer>(Arc::new(CollisionHistoryMaintainer));
     }
 }
 
@@ -172,8 +172,8 @@ fn build_agent_rejects_ambiguous_workspace_providers() {
             self.0
         }
 
-        fn workspace_dirs(&self) -> Option<Vec<std::path::PathBuf>> {
-            Some(vec![std::path::PathBuf::from(self.0)])
+        fn provide(&self, out: &mut Provided) {
+            out.provide::<WorkspaceDirs>(vec![std::path::PathBuf::from(self.0)]);
         }
     }
 
@@ -298,8 +298,8 @@ fn build_agent_rejects_ambiguous_session_memory_and_binds_the_sole_one() {
             self.0
         }
 
-        fn session_memory(&self) -> Option<Arc<dyn SessionMemory>> {
-            Some(self.1.clone())
+        fn provide(&self, out: &mut Provided) {
+            out.provide::<dyn SessionMemory>(self.1.clone());
         }
     }
 

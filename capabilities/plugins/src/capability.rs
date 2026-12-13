@@ -14,8 +14,8 @@ use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{
     CanonicalTool, Capability, CapabilityContext, CapabilityKind, EgressProxy, EgressProxyHost,
     OutputVerdict, PluginMcpServer, PluginMcpServers, PluginMcpTransport, PluginSkillRoot,
-    PluginSkillRoots, RequestEdit, SlashCmd, SlashOutcome, StatusRow, ToolClaim, ToolClaims,
-    ToolGate, WithheldTool,
+    PluginSkillRoots, Provided, RequestEdit, SlashCmd, SlashOutcome, StatusRow, ToolClaim,
+    ToolClaims, ToolGate, WithheldTool,
 };
 use config::{Profile, StorageDirs};
 use serde::Serialize;
@@ -695,16 +695,10 @@ impl Capability for PluginsCapability {
         "Skills, MCP servers and hooks from plugin folders"
     }
 
-    fn plugin_skill_roots(&self) -> Option<Arc<dyn PluginSkillRoots>> {
-        Some(Arc::new(self.clone()))
-    }
-
-    fn plugin_mcp_servers(&self) -> Option<Arc<dyn PluginMcpServers>> {
-        Some(Arc::new(self.clone()))
-    }
-
-    fn tool_claims(&self) -> Option<Arc<dyn ToolClaims>> {
-        Some(Arc::new(self.clone()))
+    fn provide(&self, out: &mut Provided) {
+        out.provide::<dyn PluginSkillRoots>(Arc::new(self.clone()));
+        out.provide::<dyn PluginMcpServers>(Arc::new(self.clone()));
+        out.provide::<dyn ToolClaims>(Arc::new(self.clone()));
     }
 
     /// Binding a capability that was shut down opens it again (`reopen`): an

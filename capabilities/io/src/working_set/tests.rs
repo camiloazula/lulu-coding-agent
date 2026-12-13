@@ -3,8 +3,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use capabilities_core::{
-    Capability, CapabilityContext, ChangeKind, MemoryError, SessionLayout, SessionMemory,
-    SessionState, WorkingSetError,
+    Capability, CapabilityContext, ChangeKind, MemoryError, Provided, SessionLayout, SessionMemory,
+    SessionState, WorkingSet, WorkingSetError,
 };
 use model::Message;
 
@@ -94,8 +94,8 @@ impl Session {
     }
 
     async fn rows(&self, ctx: &CapabilityContext) -> Vec<(String, ChangeKind, usize, usize, u32)> {
-        self.io
-            .working_set()
+        Provided::of(&self.io)
+            .take::<dyn WorkingSet>()
             .unwrap()
             .changes(ctx)
             .await
@@ -199,9 +199,8 @@ async fn a_file_has_the_content_the_session_first_saw_as_its_base() {
         )
         .await;
 
-    let sides = session
-        .io
-        .working_set()
+    let sides = Provided::of(&session.io)
+        .take::<dyn WorkingSet>()
         .unwrap()
         .sides(&ctx, "a.txt")
         .await
@@ -219,9 +218,8 @@ async fn a_file_has_the_content_the_session_first_saw_as_its_base() {
             serde_json::json!({"path": "b.txt", "content": "changed\n"}),
         )
         .await;
-    let sides = session
-        .io
-        .working_set()
+    let sides = Provided::of(&session.io)
+        .take::<dyn WorkingSet>()
         .unwrap()
         .sides(&ctx, "b.txt")
         .await
@@ -234,7 +232,7 @@ async fn a_revert_restores_the_base_and_is_itself_recorded() {
     let session = Session::new();
     let ctx = session.ctx(SessionState::new());
     script(&session, &ctx).await;
-    let working_set = session.io.working_set().unwrap();
+    let working_set = Provided::of(&session.io).take::<dyn WorkingSet>().unwrap();
 
     let plan = working_set.revert_plan(&ctx, "a.txt").await.unwrap();
     assert_eq!(
@@ -312,9 +310,8 @@ async fn a_tracked_file_that_is_gone_is_deleted_and_a_revert_brings_it_back() {
     );
     // `/status` counts from the record, which a `bash` run did not touch.
     assert_eq!(session.status(&ctx), "1 (1 modified)");
-    session
-        .io
-        .working_set()
+    Provided::of(&session.io)
+        .take::<dyn WorkingSet>()
         .unwrap()
         .revert(&ctx, "a.txt")
         .await
@@ -348,7 +345,7 @@ async fn a_revert_has_nothing_to_do_for_an_unknown_or_unchanged_file() {
             serde_json::json!({"path": "c.txt", "content": "one\n"}),
         )
         .await;
-    let working_set = session.io.working_set().unwrap();
+    let working_set = Provided::of(&session.io).take::<dyn WorkingSet>().unwrap();
 
     assert_eq!(
         working_set.revert(&ctx, "a.txt").await,
@@ -377,9 +374,8 @@ async fn a_resumed_session_keeps_its_working_set() {
     let resumed = session.ctx(SessionState::new());
     assert_eq!(session.rows(&resumed).await, before);
     assert_eq!(session.status(&resumed), "3 (2 modified, 1 added)");
-    let sides = session
-        .io
-        .working_set()
+    let sides = Provided::of(&session.io)
+        .take::<dyn WorkingSet>()
         .unwrap()
         .sides(&resumed, "a.txt")
         .await
@@ -387,9 +383,8 @@ async fn a_resumed_session_keeps_its_working_set() {
     assert_eq!(sides.base.as_deref(), Some(b"one\ntwo\n".as_slice()));
 
     // A revert after the resume is recorded too.
-    session
-        .io
-        .working_set()
+    Provided::of(&session.io)
+        .take::<dyn WorkingSet>()
         .unwrap()
         .revert(&resumed, "new.txt")
         .await
@@ -513,7 +508,7 @@ async fn a_saved_record_cannot_claim_a_file_outside_the_workspace() {
         .map(|row| row.0)
         .collect();
     assert_eq!(paths, ["a.txt", "keep.txt", "new.txt"]);
-    let working_set = session.io.working_set().unwrap();
+    let working_set = Provided::of(&session.io).take::<dyn WorkingSet>().unwrap();
     assert_eq!(
         working_set.sides(&resumed, "/etc/hosts").await,
         Err(WorkingSetError::NotTracked("/etc/hosts".into()))
@@ -528,7 +523,7 @@ async fn a_saved_record_cannot_claim_a_file_outside_the_workspace() {
 async fn what_a_revert_would_discard_that_is_not_the_sessions_is_found() {
     let session = Session::new();
     let ctx = session.ctx(SessionState::new());
-    let working_set = session.io.working_set().unwrap();
+    let working_set = Provided::of(&session.io).take::<dyn WorkingSet>().unwrap();
     let write = |name: &'static str, content: &'static str| serde_json::json!({"path": name, "content": content});
 
     // Changed in an editor between the read and the first write.
@@ -590,7 +585,7 @@ async fn what_a_revert_would_discard_that_is_not_the_sessions_is_found() {
 async fn a_subscriber_hears_every_write_and_revert() {
     let session = Session::new();
     let ctx = session.ctx(SessionState::new());
-    let working_set = session.io.working_set().unwrap();
+    let working_set = Provided::of(&session.io).take::<dyn WorkingSet>().unwrap();
     session.put("a.txt", "one\ntwo\n");
     // Before anyone listens: not announced.
     session
@@ -667,7 +662,7 @@ async fn a_subscriber_hears_every_write_and_revert() {
 async fn a_revert_clears_what_it_discarded_from_the_warning() {
     let session = Session::new();
     let ctx = session.ctx(SessionState::new());
-    let working_set = session.io.working_set().unwrap();
+    let working_set = Provided::of(&session.io).take::<dyn WorkingSet>().unwrap();
     session.put("a.txt", "one\n");
     session
         .call(&ctx, "read", serde_json::json!({"path": "a.txt"}))
@@ -706,7 +701,7 @@ async fn a_revert_clears_what_it_discarded_from_the_warning() {
 async fn a_burst_of_writes_to_one_file_is_told_as_it_ends() {
     let session = Session::new();
     let ctx = session.ctx(SessionState::new());
-    let working_set = session.io.working_set().unwrap();
+    let working_set = Provided::of(&session.io).take::<dyn WorkingSet>().unwrap();
     session.put("a.txt", "base\n");
     let mut heard = working_set.subscribe(&ctx).await;
     for n in 1..=5 {

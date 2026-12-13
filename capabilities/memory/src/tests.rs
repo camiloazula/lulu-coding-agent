@@ -8,8 +8,8 @@ use capabilities_core::budget::WindowPlan;
 use capabilities_core::history::{self, HistoryEvent, HistoryKind};
 use capabilities_core::spill::{self, SpillEntry};
 use capabilities_core::{
-    Capability, CapabilityContext, CapabilityKind, CapabilityResources, RequestEdit, SessionLayout,
-    SessionMemory, SessionMeta,
+    Capability, CapabilityContext, CapabilityKind, CapabilityResources, Provided, RequestEdit,
+    SessionLayout, SessionMemory, SessionMeta,
 };
 use model::Message;
 
@@ -1258,7 +1258,7 @@ fn memory_is_a_mandatory_owner_of_session_memory() {
     assert_eq!(cap.name(), CAPABILITY_NAME);
     assert_eq!(cap.kind(), CapabilityKind::Mandatory);
     assert!(cap.locked());
-    assert!(cap.session_memory().is_some());
+    assert!(Provided::of(&cap).take::<dyn SessionMemory>().is_some());
     assert_eq!(
         cap.default_config().get("backend"),
         Some(&serde_json::json!("file"))

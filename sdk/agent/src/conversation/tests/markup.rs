@@ -1,6 +1,6 @@
 //! Conversation tests of markup and markers in what is saved, and of the context breakdown.
 
-use capabilities_core::RecoverPoisonedLock;
+use capabilities_core::{Provided, RecoverPoisonedLock};
 
 use super::*;
 
@@ -61,8 +61,8 @@ impl Capability for Summarises {
         "test-summarising-maintainer"
     }
 
-    fn history_maintainer(&self) -> Option<Arc<dyn HistoryMaintainer>> {
-        Some(Arc::new(self.clone()))
+    fn provide(&self, out: &mut Provided) {
+        out.provide::<dyn HistoryMaintainer>(Arc::new(self.clone()));
     }
 }
 
@@ -273,8 +273,8 @@ impl Capability for Inspected {
         "test-inspected"
     }
 
-    fn history_maintainer(&self) -> Option<Arc<dyn HistoryMaintainer>> {
-        Some(Arc::new(Inspected))
+    fn provide(&self, out: &mut Provided) {
+        out.provide::<dyn HistoryMaintainer>(Arc::new(Inspected));
     }
 
     async fn before_request(

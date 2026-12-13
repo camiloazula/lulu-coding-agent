@@ -6,7 +6,8 @@ use std::sync::Arc;
 
 use capabilities_core::{
     CanonicalTool, Capability, CapabilityContext, CapabilityResources, CodeIntelligence,
-    HistoryMaintainer, Registry, SessionMemory,
+    HistoryMaintainer, PluginMcpServers, PluginSkillRoots, Provided, Registry, Resource,
+    SessionMemory, Shell, ToolClaims, WorkingSet, WorkspaceDirs,
 };
 use config::credentials::CredentialStore;
 use config::{Config, StorageDirs};
@@ -231,7 +232,7 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
     let cfg = Arc::new(config);
     let chosen = choose_model(opts.model_impl, opts.model, &cfg);
     let loaded = load_capabilities(opts.registry, opts.existing_capabilities.as_ref(), &cfg);
-    let singletons = check_singletons(&loaded.capabilities)?;
+    let singletons = singletons_of(&loaded.capabilities)?;
     let tools = collect_tools(
         &loaded.capabilities,
         &opts.tools,
@@ -354,145 +355,105 @@ fn load_capabilities(
 }
 
 /// The singleton resources of a bundle, each from the one capability that
-/// provides it ([`check_singletons`]).
+/// provides it ([`singletons_of`]).
 struct Singletons {
     /// The workspace roots: the provider's, else the process's folder.
     workspace_dirs: Vec<std::path::PathBuf>,
     code_intelligence: Option<Arc<dyn CodeIntelligence>>,
     history_maintainer: Option<Arc<dyn HistoryMaintainer>>,
-    plugin_skill_roots: Option<Arc<dyn capabilities_core::PluginSkillRoots>>,
-    plugin_mcp_servers: Option<Arc<dyn capabilities_core::PluginMcpServers>>,
+    plugin_skill_roots: Option<Arc<dyn PluginSkillRoots>>,
+    plugin_mcp_servers: Option<Arc<dyn PluginMcpServers>>,
     session_memory: Option<Arc<dyn SessionMemory>>,
     /// Which canonical tool names a plugin owns.
-    tool_claims: Option<Arc<dyn capabilities_core::ToolClaims>>,
+    tool_claims: Option<Arc<dyn ToolClaims>>,
 }
 
-/// Resolve singleton resources once per bundle. Registration order must not
+/// The singleton resources in the order [`build_agent`] checks them, which is
+/// the order a doubly wrong bundle's error depends on: with two collisions,
+/// the one first in this list is reported.
+pub(super) const CHECK_ORDER: [&str; 9] = [
+    WorkspaceDirs::NAME,
+    <dyn CodeIntelligence>::NAME,
+    <dyn HistoryMaintainer>::NAME,
+    <dyn PluginSkillRoots>::NAME,
+    <dyn PluginMcpServers>::NAME,
+    <dyn SessionMemory>::NAME,
+    <dyn WorkingSet>::NAME,
+    <dyn Shell>::NAME,
+    <dyn ToolClaims>::NAME,
+];
+
+/// What each of `caps` offers ([`Capability::provide`]), beside its name, in
+/// registration order.
+pub(super) fn offers(caps: &[Arc<dyn Capability>]) -> Vec<(&str, Provided)> {
+    caps.iter()
+        .map(|capability| (capability.name(), Provided::of(capability.as_ref())))
+        .collect()
+}
+
+/// Refuse a resource two capabilities offer. Registration order must not
 /// silently choose between two providers: tools already reject ambiguous
-/// names, and typed resources deserve the same fail-loud assembly rule.
-fn check_singletons(loaded_caps: &[Arc<dyn Capability>]) -> Result<Singletons, BuildAgentError> {
-    let workspace_providers: Vec<_> = loaded_caps
-        .iter()
-        .filter_map(|capability| {
-            capability
-                .workspace_dirs()
-                .map(|roots| (capability.name(), roots))
-        })
-        .collect();
-    ensure_singleton_resource(
-        "workspace_dirs",
-        workspace_providers.iter().map(|(owner, _)| *owner),
-    )?;
-    let code_intelligence_providers: Vec<_> = loaded_caps
-        .iter()
-        .filter_map(|capability| {
-            capability
-                .code_intelligence()
-                .map(|service| (capability.name(), service))
-        })
-        .collect();
-    ensure_singleton_resource(
-        "code_intelligence",
-        code_intelligence_providers.iter().map(|(owner, _)| *owner),
-    )?;
-    let history_maintainer_providers: Vec<_> = loaded_caps
-        .iter()
-        .filter_map(|capability| {
-            capability
-                .history_maintainer()
-                .map(|maintainer| (capability.name(), maintainer))
-        })
-        .collect();
-    ensure_singleton_resource(
-        "history_maintainer",
-        history_maintainer_providers.iter().map(|(owner, _)| *owner),
-    )?;
-    let plugin_skill_roots_providers: Vec<_> = loaded_caps
-        .iter()
-        .filter_map(|capability| {
-            capability
-                .plugin_skill_roots()
-                .map(|roots| (capability.name(), roots))
-        })
-        .collect();
-    ensure_singleton_resource(
-        "plugin_skill_roots",
-        plugin_skill_roots_providers.iter().map(|(owner, _)| *owner),
-    )?;
-    let plugin_mcp_servers_providers: Vec<_> = loaded_caps
-        .iter()
-        .filter_map(|capability| {
-            capability
-                .plugin_mcp_servers()
-                .map(|servers| (capability.name(), servers))
-        })
-        .collect();
-    ensure_singleton_resource(
-        "plugin_mcp_servers",
-        plugin_mcp_servers_providers.iter().map(|(owner, _)| *owner),
-    )?;
-    let session_memory_providers: Vec<_> = loaded_caps
-        .iter()
-        .filter_map(|capability| {
-            capability
-                .session_memory()
-                .map(|memory| (capability.name(), memory))
-        })
-        .collect();
-    ensure_singleton_resource(
-        "session_memory",
-        session_memory_providers.iter().map(|(owner, _)| *owner),
-    )?;
+/// names, and typed resources deserve the same fail-loud assembly rule. The
+/// resources of `checked` are checked in its order, then any resource
+/// [`CHECK_ORDER`] does not name, in the order first offered; the first
+/// collision is the error.
+pub(super) fn check_singletons(
+    offers: &[(&str, Provided)],
+    checked: &[&'static str],
+) -> Result<(), BuildAgentError> {
+    let mut names: Vec<&'static str> = checked.to_vec();
+    for (_, provided) in offers {
+        for name in provided.names() {
+            if !CHECK_ORDER.contains(&name) && !names.contains(&name) {
+                names.push(name);
+            }
+        }
+    }
+    for name in names {
+        ensure_singleton_resource(
+            name,
+            offers
+                .iter()
+                .filter(|(_, provided)| provided.names().any(|offered| offered == name))
+                .map(|(owner, _)| *owner),
+        )?;
+    }
+    Ok(())
+}
 
-    ensure_singleton_resource(
-        "working_set",
-        loaded_caps
-            .iter()
-            .filter(|capability| capability.working_set().is_some())
-            .map(|capability| capability.name()),
-    )?;
+/// The first owner's handle of the resource `R` among `offers`, taken out.
+pub(super) fn take_first<R: Resource + ?Sized>(
+    offers: &mut [(&str, Provided)],
+) -> Option<R::Handle> {
+    offers
+        .iter_mut()
+        .find_map(|(_, provided)| provided.take::<R>())
+}
 
-    ensure_singleton_resource(
-        "shell",
-        loaded_caps
-            .iter()
-            .filter(|capability| capability.shell().is_some())
-            .map(|capability| capability.name()),
-    )?;
-
-    let tool_claims: Vec<_> = loaded_caps
-        .iter()
-        .filter_map(|capability| {
-            capability
-                .tool_claims()
-                .map(|claims| (capability.name(), claims))
-        })
-        .collect();
-    ensure_singleton_resource("tool_claims", tool_claims.iter().map(|(owner, _)| *owner))?;
+/// Resolve singleton resources once per bundle: each capability is asked
+/// what it offers, no resource may have two owners ([`check_singletons`]),
+/// and each one's handle is its sole owner's.
+fn singletons_of(loaded_caps: &[Arc<dyn Capability>]) -> Result<Singletons, BuildAgentError> {
+    let mut offers = offers(loaded_caps);
+    check_singletons(&offers, &CHECK_ORDER)?;
 
     // Resolve workspace roots once per bundle. The bundle, capability
     // resources, and request contexts all receive this immutable snapshot, so
     // concurrent agents cannot overwrite one another's workspace. Fall back
     // to the process cwd only when no sandbox-style backend reports roots.
-    let workspace_roots = workspace_providers.into_iter().next().map_or_else(
-        || vec![std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."))],
-        |(_, roots)| roots,
-    );
+    let workspace_roots = take_first::<WorkspaceDirs>(&mut offers).unwrap_or_else(|| {
+        vec![std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."))]
+    });
 
     Ok(Singletons {
         workspace_dirs: workspace_roots,
-        code_intelligence: first_provided(code_intelligence_providers),
-        history_maintainer: first_provided(history_maintainer_providers),
-        plugin_skill_roots: first_provided(plugin_skill_roots_providers),
-        plugin_mcp_servers: first_provided(plugin_mcp_servers_providers),
-        session_memory: first_provided(session_memory_providers),
-        tool_claims: first_provided(tool_claims),
+        code_intelligence: take_first::<dyn CodeIntelligence>(&mut offers),
+        history_maintainer: take_first::<dyn HistoryMaintainer>(&mut offers),
+        plugin_skill_roots: take_first::<dyn PluginSkillRoots>(&mut offers),
+        plugin_mcp_servers: take_first::<dyn PluginMcpServers>(&mut offers),
+        session_memory: take_first::<dyn SessionMemory>(&mut offers),
+        tool_claims: take_first::<dyn ToolClaims>(&mut offers),
     })
-}
-
-/// What the first of `providers` (`(owner, resource)`) provides.
-fn first_provided<T>(providers: Vec<(&str, T)>) -> Option<T> {
-    providers.into_iter().next().map(|(_, provided)| provided)
 }
 
 /// The tools a bundle offers ([`collect_tools`]).

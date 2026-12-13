@@ -708,3 +708,44 @@ async fn a_detached_context_is_empty() {
     assert!(ctx.call.home.is_none());
     assert!(ctx.call.progress.is_none());
 }
+
+/// A capability that offers one resource twice in one `provide` keeps the
+/// later handle; what was offered is named in the order first offered, and a
+/// handle taken out is gone.
+#[test]
+fn a_second_offer_of_a_resource_keeps_the_later_handle() {
+    struct Twice;
+
+    impl Capability for Twice {
+        fn name(&self) -> &'static str {
+            "twice"
+        }
+
+        fn provide(&self, out: &mut Provided) {
+            out.provide::<WorkspaceDirs>(vec![std::path::PathBuf::from("/first")]);
+            out.provide::<dyn PluginSkillRoots>(Arc::new(NoRoots));
+            out.provide::<WorkspaceDirs>(vec![std::path::PathBuf::from("/later")]);
+        }
+    }
+
+    struct NoRoots;
+
+    impl PluginSkillRoots for NoRoots {
+        fn skill_roots(&self, _cfg: &Config) -> Vec<PluginSkillRoot> {
+            Vec::new()
+        }
+    }
+
+    let mut provided = Provided::of(&Twice);
+    assert_eq!(
+        provided.names().collect::<Vec<_>>(),
+        ["workspace_dirs", "plugin_skill_roots"]
+    );
+    assert_eq!(
+        provided.take::<WorkspaceDirs>(),
+        Some(vec![std::path::PathBuf::from("/later")])
+    );
+    assert_eq!(provided.take::<WorkspaceDirs>(), None);
+    assert!(provided.take::<dyn HistoryMaintainer>().is_none());
+    assert_eq!(provided.names().collect::<Vec<_>>(), ["plugin_skill_roots"]);
+}

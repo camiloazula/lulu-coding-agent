@@ -145,8 +145,8 @@ fn build_agent_binds_typed_resources_before_configuration() {
             "resource-provider-test-cap"
         }
 
-        fn code_intelligence(&self) -> Option<Arc<dyn CodeIntelligence>> {
-            Some(Arc::new(TestCodeIntelligence))
+        fn provide(&self, out: &mut Provided) {
+            out.provide::<dyn CodeIntelligence>(Arc::new(TestCodeIntelligence));
         }
     }
 
@@ -203,8 +203,8 @@ fn failed_rebuild_does_not_mutate_reused_capability_bindings() {
             "mutable-workspace-test-cap"
         }
 
-        fn workspace_dirs(&self) -> Option<Vec<std::path::PathBuf>> {
-            Some(vec![self.root.lock().recover_poisoned().clone()])
+        fn provide(&self, out: &mut Provided) {
+            out.provide::<WorkspaceDirs>(vec![self.root.lock().recover_poisoned().clone()]);
         }
     }
 

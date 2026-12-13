@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{
     Capability, CapabilityContext, CapabilityKind, CapabilityResources, CapabilitySetting,
-    Instruction, RequestEdit, SessionMemory, WorkflowStep,
+    Instruction, Provided, RequestEdit, SessionMemory, WorkflowStep,
 };
 use model::Tool;
 
@@ -179,8 +179,8 @@ impl Capability for MemoryCapability {
         self.inner.handle.follow(resources.storage());
     }
 
-    fn session_memory(&self) -> Option<Arc<dyn SessionMemory>> {
-        Some(self.handle())
+    fn provide(&self, out: &mut Provided) {
+        out.provide::<dyn SessionMemory>(self.handle());
     }
 
     fn tools(&self) -> Vec<Tool<CapabilityContext>> {

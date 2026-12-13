@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{
     Capability, HistoryMaintainer, HistoryMaintenanceContext, HistoryMaintenanceOutcome,
-    HistoryMaintenanceTrigger, SessionMemory,
+    HistoryMaintenanceTrigger, Provided, SessionMemory, WorkspaceDirs,
 };
 
 use super::*;
@@ -44,8 +44,8 @@ impl Capability for ReplaceCap {
     fn name(&self) -> &'static str {
         "test-replace-maintainer"
     }
-    fn history_maintainer(&self) -> Option<Arc<dyn HistoryMaintainer>> {
-        Some(Arc::new(ReplaceMaintainer))
+    fn provide(&self, out: &mut Provided) {
+        out.provide::<dyn HistoryMaintainer>(Arc::new(ReplaceMaintainer));
     }
 }
 
@@ -56,8 +56,8 @@ impl Capability for TestWorkspaceCap {
         "test-workspace"
     }
 
-    fn workspace_dirs(&self) -> Option<Vec<std::path::PathBuf>> {
-        Some(vec![self.0.clone()])
+    fn provide(&self, out: &mut Provided) {
+        out.provide::<WorkspaceDirs>(vec![self.0.clone()]);
     }
 }
 
@@ -74,8 +74,8 @@ impl Capability for UnchangedCap {
     fn name(&self) -> &'static str {
         "test-unchanged-maintainer"
     }
-    fn history_maintainer(&self) -> Option<Arc<dyn HistoryMaintainer>> {
-        Some(Arc::new(UnchangedMaintainer))
+    fn provide(&self, out: &mut Provided) {
+        out.provide::<dyn HistoryMaintainer>(Arc::new(UnchangedMaintainer));
     }
 }
 
@@ -92,8 +92,8 @@ impl Capability for FailedCap {
     fn name(&self) -> &'static str {
         "test-failed-maintainer"
     }
-    fn history_maintainer(&self) -> Option<Arc<dyn HistoryMaintainer>> {
-        Some(Arc::new(FailedMaintainer))
+    fn provide(&self, out: &mut Provided) {
+        out.provide::<dyn HistoryMaintainer>(Arc::new(FailedMaintainer));
     }
 }
 
@@ -111,8 +111,8 @@ impl Capability for BlockingCap {
     fn name(&self) -> &'static str {
         "test-blocking-maintainer"
     }
-    fn history_maintainer(&self) -> Option<Arc<dyn HistoryMaintainer>> {
-        Some(Arc::new(BlockingMaintainer))
+    fn provide(&self, out: &mut Provided) {
+        out.provide::<dyn HistoryMaintainer>(Arc::new(BlockingMaintainer));
     }
 }
 
@@ -156,10 +156,10 @@ impl Capability for CapturingCap {
     fn name(&self) -> &'static str {
         "test-capturing-maintainer"
     }
-    fn history_maintainer(&self) -> Option<Arc<dyn HistoryMaintainer>> {
-        Some(Arc::new(CapturingMaintainer {
+    fn provide(&self, out: &mut Provided) {
+        out.provide::<dyn HistoryMaintainer>(Arc::new(CapturingMaintainer {
             captured: self.captured.clone(),
-        }))
+        }));
     }
 }
 

@@ -2,8 +2,8 @@
 //!
 //! It contributes a [`capabilities_core::HistoryMaintainer`] (the LLM-summary
 //! strategy with a mechanical fallback, plus the trigger/acceptance policy) via
-//! the [`Capability::history_maintainer`] typed-resource contributor — exactly
-//! parallel to `workspace_dirs`. Bundle assembly enforces a single contributor,
+//! [`Capability::provide`], as a typed resource — exactly parallel to
+//! `workspace_dirs`. Bundle assembly enforces a single contributor,
 //! and the agent triggers it at safe lifecycle points (manual `/compact`, after
 //! a settled turn), supplying the current model and the session-memory store per
 //! call. The maintainer loads the conversation from that store, compacts it, and
@@ -23,7 +23,7 @@ mod maintainer;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use capabilities_core::{Capability, HistoryMaintainer};
+use capabilities_core::{Capability, HistoryMaintainer, Provided};
 
 use crate::maintainer::CompactionMaintainer;
 
@@ -48,8 +48,8 @@ impl Capability for CompactionCapability {
     /// and snapshots this singleton; the agent triggers it at safe lifecycle
     /// points, while all compaction policy and the store rewrite live in the
     /// maintainer.
-    fn history_maintainer(&self) -> Option<Arc<dyn HistoryMaintainer>> {
-        Some(Arc::new(CompactionMaintainer))
+    fn provide(&self, out: &mut Provided) {
+        out.provide::<dyn HistoryMaintainer>(Arc::new(CompactionMaintainer));
     }
 }
 

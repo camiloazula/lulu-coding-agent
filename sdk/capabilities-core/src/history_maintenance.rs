@@ -2,8 +2,8 @@
 //!
 //! Compaction — rewriting the *durable* conversation when it grows too long —
 //! is owned by a capability, not the agent. A capability contributes a
-//! [`HistoryMaintainer`] via [`crate::Capability::history_maintainer`] (a
-//! typed-resource contributor, like [`crate::Capability::workspace_dirs`]);
+//! [`HistoryMaintainer`] through [`crate::Capability::provide`] (a
+//! [`crate::Resource`], like [`crate::WorkspaceDirs`]);
 //! bundle assembly enforces a single contributor, which the agent triggers at
 //! safe lifecycle points (manual `/compact`, and after a settled turn).
 //!

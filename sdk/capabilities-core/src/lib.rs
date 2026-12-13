@@ -116,7 +116,7 @@ pub use registry::{
     capability_statuses, capability_statuses_from, discover_external, discover_external_cached,
     instantiate_all, register_capability, CapabilityStatus, Registry,
 };
-pub use resources::CapabilityResources;
+pub use resources::{CapabilityResources, Provided, Resource, WorkspaceDirs};
 pub use secret_env::{
     allow_words, export_words, from_env_words, is_plugin_server, not_allowed_words, use_words,
     EnvSource, SecretEnv, ServerEnv, CONFIG_SECRET_ENV,

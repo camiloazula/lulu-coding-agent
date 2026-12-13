@@ -63,7 +63,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use capabilities_core::{
     AstSearchRequest, Capability, CapabilityContext, CapabilityKind, CodeIntelligence,
-    DetectLanguagesRequest, Instruction, RepoMapRequest, WorkflowStep,
+    DetectLanguagesRequest, Instruction, Provided, RepoMapRequest, WorkflowStep, WorkspaceDirs,
 };
 use model::Tool;
 use serde::Deserialize;
@@ -89,7 +89,7 @@ pub enum LocalIoBuildError {
 impl LocalIo {
     /// Build a sandbox rooted at the process's current working
     /// directory. The workspace roots are surfaced via
-    /// [`Capability::workspace_dirs`]; `build_agent` installs them into
+    /// [`Capability::provide`]; `build_agent` installs them into
     /// the bundle and capability resources after discovery — construction has no side
     /// effects.
     pub fn new() -> Self {
@@ -182,20 +182,15 @@ impl Capability for LocalIo {
         capabilities_core::sandbox::record_kernel(sandbox::support(), sandbox::signals_scoped());
     }
 
-    fn workspace_dirs(&self) -> Option<Vec<PathBuf>> {
-        Some(self.inner.workspace.clone())
-    }
-
-    fn working_set(&self) -> Option<Arc<dyn capabilities_core::WorkingSet>> {
-        Some(Arc::new(working_set::IoWorkingSet {
+    fn provide(&self, out: &mut Provided) {
+        out.provide::<WorkspaceDirs>(self.inner.workspace.clone());
+        out.provide::<dyn CodeIntelligence>(Arc::new(self.clone()));
+        out.provide::<dyn capabilities_core::WorkingSet>(Arc::new(working_set::IoWorkingSet {
             inner: self.inner.clone(),
-        }))
-    }
-
-    fn shell(&self) -> Option<Arc<dyn capabilities_core::Shell>> {
-        Some(Arc::new(shell::IoShell {
+        }));
+        out.provide::<dyn capabilities_core::Shell>(Arc::new(shell::IoShell {
             inner: self.inner.clone(),
-        }))
+        }));
     }
 
     fn status_rows(&self, ctx: &CapabilityContext) -> Vec<capabilities_core::StatusRow> {
@@ -219,10 +214,6 @@ impl Capability for LocalIo {
             ));
         }
         rows
-    }
-
-    fn code_intelligence(&self) -> Option<Arc<dyn CodeIntelligence>> {
-        Some(Arc::new(self.clone()))
     }
 
     fn instructions(&self) -> Vec<Instruction> {
@@ -922,7 +913,10 @@ mod cap_metadata_tests {
             std::fs::write(root.path().join(file), "x").unwrap();
         }
         let io = LocalIo::with_workspace(vec![root.path().to_path_buf()]).unwrap();
-        let languages = io.code_intelligence().unwrap().languages();
+        let languages = Provided::of(&io)
+            .take::<dyn CodeIntelligence>()
+            .unwrap()
+            .languages();
         assert_eq!(languages.first().map(String::as_str), Some("rust"));
         assert!(languages.iter().any(|language| language == "python"));
     }
