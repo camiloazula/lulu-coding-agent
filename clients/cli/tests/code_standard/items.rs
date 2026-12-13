@@ -21,6 +21,10 @@ pub(crate) struct ItemFacts {
     pub(crate) wide_structs: Vec<(String, usize)>,
     /// The structs, enums, unions and traits production code declares.
     pub(crate) declared: Vec<String>,
+    /// The structs with named fields and the enums production code declares:
+    /// the types that may be a part. A tuple or newtype struct (`NodeId(u64)`)
+    /// is an id, and a unit struct holds nothing.
+    pub(crate) parts: Vec<String>,
     /// The types production code writes an inherent `impl` for.
     pub(crate) inherent_impls: Vec<String>,
     /// `(struct, the types of its named fields)` for each production struct,
@@ -81,11 +85,18 @@ fn walk(items: &[Item], within: &[String], in_test: bool, facts: &mut ItemFacts)
                     if !test {
                         let held = fields.named.iter().filter_map(|field| held_type(&field.ty));
                         facts.held.push((item.ident.to_string(), held.collect()));
+                        facts.parts.push(item.ident.to_string());
                     }
                 }
                 declare(facts, test, &item.ident);
             }
-            Item::Enum(item) => declare(facts, in_test || is_cfg_test(&item.attrs), &item.ident),
+            Item::Enum(item) => {
+                let test = in_test || is_cfg_test(&item.attrs);
+                if !test {
+                    facts.parts.push(item.ident.to_string());
+                }
+                declare(facts, test, &item.ident);
+            }
             Item::Union(item) => declare(facts, in_test || is_cfg_test(&item.attrs), &item.ident),
             Item::Trait(item) => {
                 let test = in_test || is_cfg_test(&item.attrs);

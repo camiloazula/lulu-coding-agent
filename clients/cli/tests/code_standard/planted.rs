@@ -4,11 +4,11 @@
 use std::collections::BTreeMap;
 
 use super::ratchet::{self, Files, Rows, BLESS};
-use super::{audit_tags, observe, SourceFile};
+use super::{audit_tags, observe, Observed, SourceFile};
 
-/// The `(key, count)` rows `rule` finds in `files`, each `(path, text)` in
-/// the package before its `src` or `tests` folder.
-fn found(rule: &str, files: &[(&str, &str)]) -> Vec<(String, usize)> {
+/// What the scan observes in `files`, each `(path, text)` in the package
+/// before its `src` or `tests` folder.
+fn scan(files: &[(&str, &str)]) -> Observed {
     let files: Vec<SourceFile> = files
         .iter()
         .map(|(path, text)| SourceFile {
@@ -22,12 +22,26 @@ fn found(rule: &str, files: &[(&str, &str)]) -> Vec<(String, usize)> {
             text: (*text).to_string(),
         })
         .collect();
-    let observed = observe(&files).expect("the planted files parse");
-    observed
+    observe(&files).expect("the planted files parse")
+}
+
+/// The `(key, count)` rows `rule` finds in `files`.
+fn found(rule: &str, files: &[(&str, &str)]) -> Vec<(String, usize)> {
+    scan(files)
         .rows
         .into_iter()
         .filter(|((name, _), _)| name == rule)
         .map(|((_, key), count)| (key, count))
+        .collect()
+}
+
+/// The `(key, files)` behind each package-wide row `rule` finds in `files`.
+fn found_files(rule: &str, files: &[(&str, &str)]) -> Vec<(String, Vec<String>)> {
+    scan(files)
+        .files
+        .into_iter()
+        .filter(|((name, _), _)| name == rule)
+        .map(|((_, key), involved)| (key, involved))
         .collect()
 }
 
@@ -105,15 +119,23 @@ fn a_file_that_alone_declares_a_part_may_tie_it_to_the_whole() {
         (
             "p/src/shell.rs",
             "pub struct Shell { dock: dock::Dock, menu: Option<Box<Menu>>, rows: Vec<Row>, \
-             git: Rc<Git>, view: Entity<View>, lists: Lists, state: State, pair: (Pair, u8) }",
+             git: Rc<Git>, view: Entity<View>, lists: Lists, state: State, pair: (Pair, u8), \
+             id: Id, span: Span, mark: Mark }",
         ),
-        // A part held by value, or through `Option`, `Vec` and `Box`.
-        ("p/src/dock.rs", "pub struct Dock; impl Shell { fn a() {} }"),
+        // A part, a struct with named fields or an enum, held by value, or
+        // through `Option`, `Vec` and `Box`.
+        (
+            "p/src/dock.rs",
+            "pub struct Dock { wide: bool } impl Shell { fn a() {} }",
+        ),
         (
             "p/src/menu.rs",
             "pub enum Menu { Open } impl Shell { fn b() {} }",
         ),
-        ("p/src/rows.rs", "pub struct Row; impl Shell { fn c() {} }"),
+        (
+            "p/src/rows.rs",
+            "pub struct Row { name: String } impl Shell { fn c() {} }",
+        ),
         // A handle exempts nothing.
         ("p/src/git.rs", "pub struct Git; impl Shell { fn d() {} }"),
         ("p/src/view.rs", "pub struct View; impl Shell { fn e() {} }"),
@@ -121,25 +143,74 @@ fn a_file_that_alone_declares_a_part_may_tie_it_to_the_whole() {
         ("p/src/lists.rs", "pub struct Lists { group: Group }"),
         (
             "p/src/group.rs",
-            "pub struct Group; impl Shell { fn f() {} }",
+            "pub struct Group { open: bool } impl Shell { fn f() {} }",
         ),
         // Nor a name declared twice in the package.
         (
             "p/src/state.rs",
-            "pub struct State; impl Shell { fn g() {} }",
+            "pub struct State { on: bool } impl Shell { fn g() {} }",
         ),
         ("p/src/other.rs", "pub enum State { On }"),
         // Nor a type held some other way (in a tuple).
-        ("p/src/pair.rs", "pub struct Pair; impl Shell { fn h() {} }"),
+        (
+            "p/src/pair.rs",
+            "pub struct Pair { left: u8 } impl Shell { fn h() {} }",
+        ),
+        // Nor an id: a newtype or a tuple struct; nor a unit struct.
+        (
+            "p/src/id.rs",
+            "pub struct Id(pub u64); impl Shell { fn k() {} }",
+        ),
+        (
+            "p/src/span.rs",
+            "pub struct Span(u32, u32); impl Shell { fn l() {} }",
+        ),
+        ("p/src/mark.rs", "pub struct Mark; impl Shell { fn m() {} }"),
         // Every other file still counts, a part of a test's struct too.
         ("p/src/keys.rs", "pub struct Keys; impl Shell { fn i() {} }"),
         (
             "p/src/fake.rs",
-            "pub struct Fake; impl Shell { fn j() {} } \
+            "pub struct Fake { on: bool } impl Shell { fn j() {} } \
              #[cfg(test)] struct Shell { fake: Fake }",
         ),
     ];
-    assert_eq!(found("foreign-impl", &files), one("p::Shell", 7));
+    let foreign = [
+        "fake", "git", "group", "id", "keys", "mark", "pair", "span", "state", "view",
+    ]
+    .map(|name| format!("p/src/{name}.rs"));
+    assert_eq!(
+        found("foreign-impl", &files),
+        one("p::Shell", foreign.len())
+    );
+    assert_eq!(
+        found_files("foreign-impl", &files),
+        vec![("p::Shell".to_string(), foreign.to_vec())]
+    );
+}
+
+#[test]
+fn a_target_declared_twice_takes_no_part() {
+    // Two `Sheet`s, each holding a part the other does not: neither part's
+    // file may write an `impl Sheet`, for which `Sheet` it ties is not known.
+    let files = [
+        ("p/src/settings.rs", "pub struct Sheet { page: Page }"),
+        ("p/src/help.rs", "pub struct Sheet { tab: Tab }"),
+        (
+            "p/src/page.rs",
+            "pub struct Page { at: u8 } impl Sheet { fn a() {} }",
+        ),
+        (
+            "p/src/tab.rs",
+            "pub enum Tab { One } impl Sheet { fn b() {} }",
+        ),
+    ];
+    assert_eq!(
+        found_files("foreign-impl", &files),
+        vec![(
+            "p::Sheet".to_string(),
+            vec!["p/src/page.rs".to_string(), "p/src/tab.rs".to_string()]
+        )]
+    );
 }
 
 #[test]

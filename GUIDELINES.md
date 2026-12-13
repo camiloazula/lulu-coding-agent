@@ -162,12 +162,13 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
 - **A file is at most 800 lines, tests included** *(ratchet: `long-file`,
   the set of files over it)*.
 - **A struct has at most 20 named fields** *(ratchet: `wide-struct`)*.
-- **A type's inherent `impl` lives in the file that declares it, or beside
-  one of its parts**: a file that wants behaviour on another type declares a
-  smaller type of its own. When the type holds that smaller type in a field,
-  the same file may hold the `impl` that ties the part to the whole; what
-  changes only the part is the part's method *(ratchet: `foreign-impl`,
-  production code)*.
+- **A type's inherent `impl` lives in the file that declares it, or in the
+  file that declares one of its parts**: a file that wants behaviour on
+  another type declares a smaller type of its own (a struct with named
+  fields, or an enum). When the type holds that smaller type by value in a
+  field, the file that declares the part may hold the `impl` that ties the
+  part to the whole; what changes only the part is the part's method
+  *(ratchet: `foreign-impl`, production code)*.
 - **File names and type names are unique within a package**, apart from
   `mod.rs`, `lib.rs`, `main.rs`, `tests.rs` and `build.rs` *(ratchet:
   `duplicate-file-name`, `duplicate-type-name`, production code)*.
