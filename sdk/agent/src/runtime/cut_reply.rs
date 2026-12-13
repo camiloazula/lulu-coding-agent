@@ -23,16 +23,24 @@
 //! A second cut in a row ([`super::CUT_REPLY_LIMIT`]) ends the turn
 //! incomplete, with the results of the calls that ran kept.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
+use std::ops::ControlFlow;
 use std::time::Duration;
 
 use model::StopReason;
 
-use super::incomplete::IncompleteReason;
-use super::run_state::RunState;
-use super::stream::StreamOutcome;
+use super::ending::{Ending, LoopStep};
+use super::finish::log_incomplete;
+use super::incomplete::{IncompleteReason, TurnIncomplete};
+use super::open_run::OpenRun;
+use super::quoted_call::names_a_real_tool;
+use super::reply::Reply;
+use super::request::build_assistant_message;
+use super::stream::{call_by_id, StreamOutcome, StreamStop, StreamedCall};
 use super::stream_break::StreamBreak;
-use super::{AgentError, Deps, Runner, TypedOutput};
+use super::tool_dispatch::resolve_tool_name;
+use super::turn_history::backfill_placeholder;
+use super::{AgentError, Deps, CUT_REPLY_LIMIT};
 
 /// Why the run itself stopped a stream.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,22 +75,29 @@ pub(super) enum CutKind {
 }
 
 impl CutKind {
-    /// How the reply that ended with `result`, `stop` and `run_cut` was cut,
-    /// if it was. `has_calls`: the reply had begun at least one call (a reply
+    /// How the reply that ended with `result`, `stop` and the run's own
+    /// `run_stop` was cut, if it was. `has_calls`: the reply had begun at least one call (a reply
     /// cut at the length limit with only text is a continuation, not this).
     /// The server's broken-call error is not a cut here.
     pub(super) fn of(
         result: &Result<(), AgentError>,
         stop: Option<&StopReason>,
-        run_cut: Option<&RunCut>,
+        run_stop: Option<&StreamStop>,
         has_calls: bool,
     ) -> Option<Self> {
-        match run_cut {
-            Some(RunCut::Silent { waited, .. }) => {
+        match run_stop {
+            Some(StreamStop::Cut(RunCut::Silent { waited, .. })) => {
                 return Some(Self::Silent { waited: *waited });
             }
-            Some(RunCut::ArgsLoop { id, .. }) => return Some(Self::Looped { id: id.clone() }),
-            None => {}
+            Some(StreamStop::Cut(RunCut::ArgsLoop { id, .. })) => {
+                return Some(Self::Looped { id: id.clone() })
+            }
+            Some(
+                StreamStop::ThinkingTooLong { .. }
+                | StreamStop::ThinkingRepeated { .. }
+                | StreamStop::TextRepeated { .. },
+            )
+            | None => {}
         }
         match result {
             Err(AgentError::Model(model::ModelError::Stream {
@@ -153,115 +168,182 @@ impl CutKind {
     }
 }
 
-impl StreamOutcome {
-    /// What the trace keeps of a reply the run cut, or that hit the length
-    /// limit with calls begun: the calls delivered and why it ended. `None`
-    /// for a stream that ended any other way (a broken one is held by
-    /// [`StreamBreak::of`]).
-    pub(super) fn held_cut(&self) -> Option<StreamBreak> {
-        let (code, message) = match (&self.cut, &self.result) {
-            (Some(RunCut::Silent { waited, output_started }), _) => (
-                "silent",
-                format!(
-                    "no output from the stream for {} s{}; the run stopped waiting",
-                    waited.as_secs(),
-                    if *output_started {
-                        ""
-                    } else {
-                        " (before its first output)"
-                    }
-                ),
+/// What the trace keeps of a reply the run cut, or that hit the length
+/// limit with calls begun: the calls delivered and why it ended. `None`
+/// for a stream that ended any other way (a broken one is held by
+/// [`StreamBreak::of`]).
+pub(super) fn held_cut(stream: &StreamOutcome) -> Option<StreamBreak> {
+    let (code, message) = match (&stream.stop, &stream.result) {
+        (Some(StreamStop::Cut(RunCut::Silent { waited, output_started })), _) => (
+            "silent",
+            format!(
+                "no output from the stream for {} s{}; the run stopped waiting",
+                waited.as_secs(),
+                if *output_started {
+                    ""
+                } else {
+                    " (before its first output)"
+                }
             ),
-            (Some(RunCut::ArgsLoop { copies, bytes, .. }), _) => (
-                "args_loop",
-                format!("a call's arguments repeated one unit {copies} times over {bytes} bytes; the run stopped it"),
+        ),
+        (Some(StreamStop::Cut(RunCut::ArgsLoop { copies, bytes, .. })), _) => (
+            "args_loop",
+            format!("a call's arguments repeated one unit {copies} times over {bytes} bytes; the run stopped it"),
+        ),
+        (
+            None
+            | Some(
+                StreamStop::ThinkingTooLong { .. }
+                | StreamStop::ThinkingRepeated { .. }
+                | StreamStop::TextRepeated { .. },
             ),
-            (None, Ok(()))
-                if self.last_stop == Some(StopReason::MaxTokens) && !self.tc_order.is_empty() =>
-            {
-                (
-                    "length",
-                    "the reply hit the length limit while a tool call was being written".to_string(),
-                )
-            }
-            _ => return None,
-        };
-        Some(StreamBreak::held(
-            Some(code),
-            &message,
-            &self.tc_order,
-            &self.tc_starts,
-            &self.tc_args,
-        ))
-    }
+            Ok(()),
+        ) if stream.last_stop == Some(StopReason::MaxTokens) && !stream.calls.is_empty() =>
+        {
+            (
+                "length",
+                "the reply hit the length limit while a tool call was being written".to_string(),
+            )
+        }
+        _ => return None,
+    };
+    Some(StreamBreak::held(Some(code), &message, &stream.calls))
 }
 
-impl<D: Deps, O: TypedOutput> Runner<D, O> {
-    /// Whether call `id` arrived whole: it names a tool the run has, its
-    /// arguments are a JSON object that tool accepts (an empty argument text
-    /// is one only when the stream ended the call, `ended`), and it is not
-    /// the call whose arguments looped (`looped`).
-    pub(super) fn is_whole_call(
-        &self,
-        state: &RunState,
-        call: &CutCall<'_>,
-        id: &str,
-        looped: Option<&str>,
-    ) -> bool {
-        if looped == Some(id) {
+/// Whether `call` arrived whole: it names a tool the run has, its
+/// arguments are a JSON object that tool accepts (an empty argument text
+/// is one only when the stream ended the call), and it is not the call
+/// whose arguments looped (`looped`).
+pub(super) fn is_whole_call<D: Deps>(
+    run: &OpenRun<'_, D>,
+    call: &StreamedCall,
+    looped: Option<&str>,
+) -> bool {
+    if looped == Some(call.id.as_str()) {
+        return false;
+    }
+    if !names_a_real_tool(run, &call.name) {
+        return false;
+    }
+    let value = if call.args.trim().is_empty() {
+        if !call.ended {
             return false;
         }
-        let (Some(name), Some(args)) = (call.starts.get(id), call.args.get(id)) else {
-            return false;
-        };
-        if !self.names_a_real_tool(state, name) {
-            return false;
+        serde_json::Value::Object(serde_json::Map::new())
+    } else {
+        match serde_json::from_str::<serde_json::Value>(&call.args) {
+            Ok(value) if value.is_object() => value,
+            _ => return false,
         }
-        let value = if args.trim().is_empty() {
-            if !call.ended.contains(id) {
-                return false;
-            }
-            serde_json::Value::Object(serde_json::Map::new())
+    };
+    let name = resolve_tool_name(run.runner, &call.name);
+    run.runner
+        .tools
+        .iter()
+        .find(|tool| tool.def.name == name)
+        .is_none_or(|tool| tool.check_args(&value).is_ok())
+}
+
+/// Split the calls of a cut reply into the ones that arrived whole (their
+/// ids) and the ones that did not (their tool names, in order).
+pub(super) fn split_whole_calls<D: Deps>(
+    run: &OpenRun<'_, D>,
+    calls: &[StreamedCall],
+    looped: Option<&str>,
+) -> (HashSet<String>, Vec<String>) {
+    let mut whole = HashSet::new();
+    let mut lost = Vec::new();
+    for call in calls {
+        if is_whole_call(run, call, looped) {
+            whole.insert(call.id.clone());
         } else {
-            match serde_json::from_str::<serde_json::Value>(args) {
-                Ok(value) if value.is_object() => value,
-                _ => return false,
-            }
-        };
-        let name = self.resolve_tool_name(name);
-        self.tools
-            .iter()
-            .find(|tool| tool.def.name == name)
-            .is_none_or(|tool| tool.check_args(&value).is_ok())
-    }
-
-    /// Split the calls of a cut reply into the ones that arrived whole (their
-    /// ids) and the ones that did not (their tool names, in order).
-    pub(super) fn split_whole_calls(
-        &self,
-        state: &RunState,
-        call: &CutCall<'_>,
-        looped: Option<&str>,
-    ) -> (HashSet<String>, Vec<String>) {
-        let mut whole = HashSet::new();
-        let mut lost = Vec::new();
-        for id in call.order {
-            if self.is_whole_call(state, call, id, looped) {
-                whole.insert(id.clone());
-            } else if let Some(name) = call.starts.get(id) {
-                lost.push(name.clone());
-            }
+            lost.push(call.name.clone());
         }
-        (whole, lost)
     }
+    (whole, lost)
 }
 
-/// The calls a reply began, as the stream accumulated them.
-pub(super) struct CutCall<'a> {
-    pub(super) order: &'a [String],
-    pub(super) starts: &'a HashMap<String, String>,
-    pub(super) args: &'a HashMap<String, String>,
-    pub(super) ended: &'a HashSet<String>,
+/// What a cut with whole calls to run comes to once they have run: the turn
+/// ends incomplete on `ending` when the cuts are `spent`, or the model is
+/// told `note`.
+pub(super) struct CutEnding {
+    pub(super) ending: TurnIncomplete,
+    pub(super) note: String,
+    pub(super) spent: bool,
+}
+
+/// The reply was cut while a call was being written (the length
+/// limit, a connection that dropped, a silent stream, a call whose
+/// arguments looped): the calls that arrived whole are kept and
+/// the rest never ran. The same request is never sent again for
+/// it, since it would be cut the same way (`cut_reply`).
+pub(super) async fn settle_cut<D: Deps>(
+    run: &mut OpenRun<'_, D>,
+    mut reply: Reply,
+) -> ControlFlow<LoopStep, Reply> {
+    match reply.cut_kind() {
+        // Only a request that ended uncut starts the count again: a
+        // broken-call error or a retry after an overflow is not one.
+        None if reply.result.is_ok() => run.state.budgets.reset_cuts(),
+        None => {}
+        Some(kind) => {
+            let looped = match &kind {
+                CutKind::Looped { id } => Some(id.clone()),
+                _ => None,
+            };
+            let (whole, lost) = split_whole_calls(run, &reply.calls, looped.as_deref());
+            // A connection that dropped with nothing whole to keep is
+            // not the model's doing: the request is sent again, once
+            // (`settle_truncated`, the next stage).
+            if kind != CutKind::Dropped || !whole.is_empty() {
+                let reason = run.state.budgets.count_cut(kind.reason());
+                let spent = run.state.budgets.cuts_in_a_row >= CUT_REPLY_LIMIT;
+                let looped_tool = looped
+                    .as_ref()
+                    .and_then(|id| call_by_id(&reply.calls, id))
+                    .map(|call| call.name.as_str());
+                let note = kind.note(whole.len(), &lost, looped_tool);
+                tracing::warn!(
+                    run_id = %run.state.run_id,
+                    step = run.state.iteration,
+                    kept = whole.len(),
+                    dropped = %lost.join(", "),
+                    cut = ?kind,
+                    "the reply was cut while a tool call was being written; going on without that call"
+                );
+                reply.calls.retain(|call| whole.contains(&call.id));
+                reply.result = Ok(());
+                let ending = TurnIncomplete {
+                    reason,
+                    promised: lost.join(", "),
+                    recovery_spent: run.state.recovering,
+                };
+                if reply.calls.is_empty() {
+                    // Nothing to run: what it wrote stays, with no
+                    // call, and it is told.
+                    run.history
+                        .push(build_assistant_message(reply.thinking, reply.text, &[]));
+                    backfill_placeholder(&mut run.history);
+                    if spent {
+                        return ControlFlow::Break(LoopStep::End(Ending::Incomplete(
+                            log_incomplete(run, ending),
+                        )));
+                    }
+                    // The next request is this one's again, told.
+                    run.state.request.tool_choice = run.state.request.last_tool_choice;
+                    run.state.request.once_ceiling = run.state.request.last_once_ceiling;
+                    super::finish::nudge(run, crate::NudgeKind::CallCut, note).await;
+                    return ControlFlow::Break(LoopStep::Again);
+                }
+                reply.cut_ending = Some(CutEnding {
+                    ending,
+                    note,
+                    spent,
+                });
+            }
+        }
+    }
+    ControlFlow::Continue(reply)
 }
 
 #[cfg(test)]
@@ -278,15 +360,15 @@ mod tests {
 
     #[test]
     fn each_way_a_reply_is_cut_has_its_kind() {
-        let silent = RunCut::Silent {
+        let silent = StreamStop::Cut(RunCut::Silent {
             waited: Duration::from_secs(180),
             output_started: true,
-        };
-        let looped = RunCut::ArgsLoop {
+        });
+        let looped = StreamStop::Cut(RunCut::ArgsLoop {
             id: "c1".into(),
             copies: 9,
             bytes: 600,
-        };
+        });
         let of = |result: &Result<(), AgentError>, stop, cut, calls| {
             CutKind::of(result, stop, cut, calls)
         };

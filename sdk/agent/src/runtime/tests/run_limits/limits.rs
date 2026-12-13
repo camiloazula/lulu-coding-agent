@@ -133,7 +133,10 @@ async fn empty_terminal_turn_is_nudged_and_recovers() {
             .expect("test agent has a model"),
     );
 
-    let result = agent.run((), "go", &[]).await.expect("run should succeed");
+    let result = agent
+        .run_request((), RunRequest::prompt("go"))
+        .await
+        .expect("run should succeed");
     assert_eq!(
         *result.output().expect("the run finished"),
         "final answer",
@@ -224,7 +227,7 @@ async fn unknown_window_does_not_trigger_a_guessed_local_limit() {
     );
 
     let result = agent
-        .run((), "go", &[])
+        .run_request((), RunRequest::prompt("go"))
         .await
         .expect("unknown window must defer the limit to the provider");
     assert_eq!(*result.output().expect("the run finished"), "accepted");
@@ -245,7 +248,10 @@ async fn the_iteration_cap_ends_incomplete_with_a_written_report_when_the_model_
             .expect("test agent has a model"),
     );
 
-    let result = agent.run((), "go", &[]).await.expect("the run ends");
+    let result = agent
+        .run_request((), RunRequest::prompt("go"))
+        .await
+        .expect("the run ends");
     let RunEnd::Incomplete(ending) = &result.end else {
         panic!("incomplete, not an error: {:?}", result.end);
     };

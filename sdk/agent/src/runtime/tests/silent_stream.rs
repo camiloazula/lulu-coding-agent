@@ -64,7 +64,10 @@ async fn run(model: ScriptedModel, prompt: &str) -> Run {
     let (tx, mut rx) = mpsc::channel(4096);
     let started = tokio::time::Instant::now();
     let result = agent
-        .run_with_events(CapabilityContext::detached(), prompt, &[], Some(tx))
+        .run_request(
+            CapabilityContext::detached(),
+            RunRequest::prompt(prompt).events(tx),
+        )
         .await
         .expect("the run ends");
     let elapsed = started.elapsed();
@@ -369,7 +372,7 @@ async fn a_transport_timeout_with_the_watchdog_off_is_an_error() {
             .expect("test agent has a model"),
     );
     let result = agent
-        .run_with_events(CapabilityContext::detached(), "hi", &[], None)
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("hi"))
         .await;
     assert!(result.is_err(), "the transport's error ends the turn");
     assert_eq!(requests.lock().unwrap().len(), 1);

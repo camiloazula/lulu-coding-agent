@@ -45,7 +45,7 @@ async fn a_read_of_a_file_the_turn_then_edited_is_superseded_at_once() {
     let requests = model.requests.clone();
 
     let result = runner(model, &dir)
-        .run(ctx, "rename alpha", &[])
+        .run_request(ctx, RunRequest::prompt("rename alpha"))
         .await
         .expect("the run ends");
 
@@ -82,7 +82,7 @@ async fn the_tail_does_not_call_an_edited_file_unchanged() {
     let requests = model.requests.clone();
 
     let result = runner(model, &dir)
-        .run(ctx, "rename alpha", &[])
+        .run_request(ctx, RunRequest::prompt("rename alpha"))
         .await
         .expect("the run ends");
     assert_eq!(result.end, RunEnd::Output("done".into()));
@@ -143,7 +143,7 @@ async fn the_tail_does_not_call_a_file_unchanged_that_the_shell_changed() {
     let requests = model.requests.clone();
 
     let result = runner(model, &dir)
-        .run(ctx, "tidy", &[])
+        .run_request(ctx, RunRequest::prompt("tidy"))
         .await
         .expect("the run ends");
     assert_eq!(result.end, RunEnd::Output("done".into()));
@@ -246,7 +246,7 @@ async fn shedding_takes_failures_before_older_reads() {
     let model = ScriptedModel::new(shedding_turns()).with_context_window(1_000_000);
     let requests = model.requests.clone();
     runner(model, &dir)
-        .run(ctx, "look around", &[])
+        .run_request(ctx, RunRequest::prompt("look around"))
         .await
         .expect("the run ends");
     let roomy = requests.lock().unwrap().last().expect("a request").clone();
@@ -273,7 +273,7 @@ async fn shedding_takes_failures_before_older_reads() {
     let model = ScriptedModel::new(shedding_turns()).with_context_window(window);
     let requests = model.requests.clone();
     let result = runner(model, &dir)
-        .run(ctx, "look around", &[])
+        .run_request(ctx, RunRequest::prompt("look around"))
         .await
         .expect("the run ends");
     assert_eq!(result.end, RunEnd::Output("done".into()));
@@ -313,7 +313,7 @@ async fn an_answered_failure_is_cut_to_its_code_and_summary() {
     let requests = model.requests.clone();
 
     runner(model, &dir)
-        .run(ctx, "edit both", &[])
+        .run_request(ctx, RunRequest::prompt("edit both"))
         .await
         .expect("the run ends");
 
@@ -353,7 +353,7 @@ async fn a_third_failed_edit_waits_for_a_read() {
     ]);
 
     let result = runner(model, &dir)
-        .run(ctx, "rename alpha", &[])
+        .run_request(ctx, RunRequest::prompt("rename alpha"))
         .await
         .expect("the run ends");
 

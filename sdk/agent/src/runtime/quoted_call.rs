@@ -17,9 +17,12 @@ use std::fmt::Write as _;
 
 use serde_json::Value;
 
-use super::run_state::RunState;
-use super::stream::StreamOutcome;
-use super::{AgentError, Deps, Runner, TypedOutput, TRUNCATED_RESEND_LIMIT};
+use super::open_run::OpenRun;
+use super::reply::Reply;
+use super::stream::{StreamOutcome, StreamedCall};
+use super::tool_dispatch::resolve_tool_name;
+use super::tool_recovery::recover_tool_call;
+use super::{AgentError, Deps, RECOVERED_CALL_LIMIT, TRUNCATED_RESEND_LIMIT};
 
 /// lulu's rendering of a call the server parsed, in the form the quote had
 /// (`<function=NAME><parameter=KEY>VALUE</parameter></function>`, not
@@ -49,75 +52,87 @@ fn call_text(name: &str, arguments: &str) -> String {
     text
 }
 
-impl StreamOutcome {
-    /// Put each delivered call back into the text, where it arrived, in
-    /// [`call_text`]'s form, and read the stream as one that ended well: the
-    /// calls are gone and the reply is text alone. A call that began at the same
-    /// place as another keeps its order.
-    pub(super) fn restore_quoted_calls(&mut self) {
-        let mut restored = String::with_capacity(self.text_buf.len());
-        let mut taken = 0;
-        for (id, at) in self.tc_order.iter().zip(&self.tc_text_at) {
-            let mut at = (*at).clamp(taken, self.text_buf.len());
-            while !self.text_buf.is_char_boundary(at) {
-                at -= 1;
-            }
-            restored.push_str(self.text_buf.get(taken..at).unwrap_or_default());
-            let name = self.tc_starts.get(id).map_or("", String::as_str);
-            let arguments = self.tc_args.get(id).map_or("", String::as_str);
-            restored.push_str(&call_text(name, arguments));
-            taken = at;
+/// Put each call `stream` delivered back into its text, where it arrived,
+/// in [`call_text`]'s form, and read the stream as one that ended well: the
+/// calls are gone and the reply is text alone. A call that began at the same
+/// place as another keeps its order.
+pub(super) fn restore_quoted_calls(stream: &mut StreamOutcome) {
+    let mut restored = String::with_capacity(stream.text_buf.len());
+    let mut taken = 0;
+    for call in &stream.calls {
+        let mut at = call.text_at.clamp(taken, stream.text_buf.len());
+        while !stream.text_buf.is_char_boundary(at) {
+            at -= 1;
         }
-        restored.push_str(self.text_buf.get(taken..).unwrap_or_default());
-        self.text_buf = restored;
-        self.tc_order.clear();
-        self.tc_starts.clear();
-        self.tc_args.clear();
-        self.tc_text_at.clear();
-        self.result = Ok(());
+        restored.push_str(stream.text_buf.get(taken..at).unwrap_or_default());
+        restored.push_str(&call_text(&call.name, &call.args));
+        taken = at;
     }
+    restored.push_str(stream.text_buf.get(taken..).unwrap_or_default());
+    stream.text_buf = restored;
+    stream.calls.clear();
+    stream.result = Ok(());
 }
 
-impl<D: Deps, O: TypedOutput> Runner<D, O> {
-    /// Whether a call to `name` is a real one: it names a tool the run has
-    /// (one dispatch would run, loaded or not), after the alias resolution
-    /// dispatch applies.
-    pub(super) fn names_a_real_tool(&self, state: &RunState, name: &str) -> bool {
-        let name = self.resolve_tool_name(name);
-        state.valid_tool_names.contains(name) || state.advertised.offers(name)
-    }
+/// Whether a call to `name` is a real one: it names a tool the run has
+/// (one dispatch would run, loaded or not), after the alias resolution
+/// dispatch applies.
+pub(super) fn names_a_real_tool<D: Deps>(run: &OpenRun<'_, D>, name: &str) -> bool {
+    let name = resolve_tool_name(run.runner, name);
+    run.state.valid_tool_names.contains(name) || run.state.advertised.offers(name)
+}
 
-    /// Whether `stream` ended in the server's broken-call error (never a
-    /// stream that just ended with a call open) after the model wrote text,
-    /// and none of the calls the server delivered names a tool lulu has: the
-    /// server took text for a call, and the text is the answer. A call to a
-    /// registered tool may be real, even one not loaded yet (a direct call
-    /// still runs it), and a reply with no text has no answer: both are sent
-    /// again. So is a reply with no call delivered, the first time: the server
-    /// keeps a broken real call's text back, and a preamble with nothing after
-    /// it looks the same. Once the resend is spent, the text is the answer.
-    pub(super) fn took_text_for_a_call(&self, stream: &StreamOutcome, state: &RunState) -> bool {
-        let real = |name: &str| self.names_a_real_tool(state, name);
-        matches!(
-            &stream.result,
-            Err(AgentError::Model(model::ModelError::Stream {
-                kind: model::StreamErrorKind::BrokenCall,
-                ..
-            }))
-        ) && !stream.text_buf.trim().is_empty()
-            && stream
-                .tc_order
-                .iter()
-                .all(|id| stream.tc_starts.get(id).is_none_or(|name| !real(name)))
-            && (!stream.tc_order.is_empty()
-                || state.budgets.truncated_resends >= TRUNCATED_RESEND_LIMIT)
+/// Whether `stream` ended in the server's broken-call error (never a
+/// stream that just ended with a call open) after the model wrote text,
+/// and none of the calls the server delivered names a tool lulu has: the
+/// server took text for a call, and the text is the answer. A call to a
+/// registered tool may be real, even one not loaded yet (a direct call
+/// still runs it), and a reply with no text has no answer: both are sent
+/// again. So is a reply with no call delivered, the first time: the server
+/// keeps a broken real call's text back, and a preamble with nothing after
+/// it looks the same. Once the resend is spent, the text is the answer.
+pub(super) fn took_text_for_a_call<D: Deps>(run: &OpenRun<'_, D>, stream: &StreamOutcome) -> bool {
+    let real = |name: &str| names_a_real_tool(run, name);
+    matches!(
+        &stream.result,
+        Err(AgentError::Model(model::ModelError::Stream {
+            kind: model::StreamErrorKind::BrokenCall,
+            ..
+        }))
+    ) && !stream.text_buf.trim().is_empty()
+        && stream.calls.iter().all(|call| !real(&call.name))
+        && (!stream.calls.is_empty()
+            || run.state.budgets.truncated_resends >= TRUNCATED_RESEND_LIMIT)
+}
+
+/// Tolerant text-tool-call recovery: a weak model sometimes emits a
+/// tool call as TEXT (`<tool_call>{…}</tool_call>` or a fenced `json`
+/// block) instead of via the tool-call API, which would otherwise
+/// dead-end the turn. If this terminal turn has no real tool calls but
+/// its text carries a call to a KNOWN tool, synthesize it into the
+/// stream state so `build_assistant_message` records a proper `ToolCall`
+/// part (kept paired with its result) and the normal dispatch path
+/// runs. Bounded by `RECOVERED_CALL_LIMIT`.
+/// Not for text with a quoted call put back in it (`quoted_call`):
+/// the server took that for a call and it was not one, so it is
+/// not recovered into one either.
+pub(super) fn recover_text_call<D: Deps>(run: &mut OpenRun<'_, D>, mut reply: Reply) -> Reply {
+    if reply.calls.is_empty()
+        && !run.state.carried.call_text_restored
+        && run.state.carried.recovered_calls < RECOVERED_CALL_LIMIT
+    {
+        if let Some((name, args)) = recover_tool_call(&reply.text, &run.state.valid_tool_names) {
+            run.state.carried.recovered_calls += 1;
+            let id = format!("recovered-{}", run.state.carried.recovered_calls);
+            reply.calls.push(StreamedCall::whole(id, name, args));
+        }
     }
+    reply
 }
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
-
+    use super::super::stream::StreamedCall;
     use super::*;
 
     #[test]
@@ -161,28 +176,19 @@ mod tests {
             ))),
             text_buf: text.to_string(),
             think_blocks: Vec::new(),
-            tc_starts: HashMap::default(),
-            tc_args: HashMap::default(),
-            tc_order: Vec::new(),
-            tc_text_at: Vec::new(),
+            calls: Vec::new(),
             saw_done: false,
-            last_stream_usage: None,
             usage_reported: false,
             last_stop: None,
             usage_delta: model::Usage::default(),
-            thinking_cut: None,
-            thinking_repeat: None,
-            repeat_cut: None,
-            cut: None,
-            tc_ended: std::collections::HashSet::new(),
+            stop: None,
             first_token: None,
         };
         for (n, (at, name, args)) in calls.iter().enumerate() {
-            let id = format!("c{n}");
-            stream.tc_starts.insert(id.clone(), (*name).to_string());
-            stream.tc_args.insert(id.clone(), (*args).to_string());
-            stream.tc_order.push(id);
-            stream.tc_text_at.push(*at);
+            stream.calls.push(StreamedCall {
+                text_at: *at,
+                ..StreamedCall::whole(format!("c{n}"), (*name).to_string(), (*args).to_string())
+            });
         }
         stream
     }
@@ -197,20 +203,20 @@ mod tests {
                 (14, "C", r#"{"é": "ü"}"#),
             ],
         );
-        stream.restore_quoted_calls();
+        restore_quoted_calls(&mut stream);
         assert_eq!(
             stream.text_buf,
             "Quote `<function=A><parameter=k>v</parameter></function><function=B></function>` \
              and `<function=C><parameter=é>ü</parameter></function>` here, then é."
         );
-        assert!(stream.tc_order.is_empty() && stream.tc_starts.is_empty());
+        assert!(stream.calls.is_empty());
         assert!(stream.result.is_ok());
     }
 
     #[test]
     fn a_position_that_is_not_a_place_in_the_text_puts_the_call_at_the_end() {
         let mut stream = outcome("é", &[(99, "A", "")]);
-        stream.restore_quoted_calls();
+        restore_quoted_calls(&mut stream);
         assert_eq!(stream.text_buf, "é<function=A></function>");
     }
 }

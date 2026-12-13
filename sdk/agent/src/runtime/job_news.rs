@@ -2,15 +2,14 @@
 //! the model carries (`docs/design/tool-metadata.md`, "Jobs"): that a job
 //! ended while the model looked elsewhere, that the model is about to answer
 //! with one still running, and that a one-shot run ends with one. The job is
-//! the session's ([`JobBoard`]); the run only reads it.
+//! the session's ([`JobBoard`](capabilities_core::jobs::JobBoard)); the run only reads it.
 
 use std::fmt::Write as _;
-use std::sync::Arc;
 
-use capabilities_core::jobs::{Finished, JobBoard, JobInfo};
-use model::Usage;
+use capabilities_core::jobs::{Finished, JobInfo};
 
-use super::{Deps, Runner, TypedOutput};
+use super::open_run::OpenRun;
+use super::Deps;
 
 /// How many of its last lines a job that ended unreported is shown with.
 const TAIL_LINES: usize = 20;
@@ -92,64 +91,36 @@ pub(super) fn one_shot_end_text(job: &JobInfo) -> String {
     )
 }
 
-impl<D: Deps, O: TypedOutput> Runner<D, O> {
-    /// The session's job board, once it has had a job. A run with no
-    /// capabilities has none.
-    pub(super) fn job_board(
-        &self,
-        deps: &D,
-        step: u32,
-        usage: &Usage,
-        run_id: &str,
-    ) -> Option<Arc<JobBoard>> {
-        let context = self.hook_ctx(deps, step, usage, run_id)?;
-        JobBoard::existing(&context.session_state)
-    }
+/// Whether a job ended since the run's call memory last looked.
+pub(super) fn jobs_ended<D: Deps>(run: &mut OpenRun<'_, D>) -> bool {
+    run.job_board()
+        .is_some_and(|board| run.state.memory.jobs_ended(board.ended()))
+}
 
-    /// A one-shot run is over: the process ends with it, so a job still
-    /// running is stopped now, with what it ran and how long, and the
-    /// notice goes to the log and the trace. The model gave its answer
-    /// already, and its one hold for the job (`handle_terminal_text`) too.
-    pub(super) async fn end_one_shot_job(
-        &self,
-        deps: &D,
-        state: &super::run_state::RunState,
-        tx: &tokio::sync::mpsc::Sender<super::RunEvent<O>>,
-    ) {
-        let Some(board) = self.job_board(deps, state.iteration, &state.total_usage, &state.run_id)
-        else {
-            return;
-        };
-        if !board.is_one_shot() {
-            return;
-        }
-        let Some(job) = board.running() else {
-            return;
-        };
-        let text = one_shot_end_text(&job);
-        tracing::warn!(run_id = %state.run_id, job = job.id, "{text}");
-        board.stop().await;
-        let _ = tx
-            .send(super::RunEvent::Nudged {
-                kind: crate::NudgeKind::JobStopped,
-                text: Some(text),
-                calls: Vec::new(),
-            })
-            .await;
+/// A one-shot run is over: the process ends with it, so a job still
+/// running is stopped now, with what it ran and how long, and the
+/// notice goes to the log and the trace. The model gave its answer
+/// already, and its one hold for the job (`finish_text`) too.
+pub(super) async fn end_one_shot_job<D: Deps>(run: &OpenRun<'_, D>) {
+    let Some(board) = run.job_board() else {
+        return;
+    };
+    if !board.is_one_shot() {
+        return;
     }
-
-    /// Whether a job ended since `memory` last looked.
-    pub(super) fn jobs_ended(
-        &self,
-        deps: &D,
-        step: u32,
-        usage: &Usage,
-        run_id: &str,
-        memory: &mut super::call_memory::CallMemory,
-    ) -> bool {
-        self.job_board(deps, step, usage, run_id)
-            .is_some_and(|board| memory.jobs_ended(board.ended()))
-    }
+    let Some(job) = board.running() else {
+        return;
+    };
+    let text = one_shot_end_text(&job);
+    tracing::warn!(run_id = %run.state.run_id, job = job.id, "{text}");
+    board.stop().await;
+    run.events
+        .send(super::RunEvent::Nudged {
+            kind: crate::NudgeKind::JobStopped,
+            text: Some(text),
+            calls: Vec::new(),
+        })
+        .await;
 }
 
 #[cfg(test)]

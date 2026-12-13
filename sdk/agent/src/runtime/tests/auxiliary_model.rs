@@ -53,9 +53,14 @@ async fn the_capability_model_handle_scrubs_what_it_forwards() {
         .build()
         .expect("test agent has a model");
 
-    let ctx = agent
-        .hook_ctx(&CapabilityContext::detached(), 1, &Usage::default(), "run")
-        .expect("a production adapter yields a context");
+    let ctx = context::hook_ctx(
+        &agent.core,
+        &CapabilityContext::detached(),
+        1,
+        &Usage::default(),
+        "run",
+    )
+    .expect("a production adapter yields a context");
     let handle = ctx.model.expect("the run's model is on the context");
     assert_eq!(
         handle.protocol(),
@@ -139,7 +144,7 @@ async fn a_tool_handler_receives_the_run_enriched_context() {
     );
 
     agent
-        .run(CapabilityContext::detached(), "go", &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("go"))
         .await
         .expect("run succeeds");
 

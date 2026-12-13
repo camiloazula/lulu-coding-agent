@@ -13,15 +13,20 @@
 //! written for it from what the run recorded of the calls it made
 //! ([`CallMemory::done`]).
 
-use tokio::sync::mpsc;
+use std::ops::ControlFlow;
 
-use capabilities_core::history;
 use model::{Message, Part, Role, ToolChoice};
 
+use super::cut_reply::{split_whole_calls, CutKind};
+use super::ending::{Ending, LoopStep};
+use super::finish::log_incomplete;
 use super::incomplete::{IncompleteReason, TurnIncomplete};
-use super::run_state::RunState;
-use super::turn_history::TurnHistory;
-use super::{Deps, RunEvent, Runner, TypedOutput};
+use super::open_run::OpenRun;
+use super::reply::Reply;
+use super::request::build_assistant_message;
+use super::stream::StreamedCall;
+use super::turn_history::backfill_placeholder;
+use super::{Deps, RunEvent};
 
 /// How many requests the report may take: the one, and one more after a call
 /// it made anyway was held (or a retry the loop makes on its own, a thought
@@ -86,77 +91,83 @@ fn held_result(why: ReportFor) -> String {
 
 /// The results of the calls a model made after it was asked for its report:
 /// each held, none run.
-pub(super) fn held_results(calls: &[String], why: ReportFor) -> Message {
+pub(super) fn held_results(calls: &[StreamedCall], why: ReportFor) -> Message {
     let parts = calls
         .iter()
-        .map(|id| Part::ToolResult {
-            call_id: id.clone(),
+        .map(|call| Part::ToolResult {
+            call_id: call.id.clone(),
             content: super::tool_dispatch::error_result(held_result(why)).into(),
         })
         .collect();
     Message::new(Role::User, parts)
 }
 
-impl<D: Deps, O: TypedOutput> Runner<D, O> {
-    /// The turn is out of steps: log it and tell the model, with a message at
-    /// the end of the conversation. The history ends on a user message (the
-    /// tool results), which the instruction follows as the gathering notice
-    /// does.
-    pub(super) async fn begin_report(
-        &self,
-        state: &mut RunState,
-        history: &mut TurnHistory,
-        why: ReportFor,
-        tx: &mpsc::Sender<RunEvent<O>>,
-    ) {
-        tracing::warn!(
-            run_id = %state.run_id,
-            reason = why.reason().as_str(),
-            iterations = state.iteration,
-            max_iterations = self.max_iterations,
-            last_tool = %state.last_tool,
-            "the turn ran out of steps; asking the model for a report and holding further calls"
-        );
-        state.reporting = Some(why);
-        // The retry a recovering turn forced would ask for a call it may not make.
-        state.next_tool_choice = ToolChoice::Auto;
-        super::finish::nudge(
-            tx,
-            history,
-            crate::NudgeKind::FinalReport,
-            why.instruction(),
+/// Count the iteration and hold the turn to its limits. Hard ceiling: a
+/// model that keeps calling a failing tool would otherwise loop forever. The
+/// turn does not just end in an error with what it found thrown away: the
+/// model is asked, once, for a report, and any call it still makes is held.
+/// A report out of requests ends the run on the summary the run writes.
+pub(super) async fn check_iteration_budget<D: Deps>(
+    run: &mut OpenRun<'_, D>,
+) -> ControlFlow<LoopStep> {
+    let runner = run.runner;
+    let iteration_n = run.state.begin_iteration();
+    if run.state.report.reporting.is_none() && iteration_n > runner.max_iterations {
+        begin_report(
+            run,
+            ReportFor::IterationCap {
+                max: runner.max_iterations,
+            },
         )
         .await;
     }
-
-    /// No report came from the model (the request failed, or it kept calling
-    /// tools, or wrote nothing): write one from what the run recorded, show it
-    /// as the model's last words and end the turn incomplete.
-    pub(super) async fn end_with_summary(
-        &self,
-        state: &mut RunState,
-        history: &mut TurnHistory,
-        why: ReportFor,
-        tx: &mpsc::Sender<RunEvent<O>>,
-    ) {
-        tracing::warn!(
-            run_id = %state.run_id,
-            reason = why.reason().as_str(),
-            "no report came from the model; writing one from the calls it made"
-        );
-        let text = fallback_report(why, &state.memory.done());
-        let _ = tx.send(RunEvent::TextDelta(text.clone())).await;
-        history.push(Message::assistant_text(text));
-        let ending = TurnIncomplete {
-            reason: why.reason(),
-            promised: why.promised(),
-            recovery_spent: state.recovering,
-        };
-        state.terminal_history_event =
-            Some((history::HistoryKind::TurnIncomplete, ending.summary()));
-        self.end_incomplete(tx, &state.total_usage, &state.run_id, ending)
-            .await;
+    if let Some(why) = run.state.report.reporting {
+        if run.state.report.requests >= REPORT_REQUEST_LIMIT {
+            return ControlFlow::Break(LoopStep::End(end_with_summary(run, why).await));
+        }
+        run.state.report.requests += 1;
     }
+    ControlFlow::Continue(())
+}
+
+/// The turn is out of steps: log it and tell the model, with a message at
+/// the end of the conversation. The history ends on a user message (the
+/// tool results), which the instruction follows as the gathering notice
+/// does.
+pub(super) async fn begin_report<D: Deps>(run: &mut OpenRun<'_, D>, why: ReportFor) {
+    let state = &mut run.state;
+    tracing::warn!(
+        run_id = %state.run_id,
+        reason = why.reason().as_str(),
+        iterations = state.iteration,
+        max_iterations = run.runner.max_iterations,
+        last_tool = %state.last_tool,
+        "the turn ran out of steps; asking the model for a report and holding further calls"
+    );
+    state.report.reporting = Some(why);
+    // The retry a recovering turn forced would ask for a call it may not make.
+    state.request.tool_choice = ToolChoice::Auto;
+    super::finish::nudge(run, crate::NudgeKind::FinalReport, why.instruction()).await;
+}
+
+/// No report came from the model (the request failed, or it kept calling
+/// tools, or wrote nothing): write one from what the run recorded, show it
+/// as the model's last words and end the turn incomplete.
+pub(super) async fn end_with_summary<D: Deps>(run: &mut OpenRun<'_, D>, why: ReportFor) -> Ending {
+    tracing::warn!(
+        run_id = %run.state.run_id,
+        reason = why.reason().as_str(),
+        "no report came from the model; writing one from the calls it made"
+    );
+    let text = fallback_report(why, &run.state.memory.done());
+    run.events.send(RunEvent::TextDelta(text.clone())).await;
+    run.history.push(Message::assistant_text(text));
+    let ending = TurnIncomplete {
+        reason: why.reason(),
+        promised: why.promised(),
+        recovery_spent: run.state.recovering,
+    };
+    Ending::Incomplete(log_incomplete(run, ending))
 }
 
 /// The report the run writes when the model gives none: why the turn stopped
@@ -185,6 +196,72 @@ fn fallback_report(why: ReportFor, done: &[String]) -> String {
     text
 }
 
+/// The report the turn is asked for when it is out of steps: its text is
+/// the turn's last message and the turn ends incomplete. A call the model
+/// makes anyway is held and answered, and it is asked once more; a request
+/// that failed, or a reply that still has no text, ends the turn on the
+/// summary the run writes itself.
+pub(super) async fn take_report<D: Deps>(
+    run: &mut OpenRun<'_, D>,
+    why: ReportFor,
+    mut reply: Reply,
+) -> LoopStep {
+    // How the reply was cut while a call was being written, if it
+    // was (see `cut_reply`). It is read first so the report
+    // never takes a half-written call, or the text of a silenced
+    // stream, for what the model meant.
+    let cut_kind = reply.cut_kind();
+    // A cut reply keeps the calls that arrived whole (held, like
+    // any call after the report was asked for); the call it was
+    // writing is gone, not sent back with arguments it never
+    // finished. What it wrote of a report is not the report: a
+    // reply cut short has no end (the run writes the summary).
+    let cut_reply = reply.result.is_ok() && cut_kind.is_some();
+    if let (true, Some(kind)) = (cut_reply, &cut_kind) {
+        let looped = match kind {
+            CutKind::Looped { id } => Some(id.as_str()),
+            _ => None,
+        };
+        let (whole, lost) = split_whole_calls(run, &reply.calls, looped);
+        tracing::warn!(
+            run_id = %run.state.run_id,
+            step = run.state.iteration,
+            kept = whole.len(),
+            dropped = %lost.join(", "),
+            cut = ?kind,
+            "the report was cut while a tool call was being written"
+        );
+        reply.calls.retain(|call| whole.contains(&call.id));
+    }
+    if reply.result.is_ok() && !cut_reply && reply.calls.is_empty() && !reply.text.trim().is_empty()
+    {
+        run.history
+            .push(build_assistant_message(reply.thinking, reply.text, &[]));
+        let ending = TurnIncomplete {
+            reason: why.reason(),
+            promised: why.promised(),
+            recovery_spent: run.state.recovering,
+        };
+        return LoopStep::End(Ending::Incomplete(log_incomplete(run, ending)));
+    }
+    if reply.result.is_ok() && !reply.calls.is_empty() {
+        run.history.push(build_assistant_message(
+            reply.thinking,
+            reply.text,
+            &reply.calls,
+        ));
+        run.history.push(held_results(&reply.calls, why));
+        if run.state.report.requests < REPORT_REQUEST_LIMIT {
+            return LoopStep::Again;
+        }
+    } else if reply.result.is_ok() {
+        run.history
+            .push(build_assistant_message(reply.thinking, reply.text, &[]));
+        backfill_placeholder(&mut run.history);
+    }
+    LoopStep::End(end_with_summary(run, why).await)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -204,10 +281,8 @@ mod tests {
     /// call and runs nothing.
     #[test]
     fn a_held_call_is_answered_not_run() {
-        let message = held_results(
-            &["a".to_string(), "b".to_string()],
-            ReportFor::IterationCap { max: 3 },
-        );
+        let call = |id: &str| StreamedCall::whole(id.into(), "read".into(), "{}".into());
+        let message = held_results(&[call("a"), call("b")], ReportFor::IterationCap { max: 3 });
         let bodies: Vec<String> = message
             .parts
             .iter()
@@ -224,7 +299,7 @@ mod tests {
         );
         assert!(bodies[0].contains("was not run"));
         // The words fit a turn that ran out of refused repeats, not of steps.
-        let repeat = held_results(&["a".to_string()], ReportFor::RepeatLoop { streak: 3 });
+        let repeat = held_results(&[call("a")], ReportFor::RepeatLoop { streak: 3 });
         let Part::ToolResult { content, .. } = &repeat.parts[0] else {
             panic!("a result");
         };

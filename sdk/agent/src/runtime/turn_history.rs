@@ -4,6 +4,7 @@ use model::{Message, Part, Role};
 
 use super::poison::{self, Resolve};
 use super::request::{request_messages, shed_for_send};
+use super::stream::StreamedCall;
 
 /// Run-loop history with an immutable caller-supplied prefix and a mutable
 /// current-turn tail.
@@ -201,15 +202,15 @@ pub(super) fn backfill_placeholder(history: &mut TurnHistory) {
 /// ([`capabilities_core::error_envelope`]) of the words: the finish call's
 /// `ret_reason`, and for a sibling that it was skipped.
 pub(super) fn pair_superseded(
-    tc_order: &[String],
+    calls: &[StreamedCall],
     ret_id: &str,
     ret_reason: &str,
     finish_tool: &str,
 ) -> Message {
-    let parts: Vec<Part> = tc_order
+    let parts: Vec<Part> = calls
         .iter()
-        .map(|id| {
-            let content = if id == ret_id {
+        .map(|call| {
+            let content = if call.id == ret_id {
                 capabilities_core::error_envelope(ret_reason)
             } else {
                 // It never ran, so the repeat rule's "the result is the same"
@@ -220,7 +221,7 @@ pub(super) fn pair_superseded(
                 ))
             };
             Part::ToolResult {
-                call_id: id.clone(),
+                call_id: call.id.clone(),
                 content: content.into(),
             }
         })
@@ -250,7 +251,8 @@ mod tests {
     /// the finish call with the reason, each sibling as skipped.
     #[test]
     fn a_superseded_turn_answers_every_call_with_a_refusal_envelope() {
-        let calls = ["a".to_string(), "b".to_string()];
+        let call = |id: &str| StreamedCall::whole(id.into(), "read".into(), "{}".into());
+        let calls = [call("a"), call("b")];
         let paired = pair_superseded(
             &calls,
             "b",

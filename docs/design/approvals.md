@@ -87,7 +87,8 @@ run waits.
 
   **A rerouted read.** A `bash` line that only reads one regular file inside
   a workspace (`cat f`, `head -n 20 f`, `tail -n +5 f`, `sed -n '1,80p' f`) is
-  run by the run loop as the `read` of it (`shell_read::plain_read`,
+  run by the run loop as the `read` of it
+  (`capabilities_core::shell_read::plain_read`,
   [weak-model guards](weak-model-guards.md)), so the gate judges a `read` of
   the path (no question in Manual, as for the `bash` line before). A line outside this set, or a file beyond the workspace, a link,
   a very large file, a file that is not text, a path the sandbox hides, or a
@@ -375,9 +376,10 @@ is the user typing a command and runs ungated.
 ## As data
 
 With no provider, the context's default channel defers. The run ends
-`RunEnd::Deferred`, listing the calls. `Runner::resume` takes the caller's
-`CallDecision`s (approve, approve with edited arguments, deny with a reason)
-plus the history.
+`RunEnd::Deferred`, listing the calls. `RunRequest::resume` takes the
+caller's `CallDecision`s (approve, approve with edited arguments, deny with a
+reason) and `RunRequest::history` the history, and `Runner::run_request` runs
+it.
 
 - The deferred call carries what made the gate ask: `DeferredCall::risks` is
   the same findings an inline question shows (empty for a safe line, and for

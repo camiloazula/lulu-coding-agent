@@ -20,7 +20,7 @@ async fn lifecycle_hooks_fire_in_turn_order() {
             .expect("test agent has a model"),
     );
     let out = agent
-        .run(CapabilityContext::detached(), "go", &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("go"))
         .await
         .expect("run should succeed");
     assert_eq!(*out.output().expect("the run finished"), "final answer");
@@ -109,7 +109,10 @@ async fn capability_context_state_and_call_id_flow_into_tool() {
     );
 
     let ctx = CapabilityContext::detached();
-    agent.run(ctx, "go", &[]).await.expect("run succeeds");
+    agent
+        .run_request(ctx, RunRequest::prompt("go"))
+        .await
+        .expect("run succeeds");
     assert_eq!(
         seen.lock().expect("seen lock").clone(),
         Some(("from-before-turn".to_string(), "c1".to_string()))
@@ -138,7 +141,7 @@ async fn before_tool_deny_blocks_dispatch() {
             .expect("test agent has a model"),
     );
     let out = agent
-        .run(CapabilityContext::detached(), "go", &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("go"))
         .await
         .expect("run should succeed");
     assert_eq!(*out.output().expect("the run finished"), "after deny");
@@ -182,7 +185,7 @@ async fn writable_tool_denied_when_no_capability_authorizes() {
             .expect("test agent has a model"),
     );
     agent
-        .run(CapabilityContext::detached(), "go", &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("go"))
         .await
         .expect("run should succeed");
     assert!(
@@ -225,7 +228,7 @@ async fn writable_tool_denied_without_capability_context() {
 
     let deps = Arc::new(AtomicU32::new(0));
     let out = agent
-        .run(deps.clone(), "go", &[])
+        .run_request(deps.clone(), RunRequest::prompt("go"))
         .await
         .expect("run should succeed");
     assert_eq!(*out.output().expect("the run finished"), "done");
@@ -279,7 +282,7 @@ async fn read_only_tool_runs_without_capability_context() {
 
     let deps = Arc::new(AtomicU32::new(0));
     let out = agent
-        .run(deps.clone(), "go", &[])
+        .run_request(deps.clone(), RunRequest::prompt("go"))
         .await
         .expect("run should succeed");
     assert_eq!(*out.output().expect("the run finished"), "done");
@@ -309,7 +312,7 @@ async fn before_tool_can_rewrite_args() {
             .expect("test agent has a model"),
     );
     agent
-        .run(CapabilityContext::detached(), "go", &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("go"))
         .await
         .expect("run should succeed");
     let got = seen.lock().expect("seen lock").clone();
@@ -365,7 +368,7 @@ async fn after_tool_sees_the_calls_id() {
             .expect("test agent has a model"),
     );
     agent
-        .run(CapabilityContext::detached(), "go", &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("go"))
         .await
         .expect("run should succeed");
     assert_eq!(

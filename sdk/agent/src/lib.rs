@@ -33,17 +33,18 @@
 //! - Live progress arrives as [`RunEvent`]s on the optional sender. A run
 //!   error is the `Err` return, never an event.
 //!
-//! A deferred run is continued by [`Runner::resume`] (or
-//! `resume_with_events`) with one [`CallDecision`] per call (approve,
-//! approve with edited arguments, deny with a reason) and the deferred
-//! run's `messages`. The calls run against their original ids, through the
-//! same gates. A writable call defers only when a gate asks for a decision:
-//! load the permission capability, or with no gate authorizing it the call
-//! is denied instead. [`Message`], [`DeferredCall`], and [`CallDecision`]
-//! serialize, so all of this can cross a wire.
+//! A run is asked for with a [`RunRequest`] and [`Runner::run_request`]. A
+//! deferred run is continued by [`RunRequest::resume`] with one
+//! [`CallDecision`] per call (approve, approve with edited arguments, deny
+//! with a reason) and the deferred run's `messages`. The calls run against
+//! their original ids, through the same gates. A writable call defers only
+//! when a gate asks for a decision: load the permission capability, or with
+//! no gate authorizing it the call is denied instead. [`Message`],
+//! [`DeferredCall`], and [`CallDecision`] serialize, so all of this can cross
+//! a wire.
 //!
 //! ```no_run
-//! use agent::{Agent, CallDecision, Decision, Message, RunEnd, RunEvent};
+//! use agent::{Agent, CallDecision, Decision, Message, RunEnd, RunEvent, RunRequest};
 //!
 //! # async fn host() -> Result<(), Box<dyn std::error::Error>> {
 //! let bundle = Agent::builder()
@@ -58,9 +59,10 @@
 //!         let _ = event;
 //!     }
 //! });
+//! let request = RunRequest::prompt("add a README").history(&history);
 //! let run = bundle
 //!     .runner
-//!     .run_with_events(bundle.stateless_context(), "add a README", &history, Some(events))
+//!     .run_request(bundle.stateless_context(), request.events(events))
 //!     .await?;
 //!
 //! if let RunEnd::Deferred(calls) = &run.end {
@@ -73,9 +75,10 @@
 //!             decision: Decision::Approve,
 //!         })
 //!         .collect();
+//!     let request = RunRequest::resume(decisions).history(&run.messages);
 //!     let resumed = bundle
 //!         .runner
-//!         .resume(bundle.stateless_context(), decisions, &run.messages)
+//!         .run_request(bundle.stateless_context(), request)
 //!         .await?;
 //!     if let RunEnd::Output(text) = &resumed.end {
 //!         println!("{text}");
@@ -184,8 +187,8 @@ pub use model::{
 };
 pub use runtime::{
     first_line, AgentError, AgentResult, BrokenCall, CapabilitySet, Deps, IncompleteReason,
-    RequestEnding, RunEnd, RunEvent, Runner, RunnerBuildError, ShutdownBoundary, StreamBreak,
-    ThinkingRecovery, TurnIncomplete, TypedOutput,
+    RequestEnding, RunEnd, RunEvent, RunRequest, Runner, RunnerBuildError, ShutdownBoundary,
+    StreamBreak, ThinkingRecovery, TurnIncomplete, TypedOutput,
 };
 pub use status_report::{StatusReport, StatusRow};
 pub use stream_filter::StreamFilter;

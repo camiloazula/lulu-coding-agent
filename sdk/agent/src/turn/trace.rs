@@ -61,14 +61,19 @@
 //! and then it counts as the next request's. The trace has no way to tell
 //! without changing the stream, so it does not.
 
+mod caption;
 mod changes;
 mod facts;
 mod lanes;
 mod layout;
+mod log;
 mod nodes;
 mod record;
+mod record_body;
 mod saved;
 mod sent;
+mod sent_page;
+mod sent_store;
 mod summary;
 mod walk;
 
@@ -76,11 +81,11 @@ use std::time::{Instant, SystemTime};
 
 use model::{StopReason, ToolLabel, Usage};
 
+pub use caption::{
+    group_label, list_groups, Caption, Fact, FactTone, ListGroup, Share, CAPTION_FACTS,
+};
 pub use changes::{
     CallRef, Change, ContextAside, NudgeFacts, Rewrite, Setting, ShedFacts, ToolChange, Unplaced,
-};
-pub use facts::{
-    group_label, list_groups, Caption, Fact, FactTone, ListGroup, Share, CAPTION_FACTS,
 };
 pub use lanes::{Bar, Lanes, Tone, Track};
 use layout::Clock;
@@ -89,15 +94,13 @@ use nodes::{live, saved};
 use record::PartKind;
 pub(super) use record::TraceLog;
 pub(super) use sent::SentLedger;
-pub use sent::{
-    DiffSection, PageRead, PageTab, PromptFacts, RowFold, RowGroup, SentOrigin, SentPiece,
-    SentWith, KEPT_BYTES,
-};
+pub use sent::{PromptFacts, SentOrigin};
+pub use sent_page::{DiffSection, PageRead, PageTab, RowFold, RowGroup, SentPiece, SentWith};
+pub use sent_store::KEPT_BYTES;
 
-pub(in crate::turn) use saved::Restored;
-pub use saved::{
-    NotKept, RecordWriter, Recorded, ARGS_BYTES, PIECE_BYTES, RECORD_SCHEMA, TURN_MAX_BYTES,
-};
+pub(in crate::turn) use record_body::Restored;
+pub use record_body::{NotKept, Recorded, ARGS_BYTES, PIECE_BYTES, RECORD_SCHEMA, TURN_MAX_BYTES};
+pub use saved::RecordWriter;
 pub use summary::{Standing, TurnSummary};
 pub use walk::{stop_place, Opens, Stop};
 

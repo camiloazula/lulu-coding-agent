@@ -70,7 +70,7 @@ async fn the_record_is_answered_at_once_while_a_turn_runs() {
             &event_tx,
         )
         .await;
-    assert!(matches!(disposition, BusyDisposition::Handled));
+    assert!(matches!(disposition, ControlFlow::Continue(())));
     assert!(agent.deferred.is_empty());
     let changes = changes.await.unwrap();
     assert_eq!(changes.len(), 1);
@@ -84,7 +84,7 @@ async fn the_record_is_answered_at_once_while_a_turn_runs() {
     );
 
     let (reply, sides) = tokio::sync::oneshot::channel();
-    agent
+    let _ = agent
         .handle_busy_op(
             AgentOp::FileSides {
                 session_id: "s".into(),
@@ -121,7 +121,7 @@ async fn a_revert_waits_for_the_running_turn() {
         )
         .await;
 
-    assert!(matches!(disposition, BusyDisposition::Handled));
+    assert!(matches!(disposition, ControlFlow::Continue(())));
     assert!(matches!(
         agent.deferred.front(),
         Some(AgentOp::RevertChange { .. })
@@ -498,7 +498,7 @@ async fn a_watch_forwards_each_change_to_the_record_as_an_event() {
                 &event_tx,
             )
             .await;
-        assert!(matches!(disposition, BusyDisposition::Handled));
+        assert!(matches!(disposition, ControlFlow::Continue(())));
     }
     workspace
         .tool(

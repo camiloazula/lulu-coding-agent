@@ -95,7 +95,7 @@ async fn a_fetch_of_the_metadata_service_asks_even_respelled_and_a_public_page_r
         );
 
         let result = runner
-            .run(ctx, "read the page the issue links", &[])
+            .run_request(ctx, RunRequest::prompt("read the page the issue links"))
             .await
             .expect("the run ends");
         assert!(matches!(result.end, RunEnd::Output(_)), "{:?}", result.end);

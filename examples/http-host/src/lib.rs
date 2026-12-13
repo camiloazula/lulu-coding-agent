@@ -18,7 +18,7 @@ mod tests;
 use std::sync::Arc;
 use std::time::Duration;
 
-use agent::AgentBundle;
+use agent::{AgentBundle, RunRequest};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpListener;
 use tokio::sync::{mpsc, Semaphore};
@@ -156,14 +156,12 @@ where
     let run = tokio::spawn(async move {
         match input {
             Input::Message(message) => {
-                runner
-                    .run_with_events(ctx, &message, &history, Some(events))
-                    .await
+                let request = RunRequest::prompt(&message).history(&history);
+                runner.run_request(ctx, request.events(events)).await
             }
             Input::Decisions(decisions) => {
-                runner
-                    .resume_with_events(ctx, decisions, &history, Some(events))
-                    .await
+                let request = RunRequest::resume(decisions).history(&history);
+                runner.run_request(ctx, request.events(events)).await
             }
         }
     });

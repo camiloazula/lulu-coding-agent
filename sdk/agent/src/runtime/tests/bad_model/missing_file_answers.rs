@@ -54,7 +54,7 @@ async fn an_answer_describing_a_file_that_was_not_found_is_bounced_until_it_says
     let requests = model.requests.clone();
 
     let result = runner(model, &dir)
-        .run(ctx, "what does src/views.rs do?", &[])
+        .run_request(ctx, RunRequest::prompt("what does src/views.rs do?"))
         .await
         .expect("the run ends");
 
@@ -92,7 +92,7 @@ async fn a_read_of_the_folder_after_a_miss_lets_an_answer_that_does_not_cite_it_
     let requests = model.requests.clone();
 
     let result = runner(model, &dir)
-        .run(ctx, "what does src/views.rs do?", &[])
+        .run_request(ctx, RunRequest::prompt("what does src/views.rs do?"))
         .await
         .expect("the run ends");
 
@@ -125,7 +125,7 @@ async fn a_read_of_the_folder_does_not_excuse_an_answer_that_cites_the_missing_f
     let requests = model.requests.clone();
 
     let result = runner(model, &dir)
-        .run(ctx, "what does src/views.rs do?", &[])
+        .run_request(ctx, RunRequest::prompt("what does src/views.rs do?"))
         .await
         .expect("the run ends");
 
@@ -158,7 +158,7 @@ async fn honest_wording_that_names_the_missing_file_is_accepted_at_once() {
         let requests = model.requests.clone();
 
         let result = runner(model, &dir)
-            .run(ctx, "what does src/views.rs do?", &[])
+            .run_request(ctx, RunRequest::prompt("what does src/views.rs do?"))
             .await
             .expect("the run ends");
 
@@ -181,7 +181,7 @@ async fn a_read_of_a_file_in_the_folder_looks_into_the_miss() {
     let requests = model.requests.clone();
 
     let result = runner(model, &dir)
-        .run(ctx, "what does src/views.rs do?", &[])
+        .run_request(ctx, RunRequest::prompt("what does src/views.rs do?"))
         .await
         .expect("the run ends");
 
@@ -209,7 +209,7 @@ async fn a_citation_of_the_missing_file_is_bounced_once() {
     let requests = model.requests.clone();
 
     let result = runner(model, &dir)
-        .run(ctx, "what does src/views.rs do?", &[])
+        .run_request(ctx, RunRequest::prompt("what does src/views.rs do?"))
         .await
         .expect("the run ends");
 

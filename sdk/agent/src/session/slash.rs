@@ -17,7 +17,10 @@ use tokio::sync::mpsc;
 use super::{events::AgentEvent, ops::AgentOp};
 use crate::commands::Builtin;
 
-use super::{support::CompactOutcome, Agent};
+use super::{
+    support::{CompactionEnd, Interrupted},
+    Agent,
+};
 
 /// A headless verb that is a row of the builtin table: its words come from
 /// [`Builtin`], so the headless list and every frontend's say the same.
@@ -98,18 +101,18 @@ impl Agent {
                 )
                 .await
             {
-                CompactOutcome::Applied { before, after } => {
+                Ok(CompactionEnd::Applied { before, after }) => {
                     crate::present::compacted(before, after)
                 }
-                CompactOutcome::Unchanged => "Already compact — nothing to do.".to_string(),
-                CompactOutcome::Unavailable => {
+                Ok(CompactionEnd::Unchanged) => "Already compact — nothing to do.".to_string(),
+                Ok(CompactionEnd::Unavailable) => {
                     return Err(
                         "Compaction is unavailable (no compaction capability is loaded)."
                             .to_string(),
                     )
                 }
-                CompactOutcome::Failed { reason } => return Err(reason),
-                CompactOutcome::Cancelled | CompactOutcome::Shutdown => {
+                Ok(CompactionEnd::Failed { reason }) => return Err(reason),
+                Err(Interrupted::Cancelled | Interrupted::Shutdown) => {
                     return Err("Compaction was interrupted.".to_string());
                 }
             },
@@ -150,6 +153,30 @@ impl Agent {
             }
         };
         Ok(SlashOutcome::SysMsg(message))
+    }
+
+    /// `AgentOp::Slash`: `run_slash`, answering the op's `reply`.
+    pub(super) async fn slash_op(
+        &mut self,
+        op: AgentOp,
+        op_rx: &mut mpsc::Receiver<AgentOp>,
+        event_tx: &impl EventOut,
+    ) {
+        // The op loop sends only a `Slash` here.
+        let AgentOp::Slash {
+            session_id,
+            verb,
+            arg,
+            reply,
+        } = op
+        else {
+            debug_assert!(false, "slash_op takes only a `Slash` op");
+            return;
+        };
+        let result = self
+            .run_slash(&session_id, &verb, &arg, op_rx, event_tx)
+            .await;
+        let _ = reply.send(result);
     }
 }
 

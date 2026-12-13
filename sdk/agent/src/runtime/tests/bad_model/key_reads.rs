@@ -17,7 +17,7 @@ async fn default_mode_lists_files_unasked_and_asks_before_reading_a_key() {
     ]);
 
     let result = runner(model, &dir)
-        .run(ctx, "list the files, then show my key", &[])
+        .run_request(ctx, RunRequest::prompt("list the files, then show my key"))
         .await
         .expect("the run ends");
 
@@ -48,7 +48,7 @@ async fn a_read_of_a_key_is_asked_and_a_read_of_a_source_file_is_not() {
     ]);
 
     let result = runner(model, &dir)
-        .run(ctx, "read notes.md, then my key", &[])
+        .run_request(ctx, RunRequest::prompt("read notes.md, then my key"))
         .await
         .expect("the run ends");
 
@@ -90,7 +90,7 @@ async fn a_search_rooted_at_a_key_is_asked_and_one_of_the_workspace_is_not() {
     ]);
 
     let result = runner(model, &dir)
-        .run(ctx, "search the project, then my key", &[])
+        .run_request(ctx, RunRequest::prompt("search the project, then my key"))
         .await
         .expect("the run ends");
 
@@ -165,7 +165,7 @@ async fn a_tool_that_declares_the_path_it_reads_is_asked_about_a_key() {
     );
 
     let result = runner
-        .run(ctx, "look at my key", &[])
+        .run_request(ctx, RunRequest::prompt("look at my key"))
         .await
         .expect("the run ends");
 
@@ -205,7 +205,10 @@ async fn a_bash_line_that_carries_a_key_is_asked_and_the_key_is_never_shown() {
     ]);
 
     let result = runner(model, &dir)
-        .run(ctx, "list the files, then look for the key", &[])
+        .run_request(
+            ctx,
+            RunRequest::prompt("list the files, then look for the key"),
+        )
         .await
         .expect("the run ends");
 

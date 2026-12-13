@@ -72,7 +72,7 @@ async fn run(model: ScriptedModel) -> Run {
     let requests = model.requests.clone();
     let (tx, mut rx) = mpsc::channel(1024);
     let result = runner(model, &dir)
-        .run_with_events(ctx, "what is in the notes?", &[], Some(tx))
+        .run_request(ctx, RunRequest::prompt("what is in the notes?").events(tx))
         .await
         .expect("the run ends");
     let mut events = Vec::new();

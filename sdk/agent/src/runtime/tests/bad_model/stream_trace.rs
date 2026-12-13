@@ -157,7 +157,10 @@ async fn a_re_sent_request_spends_an_iteration_of_the_cap() {
         .expect("test agent has a model");
 
     let result = Arc::new(agent)
-        .run(CapabilityContext::detached(), "what is in notes.md?", &[])
+        .run_request(
+            CapabilityContext::detached(),
+            RunRequest::prompt("what is in notes.md?"),
+        )
         .await
         .expect("the cap ends the turn incomplete, not in an error");
 

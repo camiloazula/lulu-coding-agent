@@ -4,10 +4,9 @@
 //! words about the error. A reply the run sends again is never recorded in the
 //! conversation, so this is the only place it stays.
 
-use std::collections::HashMap;
-
 use serde::{Deserialize, Serialize};
 
+use super::stream::StreamedCall;
 use super::AgentError;
 
 /// The most bytes of a call's arguments kept (the record's bound for a
@@ -65,15 +64,10 @@ impl StreamBreak {
     /// What the stream held when it ended in `result`: `None` unless the
     /// stream broke during a tool call (`StreamErrorKind::Truncated`, or the
     /// server's `BrokenCall`).
-    /// `order` is the calls' ids in the order they began, `starts` their
-    /// names and `args` their arguments. Everything is redacted and bounded
-    /// here: the server's words and the model's arguments are both data.
-    pub(super) fn of(
-        result: &Result<(), AgentError>,
-        order: &[String],
-        starts: &HashMap<String, String>,
-        args: &HashMap<String, String>,
-    ) -> Option<Self> {
+    /// `calls` are the calls in the order they began. Everything is redacted
+    /// and bounded here: the server's words and the model's arguments are
+    /// both data.
+    pub(super) fn of(result: &Result<(), AgentError>, calls: &[StreamedCall]) -> Option<Self> {
         let Err(AgentError::Model(model::ModelError::Stream {
             kind: model::StreamErrorKind::Truncated | model::StreamErrorKind::BrokenCall,
             message,
@@ -83,19 +77,13 @@ impl StreamBreak {
         else {
             return None;
         };
-        Some(Self::held(code.as_deref(), message, order, starts, args))
+        Some(Self::held(code.as_deref(), message, calls))
     }
 
     /// What a stream that ended for `code` (the server's own word for it, or the
     /// run's when it stopped the stream) and `message` had delivered. Bounded
     /// and redacted as a server's own words are.
-    pub(super) fn held(
-        code: Option<&str>,
-        message: &str,
-        order: &[String],
-        starts: &HashMap<String, String>,
-        args: &HashMap<String, String>,
-    ) -> Self {
+    pub(super) fn held(code: Option<&str>, message: &str, calls: &[StreamedCall]) -> Self {
         let mut message = message.to_string();
         redaction::scrub_text(&mut message);
         if let Some((end, _)) = message.char_indices().nth(MESSAGE_CHARS) {
@@ -105,15 +93,12 @@ impl StreamBreak {
         Self {
             code: code.map(|code| scrubbed(code, CODE_BYTES)),
             message,
-            calls: order
+            calls: calls
                 .iter()
-                .filter_map(|id| {
-                    let arguments = args.get(id).map_or("", String::as_str);
-                    Some(BrokenCall {
-                        name: scrubbed(starts.get(id)?, NAME_BYTES),
-                        args: scrubbed(arguments, ARGS_BYTES),
-                        bytes: arguments.len(),
-                    })
+                .map(|call| BrokenCall {
+                    name: scrubbed(&call.name, NAME_BYTES),
+                    args: scrubbed(&call.args, ARGS_BYTES),
+                    bytes: call.args.len(),
                 })
                 .take(CALLS)
                 .collect(),
@@ -126,6 +111,10 @@ mod tests {
     #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
+    fn call(id: &str, name: &str, args: &str) -> StreamedCall {
+        StreamedCall::whole(id.into(), name.into(), args.into())
+    }
+
     fn truncated(message: &str, code: Option<&str>) -> Result<(), AgentError> {
         Err(AgentError::Model(
             model::ModelError::stream(model::StreamErrorKind::Truncated, message, true)
@@ -135,19 +124,12 @@ mod tests {
 
     #[test]
     fn only_a_truncated_stream_holds_a_break() {
-        let order = vec!["a".to_string(), "b".to_string()];
-        let starts = HashMap::from([
-            ("a".to_string(), "NAME".to_string()),
-            ("b".to_string(), "read".to_string()),
-        ]);
-        let args = HashMap::from([("a".to_string(), r#"{"KEY": "VALUE"}"#.to_string())]);
-        let held = StreamBreak::of(
-            &truncated("broke", Some("invalid_tool_call")),
-            &order,
-            &starts,
-            &args,
-        )
-        .expect("a break");
+        let calls = [
+            call("a", "NAME", r#"{"KEY": "VALUE"}"#),
+            call("b", "read", ""),
+        ];
+        let held = StreamBreak::of(&truncated("broke", Some("invalid_tool_call")), &calls)
+            .expect("a break");
         assert_eq!(held.code.as_deref(), Some("invalid_tool_call"));
         assert_eq!(held.message, "broke");
         assert_eq!(held.calls.len(), 2);
@@ -161,16 +143,14 @@ mod tests {
             "gone",
             false,
         )));
-        assert_eq!(StreamBreak::of(&provider, &order, &starts, &args), None);
-        assert_eq!(StreamBreak::of(&Ok(()), &order, &starts, &args), None);
+        assert_eq!(StreamBreak::of(&provider, &calls), None);
+        assert_eq!(StreamBreak::of(&Ok(()), &calls), None);
     }
 
     #[test]
     fn long_arguments_are_cut_on_a_character_and_counted_whole() {
-        let order = vec!["a".to_string()];
-        let starts = HashMap::from([("a".to_string(), "write".to_string())]);
-        let args = HashMap::from([("a".to_string(), "é".repeat(ARGS_BYTES))]);
-        let held = StreamBreak::of(&truncated("broke", None), &order, &starts, &args).unwrap();
+        let calls = [call("a", "write", &"é".repeat(ARGS_BYTES))];
+        let held = StreamBreak::of(&truncated("broke", None), &calls).unwrap();
         assert!(held.calls[0].args.len() <= ARGS_BYTES);
         assert!(held.calls[0].args.chars().all(|c| c == 'é'));
         assert_eq!(held.calls[0].bytes, ARGS_BYTES * 2);
@@ -182,14 +162,14 @@ mod tests {
     #[test]
     fn what_a_break_keeps_is_redacted_and_bounded() {
         let key = format!("sk-proj-{}", "A1b2C3d4".repeat(6));
-        let order = vec!["a".to_string()];
-        let starts = HashMap::from([("a".to_string(), format!("{key}{}", "n".repeat(500)))]);
-        let args = HashMap::from([("a".to_string(), format!(r#"{{"token": "{key}"}}"#))]);
+        let calls = [call(
+            "a",
+            &format!("{key}{}", "n".repeat(500)),
+            &format!(r#"{{"token": "{key}"}}"#),
+        )];
         let held = StreamBreak::of(
             &truncated(&format!("bad call with {key}"), Some(&format!("{key}code"))),
-            &order,
-            &starts,
-            &args,
+            &calls,
         )
         .unwrap();
         let kept = serde_json::to_string(&held).unwrap();
@@ -197,7 +177,7 @@ mod tests {
         assert!(held.calls[0].name.len() <= NAME_BYTES);
         assert!(held.code.as_deref().unwrap().len() <= CODE_BYTES);
         let long = "c".repeat(1000);
-        let held = StreamBreak::of(&truncated("m", Some(&long)), &order, &starts, &args).unwrap();
+        let held = StreamBreak::of(&truncated("m", Some(&long)), &calls).unwrap();
         assert_eq!(held.code.unwrap().len(), CODE_BYTES);
     }
 }

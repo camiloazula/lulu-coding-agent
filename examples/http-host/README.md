@@ -169,6 +169,6 @@ This is an example, not a server to deploy.
 - **Hand-written HTTP.** The HTTP layer (`src/http.rs`) is just enough to
   show the flow; a real host would use a server library. The part worth
   reading is `src/lib.rs`: one `AgentBundle`, a fresh
-  `AgentBundle::stateless_context` per run, `Runner::run_with_events` or
-  `Runner::resume_with_events`, and the `AgentResult` turned into the
-  terminal frame.
+  `AgentBundle::stateless_context` per run, `Runner::run_request` with a
+  `RunRequest::prompt` or `RunRequest::resume`, and the `AgentResult`
+  turned into the terminal frame.

@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use agent::{CapabilitySet, RunEnd, RunEvent, Runner};
+use agent::{CapabilitySet, RunEnd, RunEvent, RunRequest, Runner};
 use capabilities_core::plugin_wire::SessionSource;
 use capabilities_core::{Capability, CapabilityContext, CapabilityResources};
 use capability_io::LocalIo;
@@ -321,7 +321,7 @@ async fn a_plugin_denies_bash_and_the_model_is_shown_the_reason() {
 
     let result = fx
         .runner(model, vec![], &fx.capability())
-        .run(fx.context(), "run it", &[])
+        .run_request(fx.context(), RunRequest::prompt("run it"))
         .await
         .unwrap();
 
@@ -425,7 +425,7 @@ async fn a_matcher_decides_which_tools_a_plugin_is_asked_about() {
     ]);
 
     fx.runner(model, vec![], &fx.capability())
-        .run(fx.context(), "run it", &[])
+        .run_request(fx.context(), RunRequest::prompt("run it"))
         .await
         .unwrap();
 
@@ -450,7 +450,7 @@ async fn a_hook_on_bash_alone_keeps_a_file_read_a_shell_line() {
     let requests = model.requests.clone();
 
     fx.runner(model, vec![], &fx.capability())
-        .run(fx.context(), "read it", &[])
+        .run_request(fx.context(), RunRequest::prompt("read it"))
         .await
         .unwrap();
 
@@ -480,7 +480,7 @@ async fn a_hook_on_bash_and_read_leaves_the_reroute_on() {
     let requests = model.requests.clone();
 
     fx.runner(model, vec![], &fx.capability())
-        .run(fx.context(), "read it", &[])
+        .run_request(fx.context(), RunRequest::prompt("read it"))
         .await
         .unwrap();
 
@@ -518,7 +518,7 @@ async fn a_plugin_rewrites_a_writes_path_and_after_tool_sees_the_effective_argum
 
     let (events, mut seen) = tokio::sync::mpsc::channel(64);
     fx.runner(model, vec![], &fx.capability())
-        .run_with_events(fx.context(), "write it", &[], Some(events))
+        .run_request(fx.context(), RunRequest::prompt("write it").events(events))
         .await
         .unwrap();
 
@@ -587,7 +587,7 @@ async fn a_plugin_that_rewrites_again_in_the_second_pass_is_denied() {
     let requests = model.requests.clone();
 
     fx.runner(model, vec![], &fx.capability())
-        .run(fx.context(), "write it", &[])
+        .run_request(fx.context(), RunRequest::prompt("write it"))
         .await
         .unwrap();
 
@@ -618,7 +618,7 @@ async fn a_timed_out_gate_denies_even_a_read() {
 
     let started = Instant::now();
     fx.runner(model, vec![], &fx.capability())
-        .run(fx.context(), "read it", &[])
+        .run_request(fx.context(), RunRequest::prompt("read it"))
         .await
         .unwrap();
 
@@ -651,7 +651,7 @@ async fn a_refused_gate_denies_every_call_naming_the_plugin() {
     let requests = model.requests.clone();
 
     fx.runner(model, vec![], &fx.capability())
-        .run(fx.context(), "read it", &[])
+        .run_request(fx.context(), RunRequest::prompt("read it"))
         .await
         .unwrap();
 
@@ -680,7 +680,7 @@ async fn an_untrusted_project_plugin_runs_nothing() {
     let requests = model.requests.clone();
 
     fx.runner(model, vec![], &fx.capability())
-        .run(fx.context(), "read it", &[])
+        .run_request(fx.context(), RunRequest::prompt("read it"))
         .await
         .unwrap();
 
@@ -719,7 +719,7 @@ async fn one_plugin_denying_every_writable_tool_refuses_every_write_and_complete
 
     let result = fx
         .runner(model, vec![], &fx.capability())
-        .run(fx.context(), "go", &[])
+        .run_request(fx.context(), RunRequest::prompt("go"))
         .await
         .unwrap();
 
@@ -766,7 +766,7 @@ async fn a_plugins_system_context_follows_the_workspace_contexts() {
         vec![capability_workspace_context::register()],
         &fx.capability(),
     )
-    .run(fx.context(), "hello", &[])
+    .run_request(fx.context(), RunRequest::prompt("hello"))
     .await
     .unwrap();
 
@@ -791,7 +791,7 @@ async fn a_plugin_can_drop_a_tool_from_one_request() {
     let requests = model.requests.clone();
 
     fx.runner(model, vec![], &fx.capability())
-        .run(fx.context(), "hello", &[])
+        .run_request(fx.context(), RunRequest::prompt("hello"))
         .await
         .unwrap();
 
@@ -823,7 +823,7 @@ async fn the_second_plugin_to_edit_a_result_sees_the_first_ones_edit() {
     let requests = model.requests.clone();
 
     fx.runner(model, vec![], &fx.capability())
-        .run(fx.context(), "read it", &[])
+        .run_request(fx.context(), RunRequest::prompt("read it"))
         .await
         .unwrap();
 
@@ -850,7 +850,7 @@ async fn a_before_finish_retry_stops_at_the_run_loops_budget() {
 
     let result = fx
         .runner(model, vec![], &fx.capability())
-        .run(fx.context(), "go", &[])
+        .run_request(fx.context(), RunRequest::prompt("go"))
         .await
         .unwrap();
 
@@ -872,7 +872,7 @@ async fn a_before_turn_abort_ends_the_turn() {
 
     let result = fx
         .runner(model, vec![], &fx.capability())
-        .run(fx.context(), "go", &[])
+        .run_request(fx.context(), RunRequest::prompt("go"))
         .await;
 
     let Err(error) = result else {
@@ -903,7 +903,10 @@ async fn an_async_after_turn_hook_never_delays_the_turn_and_is_gone_after_shutdo
     let runner = fx.runner(model, vec![], &plugins);
 
     let started = Instant::now();
-    let result = runner.run(fx.context(), "go", &[]).await.unwrap();
+    let result = runner
+        .run_request(fx.context(), RunRequest::prompt("go"))
+        .await
+        .unwrap();
     assert_eq!(result.end, RunEnd::Output("one".into()));
     assert!(
         started.elapsed() < Duration::from_secs(10),
@@ -927,7 +930,10 @@ async fn an_async_after_turn_hook_never_delays_the_turn_and_is_gone_after_shutdo
 
     // Nothing starts after it.
     std::fs::remove_file(&pid_file).unwrap();
-    runner.run(fx.context(), "again", &[]).await.unwrap();
+    runner
+        .run_request(fx.context(), RunRequest::prompt("again"))
+        .await
+        .unwrap();
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(!pid_file.exists(), "an async hook started after shutdown");
 }
@@ -942,7 +948,7 @@ async fn a_synchronous_after_turn_hook_runs_once_per_turn() {
     let model = ScriptedModel::new(vec![text("one")]);
 
     fx.runner(model, vec![], &fx.capability())
-        .run(fx.context(), "go", &[])
+        .run_request(fx.context(), RunRequest::prompt("go"))
         .await
         .unwrap();
 
@@ -1008,7 +1014,7 @@ async fn a_capability_configured_after_its_shutdown_opens_again() {
     plugins.configure(&config::Config::default());
     let model = ScriptedModel::new(vec![text("one")]);
     fx.runner(model, vec![], &plugins)
-        .run(fx.context(), "go", &[])
+        .run_request(fx.context(), RunRequest::prompt("go"))
         .await
         .unwrap();
     set.shutdown(agent::ShutdownBoundary::AgentShutdown).await;
@@ -1077,7 +1083,7 @@ async fn after_finish_plugins_tidy_the_answer_in_folder_order() {
 
     let result = fx
         .runner(model, vec![], &fx.capability())
-        .run(fx.context(), "go", &[])
+        .run_request(fx.context(), RunRequest::prompt("go"))
         .await
         .unwrap();
 
@@ -1107,7 +1113,7 @@ async fn a_failed_edit_hook_changes_nothing_and_a_failed_before_turn_aborts() {
 
     let result = fx
         .runner(model, vec![], &fx.capability())
-        .run(fx.context(), "read it", &[])
+        .run_request(fx.context(), RunRequest::prompt("read it"))
         .await
         .unwrap();
 
@@ -1120,7 +1126,7 @@ async fn a_failed_edit_hook_changes_nothing_and_a_failed_before_turn_aborts() {
     let model = ScriptedModel::new(vec![text("never")]);
     let Err(error) = fx
         .runner(model, vec![], &fx.capability())
-        .run(fx.context(), "go", &[])
+        .run_request(fx.context(), RunRequest::prompt("go"))
         .await
     else {
         panic!("a failed before_turn must end the turn");
@@ -1148,7 +1154,7 @@ async fn the_egress_gate_denies_and_cannot_rewrite() {
     ]);
     let requests = model.requests.clone();
     fx.runner(model, vec![], &fx.capability())
-        .run(fx.context(), "read it", &[])
+        .run_request(fx.context(), RunRequest::prompt("read it"))
         .await
         .unwrap();
     let results = tool_results(&requests.lock().unwrap());
@@ -1173,7 +1179,7 @@ async fn the_egress_gate_denies_and_cannot_rewrite() {
     ]);
     let requests = model.requests.clone();
     fx.runner(model, vec![], &fx.capability())
-        .run(fx.context(), "write it", &[])
+        .run_request(fx.context(), RunRequest::prompt("write it"))
         .await
         .unwrap();
     let results = tool_results(&requests.lock().unwrap());
@@ -1202,7 +1208,7 @@ async fn a_plugins_reason_is_cleaned_and_cut_before_the_model_sees_it() {
     ]);
     let requests = model.requests.clone();
     fx.runner(model, vec![], &fx.capability())
-        .run(fx.context(), "go", &[])
+        .run_request(fx.context(), RunRequest::prompt("go"))
         .await
         .unwrap();
     let results = tool_results(&requests.lock().unwrap());
@@ -1223,7 +1229,7 @@ async fn a_plugins_reason_is_cleaned_and_cut_before_the_model_sees_it() {
     );
     let Err(error) = fx
         .runner(ScriptedModel::new(vec![]), vec![], &fx.capability())
-        .run(fx.context(), "go", &[])
+        .run_request(fx.context(), RunRequest::prompt("go"))
         .await
     else {
         panic!("the turn must not run");
@@ -1244,7 +1250,7 @@ async fn a_plugins_reason_is_cleaned_and_cut_before_the_model_sees_it() {
     let model = ScriptedModel::new(vec![text("a"), text("b"), text("c"), text("d")]);
     let requests = model.requests.clone();
     fx.runner(model, vec![], &fx.capability())
-        .run(fx.context(), "go", &[])
+        .run_request(fx.context(), RunRequest::prompt("go"))
         .await
         .unwrap();
     let feedback: Vec<String> = requests
@@ -1391,7 +1397,7 @@ async fn hook_words(fx: &Fx, plugins: &[(&str, Value)]) -> Vec<Option<String>> {
     let mut ctx = fx.context();
     ctx.hook_status = Some(status);
     fx.runner(model, vec![], &fx.capability())
-        .run(ctx, "run it", &[])
+        .run_request(ctx, RunRequest::prompt("run it"))
         .await
         .unwrap();
     let mut seen = Vec::new();

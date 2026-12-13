@@ -42,19 +42,33 @@ The seam to understand first is **agent -> capabilities**.
   - `session.rs` - the session layer and the type frontends talk to.
     `agent::Agent` takes `AgentOp`s in and emits `AgentEvent`s out: the op
     queue in front of one bundle (cancel, inline approvals, model switching,
-    shutdown). It holds no session and no conversation: every op that touches
-    a conversation names it by session id, and the bundle derives that
-    session's capability context from the id (`AgentBundle::session_context`)
-    and loads and saves its transcript.
+    shutdown). Its op loop (`serve`) takes one op at a time (`next_op`) and
+    serves it in `handle_op`, which calls one method for each op; an op that
+    arrives while a turn, a compaction, a revert or a shell run waits is
+    answered by `handle_busy_op`, and `Cancel`, `CancelDenied`, `NewSession` and
+    `Shutdown` stop that work as an `Interrupted`. It holds no session and no
+    conversation: every op that touches a conversation names it by session id,
+    and the bundle derives that session's capability context from the id
+    (`AgentBundle::session_context`) and loads and saves its transcript.
   - `conversation.rs` - the bundle's conversation layer: it loads a session's
     transcript, runs a turn over it (`AgentBundle::run_turn`), records the
     durable pair (`record_turn`, `save_turn`), measures the context gauge, and
     prepares compaction passes.
-  - `bundle.rs` - assembles the runner and the capabilities into an
-    `AgentBundle`.
-  - `runtime.rs` - the run loop: `Runner`/`RunnerBuilder` plus `run_loop` (turn
-    loop, tool dispatch, structured-output repair), streaming `RunEvent`s.
-    `Runner::resume` continues a deferred run.
+  - `bundle.rs` - the `AgentBundle`: the runner and the capabilities, as
+    `bundle/build.rs` assembles them (`build_agent`).
+  - `runtime.rs` - the run loop: `Runner`/`RunnerBuilder`, and
+    `run_loop::drive`, which takes one run from its start to its end,
+    streaming `RunEvent`s. `open` starts the run (an `OpenRun`, which holds
+    the run's state and its event sink); each iteration is
+    `iteration_stages`, its stages in order (the iteration budget, the request,
+    a thinking stop, an overflow, the final report, a reply cut at the
+    length limit, a truncated stream, a stream error, a call written as
+    text, then a text answer, a finish call or a tool batch), each going on
+    to the next or leaving the loop with a `LoopStep`; and `close` turns the
+    run's `Ending` into its terminal events, its journal line and its
+    result.
+    `Runner::run_request` runs a `RunRequest`; with `RunRequest::resume` it
+    continues a deferred run.
 
   Beside the layers sit the operations every frontend shares, with no screen
   in them, so the terminal and the app consume one copy (a client keeps how a
@@ -327,7 +341,10 @@ guard release first, then a version bump here.
   back (`lulu_sdk::boot::write_capability_defaults`).
 - **The structured-output path** (`Runner<D, O>`, `_return_output` and the
   repair ladder) has only tests using it today. It is foundation, not dead
-  code.
+  code. The run loop does not carry `O`: an `OutputSpec` holds what it needs
+  of it (a structured run's finish tool and the check of an answer), the
+  output travels through the loop as JSON, and the caller's event sink
+  decodes it as an `O` at the edge.
 
 ## Types and providers
 

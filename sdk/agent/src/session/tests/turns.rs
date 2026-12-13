@@ -369,7 +369,7 @@ async fn chat_turn_persists_expanded_at_file_text() {
         )
         .await;
 
-    assert!(matches!(flow, TurnFlow::Continue));
+    assert!(matches!(flow, ControlFlow::Continue(())));
     let saved = store.load_transcript(id).await.unwrap();
     let persisted_user = saved[0].text_content();
     assert!(persisted_user.contains("[file: note.txt]"));

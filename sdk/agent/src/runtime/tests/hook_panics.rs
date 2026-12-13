@@ -96,7 +96,7 @@ async fn panicking_non_gate_hooks_are_isolated_turn_completes() {
                 .expect("test agent has a model"),
         );
         let out = agent
-            .run(CapabilityContext::detached(), "go", &[])
+            .run_request(CapabilityContext::detached(), RunRequest::prompt("go"))
             .await
             .unwrap_or_else(|e| panic!("hook `{at}` panic must not fail the turn: {e:?}"));
         assert_eq!(
@@ -119,7 +119,9 @@ async fn panicking_before_turn_aborts_turn_before_model() {
             .build()
             .expect("test agent has a model"),
     );
-    let res = agent.run(CapabilityContext::detached(), "go", &[]).await;
+    let res = agent
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("go"))
+        .await;
     assert!(res.is_err(), "a panicking before_turn must abort the turn");
     assert_eq!(
         calls.load(HookOrdering::SeqCst),
@@ -159,7 +161,7 @@ async fn panicking_before_tool_denies_writable_tool() {
             .expect("test agent has a model"),
     );
     agent
-        .run(CapabilityContext::detached(), "go", &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("go"))
         .await
         .expect("turn completes");
     assert!(
@@ -191,7 +193,7 @@ async fn a_panicking_gate_denies_even_a_read_only_tool_and_says_so() {
                 .expect("test agent has a model"),
         );
         agent
-            .run(CapabilityContext::detached(), "go", &[])
+            .run_request(CapabilityContext::detached(), RunRequest::prompt("go"))
             .await
             .expect("turn completes");
         assert!(
@@ -210,7 +212,7 @@ async fn a_panicking_gate_denies_even_a_read_only_tool_and_says_so() {
                 )
                 .await;
             assert!(
-                matches!(&outcome, GateOutcome::Denied(reason, ..)
+                matches!(&outcome, GateOutcome::Denied { reason, .. }
                     if reason.contains("gate failed") && reason.contains(at)),
                 "`{at}` read_only={read_only}: {outcome:?}"
             );
@@ -283,7 +285,7 @@ async fn a_panic_the_dispatcher_catches_is_handled_when_it_is_raised() {
             .expect("test agent has a model"),
     );
     agent
-        .run(CapabilityContext::detached(), "go", &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("go"))
         .await
         .expect("the turn completes");
 

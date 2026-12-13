@@ -46,7 +46,7 @@ async fn the_same_poll_returning_the_same_body_with_no_change_gets_the_nudge() {
     );
 
     let result = agent
-        .run(CapabilityContext::detached(), "poll", &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("poll"))
         .await
         .expect("the run ends");
     assert_eq!(result.output().map(String::as_str), Some("done"));
@@ -113,7 +113,7 @@ async fn the_same_failing_result_after_a_change_keeps_its_code_and_gets_a_note()
             .expect("test agent has a model"),
     );
     agent
-        .run(CapabilityContext::detached(), "fix it", &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("fix it"))
         .await
         .expect("the run ends");
     let requests = requests.lock().unwrap();
@@ -174,7 +174,7 @@ async fn a_poll_whose_body_changed_is_delivered_whole() {
             .expect("test agent has a model"),
     );
     agent
-        .run(CapabilityContext::detached(), "poll", &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("poll"))
         .await
         .expect("the run ends");
     let requests = requests.lock().unwrap();
@@ -222,7 +222,7 @@ async fn a_line_that_only_prints_does_not_wipe_the_work_ledger() {
                 .expect("test agent has a model"),
         );
         agent
-            .run(CapabilityContext::detached(), "go", &[])
+            .run_request(CapabilityContext::detached(), RunRequest::prompt("go"))
             .await
             .expect("the run ends");
         let requests = requests.lock().unwrap();

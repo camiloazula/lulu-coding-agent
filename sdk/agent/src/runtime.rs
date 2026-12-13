@@ -10,8 +10,10 @@
 //! [`Runner`] is generic over an output type `O`. Production builds only ever
 //! instantiate `Runner<CapabilityContext, String>` (free text), so the
 //! structured-output machinery — the synthetic `_return_output` finish tool
-//! (built by `return_output_tool`), the `use_structured` branch in the
-//! run loop, the terminal decode + [`model::coerce_loose_args`] coercion, and
+//! and the check of an answer (both in `OutputSpec`, worked out once per
+//! run), its decode where the events leave the loop (`Events`), the
+//! structured branch of the run loop, the
+//! [`model::coerce_loose_args`] coercion, and
 //! the repair ladder ([`RunnerBuilder::max_repair_attempts`]) — is exercised
 //! today only by this module's unit tests. It is **kept deliberately** as the
 //! runtime foundation for typed model output (the project's structured-I/O
@@ -30,40 +32,54 @@ mod args_repeat;
 mod bounce;
 mod bounds;
 mod builder;
+mod call_guards;
 mod call_memory;
 mod capability_set;
 mod context;
 mod cut_reply;
+mod ending;
+mod event_sink;
 pub(crate) mod exact_count;
 mod final_report;
 mod finish;
 mod gathering;
+mod hook_guard;
 mod in_turn_compaction;
 mod incomplete;
 mod iteration;
 mod job_news;
 mod lifecycle;
+mod open_run;
+mod output_spec;
 mod poison;
 mod polling;
 mod print_only;
 mod progress_scrub;
 mod quoted_call;
 mod repetition;
+mod reply;
 mod request;
 mod request_cycle;
 mod resume;
 mod run_loop;
+mod run_request;
 mod run_state;
 mod sent;
 mod shed_report;
+mod shell_read;
+mod shutdown_boundary;
 mod stream;
 mod stream_break;
 mod stream_watch;
+mod text_finish;
+mod thinking_stop;
+mod tool_batch;
 mod tool_calls;
 mod tool_dispatch;
 mod tool_gate;
 mod tool_recovery;
 mod tool_result;
+mod truncated;
 mod turn_history;
 mod turn_start;
 mod work_ledger;
@@ -346,6 +362,61 @@ pub enum RunEvent<O> {
     Error(AgentError),
 }
 
+impl<O> RunEvent<O> {
+    /// This event with its final output, if it carries one, replaced by what
+    /// `decode` makes of it: the run loop's events carry the output as JSON,
+    /// and the caller's sink decodes it. Every other event is the same.
+    fn with_output<P>(self, decode: impl FnOnce(O) -> RunEvent<P>) -> RunEvent<P> {
+        /// Matches `$event` with one arm per variant and no wildcard, so the
+        /// compiler still rejects a variant left out: `FinalOutput` goes to
+        /// `$decode`, and each variant listed is rebuilt as it is, field for
+        /// field.
+        macro_rules! rebuild {
+            (
+                $event:expr, $decode:expr;
+                $($variant:ident $(($value:ident))? $({ $($field:ident),* })?),* $(,)?
+            ) => {
+                match $event {
+                    Self::FinalOutput(output) => $decode(output),
+                    $(Self::$variant $(($value))? $({ $($field),* })? => {
+                        RunEvent::$variant $(($value))? $({ $($field),* })?
+                    })*
+                }
+            };
+        }
+        rebuild!(self, decode;
+            TextDelta(value),
+            ThinkingDelta(value),
+            ToolStart { name, label, args, call_id },
+            ToolArgsRewritten { call_id, label, args },
+            ToolCalling { verb },
+            StreamQuiet { quiet_ms },
+            HookRunning { label },
+            ToolProgress { call_id, chunk, spent },
+            ToolEnd { call_id, result, held },
+            FinishRejected { capability, reason, draft_bytes },
+            TurnIncomplete(value),
+            Deferred(value),
+            RequestStart { n, model, sent },
+            RequestEnd {
+                n, ending, usage, cache_reported, usage_reported, first_token_ms, stop, broke
+            },
+            UsageUpdate { input, output },
+            RequestCounted { tokens, window, split },
+            PromptCut { expected, reported },
+            ThinkingCut { thought, limit, recovery },
+            ThinkingRepeat { thought, looped, recovery },
+            RepeatCut { dropped, bytes },
+            Compacting,
+            Compacted { before, after, summary },
+            Nudged { kind, text, calls },
+            Shed { n, results, tokens, calls },
+            Done { usage },
+            Error(value),
+        )
+    }
+}
+
 /// How a request's stream ended ([`RunEvent::RequestEnd`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -576,9 +647,9 @@ pub enum RunEnd<O> {
     /// The model finished with this output.
     Output(O),
     /// The run stopped on tool calls that need the caller's decision. Answer
-    /// them with [`Runner::resume`], passing this run's
-    /// [`AgentResult::messages`] as the history: the unanswered tool calls at
-    /// its end are exactly these.
+    /// them with a [`RunRequest::resume`] over this run's
+    /// [`AgentResult::messages`], given to [`Runner::run_request`]: the
+    /// unanswered tool calls at the end of that history are exactly these.
     Deferred(Vec<DeferredCall>),
     /// The model stopped before finishing, after the loop's one retry for
     /// that cause: it announced an action and made no call, its reply was
@@ -644,10 +715,11 @@ pub(crate) use capability_set::{tools_generation_of, GateOutcome};
 pub use capability_set::{CapabilitySet, ShutdownBoundary, CAPABILITY_LIFECYCLE_TIMEOUT};
 pub use incomplete::{first_line, IncompleteReason, TurnIncomplete};
 pub(crate) use incomplete::{TITLE as INCOMPLETE_TITLE, TITLE_AGAIN as INCOMPLETE_TITLE_AGAIN};
-pub use iteration::ThinkingRecovery;
 pub(crate) use lifecycle::truncate_job_command;
-pub(crate) use run_loop::Recovery;
+pub(crate) use open_run::Recovery;
+pub use run_request::RunRequest;
 pub use stream_break::{BrokenCall, StreamBreak};
+pub use thinking_stop::ThinkingRecovery;
 
 /// Typed bridge between the generic run loop and production capability deps.
 ///
@@ -685,6 +757,13 @@ impl CapabilityAdapter<CapabilityContext> {
 }
 
 pub struct Runner<D, O> {
+    core: RunnerCore<D>,
+    _phantom: PhantomData<(D, O)>,
+}
+
+/// Everything a run reads of its runner. No output type: the loop works on
+/// JSON, and only the caller's end of a run knows `O`.
+pub(super) struct RunnerCore<D> {
     model: Arc<dyn Model>,
     system_prompt: String,
     tools: Vec<Tool<D>>,
@@ -712,7 +791,6 @@ pub struct Runner<D, O> {
     /// Name of the synthetic structured-output finish tool (always
     /// `_return_output`). Only meaningful for a structured (`O != String`) run.
     finish_tool_name: &'static str,
-    _phantom: PhantomData<(D, O)>,
 }
 
 #[cfg(test)]

@@ -28,7 +28,7 @@ async fn a_turn_that_reasons_at_length_is_not_a_silent_cut() {
     let requests = model.requests.clone();
     let (events_tx, mut events_rx) = mpsc::channel(256);
     let result = runner(model, &dir)
-        .run_with_events(ctx, "read the notes", &[], Some(events_tx))
+        .run_request(ctx, RunRequest::prompt("read the notes").events(events_tx))
         .await
         .expect("the run ends");
 
@@ -113,7 +113,7 @@ async fn the_reasoning_only_retry_is_off_without_an_effort_setting() {
     ]);
     let requests = model.requests.clone();
     runner_with_effort(model, &dir, Vec::new(), None)
-        .run(ctx, "explain notes.md", &[])
+        .run_request(ctx, RunRequest::prompt("explain notes.md"))
         .await
         .expect("the run ends");
     let requests = requests.lock().unwrap().clone();

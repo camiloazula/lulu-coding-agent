@@ -130,6 +130,12 @@ Also used for: the `ops` modules that manage skills and plugins and answer with
 a `Step` (`capabilities/skills/src/ops.rs`); `model_ops` and `provider_ops`
 (`sdk/agent/src/model_ops.rs`).
 
+**op loop**: the agent's loop that takes one op at a time and serves it,
+`Agent::serve`, `next_op` and `handle_op` (`sdk/agent/src/session.rs`); an op
+that arrives while a turn, a compaction, a revert or a shell run waits is
+answered by `Agent::handle_busy_op` (`sdk/agent/src/session/busy.rs`). It is
+not the run loop, which drives one run (`sdk/agent/src/runtime/run_loop.rs`).
+
 **permission**: the policy that decides whether a call runs:
 `PermissionCapability` (`capabilities/permission/src/lib.rs`) fills the
 approval slot and reads each call with the mode and the guards.
@@ -195,7 +201,9 @@ session (`Slot`, `clients/app/src/views/shell.rs`); the TUI's hint
 folded, `Block::Steps` (`sdk/agent/src/turn/block.rs`).
 Also used for: an iteration ("the turn's step limit", `config` in
 `docs/design/architecture.md` "The crates"); a form's next action, `Step`
-(`capabilities/skills/src/ops.rs`); `EffortStep`, a level of effort.
+(`capabilities/skills/src/ops.rs`); `EffortStep`, a level of effort;
+`LoopStep`, how one iteration of the run loop leaves it, going round again or
+ending the run (`sdk/agent/src/runtime/ending.rs`).
 
 **tool**: a function the model can call: `ToolDef` declares it
 and `Tool<D>` adds a handler (`sdk/model/src/tool.rs`);

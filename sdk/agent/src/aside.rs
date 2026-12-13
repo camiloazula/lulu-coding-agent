@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use capabilities_core::{MemoryError, SessionMemory};
 
-use crate::{Agent, AgentBuilder, AgentBundle, Config, Message, ModelRef, RunEnd};
+use crate::{Agent, AgentBuilder, AgentBundle, Config, Message, ModelRef, RunEnd, RunRequest};
 
 mod card;
 
@@ -107,7 +107,10 @@ pub async fn answer(
 ) -> Result<String, String> {
     let run = bundle
         .runner
-        .run(bundle.stateless_context(), question, history)
+        .run_request(
+            bundle.stateless_context(),
+            RunRequest::prompt(question).history(history),
+        )
         .await;
     bundle.shutdown(crate::ShutdownBoundary::Aside).await;
     let run = run.map_err(|error| format!("The aside could not be answered: {error}"))?;

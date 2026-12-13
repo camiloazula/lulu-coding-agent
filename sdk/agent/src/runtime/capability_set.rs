@@ -8,11 +8,17 @@
 
 use std::{fmt, future::Future, sync::Arc, time::Duration};
 
-use capabilities_core::plugin_wire::{SessionEndReason, SessionSource};
+use capabilities_core::plugin_wire::SessionSource;
 use capabilities_core::{
-    Capability, CapabilityContext, LiveSetting, OutputVerdict, RequestEdit, SlashCmd,
-    SlashCommandSpec, SlashOutcome, StatusRow, ToolGate,
+    Capability, CapabilityContext, LiveSetting, OutputVerdict, RequestEdit, SlashCommandSpec,
+    SlashOutcome, StatusRow, ToolGate,
 };
+
+use super::hook_guard::{
+    apply_verdict, catch_hook, dynamic_slash_commands, gate_failed, merge_reads, panic_message,
+    static_slash_commands,
+};
+pub use super::shutdown_boundary::ShutdownBoundary;
 
 /// Deadline each capability gets for [`Capability::reset_session`] and
 /// [`Capability::shutdown`]. A hook that overruns it is cancelled and logged,
@@ -61,16 +67,30 @@ pub(crate) struct FinishVeto {
     pub(crate) feedback: String,
 }
 
+/// The call the gates judge: the tool's name, whether it only reads, and the
+/// arguments, which a pure gate may rewrite.
+pub(crate) struct GateCall<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) read_only: bool,
+    pub(crate) args: &'a mut serde_json::Value,
+}
+
 /// The combined verdict of the three tool-gate phases.
 #[derive(Debug)]
 pub(crate) enum GateOutcome {
     Allowed,
-    /// A gate refused the call: the reason the model reads, and what a guard
-    /// found in the call where the refusal came with findings
-    /// ([`ToolGate::Deny`]'s `risks`); empty for every other refusal. Last,
-    /// the guard of lulu's own that refused, when one did ([`ToolGate::hold`]):
-    /// the call ends held, not failed.
-    Denied(String, Vec<model::RiskFinding>, Option<crate::Held>),
+    /// A gate refused the call.
+    Denied {
+        /// The reason the model reads.
+        reason: String,
+        /// What a guard found in the call where the refusal came with
+        /// findings ([`ToolGate::Deny`]'s `risks`); empty for every other
+        /// refusal.
+        risks: Vec<model::RiskFinding>,
+        /// The guard of lulu's own that refused, when one did
+        /// ([`ToolGate::hold`]): the call ends held, not failed.
+        held: Option<crate::Held>,
+    },
     /// The call's arguments do not decode into the tool's argument type, so
     /// the call cannot run: the decode error, which the model reads as the
     /// tool's own result. No approval question was asked about it. It is not
@@ -199,9 +219,11 @@ impl CapabilitySet {
     ) -> GateOutcome {
         self.gate_announcing(
             ctx,
-            name,
-            read_only,
-            args,
+            GateCall {
+                name,
+                read_only,
+                args,
+            },
             |_| std::future::ready(()),
             |_| Ok(()),
         )
@@ -221,13 +243,10 @@ impl CapabilitySet {
     /// gates (a plugin's among them, which may rewrite the arguments) have
     /// already judged the call, and the call does not run on this outcome. A
     /// caller's own `Deny` for the call keeps its reason.
-    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     pub(crate) async fn gate_announcing<F, Fut, C>(
         &self,
         ctx: &CapabilityContext,
-        name: &str,
-        read_only: bool,
-        args: &mut serde_json::Value,
+        call: GateCall<'_>,
         rewritten: F,
         decodes: C,
     ) -> GateOutcome
@@ -236,6 +255,11 @@ impl CapabilitySet {
         Fut: Future<Output = ()>,
         C: FnOnce(&serde_json::Value) -> Result<(), String>,
     {
+        let GateCall {
+            name,
+            read_only,
+            args,
+        } = call;
         let mut authorized = false;
 
         // The pure phase. A gate may rewrite the arguments, and a gate that
@@ -262,14 +286,15 @@ impl CapabilitySet {
                 return stop;
             }
             if *args != settled {
-                return GateOutcome::Denied(
-                    "a before_tool gate changed this call's arguments again after they were \
-                     rewritten, so no gate has judged the arguments that would run; \
-                     the call was not run"
-                        .to_string(),
-                    Vec::new(),
-                    None,
-                );
+                return GateOutcome::Denied {
+                    reason:
+                        "a before_tool gate changed this call's arguments again after they were \
+                         rewritten, so no gate has judged the arguments that would run; \
+                         the call was not run"
+                            .to_string(),
+                    risks: Vec::new(),
+                    held: None,
+                };
             }
             // The caller decided this call on the arguments it was shown (a
             // resumed run), and a gate changed them: what was decided is not
@@ -278,14 +303,15 @@ impl CapabilitySet {
                 ctx.call_decision,
                 Some(model::Decision::Approve | model::Decision::ApproveWith { .. })
             ) {
-                return GateOutcome::Denied(
-                    "a before_tool gate rewrote the arguments of a call the caller approved, \
-                     so the approval does not cover what would run; the call was not run. \
-                     Approve it with the arguments to run instead"
-                        .to_string(),
-                    Vec::new(),
-                    None,
-                );
+                return GateOutcome::Denied {
+                    reason:
+                        "a before_tool gate rewrote the arguments of a call the caller approved, \
+                         so the approval does not cover what would run; the call was not run. \
+                         Approve it with the arguments to run instead"
+                            .to_string(),
+                    risks: Vec::new(),
+                    held: None,
+                };
             }
             rewritten(args.clone()).await;
         }
@@ -327,11 +353,12 @@ impl CapabilitySet {
         if authorized || read_only {
             GateOutcome::Allowed
         } else {
-            GateOutcome::Denied(
-                "no approval gate authorized this writable tool (fail-safe deny)".to_string(),
-                Vec::new(),
-                None,
-            )
+            GateOutcome::Denied {
+                reason: "no approval gate authorized this writable tool (fail-safe deny)"
+                    .to_string(),
+                risks: Vec::new(),
+                held: None,
+            }
         }
     }
 
@@ -399,7 +426,11 @@ impl CapabilitySet {
                 }
             }
         }
-        owed.map(|(reason, risks, held)| GateOutcome::Denied(reason, risks, Some(held)))
+        owed.map(|(reason, risks, held)| GateOutcome::Denied {
+            reason,
+            risks,
+            held: Some(held),
+        })
     }
 
     /// [`Capability::after_tool`] in registration order; each capability sees
@@ -720,32 +751,6 @@ impl CapabilitySet {
     }
 }
 
-/// `cap`'s [`Capability::slash_commands`], or none if the call panics.
-fn static_slash_commands(cap: &dyn Capability) -> &[SlashCmd] {
-    crate::panics::catch(|| cap.slash_commands()).unwrap_or_else(|payload| {
-        warn_listing_panic(cap, "slash_commands", payload.as_ref());
-        &[]
-    })
-}
-
-/// `cap`'s [`Capability::dynamic_slash_commands`], or none if the call
-/// panics.
-fn dynamic_slash_commands(cap: &dyn Capability, ctx: &CapabilityContext) -> Vec<SlashCommandSpec> {
-    crate::panics::catch(|| cap.dynamic_slash_commands(ctx)).unwrap_or_else(|payload| {
-        warn_listing_panic(cap, "dynamic_slash_commands", payload.as_ref());
-        Vec::new()
-    })
-}
-
-fn warn_listing_panic(cap: &dyn Capability, hook: &str, payload: &(dyn std::any::Any + Send)) {
-    tracing::warn!(
-        capability = cap.name(),
-        hook,
-        panic = %panic_message(payload),
-        "capability slash listing panicked; dropping its commands"
-    );
-}
-
 /// Concurrent, bounded, panic-isolated [`Capability::shutdown`] over `caps`.
 /// The one implementation of the shutdown policy; every shutdown entry point
 /// on [`CapabilitySet`] funnels here.
@@ -776,130 +781,4 @@ async fn shutdown_all(
         }
     }))
     .await;
-}
-
-/// Which boundary a [`CapabilitySet::shutdown`] closes: the words in the log,
-/// and the [`SessionEndReason`] every capability is told.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ShutdownBoundary {
-    /// The agent's task ends (`agent shutdown`).
-    AgentShutdown,
-    /// A rebuild retires the capabilities its successor does not reuse
-    /// (`bundle rebuild`).
-    BundleRebuild,
-    /// The agent ends while a rebuild's bundle was never adopted (`cancelled
-    /// bundle build`). That bundle shares capabilities with the live one, so
-    /// they are told the agent is shutting down, which it is.
-    CancelledBuild,
-    /// A frontend tears down a bundle it built and never ran (`startup
-    /// cleanup`).
-    StartupCleanup,
-    /// A frontend tears down its bundle as it exits (`frontend cleanup`).
-    FrontendCleanup,
-    /// An aside's own bundle is done (`aside`).
-    Aside,
-}
-
-impl ShutdownBoundary {
-    /// The words the log names the boundary by.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::AgentShutdown => "agent shutdown",
-            Self::BundleRebuild => "bundle rebuild",
-            Self::CancelledBuild => "cancelled bundle build",
-            Self::StartupCleanup => "startup cleanup",
-            Self::FrontendCleanup => "frontend cleanup",
-            Self::Aside => "aside",
-        }
-    }
-
-    /// What every capability's [`Capability::shutdown`] is told: only a
-    /// rebuild that retires it is [`SessionEndReason::BundleRebuild`].
-    #[must_use]
-    pub const fn reason(self) -> SessionEndReason {
-        match self {
-            Self::BundleRebuild => SessionEndReason::BundleRebuild,
-            Self::AgentShutdown
-            | Self::CancelledBuild
-            | Self::StartupCleanup
-            | Self::FrontendCleanup
-            | Self::Aside => SessionEndReason::AgentShutdown,
-        }
-    }
-}
-
-/// What a gate hook that panicked counts as: a refusal that says the gate
-/// failed. A panic in a gate is never an abstention (`Proceed`), which would
-/// let a read-only call run although the permission gate never judged it, and
-/// is not an authorization either.
-fn gate_failed(cap_name: &str, hook: &str) -> ToolGate {
-    ToolGate::deny(format!(
-        "the {cap_name} gate failed ({hook} panicked) and did not clear this call, \
-         so it was not run"
-    ))
-}
-
-/// Add the refusal `more` (of kind `more_held`) to the one the walk holds
-/// (`reason`, `held`): one text, the guide's first, and the kind of the guide
-/// hold when there is one, since its notice names what was not read.
-fn merge_reads(reason: &mut String, held: &mut crate::Held, more: String, more_held: crate::Held) {
-    if matches!(more_held, crate::Held::GuideFirst(_)) {
-        *reason = format!("{more} Also, {reason}");
-        *held = more_held;
-    } else {
-        reason.push_str(" Also, ");
-        reason.push_str(&more);
-    }
-}
-
-/// Fold one gate verdict into the walk. `Deny` and `Defer` end it (the
-/// returned outcome); `Allow` marks the call authorized; `Proceed` abstains.
-fn apply_verdict(gate: ToolGate, authorized: &mut bool) -> Option<GateOutcome> {
-    match gate {
-        ToolGate::Deny {
-            reason,
-            risks,
-            held,
-        } => Some(GateOutcome::Denied(reason, risks, held)),
-        ToolGate::Defer(risks) => Some(GateOutcome::Deferred(risks)),
-        ToolGate::Allow => {
-            *authorized = true;
-            None
-        }
-        ToolGate::Proceed => None,
-    }
-}
-
-/// Run a capability lifecycle-hook future, isolating a panic. The hooks run
-/// outside [`super::Runner`]'s tool-call `catch_unwind`, so without this a
-/// panicking hook would unwind the run-loop task, drop the event channel, and
-/// surface as a *clean* end-of-turn with no error. Here a panic is
-/// warn-logged and the hook treated as a no-op: `Some(output)` on success,
-/// `None` on panic. Each dispatch method picks the fail-safe default for
-/// `None` (a gate denies, a validator accepts, a `before_turn` aborts).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) async fn catch_hook<T>(
-    fut: impl Future<Output = T>,
-    cap_name: &str,
-    hook: &str,
-) -> Option<T> {
-    match crate::panics::catch_async(fut).await {
-        Ok(v) => Some(v),
-        Err(p) => {
-            tracing::warn!(
-                capability = cap_name,
-                hook,
-                panic = %panic_message(&*p),
-                "capability hook panicked; its fail-safe value applies"
-            );
-            None
-        }
-    }
-}
-
-/// The text a caught panic carried ([`crate::panics::message`]); a payload
-/// with no text is reported opaquely.
-pub(super) fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
-    crate::panics::message(payload).unwrap_or_else(|| "non-string panic payload".to_string())
 }

@@ -79,7 +79,7 @@ async fn pure_gate_deny_skips_interactive_and_egress_phases() {
     );
 
     agent
-        .run(CapabilityContext::detached(), "go", &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("go"))
         .await
         .expect("run should succeed");
 
@@ -181,7 +181,7 @@ async fn interactive_deny_skips_egress_phase() {
     );
 
     agent
-        .run(CapabilityContext::detached(), "go", &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("go"))
         .await
         .expect("run should succeed");
 
@@ -273,7 +273,7 @@ async fn gate_phases_are_grouped_before_capability_order_advances_phase() {
     );
 
     agent
-        .run(CapabilityContext::detached(), "go", &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("go"))
         .await
         .expect("run should succeed");
 
@@ -342,7 +342,7 @@ async fn an_interactive_defer_stops_the_walk_and_skips_egress() {
     );
 
     let out = agent
-        .run(CapabilityContext::detached(), "go", &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("go"))
         .await
         .expect("a deferred run is not an error");
 
@@ -393,7 +393,7 @@ async fn a_pure_deny_wins_over_a_later_interactive_defer() {
     );
 
     let out = agent
-        .run(CapabilityContext::detached(), "go", &[])
+        .run_request(CapabilityContext::detached(), RunRequest::prompt("go"))
         .await
         .expect("run should succeed");
 
@@ -482,7 +482,10 @@ async fn a_refused_calls_findings_are_journalled() {
     ctx.workspace_dirs = Arc::from([workspace.path().to_path_buf()]);
     ctx.session_memory = Some(memory);
 
-    let out = agent.run(ctx, "go", &[]).await.expect("run should succeed");
+    let out = agent
+        .run_request(ctx, RunRequest::prompt("go"))
+        .await
+        .expect("run should succeed");
     let result = out.new_messages[2].parts.first().expect("a tool result");
     assert!(
         matches!(result, Part::ToolResult { content, .. }

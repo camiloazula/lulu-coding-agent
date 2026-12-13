@@ -1,5 +1,7 @@
 use model::{Message, Part, Role, ToolDef};
 
+use super::stream::StreamedCall;
+
 /// Append a capability-contributed `before_request` system suffix to the working
 /// copy's system message (always at index 0; see [`request_messages`]). The
 /// durable history is never touched. With no leading system message (an empty
@@ -234,9 +236,7 @@ pub(super) fn validate_and_repair_request_working_copy(
 pub(super) fn build_assistant_message(
     think_blocks: Vec<(String, String)>,
     text_buf: String,
-    tc_order: &[String],
-    tc_starts: &std::collections::HashMap<String, String>,
-    tc_args: &std::collections::HashMap<String, String>,
+    calls: &[StreamedCall],
 ) -> Message {
     let mut asst_parts: Vec<Part> = Vec::new();
     for (content, signature) in think_blocks {
@@ -253,14 +253,12 @@ pub(super) fn build_assistant_message(
             content: text_buf.into(),
         });
     }
-    for id in tc_order {
-        let name = tc_starts[id].clone();
-        let args_str = &tc_args[id];
-        let args = serde_json::from_str(args_str)
+    for call in calls {
+        let args = serde_json::from_str(&call.args)
             .unwrap_or(serde_json::Value::Object(serde_json::Map::new()));
         asst_parts.push(Part::ToolCall {
-            id: id.clone(),
-            name,
+            id: call.id.clone(),
+            name: call.name.clone(),
             args,
         });
     }
