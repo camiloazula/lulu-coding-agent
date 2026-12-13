@@ -107,35 +107,14 @@ impl Resource for dyn ToolClaims {
 /// resource, in the order first offered.
 #[derive(Default)]
 pub struct Provided {
-    offers: Vec<Offer>,
-}
-
-/// One resource [`Provided`] holds: which, under what name, and its handle.
-struct Offer {
-    resource: TypeId,
-    name: &'static str,
-    handle: Box<dyn Any + Send + Sync>,
+    handles: Handles,
 }
 
 impl Provided {
     /// Offer `handle` as the resource `R`. A second offer of `R` replaces the
     /// first: the later handle is kept.
     pub fn provide<R: Resource + ?Sized>(&mut self, handle: R::Handle) {
-        let resource = TypeId::of::<R>();
-        let handle: Box<dyn Any + Send + Sync> = Box::new(handle);
-        if let Some(offer) = self
-            .offers
-            .iter_mut()
-            .find(|offer| offer.resource == resource)
-        {
-            offer.handle = handle;
-        } else {
-            self.offers.push(Offer {
-                resource,
-                name: R::NAME,
-                handle,
-            });
-        }
+        self.handles.insert::<R>(handle);
     }
 
     /// What `capability` offers ([`Capability::provide`]).
@@ -158,56 +137,141 @@ impl Provided {
 
     /// The handle of `R`, taken out, when it was offered.
     pub fn take<R: Resource + ?Sized>(&mut self) -> Option<R::Handle> {
-        let resource = TypeId::of::<R>();
-        let at = self
-            .offers
-            .iter()
-            .position(|offer| offer.resource == resource)?;
-        self.offers
-            .remove(at)
-            .handle
-            .downcast::<R::Handle>()
-            .ok()
-            .map(|handle| *handle)
+        self.handles.remove::<R>()
     }
 
     /// The names of the resources offered, in the order first offered.
     pub fn names(&self) -> impl Iterator<Item = &'static str> + '_ {
-        self.offers.iter().map(|offer| offer.name)
+        self.handles.entries.iter().map(|entry| entry.name)
     }
 }
 
-/// Typed resources contributed by loaded capabilities and injected into their
-/// peers during bundle assembly.
+/// Handles by resource, at most one per resource, in the order first put in.
+#[derive(Clone, Default)]
+struct Handles {
+    entries: Vec<Offer>,
+}
+
+/// One resource's handle in [`Handles`]: which resource, under what name.
+#[derive(Clone)]
+struct Offer {
+    resource: TypeId,
+    name: &'static str,
+    handle: Arc<dyn Any + Send + Sync>,
+}
+
+impl Handles {
+    /// Put in `handle` as `R`'s, in place of the one there.
+    fn insert<R: Resource + ?Sized>(&mut self, handle: R::Handle) {
+        let entry = Offer {
+            resource: TypeId::of::<R>(),
+            name: R::NAME,
+            handle: Arc::new(handle),
+        };
+        self.put(entry);
+    }
+
+    /// Put in `entry`, in place of the one there for its resource.
+    fn put(&mut self, entry: Offer) {
+        match self
+            .entries
+            .iter_mut()
+            .find(|there| there.resource == entry.resource)
+        {
+            Some(there) => *there = entry,
+            None => self.entries.push(entry),
+        }
+    }
+
+    fn position<R: Resource + ?Sized>(&self) -> Option<usize> {
+        let resource = TypeId::of::<R>();
+        self.entries
+            .iter()
+            .position(|entry| entry.resource == resource)
+    }
+
+    /// `R`'s handle, when one is here.
+    fn get<R: Resource + ?Sized>(&self) -> Option<R::Handle> {
+        let entry = &self.entries[self.position::<R>()?];
+        entry.handle.downcast_ref::<R::Handle>().cloned()
+    }
+
+    /// `R`'s handle, taken out.
+    fn remove<R: Resource + ?Sized>(&mut self) -> Option<R::Handle> {
+        let handle = self.get::<R>();
+        self.entries.remove(self.position::<R>()?);
+        handle
+    }
+}
+
+/// What a bundle hands every capability at bind
+/// ([`Capability::bind_resources`]): the folders, storage, credentials and
+/// guide scope the agent sets, and the handle of every [`Resource`] a loaded
+/// capability offers.
 #[derive(Clone, Default)]
 pub struct CapabilityResources {
-    code_intelligence: Option<Arc<dyn CodeIntelligence>>,
     workspace_dirs: Arc<[PathBuf]>,
-    session_memory: Option<Arc<dyn SessionMemory>>,
     storage: Option<config::StorageDirs>,
-    plugin_skill_roots: Option<Arc<dyn PluginSkillRoots>>,
-    plugin_mcp_servers: Option<Arc<dyn PluginMcpServers>>,
     credentials: Option<Arc<dyn config::credentials::CredentialStore>>,
     guide_scope: config::GuideScope,
+    offered: Handles,
 }
 
 impl CapabilityResources {
     #[must_use]
     pub fn new(code_intelligence: Option<Arc<dyn CodeIntelligence>>) -> Self {
         Self {
-            code_intelligence,
             workspace_dirs: Arc::from([]),
-            session_memory: None,
             storage: None,
-            plugin_skill_roots: None,
-            plugin_mcp_servers: None,
             credentials: None,
             guide_scope: config::GuideScope::Primary,
+            offered: Handles::default(),
         }
+        .with::<dyn CodeIntelligence>(code_intelligence)
     }
 
+    /// `R`'s handle, `handle`, in place of the one here; `None` leaves none.
+    #[must_use]
+    pub fn with<R: Resource + ?Sized>(mut self, handle: Option<R::Handle>) -> Self {
+        match handle {
+            Some(handle) => self.offered.insert::<R>(handle),
+            None => {
+                self.offered.remove::<R>();
+            }
+        }
+        self
+    }
+
+    /// Every resource `provided` holds, but one already here: of two
+    /// capabilities that offer a resource, the first one's handle is kept.
+    #[must_use]
+    pub fn with_offered(mut self, provided: Provided) -> Self {
+        for entry in provided.handles.entries {
+            if !self
+                .offered
+                .entries
+                .iter()
+                .any(|there| there.resource == entry.resource)
+            {
+                self.offered.put(entry);
+            }
+        }
+        self
+    }
+
+    /// The handle of the resource `R`, when a capability offered one. The
+    /// agent sets [`WorkspaceDirs`]' itself ([`Self::with_workspace_dirs`]):
+    /// the owner's folders, else the process's folder.
+    #[must_use]
+    pub fn get<R: Resource + ?Sized>(&self) -> Option<R::Handle> {
+        self.offered.get::<R>()
+    }
+
+    /// The workspace folders, read by [`Self::workspace_dirs`] and as the
+    /// [`WorkspaceDirs`] resource.
     #[must_use]
     pub fn with_workspace_dirs(mut self, workspace_dirs: Vec<PathBuf>) -> Self {
+        self.offered.insert::<WorkspaceDirs>(workspace_dirs.clone());
         self.workspace_dirs = Arc::from(workspace_dirs);
         self
     }
@@ -228,9 +292,8 @@ impl CapabilityResources {
     }
 
     #[must_use]
-    pub fn with_session_memory(mut self, session_memory: Option<Arc<dyn SessionMemory>>) -> Self {
-        self.session_memory = session_memory;
-        self
+    pub fn with_session_memory(self, session_memory: Option<Arc<dyn SessionMemory>>) -> Self {
+        self.with::<dyn SessionMemory>(session_memory)
     }
 
     /// Where the agent stores what it keeps outside the workspace, or `None`
@@ -244,17 +307,15 @@ impl CapabilityResources {
     /// The plugin skill roots the plugins capability contributes, when it is
     /// loaded ([`PluginSkillRoots`] is a [`Resource`]).
     #[must_use]
-    pub fn with_plugin_skill_roots(mut self, roots: Option<Arc<dyn PluginSkillRoots>>) -> Self {
-        self.plugin_skill_roots = roots;
-        self
+    pub fn with_plugin_skill_roots(self, roots: Option<Arc<dyn PluginSkillRoots>>) -> Self {
+        self.with::<dyn PluginSkillRoots>(roots)
     }
 
     /// The plugin MCP servers the plugins capability contributes, when it is
     /// loaded ([`PluginMcpServers`] is a [`Resource`]).
     #[must_use]
-    pub fn with_plugin_mcp_servers(mut self, servers: Option<Arc<dyn PluginMcpServers>>) -> Self {
-        self.plugin_mcp_servers = servers;
-        self
+    pub fn with_plugin_mcp_servers(self, servers: Option<Arc<dyn PluginMcpServers>>) -> Self {
+        self.with::<dyn PluginMcpServers>(servers)
     }
 
     /// The store secrets are kept in (the OS keyring for lulu), when the
@@ -278,7 +339,7 @@ impl CapabilityResources {
 
     #[must_use]
     pub fn code_intelligence(&self) -> Option<Arc<dyn CodeIntelligence>> {
-        self.code_intelligence.clone()
+        self.get::<dyn CodeIntelligence>()
     }
 
     #[must_use]
@@ -288,19 +349,19 @@ impl CapabilityResources {
 
     #[must_use]
     pub fn session_memory(&self) -> Option<Arc<dyn SessionMemory>> {
-        self.session_memory.clone()
+        self.get::<dyn SessionMemory>()
     }
 
     /// Where a plugin's skills are, when the plugins capability is loaded.
     #[must_use]
     pub fn plugin_skill_roots(&self) -> Option<Arc<dyn PluginSkillRoots>> {
-        self.plugin_skill_roots.clone()
+        self.get::<dyn PluginSkillRoots>()
     }
 
     /// The MCP servers plugins add, when the plugins capability is loaded.
     #[must_use]
     pub fn plugin_mcp_servers(&self) -> Option<Arc<dyn PluginMcpServers>> {
-        self.plugin_mcp_servers.clone()
+        self.get::<dyn PluginMcpServers>()
     }
 
     /// The agent's storage directories (see [`Self::with_storage`]).

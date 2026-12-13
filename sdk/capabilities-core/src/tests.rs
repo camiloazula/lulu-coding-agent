@@ -768,3 +768,27 @@ fn the_nine_resources_have_distinct_names() {
     let distinct: std::collections::BTreeSet<&str> = names.into_iter().collect();
     assert_eq!(distinct.len(), names.len(), "{names:?}");
 }
+
+/// `with(None)` takes a resource's handle out; `with_offered` keeps the handle
+/// already there, so of two offers the first stands; the workspace folders
+/// set by the agent are the `WorkspaceDirs` resource too.
+#[test]
+fn the_resources_hold_one_handle_per_resource() {
+    let folders = |folder: &str| vec![std::path::PathBuf::from(folder)];
+    let offer = |folder: &str| {
+        let mut provided = Provided::default();
+        provided.provide::<WorkspaceDirs>(folders(folder));
+        provided
+    };
+
+    let resources = CapabilityResources::default()
+        .with_offered(offer("/first"))
+        .with_offered(offer("/second"));
+    assert_eq!(resources.get::<WorkspaceDirs>(), Some(folders("/first")));
+    let resources = resources.with::<WorkspaceDirs>(None);
+    assert_eq!(resources.get::<WorkspaceDirs>(), None);
+
+    let resources = resources.with_workspace_dirs(folders("/agent"));
+    assert_eq!(resources.get::<WorkspaceDirs>(), Some(folders("/agent")));
+    assert_eq!(*resources.workspace_dirs(), *folders("/agent"));
+}

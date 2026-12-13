@@ -525,11 +525,9 @@ pub trait Capability: Send + Sync + 'static {
 
     /// Offer the resources this capability shares with its peers: each a
     /// [`Resource`](crate::Resource), put in `out` with [`Provided::provide`].
-    /// Bundle assembly asks every loaded capability once and refuses a
-    /// resource two of them offer. The sole owner's workspace folders, code
-    /// intelligence, session memory, and plugin skill roots and MCP servers
-    /// reach every capability through [`Capability::bind_resources`]; the
-    /// agent reads the others itself. Default: nothing.
+    /// Bundle assembly asks every loaded capability once, refuses a resource
+    /// two of them offer, and hands each one's sole handle to every
+    /// capability through [`Capability::bind_resources`]. Default: nothing.
     fn provide(&self, _out: &mut Provided) {}
 
     /// Inject typed resources collected from the complete loaded capability

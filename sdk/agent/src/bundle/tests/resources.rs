@@ -354,12 +354,20 @@ fn the_sole_offer_reaches_every_capability_at_bind() {
         &handles.session_memory
     ));
     assert_eq!(*bound.workspace_dirs(), [PathBuf::from("/offered")]);
+    assert_eq!(
+        bound.get::<WorkspaceDirs>(),
+        Some(bound.workspace_dirs().to_vec())
+    );
 
     build(vec![Arc::new(Bound(seen.clone()))]).expect("no owners is valid");
     let bound = seen.lock().recover_poisoned().take().expect("bound");
     assert_eq!(
         *bound.workspace_dirs(),
         [std::env::current_dir().expect("the process has a folder")]
+    );
+    assert_eq!(
+        bound.get::<WorkspaceDirs>(),
+        Some(bound.workspace_dirs().to_vec())
     );
     assert!(bound.code_intelligence().is_none());
     assert!(bound.session_memory().is_none());

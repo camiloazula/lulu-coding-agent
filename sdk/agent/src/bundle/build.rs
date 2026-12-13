@@ -268,9 +268,9 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
             secret_store: opts.secret_store,
         }),
         workspace_dirs: Arc::from(singletons.workspace_dirs),
-        code_intelligence: singletons.code_intelligence,
-        history_maintainer: singletons.history_maintainer,
-        session_memory: singletons.session_memory,
+        code_intelligence: singletons.offered.code_intelligence(),
+        history_maintainer: singletons.offered.get::<dyn HistoryMaintainer>(),
+        session_memory: singletons.offered.session_memory(),
         session_states: loaded.session_states,
         tools_generation: tools.generation,
     })
@@ -359,13 +359,8 @@ fn load_capabilities(
 struct Singletons {
     /// The workspace roots: the provider's, else the process's folder.
     workspace_dirs: Vec<std::path::PathBuf>,
-    code_intelligence: Option<Arc<dyn CodeIntelligence>>,
-    history_maintainer: Option<Arc<dyn HistoryMaintainer>>,
-    plugin_skill_roots: Option<Arc<dyn PluginSkillRoots>>,
-    plugin_mcp_servers: Option<Arc<dyn PluginMcpServers>>,
-    session_memory: Option<Arc<dyn SessionMemory>>,
-    /// Which canonical tool names a plugin owns.
-    tool_claims: Option<Arc<dyn ToolClaims>>,
+    /// Every resource a capability offered, each its sole owner's handle.
+    offered: CapabilityResources,
 }
 
 /// The singleton resources in the order [`build_agent`] checks them, which is
@@ -421,38 +416,33 @@ pub(super) fn check_singletons(
     Ok(())
 }
 
-/// The first owner's handle of the resource `R` among `offers`, taken out.
-pub(super) fn take_first<R: Resource + ?Sized>(
-    offers: &mut [(&str, Provided)],
-) -> Option<R::Handle> {
-    offers
-        .iter_mut()
-        .find_map(|(_, provided)| provided.take::<R>())
+/// Every resource `offers` holds, each the first owner's handle.
+pub(super) fn offered(offers: Vec<(&str, Provided)>) -> CapabilityResources {
+    offers.into_iter().fold(
+        CapabilityResources::default(),
+        |resources, (_, provided)| resources.with_offered(provided),
+    )
 }
 
 /// Resolve singleton resources once per bundle: each capability is asked
 /// what it offers, no resource may have two owners ([`check_singletons`]),
 /// and each one's handle is its sole owner's.
 fn singletons_of(loaded_caps: &[Arc<dyn Capability>]) -> Result<Singletons, BuildAgentError> {
-    let mut offers = offers(loaded_caps);
+    let offers = offers(loaded_caps);
     check_singletons(&offers, &CHECK_ORDER)?;
+    let offered = offered(offers);
 
     // Resolve workspace roots once per bundle. The bundle, capability
     // resources, and request contexts all receive this immutable snapshot, so
     // concurrent agents cannot overwrite one another's workspace. Fall back
     // to the process cwd only when no sandbox-style backend reports roots.
-    let workspace_roots = take_first::<WorkspaceDirs>(&mut offers).unwrap_or_else(|| {
+    let workspace_roots = offered.get::<WorkspaceDirs>().unwrap_or_else(|| {
         vec![std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."))]
     });
 
     Ok(Singletons {
         workspace_dirs: workspace_roots,
-        code_intelligence: take_first::<dyn CodeIntelligence>(&mut offers),
-        history_maintainer: take_first::<dyn HistoryMaintainer>(&mut offers),
-        plugin_skill_roots: take_first::<dyn PluginSkillRoots>(&mut offers),
-        plugin_mcp_servers: take_first::<dyn PluginMcpServers>(&mut offers),
-        session_memory: take_first::<dyn SessionMemory>(&mut offers),
-        tool_claims: take_first::<dyn ToolClaims>(&mut offers),
+        offered,
     })
 }
 
@@ -479,14 +469,15 @@ fn collect_tools(
     // in `configure`) is withheld, so a plugin just turned off serves nothing.
     // Read where the plugins capability will look once bound to this
     // agent's storage, so the owner here is the one MCP is handed.
-    let owners: Option<Vec<CanonicalTool>> = singletons.tool_claims.as_ref().map(|claims| {
-        let claims = claims.claims(cfg, &singletons.workspace_dirs, storage);
-        CanonicalTool::ALL
-            .iter()
-            .copied()
-            .filter(|tool| capabilities_core::owner_of(&claims, *tool).is_some())
-            .collect()
-    });
+    let owners: Option<Vec<CanonicalTool>> =
+        singletons.offered.get::<dyn ToolClaims>().map(|claims| {
+            let claims = claims.claims(cfg, &singletons.workspace_dirs, storage);
+            CanonicalTool::ALL
+                .iter()
+                .copied()
+                .filter(|tool| capabilities_core::owner_of(&claims, *tool).is_some())
+                .collect()
+        });
 
     // A canonical name the config switches off (a project that forbids web
     // search) has no tool at all, whoever would serve it.
@@ -541,12 +532,11 @@ fn bind_and_configure(
         .map_or_else(Default::default, |folder| {
             crate::project::Project::find(cfg, folder).guides
         });
-    let resources = CapabilityResources::new(singletons.code_intelligence.clone())
-        .with_plugin_skill_roots(singletons.plugin_skill_roots.clone())
-        .with_plugin_mcp_servers(singletons.plugin_mcp_servers.clone())
+    let resources = singletons
+        .offered
+        .clone()
         .with_workspace_dirs(singletons.workspace_dirs.clone())
         .with_guide_scope(guide_scope)
-        .with_session_memory(singletons.session_memory.clone())
         .with_storage(storage)
         .with_credentials(secret_store);
     for cap in loaded_caps {
