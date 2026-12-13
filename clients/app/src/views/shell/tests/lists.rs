@@ -2,13 +2,10 @@
 //! workspaces move and close, which reads of the lists land, and what the
 //! window keeps between launches.
 
-use std::sync::Arc;
+use gpui::TestAppContext;
 
-use gpui::{AppContext as _, TestAppContext};
-
-use super::{settle, window_of, Opened};
+use super::{env_in, settle, window_of, window_with, Opened};
 use crate::directory::{GroupBy, View};
-use crate::views::shell::{Env, Shell};
 use crate::views::Tab;
 use crate::window_state::WindowState;
 
@@ -83,66 +80,18 @@ fn a_read_issued_before_a_change_does_not_land(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_window_keeps_what_keep_now_writes(cx: &mut TestAppContext) {
     let home = tempfile::tempdir().unwrap();
-    let state_path = home.path().join(crate::window_state::FILE);
-    let folder = home.path().join("alpha");
-    std::fs::create_dir_all(&folder).unwrap();
-    cx.update(|cx| {
-        gpui_kit::init(cx);
-        crate::theme::install(cx);
+    let env = env_in(home.path());
+    let opened = window_with(cx, home, Some(env), &[&[]], &[(0, None)]);
+    let folder = opened.folders[0].clone();
+    let kept = opened.update(cx, |shell, window, cx| {
+        shell.set_collapsed(0, true, cx);
+        shell.set_pinned_collapsed(true, cx);
+        shell.show_view(View::Time, window, cx);
+        shell.set_sidebar_drag_width(300., 1_000., cx);
+        shell.toggle_sidebar();
+        shell.keep_now(cx);
+        shell.kept.clone()
     });
-    let bridge = crate::bridge::Bridge::new().unwrap();
-    let memory = Arc::new(capability_memory::MemoryCapability::with_file_backend(
-        home.path().join("sessions"),
-    ));
-    let saver = Arc::new(crate::settings::Saver::new(
-        agent::Config::default(),
-        agent::Config::default(),
-        agent::config_writer::ConfigWriter::new(home.path().join("config.yaml")),
-    ));
-    let fleet = crate::fleet::Fleet::new(
-        Arc::clone(&memory),
-        capability_mcp::register(),
-        Arc::clone(&saver),
-        agent::StorageDirs::at(home.path()),
-        &folder,
-    );
-    let env = Env {
-        fleet,
-        bridge,
-        memory: memory.handle(),
-        saver,
-        state_path: Some(state_path),
-    };
-    let window = cx.add_window(|window, cx| {
-        let mut shell = Shell::new(Some(env), WindowState::default(), window, cx);
-        shell.hold_clock_still();
-        let ws = cx.new(|cx| {
-            let mut ws = crate::views::Workspace::new(
-                None,
-                None,
-                super::facts(),
-                folder.clone(),
-                window,
-                cx,
-            );
-            ws.hold_clock_still();
-            ws
-        });
-        shell.adopt(ws, folder.clone(), window, cx);
-        shell
-    });
-    settle(cx);
-    window
-        .update(cx, |shell, window, cx| {
-            shell.set_collapsed(0, true, cx);
-            shell.set_pinned_collapsed(true, cx);
-            shell.show_view(View::Time, window, cx);
-            shell.set_sidebar_drag_width(300., 1_000., cx);
-            shell.toggle_sidebar();
-            shell.keep_now(cx);
-        })
-        .unwrap();
-    let kept = window.update(cx, |shell, _, _| shell.kept.clone()).unwrap();
     assert_eq!(
         kept,
         WindowState {
@@ -158,5 +107,15 @@ fn the_window_keeps_what_keep_now_writes(cx: &mut TestAppContext) {
             group_by: GroupBy::Time,
         }
     );
-    settle(cx);
+    // Written off the window's thread, to the same.
+    let path = opened.home().join(crate::window_state::FILE);
+    let start = std::time::Instant::now();
+    while WindowState::load(&path) != kept {
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(5),
+            "the file"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        settle(cx);
+    }
 }

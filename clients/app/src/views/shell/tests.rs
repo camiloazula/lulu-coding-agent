@@ -5,6 +5,7 @@
 
 mod lists;
 mod sessions;
+mod sidebar;
 
 use gpui::{TestAppContext, WindowHandle};
 
@@ -92,7 +93,8 @@ pub(super) struct Opened {
     pub(super) window: WindowHandle<Shell>,
     pub(super) sessions: Vec<Entity<Workspace>>,
     pub(super) folders: Vec<PathBuf>,
-    _home: tempfile::TempDir,
+    /// Where the folders are; gone with the window.
+    home: tempfile::TempDir,
 }
 
 /// Run the window until it is parked, with what the runtime sent it
@@ -140,7 +142,46 @@ pub(super) fn window_of(
     groups: &[&[(&str, &str)]],
     open: &[(usize, Option<&str>)],
 ) -> Opened {
-    let home = tempfile::tempdir().unwrap();
+    window_with(cx, tempfile::tempdir().unwrap(), None, groups, open)
+}
+
+/// The agents' world of a window whose state is kept at `home`'s
+/// [`crate::window_state::FILE`] and whose sessions are in `home`'s
+/// `sessions`: what reads the lists, searches and keeps the window. It starts
+/// no agent unless asked.
+pub(super) fn env_in(home: &Path) -> Env {
+    let memory = Arc::new(capability_memory::MemoryCapability::with_file_backend(
+        home.join("sessions"),
+    ));
+    let saver = Arc::new(Saver::new(
+        agent::Config::default(),
+        agent::Config::default(),
+        agent::config_writer::ConfigWriter::new(home.join("config.yaml")),
+    ));
+    let fleet = Fleet::new(
+        Arc::clone(&memory),
+        capability_mcp::register(),
+        Arc::clone(&saver),
+        agent::StorageDirs::at(home),
+        home,
+    );
+    Env {
+        fleet,
+        bridge: Bridge::new().unwrap(),
+        memory: memory.handle(),
+        saver,
+        state_path: Some(home.join(crate::window_state::FILE)),
+    }
+}
+
+/// [`window_of`], its workspaces' folders in `home`, on `env`.
+pub(super) fn window_with(
+    cx: &mut TestAppContext,
+    home: tempfile::TempDir,
+    env: Option<Env>,
+    groups: &[&[(&str, &str)]],
+    open: &[(usize, Option<&str>)],
+) -> Opened {
     let folders: Vec<PathBuf> = FOLDERS[..groups.len()]
         .iter()
         .map(|name| {
@@ -155,7 +196,7 @@ pub(super) fn window_of(
     });
     let mut sessions = Vec::new();
     let window = cx.add_window(|window, cx| {
-        let mut shell = Shell::new(None, WindowState::default(), window, cx);
+        let mut shell = Shell::new(env, WindowState::default(), window, cx);
         shell.hold_clock_still();
         for (folder, rows) in folders.iter().zip(groups) {
             shell.set_saved(folder, saved(rows), None);
@@ -178,11 +219,16 @@ pub(super) fn window_of(
         window,
         sessions,
         folders,
-        _home: home,
+        home,
     }
 }
 
 impl Opened {
+    /// The folder the window's workspaces and its agents' world are in.
+    pub(super) fn home(&self) -> &Path {
+        self.home.path()
+    }
+
     /// Act on the shell, and let the window settle.
     pub(super) fn update<R>(
         &self,
@@ -203,6 +249,25 @@ impl Opened {
         self.window
             .update(cx, |shell, _, cx| look(shell, cx))
             .unwrap()
+    }
+
+    /// Wait for `done` while the runtime works, settling the window: what
+    /// crosses from the agents' runtime lands when it is done.
+    pub(super) fn wait(
+        &self,
+        cx: &mut TestAppContext,
+        what: &str,
+        mut done: impl FnMut(&Shell, &App) -> bool,
+    ) {
+        let start = std::time::Instant::now();
+        while !self.read(cx, &mut done) {
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "waited for {what}"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+            settle(cx);
+        }
     }
 
     /// Which of [`Self::sessions`] is in front.
