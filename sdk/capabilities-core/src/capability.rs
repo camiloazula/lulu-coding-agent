@@ -2,8 +2,8 @@
 
 use crate::lifecycle::{SessionEndReason, SessionSource};
 use crate::{
-    CapabilityContext, CapabilityResources, LiveSetting, OutputVerdict, Provided, RequestEdit,
-    SlashCmd, SlashCommandSpec, SlashOutcome, StatusRow, ToolGate,
+    CapabilityContext, CapabilityResources, Hooks, LiveSetting, OutputVerdict, Provided,
+    RequestEdit, SlashCmd, SlashCommandSpec, SlashOutcome, StatusRow, ToolGate,
 };
 use async_trait::async_trait;
 use config::Config;
@@ -731,6 +731,13 @@ pub trait Capability: Send + Sync + 'static {
     /// no note.
     async fn finish_note(&self, _ctx: &CapabilityContext, _answer: &str) -> Option<String> {
         None
+    }
+
+    /// The hook traits this capability implements ([`Hooks`]): a group it
+    /// names is asked through its trait, never through the methods of that
+    /// group on this trait. Default: none, so those methods answer.
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks::none()
     }
 
     /// Typed setting metadata consumed by configuration frontends. Keeping

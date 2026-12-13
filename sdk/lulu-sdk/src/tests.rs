@@ -551,6 +551,70 @@ fn each_capability_is_what_it_says() {
     );
 }
 
+/// The hook traits each capability names ([`Capability::hooks`]), in
+/// registration order. A capability not yet in `MIGRATED` is still asked
+/// through its `Capability` methods and names none.
+#[cfg(all(
+    feature = "io",
+    feature = "code",
+    feature = "permission",
+    feature = "compaction",
+    feature = "sanitizer",
+    feature = "redaction",
+    feature = "workspace-context",
+    feature = "memory",
+    feature = "grounding",
+    feature = "tool-search",
+    feature = "skills",
+    feature = "mcp",
+    feature = "vision",
+    feature = "web-fetch",
+    feature = "plugins",
+))]
+#[test]
+fn each_capability_names_its_hooks() {
+    const ALL: &[&str] = &[
+        "turn",
+        "request",
+        "gates",
+        "results",
+        "finish",
+        "slash",
+        "lifecycle",
+    ];
+    const MIGRATED: &[&str] = &[];
+    let names: [(&str, &[&str]); 15] = [
+        ("io-local", &[]),
+        ("code", &[]),
+        ("permission", &["gates"]),
+        ("compaction", &[]),
+        ("sanitizer", &["results", "finish"]),
+        ("redaction", &["results"]),
+        (
+            "workspace-context",
+            &["turn", "request", "gates", "results"],
+        ),
+        ("memory", &["request", "lifecycle"]),
+        (
+            "grounding",
+            &["turn", "request", "gates", "results", "finish"],
+        ),
+        ("web-fetch-direct", &[]),
+        ("tool-search", &["request", "results"]),
+        ("skills", &["turn", "request", "slash"]),
+        ("mcp", &["lifecycle"]),
+        ("vision", &[]),
+        ("plugins", ALL),
+    ];
+    let built = crate::capabilities::enabled();
+    assert_eq!(built.len(), names.len());
+    for (capability, (name, hooks)) in built.iter().zip(names) {
+        assert_eq!(capability.name(), name);
+        let expected: &[&str] = if MIGRATED.contains(&name) { hooks } else { &[] };
+        assert_eq!(capability.hooks().names(), expected, "{name}");
+    }
+}
+
 /// Every entry of the list builds a capability of the name it registers
 /// under.
 #[test]
