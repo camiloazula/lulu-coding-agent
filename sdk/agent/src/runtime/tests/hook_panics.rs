@@ -9,7 +9,6 @@ use capabilities_core::{
 struct PanickyCap {
     at: &'static str,
 }
-#[async_trait::async_trait]
 impl Capability for PanickyCap {
     #[expect(
         clippy::unnecessary_literal_bound,
@@ -267,7 +266,6 @@ fn record(into: &std::sync::atomic::AtomicU8) {
 
 /// A capability that records, then panics, in `after_tool`.
 struct RecordingPanicCap;
-#[async_trait::async_trait]
 impl Capability for RecordingPanicCap {
     #[expect(
         clippy::unnecessary_literal_bound,

@@ -26,7 +26,6 @@
 
 use std::sync::{Arc, RwLock};
 
-use async_trait::async_trait;
 use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{
     AstSearchRequest, Capability, CapabilityContext, CapabilityResources, CodeIntelligence,
@@ -50,7 +49,6 @@ pub fn register() -> Arc<dyn Capability> {
     Arc::new(CodeCapability::default())
 }
 
-#[async_trait]
 impl Capability for CodeCapability {
     fn name(&self) -> &'static str {
         "code"
@@ -285,7 +283,7 @@ mod tests {
         repo_map_request: Mutex<Option<RepoMapRequest>>,
     }
 
-    #[async_trait]
+    #[async_trait::async_trait]
     impl CodeIntelligence for RecordingBackend {
         async fn repo_map(&self, request: RepoMapRequest) -> Result<serde_json::Value, String> {
             *self.repo_map_request.lock().recover_poisoned() = Some(request);

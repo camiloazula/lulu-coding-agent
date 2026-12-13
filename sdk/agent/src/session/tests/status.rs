@@ -139,7 +139,6 @@ const MOCK_SLASH: &[capabilities_core::SlashCmd] = &[capabilities_core::SlashCmd
 
 struct DynamicSlashCap;
 
-#[async_trait::async_trait]
 impl capabilities_core::Capability for DynamicSlashCap {
     fn name(&self) -> &'static str {
         "dynamic-slash-test"

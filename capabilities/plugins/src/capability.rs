@@ -682,7 +682,6 @@ fn spawn_sandbox(
     })
 }
 
-#[async_trait]
 impl Capability for PluginsCapability {
     fn name(&self) -> &'static str {
         crate::config_access::CAPABILITY_ID

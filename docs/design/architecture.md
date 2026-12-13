@@ -123,7 +123,7 @@ The seam to understand first is **agent -> capabilities**.
 - `sessions` - `capability-memory`'s file backend: each session's append-only
   log and writer lock, and the SQLite index of the logs that lists read
   (rebuilt from the logs, never the truth); no other crate uses it.
-- `capabilities-core` - the `Capability` trait, lifecycle hooks, `Slot`
+- `capabilities-core` - the `Capability` trait, its hook traits, `Slot`
   exclusivity, `CapabilityContext`, `LiveSetting`, and the `Registry` (per
   agent, never global). It also holds the context budget (`WindowPlan`) and
   the shedding of old tool output. It does not depend on `agent`. A frontend

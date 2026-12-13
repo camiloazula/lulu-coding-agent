@@ -1,7 +1,8 @@
 //! Capability hooks held to their fail-safe value: the panic guard around each
 //! call, a panicking gate's verdict, and how gate verdicts fold. Each hook has
-//! one function here that asks a capability: through the hook trait its
-//! [`Capability::hooks`] names, else through the [`Capability`] method.
+//! one function here that asks a capability through the hook trait its
+//! [`Capability::hooks`] names, and answers that trait's default when it
+//! names none.
 
 use std::future::Future;
 

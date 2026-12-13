@@ -43,7 +43,6 @@ impl ContextSeen {
     }
 }
 
-#[async_trait::async_trait]
 impl Capability for ContextSeen {
     fn name(&self) -> &'static str {
         "context-seen"

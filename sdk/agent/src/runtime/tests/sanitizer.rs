@@ -220,7 +220,6 @@ async fn real_tools_command_output_is_cleaned_and_file_text_and_arguments_are_no
 /// `before_finish` is asked about.
 struct SeesAnswer(Arc<HookMutex<Vec<String>>>);
 
-#[async_trait::async_trait]
 impl Capability for SeesAnswer {
     fn name(&self) -> &'static str {
         "sees-answer"

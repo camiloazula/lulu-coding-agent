@@ -45,7 +45,6 @@ struct ExitCap {
     meddle: Meddle,
 }
 
-#[async_trait::async_trait]
 impl Capability for ExitCap {
     fn name(&self) -> &str {
         CAPABILITY

@@ -237,7 +237,7 @@ both is rejected. The programs the hooks run live under `dev.lulu/`.
 | `outside_sandbox` | Not a hook: the plugin's stdio servers that start outside the [OS sandbox](sandbox.md#plugins), a list of `{ "server": "<name in mcp.json>", "why": "Chrome runs its own sandbox, which macOS does not start inside another" }`. `why` is one line of 120 characters at most, shown on the server's line of the sheet. Every other stdio server, and every hook, starts in the sandbox. A stanza lulu cannot read invalidates the whole declaration, since it could have named any server. An entry that names a server `mcp.json` lacks, or a remote one, lets nothing out and is reported on the row: the server meant starts in the sandbox |
 
 The hooks are lulu's own, and nothing in the contract is lulu-specific. The
-points are the `Capability` trait's hooks, the payloads are JSON, the framing
+points are the capability hooks (`Hooks`), the payloads are JSON, the framing
 is JSON-RPC 2.0, and the fail-safe rule is a plain rule.
 
 ## The egress proxy
@@ -767,7 +767,7 @@ are: their input has `protocol`, `plugin` and `cwd` only, and their own field.
 ## The hooks
 
 One section per hook point. *Combines* is how the dispatcher joins the
-plugins' answers, mirrored from the Hook ordering table on `Capability`. In
+plugins' answers, mirrored from the Hook ordering table on `Hooks`. In
 the examples, the first line is the request on stdin and the second the
 response on stdout. An observe-only hook answers `{"protocol":1}`; a reply
 that breaks the contract is only logged.

@@ -386,7 +386,6 @@ struct FailingStartCap {
     after_done: Arc<std::sync::atomic::AtomicBool>,
 }
 
-#[async_trait::async_trait]
 impl Capability for FailingStartCap {
     #[expect(
         clippy::unnecessary_literal_bound,

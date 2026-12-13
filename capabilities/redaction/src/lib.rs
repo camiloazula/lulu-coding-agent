@@ -17,7 +17,6 @@ use capabilities_core::{Capability, CapabilityContext, CapabilityKind, Hooks, To
 
 pub struct RedactionCapability {}
 
-#[async_trait]
 impl Capability for RedactionCapability {
     fn name(&self) -> &'static str {
         "redaction"

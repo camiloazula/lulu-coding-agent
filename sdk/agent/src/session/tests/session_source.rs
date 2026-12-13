@@ -7,7 +7,6 @@ use super::*;
 /// A capability that records the source of every boundary it is told of.
 struct SourceLogCap(Arc<Mutex<Vec<SessionSource>>>);
 
-#[async_trait::async_trait]
 impl capabilities_core::Capability for SourceLogCap {
     fn name(&self) -> &'static str {
         "source-log"

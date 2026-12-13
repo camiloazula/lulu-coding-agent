@@ -8,7 +8,6 @@ async fn pure_gate_deny_skips_interactive_and_egress_phases() {
 
     struct PureDenyCap;
 
-    #[async_trait::async_trait]
     impl Capability for PureDenyCap {
         fn name(&self) -> &'static str {
             "pure-deny"
@@ -40,7 +39,6 @@ async fn pure_gate_deny_skips_interactive_and_egress_phases() {
         egress: Arc<AtomicUsize>,
     }
 
-    #[async_trait::async_trait]
     impl Capability for CountingPhaseCap {
         fn name(&self) -> &'static str {
             "counting-phase"
@@ -125,7 +123,6 @@ async fn interactive_deny_skips_egress_phase() {
         calls: Arc<AtomicUsize>,
     }
 
-    #[async_trait::async_trait]
     impl Capability for InteractiveDenyCap {
         fn name(&self) -> &'static str {
             "interactive-deny"
@@ -157,7 +154,6 @@ async fn interactive_deny_skips_egress_phase() {
         calls: Arc<AtomicUsize>,
     }
 
-    #[async_trait::async_trait]
     impl Capability for EgressCap {
         fn name(&self) -> &'static str {
             "egress"
@@ -242,7 +238,6 @@ async fn gate_phases_are_grouped_before_capability_order_advances_phase() {
         log: Arc<HookMutex<Vec<String>>>,
     }
 
-    #[async_trait::async_trait]
     impl Capability for LogPhaseCap {
         fn name(&self) -> &'static str {
             self.name
@@ -346,7 +341,6 @@ struct DeferringCap {
     egress: Arc<std::sync::atomic::AtomicUsize>,
 }
 
-#[async_trait::async_trait]
 impl Capability for DeferringCap {
     fn name(&self) -> &'static str {
         "deferring"
@@ -419,7 +413,6 @@ async fn an_interactive_defer_stops_the_walk_and_skips_egress() {
 async fn a_pure_deny_wins_over_a_later_interactive_defer() {
     struct PureDenyCap;
 
-    #[async_trait::async_trait]
     impl Capability for PureDenyCap {
         fn name(&self) -> &'static str {
             "pure-deny"
@@ -484,7 +477,6 @@ async fn a_pure_deny_wins_over_a_later_interactive_defer() {
 async fn a_refused_calls_findings_are_journalled() {
     struct RefusingCap;
 
-    #[async_trait::async_trait]
     impl Capability for RefusingCap {
         fn name(&self) -> &'static str {
             "refusing"

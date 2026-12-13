@@ -34,7 +34,6 @@ fn fixed_tool(
 
 /// A capability that allows every call, so a writable tool runs.
 struct AllowEverything;
-#[async_trait::async_trait]
 impl Capability for AllowEverything {
     fn name(&self) -> &'static str {
         "allow-everything"

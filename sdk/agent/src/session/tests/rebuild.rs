@@ -164,7 +164,6 @@ struct BlockingConfigureCap {
     shutdowns: Arc<std::sync::atomic::AtomicUsize>,
 }
 
-#[async_trait::async_trait]
 impl capabilities_core::Capability for BlockingConfigureCap {
     fn name(&self) -> &'static str {
         "blocking-configure"

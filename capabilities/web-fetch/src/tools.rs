@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use async_trait::async_trait;
 use capabilities_core::{Capability, CapabilityContext, CapabilityKind, ToolResponse};
 use model::Tool;
 use serde::{Deserialize, Serialize};
@@ -47,7 +46,6 @@ pub struct WebFetchData {
 #[derive(Clone)]
 pub struct WebFetchCapability;
 
-#[async_trait]
 impl Capability for WebFetchCapability {
     fn name(&self) -> &'static str {
         "web-fetch-direct"

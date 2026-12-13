@@ -6,7 +6,6 @@ use super::*;
 
 struct PanickingLifecycleCap;
 
-#[async_trait::async_trait]
 impl capabilities_core::Capability for PanickingLifecycleCap {
     fn name(&self) -> &'static str {
         "panicking-lifecycle"
@@ -36,7 +35,6 @@ struct FullLifecycleCountingCap {
     shutdowns: Arc<std::sync::atomic::AtomicUsize>,
 }
 
-#[async_trait::async_trait]
 impl capabilities_core::Capability for FullLifecycleCountingCap {
     fn name(&self) -> &'static str {
         "full-lifecycle-counting"
@@ -95,7 +93,6 @@ struct TurnCleanupOrderingCap {
     shutdown_before_cleanup: Arc<std::sync::atomic::AtomicBool>,
 }
 
-#[async_trait::async_trait]
 impl capabilities_core::Capability for TurnCleanupOrderingCap {
     fn name(&self) -> &'static str {
         "turn-cleanup-ordering"
@@ -200,7 +197,6 @@ struct BlockingTurnCleanupCap {
     shutdown_before_cleanup: Arc<std::sync::atomic::AtomicBool>,
 }
 
-#[async_trait::async_trait]
 impl capabilities_core::Capability for BlockingTurnCleanupCap {
     fn name(&self) -> &'static str {
         "blocking-turn-cleanup"

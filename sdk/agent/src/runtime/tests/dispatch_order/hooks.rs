@@ -98,7 +98,6 @@ async fn turn_hooks_run_forward_and_after_turn_runs_in_reverse() {
 #[tokio::test]
 async fn a_panicking_or_empty_finish_note_is_no_note_and_skips_no_peer() {
     struct Notes(&'static str, Option<&'static str>, bool);
-    #[async_trait::async_trait]
     impl Capability for Notes {
         fn name(&self) -> &str {
             self.0
@@ -136,7 +135,6 @@ async fn a_panicking_or_empty_finish_note_is_no_note_and_skips_no_peer() {
 #[tokio::test]
 async fn after_turn_is_reverse_order_and_a_panic_does_not_skip_peers() {
     struct PanicAfterTurn;
-    #[async_trait::async_trait]
     impl Capability for PanicAfterTurn {
         fn name(&self) -> &'static str {
             "panics"
@@ -173,7 +171,6 @@ async fn after_turn_is_reverse_order_and_a_panic_does_not_skip_peers() {
 #[tokio::test]
 async fn before_turn_stops_at_the_first_failure_and_names_it() {
     struct FailStart;
-    #[async_trait::async_trait]
     impl Capability for FailStart {
         fn name(&self) -> &'static str {
             "fails"

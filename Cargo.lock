@@ -1550,7 +1550,6 @@ dependencies = [
 name = "capability-web-fetch"
 version = "0.1.0"
 dependencies = [
- "async-trait",
  "capabilities-core",
  "htmd",
  "milo-guards",

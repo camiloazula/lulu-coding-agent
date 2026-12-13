@@ -139,7 +139,6 @@ impl Default for LocalIo {
     }
 }
 
-#[async_trait]
 impl Capability for LocalIo {
     fn name(&self) -> &'static str {
         "io-local"

@@ -90,8 +90,8 @@ Also used for: a structural fix in the harness for a weak model
 (`sdk/capabilities-core/src/hook_status.rs`).
 
 **hook**: a point where a capability acts on the run (`before_turn`,
-`before_tool`, `after_tool`): a method of `Capability`
-(`sdk/capabilities-core/src/capability.rs`).
+`before_tool`, `after_tool`): a method of a hook trait the capability names
+in `Capability::hooks` (`Hooks`, `sdk/capabilities-core/src/hook_traits.rs`).
 Also used for: a plugin's hook, a program run at those points, `HookSpec`
 (`capabilities/plugins/src/hooks.rs`).
 

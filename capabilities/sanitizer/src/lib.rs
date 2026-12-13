@@ -44,7 +44,6 @@ use serde_json::Value;
 
 pub struct SanitizerCapability {}
 
-#[async_trait]
 impl Capability for SanitizerCapability {
     fn name(&self) -> &'static str {
         "sanitizer"

@@ -137,7 +137,6 @@ mod tests {
 
     struct Quiet;
 
-    #[async_trait::async_trait]
     impl Capability for Quiet {
         fn name(&self) -> &'static str {
             "quiet"

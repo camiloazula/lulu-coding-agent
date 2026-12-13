@@ -9,7 +9,6 @@ struct SlashCap {
     dynamic: &'static [&'static str],
 }
 
-#[async_trait::async_trait]
 impl Capability for SlashCap {
     fn name(&self) -> &str {
         self.tag
@@ -84,7 +83,6 @@ struct AnsweringCap {
     statics: &'static [SlashCmd],
 }
 
-#[async_trait::async_trait]
 impl Capability for AnsweringCap {
     fn name(&self) -> &str {
         self.tag

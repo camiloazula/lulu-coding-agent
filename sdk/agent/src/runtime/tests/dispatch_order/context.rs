@@ -5,7 +5,6 @@ use capabilities_core::{Hooks, Lifecycle, RequestHooks, ToolGates, ToolResultHoo
 
 struct CountingShutdownCap(Arc<AtomicUsize>);
 
-#[async_trait::async_trait]
 impl Capability for CountingShutdownCap {
     fn name(&self) -> &'static str {
         "counting-shutdown"
@@ -46,7 +45,6 @@ async fn shutdown_retired_skips_capabilities_shared_with_the_successor() {
 /// Records the limits and engine profile a request hook is handed.
 struct ModelFactsCap(Arc<HookMutex<Vec<(model::ModelLimits, model::EngineProfile)>>>);
 
-#[async_trait::async_trait]
 impl Capability for ModelFactsCap {
     fn name(&self) -> &'static str {
         "model-facts"
@@ -98,7 +96,6 @@ type OwnerSeen = Arc<HookMutex<Vec<(&'static str, Option<String>, Option<String>
 /// and the name it has at home.
 struct OwnerSeenGate(OwnerSeen);
 
-#[async_trait::async_trait]
 impl Capability for OwnerSeenGate {
     fn name(&self) -> &'static str {
         "owner-seen"
