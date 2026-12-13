@@ -186,8 +186,9 @@ impl Agent {
     /// After a turn in `session_id`, read the engine's limits again when they
     /// are still unsettled ([`AgentBundle::limits_worth_reading_again`]), in
     /// the background as at load: an engine that loads a model on its first
-    /// request knows its window only then. Skipped while the load's own
-    /// reading still runs. A window learned this way refreshes the gauge.
+    /// request knows its window only then. Skipped while a reading still
+    /// runs, the load's or the turn before's: that turn spends none of the
+    /// reads below. A window learned this way refreshes the gauge.
     /// Only a turn the server `answered` counts toward the reads an unknown
     /// window gets: one that failed before it (a server not up yet) proves
     /// nothing about the window.
