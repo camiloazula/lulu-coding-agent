@@ -1446,9 +1446,7 @@ impl<'w, 'a> TwoWorkspaces<'w, 'a> {
 
     /// A turn in each workspace at once, and the second's session saved under its folder.
     fn a_turn_in_each_at_once(&mut self) {
-        let cx = &mut *self.live.cx;
-        let handle = self.live.handle;
-        let shell = &self.live.shell;
+        let (cx, handle, shell) = (&mut *self.live.cx, self.live.handle, &self.live.shell);
         // A turn in each workspace at once: the second is sent, the first brought
         // forward and sent while the second still runs.
         say(cx, handle, "slow answer two");
@@ -1513,9 +1511,7 @@ impl<'w, 'a> TwoWorkspaces<'w, 'a> {
 
     /// A question from the second workspace waits behind the first.
     fn a_question_waits_behind(&mut self) {
-        let cx = &mut *self.live.cx;
-        let handle = self.live.handle;
-        let shell = &self.live.shell;
+        let (cx, handle, shell) = (&mut *self.live.cx, self.live.handle, &self.live.shell);
         // A turn that wants to write a file in the second workspace, while the
         // first is in front: the permission capability asks, the window announces.
         cx.update_window(handle, |_, window, cx| {
@@ -1574,9 +1570,7 @@ impl<'w, 'a> TwoWorkspaces<'w, 'a> {
 
     /// Allow once, on the card.
     fn allow_once_on_the_card(&mut self) {
-        let cx = &mut *self.live.cx;
-        let handle = self.live.handle;
-        let shell = &self.live.shell;
+        let (cx, handle, shell) = (&mut *self.live.cx, self.live.handle, &self.live.shell);
         // Allow once, on the card: the question is answered there.
         click(cx_ref(cx), handle_of(handle), "announce-2-allow-once");
         wait_until(
@@ -1608,9 +1602,7 @@ impl<'w, 'a> TwoWorkspaces<'w, 'a> {
 
     /// With notifications off, a question is on the sidebar and in the badge only.
     fn with_notifications_off(&mut self) {
-        let cx = &mut *self.live.cx;
-        let handle = self.live.handle;
-        let shell = &self.live.shell;
+        let (cx, handle, shell) = (&mut *self.live.cx, self.live.handle, &self.live.shell);
         let saver = &self.live.saver;
         // Notifications off: a question is still on the sidebar and in the badge,
         // and nothing is posted.
@@ -1642,9 +1634,7 @@ impl<'w, 'a> TwoWorkspaces<'w, 'a> {
 
     /// Deny where the question is asked.
     fn deny_where_it_is_asked(&mut self) {
-        let cx = &mut *self.live.cx;
-        let handle = self.live.handle;
-        let shell = &self.live.shell;
+        let (cx, handle, shell) = (&mut *self.live.cx, self.live.handle, &self.live.shell);
         let saver = &self.live.saver;
         // Deny it where it is asked.
         cx.update_window(handle, |_, window, cx| {
@@ -1664,9 +1654,7 @@ impl<'w, 'a> TwoWorkspaces<'w, 'a> {
 
     /// A sound only when sound is on.
     fn sound_only_when_on(&mut self) {
-        let cx = &mut *self.live.cx;
-        let handle = self.live.handle;
-        let shell = &self.live.shell;
+        let (cx, handle, shell) = (&mut *self.live.cx, self.live.handle, &self.live.shell);
         let saver = &self.live.saver;
         // Sound is off unless it is on: a card makes none, then one.
         cx.update_window(handle, |_, window, cx| {
@@ -1751,9 +1739,7 @@ impl<'w, 'a> TwoWorkspaces<'w, 'a> {
 
     /// Search reads the saved transcripts.
     fn search_reads_the_transcripts(&mut self) {
-        let cx = &mut *self.live.cx;
-        let handle = self.live.handle;
-        let shell = &self.live.shell;
+        let (cx, handle, shell) = (&mut *self.live.cx, self.live.handle, &self.live.shell);
         // Searching names the sessions of the open workspaces whose transcripts
         // hold the words.
         cx.update_window(handle, |_, window, cx| {
@@ -1777,9 +1763,7 @@ impl<'w, 'a> TwoWorkspaces<'w, 'a> {
 
     /// A found session opens on an agent of its own, at its turn; the other has no turn to open.
     fn a_found_session_opens_on_its_own_agent(&mut self) {
-        let cx = &mut *self.live.cx;
-        let handle = self.live.handle;
-        let shell = &self.live.shell;
+        let (cx, handle, shell) = (&mut *self.live.cx, self.live.handle, &self.live.shell);
         let before = cx.update(|cx| shell.read(cx).sessions().count());
         click(cx_ref(cx), handle_of(handle), ("result", 0_usize));
         wait_until(cx, handle, "the found session to open", |cx| {
@@ -1870,9 +1854,7 @@ impl<'w, 'a> TwoWorkspaces<'w, 'a> {
 
     /// A saved session's turns have no work row, and its notice is said once.
     fn a_saved_session_has_no_work_rows(&mut self) {
-        let cx = &mut *self.live.cx;
-        let handle = self.live.handle;
-        let shell = &self.live.shell;
+        let (cx, handle, shell) = (&mut *self.live.cx, self.live.handle, &self.live.shell);
         // A session saves your message and the answer only: its turns have no
         // work row where a live one says its steps and time, and the
         // saved-session notice is said once, above them (`sessions.md`).
@@ -1910,9 +1892,7 @@ impl<'w, 'a> TwoWorkspaces<'w, 'a> {
 
     /// Asking twice for the same session starts one agent.
     fn asking_twice_starts_one_agent(&mut self) {
-        let cx = &mut *self.live.cx;
-        let handle = self.live.handle;
-        let shell = &self.live.shell;
+        let (cx, handle, shell) = (&mut *self.live.cx, self.live.handle, &self.live.shell);
         let memory = &self.live.memory;
         let bridge = &self.live.bridge;
         // Asking twice for the same thing starts one agent: a double click on a
@@ -1998,9 +1978,7 @@ impl<'w, 'a> TwoWorkspaces<'w, 'a> {
 
     /// What the window keeps between launches is on disk.
     fn what_is_kept_is_on_disk(&mut self) {
-        let cx = &mut *self.live.cx;
-        let handle = self.live.handle;
-        let shell = &self.live.shell;
+        let (cx, handle, shell) = (&mut *self.live.cx, self.live.handle, &self.live.shell);
         let state_path = self.live.state_path.as_path();
         // What the window keeps between launches is on disk: the workspaces, the
         // pane's width, and the sidebar's state.
