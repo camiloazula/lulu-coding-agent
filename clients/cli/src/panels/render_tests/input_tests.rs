@@ -527,3 +527,66 @@ fn typing_shows_a_shell_command_in_red_and_a_held_chip_in_its_colour() {
         );
     }
 }
+
+/// Empty and idle, in dark and light: a rounded box in `hint` (the input
+/// has the keyboard), the prompt in `accent`, the caret in the cell before
+/// the placeholder, then a rule and the status line inside the box, which
+/// is the last row; an open sheet takes the status line's place in it, and
+/// the box stays in `hint`.
+#[test]
+fn the_empty_input_is_a_rounded_box_with_its_placeholder() {
+    for theme in [
+        Theme::default(),
+        Theme::new(Mode::Light, Depth::TrueColor, DiffPalette::Standard),
+    ] {
+        with_theme(theme, || {
+            let mut app = status_app();
+            let (buffer, cursor) = live_area(&mut app, 80);
+            let (top, rows) = input_box(&buffer);
+            assert_eq!(
+                rows,
+                vec![
+                    border(80, '╭', '╮'),
+                    boxed("❯  Ask Lulu anything", 80),
+                    border(80, '╰', '╯'),
+                ]
+            );
+            assert_eq!(style_at(&buffer, 0, top).fg, Some(theme.hint));
+            assert_eq!(style_at(&buffer, 79, top + 4).fg, Some(theme.hint));
+            assert_eq!(style_at(&buffer, 2, top + 1).fg, Some(theme.accent));
+            assert_eq!(style_at(&buffer, 5, top + 1).fg, Some(theme.hint));
+            assert_eq!(cursor, Some(position(4, top + 1)));
+            // The rule is the box's own, in its border colour, and joins its
+            // sides; the status line sits under it.
+            assert_eq!(row_at(&buffer, top + 2), border(80, '├', '┤'));
+            for x in [0, 40, 79] {
+                assert_eq!(style_at(&buffer, x, top + 2).fg, Some(theme.hint), "{x}");
+            }
+            assert_eq!(status_y(&buffer), top + 3);
+            // The slot offers `? keys`, and nothing is under the box.
+            assert!(status_row(&buffer).ends_with("? keys  ◑ 42%"));
+            assert_eq!(row_at(&buffer, top + 4), border(80, '╰', '╯'));
+            assert_eq!(top + 4, buffer.area.height - 1, "the box is the last row");
+
+            // A sheet takes the keyboard inside the box, in the status
+            // line's place: the box, its rule included, stays in `hint`, and
+            // the sheet carries its own keys row instead of the input's.
+            app.panel = super::super::ActivePanel::settings(super::super::PermissionsSheet::new(
+                capability_permission::Mode::Manual,
+            ));
+            let (buffer, _) = live_area(&mut app, 80);
+            let (top, rows) = input_box(&buffer);
+            assert_eq!(rows[1], boxed("❯", 80));
+            assert_eq!(row_at(&buffer, top + 2), border(80, '├', '┤'));
+            assert_eq!(style_at(&buffer, 0, top).fg, Some(theme.hint));
+            for x in [0, 40, 79] {
+                assert_eq!(style_at(&buffer, x, top + 2).fg, Some(theme.hint), "{x}");
+            }
+            assert_eq!(style_at(&buffer, 2, top + 1).fg, Some(theme.hint));
+            assert!(!status_row(&buffer).contains("42%"), "no status line");
+            let bottom = buffer.area.height - 1;
+            assert_eq!(row_at(&buffer, bottom), border(80, '╰', '╯'));
+            assert_eq!(style_at(&buffer, 0, bottom).fg, Some(theme.hint));
+        });
+    }
+}

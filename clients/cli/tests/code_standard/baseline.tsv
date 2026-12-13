@@ -427,7 +427,7 @@ expect-min_ident_chars	clients/cli/src/panels/providers/form/connection_test/tes
 expect-min_ident_chars	clients/cli/src/panels/providers/tests.rs	1
 expect-min_ident_chars	clients/cli/src/panels/render_tests/input_tests.rs	1
 expect-min_ident_chars	clients/cli/src/panels/render_tests/palette_tests.rs	1
-expect-min_ident_chars	clients/cli/src/panels/render_tests/screens_tests.rs	2
+expect-min_ident_chars	clients/cli/src/panels/render_tests/screens_tests/checks.rs	2
 expect-min_ident_chars	clients/cli/src/panels/server_keys.rs	1
 expect-min_ident_chars	clients/cli/src/panels/sheet/render.rs	8
 expect-min_ident_chars	clients/cli/src/panels/skills.rs	4
@@ -931,7 +931,6 @@ long-file	clients/app/src/views/trace/geometry.rs	1
 long-file	clients/app/src/views/trace/mod.rs	1
 long-file	clients/app/src/views/trace/timeline.rs	1
 long-file	clients/app/src/views/transcript/plan.rs	1
-long-file	clients/cli/src/panels/render_tests.rs	1
 long-file	clients/cli/src/panels/render_tests/screens_tests.rs	1
 long-file	clients/cli/src/panels/sheet.rs	1
 long-file	clients/cli/src/panels/sheet/render.rs	1
