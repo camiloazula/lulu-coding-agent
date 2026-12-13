@@ -13,6 +13,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+integrations      = { path = "../integrations" }
 context-store     = { path = "../context-store" }
 shell-jobs        = { path = "../shell-jobs" }
 workspace-files   = { path = "../workspace-files" }
@@ -21,13 +22,9 @@ tool-types        = { path = "../tool-types" }
 shell-syntax      = { path = "../shell-syntax" }
 model             = { path = "../model" }
 config            = { path = "../config" }
-# `#[derive(ToolArgs)]` for the canonical tools' argument types.
-tool-macro        = { path = "../tool-macro" }
 milo-guards = { workspace = true }
 async-trait       = { workspace = true }
 serde             = { workspace = true }
-serde_yaml        = { workspace = true }
-thiserror         = { workspace = true }
 serde_json        = { workspace = true, features = ["preserve_order"] } # model_body keeps an envelope's key order
 schemars          = { workspace = true }
 tracing           = { workspace = true }

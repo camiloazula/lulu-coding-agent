@@ -300,7 +300,7 @@ mod tests {
 
     use super::{SecretDeclaration, SecretFromStore};
     use crate::EnvSource;
-    use crate::{check_golden, render_golden};
+    use tool_types::{check_golden, render_golden};
 
     fn secret(env: &str, label: &str, url: Option<&str>) -> SecretFromStore {
         SecretFromStore {
@@ -426,7 +426,8 @@ mod tests {
     /// The `secrets` stanza of `hooks.json`, as a plugin author validates it.
     #[test]
     fn the_golden_schema_of_the_secrets_stanza_matches_the_type() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("golden/hooks_json/secrets.json");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../capabilities-core/golden/hooks_json/secrets.json");
         /// The `secrets` stanza: a list of secrets the plugin's servers are owed.
         #[derive(schemars::JsonSchema)]
         #[schemars(rename = "secrets")]
