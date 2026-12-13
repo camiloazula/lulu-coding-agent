@@ -72,7 +72,7 @@ async fn a_rule_for_the_session_covers_its_program_only() {
     // Auto mode: a safe line runs before the classifier is asked.
     let classifier = Arc::new(AtomicUsize::new(0));
     let mut auto = ctx.clone();
-    auto.model = Some(Arc::new(ScriptedModel {
+    auto.model.handle = Some(Arc::new(ScriptedModel {
         reply: "ASK",
         calls: classifier.clone(),
     }));

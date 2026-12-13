@@ -356,7 +356,7 @@ async fn describe_image_reads_the_path_the_result_names() {
         seen: Mutex::new(Vec::new()),
     });
     let mut ctx = session_ctx(folder);
-    ctx.model = Some(vision.clone());
+    ctx.model.handle = Some(vision.clone());
     let tools = capability_vision::VisionCapability.tools();
     let describe = tools
         .iter()

@@ -575,7 +575,7 @@ mod tests {
     /// only place a model becomes `Arc<dyn Model>`), and the `Model` trait
     /// requires decorators to forward each default-bodied method by hand. A
     /// missed `protocol()`/`provider()` forward would silently return `None` through the trait
-    /// object, so `CapabilityContext::provider` would be `None` for every real
+    /// object, so `ModelScope::provider` would be `None` for every real
     /// run and reasoning effort would never ship — the exact failure this
     /// accessor replaced, reintroduced one layer up.
     #[test]

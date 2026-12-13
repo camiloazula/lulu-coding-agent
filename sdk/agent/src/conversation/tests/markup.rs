@@ -243,7 +243,7 @@ async fn the_bundles_contexts_carry_the_models_engine_profile() {
         fixture.bundle.stateless_context(),
     ] {
         assert_eq!(ctx.context_window(), 4_096);
-        assert_eq!(ctx.engine_profile, text_model_profile());
+        assert_eq!(ctx.model.engine_profile, text_model_profile());
     }
 }
 

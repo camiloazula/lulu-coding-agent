@@ -119,7 +119,7 @@ async fn run_describe_image(
     // with no live client there is no one to ask, and reading megabytes off
     // disk to then discard them helps nobody. `None` here means a detached or
     // dry-run context, not a misconfigured model.
-    let Some(model) = ctx.model.as_ref() else {
+    let Some(model) = ctx.model.handle.as_ref() else {
         return ToolResponse::error(
             "no model available",
             "no live model on this context, so the image cannot be analyzed",
@@ -214,7 +214,7 @@ mod tests {
 
     fn ctx_with(model: &Arc<Scripted>) -> CapabilityContext {
         let mut ctx = CapabilityContext::detached();
-        ctx.model = Some(model.clone());
+        ctx.model.handle = Some(model.clone());
         ctx
     }
 

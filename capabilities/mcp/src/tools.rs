@@ -872,8 +872,9 @@ impl McpCapability {
         // counts, and the servers to ask for one at a time. A server the call
         // named is always listed whole.
         let lines: usize = servers.values().map(ServerTools::lines_len).sum();
-        let budget =
-            listing_budget(WindowPlan::compute(&ctx.limits, &ctx.engine_profile).offload_chars);
+        let budget = listing_budget(
+            WindowPlan::compute(&ctx.model.limits, &ctx.model.engine_profile).offload_chars,
+        );
         if !one_server && servers.len() > 1 && lines > budget {
             let next = narrow_next(&servers, missing.as_deref());
             summary = match (&missing, unmatched) {

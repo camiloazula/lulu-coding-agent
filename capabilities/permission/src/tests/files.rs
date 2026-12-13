@@ -62,7 +62,7 @@ pub(super) fn context(
     let mut ctx = ctx_with(provider);
     ctx.workspace_dirs = Arc::from(vec![workspace.path().to_path_buf()]);
     let classifier = Arc::new(AtomicUsize::new(0));
-    ctx.model = Some(Arc::new(ScriptedModel {
+    ctx.model.handle = Some(Arc::new(ScriptedModel {
         reply: "ALLOW",
         calls: classifier.clone(),
     }));

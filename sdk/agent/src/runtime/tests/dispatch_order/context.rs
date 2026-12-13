@@ -44,7 +44,7 @@ impl Capability for ModelFactsCap {
         self.0
             .lock()
             .expect("log lock")
-            .push((ctx.limits, ctx.engine_profile));
+            .push((ctx.model.limits, ctx.model.engine_profile));
     }
 }
 

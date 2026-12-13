@@ -75,7 +75,7 @@ pub use code_intelligence::{
     AstSearchRequest, CapabilityResources, CodeIntelligence, DetectLanguagesRequest,
     RepoMapRequest, AST_SEARCH_DEFAULT_LIMIT, AST_SEARCH_MAX_LIMIT, CODE_LANGUAGES,
 };
-pub use context::{AsyncCleanupTracker, CallScope, CapabilityContext};
+pub use context::{AsyncCleanupTracker, CallScope, CapabilityContext, ModelScope};
 pub use defaults::materialize_defaults;
 pub use external_content::{mark_external_content, EXTERNAL_CONTENT_NOTICE};
 pub use held::{GuideFiles, Held};

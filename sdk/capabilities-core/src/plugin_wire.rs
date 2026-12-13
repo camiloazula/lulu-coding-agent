@@ -479,8 +479,12 @@ impl TurnCommon {
                 .map(|dir| dir.to_string_lossy().into_owned())
                 .unwrap_or_default(),
             profile: profile.to_owned(),
-            model: ctx.model_name.to_string(),
-            provider: ctx.provider.as_ref().map(|name| name.as_str().to_owned()),
+            model: ctx.model.name.to_string(),
+            provider: ctx
+                .model
+                .provider
+                .as_ref()
+                .map(|name| name.as_str().to_owned()),
         }
     }
 
@@ -1240,8 +1244,8 @@ mod tests {
         let mut ctx = CapabilityContext::detached();
         ctx.session_id = Arc::from("s-9");
         ctx.workspace_dirs = Arc::from([PathBuf::from("/work/a"), PathBuf::from("/work/b")]);
-        ctx.model_name = Arc::from("qwen:4");
-        ctx.provider = Some("Groq".parse().unwrap());
+        ctx.model.name = Arc::from("qwen:4");
+        ctx.model.provider = Some("Groq".parse().unwrap());
         let common = TurnCommon::new("lint", "agents", &ctx);
         assert_eq!(
             common,
@@ -1792,8 +1796,8 @@ mod tests {
     fn the_common_fields_come_from_the_context() {
         let mut ctx = CapabilityContext::detached();
         ctx.session_id = Arc::from("s-9");
-        ctx.model_name = Arc::from("qwen:4");
-        ctx.provider = Some(model::ProviderName::new("Groq").unwrap());
+        ctx.model.name = Arc::from("qwen:4");
+        ctx.model.provider = Some(model::ProviderName::new("Groq").unwrap());
         ctx.workspace_dirs = Arc::from([PathBuf::from("/w/one"), PathBuf::from("/w/two")]);
         let common = TurnCommon::new("redact-paths", "coding", &ctx);
         assert_eq!(
