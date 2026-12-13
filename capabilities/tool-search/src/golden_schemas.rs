@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use capabilities_core::{check_golden, model_schema, render_golden, ToolResponse};
 use serde_json::json;
 
-use crate::{SearchToolsArgs, SearchToolsData};
+use crate::tools::tool_search::{SearchToolsArgs, SearchToolsData};
 
 /// The snapshot, rendered the way every capability's snapshot is.
 fn generated() -> String {
