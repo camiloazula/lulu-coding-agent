@@ -1,0 +1,182 @@
+//! Dispatch tests of what each run hook is handed in its context: which
+//! session, run, model and call facts are set at which hook.
+
+use super::*;
+
+/// A capability that writes down, per run hook, what its context holds.
+struct ContextSeen(Log);
+
+impl ContextSeen {
+    fn see(&self, hook: &str, ctx: &CapabilityContext) {
+        let folders: Vec<_> = ctx
+            .workspace_dirs
+            .iter()
+            .map(|folder| folder.display().to_string())
+            .collect();
+        let guarded: Vec<_> = ctx.call_guarded.iter().map(|arg| arg.arg).collect();
+        let line = format!(
+            "{hook}: session={} folders={folders:?} run={} step={} usage={}/{} \
+             model={}/{:?} handle={} limits={} dry_run={} stop={:?} | call={} \
+             decision={:?} guarded={guarded:?} owner={:?} home={:?} progress={}",
+            ctx.session_id,
+            ctx.run_id,
+            ctx.step,
+            ctx.usage.input_tokens,
+            ctx.usage.output_tokens,
+            ctx.model_name,
+            ctx.provider.as_ref().map(ToString::to_string),
+            ctx.model.is_some(),
+            ctx.limits != model::ModelLimits::UNKNOWN,
+            ctx.dry_run,
+            ctx.stop_reason,
+            ctx.tool_call_id,
+            ctx.call_decision,
+            ctx.call_owner,
+            ctx.call_home,
+            ctx.tool_progress.is_some(),
+        );
+        self.0.lock().expect("log lock").push(line);
+    }
+}
+
+#[async_trait::async_trait]
+impl Capability for ContextSeen {
+    fn name(&self) -> &'static str {
+        "context-seen"
+    }
+    async fn before_turn(&self, ctx: &CapabilityContext) -> Result<(), String> {
+        self.see("before_turn", ctx);
+        Ok(())
+    }
+    async fn after_turn(&self, ctx: &CapabilityContext) {
+        self.see("after_turn", ctx);
+    }
+    async fn before_request(&self, ctx: &CapabilityContext, _edit: &mut RequestEdit<'_>) {
+        self.see("before_request", ctx);
+    }
+    async fn before_tool(
+        &self,
+        ctx: &CapabilityContext,
+        _name: &str,
+        _read_only: bool,
+        _args: &mut serde_json::Value,
+    ) -> ToolGate {
+        self.see("before_tool", ctx);
+        ToolGate::Proceed
+    }
+    async fn before_tool_interactive(
+        &self,
+        ctx: &CapabilityContext,
+        _name: &str,
+        _read_only: bool,
+        _args: &mut serde_json::Value,
+    ) -> ToolGate {
+        self.see("before_tool_interactive", ctx);
+        ToolGate::Proceed
+    }
+    async fn before_tool_egress(
+        &self,
+        ctx: &CapabilityContext,
+        _name: &str,
+        _read_only: bool,
+        _args: &mut serde_json::Value,
+    ) -> ToolGate {
+        self.see("before_tool_egress", ctx);
+        ToolGate::Proceed
+    }
+    async fn tool_hooks_skip(&self, ctx: &CapabilityContext, _from: &str, _to: &str) -> bool {
+        self.see("tool_hooks_skip", ctx);
+        false
+    }
+    async fn after_tool(
+        &self,
+        ctx: &CapabilityContext,
+        _name: &str,
+        _args: &serde_json::Value,
+        _result: &mut String,
+    ) {
+        self.see("after_tool", ctx);
+    }
+    async fn before_finish(&self, ctx: &CapabilityContext, _output: &str) -> OutputVerdict {
+        self.see("before_finish", ctx);
+        OutputVerdict::Accept
+    }
+    async fn after_finish(&self, ctx: &CapabilityContext, _answer: &mut String) {
+        self.see("after_finish", ctx);
+    }
+    async fn finish_note(&self, ctx: &CapabilityContext, _answer: &str) -> Option<String> {
+        self.see("finish_note", ctx);
+        None
+    }
+}
+
+/// One turn with one tool call: the session's, the run's id and the model's
+/// facts reach every hook; the step and the usage so far every hook between
+/// `before_turn` and `after_turn`, which see step 0; the stop reason
+/// `before_finish` only; the call's facts the three gates and `after_tool`
+/// only, `after_tool` without the guarded arguments.
+#[tokio::test]
+async fn each_hook_is_handed_the_facts_of_its_place_in_the_run() {
+    let log: Log = Arc::default();
+    let tool = Tool::from_def(
+        ToolDef::new(
+            "look",
+            "looks at a file",
+            serde_json::json!({
+                "type": "object",
+                "properties": {"path": {"type": "string", "description": "the file"}}
+            }),
+        )
+        .owned_by("acme")
+        .at_home("acme_look")
+        .guarding([model::GuardedArg::path_read("path")]),
+        |_ctx: CapabilityContext, _args: serde_json::Value| async {
+            Ok::<String, String>(r#"{"code":"ok"}"#.to_string())
+        },
+    )
+    .read_only();
+    let mut first = call_turn("c1", "look", r#"{"path":"a.txt"}"#);
+    if let Some(StreamEvent::Done { usage, .. }) = first.last_mut() {
+        usage.input_tokens = 10;
+        usage.output_tokens = 5;
+    }
+    let model = ScriptedModel::new(vec![first, text_turn("done")]);
+    let agent = Arc::new(
+        Runner::<CapabilityContext, String>::builder()
+            .model_arc(Arc::new(model))
+            .system_prompt("sys")
+            .tool(tool)
+            .capabilities(vec![Arc::new(ContextSeen(log.clone()))])
+            .build()
+            .expect("test agent has a model"),
+    );
+    let mut ctx = CapabilityContext::detached();
+    ctx.session_id = Arc::from("s1");
+    ctx.run_id = Arc::from("r1");
+    ctx.workspace_dirs = Arc::from([std::path::PathBuf::from("/work")]);
+    agent
+        .run_request(ctx, RunRequest::prompt("go"))
+        .await
+        .expect("run succeeds");
+
+    let run = "session=s1 folders=[\"/work\"] run=r1";
+    let model = "model=scripted-mock/None handle=true limits=true dry_run=false";
+    let no_call = "call= decision=None guarded=[] owner=None home=None progress=false";
+    let owner = "owner=Some(\"acme\") home=Some(\"acme_look\") progress=false";
+    let call = format!("call=c1 decision=None guarded=[\"path\"] {owner}");
+    let after_call = format!("call=c1 decision=None guarded=[] {owner}");
+    let expected = [
+        format!("before_turn: {run} step=0 usage=0/0 {model} stop=None | {no_call}"),
+        format!("before_request: {run} step=1 usage=0/0 {model} stop=None | {no_call}"),
+        format!("before_tool: {run} step=1 usage=10/5 {model} stop=None | {call}"),
+        format!("before_tool_interactive: {run} step=1 usage=10/5 {model} stop=None | {call}"),
+        format!("before_tool_egress: {run} step=1 usage=10/5 {model} stop=None | {call}"),
+        format!("after_tool: {run} step=1 usage=10/5 {model} stop=None | {after_call}"),
+        format!("before_request: {run} step=2 usage=10/5 {model} stop=None | {no_call}"),
+        format!("before_finish: {run} step=2 usage=10/5 {model} stop=Some(EndTurn) | {no_call}"),
+        format!("after_finish: {run} step=2 usage=10/5 {model} stop=None | {no_call}"),
+        format!("finish_note: {run} step=2 usage=10/5 {model} stop=None | {no_call}"),
+        format!("after_turn: {run} step=0 usage=0/0 {model} stop=None | {no_call}"),
+    ];
+    assert_eq!(*log.lock().expect("log lock"), expected);
+}

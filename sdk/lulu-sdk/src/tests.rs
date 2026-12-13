@@ -488,3 +488,73 @@ async fn a_turns_record_costs_little_with_a_real_prompt_and_tool_set() {
     assert!(bytes[1] < 64 * 1024, "{bytes:?}");
     assert!(bytes[0] < 512 * 1024, "{bytes:?}");
 }
+
+/// What each capability says it is, in registration order: its name, kind,
+/// group, whether it is locked, the name frontends show, and whether it
+/// describes itself.
+#[cfg(all(
+    feature = "io",
+    feature = "code",
+    feature = "permission",
+    feature = "compaction",
+    feature = "sanitizer",
+    feature = "redaction",
+    feature = "workspace-context",
+    feature = "memory",
+    feature = "grounding",
+    feature = "tool-search",
+    feature = "skills",
+    feature = "mcp",
+    feature = "vision",
+    feature = "web-fetch",
+    feature = "plugins",
+))]
+#[test]
+fn each_capability_is_what_it_says() {
+    let said: Vec<String> = crate::capabilities::enabled()
+        .iter()
+        .map(|capability| {
+            format!(
+                "{} {:?} {:?} locked={} display={:?} described={}",
+                capability.name(),
+                capability.kind(),
+                capability.group(),
+                capability.locked(),
+                capability.display_name(),
+                !capability.description().is_empty(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [
+            r#"io-local Slot("io") Core locked=true display="io" described=true"#,
+            r#"code Open Tools locked=false display="code" described=true"#,
+            r#"permission Slot("approval") Core locked=true display="permission" described=true"#,
+            r#"compaction Open Context locked=false display="compaction" described=true"#,
+            r#"sanitizer Open Core locked=false display="sanitizer" described=true"#,
+            r#"redaction Mandatory Core locked=true display="redaction" described=true"#,
+            r#"workspace-context Open Context locked=false display="workspace context" described=true"#,
+            r#"memory Mandatory Context locked=true display="memory" described=true"#,
+            r#"grounding Open Core locked=true display="grounding" described=true"#,
+            r#"web-fetch-direct Slot("web-fetch") Web locked=false display="web fetch" described=true"#,
+            r#"tool-search Open Tools locked=false display="tool search" described=true"#,
+            r#"skills Open Tools locked=false display="skills" described=true"#,
+            r#"mcp Open Tools locked=false display="mcp" described=true"#,
+            r#"vision Open Tools locked=true display="vision" described=true"#,
+            r#"plugins Open Tools locked=false display="plugins" described=true"#,
+        ]
+    );
+}
+
+/// Every entry of the list builds a capability of the name it registers
+/// under.
+#[test]
+fn every_entry_builds_a_capability_of_its_name() {
+    let order = crate::capabilities::order();
+    let built = crate::capabilities::enabled();
+    assert_eq!(built.len(), order.len());
+    for (name, capability) in order.into_iter().zip(&built) {
+        assert_eq!(capability.name(), name, "the entry {name} builds another");
+    }
+}

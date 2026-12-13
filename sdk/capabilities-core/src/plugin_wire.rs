@@ -1253,6 +1253,33 @@ mod tests {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("golden/plugin_wire")
     }
 
+    /// The common fields of a turn hook's input come from the context: its
+    /// session, its first workspace folder, its model's name and its provider.
+    #[test]
+    fn turn_common_is_read_from_the_context() {
+        let mut ctx = CapabilityContext::detached();
+        ctx.session_id = Arc::from("s-9");
+        ctx.workspace_dirs = Arc::from([PathBuf::from("/work/a"), PathBuf::from("/work/b")]);
+        ctx.model_name = Arc::from("qwen:4");
+        ctx.provider = Some("Groq".parse().unwrap());
+        let common = TurnCommon::new("lint", "agents", &ctx);
+        assert_eq!(
+            common,
+            TurnCommon {
+                protocol: Protocol,
+                plugin: "lint".into(),
+                session_id: "s-9".into(),
+                cwd: "/work/a".into(),
+                profile: "agents".into(),
+                model: "qwen:4".into(),
+                provider: Some("Groq".into()),
+            }
+        );
+
+        let detached = TurnCommon::new("lint", "agents", &CapabilityContext::detached());
+        assert_eq!((detached.cwd.as_str(), detached.provider), ("", None));
+    }
+
     // --- golden files ------------------------------------------------------
 
     /// Every golden file: its path under `golden/plugin_wire/` and its JSON.

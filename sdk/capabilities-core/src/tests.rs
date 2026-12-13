@@ -664,3 +664,46 @@ mod slot_warnings {
         assert_eq!(say_three_times(&cfg).len(), 3, "picked, not registered");
     }
 }
+
+/// A detached context holds no session, run, model or call: every field is
+/// empty, its approval channel defers, and its session state is its own.
+#[tokio::test]
+async fn a_detached_context_is_empty() {
+    let ctx = CapabilityContext::detached();
+    assert_eq!(&*ctx.session_id, "");
+    assert!(ctx.workspace_dirs.is_empty());
+    assert!(ctx.session_memory.is_none());
+    assert!(ctx.history_maintainer.is_none());
+    assert_eq!(&*ctx.transcript_label, "");
+    let other = CapabilityContext::detached();
+    other.session_state.set("test", "value", 1_u8);
+    assert!(ctx.session_state.get::<u8>("test", "value").is_none());
+
+    assert_eq!(&*ctx.run_id, "");
+    assert_eq!(ctx.usage.input_tokens, 0);
+    assert_eq!(ctx.usage.output_tokens, 0);
+    assert_eq!(ctx.step, 0);
+    assert!(ctx.stop_reason.is_none());
+    assert!(matches!(
+        ctx.approval
+            .approve("tool", &serde_json::json!({}), "call", &[])
+            .await,
+        model::ApprovalDecision::Defer
+    ));
+    assert!(ctx.hook_status.is_none());
+    assert!(!ctx.dry_run);
+    ctx.cleanup_tracker().wait().await;
+
+    assert_eq!(&*ctx.model_name, "");
+    assert!(ctx.provider.is_none());
+    assert!(ctx.model.is_none());
+    assert_eq!(ctx.limits, model::ModelLimits::UNKNOWN);
+    assert_eq!(ctx.engine_profile, model::EngineProfile::UNKNOWN);
+
+    assert_eq!(&*ctx.tool_call_id, "");
+    assert!(ctx.call_decision.is_none());
+    assert!(ctx.call_guarded.is_empty());
+    assert!(ctx.call_owner.is_none());
+    assert!(ctx.call_home.is_none());
+    assert!(ctx.tool_progress.is_none());
+}
