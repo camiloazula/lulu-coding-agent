@@ -2,12 +2,12 @@
 //!
 //! Compaction — rewriting the *durable* conversation when it grows too long —
 //! is owned by a capability, not the agent. A capability contributes a
-//! [`HistoryMaintainer`] through [`crate::Capability::provide`] (a
-//! [`crate::Resource`], like [`crate::WorkspaceDirs`]);
+//! [`HistoryMaintainer`] through `Capability::provide` (a `Resource`, like
+//! `WorkspaceDirs`);
 //! bundle assembly enforces a single contributor, which the agent triggers at
 //! safe lifecycle points (manual `/compact`, and after a settled turn).
 //!
-//! Unlike [`crate::RequestEdit`] — which edits a throwaway per-request working
+//! Unlike `RequestEdit` — which edits a throwaway per-request working
 //! copy and never the durable history — this API rewrites the authoritative
 //! conversation. That conversation lives in one place: the session-memory
 //! store ([`crate::SessionMemory`]). The maintainer reads the transcript from
@@ -171,8 +171,9 @@ impl CompactionEstimate {
 /// control ops (so a long summarization stays cancellable) and relays the
 /// outcome.
 ///
-/// Lives in `capabilities-core`, not `agent`, so both the agent and the
-/// compaction capability can name it without a dependency cycle.
+/// Lives below `capabilities-core` (in `context-store`, re-exported there),
+/// not in `agent`, so both the agent and the compaction capability can name it
+/// without a dependency cycle.
 #[async_trait]
 pub trait HistoryMaintainer: Send + Sync {
     /// Decide and perform a maintenance pass over the conversation saved under

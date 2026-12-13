@@ -13,6 +13,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+context-store     = { path = "../context-store" }
 shell-jobs        = { path = "../shell-jobs" }
 workspace-files   = { path = "../workspace-files" }
 session-state     = { path = "../session-state" }
@@ -29,7 +30,6 @@ serde_yaml        = { workspace = true }
 thiserror         = { workspace = true }
 serde_json        = { workspace = true, features = ["preserve_order"] } # model_body keeps an envelope's key order
 schemars          = { workspace = true }
-sha2              = { workspace = true }
 tracing           = { workspace = true }
 tokio             = { workspace = true }
 # Reads the address a tool follows (the guard crate re-judges it; `url` shows
