@@ -17,11 +17,13 @@ use rmcp::{ErrorData as McpError, ServerHandler, ServiceExt};
 use serde_json::json;
 
 use crate::dynamic_tools::{dedupe_exposed_tool_names, discovered_tool, sanitize_name};
+use crate::inventory::DiscoveredTool;
 use crate::manager::{configure_mcp_state, publish_refresh_result, McpManager, McpState};
 use crate::names::ServerNames;
-use crate::server_config::{file_uri, parse_server_configs};
+use crate::server_config::{file_uri, parse_server_configs, ServerConfig};
 use crate::transport::{http_transport_config, run_mcp_on_manager};
-use crate::{DiscoveredTool, McpCapability, ServerConfig, MAX_TOOL_NAME_LEN};
+use crate::McpCapability;
+use capabilities_core::MAX_TOOL_NAME_LEN;
 
 const FIXTURE_ENV: &str = "LULU_MCP_TEST_FIXTURE";
 const FIXTURE_TOOL: &str = "echo";
@@ -950,7 +952,7 @@ capabilities:
     assert!(publish_refresh_result(
         &state,
         &current_job,
-        Ok(crate::Inventory::default())
+        Ok(crate::inventory::Inventory::default())
     ));
     assert!(!state.read().recover_poisoned().refreshing);
 }

@@ -22,8 +22,9 @@ use super::{
 };
 use crate::dynamic_tools::{dedupe_exposed_tool_names, discovered_tool};
 use crate::names::ServerNames;
+use crate::server_config::ServerConfig;
 use crate::transport::split_tools;
-use crate::{McpCapability, ServerConfig};
+use crate::McpCapability;
 
 /// `web_search` served by the fixture's `echo`, `query` as its `message`.
 fn echo_alias(server: &str) -> ToolAlias {

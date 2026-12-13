@@ -15,10 +15,11 @@ use super::{
     StubPlugins,
 };
 use crate::dynamic_tools::{dedupe_exposed_tool_names, discovered_tool};
+use crate::inventory::DiscoveredTool;
 use crate::manager::{configure_mcp_state, McpManager};
 use crate::names::ServerNames;
-use crate::server_config::parse_server_configs;
-use crate::{DiscoveredTool, McpCapability, ServerConfig};
+use crate::server_config::{parse_server_configs, ServerConfig};
+use crate::McpCapability;
 
 fn names(entries: &[(&'static str, Option<&'static str>)]) -> ServerNames {
     ServerNames::from_ids(entries.iter().copied())
@@ -144,7 +145,7 @@ fn a_tools_name_holds_no_double_underscore_but_its_separators() {
     assert_eq!(names.tool_name("p/p", "!!!"), "mcp__p__unnamed");
 
     let long = names.tool_name("p/p", &"x".repeat(200));
-    assert_eq!(long.len(), crate::MAX_TOOL_NAME_LEN);
+    assert_eq!(long.len(), capabilities_core::MAX_TOOL_NAME_LEN);
     assert!(long.starts_with("mcp__p__xxx"), "{long}");
 }
 

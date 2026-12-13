@@ -199,7 +199,7 @@ async fn the_child_holds_the_one_secret_and_the_safe_base_only() {
     ]);
     let capability =
         capability_off(&keyed_config(&json!({"secrets": secret(variable)})), &env).await;
-    let mut expected: Vec<String> = crate::SAFE_ENV_PASSTHROUGH
+    let mut expected: Vec<String> = crate::transport::SAFE_ENV_PASSTHROUGH
         .iter()
         .filter(|name| std::env::var_os(name).is_some())
         .map(|name| (*name).to_owned())

@@ -30,8 +30,8 @@ use tool_macro::ToolResult;
 
 use capabilities_core::ToolAlias;
 
+use super::inventory::DiscoveredTool;
 use super::server_config::name_key;
-use super::DiscoveredTool;
 
 /// The most characters of a tool's description the listing keeps. With the name
 /// and the punctuation around it, thirty-odd tools of one server stay under the

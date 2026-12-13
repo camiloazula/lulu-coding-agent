@@ -8,7 +8,7 @@ use capabilities_core::{
 };
 use serde_json::Value;
 
-use super::CONFIG_SERVERS;
+pub(crate) const CONFIG_SERVERS: &str = "servers";
 
 pub(super) fn file_uri(path: &Path) -> String {
     let mut out = String::from("file://");

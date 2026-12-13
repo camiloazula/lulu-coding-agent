@@ -1,10 +1,11 @@
 use std::collections::HashSet;
 
+use capabilities_core::MAX_TOOL_NAME_LEN;
 use rmcp::model::Tool as McpTool;
 use serde_json::Value;
 
+use super::inventory::DiscoveredTool;
 use super::names::ServerNames;
-use super::{DiscoveredTool, MAX_TOOL_NAME_LEN};
 
 /// Turn one tool a server listed into a proxy tool. Proxy tools are exempt from
 /// `ToolArgs`/`ToolResult`: their schema comes from the server, so the model-facing
