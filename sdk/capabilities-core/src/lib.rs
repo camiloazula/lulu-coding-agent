@@ -20,6 +20,7 @@ pub mod history;
 mod history_maintenance;
 mod hook_traits;
 mod hooks;
+mod instruction;
 pub mod jobs;
 mod lifecycle;
 mod live_setting;
@@ -43,6 +44,7 @@ mod secret_env;
 mod secret_from_store;
 mod session_rule;
 mod session_state;
+mod setting;
 mod shell;
 mod shell_cut;
 mod shell_line;
@@ -69,8 +71,6 @@ pub use canonical_tool::{
 };
 pub use capability::{
     check_tool_display, check_tool_metadata, Capability, CapabilityGroup, CapabilityKind,
-    CapabilitySetting, CapabilitySettingDefault, CapabilitySettingKind, Instruction, Position,
-    SettingInputError, WorkflowStep,
 };
 pub use code_fence::CodeFence;
 pub use code_intelligence::{
@@ -95,6 +95,7 @@ pub use hooks::{
     DeferredApproval, DeniedApproval, OutputVerdict, RequestEdit, ToolGate, TAIL_CONTEXT_CLOSE,
     TAIL_CONTEXT_OPEN,
 };
+pub use instruction::{Instruction, Position, WorkflowStep};
 pub use live_setting::LiveSetting;
 pub use mcp_server_status::McpServerStatus;
 pub use mcp_user_server::{
@@ -128,6 +129,9 @@ pub use secret_env::{
 pub use secret_from_store::{SecretDeclaration, SecretFromStore, ServerSecrets, MAX_SECRET_LABEL};
 pub use session_rule::{SessionRule, OUTSIDE_WRITE_REASON, READ_OUTSIDE_RULE, WRITE_OUTSIDE_RULE};
 pub use session_state::SessionState;
+pub use setting::{
+    CapabilitySetting, CapabilitySettingDefault, CapabilitySettingKind, SettingInputError,
+};
 pub use shell::{shell_cwd, shell_cwd_now, shell_program, Shell, ShellFlavor};
 pub use shell_cut::{head_cuts, HeadCut};
 pub use shell_line::{
