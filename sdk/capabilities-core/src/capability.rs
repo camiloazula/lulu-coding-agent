@@ -1,6 +1,6 @@
 //! Capability contract and metadata validation.
 
-use crate::plugin_wire::{SessionEndReason, SessionSource};
+use crate::lifecycle::{SessionEndReason, SessionSource};
 use crate::{
     CapabilityContext, CapabilityResources, CodeIntelligence, HistoryMaintainer, LiveSetting,
     OutputVerdict, PluginMcpServers, PluginSkillRoots, RequestEdit, SessionMemory, Shell, SlashCmd,
