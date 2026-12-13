@@ -677,11 +677,9 @@ impl AgentBundle {
         workspace_dirs: Vec<std::path::PathBuf>,
     ) -> Result<Self, BuildAgentError> {
         let runner_generation = runner.capability_set().tools_generation();
-        let mut offers = build::offers(runner.capability_set().as_slice());
+        let offers = build::offers(runner.capability_set().as_slice());
         build::check_singletons(&offers, &NEW_CHECKS)?;
-        let code_intelligence = build::take_first::<dyn CodeIntelligence>(&mut offers);
-        let history_maintainer = build::take_first::<dyn HistoryMaintainer>(&mut offers);
-        let session_memory = build::take_first::<dyn SessionMemory>(&mut offers);
+        let offered = build::offered(offers);
 
         Ok(Self {
             runner,
@@ -693,9 +691,9 @@ impl AgentBundle {
             custom_model: None,
             stores: Arc::default(),
             workspace_dirs: Arc::from(workspace_dirs),
-            code_intelligence,
-            history_maintainer,
-            session_memory,
+            code_intelligence: offered.code_intelligence(),
+            history_maintainer: offered.get::<dyn HistoryMaintainer>(),
+            session_memory: offered.session_memory(),
             session_states: SessionStates::default(),
             tools_generation: runner_generation,
         })
