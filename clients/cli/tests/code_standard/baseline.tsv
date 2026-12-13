@@ -829,8 +829,7 @@ foreign-impl	clients/acp::AcpState	7
 foreign-impl	clients/app::Look	1
 foreign-impl	clients/app::SettingsSheet	12
 foreign-impl	clients/app::Shell	8
-foreign-impl	clients/app::StepKey	1
-foreign-impl	clients/app::Workspace	21
+foreign-impl	clients/app::Workspace	19
 foreign-impl	clients/cli::App	12
 foreign-impl	clients/cli::ProviderForm	1
 foreign-impl	clients/cli::Sheet	1
@@ -1110,7 +1109,6 @@ wide-struct	capabilities/grounding/src/ledger.rs:Ledger	30
 wide-struct	capabilities/plugins/src/sheet.rs:Entry	21
 wide-struct	clients/acp/src/lib.rs:AcpState	27
 wide-struct	clients/app/src/theme.rs:Tokens	29
-wide-struct	clients/app/src/views/pane/mod.rs:Pane	24
 wide-struct	clients/app/src/views/trace/geometry.rs:Metrics	30
 wide-struct	clients/app/src/views/trace/mod.rs:TraceState	33
 wide-struct	clients/app/src/views/transcript.rs:Paint	22

@@ -67,9 +67,10 @@ pub(super) fn tab(
             .or_else(|| steps.last())
             .map(|(turn, key, _)| (*turn, key.clone()))
     };
-    let facts = shown
-        .clone()
-        .and_then(|(turn, key)| ws.step_facts(turn, &key));
+    let facts = shown.clone().and_then(|(turn, key)| {
+        let (pages, source) = ws.page_reads();
+        pages.step_facts(turn, &key, &source)
+    });
     let place = shown.map_or_else(String::new, |(turn, key)| ws.place_of(&key, Some(turn)));
     let width = ws.pane_room(window);
     let upper = facts.map(|facts| {

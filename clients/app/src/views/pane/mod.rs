@@ -36,6 +36,7 @@ mod file;
 mod page;
 mod picture;
 mod sections;
+mod step_key;
 mod steps;
 mod terminal;
 mod walk;
@@ -43,6 +44,7 @@ mod widgets;
 
 pub use file::{read, split_line, Read, ShownFile, MOST_BYTES, MOST_LINES};
 pub(super) use page::{fact_rows, kind_word};
+pub use step_key::StepKey;
 pub(in crate::views) use walk::{Choosing, Showing};
 pub(super) use widgets::{search_box, Named};
 
@@ -92,57 +94,6 @@ pub enum Tab {
     Files,
     /// The person's own shell, in the session's folder.
     Terminal,
-}
-
-/// A step, by something that does not change as the conversation grows: a
-/// tool call by what no other call shares (its turn, its id and how many of
-/// the turn's calls had that id before it), a thought or a rejected draft by
-/// its place in its turn.
-///
-/// A node of the Trace view that is no step opens a page of its own in the
-/// Steps tab: a request, your message, a fold, a hook or a cut, a saved
-/// answer (`Node`, by its turn and its trace id) and a whole turn (`Turn`,
-/// its end or its block at Far).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum StepKey {
-    Call(agent::turn::trace::CallRef),
-    Block(usize, usize),
-    Node {
-        turn: usize,
-        id: agent::turn::trace::NodeId,
-    },
-    Turn(usize),
-}
-
-impl StepKey {
-    /// A page of the Trace view, not a step of the conversation.
-    #[must_use]
-    pub const fn is_page(&self) -> bool {
-        matches!(self, Self::Node { .. } | Self::Turn(_))
-    }
-
-    /// The trace's name for a step, when it is one.
-    pub(in crate::views) fn step_ref(&self) -> Option<agent::turn::trace::StepRef> {
-        use agent::turn::trace::StepRef;
-        match self {
-            Self::Call(call) => Some(StepRef::Call(call.clone())),
-            Self::Block(turn, at) => Some(StepRef::Block {
-                turn: *turn,
-                at: *at,
-            }),
-            Self::Node { .. } | Self::Turn(_) => None,
-        }
-    }
-
-    /// The key of the step the trace names `step`
-    /// (`agent::turn::trace::steps_of`).
-    pub(in crate::views) fn of_ref(step: agent::turn::trace::StepRef) -> Self {
-        use agent::turn::trace::StepRef;
-        match step {
-            StepRef::Call(call) => Self::Call(call),
-            StepRef::Block { turn, at } => Self::Block(turn, at),
-        }
-    }
 }
 
 /// The step shown, drawn: its lines, and its diff when it is one.
@@ -199,15 +150,73 @@ pub(super) enum Asking {
     All,
 }
 
-/// A turn's trace as the Steps tab last read it for its facts.
-pub(super) struct Traced {
-    pub turn: usize,
-    /// It had ended, and so never changes.
-    pub ended: bool,
-    /// The conversation's revision and the window's tick it was read at.
-    pub revision: u64,
-    pub tick: u32,
-    pub read: Rc<agent::turn::trace::TraceTurn>,
+/// The pane's edge: how wide it was dragged to, whether the edge is held,
+/// and whether the pane takes the session's place.
+pub(super) struct PaneEdge {
+    /// How wide it is beside the transcript.
+    width: f32,
+    /// The edge is being dragged.
+    resizing: bool,
+    /// It takes the session's place, transcript and composer both.
+    wide: bool,
+}
+
+impl Default for PaneEdge {
+    fn default() -> Self {
+        Self {
+            width: WIDTH,
+            resizing: false,
+            wide: false,
+        }
+    }
+}
+
+impl PaneEdge {
+    /// The width it was dragged to.
+    const fn width(&self) -> f32 {
+        self.width
+    }
+
+    /// How wide it is drawn with `room` beside it: the width it was dragged
+    /// to, at most `room`, never under its least.
+    fn shown_width(&self, room: f32) -> f32 {
+        self.width.min(room).max(WIDTH_RANGE.0)
+    }
+
+    /// Take `width`, within what it may be; whether it changed.
+    fn set_width(&mut self, width: f32) -> bool {
+        let width = width.clamp(WIDTH_RANGE.0, WIDTH_RANGE.1);
+        if (self.width - width).abs() > 0.5 {
+            self.width = width;
+            return true;
+        }
+        false
+    }
+
+    /// Whether the edge is held and dragged.
+    const fn is_resizing(&self) -> bool {
+        self.resizing
+    }
+
+    /// The edge is held.
+    const fn hold(&mut self) {
+        self.resizing = true;
+    }
+
+    /// The edge is let go; whether it was held.
+    const fn let_go(&mut self) -> bool {
+        std::mem::replace(&mut self.resizing, false)
+    }
+
+    /// Whether it takes the session's place.
+    const fn is_wide(&self) -> bool {
+        self.wide
+    }
+
+    /// It takes the session's place (`on`), or not.
+    const fn set_wide(&mut self, on: bool) {
+        self.wide = on;
+    }
 }
 
 /// The pane's state.
@@ -229,28 +238,19 @@ pub struct Pane {
     /// question and commit dialog, and the revert or commit with the agent
     /// (see [`actions`]).
     changes: actions::Changes,
-    /// How wide it is beside the transcript.
-    width: f32,
-    /// The edge is being dragged.
-    resizing: bool,
+    /// Its width beside the transcript, its edge held, and whether it takes
+    /// the session's place.
+    edge: PaneEdge,
     /// The image of a message the Steps tab shows in place of a step.
     picture: Option<Picture>,
     /// The files of the workspace open in the pane, a tab each after
     /// Changes, and the Files tab's search (see [`file`]).
     files: file::OpenFiles,
-    /// It takes the session's place, transcript and composer both.
-    wide: bool,
-    /// The trace of the turn the Steps tab last read for its facts, by
-    /// turn, with whether that turn had ended (and so is read once).
-    traced: Vec<Traced>,
+    /// The traces and the page views the Steps tab read, and the view of a
+    /// page of each kind (see [`page`]).
+    pages: page::PageReads,
     /// The walk previous and next go along, as last read.
     walked: walk::Walked,
-    /// The view a Prompt node's page shows, and a request's: kept from one
-    /// page of the kind to the next, so a walk compares like with like.
-    prompt_tab: agent::turn::trace::PageTab,
-    request_tab: agent::turn::trace::PageTab,
-    /// The view of a page last read ([`page::PageView::read`]).
-    page_read: Option<PageReadKept>,
     /// The sections folded, the lists shown whole and the tools open, kept
     /// from one step to the next.
     sections: sections::Folds,
@@ -259,15 +259,6 @@ pub struct Pane {
     /// The Terminal tab's shell, made the first time the tab is shown and
     /// kept (running, in the background) until the session closes.
     terminal: Option<Entity<terminal::Terminal>>,
-}
-
-/// A view of a page as it was read, for the page, view and state of what
-/// the requests were sent it was read at.
-pub(super) struct PageReadKept {
-    key: StepKey,
-    tab: agent::turn::trace::PageTab,
-    generation: u64,
-    read: Rc<agent::turn::trace::PageRead>,
 }
 
 impl Pane {
@@ -284,16 +275,11 @@ impl Pane {
             notice: None,
             drawn: None,
             changes: actions::Changes::default(),
-            width: WIDTH,
-            resizing: false,
+            edge: PaneEdge::default(),
             picture: None,
             files: file::OpenFiles::default(),
-            wide: false,
-            traced: Vec::new(),
+            pages: page::PageReads::default(),
             walked: walk::Walked::default(),
-            prompt_tab: agent::turn::trace::PageTab::Diff,
-            request_tab: agent::turn::trace::PageTab::Reply,
-            page_read: None,
             sections: sections::Folds::default(),
             upper_scroll: ScrollHandle::new(),
             terminal: None,
@@ -323,6 +309,12 @@ impl Pane {
             || self.open
     }
 
+    /// The Steps tab shows `picture` in place of a step.
+    fn show_picture(&mut self, picture: Picture) {
+        self.picture = Some(picture);
+        self.find = None;
+    }
+
     /// Leave an image for the steps.
     pub(super) fn back_to_steps(&mut self) {
         self.picture = None;
@@ -336,8 +328,7 @@ impl Pane {
     /// Forget everything about the conversation that was cleared.
     pub(in crate::views) fn reset(&mut self) {
         self.shown = None;
-        self.traced.clear();
-        self.page_read = None;
+        self.pages.reset();
         self.walked = walk::Walked::default();
         self.back_to_steps();
         self.files.clear();
@@ -358,7 +349,7 @@ impl Workspace {
     /// The width the pane was dragged to: what the window keeps.
     #[must_use]
     pub fn pane_width(&self) -> f32 {
-        self.pane.width
+        self.pane.edge.width()
     }
 
     /// How wide the pane is drawn beside the transcript in a window of
@@ -368,7 +359,7 @@ impl Workspace {
     #[must_use]
     pub fn pane_shown_width(&self, viewport: f32) -> f32 {
         let room = viewport - self.sidebar_width() - TRANSCRIPT_LEAST;
-        self.pane.width.min(room).max(WIDTH_RANGE.0)
+        self.pane.edge.shown_width(room)
     }
 
     /// How wide the pane is drawn in `window`: beside the centre column, or
@@ -384,9 +375,7 @@ impl Workspace {
 
     /// Set the pane's width, within what it may be.
     pub fn set_pane_width(&mut self, width: f32, cx: &mut Context<Self>) {
-        let width = width.clamp(WIDTH_RANGE.0, WIDTH_RANGE.1);
-        if (self.pane.width - width).abs() > 0.5 {
-            self.pane.width = width;
+        if self.pane.edge.set_width(width) {
             cx.notify();
         }
     }
@@ -400,11 +389,11 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.pane.resizing {
+        if !self.pane.edge.is_resizing() {
             return;
         }
         if event.pressed_button != Some(MouseButton::Left) {
-            self.pane.resizing = false;
+            self.pane.edge.let_go();
             return;
         }
         let viewport = window.viewport_size().width.as_f32();
@@ -414,13 +403,12 @@ impl Workspace {
 
     /// Whether the pane's edge is held and dragged.
     pub(in crate::views) const fn pane_resizing(&self) -> bool {
-        self.pane.resizing
+        self.pane.edge.is_resizing()
     }
 
     /// The pointer was let go: the edge is dropped.
     pub(super) fn drop_pane_edge(&mut self, cx: &mut Context<Self>) {
-        if self.pane.resizing {
-            self.pane.resizing = false;
+        if self.pane.edge.let_go() {
             cx.notify();
         }
     }
@@ -434,7 +422,7 @@ impl Workspace {
     /// Whether the pane is open in the session's place.
     #[must_use]
     pub fn pane_expanded(&self) -> bool {
-        self.pane.open && self.pane.wide
+        self.pane.open && self.pane.edge.is_wide()
     }
 
     /// Put the pane in the session's place (it opens if it is closed), or
@@ -443,7 +431,7 @@ impl Workspace {
         if on && !self.pane.open {
             self.open_pane(self.pane.tab, window, cx);
         }
-        self.pane.wide = on;
+        self.pane.edge.set_wide(on);
         cx.notify();
     }
 
@@ -451,6 +439,39 @@ impl Workspace {
     /// image): what a choice on the plane shows at once.
     pub(in crate::views) fn pane_shows_steps(&self) -> bool {
         self.pane.open && self.pane.tab == Tab::Steps && !self.pane.opened()
+    }
+
+    /// A click on a thumbnail: the pane on that image.
+    pub(in crate::views) fn open_picture(
+        &mut self,
+        picture: Picture,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_pane(Tab::Steps, window, cx);
+        self.pane.show_picture(picture);
+        cx.notify();
+    }
+
+    /// The image the pane shows, if it is on one.
+    #[must_use]
+    pub fn pane_picture(&self) -> Option<&Picture> {
+        self.pane.picture.as_ref().filter(|_| self.pane.open)
+    }
+
+    /// The pane's reads of the trace, and what they read: the conversation,
+    /// the Trace view's plane once it has read the conversation as it is now,
+    /// the revision and the tick.
+    fn page_reads(&mut self) -> (&mut page::PageReads, page::PageSource<'_>) {
+        let plane =
+            (self.view() == super::View::Trace && self.trace.is_current()).then_some(&self.trace);
+        let source = page::PageSource {
+            conversation: &self.conversation,
+            plane,
+            revision: self.transcript.revision(),
+            tick: self.ticker().tick(),
+        };
+        (&mut self.pane.pages, source)
     }
 
     /// The tab the pane is on.
@@ -578,7 +599,7 @@ impl Workspace {
     /// the pane way while the window's sheet has the keyboard.
     pub(in crate::views) fn close_pane_keeping_focus(&mut self, cx: &mut Context<Self>) {
         self.pane.open = false;
-        self.pane.wide = false;
+        self.pane.edge.set_wide(false);
         // An image is looked at once: `⇧⌘O` reopens on the steps. The open
         // files stay in the Files tab.
         self.pane.picture = None;
@@ -1086,7 +1107,7 @@ pub(super) fn render(
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|ws, _, _, cx| {
-                        ws.pane.resizing = true;
+                        ws.pane.edge.hold();
                         cx.stop_propagation();
                     }),
                 )
@@ -1460,44 +1481,24 @@ mod tests {
         assert_eq!(Strip::of(&tabs, 0.), Strip::Shrunk);
     }
 
+    /// The edge keeps a width within its range, says when it moved, and is
+    /// let go once.
+    #[test]
+    fn the_edge_keeps_its_width_in_range_and_is_let_go_once() {
+        let mut edge = PaneEdge::default();
+        assert!(!edge.set_width(WIDTH + 0.4), "under half a pixel");
+        assert!(edge.set_width(10_000.));
+        assert!((edge.width() - WIDTH_RANGE.1).abs() < f32::EPSILON);
+        assert!((edge.shown_width(400.) - 400.).abs() < f32::EPSILON);
+        assert!((edge.shown_width(0.) - WIDTH_RANGE.0).abs() < f32::EPSILON);
+        edge.hold();
+        assert!(edge.is_resizing() && edge.let_go() && !edge.let_go());
+    }
+
     #[test]
     fn the_narrow_pane_at_the_largest_text_keeps_its_four_labels_whole() {
         // 320 px less the rule and the padding at each side.
         let room = 320. - 1. - 2. * space::L;
         assert_eq!(Strip::of(&narrow_tabs(), room), Strip::Tight);
-    }
-
-    #[test]
-    fn a_step_is_known_by_its_call_or_its_place() {
-        let call = Block::ToolCall {
-            call_id: "c1".to_string(),
-            name: "read".to_string(),
-            label: agent::ToolLabel {
-                verb: "Read".to_string(),
-                target: agent::model::LabelTarget::None,
-            },
-            args: serde_json::json!({}),
-            status: agent::turn::ToolStatus::Done,
-            result: None,
-            progress: agent::turn::Progress::default(),
-            elapsed_ms: None,
-        };
-        let thought = Block::Thinking {
-            text: "hm".to_string(),
-            elapsed_ms: None,
-        };
-        let keys: Vec<StepKey> = agent::turn::trace::steps_of(2, [&thought, &call, &call])
-            .into_iter()
-            .map(|(_, step, _)| StepKey::of_ref(step))
-            .collect();
-        let call_of = |nth| {
-            StepKey::Call(agent::turn::trace::CallRef {
-                turn: 2,
-                id: "c1".to_string(),
-                nth,
-            })
-        };
-        // A call given its id again in the same turn is another call.
-        assert_eq!(keys, [StepKey::Block(2, 0), call_of(0), call_of(1)]);
     }
 }
