@@ -9,7 +9,7 @@ use gpui_kit::component::input::MoveUp;
 
 use super::{window_of, Opened};
 use crate::keymap::Act;
-use crate::views::shell::rows::Item;
+use crate::views::shell::row_menu::Item;
 use crate::views::Workspace;
 
 /// Act on the session in front of `opened`, the first it adopted, and let
@@ -58,13 +58,13 @@ fn a_menu_on_a_workspace_keeps_its_place_when_one_above_closes(cx: &mut TestAppC
     opened.update(cx, |shell, window, cx| {
         shell.open_group_menu(1, None, window, cx);
     });
-    assert!(opened.read(cx, |shell, _| shell.menu_is_for_group(1)));
+    assert!(opened.read(cx, |shell, _| shell.menus().is_for_group(1)));
     opened.update(cx, |shell, window, cx| {
         shell.run(Act::CloseWorkspace, window, cx)
     });
     assert_eq!(paths(cx), [folders[1].clone(), folders[2].clone()]);
     assert!(
-        opened.read(cx, |shell, _| shell.is_menu_open()),
+        opened.read(cx, |shell, _| shell.menus().is_open()),
         "the menu stays up"
     );
     // Close project closes the workspace that slid into the menu's place.

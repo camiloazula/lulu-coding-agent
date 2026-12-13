@@ -23,6 +23,7 @@ mod git;
 mod pinning;
 mod project;
 mod recent;
+mod row_menu;
 mod rows;
 mod search;
 mod selecting;
@@ -36,6 +37,7 @@ pub use closing::PendingClose;
 pub use git::GitReads;
 pub use project::ProjectDialogs;
 pub use recent::FrontHistory;
+pub use row_menu::RowMenus;
 pub(super) use rows::{
     archived_key, group_key, layer as menu_layer, mirror_key, Mirror, Renaming, BACK, NEW_BUTTON,
     PINNED_HEADER, STRIP_PROJECT, STRIP_TITLE, VIEW_MENU,
@@ -238,10 +240,8 @@ pub struct Shell {
     size: Option<(f32, f32)>,
     /// Where the sidebar is and how wide (see [`arranging`]).
     dock: Dock,
-    /// The menu of a session's row, while it is open (see [`rows`]).
-    menu: Option<rows::Menu>,
-    /// The listener for the menu's keys, up while the menu is.
-    menu_keys: Option<Subscription>,
+    /// The menu of a row, while it is open (see [`row_menu`]).
+    menus: RowMenus,
     /// The title being edited in its row.
     renaming: Option<Renaming>,
     /// What a row's keys act on: a handle for each row, by its session's id
@@ -354,8 +354,7 @@ impl Shell {
         let mut this = Self {
             dock: Dock::from_kept(&kept),
             sheet: None,
-            menu: None,
-            menu_keys: None,
+            menus: RowMenus::default(),
             renaming: None,
             row_focus: HashMap::new(),
             focus_row: None,
@@ -521,6 +520,12 @@ impl Shell {
     #[must_use]
     pub fn projects(&self) -> &ProjectDialogs {
         &self.projects
+    }
+
+    /// The menu of a row, while it is open.
+    #[must_use]
+    pub fn menus(&self) -> &RowMenus {
+        &self.menus
     }
 
     /// A top row is pressed (`true`) or let go: while it is, a move with the
@@ -1679,7 +1684,7 @@ impl Shell {
             Act::CloseTop | Act::CloseSession | Act::CloseWorkspace if self.closing.is_up() => {
                 self.answer_close(true, window, cx);
             }
-            Act::CloseTop if self.menu.is_some() => self.close_menu(cx),
+            Act::CloseTop if self.menus.is_open() => self.close_menu(cx),
             // With the keyboard on a sidebar row the session does not hear
             // the key: it takes it once this update is over (it asks the
             // window whether a close waits, which this update holds).

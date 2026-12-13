@@ -160,7 +160,7 @@ fn a_hidden_row_leaves_the_selection(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_menus_list_their_items(cx: &mut TestAppContext) {
     let opened = waiting_window(cx);
-    let words = |cx: &mut TestAppContext| opened.read(cx, |shell, _| shell.menu_words());
+    let words = |cx: &mut TestAppContext| opened.read(cx, |shell, _| shell.menus().words());
     opened.update(cx, |shell, window, cx| shell.open_menu_of("s1", window, cx));
     assert_eq!(
         words(cx),
@@ -219,7 +219,7 @@ fn the_menus_list_their_items(cx: &mut TestAppContext) {
         "the selection's: one of the two is open"
     );
     opened.update(cx, |shell, _, cx| shell.close_menu(cx));
-    assert!(!opened.read(cx, |shell, _| shell.is_menu_open()));
+    assert!(!opened.read(cx, |shell, _| shell.menus().is_open()));
 }
 
 #[gpui::test]

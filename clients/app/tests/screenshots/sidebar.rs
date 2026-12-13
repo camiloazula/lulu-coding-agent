@@ -455,9 +455,9 @@ fn design_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     .unwrap();
     render(&mut cx, handle);
     press(&mut cx, handle, "up");
-    assert!(cx.update(|cx| rig.shell.read(cx).is_menu_open()));
+    assert!(cx.update(|cx| rig.shell.read(cx).menus().is_open()));
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).menu_words()),
+        cx.update(|cx| rig.shell.read(cx).menus().words()),
         [
             "Rename",
             "Pin",
@@ -1862,7 +1862,7 @@ pub(crate) fn an_open_menu_stays_in_the_window_when_the_text_grows(mut cx: Headl
         large.size.width > sheet.size.width,
         "the menu is wider at 17: {sheet:?} then {large:?}"
     );
-    let count = cx.update(|cx| rig.shell.read(cx).menu_words().len());
+    let count = cx.update(|cx| rig.shell.read(cx).menus().words().len());
     assert!(count > 0);
     for at in 0..count {
         let words = bounds_of(&mut cx, handle, ("menu-words", at));
@@ -1962,7 +1962,7 @@ pub(crate) fn renaming_from_the_keyboard(mut cx: HeadlessAppContext) {
     // the sheet reaching the row's edge, and `esc` closes the menu first.
     press(&mut cx, handle, "cmd-.");
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).menu_words()),
+        cx.update(|cx| rig.shell.read(cx).menus().words()),
         [
             "Rename",
             "Pin",
@@ -1984,7 +1984,7 @@ pub(crate) fn renaming_from_the_keyboard(mut cx: HeadlessAppContext) {
     assert!(sheet.top() > row.top() + px(24.));
     press(&mut cx, handle, "down");
     press(&mut cx, handle, "escape");
-    assert!(!cx.update(|cx| rig.shell.read(cx).is_menu_open()));
+    assert!(!cx.update(|cx| rig.shell.read(cx).menus().is_open()));
     // `esc` again leaves the rows for the composer.
     press(&mut cx, handle, "escape");
 
@@ -2100,7 +2100,7 @@ pub(crate) fn renaming_and_deleting(mut cx: HeadlessAppContext) {
         window.render_frame(cx);
     })
     .unwrap();
-    let words = cx.update(|cx| rig.shell.read(cx).menu_words());
+    let words = cx.update(|cx| rig.shell.read(cx).menus().words());
     assert_eq!(words.last().map(String::as_str), Some("Delete…"));
     assert!(
         words.iter().any(|word| word == "Close"),
@@ -2123,7 +2123,7 @@ pub(crate) fn renaming_and_deleting(mut cx: HeadlessAppContext) {
         window.render_frame(cx);
     })
     .unwrap();
-    let words = cx.update(|cx| rig.shell.read(cx).menu_words());
+    let words = cx.update(|cx| rig.shell.read(cx).menus().words());
     let close = words.iter().position(|word| *word == "Close").unwrap();
     assert_eq!(words[close + 1], "Delete…", "Close above Delete…");
     click(&mut cx, handle, ("menu-item", close + 1));
@@ -2166,9 +2166,9 @@ pub(crate) fn renaming_and_deleting(mut cx: HeadlessAppContext) {
         window.render_frame(cx);
     })
     .unwrap();
-    assert!(cx.update(|cx| rig.shell.read(cx).is_menu_open()));
+    assert!(cx.update(|cx| rig.shell.read(cx).menus().is_open()));
     press(&mut cx, handle, "escape");
-    assert!(!cx.update(|cx| rig.shell.read(cx).is_menu_open()));
+    assert!(!cx.update(|cx| rig.shell.read(cx).menus().is_open()));
 }
 
 /// The last session of a window deleted while idle: the window lands on an
@@ -2193,7 +2193,7 @@ pub(crate) fn deleting_the_only_open_session_leaves_an_empty_one(mut cx: Headles
         window.render_frame(cx);
     })
     .unwrap();
-    let words = cx.update(|cx| rig.shell.read(cx).menu_words());
+    let words = cx.update(|cx| rig.shell.read(cx).menus().words());
     click(&mut cx, handle, ("menu-item", words.len() - 1));
     click(&mut cx, handle, "close-ask-yes");
     wait_for(&mut cx, handle, "an empty session to start", |cx| {
@@ -2844,7 +2844,7 @@ pub(crate) fn the_workspace_header_swaps_its_branch_for_a_menu(mut cx: HeadlessA
     assert!(has(&mut cx, handle, ("group-more", 0_usize)));
     press(&mut cx, handle, "cmd-.");
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).menu_words()),
+        cx.update(|cx| rig.shell.read(cx).menus().words()),
         [
             "New session",
             "New session in a worktree",
@@ -2860,7 +2860,7 @@ pub(crate) fn the_workspace_header_swaps_its_branch_for_a_menu(mut cx: HeadlessA
     );
     assert!(sheet.top() >= header.bottom() - px(1.));
     press(&mut cx, handle, "escape");
-    assert!(!cx.update(|cx| rig.shell.read(cx).is_menu_open()));
+    assert!(!cx.update(|cx| rig.shell.read(cx).menus().is_open()));
     // `↓` goes on to the first row.
     press(&mut cx, handle, "down");
     assert!(has(&mut cx, handle, ("session-more", 0_usize)));
@@ -2949,7 +2949,7 @@ pub(crate) fn selection_board(mut cx: HeadlessAppContext, out: &Path, dark: bool
     assert_eq!(selected_now(&mut cx, &rig), ["s-t2", "s-md"]);
     right_click(&mut cx, handle, ("session", 2_usize));
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).menu_words()),
+        cx.update(|cx| rig.shell.read(cx).menus().words()),
         [
             "Archive 2 sessions",
             "Close 2 sessions",
@@ -3021,7 +3021,7 @@ pub(crate) fn the_strip_says_where_you_are(mut cx: HeadlessAppContext) {
     assert!(cx.update(|cx| rig.shell.read(cx).dock().is_hidden()));
     click(&mut cx, handle, "strip-title");
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).menu_words()),
+        cx.update(|cx| rig.shell.read(cx).menus().words()),
         [
             "Rename",
             "Pin",
@@ -3087,7 +3087,7 @@ pub(crate) fn strip_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     let handle = rig.handle;
     render(&mut cx, handle);
     click(&mut cx, handle, "strip-title");
-    assert!(cx.update(|cx| rig.shell.read(cx).is_menu_open()));
+    assert!(cx.update(|cx| rig.shell.read(cx).menus().is_open()));
     assert_eq!(
         label_of(&mut cx, handle, "strip-changes"),
         "3 files · +184 −15"
@@ -3223,7 +3223,7 @@ pub(crate) fn archived_board(mut cx: HeadlessAppContext, out: &Path, dark: bool)
     // Archived.
     click(&mut cx, handle, "view-menu");
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).menu_words()),
+        cx.update(|cx| rig.shell.read(cx).menus().words()),
         ["By project", "By time", "Archived"]
     );
     let (button, sheet) = (
@@ -3236,7 +3236,7 @@ pub(crate) fn archived_board(mut cx: HeadlessAppContext, out: &Path, dark: bool)
     );
     assert!(sheet.top() >= button.bottom());
     click(&mut cx, handle, ("menu-item", 2_usize));
-    assert!(!cx.update(|cx| rig.shell.read(cx).is_menu_open()));
+    assert!(!cx.update(|cx| rig.shell.read(cx).menus().is_open()));
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).view()),
         lulu_app::directory::View::Archived
@@ -3339,7 +3339,7 @@ pub(crate) fn archived_board(mut cx: HeadlessAppContext, out: &Path, dark: bool)
     render(&mut cx, handle);
     click(&mut cx, handle, ("archived-more", 1_usize));
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).menu_words()),
+        cx.update(|cx| rig.shell.read(cx).menus().words()),
         ["Restore", "Reveal folder", "Copy session id", "Delete…"]
     );
     capture(
@@ -3364,7 +3364,7 @@ pub(crate) fn archiving_from_the_menu_and_the_key(mut cx: HeadlessAppContext) {
     // id and Delete…, with its key.
     right_click(&mut cx, handle, ("session", 2_usize));
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).menu_words()),
+        cx.update(|cx| rig.shell.read(cx).menus().words()),
         [
             "Rename",
             "Pin",
@@ -3432,7 +3432,7 @@ pub(crate) fn archiving_from_the_menu_and_the_key(mut cx: HeadlessAppContext) {
         .position(|title| title == "Headless screenshot flows")
         .unwrap();
     right_click(&mut cx, handle, ("session", running));
-    let words = cx.update(|cx| rig.shell.read(cx).menu_words());
+    let words = cx.update(|cx| rig.shell.read(cx).menus().words());
     let archive = words.iter().position(|word| *word == "Archive").unwrap();
     click(&mut cx, handle, ("menu-item", archive));
     assert_eq!(asked(&mut cx, &rig), None);
@@ -3713,7 +3713,7 @@ pub(crate) fn restoring_from_the_archived_view(mut cx: HeadlessAppContext) {
     assert!(!has(&mut cx, handle, ("archived-restore", 1_usize)));
     click(&mut cx, handle, ("archived-more", 1_usize));
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).menu_words())[0],
+        cx.update(|cx| rig.shell.read(cx).menus().words())[0],
         "Restore"
     );
     click(&mut cx, handle, ("menu-item", 0_usize));
@@ -3741,11 +3741,11 @@ pub(crate) fn restoring_from_the_archived_view(mut cx: HeadlessAppContext) {
     press(&mut cx, handle, "tab");
     press(&mut cx, handle, "enter");
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).menu_words()),
+        cx.update(|cx| rig.shell.read(cx).menus().words()),
         ["By project", "By time", "Archived"]
     );
     press(&mut cx, handle, "escape");
-    assert!(!cx.update(|cx| rig.shell.read(cx).is_menu_open()));
+    assert!(!cx.update(|cx| rig.shell.read(cx).menus().is_open()));
 
     // The keyboard: `⇥` from the search field lands on the view button, `↓` on
     // the way back, `↓` again on the first row, and `esc` there goes back to
@@ -4090,11 +4090,11 @@ pub(crate) fn time_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 
     click(&mut cx, handle, "view-menu");
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).menu_words()),
+        cx.update(|cx| rig.shell.read(cx).menus().words()),
         ["By project", "By time", "Archived"]
     );
     click(&mut cx, handle, ("menu-item", 1_usize));
-    assert!(!cx.update(|cx| rig.shell.read(cx).is_menu_open()));
+    assert!(!cx.update(|cx| rig.shell.read(cx).menus().is_open()));
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).view()),
         lulu_app::directory::View::Time
@@ -4365,7 +4365,7 @@ pub(crate) fn switching_to_by_time_and_back(mut cx: HeadlessAppContext) {
     // The view menu marks the one in use.
     click(&mut cx, handle, "view-menu");
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).menu_words()),
+        cx.update(|cx| rig.shell.read(cx).menus().words()),
         ["By project", "By time", "Archived"]
     );
     click(&mut cx, handle, ("menu-item", 0_usize));
@@ -5316,7 +5316,7 @@ pub(crate) fn a_workspace_collapses_to_its_header(mut cx: HeadlessAppContext) {
     .unwrap();
     render(&mut cx, handle);
     click(&mut cx, handle, ("group-more", 0_usize));
-    assert!(cx.update(|cx| rig.shell.read(cx).is_menu_open()));
+    assert!(cx.update(|cx| rig.shell.read(cx).menus().is_open()));
     assert!(!collapsed(&mut cx, 0), "the menu's button does not fold");
     press(&mut cx, handle, "escape");
 
@@ -5641,7 +5641,7 @@ pub(crate) fn selecting_rows_with_the_pointer_and_the_keyboard(mut cx: HeadlessA
     let rail = rows_called(&mut cx, &rig, rows, &["Plan the sidebar rail"])[0];
     right_click(&mut cx, handle, ("session", rail));
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).menu_words()),
+        cx.update(|cx| rig.shell.read(cx).menus().words()),
         ["Archive 2 sessions", "Delete 2 sessions…"]
     );
     press(&mut cx, handle, "escape");
@@ -5656,7 +5656,7 @@ pub(crate) fn selecting_rows_with_the_pointer_and_the_keyboard(mut cx: HeadlessA
     let bridge = rows_called(&mut cx, &rig, rows, &["Refactor the bridge"])[0];
     right_click(&mut cx, handle, ("session", bridge));
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).menu_words())
+        cx.update(|cx| rig.shell.read(cx).menus().words())
             .first()
             .map(String::as_str),
         Some("Rename")
@@ -5676,7 +5676,7 @@ pub(crate) fn selecting_rows_with_the_pointer_and_the_keyboard(mut cx: HeadlessA
     );
     right_click(&mut cx, handle, ("session", rail));
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).menu_words())
+        cx.update(|cx| rig.shell.read(cx).menus().words())
             .first()
             .map(String::as_str),
         Some("Rename"),
@@ -5805,7 +5805,7 @@ pub(crate) fn a_mirrored_row_is_selected_with_its_session(mut cx: HeadlessAppCon
     assert_eq!(selected_now(&mut cx, &rig).len(), 2);
     right_click(&mut cx, handle, ("needs-session", 1_usize));
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).menu_words()),
+        cx.update(|cx| rig.shell.read(cx).menus().words()),
         [
             "Archive 2 sessions",
             "Close 2 sessions",
@@ -5906,7 +5906,7 @@ pub(crate) fn ranges_run_over_the_rows_as_drawn_and_replace_each_other(mut cx: H
 /// right click.
 fn menu_of_row(cx: &mut HeadlessAppContext, rig: &Rig, at: usize) -> Vec<String> {
     right_click(cx, rig.handle, ("session", at));
-    cx.update(|cx| rig.shell.read(cx).menu_words())
+    cx.update(|cx| rig.shell.read(cx).menus().words())
 }
 
 /// Archive N on real memory: it asks nothing, the rows leave at once, the
@@ -6187,7 +6187,7 @@ pub(crate) fn selecting_in_the_archived_view(mut cx: HeadlessAppContext) {
     assert_eq!(selected_now(&mut cx, &rig), ["w-2", "w-1"]);
     right_click(&mut cx, handle, ("archived-session", 1_usize));
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).menu_words()),
+        cx.update(|cx| rig.shell.read(cx).menus().words()),
         ["Restore 2 sessions", "Delete 2 sessions…"]
     );
     press(&mut cx, handle, "escape");

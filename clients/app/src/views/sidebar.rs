@@ -368,7 +368,7 @@ fn view_button(
     let focused = shell
         .row_handle(VIEW_MENU)
         .is_some_and(|handle| handle.is_focused(window));
-    let open = shell.menu_is_for_view() || focused;
+    let open = shell.menus().is_for_view() || focused;
     let away = shell.view() != View::Workspaces;
     let handle = shell.row_handle(VIEW_MENU).cloned();
     div()
@@ -740,7 +740,7 @@ fn header(
     let ghost: SharedString = name.clone().into();
     let key = super::shell::group_key(at);
     let handle = shell.row_handle(&key).cloned();
-    let menu_here = shell.menu_is_for_group(at);
+    let menu_here = shell.menus().is_for_group(at);
     let collapsed = group.collapsed;
     // The workspace the session in front belongs to: its folder in `accent`,
     // its name in `text` (§7).
@@ -1121,8 +1121,8 @@ fn archived_row(
         .as_ref()
         .is_some_and(|handle| handle.is_focused(window))
         || shell.is_hovered(&key)
-        || shell.menu_is_for(&key);
-    let menu_here = shell.menu_is_for(&key);
+        || shell.menus().is_for(&key);
+    let menu_here = shell.menus().is_for(&key);
     let raised = t.raised;
     let accent_soft = t.accent_soft;
     let selected = shell.selection().holds(Some(&row.id));
@@ -1520,8 +1520,8 @@ fn session(
         .as_ref()
         .is_some_and(|handle| handle.is_focused(window))
         || shell.is_hovered(&key)
-        || shell.menu_is_for(&key);
-    let menu_here = shell.menu_is_for(&key);
+        || shell.menus().is_for(&key);
+    let menu_here = shell.menus().is_for(&key);
     let selected = shell.selection().holds(id.as_deref());
     let title = if renaming {
         shell

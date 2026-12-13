@@ -33,6 +33,9 @@ use gpui_kit::{
 };
 
 use super::closing::{in_use_stay, sessions, Ask, Closing};
+use super::row_menu::{
+    items, menu_height, menu_width, Chip, Item, Menu, Step, Target, PADDING, SWITCH_AFTER_FIRST,
+};
 use super::selecting::{delete_body, deleted_words, Picked};
 use super::trees::{self, Departure, Removal};
 use super::{Shell, Sidebar};
@@ -41,238 +44,10 @@ use crate::icons::Chrome;
 use crate::sessions;
 use crate::theme::{space, tokens, Slot, TextSize, Tokens, Type as _};
 
-/// What a menu's width holds besides its words, at any text size: the
-/// sheet's border (2) and padding (10), an item's padding (18), its icon (14)
-/// and the gap after it (9). The view menu's tick comes out of its words'
-/// room, which its short words leave.
-const FRAME: f32 = 53.;
-/// The room for a menu's words at the default text size: 180 px wide.
-const WORDS: f32 = 127.;
-/// A workspace header's menu holds `New session in a worktree` (about 162 px
-/// at the default size): 219 px wide.
-const HEADER_WORDS: f32 = 166.;
-/// The project chip's menu holds `Switch project` and, when it is disabled,
-/// why (`only before the first message`): 300 px wide.
-const CHIP_WORDS: f32 = 247.;
-/// The separator's height and the sheet's padding; an item is a control tall
-/// (`space::control`).
-const SEPARATOR: f32 = 11.;
-const PADDING: f32 = 5.;
 /// How far the `…` button's right edge is inside its row's.
 const BUTTON_EDGE: f32 = 4.;
 /// The room the window keeps at its edges.
 const EDGE: f32 = 8.;
-
-/// What the menu offers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::views) enum Item {
-    Rename,
-    /// Pin the session: the Pinned section lists it, in pin order.
-    Pin,
-    /// Take the session's pin off.
-    Unpin,
-    Reveal,
-    CopyId,
-    /// Put the session away: out of the lists, kept and searchable.
-    Archive,
-    /// An archived session's menu: back into its workspace's list.
-    Restore,
-    /// Stop an open session's agent; the session stays saved.
-    Close,
-    Delete,
-    /// A workspace header's menu: a session in the workspace.
-    NewSession,
-    /// A workspace header's menu: a session in a worktree of its own.
-    NewWorktree,
-    /// A workspace header's menu, and the strip's project chip's: the dialog
-    /// of its project, to edit it (or create it, for a folder no project has).
-    EditProject,
-    /// The strip's project chip's menu: another project for the session, which
-    /// has said nothing yet; the popover of the welcome's setup row.
-    SwitchProject,
-    /// A workspace header's menu: archive the workspace's idle sessions.
-    ArchiveAll,
-    /// A workspace header's menu: close the workspace and its sessions.
-    CloseWorkspace,
-    /// The view menu: the column lists the workspaces and their sessions.
-    ViewWorkspaces,
-    /// The view menu: the column lists every workspace's sessions by time.
-    ViewTime,
-    /// The view menu: the column lists the archived sessions alone.
-    ViewArchived,
-    /// The menu of a selection: put the selected sessions away.
-    ArchiveSelected,
-    /// The menu of a selection: stop the agents of those that are open.
-    CloseSelected,
-    /// The menu of a selection, in the Archived view: back into the lists.
-    RestoreSelected,
-    /// The menu of a selection: delete the selected sessions, after one ask.
-    DeleteSelected,
-}
-
-impl Item {
-    /// The words on the item. A selection's items name their verb alone here;
-    /// [`Self::label`] says how many sessions they act on.
-    pub(in crate::views) const fn words(self) -> &'static str {
-        match self {
-            Self::Rename => "Rename",
-            Self::Pin => "Pin",
-            Self::Unpin => "Unpin",
-            Self::Reveal => "Reveal folder",
-            Self::EditProject => "Edit project…",
-            Self::SwitchProject => "Switch project",
-            Self::CopyId => "Copy session id",
-            Self::Archive => "Archive",
-            Self::Restore => "Restore",
-            Self::Close => "Close",
-            Self::Delete => "Delete…",
-            Self::NewSession => "New session",
-            Self::NewWorktree => "New session in a worktree",
-            Self::ArchiveAll => "Archive all done",
-            Self::CloseWorkspace => "Close project",
-            Self::ViewWorkspaces => View::Workspaces.words(),
-            Self::ViewTime => View::Time.words(),
-            Self::ViewArchived => View::Archived.words(),
-            Self::ArchiveSelected => "Archive",
-            Self::CloseSelected => "Close",
-            Self::RestoreSelected => "Restore",
-            Self::DeleteSelected => "Delete…",
-        }
-    }
-
-    /// The words on the item in the menu of `target`: its own, or for a
-    /// selection's the verb and how many sessions it acts on (`Archive 3
-    /// sessions`, `Close 2 sessions`, `Delete 3 sessions…`).
-    pub(in crate::views) fn label(self, target: &Target) -> String {
-        let Some(picked) = &target.selection else {
-            return self.words().to_string();
-        };
-        match self {
-            Self::ArchiveSelected | Self::RestoreSelected => {
-                format!("{} {}", self.words(), sessions(picked.ids.len()))
-            }
-            // Only the open ones close.
-            Self::CloseSelected => format!("{} {}", self.words(), sessions(picked.open)),
-            Self::DeleteSelected => {
-                format!("Delete {}…", sessions(picked.ids.len()))
-            }
-            _ => self.words().to_string(),
-        }
-    }
-
-    /// The view this item of the view menu shows.
-    const fn view(self) -> Option<View> {
-        match self {
-            Self::ViewWorkspaces => Some(View::Workspaces),
-            Self::ViewTime => Some(View::Time),
-            Self::ViewArchived => Some(View::Archived),
-            _ => None,
-        }
-    }
-
-    const fn chrome(self) -> Chrome {
-        match self {
-            Self::Rename => Chrome::Edit,
-            Self::Pin => Chrome::Pin,
-            Self::Unpin => Chrome::Unpin,
-            Self::Reveal => Chrome::Folder,
-            Self::EditProject => Chrome::Edit,
-            Self::SwitchProject => Chrome::FolderOpen,
-            Self::CopyId => Chrome::Copy,
-            Self::Archive | Self::ArchiveAll | Self::ViewArchived | Self::ArchiveSelected => {
-                Chrome::Archive
-            }
-            Self::Restore | Self::RestoreSelected => Chrome::Restore,
-            Self::Close | Self::CloseWorkspace | Self::CloseSelected => Chrome::Remove,
-            Self::Delete | Self::DeleteSelected => Chrome::Delete,
-            Self::NewSession => Chrome::Add,
-            Self::NewWorktree => Chrome::Branch,
-            Self::ViewWorkspaces => Chrome::Folder,
-            Self::ViewTime => Chrome::Time,
-        }
-    }
-
-    /// Destructive, so `err`; it is the only one that is.
-    const fn danger(self) -> bool {
-        matches!(self, Self::Delete | Self::DeleteSelected)
-    }
-
-    /// The items after the separator: what ends a session's place in the
-    /// window or on disk, what puts a workspace's sessions away, and the view
-    /// that is not a way of listing the workspaces.
-    const fn ends(self) -> bool {
-        matches!(
-            self,
-            Self::Close
-                | Self::Delete
-                | Self::DeleteSelected
-                | Self::ArchiveAll
-                | Self::CloseWorkspace
-                | Self::ViewArchived
-        )
-    }
-}
-
-/// The row a menu is for.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(in crate::views) struct Target {
-    /// The workspace it is listed under.
-    group: usize,
-    /// The target is the workspace's header, not a session's row.
-    workspace: bool,
-    /// The menu is the strip's, on the title of the session in front: Rename
-    /// edits the title there, since the sidebar's row may be hidden.
-    strip: bool,
-    /// The target is a row of the Archived view: Restore, not Archive.
-    archived: bool,
-    /// The target is the view menu at the search field.
-    view: bool,
-    /// The menu is the strip's project chip's: Switch project, Edit project…
-    /// and Reveal folder, of the session in front's project. It says why
-    /// Switch project is disabled, when it is.
-    chip: Option<Chip>,
-    /// The row is a mirror of a session (in Needs you): its title is edited
-    /// in the session's own row, so the menu offers no Rename.
-    mirror: Option<Mirror>,
-    /// The session is pinned: the menu offers Unpin, not Pin.
-    pinned: bool,
-    /// The row is one of two or more selected: the menu is the selection's.
-    selection: Option<Picked>,
-    /// The id it is saved under; none until its first message is saved.
-    id: Option<String>,
-    /// Which open session it is (its key), when it is open.
-    key: Option<u64>,
-    pub(in crate::views) title: String,
-}
-
-/// What the strip's project chip's menu knows besides its project.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(in crate::views) struct Chip {
-    /// Why Switch project is disabled; `None` while the session has said
-    /// nothing, when it works.
-    pub(in crate::views) why_not: Option<&'static str>,
-}
-
-/// Said by the chip's menu once the session's first message is sent: a
-/// session works in the folders it started with, and cannot change them.
-pub(in crate::views) const SWITCH_AFTER_FIRST: &str = "only before the first message";
-
-/// The menu while it is open.
-pub(in crate::views) struct Menu {
-    target: Target,
-    /// The row key it hangs from (see [`row_key`]): which of a session's rows
-    /// the menu is for, when it is drawn more than once (Needs you, Pinned).
-    key: String,
-    /// Where it was asked to hang, in the window: its top-left corner, or its
-    /// top-right one when `right` (a menu hung from a button by its right
-    /// edge keeps that edge on the button as its width follows the text size).
-    /// It is drawn where [`placed`] keeps it in the window at the size in force.
-    at: Point<Pixels>,
-    /// `at` is the sheet's top-right corner.
-    right: bool,
-    /// The item the keyboard is on.
-    cur: usize,
-}
 
 /// A title being edited in its row.
 pub(in crate::views) struct Renaming {
@@ -383,78 +158,6 @@ pub(in crate::views) fn archived_key(row: &ArchivedRow) -> String {
     format!("archived-{}", row.id)
 }
 
-/// A key of the open menu.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Step {
-    Up,
-    Down,
-    Choose,
-    Leave,
-}
-
-/// The items offered for `target`: an unsaved session can be revealed and
-/// closed and nothing more, since there is no session on disk to name,
-/// copy, archive or delete yet.
-fn items(target: &Target) -> Vec<Item> {
-    if target.chip.is_some() {
-        return vec![Item::SwitchProject, Item::EditProject, Item::Reveal];
-    }
-    if target.view {
-        return vec![Item::ViewWorkspaces, Item::ViewTime, Item::ViewArchived];
-    }
-    if target.workspace {
-        return vec![
-            Item::NewSession,
-            Item::NewWorktree,
-            Item::Reveal,
-            Item::EditProject,
-            Item::ArchiveAll,
-            Item::CloseWorkspace,
-        ];
-    }
-    if let Some(picked) = &target.selection {
-        if target.archived {
-            return vec![Item::RestoreSelected, Item::DeleteSelected];
-        }
-        let mut out = vec![Item::ArchiveSelected];
-        if picked.open > 0 {
-            out.push(Item::CloseSelected);
-        }
-        out.push(Item::DeleteSelected);
-        return out;
-    }
-    if target.archived {
-        return vec![Item::Restore, Item::Reveal, Item::CopyId, Item::Delete];
-    }
-    let mut out = Vec::new();
-    if target.id.is_some() {
-        let pin = if target.pinned {
-            Item::Unpin
-        } else {
-            Item::Pin
-        };
-        out.extend(
-            [Item::Rename, pin, Item::Reveal, Item::CopyId, Item::Archive]
-                .into_iter()
-                .filter(|item| !(target.mirror.is_some() && *item == Item::Rename)),
-        );
-    } else {
-        out.push(Item::Reveal);
-    }
-    // The strip's title menu is about the session; the folder is the project
-    // chip's to reveal.
-    if target.strip {
-        out.retain(|item| *item != Item::Reveal);
-    }
-    if target.key.is_some() {
-        out.push(Item::Close);
-    }
-    if target.id.is_some() {
-        out.push(Item::Delete);
-    }
-    out
-}
-
 impl Shell {
     /// Where the rows are laid out, for the sidebar to write.
     pub(in crate::views) fn row_bounds(&self) -> Rc<RefCell<HashMap<String, Bounds<Pixels>>>> {
@@ -519,26 +222,6 @@ impl Shell {
         self.renaming.as_ref()
     }
 
-    /// Whether the menu is open.
-    #[must_use]
-    pub fn is_menu_open(&self) -> bool {
-        self.menu.is_some()
-    }
-
-    /// The items of the open menu, in order.
-    #[must_use]
-    pub fn menu_words(&self) -> Vec<String> {
-        self.menu
-            .as_ref()
-            .map(|menu| {
-                items(&menu.target)
-                    .into_iter()
-                    .map(|item| item.label(&menu.target))
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-
     /// The row `entry`, listed under the workspace at `group`, as a menu's
     /// target.
     fn target_of(&self, group: usize, entry: &Entry) -> Target {
@@ -559,18 +242,6 @@ impl Shell {
                 .map(|slot| slot.key),
             title: entry.title.clone(),
         }
-    }
-
-    /// Whether the open menu is the one of the row drawn under `key`.
-    pub(in crate::views) fn menu_is_for(&self, key: &str) -> bool {
-        self.menu
-            .as_ref()
-            .is_some_and(|menu| !menu.target.workspace && !menu.target.strip && menu.key == key)
-    }
-
-    /// Whether the view menu is the open one.
-    pub(in crate::views) fn menu_is_for_view(&self) -> bool {
-        self.menu.as_ref().is_some_and(|menu| menu.target.view)
     }
 
     /// Open the view menu (By workspace, By time, Archived), hung from its button at
@@ -641,14 +312,6 @@ impl Shell {
         self.show_menu(target, STRIP_TITLE.to_string(), None, window, cx);
     }
 
-    /// Whether the strip's project chip's menu is the open one.
-    #[must_use]
-    pub fn is_project_menu_open(&self) -> bool {
-        self.menu
-            .as_ref()
-            .is_some_and(|menu| menu.target.chip.is_some())
-    }
-
     /// Open the menu of the project chip in the strip, hung from it: Switch
     /// project (disabled, with its reason, once the session in front has said
     /// something), Edit project… and Reveal folder, all of the session in
@@ -677,29 +340,6 @@ impl Shell {
             title: found.name.clone(),
         };
         self.show_menu(target, STRIP_PROJECT.to_string(), None, window, cx);
-    }
-
-    /// The words of the open menu's disabled items, each with its reason:
-    /// what a test reads of Switch project after the first message.
-    #[must_use]
-    pub fn menu_disabled(&self) -> Vec<(String, String)> {
-        self.menu
-            .as_ref()
-            .and_then(|menu| {
-                let why = menu.target.chip.as_ref()?.why_not?;
-                Some(vec![(
-                    Item::SwitchProject.words().to_string(),
-                    why.to_string(),
-                )])
-            })
-            .unwrap_or_default()
-    }
-
-    /// Whether the open menu is the one of the workspace at `at`.
-    pub(in crate::views) fn menu_is_for_group(&self, at: usize) -> bool {
-        self.menu
-            .as_ref()
-            .is_some_and(|menu| menu.target.workspace && menu.target.group == at)
     }
 
     /// Open the menu of the workspace at `group`: at the pointer when
@@ -793,7 +433,7 @@ impl Shell {
             |at| (at, false),
         );
         let (this, own) = (cx.weak_entity(), window.window_handle());
-        self.menu_keys = Some(cx.intercept_keystrokes(move |event, window, cx| {
+        let keys = cx.intercept_keystrokes(move |event, window, cx| {
             let key = &event.keystroke;
             if window.window_handle() != own || key.modifiers.modified() {
                 return;
@@ -807,14 +447,15 @@ impl Shell {
             };
             let _ = this.update(cx, |shell, cx| shell.menu_key(step, window, cx));
             cx.stop_propagation();
-        }));
-        self.menu = Some(Menu {
+        });
+        let menu = Menu {
             target,
             key,
             at,
             right,
             cur: 0,
-        });
+        };
+        self.menus.put_up(menu, keys);
         cx.notify();
     }
 
@@ -829,33 +470,25 @@ impl Shell {
 
     /// Close the menu.
     pub fn close_menu(&mut self, cx: &mut Context<Self>) {
-        if self.menu.take().is_some() {
-            self.menu_keys = None;
+        if self.menus.close() {
             cx.notify();
         }
     }
 
     fn menu_key(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(menu) = self.menu.as_mut() else {
-            return;
-        };
-        let count = items(&menu.target).len().max(1);
         match step {
-            Step::Up => menu.cur = (menu.cur + count - 1) % count,
-            Step::Down => menu.cur = (menu.cur + 1) % count,
+            Step::Up | Step::Down => {
+                if self.menus.step(step) {
+                    cx.notify();
+                }
+            }
             Step::Choose => {
-                let chosen = items(&menu.target).get(menu.cur).copied();
-                if let Some(item) = chosen {
+                if let Some(item) = self.menus.current() {
                     self.choose(item, window, cx);
                 }
-                return;
             }
-            Step::Leave => {
-                self.close_menu(cx);
-                return;
-            }
+            Step::Leave => self.close_menu(cx),
         }
-        cx.notify();
     }
 
     /// Do what `item` of the open menu says.
@@ -865,7 +498,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(target) = self.menu.as_ref().map(|menu| menu.target.clone()) else {
+        let Some(target) = self.menus.target().cloned() else {
             return;
         };
         // A disabled item says why and leaves the menu up.
@@ -1567,26 +1200,6 @@ impl Shell {
     }
 }
 
-/// The menu's width at the text `size`: its frame, and its words' room grown
-/// as far as `Ui` text has, so the longest item stays inside the sheet.
-fn menu_width(target: &Target, size: TextSize) -> f32 {
-    let words = if target.chip.is_some() {
-        CHIP_WORDS
-    } else if target.workspace {
-        HEADER_WORDS
-    } else {
-        WORDS
-    };
-    FRAME + words * Slot::Ui.size_at(size) / Slot::Ui.size_at(TextSize::DEFAULT)
-}
-
-/// The menu's height: its items, the separator, the padding both sides.
-fn menu_height(target: &Target, size: TextSize) -> f32 {
-    let list = items(target);
-    let separator = list.iter().any(|item| item.ends()) && list.iter().any(|item| !item.ends());
-    PADDING * 2. + space::control(size) * list.len() as f32 + if separator { SEPARATOR } else { 0. }
-}
-
 /// Where the menu of `target` is drawn when it was asked to hang at `at` (its
 /// top-right corner when `right`): as near as it fits in a window of `bounds`
 /// with `EDGE` to spare, its width and height taken at the text `size` now in
@@ -1615,7 +1228,7 @@ pub(in crate::views) fn layer(
     window: &Window,
     cx: &mut Context<Shell>,
 ) -> Option<AnyElement> {
-    let menu = shell.menu.as_ref()?;
+    let menu = shell.menus.menu()?;
     let t = *tokens(cx);
     let at = placed(
         menu.at,
@@ -1747,234 +1360,4 @@ fn menu_item(at: usize, line: Line, t: &Tokens, cx: &mut Context<Shell>) -> impl
             cx.stop_propagation();
             shell.choose(item, window, cx);
         }))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn target(id: Option<&str>, key: Option<u64>) -> Target {
-        Target {
-            group: 0,
-            workspace: false,
-            strip: false,
-            archived: false,
-            view: false,
-            chip: None,
-            mirror: None,
-            pinned: false,
-            selection: None,
-            id: id.map(str::to_string),
-            key,
-            title: "A session".to_string(),
-        }
-    }
-
-    #[test]
-    fn a_saved_session_offers_the_board_s_items_and_an_open_one_a_close_above_delete() {
-        assert_eq!(
-            items(&target(Some("s-1"), None)),
-            [
-                Item::Rename,
-                Item::Pin,
-                Item::Reveal,
-                Item::CopyId,
-                Item::Archive,
-                Item::Delete
-            ]
-        );
-        assert_eq!(
-            items(&target(Some("s-1"), Some(3))),
-            [
-                Item::Rename,
-                Item::Pin,
-                Item::Reveal,
-                Item::CopyId,
-                Item::Archive,
-                Item::Close,
-                Item::Delete
-            ],
-            "Archive is between Copy session id and Close"
-        );
-    }
-
-    #[test]
-    fn a_pinned_session_offers_unpin_where_pin_was() {
-        let mut pinned = target(Some("s-1"), None);
-        pinned.pinned = true;
-        assert_eq!(items(&pinned)[..2], [Item::Rename, Item::Unpin]);
-        assert_eq!(Item::Unpin.words(), "Unpin");
-        assert_eq!(Item::Pin.words(), "Pin");
-    }
-
-    #[test]
-    fn the_mirror_of_a_session_in_needs_you_has_no_rename() {
-        let mut mirror = target(Some("s-1"), Some(3));
-        mirror.mirror = Some(Mirror::NeedsYou);
-        assert_eq!(
-            items(&mirror),
-            [
-                Item::Pin,
-                Item::Reveal,
-                Item::CopyId,
-                Item::Archive,
-                Item::Close,
-                Item::Delete
-            ],
-            "the title is edited in the row of its workspace"
-        );
-    }
-
-    #[test]
-    fn a_session_not_saved_yet_can_only_be_revealed_and_closed() {
-        assert_eq!(
-            items(&target(None, Some(1))),
-            [Item::Reveal, Item::Close],
-            "there is nothing on disk to name, copy, archive or delete"
-        );
-    }
-
-    #[test]
-    fn a_workspace_header_archives_its_idle_sessions_after_the_separator() {
-        let mut header = target(None, None);
-        header.workspace = true;
-        assert_eq!(
-            items(&header),
-            [
-                Item::NewSession,
-                Item::NewWorktree,
-                Item::Reveal,
-                Item::EditProject,
-                Item::ArchiveAll,
-                Item::CloseWorkspace
-            ]
-        );
-        assert_eq!(Item::EditProject.words(), "Edit project…");
-        assert!(!Item::EditProject.ends(), "before the separator");
-        assert_eq!(Item::NewWorktree.words(), "New session in a worktree");
-        assert_eq!(Item::ArchiveAll.words(), "Archive all done");
-        assert!(Item::ArchiveAll.ends() && !Item::NewSession.ends());
-    }
-
-    #[test]
-    fn an_archived_row_restores_and_the_view_menu_lists_the_views() {
-        let mut archived = target(Some("s-1"), None);
-        archived.archived = true;
-        assert_eq!(
-            items(&archived),
-            [Item::Restore, Item::Reveal, Item::CopyId, Item::Delete]
-        );
-        let mut view = target(None, None);
-        view.view = true;
-        assert_eq!(
-            items(&view),
-            [Item::ViewWorkspaces, Item::ViewTime, Item::ViewArchived]
-        );
-        assert_eq!(
-            [Item::ViewWorkspaces, Item::ViewTime, Item::ViewArchived].map(Item::view),
-            [
-                Some(View::Workspaces),
-                Some(View::Time),
-                Some(View::Archived)
-            ]
-        );
-        assert_eq!(Item::Archive.view(), None);
-        assert!(
-            Item::ViewArchived.ends() && !Item::ViewWorkspaces.ends() && !Item::ViewTime.ends(),
-            "a separator between the two ways of grouping and Archived"
-        );
-    }
-
-    #[test]
-    fn only_delete_is_in_err() {
-        let danger: Vec<_> = [
-            Item::Rename,
-            Item::Reveal,
-            Item::CopyId,
-            Item::Archive,
-            Item::Restore,
-            Item::Close,
-            Item::Delete,
-            Item::ArchiveAll,
-        ]
-        .into_iter()
-        .filter(|item| item.danger())
-        .collect();
-        assert_eq!(danger, [Item::Delete]);
-        assert_eq!(Item::Delete.words(), "Delete…");
-    }
-
-    #[test]
-    fn the_menu_is_as_tall_as_its_items_and_one_separator() {
-        let saved = menu_height(&target(Some("s"), None), TextSize::DEFAULT);
-        assert!((saved - (10. + 6. * 28. + 11.)).abs() < f32::EPSILON);
-        let unsaved = menu_height(&target(None, Some(1)), TextSize::DEFAULT);
-        assert!((unsaved - (10. + 2. * 28. + 11.)).abs() < f32::EPSILON);
-        let mut view = target(None, None);
-        view.view = true;
-        assert!(
-            (menu_height(&view, TextSize::DEFAULT) - (10. + 3. * 28. + 11.)).abs() < f32::EPSILON
-        );
-    }
-    fn selected(ids: &[&str], open: usize) -> Target {
-        let mut picked = target(Some(ids[0]), None);
-        picked.selection = Some(Picked {
-            ids: ids.iter().map(ToString::to_string).collect(),
-            open,
-        });
-        picked
-    }
-
-    #[test]
-    fn a_selections_menu_counts_its_sessions_and_closes_only_those_open() {
-        let none_open = selected(&["a", "b", "c"], 0);
-        assert_eq!(
-            items(&none_open),
-            [Item::ArchiveSelected, Item::DeleteSelected],
-            "no Close when none is open"
-        );
-        let two_open = selected(&["a", "b", "c"], 2);
-        assert_eq!(
-            items(&two_open),
-            [
-                Item::ArchiveSelected,
-                Item::CloseSelected,
-                Item::DeleteSelected
-            ]
-        );
-        let words: Vec<String> = items(&two_open)
-            .into_iter()
-            .map(|item| item.label(&two_open))
-            .collect();
-        assert_eq!(
-            words,
-            [
-                "Archive 3 sessions",
-                "Close 2 sessions",
-                "Delete 3 sessions…"
-            ]
-        );
-        let mut archived = selected(&["a", "b"], 0);
-        archived.archived = true;
-        let words: Vec<String> = items(&archived)
-            .into_iter()
-            .map(|item| item.label(&archived))
-            .collect();
-        assert_eq!(words, ["Restore 2 sessions", "Delete 2 sessions…"]);
-        // A row alone has its own words.
-        assert_eq!(Item::Archive.label(&target(Some("s"), None)), "Archive");
-    }
-
-    #[test]
-    fn only_the_selections_delete_is_after_the_separator_and_in_err() {
-        assert!(Item::DeleteSelected.ends() && Item::DeleteSelected.danger());
-        assert!(!Item::ArchiveSelected.ends() && !Item::CloseSelected.ends());
-        assert!(!Item::RestoreSelected.ends());
-        assert!(!Item::ArchiveSelected.danger() && !Item::CloseSelected.danger());
-        let two_open = selected(&["a", "b"], 1);
-        assert!(
-            (menu_height(&two_open, TextSize::DEFAULT) - (10. + 3. * 28. + 11.)).abs()
-                < f32::EPSILON
-        );
-    }
 }

@@ -821,7 +821,7 @@ pub(crate) fn the_project_chip_is_a_menu_of_the_project(mut cx: HeadlessAppConte
     let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
     let rig = two_workspaces(&mut cx, (&lulu, &coco));
     let handle = rig.handle;
-    let words = |cx: &mut HeadlessAppContext| cx.update(|cx| rig.shell.read(cx).menu_words());
+    let words = |cx: &mut HeadlessAppContext| cx.update(|cx| rig.shell.read(cx).menus().words());
     let chip = |cx: &mut HeadlessAppContext| label_of(cx, handle, "strip-project");
 
     // The name alone for a project with the primary only, then with its
@@ -851,19 +851,19 @@ pub(crate) fn the_project_chip_is_a_menu_of_the_project(mut cx: HeadlessAppConte
 
     // The menu: three items, none disabled on a session that said nothing.
     click(&mut cx, handle, "strip-project");
-    assert!(cx.update(|cx| rig.shell.read(cx).is_project_menu_open()));
+    assert!(cx.update(|cx| rig.shell.read(cx).menus().is_for_project()));
     assert_eq!(
         words(&mut cx),
         ["Switch project", "Edit project…", "Reveal folder"]
     );
     assert!(cx
-        .update(|cx| rig.shell.read(cx).menu_disabled())
+        .update(|cx| rig.shell.read(cx).menus().disabled())
         .is_empty());
 
     // Switch project: the project list of the welcome's setup row, with Open
     // project… in it (the dialog of `⌘O`).
     click(&mut cx, handle, ("menu-item", 0_usize));
-    assert!(!cx.update(|cx| rig.shell.read(cx).is_menu_open()));
+    assert!(!cx.update(|cx| rig.shell.read(cx).menus().is_open()));
     assert!(has(&mut cx, handle, "popover"), "the project list is up");
     assert!(has(&mut cx, handle, row_of(&lulu)));
     assert!(has(&mut cx, handle, row_of(&coco)));
@@ -924,7 +924,7 @@ pub(crate) fn the_project_chip_is_a_menu_of_the_project(mut cx: HeadlessAppConte
         ["Switch project", "Edit project…", "Reveal folder"]
     );
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).menu_disabled()),
+        cx.update(|cx| rig.shell.read(cx).menus().disabled()),
         [(
             "Switch project".to_string(),
             "only before the first message".to_string()
@@ -932,7 +932,7 @@ pub(crate) fn the_project_chip_is_a_menu_of_the_project(mut cx: HeadlessAppConte
     );
     click(&mut cx, handle, ("menu-item", 0_usize));
     assert!(
-        cx.update(|cx| rig.shell.read(cx).is_project_menu_open()),
+        cx.update(|cx| rig.shell.read(cx).menus().is_for_project()),
         "a disabled item leaves the menu up"
     );
     assert!(!has(&mut cx, handle, "popover"), "and opens no list");

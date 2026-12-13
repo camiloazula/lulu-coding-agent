@@ -187,7 +187,7 @@ pub(crate) fn a_worktree_session_is_listed_under_its_workspace(mut cx: HeadlessA
     .unwrap();
     render(&mut cx, handle);
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).menu_words()),
+        cx.update(|cx| rig.shell.read(cx).menus().words()),
         [
             "New session",
             "New session in a worktree",
@@ -956,7 +956,7 @@ pub(crate) fn the_selection_leaves_the_worktrees_as_archive_all_done_does(
         })
         .unwrap();
         render(&mut cx, handle);
-        let words = cx.update(|cx| rig.shell.read(cx).menu_words());
+        let words = cx.update(|cx| rig.shell.read(cx).menus().words());
         if deleting {
             assert_eq!(words, ["Archive 2 sessions", "Delete 2 sessions…"]);
             click(&mut cx, handle, ("menu-item", 1_usize));

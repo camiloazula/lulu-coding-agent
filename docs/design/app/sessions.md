@@ -191,9 +191,10 @@ What the app adds is running several at once:
   the open session first (the agent is stopped before the mark is set, as
   Delete does) and reads the lists again.
 - **A session's row** (`views/shell/rows.rs`, `views/sidebar.rs`) is the
-  same for an open session and a saved one. Its menu is a `Shell` state (the
-  row it is for, where it opens, the item the keyboard is on) drawn over the
-  window; its keys are taken while it is up. Rename is a field in the row
+  same for an open session and a saved one. Its menu is the window's
+  `RowMenus` (`views/shell/row_menu.rs`: the row it is for, where it opens,
+  the item the keyboard is on) drawn over the window; its keys are taken while
+  it is up. Rename is a field in the row
   (`InputState`), saved with `agent::title::set` over the memory capability
   (the row says it at once, the lists are read again after) and left with `esc`
   or by leaving the field; the keyboard goes back to the row, each of which has

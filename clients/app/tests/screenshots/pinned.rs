@@ -174,7 +174,7 @@ pub(crate) fn pinned_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     render(&mut cx, handle);
     click(&mut cx, handle, ("pinned-more", 1_usize));
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).menu_words()),
+        cx.update(|cx| rig.shell.read(cx).menus().words()),
         [
             "Rename",
             "Unpin",
@@ -299,7 +299,7 @@ pub(crate) fn a_pinned_session_moves_to_pinned_and_collapses(mut cx: HeadlessApp
     press(&mut cx, handle, "down");
     press(&mut cx, handle, "cmd-.");
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).menu_words())[..2],
+        cx.update(|cx| rig.shell.read(cx).menus().words())[..2],
         ["Rename".to_string(), "Unpin".to_string()],
         "Pinned's first row, the session's own: Rename, then Unpin"
     );
@@ -309,7 +309,7 @@ pub(crate) fn a_pinned_session_moves_to_pinned_and_collapses(mut cx: HeadlessApp
     press(&mut cx, handle, "down");
     press(&mut cx, handle, "cmd-.");
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).menu_words())[..2],
+        cx.update(|cx| rig.shell.read(cx).menus().words())[..2],
         ["Rename".to_string(), "Pin".to_string()],
         "the workspace's first row, Plan the fold"
     );
@@ -331,7 +331,7 @@ pub(crate) fn a_pinned_session_moves_to_pinned_and_collapses(mut cx: HeadlessApp
     press(&mut cx, handle, "down");
     press(&mut cx, handle, "cmd-.");
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).menu_words())[..2],
+        cx.update(|cx| rig.shell.read(cx).menus().words())[..2],
         ["Rename".to_string(), "Pin".to_string()],
         "past the collapsed section, the workspace's first row"
     );
@@ -450,7 +450,7 @@ pub(crate) fn pinning_from_the_menu_and_the_palette(mut cx: HeadlessAppContext) 
 
     // The menu of a saved row: Pin after Rename.
     right_click(&mut cx, handle, ("session", 2_usize));
-    let words = cx.update(|cx| rig.shell.read(cx).menu_words());
+    let words = cx.update(|cx| rig.shell.read(cx).menus().words());
     assert_eq!(words[..2], ["Rename".to_string(), "Pin".to_string()]);
     click(&mut cx, handle, ("menu-item", 1_usize));
     assert_eq!(
@@ -498,13 +498,13 @@ pub(crate) fn pinning_from_the_menu_and_the_palette(mut cx: HeadlessAppContext) 
 
     // A pinned row is the session's own: Rename, then Unpin.
     right_click(&mut cx, handle, ("pinned-session", 0_usize));
-    let words = cx.update(|cx| rig.shell.read(cx).menu_words());
+    let words = cx.update(|cx| rig.shell.read(cx).menus().words());
     assert_eq!(words[..2], ["Rename".to_string(), "Unpin".to_string()]);
     press(&mut cx, handle, "escape");
 
     // Archiving the pinned session takes its pin off: the section goes.
     right_click(&mut cx, handle, ("pinned-session", 0_usize));
-    let words = cx.update(|cx| rig.shell.read(cx).menu_words());
+    let words = cx.update(|cx| rig.shell.read(cx).menus().words());
     let archive = words.iter().position(|word| *word == "Archive").unwrap();
     click(&mut cx, handle, ("menu-item", archive));
     wait_for(&mut cx, handle, "the pin off", |_| {

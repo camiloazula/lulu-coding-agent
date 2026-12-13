@@ -240,14 +240,14 @@ pub(crate) fn closing_a_session(mut cx: HeadlessAppContext) {
         window.render_frame(cx);
     })
     .unwrap();
-    let words = cx.update(|cx| rig.shell.read(cx).menu_words());
+    let words = cx.update(|cx| rig.shell.read(cx).menus().words());
     let close = words.iter().position(|word| *word == "Close");
     assert!(
         close.is_some() && words.last().map(String::as_str) == Some("Delete…"),
         "{words:?}"
     );
     click(&mut cx, rig.handle, ("menu-item", close.unwrap()));
-    assert!(!cx.update(|cx| rig.shell.read(cx).is_menu_open()));
+    assert!(!cx.update(|cx| rig.shell.read(cx).menus().is_open()));
     assert_eq!(asked(&mut cx, &rig), None, "an idle session does not ask");
     assert_eq!(open_count(&mut cx, &rig), 1);
     cx.update(|cx| {
@@ -331,7 +331,7 @@ pub(crate) fn closing_a_workspace(mut cx: HeadlessAppContext) {
     })
     .unwrap();
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).menu_words()),
+        cx.update(|cx| rig.shell.read(cx).menus().words()),
         [
             "New session",
             "New session in a worktree",
