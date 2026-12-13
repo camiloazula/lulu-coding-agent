@@ -496,8 +496,18 @@ async fn drive(
                 drained = tokio::time::timeout(PIPE_GRACE, &mut readers).await.is_ok();
                 break;
             }
+            let killed = shared.killed.load(Ordering::Relaxed);
+            if killed && running {
+                // A killed run kills again while its group lives: a process
+                // that joined the group after the kill (a child forked across
+                // it, which macOS does not stop) dies at the next look. The
+                // group is the run's while something runs in it.
+                if let Some(group) = shared.group {
+                    kill_process_group(group);
+                }
+            }
             // A kill is looked at closely; a long-lived server is not.
-            let poll = if shared.killed.load(Ordering::Relaxed) || began.elapsed() < FAST_POLL_FOR {
+            let poll = if killed || began.elapsed() < FAST_POLL_FOR {
                 GROUP_POLL
             } else {
                 SLOW_POLL
