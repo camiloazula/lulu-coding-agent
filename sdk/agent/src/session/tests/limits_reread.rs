@@ -247,7 +247,7 @@ impl FakeOllama {
             }
         })
         .await
-        .unwrap_or_else(|_| panic!("/api/ps read {count} times, not {}", self.ps_reads()));
+        .unwrap_or_else(|_| panic!("/api/ps read {} times, not {count}", self.ps_reads()));
     }
 }
 

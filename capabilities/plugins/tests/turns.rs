@@ -1073,7 +1073,7 @@ async fn an_async_session_end_is_waited_for_up_to_its_timeout_and_then_killed() 
     let waited = Instant::now();
     while alive(pid) {
         assert!(
-            waited.elapsed() < Duration::from_secs(30),
+            waited.elapsed() < Duration::from_secs(2),
             "{pid} outlived the shutdown"
         );
         tokio::time::sleep(Duration::from_millis(20)).await;

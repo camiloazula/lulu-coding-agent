@@ -100,8 +100,8 @@ impl Fx {
     fn new() -> Self {
         let turn = TURN.lock().recover_poisoned();
         let _ = lulu_home();
-        let home = TempDir::new().unwrap();
-        let workspace = TempDir::new().unwrap();
+        let home = TempDir::new_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+        let workspace = TempDir::new_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
         let io = LocalIo::with_workspace(vec![workspace.path().to_path_buf()])
             .expect("a workspace root")
             .without_sandbox();
@@ -156,7 +156,10 @@ impl Fx {
             json!({ "$schema": SCHEMA, "name": name }).to_string(),
         )
         .unwrap();
-        std::fs::copy(server, dir.join("bin/server")).unwrap();
+        // A link, not a copy, as in turns.rs: a file this process wrote can be
+        // open for writing in a child forked and not yet exec'd, and running it
+        // then fails with "Text file busy".
+        std::fs::hard_link(server, dir.join("bin/server")).unwrap();
         std::fs::write(
             dir.join("mcp.json"),
             json!({ "$schema": MCP_SCHEMA, "mcpServers": servers }).to_string(),

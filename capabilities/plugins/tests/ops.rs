@@ -46,7 +46,7 @@ const SERVER: &str = env!("CARGO_BIN_EXE_test_mcp_server");
 fn lulu_home() -> &'static Path {
     static HOME: OnceLock<TempDir> = OnceLock::new();
     HOME.get_or_init(|| {
-        let home = TempDir::new().unwrap();
+        let home = TempDir::new_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
         StorageDirs::set_lulu_home_override(home.path())
             .expect("nothing in this test process picked a Lulu home first");
         home
@@ -113,7 +113,7 @@ impl Fx {
                 Err(error) => panic!("cannot empty the test's Lulu home: {error}"),
             }
         }
-        let workspace = TempDir::new().unwrap();
+        let workspace = TempDir::new_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
         let io = LocalIo::with_workspace(vec![workspace.path().to_path_buf()])
             .expect("a workspace root")
             .without_sandbox();
@@ -178,8 +178,11 @@ impl Fx {
                 }
             }),
         );
-        std::fs::copy(HOOK, dir.join("dev.lulu/hook")).unwrap();
-        std::fs::copy(SERVER, dir.join("bin/server")).unwrap();
+        // A link, not a copy, as in turns.rs: a file this process wrote can be
+        // open for writing in a child forked and not yet exec'd, and running it
+        // then fails with "Text file busy".
+        std::fs::hard_link(HOOK, dir.join("dev.lulu/hook")).unwrap();
+        std::fs::hard_link(SERVER, dir.join("bin/server")).unwrap();
         write(
             &dir,
             "mcp.json",

@@ -149,7 +149,7 @@ impl Fx {
     fn new() -> Self {
         let turn = TURN.lock().recover_poisoned();
         let _ = lulu_home();
-        let home = TempDir::new().unwrap();
+        let home = TempDir::new_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
         Self {
             _turn: turn,
             // A test binary cannot be the sandbox's launcher.
@@ -158,7 +158,7 @@ impl Fx {
             ),
             mcp: capability_mcp::register(),
             home,
-            workspace: TempDir::new().unwrap(),
+            workspace: TempDir::new_in(env!("CARGO_TARGET_TMPDIR")).unwrap(),
         }
     }
 
@@ -191,7 +191,10 @@ impl Fx {
                 .to_string(),
         )
         .unwrap();
-        std::fs::copy(
+        // A link, not a copy, as in turns.rs: a file this process wrote can be
+        // open for writing in a child forked and not yet exec'd, and running it
+        // then fails with "Text file busy".
+        std::fs::hard_link(
             env!("CARGO_BIN_EXE_test_mcp_server"),
             dir.join("bin/server"),
         )

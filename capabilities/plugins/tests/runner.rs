@@ -29,7 +29,7 @@ struct Fx {
 
 impl Fx {
     fn new() -> Self {
-        let tmp = TempDir::new().unwrap();
+        let tmp = TempDir::new_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
         let dir = tmp.path().join("plugins").join("probe");
         std::fs::create_dir_all(dir.join("dev.lulu")).unwrap();
         let ctx = RunContext {
@@ -49,7 +49,10 @@ impl Fx {
     }
 
     fn hook_in_plugin(&self) {
-        std::fs::copy(HOOK, self.ctx.dir.join("dev.lulu").join("hook")).unwrap();
+        // A link, not a copy, as in turns.rs: a file this process wrote can be
+        // open for writing in a child forked and not yet exec'd, and running it
+        // then fails with "Text file busy".
+        std::fs::hard_link(HOOK, self.ctx.dir.join("dev.lulu").join("hook")).unwrap();
     }
 }
 
