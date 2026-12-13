@@ -918,3 +918,6 @@ impl Render for Workspace {
             .children(self.palette.clone())
     }
 }
+
+#[cfg(test)]
+mod tests;
