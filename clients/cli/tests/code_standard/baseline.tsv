@@ -940,13 +940,10 @@ long-file	sdk/agent/src/turn/trace/saved.rs	1
 long-file	sdk/agent/src/turn/transcript.rs	1
 long-file	sdk/capabilities-core/src/sandbox.rs	1
 long-file	sdk/capabilities-core/src/session_rule.rs	1
-long-file	sdk/config/src/credentials/tests.rs	1
-long-file	sdk/config/src/loader/project_overrides/tests.rs	1
 long-file	sdk/context-store/src/budget.rs	1
 long-file	sdk/context-store/src/history/state.rs	1
 long-file	sdk/context-store/src/memory.rs	1
 long-file	sdk/credential-store/src/lib.rs	1
-long-file	sdk/credential-store/src/tests.rs	1
 long-file	sdk/integrations/src/canonical_tool.rs	1
 long-file	sdk/model/src/tool.rs	1
 long-file	sdk/providers/src/engine/adapter.rs	1
@@ -983,7 +980,7 @@ mutable-draw	clients/app/src/views/trace/plane.rs	1
 mutable-draw	clients/app/src/views/trace/timeline.rs	1
 mutable-draw	clients/app/src/views/transcript.rs	1
 poison-recovery	sdk/credential-store/src/lib.rs	7
-poison-recovery	sdk/credential-store/src/tests.rs	1
+poison-recovery	sdk/credential-store/src/tests/scripted_backend.rs	1
 poison-recovery	sdk/providers/src/engine/adapter.rs	2
 poison-recovery	sdk/providers/src/http/capture.rs	2
 poison-recovery	sdk/providers/src/test_log.rs	1
