@@ -7,8 +7,10 @@
 //! tools with small real timings (`docs/design/weak-model-guards.md`,
 //! "Polling a job").
 //!
-//! A job here waits for a file the test's model creates (`touch go`), so what
-//! ends it is a step of the script and no clock decides a test.
+//! A job here waits for a file the test's model creates ([`let_go`]), so what
+//! ends it is a step of the script and no clock decides a test: the step
+//! returns once the job's shell is gone, so a `wait` after it finds the job
+//! over, however slow the machine.
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::*;
@@ -19,9 +21,18 @@ mod earlier_runs;
 mod test_runs;
 mod waits;
 
-/// A job that runs until the file `go` exists, writing `line` as it ends.
+/// A job that runs until the file `go` exists, writing `line` as it ends. Its
+/// shell's pid is in `job.pid` first, for [`let_go`].
 fn until_go(line: &str) -> String {
-    format!("while [ ! -f go ]; do sleep 0.1; done; echo {line}")
+    format!("echo $$ > job.pid; while [ ! -f go ]; do sleep 0.1; done; echo {line}")
+}
+
+/// The foreground command that ends a job waiting for `go`: it makes the file,
+/// and returns once the process in `job.pid` has ended and been reaped. A
+/// command beside a running job stays in the foreground, so this one never
+/// becomes a job of its own.
+fn let_go() -> String {
+    command(r#"touch go; while kill -0 "$(cat job.pid)" 2>/dev/null; do sleep 0.05; done"#)
 }
 
 fn background(command: &str) -> String {

@@ -19,7 +19,7 @@ fn workspace_with_a_slow_cargo(exit: i32) -> (tempfile::TempDir, CapabilityConte
     std::fs::write(
         &cargo,
         format!(
-            "#!/bin/sh\nwhile [ ! -f go ]; do sleep 0.1; done\necho '{outcome}'\nexit {exit}\n"
+            "#!/bin/sh\necho $$ > job.pid\nwhile [ ! -f go ]; do sleep 0.1; done\necho '{outcome}'\nexit {exit}\n"
         ),
     )
     .unwrap();
@@ -45,7 +45,7 @@ async fn a_test_run_that_became_a_job_and_passed_backs_the_answer() {
         call_turn("r1", "read", &read_args("app.txt")),
         call_turn("e1", "edit", &edit_args("app.txt", "one", "two")),
         call_turn("c1", "bash", &command("PATH=\"$PWD/bin:$PATH\" cargo test")),
-        call_turn("g1", "bash", &command("touch go")),
+        call_turn("g1", "bash", &let_go()),
         call_turn("w1", "wait", "{}"),
         text_turn("The tests pass."),
     ]);
@@ -136,7 +136,7 @@ async fn a_test_run_that_became_a_job_and_failed_is_a_failed_check() {
         call_turn("r1", "read", &read_args("app.txt")),
         call_turn("e1", "edit", &edit_args("app.txt", "one", "two")),
         call_turn("c1", "bash", &command("PATH=\"$PWD/bin:$PATH\" cargo test")),
-        call_turn("g1", "bash", &command("touch go")),
+        call_turn("g1", "bash", &let_go()),
         call_turn("w1", "wait", "{}"),
         text_turn("The tests pass."),
         text_turn("The test run failed with exit 101; I did not fix it."),
@@ -238,7 +238,7 @@ async fn reading_the_jobs_log_with_the_read_tool_is_held_and_sent_to_wait() {
         call_turn("p1", "read", &read_args("build.log")),
         call_turn("p2", "bash", &command("tail -n 5 build.log")),
         call_turn("p3", "read", &read_args("build.log")),
-        call_turn("g1", "bash", &command("touch go")),
+        call_turn("g1", "bash", &let_go()),
         call_turn("w1", "wait", "{}"),
         text_turn("It compiled."),
     ]);

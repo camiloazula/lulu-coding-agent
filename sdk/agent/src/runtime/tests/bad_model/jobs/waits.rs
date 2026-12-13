@@ -12,10 +12,11 @@ async fn a_background_job_is_waited_on_until_it_ends() {
     let model = ScriptedModel::new(vec![
         call_turn("b1", "bash", &background(&until_go("built-ok"))),
         call_turn("w1", "wait", "{}"),
-        call_turn("g1", "bash", &command("touch go")),
+        call_turn("g1", "bash", &let_go()),
         call_turn("w2", "wait", "{}"),
         text_turn("The build finished."),
     ]);
+    let requests = model.requests.clone();
 
     let seen = play(jobs_runner(model, &dir, 1), ctx.clone()).await;
 
@@ -29,9 +30,13 @@ async fn a_background_job_is_waited_on_until_it_ends() {
     assert!(ended.contains("built-ok"), "{ended}");
     assert!(ended.contains("\"exit\":0"), "{ended}");
     assert!(ended.contains("job 1 ended"), "{ended}");
-    // The model waited on it and answered with nothing running: no hold.
+    // The model waited on it and answered with nothing running: no hold,
+    // so one request a scripted turn and the answer stands. (The job ended
+    // inside the call that let it go: whether that call's batch is told of
+    // it before `wait` takes it is the order of two tasks a moment apart,
+    // and either way nothing is held.)
     assert_eq!(seen.nudged(NudgeKind::JobRunning), 0);
-    assert_eq!(seen.nudged(NudgeKind::JobEnded), 0);
+    assert_eq!(requests.lock().unwrap().len(), 5, "no answer sent back");
     end_job(&ctx);
 }
 
@@ -129,7 +134,7 @@ async fn polling_the_jobs_log_is_held_and_sent_to_wait() {
         call_turn("p2", "bash", &command("sleep 0.1; tail -n 10 build.log")),
         call_turn("p3", "bash", &command("sleep 0.2; tail -n 20 build.log")),
         call_turn("p4", "bash", &command("cat build.log")),
-        call_turn("g1", "bash", &command("touch go")),
+        call_turn("g1", "bash", &let_go()),
         call_turn("w1", "wait", "{}"),
         text_turn("It compiled."),
     ]);
@@ -193,7 +198,7 @@ async fn a_slow_command_piped_through_tail_loses_nothing() {
     let slow = format!("(echo early; {}) | tail -n 20", until_go("late"));
     let model = ScriptedModel::new(vec![
         call_turn("b1", "bash", &command(&slow)),
-        call_turn("g1", "bash", &command("touch go")),
+        call_turn("g1", "bash", &let_go()),
         call_turn("w1", "wait", "{}"),
         text_turn("done"),
     ]);
@@ -251,7 +256,7 @@ async fn a_job_that_ended_unwaited_is_reported_in_the_next_request() {
     set_session_mode(&ctx, Mode::Bypass);
     let model = ScriptedModel::new(vec![
         call_turn("b1", "bash", &background(&until_go("migrated-ok"))),
-        call_turn("g1", "bash", &command("touch go")),
+        call_turn("g1", "bash", &let_go()),
         call_turn("s1", "bash", &command("sleep 1")),
         text_turn("All done."),
         text_turn("All done: it migrated."),
