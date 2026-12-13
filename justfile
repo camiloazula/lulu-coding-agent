@@ -51,7 +51,7 @@ test:
 # Every test, run once in an instrumented build, with the line-coverage floor.
 coverage:
     cargo llvm-cov clean --profraw-only
-    cargo llvm-cov --no-clean --workspace --all-features --locked --ignore-filename-regex 'clients/app/' --fail-under-lines 70
+    cargo llvm-cov --no-clean --workspace --all-features --locked --ignore-filename-regex 'clients/app/|_tests/' --fail-under-lines 70
 
 # The references are CI's renders (its macOS runner), so a change to what the
 # app draws is blessed from the boards a failed `verify` run keeps: `run` is
