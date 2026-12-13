@@ -18,6 +18,7 @@ pub mod guard_paths;
 pub mod held;
 pub mod history;
 mod history_maintenance;
+mod hook_status;
 mod hook_traits;
 mod hooks;
 mod instruction;
@@ -32,8 +33,6 @@ mod plain_text;
 mod plugin_mcp_servers;
 mod plugin_skill_roots;
 pub mod plugin_wire;
-pub use lifecycle::{Lifecycle, SessionEndReason, SessionSource};
-mod hook_status;
 mod poisoned_lock;
 pub mod process;
 mod profile;
@@ -46,10 +45,6 @@ mod session_rule;
 mod session_state;
 mod setting;
 mod shell;
-mod shell_cut;
-mod shell_kind;
-mod shell_line;
-pub mod shell_read;
 pub mod skill_md;
 mod slash;
 pub mod spill;
@@ -97,6 +92,7 @@ pub use hooks::{
     TAIL_CONTEXT_OPEN,
 };
 pub use instruction::{Instruction, Position, WorkflowStep};
+pub use lifecycle::{Lifecycle, SessionEndReason, SessionSource};
 pub use live_setting::LiveSetting;
 pub use mcp_server_status::McpServerStatus;
 pub use mcp_user_server::{
@@ -134,15 +130,12 @@ pub use setting::{
     CapabilitySetting, CapabilitySettingDefault, CapabilitySettingKind, SettingInputError,
 };
 pub use shell::{shell_cwd, shell_cwd_now, shell_program, Shell, ShellFlavor};
-pub use shell_cut::{head_cuts, HeadCut};
-pub use shell_kind::{
-    classify_shell_line, first_shell_command, is_shell_inspection_command, runs_inspection_program,
-    shell_hint_kind, strip_leading_cd, ShellHintKind, ShellLineKind, SHELL_FILTER_COMMANDS,
+pub use shell_syntax::{
+    classify_shell_line, first_shell_command, head_cuts, is_shell_inspection_command,
+    runs_inspection_program, shell_hint_kind, shell_line_redirects_to_file, shell_line_words,
+    shell_line_writes_file, shell_read, sole_plain_command, strip_leading_cd, HeadCut,
+    ShellHintKind, ShellLine, ShellLineKind, ShellScope, SHELL_FILTER_COMMANDS,
     SHELL_INSPECTION_COMMANDS,
-};
-pub use shell_line::{
-    shell_line_redirects_to_file, shell_line_words, shell_line_writes_file, sole_plain_command,
-    ShellLine, ShellScope,
 };
 pub use slash::{CommandScope, SlashCmd, SlashCommandSpec, SlashCommands, SlashOutcome};
 pub use status::StatusRow;

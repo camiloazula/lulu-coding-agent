@@ -10,8 +10,7 @@ use std::borrow::Cow;
 use model::tool_display::command_label;
 use model::{LabelTarget, ToolDisplay, ToolLabel, ToolTarget};
 
-use crate::shell_kind::classify_shell_line;
-use crate::shell_line::ShellScope;
+use crate::{classify_shell_line, ShellScope};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ToolIdentity {

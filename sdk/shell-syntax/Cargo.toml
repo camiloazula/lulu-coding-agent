@@ -1,0 +1,19 @@
+[package]
+publish = false
+name = "shell-syntax"
+description = "Reads a shell command line by its words: its commands, redirects and files, whether it only reads, and its first command."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+model = { path = "../model" }
+
+[dev-dependencies]
+tempfile = "3"
