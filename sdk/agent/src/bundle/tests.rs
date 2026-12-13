@@ -19,6 +19,7 @@ use std::sync::{
 
 mod collisions;
 mod rebuild;
+mod resources;
 mod revert;
 mod session_state;
 mod shell;
