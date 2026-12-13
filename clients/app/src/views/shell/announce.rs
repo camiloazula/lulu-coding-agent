@@ -2,15 +2,199 @@
 //! a question waiting, a turn finished, the notice that says so (a card in the
 //! window, or the system's when the window is behind), what a press on it does,
 //! and the dock badge.
+//!
+//! What is up ([`Announcements`]) is this file's: the cards in the window, the
+//! system's notifications posted, and whether the window is in front, which
+//! decides between the two. What a session's change owes the person, and what
+//! a press on a notice does, read the open sessions and stay the window's.
+
+use std::collections::HashMap;
+use std::time::Duration;
 
 use gpui_kit::{App, Context, Window};
 
 use agent::question::Choice;
 
-use super::{Shell, Toast, FINISHED_FOR, GLINT_REST};
+use super::{Shell, GLINT_REST};
 use crate::directory::{self, State};
 use crate::glint;
-use crate::notify::{self, Action, Kind, Notice};
+use crate::notify::{self, Action, Kind, Notice, Poster};
+
+/// How long a finished turn's card stays up.
+const FINISHED_FOR: Duration = Duration::from_secs(8);
+
+/// A card in the window announcing a session that is not in front.
+pub(in crate::views) struct Toast {
+    pub notice: Notice,
+}
+
+/// What the window has announced of the sessions not in front: the cards in
+/// the window and the system's notifications, and whether the window is in
+/// front.
+pub struct Announcements {
+    poster: Box<dyn Poster>,
+    /// System notifications up, by tag.
+    posted: HashMap<String, Notice>,
+    toasts: Vec<Toast>,
+    /// The window is in front.
+    active: bool,
+}
+
+impl Announcements {
+    /// Nothing announced yet, in a window in front when `active`.
+    pub(super) fn new(active: bool) -> Self {
+        Self {
+            poster: Box::new(notify::System),
+            posted: HashMap::new(),
+            toasts: Vec::new(),
+            active,
+        }
+    }
+
+    /// The cards announcing sessions that are not in front.
+    #[must_use]
+    pub fn announced(&self) -> Vec<&Notice> {
+        self.toasts.iter().map(|toast| &toast.notice).collect()
+    }
+
+    pub(in crate::views) fn toasts(&self) -> &[Toast] {
+        &self.toasts
+    }
+
+    /// Show notifications through `poster` instead of the system.
+    pub(super) fn set_poster(&mut self, poster: Box<dyn Poster>) {
+        self.poster = poster;
+    }
+
+    /// The window is in front.
+    #[must_use]
+    pub fn is_active(&self) -> bool {
+        self.active
+    }
+
+    /// The window came to the front, or went behind; whether it moved.
+    pub(super) fn set_active(&mut self, active: bool) -> bool {
+        if self.active == active {
+            return false;
+        }
+        self.active = active;
+        true
+    }
+
+    /// The dock's badge says `count` sessions wait.
+    pub(super) fn show_badge(&mut self, count: usize) {
+        self.poster.badge(count);
+    }
+
+    /// Show a notice where it can be seen: a card in the window while the
+    /// window is in front, else the system's; with a chime when `sounding`.
+    pub(super) fn announce(&mut self, notice: Notice, sounding: bool, cx: &mut Context<Shell>) {
+        if sounding {
+            self.poster.chime();
+        }
+        if self.active {
+            self.show_card(notice, cx);
+        } else {
+            self.post(&notice, cx);
+        }
+        cx.notify();
+    }
+
+    /// A card in the window for `notice`; a finished turn's goes by itself.
+    pub(super) fn show_card(&mut self, notice: Notice, cx: &mut Context<Shell>) {
+        let tag = notice.tag();
+        self.toasts.retain(|toast| toast.notice.tag() != tag);
+        if notice.kind == Kind::Finished {
+            let key = notice.session;
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(FINISHED_FOR).await;
+                let _ = this.update(cx, |shell, cx| {
+                    shell.notices.toasts.retain(|toast| {
+                        !(toast.notice.session == key && toast.notice.kind == Kind::Finished)
+                    });
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+        self.toasts.push(Toast { notice });
+    }
+
+    fn post(&mut self, notice: &Notice, cx: &mut App) {
+        self.poster.post(notice, cx);
+        self.posted.insert(notice.tag(), notice.clone());
+    }
+
+    /// Whether a notice with this tag is up, as a card or in the system.
+    pub(super) fn is_announced(&self, tag: &str) -> bool {
+        self.posted.contains_key(tag) || self.toasts.iter().any(|toast| toast.notice.tag() == tag)
+    }
+
+    /// The question, or the turn, a notice was about is over: take it back.
+    pub(super) fn take_back(&mut self, key: u64, kind: Kind, cx: &mut App) {
+        let tag = notify::tag(key, kind);
+        self.toasts.retain(|toast| toast.notice.tag() != tag);
+        if self.posted.remove(&tag).is_some() {
+            self.poster.dismiss(&tag, cx);
+        }
+    }
+
+    /// Everything about the session `key` that was announced is taken back:
+    /// the person is looking at it. Whether a card went.
+    pub(super) fn withdraw(&mut self, key: u64, cx: &mut App) -> bool {
+        let before = self.toasts.len();
+        self.toasts.retain(|toast| toast.notice.session != key);
+        let tags: Vec<String> = self
+            .posted
+            .keys()
+            .filter(|tag| notify::parse_tag(tag).is_some_and(|(session, _)| session == key))
+            .cloned()
+            .collect();
+        for tag in tags {
+            self.poster.dismiss(&tag, cx);
+            self.posted.remove(&tag);
+        }
+        before != self.toasts.len()
+    }
+
+    /// The app is quitting: take back every notification this launch posted.
+    /// The system keeps a delivered one after the process is gone, and it would
+    /// name a question nobody is asking.
+    pub(super) fn dismiss_all(&mut self, cx: &mut App) {
+        let up: Vec<String> = self.posted.drain().map(|(tag, _)| tag).collect();
+        for tag in up {
+            self.poster.dismiss(&tag, cx);
+        }
+    }
+
+    /// The window came to the front: what was posted to the system while it
+    /// was behind is taken back, and those of it `unseen` says are cards in
+    /// the window now.
+    fn bring_in(&mut self, cx: &mut Context<Shell>, unseen: impl Fn(&Notice, &App) -> bool) {
+        let up: Vec<(String, Notice)> = self.posted.drain().collect();
+        for (tag, notice) in up {
+            self.poster.dismiss(&tag, cx);
+            if unseen(&notice, cx) {
+                self.show_card(notice, cx);
+            }
+        }
+    }
+
+    /// The window went behind: a card in a window nobody sees is posted to
+    /// the system.
+    fn post_cards(&mut self, cx: &mut App) {
+        let cards: Vec<Notice> = self
+            .toasts
+            .iter()
+            .filter(|toast| matches!(toast.notice.kind, Kind::Question { .. }))
+            .map(|toast| toast.notice.clone())
+            .collect();
+        self.toasts.clear();
+        for notice in cards {
+            self.post(&notice, cx);
+        }
+    }
+}
 
 impl Shell {
     /// A session changed: see what of it the window shows, and whether the
@@ -56,11 +240,12 @@ impl Shell {
                 link.saver.set_agent_session(&link.op_tx, id);
             }
         }
-        let seen = at == self.front && self.active;
+        let seen = at == self.front && self.notices.is_active();
         if before.question != now.question {
             // The question this session asked is over, or a new one is.
             if let Some(old) = before.question {
-                self.take_back(key, Kind::Question { approval_id: old }, cx);
+                self.notices
+                    .take_back(key, Kind::Question { approval_id: old }, cx);
             }
             if let Some(approval_id) = now.question {
                 if !seen {
@@ -102,7 +287,7 @@ impl Shell {
 
     pub(super) fn show_badge(&mut self, cx: &App) {
         let count = directory::waiting(&self.opens(cx));
-        self.poster.badge(count);
+        self.notices.show_badge(count);
     }
 
     /// Whether notifications are on (`app.notifications`).
@@ -155,7 +340,8 @@ impl Shell {
             title: self.name_of(at, cx),
             body: notify::asks(&prompt),
         };
-        self.announce(notice, cx);
+        let sounding = self.sounding();
+        self.notices.announce(notice, sounding, cx);
     }
 
     /// A session not in front finished a turn.
@@ -184,51 +370,8 @@ impl Shell {
             title: self.name_of(at, cx),
             body,
         };
-        self.announce(notice, cx);
-    }
-
-    /// Show a notice where it can be seen: a card in the window while the
-    /// window is in front, else the system's.
-    fn announce(&mut self, notice: Notice, cx: &mut Context<Self>) {
-        if self.sounding() {
-            self.poster.chime();
-        }
-        if self.active {
-            self.show_card(notice, cx);
-        } else {
-            self.post(&notice, cx);
-        }
-        cx.notify();
-    }
-
-    /// A card in the window for `notice`; a finished turn's goes by itself.
-    fn show_card(&mut self, notice: Notice, cx: &mut Context<Self>) {
-        let tag = notice.tag();
-        self.toasts.retain(|toast| toast.notice.tag() != tag);
-        if notice.kind == Kind::Finished {
-            let key = notice.session;
-            cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(FINISHED_FOR).await;
-                let _ = this.update(cx, |shell, cx| {
-                    shell.toasts.retain(|toast| {
-                        !(toast.notice.session == key && toast.notice.kind == Kind::Finished)
-                    });
-                    cx.notify();
-                });
-            })
-            .detach();
-        }
-        self.toasts.push(Toast { notice });
-    }
-
-    fn post(&mut self, notice: &Notice, cx: &mut App) {
-        self.poster.post(notice, cx);
-        self.posted.insert(notice.tag(), notice.clone());
-    }
-
-    /// Whether a notice with this tag is up, as a card or in the system.
-    fn is_announced(&self, tag: &str) -> bool {
-        self.posted.contains_key(tag) || self.toasts.iter().any(|toast| toast.notice.tag() == tag)
+        let sounding = self.sounding();
+        self.notices.announce(notice, sounding, cx);
     }
 
     /// Announce every question that waits in a session nobody is looking at
@@ -240,7 +383,7 @@ impl Shell {
             .open
             .iter()
             .enumerate()
-            .filter(|(at, _)| !(*at == self.front && self.active))
+            .filter(|(at, _)| !(*at == self.front && self.notices.is_active()))
             .filter_map(|(at, slot)| {
                 slot.ws
                     .read(cx)
@@ -256,7 +399,7 @@ impl Shell {
                         approval_id: *approval_id,
                     },
                 );
-                !self.is_announced(&tag)
+                !self.notices.is_announced(&tag)
             })
             .collect();
         for (at, approval_id) in waiting {
@@ -264,32 +407,12 @@ impl Shell {
         }
     }
 
-    /// The question, or the turn, a notice was about is over: take it back.
-    pub(super) fn take_back(&mut self, key: u64, kind: Kind, cx: &mut Context<Self>) {
-        let tag = notify::tag(key, kind);
-        self.toasts.retain(|toast| toast.notice.tag() != tag);
-        if self.posted.remove(&tag).is_some() {
-            self.poster.dismiss(&tag, cx);
-        }
-    }
-
-    /// The app is quitting: take back every notification this launch posted.
-    /// The system keeps a delivered one after the process is gone, and it would
-    /// name a question nobody is asking.
-    pub(super) fn dismiss_all(&mut self, cx: &mut Context<Self>) {
-        let up: Vec<String> = self.posted.drain().map(|(tag, _)| tag).collect();
-        for tag in up {
-            self.poster.dismiss(&tag, cx);
-        }
-    }
-
     /// The window came to the front, or went behind.
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn activation(&mut self, active: bool, cx: &mut Context<Self>) {
-        if self.active == active {
+        if !self.notices.set_active(active) {
             return;
         }
-        self.active = active;
         self.sync_looking(cx);
         // `ctrl` let go while the window is behind is never heard: the cycle
         // ends as if it had been.
@@ -300,17 +423,16 @@ impl Shell {
             // What was posted to the system while the window was behind is
             // in the window now: the questions still waiting (below) and the
             // turns that finished and were not looked at.
-            let up: Vec<(String, Notice)> = self.posted.drain().collect();
-            for (tag, notice) in up {
-                self.poster.dismiss(&tag, cx);
-                let unseen = notice.kind == Kind::Finished
-                    && self.slot_of_key(notice.session).is_some_and(|at| {
-                        at != self.front && self.open[at].ws.read(cx).state() == State::Done
-                    });
-                if unseen {
-                    self.show_card(notice, cx);
-                }
-            }
+            let (open, front) = (&self.open, self.front);
+            self.notices.bring_in(cx, |notice, cx| {
+                notice.kind == Kind::Finished
+                    && open
+                        .iter()
+                        .position(|slot| slot.key == notice.session)
+                        .is_some_and(|at| {
+                            at != front && open[at].ws.read(cx).state() == State::Done
+                        })
+            });
             let front_key = self.open.get(self.front).map(|slot| slot.key);
             let waiting: Vec<(usize, u64)> = self
                 .open
@@ -336,16 +458,7 @@ impl Shell {
             self.refresh_git(cx);
         } else {
             // A card in a window nobody sees is posted to the system.
-            let cards: Vec<Notice> = self
-                .toasts
-                .iter()
-                .filter(|toast| matches!(toast.notice.kind, Kind::Question { .. }))
-                .map(|toast| toast.notice.clone())
-                .collect();
-            self.toasts.clear();
-            for notice in cards {
-                self.post(&notice, cx);
-            }
+            self.notices.post_cards(cx);
             // And a question asked while its session was in front, which
             // nobody was told of, is told now.
             self.announce_waiting(cx);
@@ -370,7 +483,7 @@ impl Shell {
         };
         match (action, kind) {
             (Action::Open, _) => {
-                self.take_back(session, kind, cx);
+                self.notices.take_back(session, kind, cx);
                 self.switch_to(at, window, cx);
             }
             (Action::AllowOnce | Action::Deny, Kind::Question { approval_id }) => {
@@ -389,7 +502,7 @@ impl Shell {
                 if waits {
                     ws.update(cx, |ws, cx| ws.answer_question_from_afar(choice, cx));
                 }
-                self.take_back(session, kind, cx);
+                self.notices.take_back(session, kind, cx);
             }
             // A finished turn has nothing to allow.
             (Action::AllowOnce | Action::Deny, Kind::Finished) => {}

@@ -30,6 +30,7 @@ mod sheet;
 mod trees;
 mod welcome;
 
+pub use announce::Announcements;
 pub use arranging::Dock;
 pub use git::GitReads;
 pub use recent::FrontHistory;
@@ -70,7 +71,7 @@ use crate::directory::{self, Group, GroupBy, Open, State};
 use crate::fleet::{Fleet, Started};
 use crate::history::Way;
 use crate::keymap::{self, Act, Do};
-use crate::notify::{self, Action, Notice, Poster};
+use crate::notify::{self, Action, Poster};
 use crate::platform::Platform;
 use crate::project_dialog::Draft;
 use crate::sessions::{self, SessionRow, Tree};
@@ -93,8 +94,6 @@ const BRANCH_EVERY: Duration = Duration::from_secs(5);
 /// after it has crossed the title it rests this many ticks and one more (see
 /// `glint::head`), about three seconds, before it sweeps the title again.
 const GLINT_REST: usize = 40;
-/// How long a finished turn's card stays up.
-const FINISHED_FOR: Duration = Duration::from_secs(8);
 /// How long the window waits after a change before it keeps its state.
 const KEEP_AFTER: Duration = Duration::from_millis(400);
 /// The most results the search lists.
@@ -166,11 +165,6 @@ pub(super) struct Sidebar {
     pub days: Vec<directory::Day>,
 }
 
-/// A card in the window announcing a session that is not in front.
-pub(super) struct Toast {
-    pub notice: Notice,
-}
-
 /// A match of the search.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Hit {
@@ -234,15 +228,13 @@ pub struct Shell {
     open: Vec<Slot>,
     front: usize,
     next_key: u64,
-    poster: Box<dyn Poster>,
-    /// System notifications up, by tag.
-    posted: HashMap<String, Notice>,
+    /// What was announced of the sessions not in front (see [`announce`]).
+    notices: Announcements,
     /// Agents on their way (see [`Starting`]).
     starting: HashSet<Starting>,
     /// What a session on its way takes from the empty session it replaces
     /// (see [`welcome`]).
     carries: HashMap<Starting, welcome::Carry>,
-    toasts: Vec<Toast>,
     /// How many times each workspace (by its folder, resolved) was closed.
     closed: HashMap<PathBuf, u64>,
     /// Which list the column shows (see [`directory::View`]).
@@ -316,8 +308,6 @@ pub struct Shell {
     hovered_row: Option<String>,
     pub(super) search: Search,
     clock: Clock,
-    /// The window is in front.
-    active: bool,
     /// The front session's composer takes the keyboard at the next frame.
     refocus: bool,
     /// The keyboard when nothing in the window has it, as when every
@@ -361,7 +351,7 @@ impl Shell {
             }),
             // What this launch posted does not outlive it.
             cx.on_app_quit(|shell, cx| {
-                shell.dismiss_all(cx);
+                shell.notices.dismiss_all(cx);
                 shell.abandon_empty_trees(cx);
                 async {}
             }),
@@ -418,11 +408,9 @@ impl Shell {
             open: Vec::new(),
             front: 0,
             next_key: 1,
-            poster: Box::new(notify::System),
-            posted: HashMap::new(),
+            notices: Announcements::new(window.is_window_active()),
             starting: HashSet::new(),
             carries: HashMap::new(),
-            toasts: Vec::new(),
             closed: HashMap::new(),
             view: directory::View::of(kept.group_by),
             group_by: kept.group_by,
@@ -447,7 +435,6 @@ impl Shell {
                 waiting: None,
             },
             clock: Clock::default(),
-            active: window.is_window_active(),
             refocus: false,
             keys: cx.focus_handle(),
             keeping: None,
@@ -506,7 +493,7 @@ impl Shell {
 
     /// Show notifications through `poster` instead of the system (a test's).
     pub fn set_poster(&mut self, poster: Box<dyn Poster>) {
-        self.poster = poster;
+        self.notices.set_poster(poster);
     }
 
     /// Say the window is, or is not, in front; for a scripted window (a
@@ -562,10 +549,10 @@ impl Shell {
         &self.groups
     }
 
-    /// The cards announcing sessions that are not in front.
+    /// What was announced of the sessions not in front.
     #[must_use]
-    pub fn announced(&self) -> Vec<&Notice> {
-        self.toasts.iter().map(|toast| &toast.notice).collect()
+    pub fn notices(&self) -> &Announcements {
+        &self.notices
     }
 
     /// A top row is pressed (`true`) or let go: while it is, a move with the
@@ -803,10 +790,6 @@ impl Shell {
                 .renaming
                 .as_ref()
                 .is_some_and(|renaming| !renaming.in_strip() && field(&renaming.input))
-    }
-
-    pub(super) fn toasts(&self) -> &[Toast] {
-        &self.toasts
     }
 
     /// The state of every open session, for the badge and the sidebar.
@@ -1303,26 +1286,14 @@ impl Shell {
     /// Everything about the session `key` that was announced is taken back:
     /// the person is looking at it.
     fn withdraw(&mut self, key: u64, cx: &mut Context<Self>) {
-        let before = self.toasts.len();
-        self.toasts.retain(|toast| toast.notice.session != key);
-        let tags: Vec<String> = self
-            .posted
-            .keys()
-            .filter(|tag| notify::parse_tag(tag).is_some_and(|(session, _)| session == key))
-            .cloned()
-            .collect();
-        for tag in tags {
-            self.poster.dismiss(&tag, cx);
-            self.posted.remove(&tag);
-        }
-        if before != self.toasts.len() {
+        if self.notices.withdraw(key, cx) {
             cx.notify();
         }
     }
 
     fn sync_looking(&mut self, cx: &mut Context<Self>) {
         for (at, slot) in self.open.iter().enumerate() {
-            let looking = at == self.front && self.active;
+            let looking = at == self.front && self.notices.is_active();
             slot.ws.update(cx, |ws, cx| ws.set_looking(looking, cx));
         }
         // The running line follows the session in front.
@@ -2222,7 +2193,7 @@ impl Shell {
         cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(BRANCH_EVERY).await;
             let more = this.update(cx, |shell, cx| {
-                if shell.active {
+                if shell.notices.is_active() {
                     shell.refresh_branches(cx);
                 }
             });

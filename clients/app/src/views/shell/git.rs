@@ -194,7 +194,7 @@ impl GitReads {
         cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(GIT_EVERY).await;
             let more = this.update(cx, |shell, cx| {
-                if shell.active {
+                if shell.notices.is_active() {
                     shell.refresh_git(cx);
                 }
             });
