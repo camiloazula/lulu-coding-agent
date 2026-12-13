@@ -1,6 +1,6 @@
 //! Session tests of a model swap and of rebuilding the bundle.
 
-use capabilities_core::RecoverPoisonedLock;
+use capabilities_core::{Hooks, RecoverPoisonedLock};
 
 use super::*;
 
@@ -181,6 +181,16 @@ impl capabilities_core::Capability for BlockingConfigureCap {
         let _ = self.release.lock().recover_poisoned().recv();
     }
 
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            lifecycle: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl capabilities_core::Lifecycle for BlockingConfigureCap {
     async fn shutdown(&self, _reason: capabilities_core::SessionEndReason) {
         self.shutdowns
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);

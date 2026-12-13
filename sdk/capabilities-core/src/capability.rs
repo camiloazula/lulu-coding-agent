@@ -1,6 +1,5 @@
 //! Capability contract and metadata validation.
 
-use crate::lifecycle::{SessionEndReason, SessionSource};
 use crate::{
     CapabilityContext, CapabilityResources, Hooks, LiveSetting, OutputVerdict, Provided,
     RequestEdit, SlashCmd, SlashCommandSpec, SlashOutcome, StatusRow, ToolGate,
@@ -431,7 +430,7 @@ impl std::error::Error for SettingInputError {}
 /// | [`after_finish`](Self::after_finish) | registration | pipeline over the accepted text answer, after every `before_finish` | no-op |
 /// | [`finish_note`](Self::finish_note) | registration | each note is added under the accepted text answer, after every `after_finish`, as text the answer streams | no note |
 /// | [`after_turn`](Self::after_turn) | **reverse** registration | every capability runs exactly once, on every exit path | no-op |
-/// | [`reset_session`](Self::reset_session), [`shutdown`](Self::shutdown) | concurrent | each bounded by a 20 s deadline; a timeout cancels that hook only; `reset_session` is told its [`SessionSource`], `shutdown` its [`SessionEndReason`] | no-op |
+/// | [`reset_session`](crate::Lifecycle::reset_session), [`shutdown`](crate::Lifecycle::shutdown) | concurrent | each bounded by a 20 s deadline; a timeout cancels that hook only; `reset_session` is told its [`SessionSource`](crate::SessionSource), `shutdown` its [`SessionEndReason`](crate::SessionEndReason) | no-op |
 /// | [`slash_commands`](Self::slash_commands), [`dynamic_slash_commands`](Self::dynamic_slash_commands) | registration | concatenated, every static listing before every dynamic one; also consulted to route a verb | no commands |
 /// | [`handle_slash`](Self::handle_slash) | one target | a static verb on any capability beats every dynamic verb; otherwise first registered wins | an error naming the capability and verb |
 /// | [`status_rows`](Self::status_rows) | registration | concatenated into one `/status` section | no rows |
@@ -479,39 +478,12 @@ pub trait Capability: Send + Sync + 'static {
     /// capability-specific setters directly between rebuilds.
     ///
     /// Only loaded capabilities are configured. When a rebuild removes one,
-    /// the bundle releases its resources through [`Capability::shutdown`].
+    /// the bundle releases its resources through
+    /// [`Lifecycle::shutdown`](crate::Lifecycle::shutdown).
     /// This synchronous method must not block on network/process startup; it
     /// may schedule tracked, generation-guarded background discovery. Never
     /// spawn untracked teardown work from this method.
     fn configure(&self, _cfg: &Config) {}
-
-    /// Reset per-session process state when the agent starts or loads a
-    /// session. Resets run concurrently across capabilities. The bundle's
-    /// dispatcher awaits every reset up to its bounded lifecycle deadline
-    /// (20 s per capability) before the session boundary is published. A timeout is logged and
-    /// the boundary proceeds, so implementations must synchronously disarm new
-    /// work before any potentially slow await. Default no-op for stateless
-    /// capabilities.
-    ///
-    /// `source` says what opened the boundary: [`SessionSource::Resume`] when
-    /// a saved session is loaded, [`SessionSource::New`] for every other
-    /// boundary (the agent starting, a new or cleared session).
-    async fn reset_session(&self, _source: SessionSource) {}
-
-    /// Release long-lived resources owned by this capability. The bundle's
-    /// dispatcher calls this when a rebuild removes the capability and again
-    /// during process shutdown, concurrently across capabilities, with a
-    /// bounded deadline (20 s per capability). A timed-out hook is
-    /// cancelled and teardown proceeds best-effort; implementations must disarm
-    /// new work before slow cleanup and must be idempotent. Keeping teardown
-    /// separate from synchronous [`Capability::configure`] lets subprocess
-    /// and network resources close deterministically without blocking
-    /// a bundle construction thread or spawning an untracked cleanup task.
-    ///
-    /// `reason` says which boundary the dispatcher is closing:
-    /// [`SessionEndReason::BundleRebuild`] when a rebuild retires the
-    /// capability, [`SessionEndReason::AgentShutdown`] for every other.
-    async fn shutdown(&self, _reason: SessionEndReason) {}
 
     /// Guidance contributed to the agent's system prompt, one [`Instruction`]
     /// per workflow step in which the model uses this capability's tools.

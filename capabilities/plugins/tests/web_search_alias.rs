@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 
 use agent::{AgentBundle, RunRequest};
 use capabilities_core::RecoverPoisonedLock;
-use capabilities_core::{CanonicalTool, Capability, CapabilityContext};
+use capabilities_core::{CanonicalTool, Capability, CapabilityContext, Lifecycle};
 use capability_mcp::McpCapability;
 use capability_plugins::{PluginsCapability, PluginsConfigExt as _};
 use config::{Config, Profile, StorageDirs};

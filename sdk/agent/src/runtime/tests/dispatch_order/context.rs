@@ -1,6 +1,7 @@
 //! Dispatch tests of a retired set's shutdown, and of what the context and the gate are told.
 
 use super::*;
+use capabilities_core::{Hooks, Lifecycle};
 
 struct CountingShutdownCap(Arc<AtomicUsize>);
 
@@ -9,6 +10,16 @@ impl Capability for CountingShutdownCap {
     fn name(&self) -> &'static str {
         "counting-shutdown"
     }
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            lifecycle: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl Lifecycle for CountingShutdownCap {
     async fn shutdown(&self, _reason: capabilities_core::SessionEndReason) {
         self.0.fetch_add(1, HookOrdering::SeqCst);
     }

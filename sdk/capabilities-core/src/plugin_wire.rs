@@ -708,7 +708,7 @@ impl AfterTurnIn {
     }
 }
 
-/// Input of `session_start`. Told no session, as `Capability::reset_session` is.
+/// Input of `session_start`. Told no session, as `Lifecycle::reset_session` is.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct SessionStartIn {
     pub protocol: Protocol,
@@ -728,7 +728,7 @@ impl SessionStartIn {
     }
 }
 
-/// Input of `session_end`. Told no session, as `Capability::shutdown` is.
+/// Input of `session_end`. Told no session, as `Lifecycle::shutdown` is.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct SessionEndIn {
     pub protocol: Protocol,

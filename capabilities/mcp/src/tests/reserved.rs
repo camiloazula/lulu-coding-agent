@@ -9,7 +9,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use capabilities_core::{
-    CanonicalTool, Capability as _, CapabilityContext, PluginMcpTransport, ToolAlias,
+    CanonicalTool, Capability as _, CapabilityContext, Lifecycle, PluginMcpTransport, ToolAlias,
     WithheldReason, WithheldTool, MAX_ERROR_BYTES,
 };
 use rmcp::model::{JsonObject, Tool as McpTool};

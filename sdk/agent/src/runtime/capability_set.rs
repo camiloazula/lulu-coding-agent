@@ -20,9 +20,12 @@ use super::hook_guard::{
 };
 pub use super::shutdown_boundary::ShutdownBoundary;
 
-/// Deadline each capability gets for [`Capability::reset_session`] and
-/// [`Capability::shutdown`]. A hook that overruns it is cancelled and logged,
+/// Deadline each capability gets for [`Lifecycle::reset_session`] and
+/// [`Lifecycle::shutdown`]. A hook that overruns it is cancelled and logged,
 /// so one broken capability cannot wedge a session boundary or process exit.
+///
+/// [`Lifecycle::reset_session`]: capabilities_core::Lifecycle::reset_session
+/// [`Lifecycle::shutdown`]: capabilities_core::Lifecycle::shutdown
 pub const CAPABILITY_LIFECYCLE_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// The loaded capabilities, in registration order, with one dispatch method
@@ -511,7 +514,8 @@ impl CapabilitySet {
         }
     }
 
-    /// [`Capability::reset_session`] on every capability concurrently, each
+    /// [`Lifecycle::reset_session`](capabilities_core::Lifecycle::reset_session)
+    /// on every capability concurrently, each
     /// bounded by [`CAPABILITY_LIFECYCLE_TIMEOUT`]. A timeout cancels that
     /// hook; a timeout or panic is logged and the others still complete.
     /// `source` is what every capability is told opened the boundary.
@@ -546,7 +550,8 @@ impl CapabilitySet {
         .await;
     }
 
-    /// [`Capability::shutdown`] on every capability concurrently, each bounded
+    /// [`Lifecycle::shutdown`](capabilities_core::Lifecycle::shutdown) on every
+    /// capability concurrently, each bounded
     /// by [`CAPABILITY_LIFECYCLE_TIMEOUT`]. `boundary` names the boundary in the
     /// log and decides the reason every capability is told. A timeout cancels that hook; a timeout or panic is logged and the
     /// others still complete.
@@ -726,7 +731,8 @@ impl CapabilitySet {
     }
 }
 
-/// Concurrent, bounded, panic-isolated [`Capability::shutdown`] over `caps`.
+/// Concurrent, bounded, panic-isolated
+/// [`Lifecycle::shutdown`](capabilities_core::Lifecycle::shutdown) over `caps`.
 /// The one implementation of the shutdown policy; every shutdown entry point
 /// on [`CapabilitySet`] funnels here.
 async fn shutdown_all(

@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use capabilities_core::RecoverPoisonedLock;
-use capabilities_core::{Capability, CapabilityContext};
+use capabilities_core::{Capability, CapabilityContext, Lifecycle};
 use config::credentials::{CredentialError, CredentialStore, MemoryStore, SecretString};
 use serde_json::{json, Value};
 

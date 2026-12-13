@@ -19,7 +19,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use capabilities_core::plugin_wire::HookPoint;
-use capabilities_core::{Capability, CapabilityContext};
+use capabilities_core::{Capability, CapabilityContext, Lifecycle};
 use capability_io::sandbox::{self, Settings};
 use capability_io::LocalIo;
 use capability_mcp::McpCapability;

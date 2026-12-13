@@ -45,7 +45,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use agent::AgentBundle;
-use capabilities_core::{CanonicalTool, Capability as _, CapabilityContext};
+use capabilities_core::{CanonicalTool, Capability as _, CapabilityContext, Lifecycle};
 use capability_plugins::install;
 use capability_plugins::{PluginsCapability, RootSpec, Roots, Scope, Source};
 use config::credentials::{mcp_server_account, CredentialStore as _, MemoryStore, SecretString};

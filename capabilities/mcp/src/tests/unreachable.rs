@@ -6,12 +6,10 @@ use std::fmt::Debug;
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
-use capabilities_core::RecoverPoisonedLock;
+use capabilities_core::{Lifecycle, RecoverPoisonedLock};
 use tracing::field::{Field, Visit};
 use tracing_subscriber::layer::{Context, SubscriberExt as _};
 use tracing_subscriber::Layer;
-
-use capabilities_core::Capability as _;
 
 use super::{fixture_config, wait_for_refresh};
 use crate::manager::{configure_mcp_state, publish_refresh_result, McpManager, McpState};

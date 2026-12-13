@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 
 use agent::AgentBundle;
 use capabilities_core::RecoverPoisonedLock;
-use capabilities_core::{Capability, CapabilityContext, Provided};
+use capabilities_core::{Capability, CapabilityContext, Lifecycle, Provided};
 use capability_io::LocalIo;
 use capability_mcp::McpCapability;
 use capability_plugins::{content_hash, Component, PluginsCapability, PluginsConfigExt as _, Rung};
