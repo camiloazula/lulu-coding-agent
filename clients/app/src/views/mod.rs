@@ -119,6 +119,161 @@ pub struct Link {
     pub saver: Arc<Saver>,
 }
 
+/// Where a session works: its folder, and the folders its agent started
+/// with.
+struct Folders {
+    /// The folder the session works in.
+    workspace: PathBuf,
+    /// The folders the session's agent started with (the project's, the
+    /// workspace first): the `@` list reads these, not the file's present
+    /// word.
+    run: Vec<PathBuf>,
+}
+
+impl Folders {
+    /// The session works in `workspace`; its agent's folders are not known
+    /// yet.
+    const fn new(workspace: PathBuf) -> Self {
+        Self {
+            workspace,
+            run: Vec::new(),
+        }
+    }
+
+    /// The folder the session works in.
+    fn folder(&self) -> &std::path::Path {
+        &self.workspace
+    }
+
+    /// The folders the session's agent started with, the workspace first.
+    fn run_folders(&self) -> &[PathBuf] {
+        &self.run
+    }
+
+    /// The session's agent started with `folders`.
+    fn set_run_folders(&mut self, folders: Vec<PathBuf>) {
+        self.run = folders;
+    }
+}
+
+/// What the sidebar lists of a session: how many times it was saved, and the
+/// rows a scripted window gives it.
+#[derive(Default)]
+struct Listed {
+    /// How many times the session was saved: the sidebar lists it again each
+    /// time (a title, a time).
+    saves: u32,
+    /// The saved sessions a scripted window's sidebar lists; the [`Shell`]
+    /// over it reads them.
+    scripted_rows: Vec<SessionRow>,
+}
+
+impl Listed {
+    /// How many times the session was saved.
+    const fn saves(&self) -> u32 {
+        self.saves
+    }
+
+    /// The session was saved again, or named.
+    const fn saved_again(&mut self) {
+        self.saves = self.saves.wrapping_add(1);
+    }
+
+    /// The saved sessions a scripted window's sidebar lists.
+    fn scripted_rows(&self) -> &[SessionRow] {
+        &self.scripted_rows
+    }
+
+    /// A scripted window's sidebar lists `rows`.
+    fn set_scripted_rows(&mut self, rows: Vec<SessionRow>) {
+        self.scripted_rows = rows;
+    }
+}
+
+/// The window a session is one of, and what the session is there: the width
+/// left of it, how many times it was drawn, and where the running line's
+/// mark is.
+struct InWindow {
+    /// The window this session is one of: the sidebar, the other sessions,
+    /// the notifications. Absent in a window of one scripted session.
+    shell: Option<WeakEntity<Shell>>,
+    /// The width of what sits left of the centre column: the sidebar, the rail
+    /// or nothing (`Shell::sidebar_width` tells it). A window of one session
+    /// with no shell draws the sidebar's width.
+    sidebar: f32,
+    /// How many times the session was drawn: a test reads it to see what a
+    /// notification elsewhere in the window redraws.
+    renders: u64,
+    /// Where the running line's mark is, in the window, while the line is
+    /// drawn: set as the line is laid out, taken away as the session is
+    /// drawn again, and read by the view that paints the mark over it
+    /// ([`live_mark::LiveMark`]).
+    live_slot: Rc<live_mark::Slot>,
+}
+
+impl InWindow {
+    /// In no window yet, beside a sidebar of the usual width.
+    fn new() -> Self {
+        Self {
+            shell: None,
+            sidebar: sidebar::WIDTH,
+            renders: 0,
+            live_slot: Rc::default(),
+        }
+    }
+
+    /// The window this session is one of.
+    fn shell(&self) -> Option<Entity<Shell>> {
+        self.shell.as_ref().and_then(WeakEntity::upgrade)
+    }
+
+    /// The window this session is one of, as it is held.
+    fn weak_shell(&self) -> Option<WeakEntity<Shell>> {
+        self.shell.clone()
+    }
+
+    /// The session is one of the window `shell`.
+    fn set_shell(&mut self, shell: WeakEntity<Shell>) {
+        self.shell = Some(shell);
+    }
+
+    /// The width of what sits left of the centre column.
+    const fn sidebar_width(&self) -> f32 {
+        self.sidebar
+    }
+
+    /// Take `width` as what sits left of the centre column; whether it
+    /// changed.
+    fn set_sidebar_width(&mut self, width: f32) -> bool {
+        if (self.sidebar - width).abs() > f32::EPSILON {
+            self.sidebar = width;
+            return true;
+        }
+        false
+    }
+
+    /// How many times the session has been drawn.
+    const fn renders(&self) -> u64 {
+        self.renders
+    }
+
+    /// The session is drawn once more.
+    const fn drawn(&mut self) {
+        self.renders += 1;
+    }
+
+    /// Where the running line's mark is in the window.
+    fn live_slot(&self) -> Rc<live_mark::Slot> {
+        self.live_slot.clone()
+    }
+
+    /// The session is drawn again: the running line says where its mark is
+    /// once it is laid out.
+    fn clear_slot(&self) {
+        self.live_slot.clear();
+    }
+}
+
 /// The window's root view.
 pub struct Workspace {
     link: Option<Link>,
@@ -134,10 +289,6 @@ pub struct Workspace {
     /// How many files the session's tools have changed, from the io
     /// capability's record: the last turn's footer says so.
     pub files_changed: usize,
-    /// The folders the session's agent started with (the project's, the
-    /// workspace first): the `@` list reads these, not the file's present
-    /// word.
-    run_folders: Vec<PathBuf>,
     /// The review pane: Steps and Changes (`app.md` §14).
     pane: Pane,
     /// The session's tick and clock, and what the running line shows (see
@@ -149,34 +300,22 @@ pub struct Workspace {
     pub current: Option<String>,
     /// One-time notices from the start, shown above the conversation.
     pub notices: Vec<String>,
-    workspace: PathBuf,
+    /// The folder the session works in, and those its agent started with.
+    folders: Folders,
     composer: composer::Composer,
     /// The palette over the window, and what it lists (see
     /// [`palette_host`]).
     palette: PaletteHost,
     /// The image lightbox over the session, while it is open.
     lightbox: Option<lightbox::Open>,
-    /// The window this session is one of: the sidebar, the other sessions,
-    /// the notifications. Absent in a window of one scripted session.
-    shell: Option<WeakEntity<Shell>>,
+    /// The window this session is one of, and what it is there.
+    in_window: InWindow,
     /// Whether the person looks at it, and what ended while they did not
     /// (see [`attention`]).
     attention: Attention,
-    /// The width of what sits left of the centre column: the sidebar, the rail
-    /// or nothing (`Shell::sidebar_width` tells it). A window of one session
-    /// with no shell draws the sidebar's width.
-    sidebar: f32,
-    /// How many times the session was drawn: a test reads it to see what a
-    /// notification elsewhere in the window redraws.
-    renders: u64,
-    /// Where the running line's mark is, in the window, while the line is
-    /// drawn: set as the line is laid out, taken away as the session is
-    /// drawn again, and read by the view that paints the mark over it
-    /// ([`live_mark::LiveMark`]).
-    live_slot: Rc<live_mark::Slot>,
-    /// How many times the session was saved: the sidebar lists it again each
-    /// time (a title, a time).
-    saves: u32,
+    /// How many times the session was saved, and what a scripted window
+    /// lists.
+    listed: Listed,
     /// A `/clear` the agent has not finished: the view is already empty, and
     /// the old turn's events are dropped and no message is sent until the
     /// agent's `SessionCleared` (`views/sheets.rs`).
@@ -184,9 +323,6 @@ pub struct Workspace {
     /// What the empty session offers, and where it could begin (see
     /// [`empty`]).
     welcome: Welcome,
-    /// The saved sessions a scripted window's sidebar lists; the
-    /// [`Shell`] over it reads them.
-    scripted_rows: Vec<SessionRow>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -225,32 +361,27 @@ impl Workspace {
             trace: TraceState::new(),
             rail: rail::RailState::new(),
             files_changed: 0,
-            run_folders: Vec::new(),
             pane: Pane::new(cx),
             ticker: Ticker::new(),
             facts,
             current: None,
             notices: Vec::new(),
-            workspace,
+            folders: Folders::new(workspace),
             composer,
             palette: PaletteHost::default(),
             lightbox: None,
-            shell: None,
+            in_window: InWindow::new(),
             attention: Attention::new(),
-            sidebar: sidebar::WIDTH,
-            renders: 0,
-            live_slot: Rc::default(),
-            saves: 0,
+            listed: Listed::default(),
             clearing: false,
             welcome: Welcome::new(cx),
-            scripted_rows: Vec::new(),
             _subscriptions: Vec::new(),
         };
         // Settings reaches the running app through this window.
         if let Some(link) = &this.link {
             settings::register(link, cx.weak_entity(), cx);
         }
-        this.conversation.set_workspace(this.workspace.clone());
+        this.conversation.set_workspace(this.folder().to_path_buf());
         this.check_provider(cx);
         this
     }
@@ -273,7 +404,7 @@ impl Workspace {
     /// view that paints the mark holds it too and reads it as it paints.
     #[must_use]
     pub fn live_slot(&self) -> Rc<live_mark::Slot> {
-        self.live_slot.clone()
+        self.in_window.live_slot()
     }
 
     /// What the empty session offers, and where it could begin.
@@ -374,7 +505,7 @@ impl Workspace {
         // What waited out a turn goes into the conversation now.
         self.cards_after(&events, cx);
         if saved {
-            self.saves = self.saves.wrapping_add(1);
+            self.listed.saved_again();
             self.refresh_all_sessions(cx);
         }
         self.follow_changes(cx);
@@ -537,19 +668,25 @@ impl Workspace {
     /// Show `rows` as this workspace's saved sessions and `current` as the one
     /// in front; for a scripted window, whose [`Shell`] lists them.
     pub fn set_sessions(&mut self, rows: Vec<SessionRow>, current: Option<String>) {
-        self.scripted_rows = rows;
+        self.listed.set_scripted_rows(rows);
         self.current = current;
     }
 
     /// The rows [`Self::set_sessions`] was given.
     pub(super) fn scripted_rows(&self) -> &[SessionRow] {
-        &self.scripted_rows
+        self.listed.scripted_rows()
+    }
+
+    /// How many times the session was saved: the sidebar lists it again each
+    /// time.
+    pub(super) const fn saves(&self) -> u32 {
+        self.listed.saves()
     }
 
     /// The window this session is one of.
     #[must_use]
     pub fn shell(&self) -> Option<Entity<Shell>> {
-        self.shell.as_ref().and_then(WeakEntity::upgrade)
+        self.in_window.shell()
     }
 
     /// The window's way to the agent, if this session has one.
@@ -560,7 +697,7 @@ impl Workspace {
     /// The folder the session works in.
     #[must_use]
     pub fn folder(&self) -> &std::path::Path {
-        &self.workspace
+        self.folders.folder()
     }
 
     /// Where the session reads skills: its profile, and its folder.
@@ -568,7 +705,7 @@ impl Workspace {
     pub fn skills_at(&self) -> settings::skills::SkillsAt {
         settings::skills::SkillsAt {
             profile: self.facts.profile(),
-            folders: vec![self.workspace.clone()],
+            folders: vec![self.folder().to_path_buf()],
         }
     }
 
@@ -603,14 +740,13 @@ impl Workspace {
     /// The width of what sits left of the centre column.
     #[must_use]
     pub fn sidebar_width(&self) -> f32 {
-        self.sidebar
+        self.in_window.sidebar_width()
     }
 
     /// Take the width of the sidebar (or the rail, or nothing); the session
     /// is drawn again when it changes.
     pub fn set_sidebar_width(&mut self, width: f32, cx: &mut Context<Self>) {
-        if (self.sidebar - width).abs() > f32::EPSILON {
-            self.sidebar = width;
+        if self.in_window.set_sidebar_width(width) {
             cx.notify();
         }
     }
@@ -618,7 +754,7 @@ impl Workspace {
     /// How many times the session has been drawn.
     #[must_use]
     pub fn renders(&self) -> u64 {
-        self.renders
+        self.in_window.renders()
     }
 
     /// The session's name until it is saved under one: the first line of its
@@ -690,7 +826,7 @@ impl Workspace {
                             if let Some(said) = restored {
                                 ws.say(said, cx);
                             }
-                            ws.shell.clone().filter(|_| restored_now)
+                            ws.in_window.weak_shell().filter(|_| restored_now)
                         });
                         // It is in its workspace's list again, out of Archived.
                         if let Ok(Some(shell)) = shell {
@@ -733,10 +869,10 @@ async fn reserve_session_id(
 impl Render for Workspace {
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.renders += 1;
+        self.in_window.drawn();
         // The running line, when it is drawn, says where its mark is as it is
         // laid out.
-        self.live_slot.clear();
+        self.in_window.clear_slot();
         // What the composer, a key or a press changed is seen as it is drawn.
         self.see_activity();
         transcript::sync_cards(self, window, cx);

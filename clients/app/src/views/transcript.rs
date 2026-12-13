@@ -432,7 +432,7 @@ fn seen_in(list: &ScrollerState, rows: &[Row]) -> (Option<rail::Seen>, rail::Spo
 /// place when the window is narrow.
 pub(super) fn keep_current(ws: &mut Workspace, cx: &mut Context<Workspace>) {
     ws.transcript
-        .sync(&ws.conversation, &ws.workspace, ws.notices.len(), cx);
+        .sync(&ws.conversation, ws.folders.folder(), ws.notices.len(), cx);
 }
 
 /// What a row needs to be drawn, taken once per frame.
@@ -569,7 +569,7 @@ pub(super) fn render(
         t,
         mono: mono.clone(),
         sans: theme::sans(cx),
-        workspace: ws.workspace.clone(),
+        workspace: ws.folder().to_path_buf(),
         view: cx.weak_entity(),
         frame: ws.transcript.frame.clone(),
         opened: ws.transcript.opened.clone(),

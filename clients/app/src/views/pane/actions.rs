@@ -372,7 +372,7 @@ impl Workspace {
     /// Open the chosen file in the editor.
     pub(super) fn open_chosen(&mut self, cx: &mut Context<Self>) {
         if let Some(path) = &self.pane.chosen {
-            open_in_editor(&self.workspace, path, cx);
+            open_in_editor(self.folder(), path, cx);
         }
     }
 
@@ -809,7 +809,7 @@ impl Workspace {
             cx.notify();
             return;
         };
-        let command = review::commit_command(&self.workspace, message, paths);
+        let command = review::commit_command(self.folder(), message, paths);
         let shown = review::commit_target(message, paths.len());
         let session_id = self.current.clone().unwrap_or_default();
         self.pane.runs += 1;

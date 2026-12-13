@@ -686,7 +686,7 @@ impl Shell {
             )
         });
         ws.update(cx, |ws, cx| {
-            ws.shell = Some(weak);
+            ws.in_window.set_shell(weak);
             if let Some(width) = pane {
                 ws.set_pane_width(width, cx);
             }

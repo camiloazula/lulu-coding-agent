@@ -47,7 +47,7 @@ impl Glance {
             pane_open: ws.pane_open(),
             pane_tab: ws.pane_tab(),
             view: ws.view(),
-            saves: ws.saves,
+            saves: ws.saves(),
         }
     }
 }

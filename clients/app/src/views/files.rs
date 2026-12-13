@@ -100,7 +100,7 @@ impl Workspace {
     /// project off the window's thread (the SDK's walk, the one place files
     /// are listed) and hand them to the list.
     fn scan_files(&mut self, cx: &mut Context<Self>) {
-        let root: PathBuf = self.workspace.clone();
+        let root: PathBuf = self.folder().to_path_buf();
         let folders = self.project_folders();
         cx.spawn(async move |this, cx| {
             let scan = cx
@@ -118,15 +118,15 @@ impl Workspace {
     /// have. The workspace alone for a window with no agent behind it, and
     /// for one whose folders were not handed over.
     fn project_folders(&self) -> Vec<PathBuf> {
-        if self.link.is_none() || self.run_folders.is_empty() {
-            return vec![self.workspace.clone()];
+        if self.link.is_none() || self.folders.run_folders().is_empty() {
+            return vec![self.folder().to_path_buf()];
         }
-        self.run_folders.clone()
+        self.folders.run_folders().to_vec()
     }
 
     /// The folders the session's agent started with, the workspace first.
     pub fn set_run_folders(&mut self, folders: Vec<PathBuf>) {
-        self.run_folders = folders;
+        self.folders.set_run_folders(folders);
     }
 
     /// `↑` (negative) or `↓` while the list is up.

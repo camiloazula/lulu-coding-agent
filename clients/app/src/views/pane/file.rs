@@ -229,7 +229,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let viewer = Viewer::open(&self.workspace, path, line, window, cx);
+        let viewer = Viewer::open(self.folder(), path, line, window, cx);
         let at = if let Some(at) = self.pane.files.iter().position(|open| open.path == path) {
             self.pane.files[at] = viewer;
             at
@@ -317,7 +317,7 @@ impl Workspace {
     /// Open the pane's file in the editor Settings names.
     pub(super) fn open_shown_file_in_editor(&self, cx: &gpui_kit::App) {
         if let Some(viewer) = self.pane.front_file() {
-            open_in_editor(&self.workspace, &viewer.path, cx);
+            open_in_editor(self.folder(), &viewer.path, cx);
         }
     }
 }

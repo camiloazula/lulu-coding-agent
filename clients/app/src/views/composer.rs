@@ -548,7 +548,7 @@ impl Workspace {
             return pending.clone();
         }
         let op_tx = link.op_tx.clone();
-        let cwd = self.workspace.to_string_lossy().into_owned();
+        let cwd = self.folder().to_string_lossy().into_owned();
         let asked = link
             .bridge
             .run(async move { super::reserve_session_id(&op_tx, cwd).await });
@@ -635,7 +635,7 @@ impl Workspace {
                 Err(agent::capabilities_core::attach::ImageLoadError::UnsupportedType {
                     ..
                 }) => {
-                    let mention = mention_of(path, &self.workspace);
+                    let mention = mention_of(path, self.folder());
                     self.insert_text(&format!("{mention} "), window, cx);
                 }
                 Err(error) => self.say(composer::refusal(&error), cx),
@@ -688,7 +688,7 @@ impl Workspace {
     /// to an image, a long text) rather than leave it to the editor.
     pub fn paste_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         // A lone path to an image, as a terminal's drag delivers it.
-        if let Some(path) = agent::capabilities_core::attach::dropped_file(text, &self.workspace)
+        if let Some(path) = agent::capabilities_core::attach::dropped_file(text, self.folder())
             .filter(|path| is_image_name(path))
         {
             self.attach_paths(&[path], window, cx);

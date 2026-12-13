@@ -590,7 +590,7 @@ impl Workspace {
     /// when the tab first draws it.
     fn ensure_terminal(&mut self, cx: &mut Context<Self>) {
         if self.pane.terminal.is_none() {
-            let folder = self.workspace.clone();
+            let folder = self.folder().to_path_buf();
             self.pane.terminal = Some(cx.new(|cx| terminal::Terminal::new(folder, cx)));
         }
     }

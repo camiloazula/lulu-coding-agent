@@ -9,9 +9,7 @@ use std::time::Duration;
 use agent::capabilities_core::{SessionMeta, SlashOutcome, SEARCH_SCOPE};
 use agent::commands::Builtin;
 use agent::AgentOp;
-use gpui_kit::{
-    App, AppContext as _, Context, Entity, Focusable as _, KeyDownEvent, WeakEntity, Window,
-};
+use gpui_kit::{App, AppContext as _, Context, Entity, Focusable as _, KeyDownEvent, Window};
 
 use super::palette::{Palette, PaletteEvent};
 use super::{help, settings, Which, Workspace};
@@ -436,7 +434,7 @@ impl Workspace {
                 ws.notice(said.unwrap_or_else(|why| why), cx);
                 if named {
                     // The sidebar lists the session again, under its name.
-                    ws.saves += 1;
+                    ws.listed.saved_again();
                     cx.notify();
                 }
             });
@@ -654,7 +652,7 @@ impl Workspace {
     /// Ask the window this session is one of to do `act`, once this update is
     /// over (it updates the sessions, this one among them).
     pub(super) fn ask_shell(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(shell) = self.shell.as_ref().and_then(WeakEntity::upgrade) else {
+        let Some(shell) = self.shell() else {
             self.unavailable(&act.name(), cx);
             return;
         };
@@ -670,7 +668,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(shell) = self.shell.as_ref().and_then(WeakEntity::upgrade) else {
+        let Some(shell) = self.shell() else {
             self.unavailable("Sessions", cx);
             return;
         };
