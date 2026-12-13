@@ -19,7 +19,7 @@ use super::cut_claims::cut_search_names;
 use super::ledger::{Fingerprint, Observation, ReadCandidate, SearchHits, ShellEffect, ShellView};
 use super::prose::{is_prose, snapshot};
 use super::r11::{manifest_entry_keys, norm_at, r11_feedback, TurnEvidence};
-use super::r12::{listed_folders, parse_not_found, r12_feedback, read_path};
+use super::r12::{listed_folders, parse_not_found, r12_feedback, read_path, NotFound};
 use super::read_claims::{r13_feedback, r13_stands};
 use super::result_parse::{
     a_stage_failed, envelope_ok, is_running_job, job_end_command, parse_bash, parse_bash_output,
@@ -291,7 +291,6 @@ impl FinishHooks for GroundingCapability {
 #[async_trait]
 impl ToolResultHooks for GroundingCapability {
     /// Record the call's effective args + outcome into the ledger.
-    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
     async fn after_tool(
         &self,
         ctx: &CapabilityContext,
@@ -300,21 +299,7 @@ impl ToolResultHooks for GroundingCapability {
         result: &mut String,
     ) {
         let tool = ToolIdentity::parse(name);
-        // A command that carried on as the session's job has not ended: the
-        // call that started it checked nothing, and the `wait` that sees it
-        // end is the end of that command (its exit, its output), recorded as
-        // the `bash` call it is the end of.
-        let running = tool == Some(ToolIdentity::Bash)
-            && is_running_job(result, args.get("command").and_then(Value::as_str));
-        let ended_job = matches!(tool, Some(ToolIdentity::Wait | ToolIdentity::Stop))
-            .then(|| job_end_command(result))
-            .flatten();
-        let shell = (tool == Some(ToolIdentity::Bash) && !running) || ended_job.is_some();
-        let command = ended_job.clone().or_else(|| {
-            args.get("command")
-                .and_then(Value::as_str)
-                .map(str::to_string)
-        });
+        let (ended_job, shell, command) = shell_line_of(tool, args, result);
         let (exit, diagnostic) = if shell {
             parse_bash(result)
         } else {
@@ -324,29 +309,9 @@ impl ToolResultHooks for GroundingCapability {
             .is_some_and(ToolIdentity::is_search)
             .then(|| parse_search_hits(result))
             .flatten();
-        let (effect, hints) = match (shell, command.as_deref()) {
-            (true, Some(command)) => {
-                let kind = shell_kind(ctx, command);
-                // A line that only reads mentions a runner (`grep -rn pytest
-                // src`, `cat Makefile`) and runs none.
-                let hints = if kind == ShellLineKind::Reads {
-                    Vec::new()
-                } else {
-                    verify_hints(command)
-                };
-                (shell_effect(kind, command, exit), hints)
-            }
-            _ => (ShellEffect::Nothing, Vec::new()),
-        };
+        let (effect, hints) = effect_and_hints(ctx, shell, command.as_deref(), exit);
         let ok = envelope_ok(result);
-        // A stage that failed (exit 2 or more: a search that could not read
-        // a path) makes no count complete, whatever the output shows.
-        let shell_hits = match (shell, ok, command.as_deref()) {
-            (true, true, Some(command)) if !a_stage_failed(result) => parse_bash_output(result)
-                .map(|(output, clamped)| shell_search_counts(command, &output, clamped))
-                .unwrap_or_default(),
-            _ => Vec::new(),
-        };
+        let shell_hits = shell_hits_of(shell, ok, command.as_deref(), result);
         let coverage = (tool == Some(ToolIdentity::Read) && ok)
             .then(|| parse_read_coverage(result))
             .flatten();
@@ -357,23 +322,7 @@ impl ToolResultHooks for GroundingCapability {
             .first()
             .cloned()
             .unwrap_or_default();
-        let asked = extract_target(tool, args);
-        // A read that landed on another file (a missing module's twin) read
-        // that file, not the one asked.
-        let target = match (tool, ok, read_path(result)) {
-            (Some(ToolIdentity::Read), true, Some(read))
-                if asked.as_deref().is_none_or(|asked| {
-                    norm_at(asked, &workspace) != norm_at(&read, &workspace)
-                }) =>
-            {
-                Some(read)
-            }
-            _ => asked.clone(),
-        };
-        let missed = (tool == Some(ToolIdentity::Read) && !ok)
-            .then(|| parse_not_found(result))
-            .flatten()
-            .zip(asked);
+        let (target, missed) = target_and_miss(tool, args, ok, result, &workspace);
         // The end of a job is a `bash` call of the command it ran.
         let (name, target) = match &ended_job {
             Some(command) => (
@@ -395,26 +344,8 @@ impl ToolResultHooks for GroundingCapability {
             hits,
             shell_hits,
         };
-        let read_evidence = (tool == Some(ToolIdentity::Read) && obs.ok)
-            .then(|| read_excerpt_evidence(result))
-            .flatten()
-            .filter(|excerpts| !excerpts.is_empty())
-            .and_then(|excerpts| {
-                obs.target
-                    .as_deref()
-                    .map(|path| (norm_at(path, &workspace), excerpts))
-            });
-        let shell_view = (tool == Some(ToolIdentity::Bash) || ended_job.is_some())
-            .then(|| {
-                let command = command.as_deref()?;
-                let budget =
-                    WindowPlan::compute(&ctx.model.limits, &ctx.model.engine_profile).offload_chars;
-                shell_output_evidence(result, budget).map(|evidence| ShellView {
-                    command: command.to_string(),
-                    evidence,
-                })
-            })
-            .flatten();
+        let read_evidence = read_evidence_of(tool, &obs, result, &workspace);
+        let shell_view = shell_view_of(ctx, tool, ended_job.is_some(), command.as_deref(), result);
         let read_path = (tool == Some(ToolIdentity::Read) && obs.ok)
             .then(|| obs.target.clone())
             .flatten();
@@ -482,6 +413,142 @@ impl ToolResultHooks for GroundingCapability {
             self.lock().set_fingerprint(key, fingerprint);
         }
     }
+}
+
+/// The shell line a call ran, as `(ended_job, shell, command)`: the command
+/// of a job whose end this call saw, whether the call ran a shell line that
+/// has ended, and the line.
+fn shell_line_of(
+    tool: Option<ToolIdentity>,
+    args: &Value,
+    result: &str,
+) -> (Option<String>, bool, Option<String>) {
+    // A command that carried on as the session's job has not ended: the
+    // call that started it checked nothing, and the `wait` that sees it
+    // end is the end of that command (its exit, its output), recorded as
+    // the `bash` call it is the end of.
+    let running = tool == Some(ToolIdentity::Bash)
+        && is_running_job(result, args.get("command").and_then(Value::as_str));
+    let ended_job = matches!(tool, Some(ToolIdentity::Wait | ToolIdentity::Stop))
+        .then(|| job_end_command(result))
+        .flatten();
+    let shell = (tool == Some(ToolIdentity::Bash) && !running) || ended_job.is_some();
+    let command = ended_job.clone().or_else(|| {
+        args.get("command")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+    });
+    (ended_job, shell, command)
+}
+
+/// What a shell line did to the workspace, and the checks it ran
+/// ([`verify_hints`]); nothing for a call that ran none.
+fn effect_and_hints(
+    ctx: &CapabilityContext,
+    shell: bool,
+    command: Option<&str>,
+    exit: Option<i32>,
+) -> (ShellEffect, Vec<&'static str>) {
+    match (shell, command) {
+        (true, Some(command)) => {
+            let kind = shell_kind(ctx, command);
+            // A line that only reads mentions a runner (`grep -rn pytest
+            // src`, `cat Makefile`) and runs none.
+            let hints = if kind == ShellLineKind::Reads {
+                Vec::new()
+            } else {
+                verify_hints(command)
+            };
+            (shell_effect(kind, command, exit), hints)
+        }
+        _ => (ShellEffect::Nothing, Vec::new()),
+    }
+}
+
+/// The counts a shell line's searches found, by pattern.
+fn shell_hits_of(
+    shell: bool,
+    ok: bool,
+    command: Option<&str>,
+    result: &str,
+) -> Vec<(String, SearchHits)> {
+    // A stage that failed (exit 2 or more: a search that could not read
+    // a path) makes no count complete, whatever the output shows.
+    match (shell, ok, command) {
+        (true, true, Some(command)) if !a_stage_failed(result) => parse_bash_output(result)
+            .map(|(output, clamped)| shell_search_counts(command, &output, clamped))
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    }
+}
+
+/// The path a call worked on, and, for a read that found no file, what the
+/// read said of it with the path asked.
+fn target_and_miss(
+    tool: Option<ToolIdentity>,
+    args: &Value,
+    ok: bool,
+    result: &str,
+    workspace: &Path,
+) -> (Option<String>, Option<(NotFound, String)>) {
+    let asked = extract_target(tool, args);
+    // A read that landed on another file (a missing module's twin) read
+    // that file, not the one asked.
+    let target = match (tool, ok, read_path(result)) {
+        (Some(ToolIdentity::Read), true, Some(read))
+            if asked
+                .as_deref()
+                .is_none_or(|asked| norm_at(asked, workspace) != norm_at(&read, workspace)) =>
+        {
+            Some(read)
+        }
+        _ => asked.clone(),
+    };
+    let missed = (tool == Some(ToolIdentity::Read) && !ok)
+        .then(|| parse_not_found(result))
+        .flatten()
+        .zip(asked);
+    (target, missed)
+}
+
+/// The excerpts a read that landed showed, under the path it read.
+fn read_evidence_of(
+    tool: Option<ToolIdentity>,
+    obs: &Observation,
+    result: &str,
+    workspace: &Path,
+) -> Option<(String, Vec<String>)> {
+    (tool == Some(ToolIdentity::Read) && obs.ok)
+        .then(|| read_excerpt_evidence(result))
+        .flatten()
+        .filter(|excerpts| !excerpts.is_empty())
+        .and_then(|excerpts| {
+            obs.target
+                .as_deref()
+                .map(|path| (norm_at(path, workspace), excerpts))
+        })
+}
+
+/// What a shell line's output showed, for a `bash` call or the end of a
+/// job.
+fn shell_view_of(
+    ctx: &CapabilityContext,
+    tool: Option<ToolIdentity>,
+    job_ended: bool,
+    command: Option<&str>,
+    result: &str,
+) -> Option<ShellView> {
+    (tool == Some(ToolIdentity::Bash) || job_ended)
+        .then(|| {
+            let command = command?;
+            let budget =
+                WindowPlan::compute(&ctx.model.limits, &ctx.model.engine_profile).offload_chars;
+            shell_output_evidence(result, budget).map(|evidence| ShellView {
+                command: command.to_string(),
+                evidence,
+            })
+        })
+        .flatten()
 }
 
 #[async_trait]
