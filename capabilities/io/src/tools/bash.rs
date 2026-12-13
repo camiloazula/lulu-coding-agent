@@ -1,7 +1,7 @@
 //! The `bash` tool implementation. Runs a shell command and returns the exit
 //! code, the output (a test run's passing tests folded into counts, then
 //! clamped head-and-tail when long). The schema and wiring live with the
-//! `#[tool] bash` method in `lib.rs`.
+//! `#[tool] bash` method in `capability.rs`.
 
 use std::path::Path;
 use std::sync::Arc;

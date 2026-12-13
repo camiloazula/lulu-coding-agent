@@ -1,7 +1,7 @@
 //! The sandbox tools, one module per tool. Each module holds that tool's
 //! implementation (`run_<tool>`) plus the tests that exercise it; the schema and
-//! wiring live with the `#[tool]`-annotated method in `lib.rs` (or, for the
-//! code-intel tools, in the sibling `capability-code` crate).
+//! wiring live with the `#[tool]`-annotated method in `capability.rs` (or, for
+//! the code-intel tools, in the sibling `capability-code` crate's).
 //!
 //! The filesystem/shell tools (`read`/`write`/`edit`/`bash`) bridge the
 //! model's JSON tool-call schema to [`crate::state::Inner`]'s methods, applying

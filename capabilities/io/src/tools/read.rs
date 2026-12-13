@@ -1,6 +1,6 @@
 //! The `read` tool implementation. Reads file contents (with line-range
 //! slicing and large-file truncation) or lists a directory. The schema and
-//! wiring live with the `#[tool] read` method in `lib.rs`.
+//! wiring live with the `#[tool] read` method in `capability.rs`.
 
 use std::path::Path;
 use std::sync::Arc;

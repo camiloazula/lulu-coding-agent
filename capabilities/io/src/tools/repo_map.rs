@@ -1,7 +1,8 @@
 //! The `repo_map` tool implementation. Produces a quick structural overview of
 //! the workspace — public symbols grouped by file — using curated per-language
 //! ast-grep patterns over [`crate::search`]. The schema and wiring live with
-//! the `#[tool] repo_map` method in `lib.rs`.
+//! the `#[tool] repo_map` method in the `capability-code` crate's
+//! `capability.rs`, which reaches this through `CodeIntelligence`.
 
 use capabilities_core::MAX_SUMMARY_BYTES;
 use serde::{Deserialize, Serialize};

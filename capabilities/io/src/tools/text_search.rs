@@ -1,7 +1,7 @@
 //! The `text_search` tool implementation. Plain text/regex content search
 //! powered by ripgrep's engine (`grep-searcher` + `grep-regex`) over
 //! [`crate::search`], respecting .gitignore. The schema and wiring live with
-//! the `#[tool] text_search` method in `lib.rs`.
+//! the `#[tool] text_search` method in `capability.rs`.
 
 use serde::{Deserialize, Serialize};
 use tool_macro::ToolResult;
@@ -178,7 +178,7 @@ pub(crate) const MAX_CONTEXT_LINES: usize = 20;
 const DEFAULT_HITS: usize = 200;
 
 /// Resolved arguments for [`run_text_search_in`] — the schema-shaped `TextSearchArgs`
-/// in `lib.rs` is decoded and defaulted into this borrowed form. Grouped into a
+/// in `capability.rs` is decoded and defaulted into this borrowed form. Grouped into a
 /// struct to keep the call under the argument-count lint.
 pub(crate) struct TextSearchArgsRef<'a> {
     pub(crate) pattern: &'a str,
