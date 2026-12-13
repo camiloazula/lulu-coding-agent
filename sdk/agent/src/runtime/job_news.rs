@@ -97,10 +97,10 @@ pub(super) fn jobs_ended<D: Deps>(run: &mut OpenRun<'_, D>) -> bool {
         .is_some_and(|board| run.state.memory.jobs_ended(board.ended()))
 }
 
-/// A one-shot run is over: the process ends with it, so a job still
-/// running is stopped now, with what it ran and how long, and the
-/// notice goes to the log and the trace. The model gave its answer
-/// already, and its one hold for the job (`finish_text`) too.
+/// A one-shot run is over, however it ended: the process ends with it, so a
+/// job still running is stopped now, with what it ran and how long, and the
+/// notice goes to the log and the trace. A text answer had its one hold for
+/// the job already (`finish_text`).
 pub(super) async fn end_one_shot_job<D: Deps>(run: &OpenRun<'_, D>) {
     let Some(board) = run.job_board() else {
         return;

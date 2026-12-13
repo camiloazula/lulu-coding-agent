@@ -124,18 +124,6 @@ impl Ending {
             Self::Failed { journal, .. } => journal.clone(),
         }
     }
-
-    /// Whether the run stops a one-shot run's job as it ends. Today's
-    /// behaviour; phase 4b: every ending stops it. A run that ends on a
-    /// finish call, or fails before its turn starts, at its finish call or
-    /// in its stream, leaves the job running.
-    fn ends_one_shot_job(&self) -> bool {
-        match self {
-            Self::Answered { by, .. } => matches!(by, AnsweredBy::Text),
-            Self::Incomplete(_) | Self::Deferred(_) => true,
-            Self::Failed { at, .. } => matches!(at, FailedAt::Request | FailedAt::TextReply),
-        }
-    }
 }
 
 impl FailedAt {
@@ -162,13 +150,10 @@ pub(super) async fn close<D: Deps>(
     ending: Ending,
 ) -> Result<RunMessages, AgentError> {
     let journal = ending.journal_line();
-    let ends_job = ending.ends_one_shot_job();
     let failure = send_terminal_events(&run, ending).await;
-    // A one-shot run ends the process with the turn: a job the model did
-    // not end is stopped, with a notice.
-    if ends_job {
-        end_one_shot_job(&run).await;
-    }
+    // A one-shot run ends the process with the turn, however the turn
+    // ends: a job the model did not end is stopped, with a notice.
+    end_one_shot_job(&run).await;
     if let (Some(ctx), Some(line)) = (run.hook_ctx(), journal) {
         let mut event =
             history::HistoryEvent::new(&ctx.session_id, &ctx.run_id, ctx.step, line.kind);

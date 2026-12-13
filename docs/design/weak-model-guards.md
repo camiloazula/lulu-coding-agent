@@ -1048,9 +1048,11 @@ its output. The run loop does four things for that (`runtime/polling.rs`,
   work no one had asked for. Its end is recorded in the trace and
   the log (`NudgeKind::JobEndedEarlier`, its own kind: no message is added and
   no request is made), and `wait` gives the result when the model asks. In a one-shot run
-  (`lulu -1`, `AgentOp::OneShot`) the process ends with the answer, so a job
-  still running when the turn ends is stopped, with a notice in the log and the
-  trace (`NudgeKind::JobStopped`, its own kind: it is no hold of the answer);
+  (`lulu -1`, `AgentOp::OneShot`) the process ends with the turn, so a job
+  still running when the turn ends, however it ends (an answer, text or
+  structured, an incomplete or deferred end, a failure), is stopped, with a
+  notice in the log and the trace (`NudgeKind::JobStopped`, its own kind: it is
+  no hold of the answer);
   and whatever the frontend, a session that ends (a boundary, the agent's
   shutdown) kills its job with its whole process group, and so does a turn the
   user stops, for the job that turn started
@@ -1073,7 +1075,8 @@ read are no polls, the path is the last operand that is no flag or count), by
 `runtime/tests/bad_model/jobs/` (the poll pattern held and sent to `wait`,
 source files left alone, `wait` four times never refused, a slow command piped
 through `tail` loses nothing, an answer held once, the news of an unwaited job,
-a job's end letting a read run again, the one-shot end) and by
+a job's end letting a read run again, the one-shot end), by
+`runtime/tests/exits.rs` (the one-shot end of every way a run ends) and by
 `session_states.rs` (a session's end kills its job's process group).
 
 ## Lists of tools name what can be called now
