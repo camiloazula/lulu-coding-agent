@@ -1300,6 +1300,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tool-macro",
+ "tool-types",
  "tracing",
  "tracing-subscriber",
  "url",
@@ -10327,6 +10328,18 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "tool-types"
+version = "0.1.0"
+dependencies = [
+ "model",
+ "schemars 1.2.2",
+ "serde",
+ "serde_json",
+ "shell-syntax",
+ "tokio",
 ]
 
 [[package]]

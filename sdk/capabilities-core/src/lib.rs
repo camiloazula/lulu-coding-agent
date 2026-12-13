@@ -9,11 +9,9 @@ pub mod attach;
 pub mod budget;
 mod canonical_tool;
 mod capability;
-mod code_fence;
 mod code_intelligence;
 mod context;
 mod defaults;
-mod external_content;
 pub mod guard_paths;
 pub mod held;
 pub mod history;
@@ -29,7 +27,6 @@ mod mcp_server_status;
 mod mcp_user_server;
 pub mod memory;
 mod permission_facts;
-mod plain_text;
 mod plugin_mcp_servers;
 mod plugin_skill_roots;
 pub mod plugin_wire;
@@ -49,13 +46,7 @@ pub mod skill_md;
 mod slash;
 pub mod spill;
 mod status;
-mod tool_golden;
-mod tool_identity;
-mod tool_metadata;
-mod tool_progress;
-mod tool_response;
 mod turn_frozen;
-mod turn_markers;
 mod working_set;
 pub mod workspace_fs;
 
@@ -68,7 +59,6 @@ pub use canonical_tool::{
 pub use capability::{
     check_tool_display, check_tool_metadata, Capability, CapabilityGroup, CapabilityKind,
 };
-pub use code_fence::CodeFence;
 pub use code_intelligence::{
     AstSearchRequest, CodeIntelligence, DetectLanguagesRequest, RepoMapRequest,
     AST_SEARCH_DEFAULT_LIMIT, AST_SEARCH_MAX_LIMIT, CODE_LANGUAGES,
@@ -77,7 +67,6 @@ pub use context::{
     AsyncCleanupTracker, CallScope, CapabilityContext, ModelScope, RunScope, SessionScope,
 };
 pub use defaults::materialize_defaults;
-pub use external_content::{mark_external_content, EXTERNAL_CONTENT_NOTICE};
 pub use held::{GuideFiles, Held};
 pub use history_maintenance::{
     CompactionEstimate, HistoryMaintainer, HistoryMaintenanceContext, HistoryMaintenanceOutcome,
@@ -106,7 +95,6 @@ pub use memory::{
 pub use permission_facts::{
     GuardFact, ModeFact, Outcome, PermissionFacts, ProtectedAct, ProtectedFact,
 };
-pub use plain_text::{is_hostile, mark_hostile, sanitize_text};
 pub use plugin_mcp_servers::{
     EgressHow, EgressProxy, EgressProxyHost, PluginMcpServer, PluginMcpServers, PluginMcpTransport,
     SandboxedSpawn, SpawnGuard, SpawnSandbox, WithheldReason, WithheldTool,
@@ -139,23 +127,19 @@ pub use shell_syntax::{
 };
 pub use slash::{CommandScope, SlashCmd, SlashCommandSpec, SlashCommands, SlashOutcome};
 pub use status::StatusRow;
-pub use tool_golden::{check as check_golden, model_schema, render as render_golden};
-pub use tool_identity::{
-    fetches_url, job_label, mcp_addresses, mcp_commands, mcp_paths, mcp_server_name, mcp_texts,
-    server_name_problem, split_job_label, tool_label, tool_name_part, ToolIdentity, CONTENT_ARG,
-    MAX_SERVER_NAME, MAX_TOOL_NAME_LEN, MAX_TOOL_NAME_PART, MCP_ADDRESS_KEYS, MCP_ADDRESS_SCHEMES,
-    MCP_CALL_TOOL, MCP_COMMAND_KEYS, MCP_GET_PROMPT, MCP_PATH_KEYS, MCP_TOOL_PREFIX, PATH_ARG,
-    REPLACEMENT_ARG, URL_ARG,
-};
-pub use tool_metadata::{sealed, RawEnvelope, ToolArgs, ToolResult};
-pub use tool_progress::{ProgressChunk, ToolProgress};
-pub use tool_response::{
-    error_envelope, error_essentials, is_error_result, is_unchanged_result, model_body,
-    result_summary_line, spill_body, unchanged_summary, with_note, ToolCode, ToolResponse,
-    MAX_ERROR_BYTES, MAX_NEXT_BYTES, MAX_SUMMARY_BYTES,
+pub use tool_types::{
+    check_golden, defang, error_envelope, error_essentials, fetches_url, is_error_result,
+    is_hostile, is_unchanged_result, job_label, lulu_notice, mark_external_content, mark_hostile,
+    mcp_addresses, mcp_commands, mcp_paths, mcp_server_name, mcp_texts, model_body, model_schema,
+    render_golden, result_summary_line, sanitize_text, sealed, server_name_problem, spill_body,
+    split_job_label, tool_label, tool_name_part, unchanged_summary, with_note, CodeFence,
+    ProgressChunk, RawEnvelope, ToolArgs, ToolCode, ToolIdentity, ToolProgress, ToolResponse,
+    ToolResult, CONTENT_ARG, EXTERNAL_CONTENT_NOTICE, MAX_ERROR_BYTES, MAX_NEXT_BYTES,
+    MAX_SERVER_NAME, MAX_SUMMARY_BYTES, MAX_TOOL_NAME_LEN, MAX_TOOL_NAME_PART, MCP_ADDRESS_KEYS,
+    MCP_ADDRESS_SCHEMES, MCP_CALL_TOOL, MCP_COMMAND_KEYS, MCP_GET_PROMPT, MCP_PATH_KEYS,
+    MCP_TOOL_PREFIX, NOTICE_TAG, PATH_ARG, REPLACEMENT_ARG, TURN_MARKER_TAGS, URL_ARG,
 };
 pub use turn_frozen::TurnFrozen;
-pub use turn_markers::{defang, lulu_notice, NOTICE_TAG, TURN_MARKER_TAGS};
 pub use working_set::{
     ChangeEvent, ChangeKind, ChangedFile, FileSides, Outside, RevertPlan, WorkingSet,
     WorkingSetError, REVERT_CALL,

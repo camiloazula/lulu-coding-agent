@@ -163,7 +163,7 @@ impl ToolIdentity {
 
     /// Whether the call `self(args)` gathers context, for the run loop's
     /// no-progress streak: every [`Self::is_gathering`] tool, plus a `bash`
-    /// call whose line [`ShellLineKind::gathers`](crate::ShellLineKind::gathers)
+    /// call whose line [`ShellLineKind::gathers`](shell_syntax::ShellLineKind::gathers)
     /// (it starts with an inspection program and writes no file outside
     /// scratch). A weak model that explores with `cat`/`grep` instead of
     /// `read`/`text_search` must be counted in the same streak, or its streak

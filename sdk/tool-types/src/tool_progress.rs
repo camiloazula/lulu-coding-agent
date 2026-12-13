@@ -1,7 +1,7 @@
 //! What a running tool says before it ends: the output it has produced so far.
 //!
 //! The run loop gives a tool call a [`ToolProgress`] on its
-//! [`CapabilityContext`](crate::CapabilityContext) and forwards every chunk the
+//! `CapabilityContext` and forwards every chunk the
 //! tool reports as an event of that call, so a frontend can show a command's
 //! lines while it runs. A tool reports only what it would also return: the
 //! result stays the one record the model sees.

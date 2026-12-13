@@ -1,0 +1,21 @@
+[package]
+publish = false
+name = "tool-types"
+description = "Names the built-in tools and the shapes a tool speaks in: its identity and label, its response envelope, its argument and result traits, and the notices around model-facing text."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+model        = { path = "../model" }
+shell-syntax = { path = "../shell-syntax" }
+schemars     = { workspace = true }
+serde        = { workspace = true }
+serde_json   = { workspace = true, features = ["preserve_order"] } # model_body keeps an envelope's key order
+tokio        = { workspace = true }

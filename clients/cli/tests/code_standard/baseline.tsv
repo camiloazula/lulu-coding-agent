@@ -35,9 +35,9 @@ char-boundary	sdk/agent/src/turn/trace/record.rs	1
 char-boundary	sdk/agent/src/turn/trace/record_body.rs	2
 char-boundary	sdk/agent/src/turn/transcript.rs	1
 char-boundary	sdk/capabilities-core/src/held.rs	1
-char-boundary	sdk/capabilities-core/src/tool_response.rs	2
 char-boundary	sdk/model/src/history.rs	1
 char-boundary	sdk/providers/src/openai/thinking_split.rs	1
+char-boundary	sdk/tool-types/src/tool_response.rs	2
 duplicate-file-name	capabilities/io::text_search.rs	2
 duplicate-file-name	clients/app::brand.rs	2
 duplicate-file-name	clients/app::button.rs	2
@@ -161,7 +161,6 @@ duplicate-type-name	sdk/agent::Tail	2
 duplicate-type-name	sdk/agent::Taken	2
 duplicate-type-name	sdk/agent::Tone	2
 duplicate-type-name	sdk/agent::Unfinished	2
-duplicate-type-name	sdk/capabilities-core::Refusal	2
 duplicate-type-name	sdk/capabilities-core::Run	2
 expect-fn_params_excessive_bools	sdk/capabilities-core/src/workspace_fs.rs	1
 expect-many_single_char_names	clients/app/src/scene/scenes.rs	2
@@ -607,7 +606,6 @@ expect-min_ident_chars	sdk/capabilities-core/src/attach.rs	7
 expect-min_ident_chars	sdk/capabilities-core/src/budget.rs	2
 expect-min_ident_chars	sdk/capabilities-core/src/canonical_tool.rs	1
 expect-min_ident_chars	sdk/capabilities-core/src/capability.rs	2
-expect-min_ident_chars	sdk/capabilities-core/src/code_fence.rs	2
 expect-min_ident_chars	sdk/capabilities-core/src/defaults.rs	1
 expect-min_ident_chars	sdk/capabilities-core/src/held.rs	1
 expect-min_ident_chars	sdk/capabilities-core/src/history.rs	4
@@ -626,8 +624,6 @@ expect-min_ident_chars	sdk/capabilities-core/src/skill_md.rs	2
 expect-min_ident_chars	sdk/capabilities-core/src/spill.rs	3
 expect-min_ident_chars	sdk/capabilities-core/src/spill/freshness.rs	1
 expect-min_ident_chars	sdk/capabilities-core/src/tests.rs	1
-expect-min_ident_chars	sdk/capabilities-core/src/tool_identity.rs	1
-expect-min_ident_chars	sdk/capabilities-core/src/tool_response.rs	2
 expect-min_ident_chars	sdk/capabilities-core/src/workspace_fs/git.rs	1
 expect-min_ident_chars	sdk/config/src/address.rs	1
 expect-min_ident_chars	sdk/config/src/credentials.rs	1
@@ -692,6 +688,9 @@ expect-min_ident_chars	sdk/shell-syntax/src/shell_read.rs	1
 expect-min_ident_chars	sdk/telemetry/src/lib.rs	3
 expect-min_ident_chars	sdk/telemetry/src/report.rs	1
 expect-min_ident_chars	sdk/tool-macro/src/lib.rs	3
+expect-min_ident_chars	sdk/tool-types/src/code_fence.rs	2
+expect-min_ident_chars	sdk/tool-types/src/tool_identity.rs	1
+expect-min_ident_chars	sdk/tool-types/src/tool_response.rs	2
 expect-too_many_arguments	capabilities/grounding/src/claims_pass.rs	1
 expect-too_many_arguments	capabilities/mcp/src/secrets.rs	1
 expect-too_many_arguments	capabilities/permission/src/policy/reach.rs	1
@@ -1108,10 +1107,10 @@ string-error	sdk/capabilities-core/src/mcp_user_server.rs	1
 string-error	sdk/capabilities-core/src/plugin_mcp_servers.rs	6
 string-error	sdk/capabilities-core/src/plugin_wire.rs	1
 string-error	sdk/capabilities-core/src/secret_from_store.rs	1
-string-error	sdk/capabilities-core/src/tool_golden.rs	1
 string-error	sdk/model/src/tool.rs	3
 string-error	sdk/model/src/tool_display.rs	1
 string-error	sdk/providers/src/resolver.rs	4
+string-error	sdk/tool-types/src/tool_golden.rs	1
 wide-struct	capabilities/grounding/src/ledger.rs:Ledger	30
 wide-struct	capabilities/plugins/src/sheet.rs:Entry	21
 wide-struct	clients/acp/src/lib.rs:AcpState	27
