@@ -884,7 +884,7 @@ impl Render for Workspace {
         // Where the centre column shows neither view, the turn rail is not
         // drawn, and whatever the pointer did on it is over.
         if (empty && !expanded) || replaces {
-            self.rail_put_away();
+            self.rail.put_away();
         }
         if !empty && self.welcome.room().focused(window) {
             // The chips went with the first message; the keyboard stays
@@ -928,7 +928,7 @@ impl Render for Workspace {
             .on_mouse_up(
                 gpui_kit::MouseButton::Left,
                 cx.listener(|ws, _, _, cx| {
-                    ws.rail_release();
+                    ws.rail.release();
                     ws.drop_pane_edge(cx);
                 }),
             )

@@ -381,7 +381,7 @@ impl Workspace {
         let key = StepKey::of_stop(stop);
         self.trace.choose_stop(stop, how.caption || stop.rides());
         if how.rail {
-            self.rail_marks(stop.turn);
+            self.rail.mark(stop.turn);
         }
         match how.pane {
             Showing::Open | Showing::Show => {

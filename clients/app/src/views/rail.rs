@@ -642,6 +642,97 @@ impl RailState {
             _ => seen.current,
         }
     }
+    /// The rail marks turn `turn` (from 0) as current while it is on screen
+    /// and the view has not moved since: it was gone to, or a stop of it was
+    /// walked to.
+    pub(super) fn mark(&self, turn: usize) {
+        self.aim.set(Some(Aim { turn, at: None }));
+    }
+
+    /// The turn under the pointer at `y` down the window, on the rail as it
+    /// was last drawn.
+    fn turn_at(&self, y: f32) -> Option<usize> {
+        let (drawn, area) = (self.drawn.as_ref()?, self.area.get()?);
+        Some(drawn.layout.turn_at(y - area.y))
+    }
+
+    /// The pointer came onto the rail (`on`), or left it; whether that
+    /// changed what is drawn.
+    fn hover(&mut self, on: bool) -> bool {
+        if self.hovered != on {
+            self.hovered = on;
+            if !on {
+                self.pointer = None;
+            }
+            return true;
+        }
+        false
+    }
+
+    /// The pointer passes over the rail on another drag's way: the rail is
+    /// at rest. Whether that changed what is drawn.
+    fn pass(&mut self) -> bool {
+        if self.hovered || self.pointer.is_some() {
+            self.hovered = false;
+            self.pointer = None;
+            return true;
+        }
+        false
+    }
+
+    /// The pointer is on the rail at `y`, its turn captioned: whether the
+    /// rail came to be hovered, and whether the turn under it changed.
+    fn point_at(&mut self, y: f32) -> (bool, bool) {
+        let turn = self.turn_at(y);
+        let came = !self.hovered;
+        if came {
+            self.hovered = true;
+        }
+        let moved = turn != self.pointer;
+        if moved {
+            self.pointer = turn;
+        }
+        (came, moved)
+    }
+
+    /// A press on the rail at `y`: its turn, held for a scrub; none off the
+    /// dots.
+    fn press(&mut self, y: f32) -> Option<usize> {
+        let turn = self.turn_at(y)?;
+        self.scrubbing = true;
+        self.pointer = Some(turn);
+        Some(turn)
+    }
+
+    /// The pointer moved to `y` with a press on the rail held (`left`, the
+    /// button still down): the turn level with it, to be shown, when it is
+    /// not the one gone to already. A move with nothing held ends the scrub.
+    fn scrub(&mut self, y: f32, left: bool) -> Option<usize> {
+        if !self.scrubbing {
+            return None;
+        }
+        if !left {
+            self.scrubbing = false;
+            return None;
+        }
+        let turn = self.turn_at(y)?;
+        (self.aim.get().map(|aim| aim.turn) != Some(turn)).then_some(turn)
+    }
+
+    /// The press is let go: the scrub is over.
+    pub(super) const fn release(&mut self) {
+        self.scrubbing = false;
+    }
+
+    /// The rail is not drawn (the pane or the room is in the centre
+    /// column's place): what the pointer did on it is over, and it is at
+    /// rest when it comes back.
+    pub(super) fn put_away(&mut self) {
+        self.hovered = false;
+        self.pointer = None;
+        self.scrubbing = false;
+        self.drawn = None;
+    }
 }
 
 impl Workspace {
@@ -657,25 +748,12 @@ impl Workspace {
     /// following, and the rail marks the turn as current until the view
     /// moves; for a scripted window too.
     pub fn go_to_turn(&mut self, turn: usize, cx: &mut Context<Self>) {
-        self.rail.aim.set(Some(Aim { turn, at: None }));
+        self.rail.mark(turn);
         match self.view() {
             Shown::Trace => self.trace.reveal(turn),
             Shown::Chat => self.transcript.go_to_turn(turn, cx),
         }
         cx.notify();
-    }
-
-    /// The rail marks turn `turn` (from 0) as current while it is on screen
-    /// and the view has not moved since: a stop of it was walked to.
-    pub(super) fn rail_marks(&mut self, turn: usize) {
-        self.rail.aim.set(Some(Aim { turn, at: None }));
-    }
-
-    /// The turn under the pointer at `y` down the window, on the rail as it
-    /// was last drawn.
-    fn rail_turn_at(&self, y: f32) -> Option<usize> {
-        let (drawn, area) = (self.rail.drawn.as_ref()?, self.rail.area.get()?);
-        Some(drawn.layout.turn_at(y - area.y))
     }
 
     /// A drag that did not begin on the rail is under way: a pan of the
@@ -690,11 +768,7 @@ impl Workspace {
         if on && self.other_drag() {
             return;
         }
-        if self.rail.hovered != on {
-            self.rail.hovered = on;
-            if !on {
-                self.rail.pointer = None;
-            }
+        if self.rail.hover(on) {
             cx.notify();
         }
     }
@@ -713,20 +787,16 @@ impl Workspace {
         self.drag_pane_edge(event, window, cx);
         let passing = self.other_drag() || (event.pressed_button.is_some() && !self.rail.scrubbing);
         if passing {
-            if self.rail.hovered || self.rail.pointer.is_some() {
-                self.rail.hovered = false;
-                self.rail.pointer = None;
+            if self.rail.pass() {
                 cx.notify();
             }
             return;
         }
-        let turn = self.rail_turn_at(event.position.y.as_f32());
-        if !self.rail.hovered {
-            self.rail.hovered = true;
+        let (came, moved) = self.rail.point_at(event.position.y.as_f32());
+        if came {
             cx.notify();
         }
-        if turn != self.rail.pointer {
-            self.rail.pointer = turn;
+        if moved {
             cx.notify();
         }
         self.rail_scrub(event, cx);
@@ -736,11 +806,9 @@ impl Workspace {
     /// held for a scrub. Never a press on the plane or the list (no pan, no
     /// choice, no keyboard), never a window drag.
     fn rail_press(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
-        let Some(turn) = self.rail_turn_at(event.position.y.as_f32()) else {
+        let Some(turn) = self.rail.press(event.position.y.as_f32()) else {
             return;
         };
-        self.rail.scrubbing = true;
-        self.rail.pointer = Some(turn);
         self.go_to_turn(turn, cx);
     }
 
@@ -748,34 +816,10 @@ impl Workspace {
     /// past it: the turn level with it is shown. A move with nothing held
     /// ends the scrub.
     pub(super) fn rail_scrub(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
-        if !self.rail.scrubbing {
-            return;
-        }
-        if event.pressed_button != Some(MouseButton::Left) {
-            self.rail.scrubbing = false;
-            return;
-        }
-        let Some(turn) = self.rail_turn_at(event.position.y.as_f32()) else {
-            return;
-        };
-        if self.rail.aim.get().map(|aim| aim.turn) != Some(turn) {
+        let left = event.pressed_button == Some(MouseButton::Left);
+        if let Some(turn) = self.rail.scrub(event.position.y.as_f32(), left) {
             self.go_to_turn(turn, cx);
         }
-    }
-
-    /// The press is let go: the scrub is over.
-    pub(super) fn rail_release(&mut self) {
-        self.rail.scrubbing = false;
-    }
-
-    /// The rail is not drawn (the pane or the room is in the centre
-    /// column's place): what the pointer did on it is over, and it is at
-    /// rest when it comes back.
-    pub(super) fn rail_put_away(&mut self) {
-        self.rail.hovered = false;
-        self.rail.pointer = None;
-        self.rail.scrubbing = false;
-        self.rail.drawn = None;
     }
 }
 
@@ -998,14 +1042,14 @@ fn dots(
         .on_mouse_up(
             MouseButton::Left,
             cx.listener(|ws, _, _, cx| {
-                ws.rail_release();
+                ws.rail.release();
                 ws.drop_pane_edge(cx);
                 ws.trace_mouse_up(cx);
             }),
         )
         .on_mouse_up_out(
             MouseButton::Left,
-            cx.listener(|ws, _, _, _| ws.rail_release()),
+            cx.listener(|ws, _, _, _| ws.rail.release()),
         )
         .children(dots)
         .into_any_element()
@@ -1155,6 +1199,22 @@ pub const fn said_of(standing: Standing) -> Option<&'static str> {
 mod tests {
     #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
+
+    /// A table of the pointer's steps on a rail not drawn, and what changed.
+    #[test]
+    fn the_pointer_on_the_rail_changes_it_once() {
+        let mut rail = RailState::new();
+        assert!(rail.hover(true) && !rail.hover(true));
+        assert!(rail.is_hovered());
+        assert!(rail.pass() && !rail.pass());
+        assert!(rail.scrub(0., true).is_none(), "nothing is held");
+        assert!(rail.press(0.).is_none(), "not drawn: no dot");
+        assert!(rail.hover(true));
+        rail.put_away();
+        assert!(!rail.is_hovered() && !rail.is_scrubbing());
+        rail.release();
+        assert!(!rail.is_scrubbing());
+    }
 
     fn m() -> Metrics {
         Metrics::at(TextSize::DEFAULT)
