@@ -5,8 +5,9 @@ use crate::{
 };
 use capabilities_core::plugin_wire::SessionSource;
 use capabilities_core::{
-    CapabilityContext, CodeIntelligence, HistoryMaintainer, LiveSetting, Registry, SessionMemory,
-    SessionState, SlashCommandSpec, SlashOutcome, StatusRow, WorkingSet, WorkingSetError,
+    CapabilityContext, CodeIntelligence, HistoryMaintainer, LiveSetting, Registry, Resource,
+    SessionMemory, SessionState, Shell, SlashCommandSpec, SlashOutcome, StatusRow, WorkingSet,
+    WorkingSetError, WorkspaceDirs,
 };
 use capabilities_core::{ChangedFile, FileSides};
 use config::credentials::CredentialStore;
@@ -18,12 +19,22 @@ use std::sync::Arc;
 mod build;
 mod errors;
 
-use build::ensure_singleton_resource;
 pub use build::{
     build_agent, detect_model_engine, preload_model_metadata, read_model_engine_limits,
     BuildAgentError, BuildAgentOptions, ExistingCapabilities,
 };
 pub use errors::{RevertError, ShellError};
+
+/// The singleton resources [`AgentBundle::new`] refuses two owners of, in the
+/// order it checks them: six of the nine [`build_agent`] checks.
+const NEW_CHECKS: [&str; 6] = [
+    WorkspaceDirs::NAME,
+    <dyn CodeIntelligence>::NAME,
+    <dyn HistoryMaintainer>::NAME,
+    <dyn SessionMemory>::NAME,
+    <dyn WorkingSet>::NAME,
+    <dyn Shell>::NAME,
+];
 
 /// The name the permission gate sees for a frontend's shell run: the model's
 /// own shell tool, so every rule that covers a `bash` call covers it.
@@ -666,72 +677,11 @@ impl AgentBundle {
         workspace_dirs: Vec<std::path::PathBuf>,
     ) -> Result<Self, BuildAgentError> {
         let runner_generation = runner.capability_set().tools_generation();
-        let capabilities = runner.capability_set().as_slice();
-        let workspace_owners: Vec<_> = capabilities
-            .iter()
-            .filter(|capability| capability.workspace_dirs().is_some())
-            .map(|capability| capability.name())
-            .collect();
-        ensure_singleton_resource("workspace_dirs", workspace_owners)?;
-        let code_intelligence: Vec<_> = capabilities
-            .iter()
-            .filter_map(|capability| {
-                capability
-                    .code_intelligence()
-                    .map(|service| (capability.name(), service))
-            })
-            .collect();
-        ensure_singleton_resource(
-            "code_intelligence",
-            code_intelligence.iter().map(|(owner, _)| *owner),
-        )?;
-        let history_maintainer: Vec<_> = capabilities
-            .iter()
-            .filter_map(|capability| {
-                capability
-                    .history_maintainer()
-                    .map(|maintainer| (capability.name(), maintainer))
-            })
-            .collect();
-        ensure_singleton_resource(
-            "history_maintainer",
-            history_maintainer.iter().map(|(owner, _)| *owner),
-        )?;
-        let session_memory: Vec<_> = capabilities
-            .iter()
-            .filter_map(|capability| {
-                capability
-                    .session_memory()
-                    .map(|memory| (capability.name(), memory))
-            })
-            .collect();
-        ensure_singleton_resource(
-            "session_memory",
-            session_memory.iter().map(|(owner, _)| *owner),
-        )?;
-        ensure_singleton_resource(
-            "working_set",
-            capabilities
-                .iter()
-                .filter(|capability| capability.working_set().is_some())
-                .map(|capability| capability.name()),
-        )?;
-        ensure_singleton_resource(
-            "shell",
-            capabilities
-                .iter()
-                .filter(|capability| capability.shell().is_some())
-                .map(|capability| capability.name()),
-        )?;
-        let code_intelligence = code_intelligence
-            .into_iter()
-            .next()
-            .map(|(_, service)| service);
-        let history_maintainer = history_maintainer
-            .into_iter()
-            .next()
-            .map(|(_, maintainer)| maintainer);
-        let session_memory = session_memory.into_iter().next().map(|(_, memory)| memory);
+        let mut offers = build::offers(runner.capability_set().as_slice());
+        build::check_singletons(&offers, &NEW_CHECKS)?;
+        let code_intelligence = build::take_first::<dyn CodeIntelligence>(&mut offers);
+        let history_maintainer = build::take_first::<dyn HistoryMaintainer>(&mut offers);
+        let session_memory = build::take_first::<dyn SessionMemory>(&mut offers);
 
         Ok(Self {
             runner,

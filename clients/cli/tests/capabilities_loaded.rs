@@ -25,7 +25,11 @@ fn permission_and_compaction_capabilities_are_discovered() {
         "the compaction capability must be discovered; got {names:?}"
     );
     assert!(
-        caps.iter().any(|c| c.history_maintainer().is_some()),
+        caps.iter().any(|c| {
+            agent::capabilities_core::Provided::of(c.as_ref())
+                .take::<dyn agent::capabilities_core::HistoryMaintainer>()
+                .is_some()
+        }),
         "a discovered capability must contribute a HistoryMaintainer"
     );
 

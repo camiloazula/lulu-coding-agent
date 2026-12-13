@@ -469,7 +469,7 @@ pub struct ToolClaim {
 }
 
 /// The plugins' claims on the canonical names, from the plugins capability
-/// ([`crate::Capability::tool_claims`]), so the agent can tell who owns a
+/// ([`crate::Capability::provide`]), so the agent can tell who owns a
 /// name and switch it without depending on that crate.
 pub trait ToolClaims: Send + Sync {
     /// Every installed plugin whose hooks declare an alias, for each name it

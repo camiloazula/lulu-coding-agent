@@ -271,8 +271,8 @@ impl capabilities_core::Capability for FoldsCap {
         "test-folds"
     }
 
-    fn history_maintainer(&self) -> Option<Arc<dyn capabilities_core::HistoryMaintainer>> {
-        Some(Arc::new(Folds))
+    fn provide(&self, out: &mut capabilities_core::Provided) {
+        out.provide::<dyn capabilities_core::HistoryMaintainer>(Arc::new(Folds));
     }
 }
 

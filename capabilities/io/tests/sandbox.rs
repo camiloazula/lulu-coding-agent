@@ -15,7 +15,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use capabilities_core::{Capability, CapabilityContext, SessionState};
+use capabilities_core::{Capability, CapabilityContext, Provided, SessionState, Shell};
 use capability_io::sandbox::{self, Support};
 use capability_io::LocalIo;
 use serde_json::Value;
@@ -56,9 +56,8 @@ impl Session {
     }
 
     async fn run_for(&self, command: &str, seconds: u32) -> Value {
-        let answer = self
-            .io
-            .shell()
+        let answer = Provided::of(&self.io)
+            .take::<dyn Shell>()
             .unwrap()
             .run(&self.ctx, command, seconds)
             .await;

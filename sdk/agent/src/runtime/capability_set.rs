@@ -10,8 +10,8 @@ use std::{fmt, future::Future, sync::Arc, time::Duration};
 
 use capabilities_core::plugin_wire::SessionSource;
 use capabilities_core::{
-    Capability, CapabilityContext, LiveSetting, OutputVerdict, RequestEdit, SlashCommandSpec,
-    SlashOutcome, StatusRow, ToolGate,
+    Capability, CapabilityContext, LiveSetting, OutputVerdict, Provided, RequestEdit, Shell,
+    SlashCommandSpec, SlashOutcome, StatusRow, ToolGate, WorkingSet,
 };
 
 use super::hook_guard::{
@@ -597,18 +597,18 @@ impl CapabilitySet {
         shutdown_all(retired.cloned(), boundary, CAPABILITY_LIFECYCLE_TIMEOUT).await;
     }
 
-    /// The first loaded capability's [`Capability::working_set`]: the record
-    /// of the files this session's tools wrote.
+    /// The working set the first loaded capability offers: the record of the
+    /// files this session's tools wrote.
     #[must_use]
-    pub fn working_set(&self) -> Option<Arc<dyn capabilities_core::WorkingSet>> {
-        self.caps.iter().find_map(|cap| cap.working_set())
+    pub fn working_set(&self) -> Option<Arc<dyn WorkingSet>> {
+        Provided::first::<dyn WorkingSet>(self.caps.iter())
     }
 
-    /// The first loaded capability's [`Capability::shell`]: the shell a frontend
+    /// The shell the first loaded capability offers: the shell a frontend
     /// runs one command in.
     #[must_use]
-    pub fn shell(&self) -> Option<Arc<dyn capabilities_core::Shell>> {
-        self.caps.iter().find_map(|cap| cap.shell())
+    pub fn shell(&self) -> Option<Arc<dyn Shell>> {
+        Provided::first::<dyn Shell>(self.caps.iter())
     }
 
     /// [`Capability::status_rows`] in registration order, concatenated. A

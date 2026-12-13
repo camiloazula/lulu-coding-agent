@@ -17,7 +17,8 @@ use std::path::PathBuf;
 
 use capabilities_core::{
     capability_statuses, owner_of, CanonicalTool, Capability, CapabilityGroup, CapabilityKind,
-    CapabilitySetting, CapabilitySettingKind, CapabilityStatus, ClaimState, Registry, ToolClaims,
+    CapabilitySetting, CapabilitySettingKind, CapabilityStatus, ClaimState, Provided, Registry,
+    ToolClaims,
 };
 use config::Config;
 
@@ -535,9 +536,11 @@ pub const PLUGIN_MEMBER: &str = "plugin:";
 /// The plugins' claims on the canonical names, from the capability that
 /// keeps them (the plugins capability), when the registry holds one.
 fn tool_claims(cfg: &Config, registry: &Registry) -> Option<Arc<dyn ToolClaims>> {
-    capability_statuses(cfg, registry)
-        .iter()
-        .find_map(|status| status.capability().tool_claims())
+    Provided::first::<dyn ToolClaims>(
+        capability_statuses(cfg, registry)
+            .iter()
+            .map(CapabilityStatus::capability),
+    )
 }
 
 /// The choices of `/websearch` (Settings › Integrations › Web search) for a

@@ -6,8 +6,8 @@ use std::path::PathBuf;
 
 use capabilities_core::{
     ChangeEvent, ChangedFile, FileSides, PluginMcpServer, PluginMcpServers, PluginSkillRoot,
-    PluginSkillRoots, RecoverPoisonedLock, RevertPlan, Shell, ToolClaim, ToolClaims, WorkingSet,
-    WorkingSetError,
+    PluginSkillRoots, Provided, RecoverPoisonedLock, RevertPlan, Shell, ToolClaim, ToolClaims,
+    WorkingSet, WorkingSetError, WorkspaceDirs,
 };
 
 use super::*;
@@ -191,10 +191,6 @@ impl Offers {
             handles: handles.clone(),
         })
     }
-
-    fn offered<T: Clone>(&self, resource: &str, handle: &T) -> Option<T> {
-        self.offers.contains(&resource).then(|| handle.clone())
-    }
 }
 
 impl Capability for Offers {
@@ -202,40 +198,32 @@ impl Capability for Offers {
         self.name
     }
 
-    fn workspace_dirs(&self) -> Option<Vec<PathBuf>> {
-        self.offered("workspace_dirs", &self.handles.workspace_dirs)
-    }
-
-    fn code_intelligence(&self) -> Option<Arc<dyn CodeIntelligence>> {
-        self.offered("code_intelligence", &self.handles.code_intelligence)
-    }
-
-    fn history_maintainer(&self) -> Option<Arc<dyn HistoryMaintainer>> {
-        self.offered("history_maintainer", &self.handles.history_maintainer)
-    }
-
-    fn plugin_skill_roots(&self) -> Option<Arc<dyn PluginSkillRoots>> {
-        self.offered("plugin_skill_roots", &self.handles.plugin_skill_roots)
-    }
-
-    fn plugin_mcp_servers(&self) -> Option<Arc<dyn PluginMcpServers>> {
-        self.offered("plugin_mcp_servers", &self.handles.plugin_mcp_servers)
-    }
-
-    fn session_memory(&self) -> Option<Arc<dyn SessionMemory>> {
-        self.offered("session_memory", &self.handles.session_memory)
-    }
-
-    fn working_set(&self) -> Option<Arc<dyn WorkingSet>> {
-        self.offered("working_set", &self.handles.working_set)
-    }
-
-    fn shell(&self) -> Option<Arc<dyn Shell>> {
-        self.offered("shell", &self.handles.shell)
-    }
-
-    fn tool_claims(&self) -> Option<Arc<dyn ToolClaims>> {
-        self.offered("tool_claims", &self.handles.tool_claims)
+    fn provide(&self, out: &mut Provided) {
+        let handles = &self.handles;
+        for resource in &self.offers {
+            match *resource {
+                "workspace_dirs" => out.provide::<WorkspaceDirs>(handles.workspace_dirs.clone()),
+                "code_intelligence" => {
+                    out.provide::<dyn CodeIntelligence>(handles.code_intelligence.clone());
+                }
+                "history_maintainer" => {
+                    out.provide::<dyn HistoryMaintainer>(handles.history_maintainer.clone());
+                }
+                "plugin_skill_roots" => {
+                    out.provide::<dyn PluginSkillRoots>(handles.plugin_skill_roots.clone());
+                }
+                "plugin_mcp_servers" => {
+                    out.provide::<dyn PluginMcpServers>(handles.plugin_mcp_servers.clone());
+                }
+                "session_memory" => {
+                    out.provide::<dyn SessionMemory>(handles.session_memory.clone());
+                }
+                "working_set" => out.provide::<dyn WorkingSet>(handles.working_set.clone()),
+                "shell" => out.provide::<dyn Shell>(handles.shell.clone()),
+                "tool_claims" => out.provide::<dyn ToolClaims>(handles.tool_claims.clone()),
+                other => panic!("no resource is named {other}"),
+            }
+        }
     }
 }
 

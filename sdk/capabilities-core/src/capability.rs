@@ -2,16 +2,13 @@
 
 use crate::lifecycle::{SessionEndReason, SessionSource};
 use crate::{
-    CapabilityContext, CapabilityResources, CodeIntelligence, HistoryMaintainer, LiveSetting,
-    OutputVerdict, PluginMcpServers, PluginSkillRoots, RequestEdit, SessionMemory, Shell, SlashCmd,
-    SlashCommandSpec, SlashOutcome, StatusRow, ToolGate, WorkingSet,
+    CapabilityContext, CapabilityResources, LiveSetting, OutputVerdict, Provided, RequestEdit,
+    SlashCmd, SlashCommandSpec, SlashOutcome, StatusRow, ToolGate,
 };
 use async_trait::async_trait;
 use config::Config;
 use model::Tool;
 use serde_json::Value;
-use std::path::PathBuf;
-use std::sync::Arc;
 
 /// A step of the agent's workflow, the place in the system prompt where a
 /// capability's guidance about its tools goes: the step in which the model
@@ -526,69 +523,14 @@ pub trait Capability: Send + Sync + 'static {
         Vec::new()
     }
 
-    /// Workspace roots this capability anchors, when it is the active
-    /// sandbox-style backend. Bundle assembly rejects more than one loaded
-    /// contributor, then injects the sole value into [`CapabilityResources`].
-    /// Capability constructors must remain side-effect-free because discovery
-    /// also runs for listings and rebuild candidates.
-    fn workspace_dirs(&self) -> Option<Vec<PathBuf>> {
-        None
-    }
-
-    /// Code-intelligence implementation supplied by this capability. The
-    /// active I/O backend contributes it; peer capabilities consume it through
-    /// [`Capability::bind_resources`] instead of depending on that backend's
-    /// concrete crate.
-    fn code_intelligence(&self) -> Option<Arc<dyn CodeIntelligence>> {
-        None
-    }
-
-    /// The record of the files this session's tools wrote, supplied by the
-    /// active I/O backend. A frontend asks it through
-    /// [`crate::WorkingSet`] what changed and to revert a file.
-    fn working_set(&self) -> Option<Arc<dyn WorkingSet>> {
-        None
-    }
-
-    /// The shell this capability runs commands in, supplied by the active I/O
-    /// backend. A frontend runs one command in it through [`crate::Shell`]
-    /// (the SDK asks the permission gate first, as for a `bash` call).
-    fn shell(&self) -> Option<Arc<dyn Shell>> {
-        None
-    }
-
-    /// Session memory supplied by this capability: session identity, the
-    /// transcript store, and the on-disk session layout. The memory capability
-    /// contributes it; bundle assembly rejects a second contributor, and peers
-    /// reach it through [`CapabilityResources`] or
-    /// [`SessionScope::memory`](crate::SessionScope::memory).
-    fn session_memory(&self) -> Option<Arc<dyn SessionMemory>> {
-        None
-    }
-
-    /// The skill roots the plugins add, supplied by the plugins capability.
-    /// The skills capability reads them through [`CapabilityResources`] so
-    /// neither crate depends on the other. Bundle assembly rejects a second
-    /// contributor. Default: `None`.
-    fn plugin_skill_roots(&self) -> Option<Arc<dyn PluginSkillRoots>> {
-        None
-    }
-
-    /// The MCP servers the plugins add, supplied by the plugins capability.
-    /// The MCP capability reads them through [`CapabilityResources`] so neither
-    /// crate depends on the other. Bundle assembly rejects a second
-    /// contributor. Default: `None`.
-    fn plugin_mcp_servers(&self) -> Option<Arc<dyn PluginMcpServers>> {
-        None
-    }
-
-    /// The plugins' claims on the canonical tool names, supplied by the
-    /// plugins capability: bundle assembly withholds any tool of a
-    /// canonical name no plugin owns, and `/websearch` lists and switches the claimants,
-    /// without either depending on that crate. Default: `None`.
-    fn tool_claims(&self) -> Option<Arc<dyn crate::ToolClaims>> {
-        None
-    }
+    /// Offer the resources this capability shares with its peers: each a
+    /// [`Resource`](crate::Resource), put in `out` with [`Provided::provide`].
+    /// Bundle assembly asks every loaded capability once and refuses a
+    /// resource two of them offer. The sole owner's workspace folders, code
+    /// intelligence, session memory, and plugin skill roots and MCP servers
+    /// reach every capability through [`Capability::bind_resources`]; the
+    /// agent reads the others itself. Default: nothing.
+    fn provide(&self, _out: &mut Provided) {}
 
     /// Inject typed resources collected from the complete loaded capability
     /// set. Called during bundle assembly before [`Capability::configure`].
@@ -684,8 +626,8 @@ pub trait Capability: Send + Sync + 'static {
     ///
     /// Durable compaction — rewriting the *stored* conversation — is NOT done
     /// here (edits to the working copy are discarded after the request). It goes
-    /// through the capability-owned [`Capability::history_maintainer`] API,
-    /// which rewrites the session-memory store. Keeping this hook request-only
+    /// through the capability-owned [`HistoryMaintainer`](crate::HistoryMaintainer)
+    /// resource, which rewrites the session-memory store. Keeping this hook request-only
     /// is also what makes a dry run (e.g. `/context`) safe. Default: no-op.
     async fn before_request(&self, _ctx: &CapabilityContext, _edit: &mut RequestEdit<'_>) {}
 
@@ -790,19 +732,6 @@ pub trait Capability: Send + Sync + 'static {
     /// lets the answer stand). A structured answer never reaches it. Default:
     /// no note.
     async fn finish_note(&self, _ctx: &CapabilityContext, _answer: &str) -> Option<String> {
-        None
-    }
-
-    /// Contribute a [`HistoryMaintainer`] that rewrites the durable
-    /// conversation in the session-memory store when it grows too long — a
-    /// typed-resource contributor, exactly parallel to
-    /// [`Capability::workspace_dirs`]. The bundle rejects more than one loaded
-    /// contributor, and the agent triggers the sole value at safe lifecycle
-    /// points (manual `/compact`, and after a settled turn). All compaction
-    /// policy — the auto-threshold, result acceptance, failure wording, and
-    /// no-op behavior — and the store read-modify-write live in the
-    /// maintainer, not the agent. Default: `None`.
-    fn history_maintainer(&self) -> Option<Arc<dyn HistoryMaintainer>> {
         None
     }
 

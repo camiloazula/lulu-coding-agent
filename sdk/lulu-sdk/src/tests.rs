@@ -194,7 +194,11 @@ fn a_shared_io_wins_over_the_entrys_own() {
             .find(|capability| capability.name() == "io-local")
             .expect("io is registered");
         assert!(Arc::ptr_eq(&handed, &io));
-        assert_eq!(handed.workspace_dirs(), Some(folders.clone()));
+        assert_eq!(
+            agent::capabilities_core::Provided::of(handed.as_ref())
+                .take::<agent::capabilities_core::WorkspaceDirs>(),
+            Some(folders.clone())
+        );
     }
 }
 
