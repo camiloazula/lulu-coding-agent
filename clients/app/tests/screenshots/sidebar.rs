@@ -104,15 +104,10 @@ fn states(cx: &mut HeadlessAppContext, width: f32) -> Rig {
     rig
 }
 
-/// The two boards of the sidebar: the full one at 1440 px
-/// ([`design_board`]) and, in a window too narrow for it beside the session
-/// (900 px), the same sidebar floating over the session, opened from the
-/// strip's toggle.
-pub(crate) fn boards(mut cx: HeadlessAppContext, out: &Path, dark: bool, narrow: bool) {
-    if !narrow {
-        design_board(cx, out, dark);
-        return;
-    }
+/// The sidebar's second board: in a window too narrow for it beside the
+/// session (900 px), the sidebar of [`design_board`] floating over the
+/// session, opened from the strip's toggle.
+pub(crate) fn floating_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
@@ -279,7 +274,7 @@ pub(crate) fn design_rig(cx: &mut HeadlessAppContext) -> Rig {
 /// menu open on Delete…, both panel toggles in the window's corners and the
 /// review pane's tooltip showing.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-fn design_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+pub(crate) fn design_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }

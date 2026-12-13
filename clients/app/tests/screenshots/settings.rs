@@ -884,7 +884,8 @@ pub(crate) fn effort_and_thinking_are_two_rows(mut cx: HeadlessAppContext, out: 
 
 /// Every check of this window but its board, in one go (`cargo test -p lulu-app --test
 /// screenshots -- settings`).
-pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, out: &Path) {
+pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
+    let out = &super::golden::out_dir();
     a_key_saved_in_the_window_is_the_key_the_tui_finds(context());
     a_secrets_eye_shows_what_was_typed_until_the_box_is_left(context());
     a_project_that_moves_the_address_shows_the_same_words(context());
@@ -896,7 +897,6 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, out: &Path) {
     a_key_job_finishes_when_its_sheet_closes(context());
     pressing_create_saves_the_field_being_typed(context());
     the_editor_is_saved(context());
-    super::appearance::run(&context);
     the_log_level_is_a_select(context());
     a_switch_row_has_no_word_and_names_itself(context());
     effort_and_thinking_are_two_rows(context(), out);

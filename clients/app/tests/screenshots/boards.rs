@@ -732,7 +732,16 @@ pub(crate) fn answer_beats() -> Vec<Beat> {
 }
 
 /// The Done board: the finished turn, its footer saying `2 files changed`.
-pub(crate) fn done_board(mut cx: HeadlessAppContext, out: &Path, dark: bool, diff_inline: bool) {
+pub(crate) fn done_board(cx: HeadlessAppContext, out: &Path, dark: bool) {
+    done_with(cx, out, dark, false);
+}
+
+/// The Done board with its diff inline (`app-done-diff`), the Light board.
+pub(crate) fn done_board_inline(cx: HeadlessAppContext, out: &Path, dark: bool) {
+    done_with(cx, out, dark, true);
+}
+
+fn done_with(mut cx: HeadlessAppContext, out: &Path, dark: bool, diff_inline: bool) {
     let board = if diff_inline {
         "app-done-diff"
     } else {

@@ -257,7 +257,8 @@ fn hangs_over(window: &gpui_kit::Window, fact: &'static str) {
 /// The Model popover board: the tray's model pressed, the switcher over it
 /// as a menu: the search field, the server in use's models as a plain list,
 /// the one in use ticked in the accent, the pointer over another.
-pub(crate) fn model_popover(mut cx: HeadlessAppContext, out: &Path, dark: bool, name: &str) {
+pub(crate) fn model_popover(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    let name = &super::golden::named("app-model-popover", dark);
     let config = board_config();
     let model = config.model.clone();
     let facts = Facts::new(config, model);
@@ -314,7 +315,8 @@ pub(crate) fn model_popover(mut cx: HeadlessAppContext, out: &Path, dark: bool, 
 /// tray's provider is `err` with the alert icon; the provider menu over it
 /// ticks it, marks it and Groq (whose key is not used) the same way, and
 /// ends with the way to Providers in Settings.
-pub(crate) fn provider_popover(mut cx: HeadlessAppContext, out: &Path, dark: bool, name: &str) {
+pub(crate) fn provider_popover(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    let name = &super::golden::named("app-provider-popover", dark);
     let config = board_config();
     let model = config.model.clone();
     let facts = Facts::new(config, model);
@@ -389,7 +391,8 @@ fn effort_config() -> agent::Config {
 /// The Effort board: the tray's reasoning pressed. The brain before `Low` in
 /// the tray, and a menu over it of the levels the server takes, by their
 /// titles, `Low` ticked; no title, filter, detail line or keys row.
-pub(crate) fn effort_popover(mut cx: HeadlessAppContext, out: &Path, dark: bool, name: &str) {
+pub(crate) fn effort_popover(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    let name = &super::golden::named("app-effort-popover", dark);
     let config = effort_config();
     let model = config.model.clone();
     let facts = Facts::new(config, model);

@@ -1877,7 +1877,6 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     answers_reach_the_agent(context());
     a_held_call_is_a_notice_not_a_failure(context());
     the_composers_stop_ends_a_running_turn_in_both_views(context());
-    the_trace_plane_hears_esc_and_leaves_the_question_its_keys(context());
     shell_runs_go_with_the_next_message(context());
     a_shell_command_runs_in_the_sessions_own_folder(context());
     stop_stops_a_running_command(context());

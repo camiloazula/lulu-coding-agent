@@ -2417,12 +2417,10 @@ pub(crate) fn skills_run(context: impl Fn() -> HeadlessAppContext) {
     a_crowded_skills_page_keeps_its_folders_apart(context());
 }
 
-pub(crate) fn run(context: impl Fn() -> HeadlessAppContext, _out: &Path) {
+pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
     mcp_reads_a_plugins_servers_by_the_name_the_model_is_shown(context());
-    the_add_menus_plugins_reach_the_file_and_settings(context());
     the_corner_opens_settings_and_help(context());
     skills_are_managed_in_settings(context());
-    skills_run(&context);
     plugins_are_managed_in_settings(context());
     a_crowded_plugins_page_keeps_its_lines_apart(context());
     an_empty_plugins_page_points_at_the_registry(context());
