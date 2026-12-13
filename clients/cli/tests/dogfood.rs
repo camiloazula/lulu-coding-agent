@@ -1,7 +1,8 @@
 //! The dogfood gate: lulu, running the configured model on
 //! this repository, answers "which crates keep a long conversation within the
-//! model's context window" by naming both the context budget in
-//! `capabilities-core` and the compaction capability.
+//! model's context window" by naming both the context budget's crate
+//! (`context-store`, or `capabilities-core`, which re-exports it) and the
+//! compaction capability.
 //!
 //! It needs a model, so it is `#[ignore]`d and runs by hand; its output goes
 //! in the pull request, not in CI:
@@ -28,12 +29,19 @@ use std::process::Command;
 const QUESTION: &str = "which crates keep a long conversation within the model's context window";
 
 /// What an answer is missing to pass, empty when it passes. Case-insensitive;
-/// the budget's crate may be written with a hyphen or an underscore.
+/// the budget's crate may be named as `context-store`, where it lives, or as
+/// `capabilities-core`, which re-exports it, with a hyphen or an underscore.
 fn missing_from(answer: &str) -> Vec<&'static str> {
     let lower = answer.to_lowercase();
     let mut missing = Vec::new();
-    if !lower.contains("capabilities-core") && !lower.contains("capabilities_core") {
-        missing.push("capabilities-core");
+    let budget_crates = [
+        "context-store",
+        "context_store",
+        "capabilities-core",
+        "capabilities_core",
+    ];
+    if !budget_crates.iter().any(|name| lower.contains(name)) {
+        missing.push("context-store");
     }
     if !lower.contains("compaction") {
         missing.push("compaction");
@@ -94,12 +102,18 @@ fn dogfood() {
 fn an_answer_passes_only_when_it_names_both_crates() {
     assert!(missing_from("The budget lives in `capabilities-core`; see compaction.").is_empty());
     assert!(missing_from("CAPABILITIES_CORE and the Compaction capability").is_empty());
+    assert!(missing_from("The budget lives in `context-store`; see compaction.").is_empty());
+    assert!(missing_from("CONTEXT_STORE and the Compaction capability").is_empty());
     assert_eq!(
         missing_from("capability-memory owns sessions"),
-        ["capabilities-core", "compaction"]
+        ["context-store", "compaction"]
     );
     assert_eq!(
         missing_from("capabilities-core holds the budget"),
+        ["compaction"]
+    );
+    assert_eq!(
+        missing_from("context-store holds the budget"),
         ["compaction"]
     );
 }

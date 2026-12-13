@@ -96,6 +96,7 @@ members = [
     "sdk/model",
     "sdk/providers",
     "sdk/capabilities-core",
+    "sdk/context-store",
     "sdk/shell-jobs",
     "sdk/workspace-files",
     "sdk/session-state",

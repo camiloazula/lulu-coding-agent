@@ -3,7 +3,7 @@
 //! lives on disk.
 //!
 //! One capability contributes the [`SessionMemory`] implementation (see
-//! [`crate::Capability::provide`]); the bundle rejects a second
+//! `Capability::provide`); the bundle rejects a second
 //! contributor. Everything else that touches a session's files — the agent's
 //! spill writer, the events journal, grounding's spill checks, the agent's
 //! deliverable spill, and the frontends' session pickers — reaches them through
