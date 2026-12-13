@@ -635,7 +635,6 @@ impl RecordingCap {
     }
 }
 
-#[async_trait::async_trait]
 impl Capability for RecordingCap {
     #[expect(
         clippy::unnecessary_literal_bound,

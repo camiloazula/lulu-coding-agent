@@ -292,7 +292,6 @@ async fn a_hard_refusal_wins_over_a_hold_for_a_read() {
     struct WaitsForARead;
     struct Refuses;
 
-    #[async_trait::async_trait]
     impl Capability for WaitsForARead {
         fn name(&self) -> &'static str {
             "waits-for-a-read"
@@ -322,7 +321,6 @@ async fn a_hard_refusal_wins_over_a_hold_for_a_read() {
         }
     }
 
-    #[async_trait::async_trait]
     impl Capability for Refuses {
         fn name(&self) -> &'static str {
             "refuses"

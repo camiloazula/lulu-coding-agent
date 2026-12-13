@@ -3,9 +3,9 @@
 //!
 //! The page `docs/design/plugins.md` is the spec; these types are what it
 //! describes, and their derived JSON Schemas under `golden/plugin_wire/` are
-//! the plugin API. A hook has exactly the power of the in-tree `Capability`
-//! hook of the same name: the reply types can say only what [`RequestEdit`],
-//! [`ToolGate`] and [`OutputVerdict`] can. `allow` and `defer` are not
+//! the plugin API. A hook has exactly the power of the in-tree hook (its hook
+//! trait's method) of the same name: the reply types can say only what
+//! [`RequestEdit`], [`ToolGate`] and [`OutputVerdict`] can. `allow` and `defer` are not
 //! representable, so a plugin can make a call stricter and never grant it.
 //!
 //! Every input and every reply carries `protocol` ([`Protocol`], `1`). Replies refuse unknown fields and their enums are closed.
@@ -112,8 +112,8 @@ impl JsonSchema for JsonRpc {
 // Hook points and methods
 // ---------------------------------------------------------------------------
 
-/// A point in a turn where a plugin's hook runs: the `Capability` trait's
-/// hooks, less the interactive phase, which no plugin takes part in.
+/// A point in a turn where a plugin's hook runs: the in-tree hooks, less
+/// the interactive phase, which no plugin takes part in.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
 )]

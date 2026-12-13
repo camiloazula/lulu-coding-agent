@@ -1,7 +1,7 @@
 //! Plugins: Agent Plugins 1.0.0 folders of skills, MCP servers and hooks that
 //! run as commands. This crate finds them, validates each by the failure
 //! ladder of `docs/design/plugins.md`, reports them, and runs the hooks of the
-//! ones that are on and trusted as the `Capability` hooks. Discovery never
+//! ones that are on and trusted as hook-trait hooks. Discovery never
 //! starts a process; a hook does, through [`runner`].
 
 use std::sync::Arc;

@@ -33,7 +33,6 @@ use super::shown::{
 use super::spill_evidence::{read_excerpt_evidence, shell_output_evidence};
 use super::{truncate, GroundingCapability, MAX_LISTED_READS, MAX_TARGET_LEN};
 
-#[async_trait]
 impl Capability for GroundingCapability {
     fn name(&self) -> &'static str {
         "grounding"

@@ -150,7 +150,6 @@ impl PermissionCapability {
     }
 }
 
-#[async_trait]
 impl Capability for PermissionCapability {
     fn name(&self) -> &'static str {
         "permission"

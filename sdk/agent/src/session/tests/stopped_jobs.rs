@@ -24,7 +24,6 @@ struct HoldsTeardown {
     release: Arc<Notify>,
 }
 
-#[async_trait::async_trait]
 impl Capability for HoldsTeardown {
     fn name(&self) -> &'static str {
         "holds-teardown"

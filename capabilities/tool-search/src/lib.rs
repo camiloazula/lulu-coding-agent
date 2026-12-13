@@ -97,7 +97,6 @@ pub fn register() -> Arc<dyn Capability> {
     Arc::new(ToolSearchCapability)
 }
 
-#[async_trait]
 impl Capability for ToolSearchCapability {
     fn name(&self) -> &'static str {
         "tool-search"

@@ -113,7 +113,6 @@ impl MemoryCapability {
     }
 }
 
-#[async_trait]
 impl Capability for MemoryCapability {
     /// The one exception to "skip hidden files": a path under the folder this
     /// backend keeps session state in, when one of lulu's own notes (a

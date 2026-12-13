@@ -3,7 +3,6 @@ use capabilities_core::RequestHooks;
 
 struct SecretInjectingCap;
 
-#[async_trait::async_trait]
 impl Capability for SecretInjectingCap {
     fn name(&self) -> &'static str {
         "secret-injecting-cap"
@@ -31,7 +30,6 @@ impl RequestHooks for SecretInjectingCap {
 
 struct DropToolResultCap;
 
-#[async_trait::async_trait]
 impl Capability for DropToolResultCap {
     fn name(&self) -> &'static str {
         "drop-tool-result-cap"

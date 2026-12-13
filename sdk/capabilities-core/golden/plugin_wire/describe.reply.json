@@ -1,7 +1,7 @@
 {
   "$defs": {
     "HookPoint": {
-      "description": "A point in a turn where a plugin's hook runs: the `Capability` trait's\nhooks, less the interactive phase, which no plugin takes part in.",
+      "description": "A point in a turn where a plugin's hook runs: the in-tree hooks, less\nthe interactive phase, which no plugin takes part in.",
       "enum": [
         "before_turn",
         "before_request",

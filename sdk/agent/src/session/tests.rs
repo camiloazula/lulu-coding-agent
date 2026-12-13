@@ -111,7 +111,6 @@ struct ResetCountingCap {
     resets: Arc<std::sync::atomic::AtomicUsize>,
 }
 
-#[async_trait::async_trait]
 impl capabilities_core::Capability for ResetCountingCap {
     fn name(&self) -> &'static str {
         "reset-counting"
@@ -137,7 +136,6 @@ struct ShutdownCountingCap {
     shutdowns: Arc<std::sync::atomic::AtomicUsize>,
 }
 
-#[async_trait::async_trait]
 impl capabilities_core::Capability for ShutdownCountingCap {
     fn name(&self) -> &'static str {
         "shutdown-counting"

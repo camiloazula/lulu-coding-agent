@@ -604,7 +604,6 @@ type SeenArgs = Arc<HookMutex<Vec<(String, serde_json::Value)>>>;
 /// A pure gate that records the arguments each call shows it, by call id.
 struct ArgsSeenGate(SeenArgs);
 
-#[async_trait::async_trait]
 impl Capability for ArgsSeenGate {
     fn name(&self) -> &'static str {
         "args-seen"

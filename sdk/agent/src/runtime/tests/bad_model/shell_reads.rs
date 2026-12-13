@@ -251,7 +251,6 @@ async fn a_rerouted_read_is_the_read_tool_and_a_read_beyond_the_workspace_is_not
 /// (a plugin's `matcher: "bash"`): the harness leaves the call as made.
 struct GuardsBashLines;
 
-#[async_trait::async_trait]
 impl Capability for GuardsBashLines {
     fn name(&self) -> &'static str {
         "guards-bash-lines"
@@ -276,7 +275,6 @@ impl ToolGates for GuardsBashLines {
 /// plugin's `drop_tools` does.
 struct DropsRead;
 
-#[async_trait::async_trait]
 impl Capability for DropsRead {
     fn name(&self) -> &'static str {
         "drops-read"
@@ -384,7 +382,6 @@ async fn find_exec_cat_through_the_loop_returns_the_listing_not_the_files() {
 /// A capability that asks about every `read`, so the call is deferred.
 struct AsksAboutReads;
 
-#[async_trait::async_trait]
 impl Capability for AsksAboutReads {
     fn name(&self) -> &'static str {
         "asks-about-reads"

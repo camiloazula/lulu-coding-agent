@@ -366,7 +366,6 @@ async fn a_successful_mutation_resets_the_repeat_guard() {
     use std::sync::atomic::{AtomicU32, Ordering};
 
     struct AllowAll;
-    #[async_trait::async_trait]
     impl Capability for AllowAll {
         fn name(&self) -> &'static str {
             "allow-all"

@@ -44,7 +44,6 @@ pub struct WorkspaceContextCapability {
     pub(crate) state: Arc<WorkspaceContextState>,
 }
 
-#[async_trait]
 impl Capability for WorkspaceContextCapability {
     fn name(&self) -> &'static str {
         "workspace-context"

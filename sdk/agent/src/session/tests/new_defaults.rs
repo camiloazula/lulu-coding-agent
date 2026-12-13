@@ -87,7 +87,6 @@ impl LateToolsCap {
     }
 }
 
-#[async_trait::async_trait]
 impl capabilities_core::Capability for LateToolsCap {
     fn name(&self) -> &'static str {
         "late-tools"

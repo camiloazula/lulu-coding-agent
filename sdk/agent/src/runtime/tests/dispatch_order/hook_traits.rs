@@ -1,6 +1,6 @@
-//! Dispatch tests of the hook traits: a capability that names a trait in `hooks()` is asked
-//! through it and never through the `Capability` method; one that names none is asked as before;
-//! a `hooks()` that panics is that hook's panic, held to its fail-safe value.
+//! Dispatch tests of the hook traits: a capability is asked through each trait its `hooks()`
+//! names, in registration order with the others; a `hooks()` that panics is that hook's panic,
+//! held to its fail-safe value; a trait named with its defaults answers as one not named.
 
 use super::*;
 use capabilities_core::{
@@ -23,7 +23,6 @@ impl TraitCap {
     }
 }
 
-#[async_trait::async_trait]
 impl Capability for TraitCap {
     fn name(&self) -> &'static str {
         "traits"
@@ -164,9 +163,9 @@ impl Capability for PanicHooks {
     }
 }
 
-/// A set of `first`, then `OrderCap` `"old"`, which names no trait.
+/// A set of `first`, then `OrderCap` `"order"`.
 fn set_of(first: Arc<dyn Capability>, log: &Log) -> CapabilitySet {
-    CapabilitySet::from(vec![first, OrderCap::arc("old", log)])
+    CapabilitySet::from(vec![first, OrderCap::arc("order", log)])
 }
 
 fn taken(log: &Log) -> Vec<String> {
@@ -174,7 +173,7 @@ fn taken(log: &Log) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn a_named_trait_is_asked_and_a_capability_naming_none_is_asked_as_before() {
+async fn each_named_trait_is_asked_in_registration_order() {
     let log: Log = Arc::default();
     let set = set_of(Arc::new(TraitCap { log: log.clone() }), &log);
     let ctx = CapabilityContext::detached();
@@ -193,30 +192,30 @@ async fn a_named_trait_is_asked_and_a_capability_naming_none_is_asked_as_before(
     );
     let mut answer = "done".to_string();
     set.after_finish(&ctx, &mut answer).await;
-    assert_eq!(answer, "done [traits] [old]");
+    assert_eq!(answer, "done [traits] [order]");
     assert_eq!(
         set.finish_notes(&ctx, &answer).await,
-        ["noted", "old saw done [traits] [old]"]
+        ["noted", "order saw done [traits] [order]"]
     );
     set.after_turn(&ctx, "after_turn").await;
     assert_eq!(
         taken(&log),
         [
             "traits:before_turn",
-            "old:before_turn",
+            "order:before_turn",
             "traits:before_tool",
-            "old:before_tool",
+            "order:before_tool",
             "traits:before_tool_interactive",
             "traits:before_tool_egress",
             "traits:after_tool",
-            "old:after_tool",
+            "order:after_tool",
             "traits:tool_hooks_skip",
             "traits:before_finish",
             "traits:after_finish",
-            "old:after_finish",
+            "order:after_finish",
             "traits:finish_note",
-            "old:finish_note",
-            "old:after_turn",
+            "order:finish_note",
+            "order:after_turn",
             "traits:after_turn",
         ]
     );
@@ -249,7 +248,7 @@ async fn a_named_request_hook_edits_the_request_before_the_next_capability() {
         .system_prompt("sys")
         .capabilities(vec![
             Arc::new(TraitCap { log: log.clone() }) as Arc<dyn Capability>,
-            OrderCap::arc("old", &log),
+            OrderCap::arc("order", &log),
         ])
         .build()
         .expect("test agent has a model");
@@ -257,8 +256,11 @@ async fn a_named_request_hook_edits_the_request_before_the_next_capability() {
         .preview_request(&CapabilityContext::detached(), &[])
         .await;
     let system = preview.first().expect("a system message").text_content();
-    assert!(system.ends_with("[traits] [old]"), "got {system:?}");
-    assert_eq!(taken(&log), ["traits:before_request", "old:before_request"]);
+    assert!(system.ends_with("[traits] [order]"), "got {system:?}");
+    assert_eq!(
+        taken(&log),
+        ["traits:before_request", "order:before_request"]
+    );
 }
 
 #[tokio::test]
@@ -287,10 +289,10 @@ async fn a_panicking_hooks_is_each_hooks_panic_and_not_the_runs() {
     assert!(set.before_finish(&ctx, "done").await.is_none());
     let mut answer = "done".to_string();
     set.after_finish(&ctx, &mut answer).await;
-    assert_eq!(answer, "done [old]");
+    assert_eq!(answer, "done [order]");
     assert_eq!(
         set.finish_notes(&ctx, &answer).await,
-        ["old saw done [old]"]
+        ["order saw done [order]"]
     );
     assert!(set.slash_commands(&ctx).is_empty());
     let handled = set.handle_slash("ex", "arg", &ctx).await;
@@ -304,11 +306,11 @@ async fn a_panicking_hooks_is_each_hooks_panic_and_not_the_runs() {
     assert_eq!(
         taken(&log),
         [
-            "old:after_tool",
-            "old:before_finish",
-            "old:after_finish",
-            "old:finish_note",
-            "old:after_turn"
+            "order:after_tool",
+            "order:before_finish",
+            "order:after_finish",
+            "order:finish_note",
+            "order:after_turn"
         ],
         "the capability beside it is asked as before"
     );
@@ -322,7 +324,7 @@ async fn a_panicking_hooks_leaves_the_request_to_the_next_capability() {
         .system_prompt("sys")
         .capabilities(vec![
             Arc::new(PanicHooks) as Arc<dyn Capability>,
-            OrderCap::arc("old", &log),
+            OrderCap::arc("order", &log),
         ])
         .build()
         .expect("test agent has a model");
@@ -330,6 +332,92 @@ async fn a_panicking_hooks_leaves_the_request_to_the_next_capability() {
         .preview_request(&CapabilityContext::detached(), &[])
         .await;
     let system = preview.first().expect("a system message").text_content();
-    assert!(system.ends_with("[old]"), "got {system:?}");
-    assert_eq!(taken(&log), ["old:before_request"]);
+    assert!(system.ends_with("[order]"), "got {system:?}");
+    assert_eq!(taken(&log), ["order:before_request"]);
+}
+
+/// A capability that names no hook trait.
+struct NoHooks;
+
+impl Capability for NoHooks {
+    fn name(&self) -> &'static str {
+        "plain"
+    }
+}
+
+/// A capability that names all seven hook traits and overrides none of
+/// their methods, under the same name as [`NoHooks`].
+struct DefaultHooks;
+
+impl Capability for DefaultHooks {
+    fn name(&self) -> &'static str {
+        "plain"
+    }
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            turn: Some(self),
+            request: Some(self),
+            gates: Some(self),
+            results: Some(self),
+            finish: Some(self),
+            slash: Some(self),
+            lifecycle: Some(self),
+        }
+    }
+}
+
+impl TurnHooks for DefaultHooks {}
+impl RequestHooks for DefaultHooks {}
+impl ToolGates for DefaultHooks {}
+impl ToolResultHooks for DefaultHooks {}
+impl FinishHooks for DefaultHooks {}
+impl SlashCommands for DefaultHooks {}
+impl Lifecycle for DefaultHooks {}
+
+/// What a set of `cap` alone answers from each of its dispatches, as text.
+async fn answers(cap: Arc<dyn Capability>) -> Vec<String> {
+    let set = CapabilitySet::from(vec![cap.clone()]);
+    let ctx = CapabilityContext::detached();
+    let mut answers = vec![
+        format!("{:?}", set.before_turn(&ctx).await),
+        format!("{:?}", gate(&set, true).await),
+        format!("{:?}", gate(&set, false).await),
+    ];
+    let mut result = "out".to_string();
+    set.after_tool(&ctx, "do_it", &serde_json::json!({}), &mut result)
+        .await;
+    answers.push(result);
+    answers.push(format!(
+        "{:?}",
+        set.tool_hooks_skip(&ctx, "bash", "read").await
+    ));
+    answers.push(format!("{:?}", set.before_finish(&ctx, "done").await));
+    let mut answer = "done".to_string();
+    set.after_finish(&ctx, &mut answer).await;
+    answers.push(format!("{:?}", set.finish_notes(&ctx, &answer).await));
+    answers.push(answer);
+    set.after_turn(&ctx, "after_turn").await;
+    answers.push(format!("{:?}", set.slash_commands(&ctx)));
+    answers.push(format!("{:?}", set.handle_slash("ex", "arg", &ctx).await));
+    set.reset_session(SessionSource::New).await;
+    set.shutdown(ShutdownBoundary::AgentShutdown).await;
+    let agent = Runner::<CapabilityContext, String>::builder()
+        .model_arc(Arc::new(ScriptedModel::new(vec![text_turn("done")])))
+        .system_prompt("sys")
+        .capabilities(vec![cap])
+        .build()
+        .expect("test agent has a model");
+    let preview = agent.preview_request(&ctx, &[Message::user("hello")]).await;
+    answers.push(format!("{preview:?}"));
+    answers
+}
+
+/// The dispatcher's answer for a group `hooks()` leaves `None` is the
+/// group's trait default: naming every trait and overriding nothing changes
+/// no answer.
+#[tokio::test]
+async fn naming_every_trait_with_its_defaults_answers_as_naming_none() {
+    let named = answers(Arc::new(DefaultHooks)).await;
+    assert_eq!(named, answers(Arc::new(NoHooks)).await);
+    assert_eq!(named.len(), 11, "{named:?}");
 }

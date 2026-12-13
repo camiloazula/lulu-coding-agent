@@ -205,7 +205,6 @@ async fn only_a_named_rename_moves_the_effort() {
 /// rebuild fail.
 struct FailingConfigureCap;
 
-#[async_trait::async_trait]
 impl capabilities_core::Capability for FailingConfigureCap {
     fn name(&self) -> &'static str {
         "failing-configure"

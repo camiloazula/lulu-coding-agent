@@ -1,10 +1,11 @@
 //! Capability lifecycle-hook surface: the types a capability uses to
 //! participate in a turn beyond contributing static tools. The hooks
-//! themselves are methods on [`crate::Capability`]; this module defines the
-//! values they exchange with the agent run loop.
+//! themselves are the methods of the hook traits a capability names in
+//! [`crate::Hooks`]; this module defines the values they exchange with the
+//! agent run loop.
 //!
 //! The run loop fires these at fixed points in a turn, in the order and with
-//! the combining rules tabled under "Hook ordering" on [`crate::Capability`].
+//! the combining rules tabled under "Hook ordering" on [`crate::Hooks`].
 //! Each is defaulted to a no-op so existing capabilities are unaffected.
 
 use async_trait::async_trait;
@@ -101,7 +102,7 @@ impl RequestEdit<'_> {
 /// A capability's verdict on a tool call from [`crate::ToolGates::before_tool`].
 ///
 /// The run loop combines verdicts across all capabilities (phase by phase, see
-/// "Hook ordering" on [`crate::Capability`]): any [`ToolGate::Deny`]
+/// "Hook ordering" on [`crate::Hooks`]): any [`ToolGate::Deny`]
 /// short-circuits (first wins); otherwise any [`ToolGate::Allow`] authorizes the
 /// call; otherwise (all [`ToolGate::Proceed`]) a read-only tool runs and a
 /// writable tool is denied for lack of an authorizing gate (fail-safe).

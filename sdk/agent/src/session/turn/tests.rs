@@ -101,7 +101,6 @@ impl model::Model for OneCallModel {
 /// Defers every call, as a gate with no channel to the user does.
 struct DeferEverything;
 
-#[async_trait::async_trait]
 impl crate::Capability for DeferEverything {
     fn name(&self) -> &'static str {
         "defer-everything"

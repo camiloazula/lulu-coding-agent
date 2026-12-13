@@ -18,7 +18,6 @@ struct Adds {
     requests: AtomicU32,
 }
 
-#[async_trait::async_trait]
 impl Capability for Adds {
     #[expect(
         clippy::unnecessary_literal_bound,
