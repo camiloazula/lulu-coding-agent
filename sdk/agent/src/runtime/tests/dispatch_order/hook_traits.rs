@@ -9,8 +9,7 @@ use capabilities_core::{
 };
 
 /// A capability that names all seven hook traits and logs `"traits:{hook}"`
-/// from each. Its `Capability` hook methods panic: a call to one is a
-/// dispatcher that did not ask the trait, and its fail-safe value shows.
+/// from each.
 struct TraitCap {
     log: Log,
 }
@@ -23,8 +22,6 @@ impl TraitCap {
             .push(format!("traits:{hook}"));
     }
 }
-
-const OLD: &str = "a Capability hook method was asked although hooks() names its trait";
 
 #[async_trait::async_trait]
 impl Capability for TraitCap {
@@ -41,15 +38,6 @@ impl Capability for TraitCap {
             slash: Some(self),
             lifecycle: Some(self),
         }
-    }
-    async fn before_finish(&self, _ctx: &CapabilityContext, _output: &str) -> OutputVerdict {
-        panic!("{OLD}");
-    }
-    async fn after_finish(&self, _ctx: &CapabilityContext, _answer: &mut String) {
-        panic!("{OLD}");
-    }
-    async fn finish_note(&self, _ctx: &CapabilityContext, _answer: &str) -> Option<String> {
-        panic!("{OLD}");
     }
 }
 

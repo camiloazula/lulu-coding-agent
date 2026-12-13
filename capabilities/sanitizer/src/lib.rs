@@ -38,7 +38,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use capabilities_core::{
     first_shell_command, runs_inspection_program, Capability, CapabilityContext, CapabilityKind,
-    Hooks, ToolIdentity, ToolResultHooks,
+    FinishHooks, Hooks, ToolIdentity, ToolResultHooks,
 };
 use serde_json::Value;
 
@@ -62,6 +62,17 @@ impl Capability for SanitizerCapability {
         capabilities_core::CapabilityGroup::Core
     }
 
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            results: Some(self),
+            finish: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait]
+impl FinishHooks for SanitizerCapability {
     async fn after_finish(&self, _ctx: &CapabilityContext, answer: &mut String) {
         let Some((clean, cleaned)) = answer::clean_answer(answer) else {
             return;
@@ -75,13 +86,6 @@ impl Capability for SanitizerCapability {
             "cleaned the final answer"
         );
         *answer = clean;
-    }
-
-    fn hooks(&self) -> Hooks<'_> {
-        Hooks {
-            results: Some(self),
-            ..Hooks::none()
-        }
     }
 }
 

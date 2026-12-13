@@ -8,7 +8,7 @@ use super::*;
 use async_trait::async_trait;
 use capabilities_core::history::{self, HistoryEvent, HistoryKind, ReadCoverage};
 use capabilities_core::{
-    MemoryError, SessionLayout, SessionMemory, SessionMeta, SessionState, ToolGates,
+    FinishHooks, MemoryError, SessionLayout, SessionMemory, SessionMeta, SessionState, ToolGates,
     ToolResultHooks, TurnHooks,
 };
 use model::Message;

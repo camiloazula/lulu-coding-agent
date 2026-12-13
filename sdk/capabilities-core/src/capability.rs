@@ -1,8 +1,6 @@
 //! Capability contract and metadata validation.
 
-use crate::{
-    CapabilityContext, CapabilityResources, Hooks, LiveSetting, OutputVerdict, Provided, StatusRow,
-};
+use crate::{CapabilityContext, CapabilityResources, Hooks, LiveSetting, Provided, StatusRow};
 use async_trait::async_trait;
 use config::Config;
 use model::Tool;
@@ -425,9 +423,9 @@ impl std::error::Error for SettingInputError {}
 /// | [`before_tool`](crate::ToolGates::before_tool), [`before_tool_interactive`](crate::ToolGates::before_tool_interactive), [`before_tool_egress`](crate::ToolGates::before_tool_egress) | phase, then registration | all capabilities finish one phase before the next starts; the first `Deny` or `Defer` wins and stops every phase (`Defer` ends the run with the call deferred; nothing after it in the batch runs or is gated, and each later call is listed with it, except one the caller denied, which gets its refusal); `Allow` authorizes; egress runs only for read-only or authorized calls; if nobody decides, read-only runs and writable is denied; when any `before_tool` gate changed the arguments, the whole `before_tool` phase runs once more on the new ones, and a change in that second pass denies the call | `Deny` (the gate failed; the call does not run) |
 /// | [`after_tool`](crate::ToolResultHooks::after_tool) | registration | pipeline over the same result | no-op |
 /// | [`tool_hooks_skip`](crate::ToolGates::tool_hooks_skip) | registration | any `true` leaves a `bash` line that only reads a file as the model made it; asked once per such call, before it is rerouted to `read` | `true` (not rerouted) |
-/// | [`before_finish`](Self::before_finish) | registration | first `Retry` wins; later validators are not asked | `Accept` |
-/// | [`after_finish`](Self::after_finish) | registration | pipeline over the accepted text answer, after every `before_finish` | no-op |
-/// | [`finish_note`](Self::finish_note) | registration | each note is added under the accepted text answer, after every `after_finish`, as text the answer streams | no note |
+/// | [`before_finish`](crate::FinishHooks::before_finish) | registration | first `Retry` wins; later validators are not asked | `Accept` |
+/// | [`after_finish`](crate::FinishHooks::after_finish) | registration | pipeline over the accepted text answer, after every `before_finish` | no-op |
+/// | [`finish_note`](crate::FinishHooks::finish_note) | registration | each note is added under the accepted text answer, after every `after_finish`, as text the answer streams | no note |
 /// | [`after_turn`](crate::TurnHooks::after_turn) | **reverse** registration | every capability runs exactly once, on every exit path | no-op |
 /// | [`reset_session`](crate::Lifecycle::reset_session), [`shutdown`](crate::Lifecycle::shutdown) | concurrent | each bounded by a 20 s deadline; a timeout cancels that hook only; `reset_session` is told its [`SessionSource`](crate::SessionSource), `shutdown` its [`SessionEndReason`](crate::SessionEndReason) | no-op |
 /// | [`slash_commands`](crate::SlashCommands::slash_commands), [`dynamic_slash_commands`](crate::SlashCommands::dynamic_slash_commands) | registration | concatenated, every static listing before every dynamic one; also consulted to route a verb | no commands |
@@ -539,35 +537,6 @@ pub trait Capability: Send + Sync + 'static {
     // existing capability that doesn't care is unaffected. The naming is a
     // strict `before_`/`after_` convention keyed to the three nested scopes
     // (turn → request → tool), so a hook's position in the turn is unambiguous.
-
-    /// Validate the final answer before the turn is allowed to finish.
-    /// [`OutputVerdict::Retry`] sends the model back for another pass (bounded
-    /// by a per-run budget in the loop). Default: [`OutputVerdict::Accept`].
-    async fn before_finish(&self, _ctx: &CapabilityContext, _output: &str) -> OutputVerdict {
-        OutputVerdict::Accept
-    }
-
-    /// Tidy the final text answer once it is accepted: after every
-    /// [`Capability::before_finish`] (and the run loop's stall checks) has
-    /// judged the raw reply, never before. Mutate `answer` in place; what it
-    /// leaves is the run's output and the answer a session saves. It cannot
-    /// veto. A structured (`_return_output`) answer is data and never reaches
-    /// it. Default: no-op.
-    async fn after_finish(&self, _ctx: &CapabilityContext, _answer: &mut String) {}
-
-    /// A note the harness adds under the accepted text answer, in its own
-    /// words: `answer` is the answer as [`Capability::after_finish`] left it,
-    /// and what this returns goes after it, on a paragraph of its own, in the
-    /// streamed text and in the output the session saves, so the person reads
-    /// it where the answer ends. It runs after every `after_finish`, so no
-    /// tidy pass or plugin can rewrite it, and it cannot veto or change the
-    /// answer. For what the answer should not be left saying and that the
-    /// model has already been asked about (a check that bounces once and then
-    /// lets the answer stand). A structured answer never reaches it. Default:
-    /// no note.
-    async fn finish_note(&self, _ctx: &CapabilityContext, _answer: &str) -> Option<String> {
-        None
-    }
 
     /// The hook traits this capability implements ([`Hooks`]): a group it
     /// names is asked through its trait, never through the methods of that

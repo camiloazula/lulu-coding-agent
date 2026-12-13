@@ -163,7 +163,7 @@ impl ToolGate {
 }
 
 /// A capability's verdict on the final turn output from
-/// [`crate::Capability::before_finish`].
+/// [`crate::FinishHooks::before_finish`].
 #[derive(Debug, Clone)]
 pub enum OutputVerdict {
     /// Let the turn finish with this output.

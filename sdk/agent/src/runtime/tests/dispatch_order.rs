@@ -6,8 +6,8 @@
 use super::*;
 use crate::runtime::capability_set::{GateCall, GateOutcome, ShutdownBoundary};
 use capabilities_core::{
-    Hooks, RequestHooks, SessionSource, SlashCmd, SlashCommandSpec, SlashOutcome, StatusRow,
-    ToolGates, ToolResultHooks, TurnAbort, TurnHooks,
+    FinishHooks, Hooks, RequestHooks, SessionSource, SlashCmd, SlashCommandSpec, SlashOutcome,
+    StatusRow, ToolGates, ToolResultHooks, TurnAbort, TurnHooks,
 };
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::time::Duration;
@@ -52,6 +52,20 @@ impl Capability for OrderCap {
     fn name(&self) -> &str {
         self.tag
     }
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            turn: Some(self),
+            request: Some(self),
+            gates: Some(self),
+            results: Some(self),
+            finish: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl FinishHooks for OrderCap {
     async fn before_finish(&self, _ctx: &CapabilityContext, _output: &str) -> OutputVerdict {
         self.push("before_finish");
         OutputVerdict::Accept
@@ -65,15 +79,6 @@ impl Capability for OrderCap {
     async fn finish_note(&self, _ctx: &CapabilityContext, answer: &str) -> Option<String> {
         self.push("finish_note");
         Some(format!("{} saw {answer}", self.tag))
-    }
-    fn hooks(&self) -> Hooks<'_> {
-        Hooks {
-            turn: Some(self),
-            request: Some(self),
-            gates: Some(self),
-            results: Some(self),
-            ..Hooks::none()
-        }
     }
 }
 

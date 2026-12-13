@@ -2,7 +2,9 @@
 use super::*;
 use crate::hooks::render_reads;
 use async_trait::async_trait;
-use capabilities_core::{RequestEdit, RequestHooks, ToolGates, ToolResultHooks, TurnHooks};
+use capabilities_core::{
+    FinishHooks, RequestEdit, RequestHooks, ToolGates, ToolResultHooks, TurnHooks,
+};
 use serde_json::json;
 use std::time::Duration;
 

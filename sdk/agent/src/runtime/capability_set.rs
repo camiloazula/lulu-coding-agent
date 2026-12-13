@@ -60,10 +60,10 @@ pub(crate) struct BeforeTurnAbort {
 }
 
 /// A rejected final answer: the first capability whose
-/// [`Capability::before_finish`] answered `Retry`, and the feedback it sends
-/// the model, which reads it in lulu's frame (`FinishVeto::message`). The
-/// run's own check of a rewrite sends one too, named
-/// [`super::RUN_LOOP_NAME`].
+/// [`FinishHooks::before_finish`](capabilities_core::FinishHooks::before_finish)
+/// answered `Retry`, and the feedback it sends the model, which reads it in
+/// lulu's frame (`FinishVeto::message`). The run's own check of a rewrite sends
+/// one too, named [`super::RUN_LOOP_NAME`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct FinishVeto {
     pub(crate) capability: String,
@@ -446,10 +446,10 @@ impl CapabilitySet {
         }
     }
 
-    /// [`Capability::before_finish`] in registration order. The first
-    /// `Retry` wins and is returned with the name of the capability that
-    /// answered it; later validators are not asked. A panic counts as
-    /// `Accept`. `None` means accept.
+    /// [`FinishHooks::before_finish`](capabilities_core::FinishHooks::before_finish)
+    /// in registration order. The first `Retry` wins and is returned with the
+    /// name of the capability that answered it; later validators are not asked.
+    /// A panic counts as `Accept`. `None` means accept.
     pub(crate) async fn before_finish(
         &self,
         ctx: &CapabilityContext,
@@ -490,17 +490,19 @@ impl CapabilitySet {
         false
     }
 
-    /// [`Capability::after_finish`] in registration order; each capability
-    /// sees the answer as the previous one left it. A panic is a no-op.
+    /// [`FinishHooks::after_finish`](capabilities_core::FinishHooks::after_finish)
+    /// in registration order; each capability sees the answer as the previous
+    /// one left it. A panic is a no-op.
     pub(crate) async fn after_finish(&self, ctx: &CapabilityContext, answer: &mut String) {
         for cap in self.caps.iter() {
             hook_guard::after_finish(cap.as_ref(), ctx, answer).await;
         }
     }
 
-    /// [`Capability::finish_note`] in registration order: the notes the
-    /// capabilities add under `answer` (the answer after every
-    /// `after_finish`), the empty ones left out. A panic is no note.
+    /// [`FinishHooks::finish_note`](capabilities_core::FinishHooks::finish_note)
+    /// in registration order: the notes the capabilities add under `answer`
+    /// (the answer after every `after_finish`), the empty ones left out. A
+    /// panic is no note.
     pub(crate) async fn finish_notes(&self, ctx: &CapabilityContext, answer: &str) -> Vec<String> {
         let mut notes = Vec::new();
         for cap in self.caps.iter() {

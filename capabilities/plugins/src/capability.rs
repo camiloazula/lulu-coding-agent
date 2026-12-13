@@ -13,7 +13,7 @@ use capabilities_core::plugin_wire::{
 use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{
     CanonicalTool, Capability, CapabilityContext, CapabilityKind, EgressProxy, EgressProxyHost,
-    Lifecycle, OutputVerdict, PluginMcpServer, PluginMcpServers, PluginMcpTransport,
+    FinishHooks, Lifecycle, OutputVerdict, PluginMcpServer, PluginMcpServers, PluginMcpTransport,
     PluginSkillRoot, PluginSkillRoots, Provided, RequestEdit, RequestHooks, SlashCmd,
     SlashCommands, SlashOutcome, StatusRow, ToolClaim, ToolClaims, ToolGate, ToolGates,
     ToolResultHooks, TurnAbort, TurnHooks, WithheldTool,
@@ -749,6 +749,21 @@ impl Capability for PluginsCapability {
         rows
     }
 
+    fn hooks(&self) -> capabilities_core::Hooks<'_> {
+        capabilities_core::Hooks {
+            turn: Some(self),
+            request: Some(self),
+            gates: Some(self),
+            results: Some(self),
+            finish: Some(self),
+            slash: Some(self),
+            lifecycle: Some(self),
+        }
+    }
+}
+
+#[async_trait]
+impl FinishHooks for PluginsCapability {
     async fn before_finish(&self, ctx: &CapabilityContext, output: &str) -> OutputVerdict {
         for active in self.active().iter() {
             let Some(spec) = active.spec(HookPoint::BeforeFinish) else {
@@ -792,18 +807,6 @@ impl Capability for PluginsCapability {
             {
                 reply.apply(answer);
             }
-        }
-    }
-
-    fn hooks(&self) -> capabilities_core::Hooks<'_> {
-        capabilities_core::Hooks {
-            turn: Some(self),
-            request: Some(self),
-            gates: Some(self),
-            results: Some(self),
-            slash: Some(self),
-            lifecycle: Some(self),
-            ..capabilities_core::Hooks::none()
         }
     }
 }
