@@ -194,13 +194,13 @@ impl Render for RunLine {
         let (signal, moving, elapsed, still, goes_out) = {
             let ws = front.read(cx);
             let signal = ws.signal();
-            let still = ws.is_clock_still();
+            let still = ws.ticker().is_still();
             (
                 signal,
                 moves(signal, ws.is_looking(), still, cx.reduce_motion()),
                 ws.conversation.turn_elapsed_ms().unwrap_or(0),
                 still,
-                ws.signal_goes_out_at(),
+                ws.ticker().goes_out_at(),
             )
         };
         // A failure shows until its 5 s are up: nothing else may draw the

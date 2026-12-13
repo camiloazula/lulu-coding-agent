@@ -1754,7 +1754,7 @@ fn plane(
         t,
         m,
         pan,
-        tick: ws.tick(),
+        tick: ws.ticker().tick(),
         chosen: ws.trace.chosen,
         view: cx.weak_entity(),
         workspace: ws.folder().to_path_buf(),
@@ -1807,7 +1807,7 @@ fn plane(
         t,
         m,
         pan,
-        tick: ws.tick(),
+        tick: ws.ticker().tick(),
         chosen: ws.trace.chosen,
     };
     let weak = cx.weak_entity();

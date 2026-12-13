@@ -324,15 +324,15 @@ What the app adds is running several at once:
   floating or hidden, and its width); a project moved (`Shell::move_workspace`)
   moves the open sessions' places with it (an agent on its way is named by its
   folder and how many times it was closed, never its place). A session's tick
-  (`Workspace::tick`) is read by its own transcript and pane, and by `Shell::changed`
+  (`Ticker::tick`) is read by its own transcript and pane, and by `Shell::changed`
   for the light on a running title (`glint`): the shell keeps for each open
-  session the head of the light (`Slot::glow`, `None` at rest and while no turn
+  session the head of the light (`OpenSession::glow`, `None` at rest and while no turn
   runs, a question waits, the clock is held or the title is empty) and draws
   the sidebar only when that changes, and only while the sidebar is drawn (not
   hidden or closed). A sweep over a nineteen-letter title is a draw for each
   of about twenty steps, then none for the forty ticks of rest, so a background
   session's tick draws nothing else outside its own window and nothing at all
-  while it rests. `Workspace::light` is the tick the sidebar reads: none on a
+  while it rests. `Ticker::light` is the tick the sidebar reads: none on a
   held clock, unless a scripted window holds one (`hold_light`, for the board).
   The session in front
   is drawn from a cache (`Entity::cached`), so that a notice to the shell draws

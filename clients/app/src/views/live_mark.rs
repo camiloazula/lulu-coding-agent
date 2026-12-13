@@ -176,7 +176,7 @@ impl Render for LiveMark {
                 moves(
                     ws.signal(),
                     ws.is_looking(),
-                    ws.is_clock_still(),
+                    ws.ticker().is_still(),
                     cx.reduce_motion(),
                 ),
             )

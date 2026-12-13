@@ -70,7 +70,7 @@ pub(super) fn area(
     if line.is_none() && waiting_behind.is_empty() && !super::cards::any(ws) {
         return None;
     }
-    let still = ws.is_clock_still();
+    let still = ws.ticker().is_still();
     let slot = ws.live_slot();
     let view = cx.weak_entity();
     let cards = super::cards::live(ws, t, mono, cx);

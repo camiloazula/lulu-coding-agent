@@ -1066,7 +1066,7 @@ pub(super) fn render(
     super::transcript::keep_current(ws, cx);
     let t = *tokens(cx);
     let running = ws.conversation.running_calls();
-    let tick = ws.tick();
+    let tick = ws.ticker().tick();
     let on_steps = ws.pane.tab == Tab::Steps;
     let step_count = ws.walk().len();
     let change_count = ws.pane.rows.len();

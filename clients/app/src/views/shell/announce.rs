@@ -276,7 +276,7 @@ impl Shell {
             return None;
         }
         let letters = self.sessions.title_of(at, &self.lists, cx).chars().count();
-        let head = glint::head(u64::from(ws.light()?), letters, GLINT_REST);
+        let head = glint::head(u64::from(ws.ticker().light()?), letters, GLINT_REST);
         glint::on_text(head, letters).then_some(head)
     }
 

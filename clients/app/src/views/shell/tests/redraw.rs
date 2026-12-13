@@ -34,7 +34,7 @@ fn tick(cx: &mut TestAppContext) {
 fn run_turn(opened: &Opened, cx: &mut TestAppContext, at: usize) {
     cx.update(|cx| {
         opened.sessions[at].update(cx, |ws, cx| {
-            ws.clock = Clock::Wall;
+            ws.ticker.set_clock(Clock::Wall);
             ws.conversation.set_clock(Clock::Wall);
             ws.begin_turn("first", cx);
         });
@@ -85,12 +85,12 @@ fn a_tick_draws_the_session_in_front_once_and_one_behind_not_at_all(cx: &mut Tes
     let behind =
         |cx: &mut TestAppContext| opened.read(cx, |_, cx| opened.sessions[0].read(cx).renders());
     let (shell, in_front, back) = (counts(&opened, cx).0, front(cx), behind(cx));
-    let ticks = opened.read(cx, |_, cx| opened.sessions[0].read(cx).tick());
+    let ticks = opened.read(cx, |_, cx| opened.sessions[0].read(cx).ticker().tick());
     for _ in 0..3 {
         tick(cx);
     }
     assert_eq!(
-        opened.read(cx, |_, cx| opened.sessions[0].read(cx).tick()),
+        opened.read(cx, |_, cx| opened.sessions[0].read(cx).ticker().tick()),
         ticks + 3
     );
     assert_eq!((front(cx), behind(cx)), (in_front, back));

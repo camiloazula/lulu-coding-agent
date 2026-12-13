@@ -154,7 +154,7 @@ impl Workspace {
                 return Some(read);
             }
         }
-        let (revision, tick) = (self.transcript.revision(), self.tick());
+        let (revision, tick) = (self.transcript.revision(), self.ticker().tick());
         let kept = self.pane.traced.iter().position(|kept| kept.turn == turn);
         if let Some(kept) = kept.map(|at| &self.pane.traced[at]) {
             if kept.ended || (kept.revision, kept.tick) == (revision, tick) {

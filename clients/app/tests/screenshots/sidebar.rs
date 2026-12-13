@@ -618,7 +618,8 @@ pub(crate) fn the_light_sweeps_a_running_title(mut cx: HeadlessAppContext) {
     let drawn = Rc::new(Cell::new(0_usize));
     let seen = Rc::clone(&drawn);
     let _watch = cx.update(|cx| cx.observe(&rig.shell, move |_, _| seen.set(seen.get() + 1)));
-    let ticks = |cx: &mut HeadlessAppContext| cx.update(|cx| rig.sessions[1].read(cx).tick());
+    let ticks =
+        |cx: &mut HeadlessAppContext| cx.update(|cx| rig.sessions[1].read(cx).ticker().tick());
     let glow = |cx: &mut HeadlessAppContext| cx.update(|cx| rig.shell.read(cx).glow(1));
     // What the front session was drawn: a draw as the window makes one after
     // a notification, not the refreshing one a test's `render` makes.

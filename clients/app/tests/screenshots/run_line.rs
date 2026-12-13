@@ -556,7 +556,7 @@ pub(crate) fn the_red_goes_out_and_the_line_follows_the_front(mut cx: HeadlessAp
     }
     render(&mut cx, handle);
     assert_eq!(line(&mut cx, handle, &shell).0, Look::Failed, "a's red");
-    let goes_out = cx.update(|cx| a.read(cx).signal_goes_out_at());
+    let goes_out = cx.update(|cx| a.read(cx).ticker().goes_out_at());
     assert!(goes_out.is_some());
     assert_eq!(
         cx.update(|cx| shell.read(cx).views().run_line().read(cx).wakes_at()),
@@ -846,7 +846,7 @@ pub(crate) fn only_the_line_asks_for_frames(mut cx: HeadlessAppContext) {
     });
     render(&mut cx, handle);
     assert_eq!(line(&mut cx, handle, &shell).0, Look::Failed);
-    let goes_out = cx.update(|cx| ws.read(cx).signal_goes_out_at());
+    let goes_out = cx.update(|cx| ws.read(cx).ticker().goes_out_at());
     assert!(goes_out.is_some());
     assert_eq!(
         cx.update(|cx| shell.read(cx).views().run_line().read(cx).wakes_at()),

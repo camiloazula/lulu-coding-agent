@@ -583,7 +583,7 @@ pub(super) fn render(
             .then(|| cards::problem::latest(&ws.transcript.frame))
             .flatten(),
         running,
-        tick: ws.tick(),
+        tick: ws.ticker().tick(),
         linked: ws.transcript.linked.clone(),
         edits: ws.transcript.edits.clone(),
         highlight: theme::highlight_theme(cx),

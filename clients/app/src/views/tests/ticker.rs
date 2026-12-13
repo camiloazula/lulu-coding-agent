@@ -13,7 +13,9 @@ const TICK: Duration = Duration::from_millis(80);
 #[gpui::test]
 fn the_light_starts_over_with_each_turn(cx: &mut TestAppContext) {
     let session = session_of(cx, Time::Moving, false);
-    let tick = |cx: &mut TestAppContext| session.read(cx, |ws, _| (ws.tick(), ws.light()));
+    let tick = |cx: &mut TestAppContext| {
+        session.read(cx, |ws, _| (ws.ticker().tick(), ws.ticker().light()))
+    };
     assert_eq!(tick(cx), (0, Some(0)), "no turn, no tick");
     Session::wait(cx, TICK * 3);
     assert_eq!(tick(cx), (0, Some(0)), "the clock runs, nothing ticks");
@@ -41,8 +43,11 @@ fn a_held_clock_never_ticks(cx: &mut TestAppContext) {
     let session = session_of(cx, Time::Held, false);
     session.update(cx, |ws, _, cx| ws.begin_turn("first", cx));
     Session::wait(cx, TICK * 5);
-    assert_eq!(session.read(cx, |ws, _| (ws.tick(), ws.light())), (0, None));
+    assert_eq!(
+        session.read(cx, |ws, _| (ws.ticker().tick(), ws.ticker().light())),
+        (0, None)
+    );
     // A scripted window holds the light where a board wants it.
     session.update(cx, |ws, _, _| ws.hold_light(7));
-    assert_eq!(session.read(cx, |ws, _| ws.light()), Some(7));
+    assert_eq!(session.read(cx, |ws, _| ws.ticker().light()), Some(7));
 }

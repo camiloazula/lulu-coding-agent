@@ -30,6 +30,7 @@ mod shell;
 mod sidebar;
 mod slash_menu;
 mod strip;
+mod ticker;
 mod toast;
 pub mod trace;
 mod transcript;
@@ -41,6 +42,7 @@ pub use shell::{
     Announcements, Dock, Env, FrontHistory, FrontViews, GitReads, OpenSessions, PendingClose,
     ProjectDialogs, RowMenus, Rows, Selection, SessionLists, Shell, TopRow,
 };
+pub use ticker::Ticker;
 pub use trace::{TraceState, View};
 pub use transcript::{ScrollerState, TranscriptState};
 
@@ -134,27 +136,9 @@ pub struct Workspace {
     run_folders: Vec<PathBuf>,
     /// The review pane: Steps and Changes (`app.md` §14).
     pane: Pane,
-    /// The window's tick, once every 80 ms while a turn runs (as the TUI's):
-    /// it turns the ring of the conversation and moves the light, and draws the
-    /// clock of a turn.
-    /// Nothing else here animates on a frame callback, which would draw the
-    /// session at the display's rate: the one thing that asks for frames
-    /// continuously is the running line over the content, a view of its own
-    /// outside the session ([`run_line::RunLine`]).
-    tick: u32,
-    /// What the running line shows for this session, and since when a
-    /// failure shows: the SDK's rule, fed whenever the activity may have
-    /// changed, so a failure's 5 s count from when it happened, in front or
-    /// not.
-    signaller: agent::turn::Signaller,
-    ticking: bool,
-    /// The tick the turn that runs began at: the sidebar's light starts at the
-    /// first letter of the title with each turn ([`Self::light`]).
-    light_from: u32,
-    /// A turn was running when the ticking was last looked at.
-    was_running: bool,
-    /// The tick a scripted window holds the sidebar's light at ([`Self::hold_light`]).
-    held_light: Option<u32>,
+    /// The session's tick and clock, and what the running line shows (see
+    /// [`ticker`]).
+    ticker: Ticker,
     pub facts: Facts,
     /// The session the conversation is saved as; `None` until the first
     /// message reserves one.
@@ -162,7 +146,6 @@ pub struct Workspace {
     /// One-time notices from the start, shown above the conversation.
     pub notices: Vec<String>,
     workspace: PathBuf,
-    clock: Clock,
     composer: composer::Composer,
     /// How many times the composer's text has changed: the neurons behind
     /// an empty session light at each (`views::neurons`).
@@ -265,17 +248,11 @@ impl Workspace {
             files_changed: 0,
             run_folders: Vec::new(),
             pane: Pane::new(cx),
-            tick: 0,
-            signaller: agent::turn::Signaller::new(),
-            ticking: false,
-            light_from: 0,
-            was_running: false,
-            held_light: None,
+            ticker: Ticker::new(),
             facts,
             current: None,
             notices: Vec::new(),
             workspace,
-            clock: Clock::default(),
             composer,
             palette: None,
             palette_events: None,
@@ -311,14 +288,14 @@ impl Workspace {
     /// Hold the window's clock still, so a render reads the same on every
     /// run (`clock::Clock::Still`); for a test, before anything is shown.
     pub fn hold_clock_still(&mut self) {
-        self.clock = Clock::Still;
+        self.ticker.set_clock(Clock::Still);
         self.conversation.set_clock(Clock::Still);
     }
 
-    /// Whether the clock is held still (a scripted window): nothing turns or
-    /// sweeps, so a render reads the same on every run.
-    pub fn is_clock_still(&self) -> bool {
-        self.clock == Clock::Still
+    /// The session's tick and clock, and what the running line shows.
+    #[must_use]
+    pub const fn ticker(&self) -> &Ticker {
+        &self.ticker
     }
 
     /// Where the running line's mark is in the window (its scene's box), set
@@ -461,7 +438,7 @@ impl Workspace {
     /// Let the running line's rule see what the conversation does now: a
     /// failure's first sight starts its 5 s, anything else clears it.
     fn see_activity(&mut self) {
-        self.signaller
+        self.ticker
             .see(self.conversation.activity(), self.conversation.now());
     }
 
@@ -469,14 +446,8 @@ impl Workspace {
     /// SDK's rule.
     #[must_use]
     pub fn signal(&self) -> agent::turn::Signal {
-        self.signaller
-            .at(self.conversation.activity(), self.conversation.now())
-    }
-
-    /// When the failure the running line shows goes out, if one stands.
-    #[must_use]
-    pub fn signal_goes_out_at(&self) -> Option<std::time::Instant> {
-        self.signaller.goes_out_at()
+        self.ticker
+            .signal(self.conversation.activity(), self.conversation.now())
     }
 
     /// Whether the pane is drawn beside the centre column: open and not
@@ -512,24 +483,13 @@ impl Workspace {
     /// clock is a test's and never ticks).
     fn keep_ticking(&mut self, cx: &mut Context<Self>) {
         // A turn that begins starts the sidebar's light over.
-        let running = self.conversation.running();
-        if running && !self.was_running {
-            self.light_from = self.tick;
-        }
-        self.was_running = running;
-        if self.ticking || self.clock == Clock::Still || !self.conversation.running() {
+        if !self.ticker.began(self.conversation.running()) {
             return;
         }
-        self.ticking = true;
         cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(TICK).await;
             let go = this.update(cx, |ws, cx| {
-                let running = ws.conversation.running();
-                if running {
-                    ws.tick = ws.tick.wrapping_add(1);
-                } else {
-                    ws.ticking = false;
-                }
+                let running = ws.ticker.step(ws.conversation.running());
                 cx.notify();
                 running
             });
@@ -661,32 +621,10 @@ impl Workspace {
         }
     }
 
-    /// The window's tick (80 ms, once for each step while a turn runs): what
-    /// turns the ring of a running step and moves the live line's light and
-    /// the sidebar's (the live line's mark counts from the turn's first, see
-    /// [`Self::light`]).
-    #[must_use]
-    pub const fn tick(&self) -> u32 {
-        self.tick
-    }
-
-    /// The tick the light on this session's title in the sidebar stands at
-    /// (`app.md` §7), counted from the turn's first: each turn's light starts at
-    /// the first letter. On a held clock none, so a render reads the same on
-    /// every run, unless a scripted window holds one ([`Self::hold_light`]).
-    #[must_use]
-    pub fn light(&self) -> Option<u32> {
-        if self.clock == Clock::Still {
-            self.held_light
-        } else {
-            Some(self.tick.wrapping_sub(self.light_from))
-        }
-    }
-
     /// Hold the sidebar's light at `tick` on a held clock, so a screenshot
     /// shows it on some letters of the title; for a scripted window.
     pub fn hold_light(&mut self, tick: u32) {
-        self.held_light = Some(tick);
+        self.ticker.hold_light(tick);
     }
 
     /// When its agent last did something that is yours to see: a turn started,
@@ -698,7 +636,7 @@ impl Workspace {
 
     /// Note that something happened that moves the session in the sidebar.
     pub(super) fn stir(&mut self) {
-        self.active = Some(self.clock.stamp());
+        self.active = Some(self.ticker.clock().stamp());
     }
 
     /// The width of what sits left of the centre column.

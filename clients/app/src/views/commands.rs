@@ -124,7 +124,7 @@ impl Workspace {
             &crate::settings::home_label(),
             self.settings_front(),
         );
-        let now = self.clock.now_utc();
+        let now = self.ticker.clock().now_utc();
         let whens = self
             .all_sessions
             .iter()

@@ -118,7 +118,7 @@ pub(super) fn live(
         out.push(run::card(&cards.runs, t, mono, cx));
     }
     if let Some(card) = cards.asides.card() {
-        out.push(aside::card(card, t, ws.is_clock_still(), cx));
+        out.push(aside::card(card, t, ws.ticker().is_still(), cx));
     }
     out
 }
