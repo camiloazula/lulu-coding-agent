@@ -624,3 +624,31 @@ fn every_entry_builds_a_capability_of_its_name() {
         assert_eq!(capability.name(), name, "the entry {name} builds another");
     }
 }
+
+/// Every entry of the list is named by its crate's `ID`, never by a text of
+/// its own, so the name it registers under is the one its crate declares.
+#[test]
+fn every_entry_is_named_by_its_crates_id() {
+    let source = include_str!("capabilities.rs");
+    let list = source
+        .split_once("fn entries()")
+        .map(|(_, list)| list)
+        .expect("capabilities.rs holds the list");
+    let names: Vec<&str> = list
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("name: "))
+        .collect();
+    assert_eq!(names.len(), 15, "{names:?}");
+    for name in names {
+        let named_by = name
+            .strip_suffix("::ID,")
+            .unwrap_or_else(|| panic!("an entry is named `{name}`, not by its crate's ID"));
+        assert!(
+            !named_by.is_empty()
+                && named_by
+                    .chars()
+                    .all(|ch| ch.is_ascii_lowercase() || ch == '_'),
+            "an entry is named `{name}`, not by its crate's ID"
+        );
+    }
+}

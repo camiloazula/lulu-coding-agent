@@ -53,6 +53,8 @@ use std::process::Command;
 
 use serde_json::Value;
 
+#[path = "architecture/capability_crates.rs"]
+mod capability_crates;
 #[path = "architecture/core_parts.rs"]
 mod core_parts;
 #[path = "architecture/gates.rs"]
