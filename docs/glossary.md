@@ -25,7 +25,7 @@ Also used for: a wire protocol, `BackendProtocol`
 
 **budget**: the share of the context window a part of a request may use:
 `capabilities_core::budget`, every threshold from `WindowPlan`
-(`sdk/capabilities-core/src/budget.rs`).
+(`sdk/context-store/src/budget.rs`).
 Also used for: a command's foreground time before it becomes a job
 (`sdk/shell-jobs/src/jobs.rs`, its module doc).
 
@@ -50,7 +50,7 @@ Also used for: the editor in ACP (`ConnectionTo<Client>`,
 `CompactionCapability` (`capabilities/compaction/src/lib.rs`), a
 `HistoryMaintainer`.
 Also used for: the proactive shed of old tool output from one request, which
-the compaction capability also does (`sdk/capabilities-core/src/budget.rs`,
+the compaction capability also does (`sdk/context-store/src/budget.rs`,
 its module doc).
 
 **conversation**: a session's messages, kept in memory's store between turns;
@@ -103,7 +103,7 @@ the core's `Hooks`.
 
 **memory**: the memory capability, which owns sessions and the transcript
 store: `MemoryCapability` (`capabilities/memory/src/capability.rs`),
-exposing `SessionMemory` (`sdk/capabilities-core/src/memory.rs`).
+exposing `SessionMemory` (`sdk/context-store/src/memory.rs`).
 Also used for: RAM (`LimitSource::Memory`, `sdk/model/src/limits.rs`); an
 in-process secret store, `MemoryStore` (`sdk/credential-store/src/lib.rs`).
 
@@ -215,7 +215,7 @@ Also used for: a picture in the app's scene, `Tool`
 
 **trace**: a conversation's turns as a graph of typed nodes:
 `agent::turn::trace::Trace` (`sdk/agent/src/turn/trace.rs`), saved as
-`<id>.trace` (`TraceFile`, `sdk/capabilities-core/src/memory.rs`).
+`<id>.trace` (`TraceFile`, `sdk/context-store/src/memory.rs`).
 Also used for: tracing spans and their export (`sdk/telemetry/src/lib.rs`, its
 module doc).
 
@@ -223,7 +223,7 @@ module doc).
 (`sdk/agent/src/turn/transcript.rs`).
 Also used for: the stored conversation, "the transcript store"
 (`capabilities/memory/src/lib.rs`, its module doc; `TranscriptHit`,
-`sdk/capabilities-core/src/memory.rs`).
+`sdk/context-store/src/memory.rs`).
 
 **turn**: one user message and all that follows to its final answer:
 `TurnRequest` and `TurnEnd`, saved as `TurnRecord`
@@ -238,7 +238,7 @@ Also used for: three types named `View`: the sidebar's list
 (`clients/app/src/views/trace/geometry.rs`).
 
 **window**: the model's context window: `WindowPlan::window`
-(`sdk/capabilities-core/src/budget.rs`).
+(`sdk/context-store/src/budget.rs`).
 Also used for: the app's OS window (`docs/design/app/foundations.md` "2. What
 the terminal decided, and the window undoes"); a frontend's screen ("The asides
 of a window", `Asides`, `sdk/agent/src/aside/card.rs`).

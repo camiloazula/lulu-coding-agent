@@ -2,12 +2,12 @@
 //!
 //! Compaction — rewriting the *durable* conversation when it grows too long —
 //! is owned by a capability, not the agent. A capability contributes a
-//! [`HistoryMaintainer`] through [`crate::Capability::provide`] (a
-//! [`crate::Resource`], like [`crate::WorkspaceDirs`]);
+//! [`HistoryMaintainer`] through `Capability::provide` (a `Resource`, like
+//! `WorkspaceDirs`);
 //! bundle assembly enforces a single contributor, which the agent triggers at
 //! safe lifecycle points (manual `/compact`, and after a settled turn).
 //!
-//! Unlike [`crate::RequestEdit`] — which edits a throwaway per-request working
+//! Unlike `RequestEdit` — which edits a throwaway per-request working
 //! copy and never the durable history — this API rewrites the authoritative
 //! conversation. That conversation lives in one place: the session-memory
 //! store ([`crate::SessionMemory`]). The maintainer reads the transcript from

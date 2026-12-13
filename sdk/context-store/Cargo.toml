@@ -1,0 +1,30 @@
+[package]
+publish = false
+name = "context-store"
+description = "Keeps a conversation within the model's context window: the budget, the tool results spilled to files, the session memory store's contract, and the history of what a session did."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+model           = { path = "../model" }
+session-state   = { path = "../session-state" }
+shell-syntax    = { path = "../shell-syntax" }
+tool-types      = { path = "../tool-types" }
+workspace-files = { path = "../workspace-files" }
+async-trait     = { workspace = true }
+schemars        = { workspace = true }
+serde           = { workspace = true }
+serde_json      = { workspace = true }
+sha2            = { workspace = true }
+tokio           = { workspace = true }
+tracing         = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"

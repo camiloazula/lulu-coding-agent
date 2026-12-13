@@ -5,7 +5,6 @@
 // crate writes it: the contract's own argument type derives `ToolArgs` here.
 extern crate self as capabilities_core;
 
-pub mod budget;
 mod canonical_tool;
 mod capability;
 mod code_intelligence;
@@ -13,19 +12,23 @@ mod context;
 mod defaults;
 pub mod guard_paths;
 pub mod held;
-pub mod history;
-mod history_maintenance;
 mod hook_traits;
 mod hooks;
 mod instruction;
 mod lifecycle;
 mod mcp_server_status;
 mod mcp_user_server;
-pub mod memory;
 mod permission_facts;
 mod plugin_mcp_servers;
 mod plugin_skill_roots;
 pub mod plugin_wire;
+pub use context_store::{
+    budget, history, memory, quote_around, spill, tidy_title, CompactionEstimate,
+    HistoryMaintainer, HistoryMaintenanceContext, HistoryMaintenanceOutcome,
+    HistoryMaintenanceTrigger, MemoryError, Quote, SessionLayout, SessionMemory, SessionMeta,
+    SummaryCall, TraceEntry, TraceFile, TraceLine, TranscriptHit, SEARCH_SCOPE, TITLE_MAX_CHARS,
+    TRACE_VERSION,
+};
 pub use lifecycle::{Lifecycle, SessionEndReason, SessionSource};
 mod hook_status;
 mod registry;
@@ -38,7 +41,6 @@ mod setting;
 mod shell;
 pub mod skill_md;
 mod slash;
-pub mod spill;
 mod status;
 mod turn_frozen;
 mod working_set;
@@ -61,10 +63,6 @@ pub use context::{
 };
 pub use defaults::materialize_defaults;
 pub use held::{GuideFiles, Held};
-pub use history_maintenance::{
-    CompactionEstimate, HistoryMaintainer, HistoryMaintenanceContext, HistoryMaintenanceOutcome,
-    HistoryMaintenanceTrigger, SummaryCall,
-};
 pub use hook_status::{HookStatus, HookStatusGuard, SHOW_AFTER};
 pub use hook_traits::{
     FinishHooks, Hooks, RequestHooks, ToolGates, ToolResultHooks, TurnAbort, TurnHooks,
@@ -78,10 +76,6 @@ pub use mcp_server_status::McpServerStatus;
 pub use mcp_user_server::{
     mcp_user_server_usable, read_mcp_user_server, KeysOnly, McpUserServer,
     DEFAULT_MCP_STARTUP_TIMEOUT_SECS, DEFAULT_MCP_TOOL_TIMEOUT_SECS,
-};
-pub use memory::{
-    quote_around, tidy_title, MemoryError, Quote, SessionLayout, SessionMemory, SessionMeta,
-    TraceEntry, TraceFile, TraceLine, TranscriptHit, SEARCH_SCOPE, TITLE_MAX_CHARS, TRACE_VERSION,
 };
 pub use permission_facts::{
     GuardFact, ModeFact, Outcome, PermissionFacts, ProtectedAct, ProtectedFact,
