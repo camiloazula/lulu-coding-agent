@@ -247,6 +247,9 @@ pub(crate) fn plugins_keys_board(mut cx: HeadlessAppContext, out: &Path, dark: b
         .capture_screenshot(rig.handle.into())
         .expect("Metal rendering");
     crate::golden::record(&image, out, &crate::golden::named("app-plugins-keys", dark));
+    // Take the two plugins out of the Lulu home again: the boards after this
+    // one read it too.
+    plugins_home();
 }
 
 /// The composer's Add menu on a window with an agent behind it: a plugin's

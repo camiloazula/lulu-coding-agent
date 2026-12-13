@@ -28,7 +28,8 @@ pub(crate) enum Run {
     Board(fn(HeadlessAppContext, &Path, bool)),
     /// Several boards, each on a window of its own.
     Boards(fn(fn() -> HeadlessAppContext, &Path, bool)),
-    /// A flow: it asserts and draws no board of its own.
+    /// A flow: it asserts, and compares no picture with a reference (some,
+    /// `settings::run` and `live::turn`, write stills for review).
     Flow(fn(HeadlessAppContext)),
     /// Several flows, each on a window of its own.
     Flows(fn(fn() -> HeadlessAppContext)),
@@ -51,9 +52,10 @@ macro_rules! check {
     };
 }
 
-/// Every suite, in the order the whole run takes them: their boards first,
-/// dark then light, then their flows. The live turn and what follows it are
-/// last, as the live turn writes the Lulu home's config.
+/// Every suite, in the order the whole run takes them: every suite's boards
+/// first, dark then light, then every suite's flows. So the live turn, which
+/// writes the Lulu home's config, comes after every board (the 2,000-step one
+/// of `long` too) and before one flow only, `long`'s narrow pane.
 pub(crate) static SUITES: &[Suite] = &[
     Suite {
         name: "theme",

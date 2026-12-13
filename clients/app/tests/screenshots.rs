@@ -493,8 +493,9 @@ mod macos {
 
     /// The run: what is one to a process first, then the suites the first
     /// word names (a suite or a group of them; none: every suite), all their
-    /// boards in dark, then in light, then their flows. `bless`, alone or
-    /// after a selector, writes the references that differ.
+    /// boards in dark, then in light, then their flows. `bless` after a
+    /// selector writes the references that differ; `bless` alone draws every
+    /// board, and no flow, and writes them.
     pub(crate) fn run(words: &[String]) {
         // One run at a time on the boards' fixed folder; held to the end.
         let _turn = golden::lock();
@@ -507,7 +508,8 @@ mod macos {
         live::process_home();
         // `cargo test -p lulu-app --test screenshots -- [<suite>] bless`:
         // render again and write the references that changed.
-        if words.last().is_some_and(|word| word == "bless") {
+        let blessing = words.last().is_some_and(|word| word == "bless");
+        if blessing {
             golden::bless();
         }
         let selector = words.first().filter(|word| *word != "bless");
@@ -518,20 +520,32 @@ mod macos {
         for dark in [true, false] {
             for check in checks() {
                 match check.run {
-                    Run::Board(board) => board(named(check.name, dark), &out, dark),
+                    Run::Board(board) => {
+                        say(check.name, dark);
+                        board(context(), &out, dark);
+                    }
                     Run::Boards(boards) => {
-                        named(check.name, dark);
+                        say(check.name, dark);
                         boards(context, &out, dark);
                     }
                     Run::Flow(_) | Run::Flows(_) => {}
                 }
             }
         }
+        // `-- bless` alone writes the references, which only boards draw: it
+        // runs no flow.
+        if blessing && selector.is_none() {
+            golden::finish(true);
+            return;
+        }
         for check in checks() {
             match check.run {
-                Run::Flow(flow) => flow(named(check.name, true)),
+                Run::Flow(flow) => {
+                    say(check.name, true);
+                    flow(context());
+                }
                 Run::Flows(flows) => {
-                    named(check.name, true);
+                    say(check.name, true);
                     flows(context);
                 }
                 Run::Board(_) | Run::Boards(_) => {}
@@ -541,11 +555,10 @@ mod macos {
         golden::finish(selector.is_none());
     }
 
-    /// A window for the check `name`, said on stderr first, so that a check
-    /// that fails is the last one named.
-    fn named(name: &str, dark: bool) -> HeadlessAppContext {
+    /// The check `name` said on stderr before it runs, so that a check that
+    /// fails is the last one named.
+    fn say(name: &str, dark: bool) {
         eprintln!("check {name} ({})", if dark { "dark" } else { "light" });
-        context()
     }
 }
 

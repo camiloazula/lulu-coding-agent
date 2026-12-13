@@ -245,6 +245,14 @@ fn skills_board_folders(cx: &mut HeadlessAppContext, rig: &Rig) {
     add_skill_folders(rig, &["~/shared-skills", ".github/skills"]);
 }
 
+/// Take the folders the Skills boards and flow add under `~` out again: the
+/// boards and flows after them read `~` too.
+fn teardown_skill_folders() {
+    let home = crate::golden::user_home();
+    std::fs::remove_dir_all(home.join("shared-skills")).ok();
+    std::fs::remove_dir_all(home.join("Library/Application Support/A Team With A Long Name")).ok();
+}
+
 /// The board of Settings › Skills at its Folders: a convention's folder on,
 /// another's off, a global folder and a project folder the user added, each
 /// with its Remove, then the Add folder row and Reload.
@@ -262,6 +270,7 @@ pub(crate) fn skills_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         .capture_screenshot(rig.handle.into())
         .expect("Metal rendering");
     crate::golden::record(&image, out, &crate::golden::named("app-skills", dark));
+    teardown_skill_folders();
 }
 
 /// Scroll the Skills page by `by` logical pixels, positive toward its top.
@@ -427,6 +436,7 @@ pub(crate) fn skills_crowded_board(mut cx: HeadlessAppContext, out: &Path, dark:
         out,
         &crate::golden::named("app-skills-crowded", dark),
     );
+    teardown_skill_folders();
 }
 
 /// Settings › Skills › Folders: lulu's own folder has its words and no
@@ -628,6 +638,7 @@ fn skill_folders_are_managed_in_settings(mut cx: HeadlessAppContext) {
         status(&mut cx)
     );
     assert!(kept(&rig).contains(&(".agents/skills".to_string(), false)));
+    teardown_skill_folders();
 }
 
 /// A crowd of folders with long paths keeps each row apart: a row stands under

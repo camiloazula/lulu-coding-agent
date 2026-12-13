@@ -325,7 +325,9 @@ impl FakeAgent {
         }
         // A deny is followed by a stop, as the TUI sends it: the turn ends
         // cancelled, as the real agent ends it, with an error and then
-        // `TurnIdle`. Without the stop the test fails here, at once.
+        // `TurnIdle`. Without the stop the fake waits `STOP_AFTER_DENY`, then
+        // plays the denied branch; a test that wants the stop counts
+        // `stops_after_deny`.
         let next = tokio::time::timeout(STOP_AFTER_DENY, self.ops.recv()).await;
         if let Ok(Some(AgentOp::CancelDenied)) = next {
             self.seen().stops_after_deny += 1;
