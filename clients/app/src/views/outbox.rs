@@ -7,6 +7,8 @@
 
 use std::collections::VecDeque;
 
+use agent::typed::QUEUE_CAP;
+
 use super::composer::Reserved;
 use crate::composer::Submission;
 
@@ -25,9 +27,21 @@ pub(super) struct Outbox {
 }
 
 impl Outbox {
-    /// `sent` waits behind the turn.
-    pub(super) fn push(&mut self, sent: Submission) {
+    /// `sent` waits behind the turn, unless the queue is full; whether it
+    /// was taken.
+    #[must_use]
+    pub(super) fn push(&mut self, sent: Submission) -> bool {
+        if self.is_full() {
+            return false;
+        }
         self.queue.push_back(sent);
+        true
+    }
+
+    /// Whether as many wait as may ([`QUEUE_CAP`], the TUI's number).
+    #[must_use]
+    pub(super) fn is_full(&self) -> bool {
+        self.queue.len() >= QUEUE_CAP
     }
 
     /// The next message to send, taken off the queue, when nothing holds it:
@@ -83,7 +97,7 @@ impl Outbox {
 
 #[cfg(test)]
 mod tests {
-    use super::Outbox;
+    use super::{Outbox, QUEUE_CAP};
     use crate::composer::Submission;
 
     fn sent(text: &str) -> Submission {
@@ -99,9 +113,9 @@ mod tests {
     #[test]
     fn one_leaves_at_each_end_and_nothing_under_a_question_or_a_clear() {
         let mut outbox = Outbox::default();
-        outbox.push(sent("first"));
-        outbox.push(sent("second"));
-        outbox.push(sent("third"));
+        assert!(outbox.push(sent("first")));
+        assert!(outbox.push(sent("second")));
+        assert!(outbox.push(sent("third")));
         assert!(outbox.next(true, false).is_none(), "a turn runs");
         assert!(outbox.next(false, true).is_none(), "a question waits");
         outbox.hold_for_clear();
@@ -117,5 +131,20 @@ mod tests {
         assert!(outbox.take(4).is_none());
         outbox.clear();
         assert!(outbox.shown().is_empty() && outbox.reserving().is_none());
+    }
+
+    #[test]
+    fn push_refuses_at_the_cap_and_takes_again_after_next() {
+        let mut outbox = Outbox::default();
+        for at in 0..QUEUE_CAP {
+            assert!(outbox.push(sent(&format!("message {at}"))));
+        }
+        assert!(outbox.is_full());
+        assert!(!outbox.push(sent("one more")), "the queue is full");
+        assert_eq!(outbox.shown().len(), QUEUE_CAP);
+        assert!(outbox.next(false, false).is_some());
+        assert!(!outbox.is_full());
+        assert!(outbox.push(sent("one more")));
+        assert_eq!(outbox.shown().last(), Some(&"one more"));
     }
 }

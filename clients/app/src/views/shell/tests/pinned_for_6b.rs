@@ -133,8 +133,7 @@ fn a_queued_prompt_that_was_not_typed_is_in_the_history_after_edit_with_a_draft(
 }
 
 #[gpui::test]
-fn the_queue_takes_a_hundred_and_first_message(cx: &mut TestAppContext) {
-    // today's behaviour; phase 6b
+fn the_queue_refuses_a_hundred_and_first_message(cx: &mut TestAppContext) {
     let opened = window_of(cx, &[&[]], &[(0, None)]);
     on_session(&opened, cx, |ws, _, cx| ws.begin_turn("first", cx));
     on_session(&opened, cx, |ws, _, cx| {
@@ -143,6 +142,24 @@ fn the_queue_takes_a_hundred_and_first_message(cx: &mut TestAppContext) {
         }
     });
     let queued = session(&opened, cx, |ws, _| ws.queued_messages());
-    assert_eq!(queued.len(), 101, "the TUI refuses the 101st");
-    assert_eq!(queued[100], "message 101");
+    assert_eq!(queued.len(), 100, "as the TUI, the 101st is refused");
+    assert_eq!(queued[99], "message 100");
+    assert_eq!(
+        session(&opened, cx, |ws, cx| ws.composer.transient(ws, cx)),
+        Some("The queue is full (100 messages wait); the prompt was not queued.".to_string())
+    );
+    // What is written stays in the composer, its words and all.
+    on_session(&opened, cx, |ws, window, cx| {
+        ws.set_text("late", window, cx);
+        ws.send(window, cx);
+    });
+    assert_eq!(session(&opened, cx, SessionView::draft), "late");
+    assert_eq!(
+        session(&opened, cx, |ws, _| ws.queued_messages()).len(),
+        100
+    );
+    assert_eq!(
+        session(&opened, cx, |ws, cx| ws.composer.transient(ws, cx)),
+        Some("The queue is full (100 messages wait); your message stays here.".to_string())
+    );
 }
