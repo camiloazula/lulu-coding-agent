@@ -18,7 +18,7 @@ char-boundary	capabilities/grounding/src/lib.rs	2
 char-boundary	capabilities/grounding/src/result_parse.rs	1
 char-boundary	capabilities/io/src/tools/bash.rs	1
 char-boundary	capabilities/io/src/tools/jobs.rs	1
-char-boundary	capabilities/mcp/src/tools.rs	1
+char-boundary	capabilities/mcp/src/tools/texts.rs	1
 char-boundary	capabilities/permission/src/auto.rs	1
 char-boundary	capabilities/skills/src/skill.rs	1
 char-boundary	capabilities/tool-search/src/tools/tool_search.rs	1
