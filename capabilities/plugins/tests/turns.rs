@@ -22,7 +22,8 @@ use std::time::{Duration, Instant};
 use agent::{CapabilitySet, RunEnd, RunEvent, RunRequest, Runner};
 use capabilities_core::plugin_wire::SessionSource;
 use capabilities_core::{
-    Capability, CapabilityContext, CapabilityResources, Lifecycle, ToolGates, TurnHooks,
+    Capability, CapabilityContext, CapabilityResources, Lifecycle, ToolGates, ToolResultHooks,
+    TurnHooks,
 };
 use capability_io::LocalIo;
 use capability_plugins::PluginsCapability;

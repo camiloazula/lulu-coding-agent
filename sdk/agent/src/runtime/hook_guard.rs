@@ -250,7 +250,7 @@ pub(super) async fn tool_hooks_skip(
 
 /// `cap`'s `after_tool`, through [`catch_hook`]: its
 /// [`ToolResultHooks`](capabilities_core::ToolResultHooks)' when named, else
-/// [`Capability::after_tool`].
+/// the result is left as it is.
 pub(super) async fn after_tool(
     cap: &dyn Capability,
     ctx: &CapabilityContext,
@@ -259,9 +259,8 @@ pub(super) async fn after_tool(
     result: &mut String,
 ) {
     let hook = async {
-        match cap.hooks().results {
-            Some(results) => results.after_tool(ctx, name, args, result).await,
-            None => cap.after_tool(ctx, name, args, result).await,
+        if let Some(results) = cap.hooks().results {
+            results.after_tool(ctx, name, args, result).await;
         }
     };
     catch_hook(hook, cap.name(), "after_tool").await;

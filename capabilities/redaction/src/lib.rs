@@ -13,7 +13,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use capabilities_core::{Capability, CapabilityContext, CapabilityKind};
+use capabilities_core::{Capability, CapabilityContext, CapabilityKind, Hooks, ToolResultHooks};
 
 pub struct RedactionCapability {}
 
@@ -49,6 +49,16 @@ impl Capability for RedactionCapability {
         m
     }
 
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            results: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait]
+impl ToolResultHooks for RedactionCapability {
     async fn after_tool(
         &self,
         _ctx: &CapabilityContext,

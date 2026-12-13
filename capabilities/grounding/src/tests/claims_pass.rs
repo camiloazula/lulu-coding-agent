@@ -2,7 +2,7 @@
 //! through the hooks with the text of session 1ead766d.
 
 use super::*;
-use capabilities_core::{ToolGates, TurnHooks};
+use capabilities_core::{ToolGates, ToolResultHooks, TurnHooks};
 use serde_json::json;
 use std::fmt::Write as _;
 use std::path::Path;

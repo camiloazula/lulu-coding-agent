@@ -7,7 +7,7 @@ use super::*;
 use crate::runtime::capability_set::{GateCall, GateOutcome, ShutdownBoundary};
 use capabilities_core::{
     Hooks, RequestHooks, SessionSource, SlashCmd, SlashCommandSpec, SlashOutcome, StatusRow,
-    ToolGates, TurnAbort, TurnHooks,
+    ToolGates, ToolResultHooks, TurnAbort, TurnHooks,
 };
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::time::Duration;
@@ -52,15 +52,6 @@ impl Capability for OrderCap {
     fn name(&self) -> &str {
         self.tag
     }
-    async fn after_tool(
-        &self,
-        _ctx: &CapabilityContext,
-        _name: &str,
-        _args: &serde_json::Value,
-        _result: &mut String,
-    ) {
-        self.push("after_tool");
-    }
     async fn before_finish(&self, _ctx: &CapabilityContext, _output: &str) -> OutputVerdict {
         self.push("before_finish");
         OutputVerdict::Accept
@@ -80,8 +71,22 @@ impl Capability for OrderCap {
             turn: Some(self),
             request: Some(self),
             gates: Some(self),
+            results: Some(self),
             ..Hooks::none()
         }
+    }
+}
+
+#[async_trait::async_trait]
+impl ToolResultHooks for OrderCap {
+    async fn after_tool(
+        &self,
+        _ctx: &CapabilityContext,
+        _name: &str,
+        _args: &serde_json::Value,
+        _result: &mut String,
+    ) {
+        self.push("after_tool");
     }
 }
 

@@ -15,8 +15,8 @@ use capabilities_core::{
     CanonicalTool, Capability, CapabilityContext, CapabilityKind, EgressProxy, EgressProxyHost,
     Lifecycle, OutputVerdict, PluginMcpServer, PluginMcpServers, PluginMcpTransport,
     PluginSkillRoot, PluginSkillRoots, Provided, RequestEdit, RequestHooks, SlashCmd,
-    SlashCommands, SlashOutcome, StatusRow, ToolClaim, ToolClaims, ToolGate, ToolGates, TurnAbort,
-    TurnHooks, WithheldTool,
+    SlashCommands, SlashOutcome, StatusRow, ToolClaim, ToolClaims, ToolGate, ToolGates,
+    ToolResultHooks, TurnAbort, TurnHooks, WithheldTool,
 };
 use config::{Profile, StorageDirs};
 use serde::Serialize;
@@ -749,47 +749,6 @@ impl Capability for PluginsCapability {
         rows
     }
 
-    async fn after_tool(
-        &self,
-        ctx: &CapabilityContext,
-        name: &str,
-        args: &Value,
-        result: &mut String,
-    ) {
-        for active in self.active().iter() {
-            let Some(spec) = active.spec(HookPoint::AfterTool) else {
-                continue;
-            };
-            if !Self::asked_about(spec, ctx, &active.plugin.name, name) {
-                continue;
-            }
-            let input = AfterToolIn {
-                common: self.common(active, ctx),
-                call_id: ctx.call.id.to_string(),
-                name: name.to_owned(),
-                args: args.clone(),
-                result: result.clone(),
-            };
-            let run = self.run_context(active, &ctx.session.id);
-            if spec.is_async {
-                self.observe(
-                    active,
-                    HookPoint::AfterTool,
-                    spec,
-                    &run,
-                    ctx.run.hook_status.as_ref(),
-                    input,
-                )
-                .await;
-            } else if let Outcome::Reply(reply) = {
-                let _word = Self::word(active, HookPoint::AfterTool, ctx.run.hook_status.as_ref());
-                run_hook::<AfterToolReply>(&run, HookPoint::AfterTool, spec, input).await
-            } {
-                reply.apply(result);
-            }
-        }
-    }
-
     async fn before_finish(&self, ctx: &CapabilityContext, output: &str) -> OutputVerdict {
         for active in self.active().iter() {
             let Some(spec) = active.spec(HookPoint::BeforeFinish) else {
@@ -841,9 +800,54 @@ impl Capability for PluginsCapability {
             turn: Some(self),
             request: Some(self),
             gates: Some(self),
+            results: Some(self),
             slash: Some(self),
             lifecycle: Some(self),
             ..capabilities_core::Hooks::none()
+        }
+    }
+}
+
+#[async_trait]
+impl ToolResultHooks for PluginsCapability {
+    async fn after_tool(
+        &self,
+        ctx: &CapabilityContext,
+        name: &str,
+        args: &Value,
+        result: &mut String,
+    ) {
+        for active in self.active().iter() {
+            let Some(spec) = active.spec(HookPoint::AfterTool) else {
+                continue;
+            };
+            if !Self::asked_about(spec, ctx, &active.plugin.name, name) {
+                continue;
+            }
+            let input = AfterToolIn {
+                common: self.common(active, ctx),
+                call_id: ctx.call.id.to_string(),
+                name: name.to_owned(),
+                args: args.clone(),
+                result: result.clone(),
+            };
+            let run = self.run_context(active, &ctx.session.id);
+            if spec.is_async {
+                self.observe(
+                    active,
+                    HookPoint::AfterTool,
+                    spec,
+                    &run,
+                    ctx.run.hook_status.as_ref(),
+                    input,
+                )
+                .await;
+            } else if let Outcome::Reply(reply) = {
+                let _word = Self::word(active, HookPoint::AfterTool, ctx.run.hook_status.as_ref());
+                run_hook::<AfterToolReply>(&run, HookPoint::AfterTool, spec, input).await
+            } {
+                reply.apply(result);
+            }
         }
     }
 }

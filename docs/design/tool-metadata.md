@@ -530,7 +530,7 @@ hidden, there is nothing to list: the summary says that no tool can be listed
 and that a tool can still be called by its name. With nothing hidden, the
 summary says that everything is already available. Calling a hidden tool by
 name loads it too
-([`Capability::after_tool`](capability-hooks.md)), so the list is enough to go
+([`ToolResultHooks::after_tool`](capability-hooks.md)), so the list is enough to go
 on.
 
 `not_loaded` holds at most 40 names (`MAX_NAMED`) in every answer, matched-too

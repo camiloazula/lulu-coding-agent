@@ -42,15 +42,6 @@ impl Capability for TraitCap {
             lifecycle: Some(self),
         }
     }
-    async fn after_tool(
-        &self,
-        _ctx: &CapabilityContext,
-        _name: &str,
-        _args: &serde_json::Value,
-        _result: &mut String,
-    ) {
-        panic!("{OLD}");
-    }
     async fn before_finish(&self, _ctx: &CapabilityContext, _output: &str) -> OutputVerdict {
         panic!("{OLD}");
     }
