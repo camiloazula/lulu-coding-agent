@@ -1014,8 +1014,11 @@ its output. The run loop does four things for that (`runtime/polling.rs`,
 - **`wait` is exempt from the repeat and redundant-result guards while a job
   runs**, like a read the retry guard asked for (`awaited`): the model is told
   to call it again when it returns `still running`, and its result may be the
-  same. With no job running it blocks on nothing, and a `wait` the model
-  repeats is a repeat like any other call (refused the second time).
+  same. So it is while a job that ended has a result not yet given
+  (`JobBoard::subject`), as when a `bash` call of the same reply ended the job
+  a `wait` before had found running. With no job running and no result to
+  give it blocks on nothing, and a `wait` the model repeats is a repeat like
+  any other call (refused the second time).
 - **A job's end is a change of the world; its start is not.** A job that
   ended since the last batch (`JobBoard::ended` rose) clears what the guards
   remember, as a command that wrote a file does, so the same `cat` after the
@@ -1073,8 +1076,8 @@ Pinned by `runtime/polling.rs`'s unit tests (the third read of the job's log
 is held, a new job or a clear starts over, a source file and a call that is no
 read are no polls, the path is the last operand that is no flag or count), by
 `runtime/tests/bad_model/jobs/` (the poll pattern held and sent to `wait`,
-source files left alone, `wait` four times never refused, a slow command piped
-through `tail` loses nothing, an answer held once, the news of an unwaited job,
+source files left alone, `wait` four times never refused and never beside the
+call that ended its job, a slow command piped through `tail` loses nothing, an answer held once, the news of an unwaited job,
 a job's end letting a read run again, the one-shot end), by
 `runtime/tests/exits.rs` (the one-shot end of every way a run ends) and by
 `session_states.rs` (a session's end kills its job's process group).

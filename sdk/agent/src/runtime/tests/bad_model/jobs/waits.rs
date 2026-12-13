@@ -133,6 +133,37 @@ async fn wait_is_never_refused_as_a_repeat() {
         .is_none());
 }
 
+/// A `wait` in the reply whose `bash` call ended the job it waited on is no
+/// repeat of the `wait` before it: the job's end changed the world, and its
+/// result is what it gives.
+#[tokio::test]
+async fn a_wait_beside_the_call_that_ended_its_job_gives_the_result() {
+    let (dir, ctx) = workspace(&[]);
+    set_session_mode(&ctx, Mode::Bypass);
+    let mut ends = call_turn("g1", "bash", &let_go());
+    ends.pop();
+    ends.extend(call_turn("w2", "wait", "{}"));
+    let model = ScriptedModel::new(vec![
+        call_turn("b1", "bash", &background(&until_go("built-ok"))),
+        call_turn("w1", "wait", "{}"),
+        ends,
+        text_turn("The build finished."),
+    ]);
+
+    let seen = play(jobs_runner(model, &dir, 1), ctx.clone()).await;
+
+    assert!(
+        seen.result("w1").contains("still running"),
+        "{}",
+        seen.result("w1")
+    );
+    assert_eq!(seen.held("w2"), None, "{}", seen.result("w2"));
+    let ended = seen.result("w2");
+    assert!(ended.contains("job 1 ended"), "{ended}");
+    assert!(ended.contains("built-ok"), "{ended}");
+    end_job(&ctx);
+}
+
 /// The measured habit: each poll of the job's log has its own `sleep` and
 /// its own window, so no call repeats another. The first two run; the third
 /// is held and says `wait`, and so is the fourth; `wait` then answers.
