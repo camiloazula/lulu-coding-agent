@@ -26,7 +26,7 @@ fn two_workspaces(cx: &mut HeadlessAppContext, lulu: &Path, coco: &Path) -> Rig 
 }
 
 fn draft(cx: &mut HeadlessAppContext, rig: &Rig) -> Option<Draft> {
-    cx.update(|cx| rig.shell.read(cx).project_draft(cx))
+    cx.update(|cx| rig.shell.read(cx).projects().draft(cx))
 }
 
 fn ask(cx: &mut HeadlessAppContext, rig: &Rig, act: Act) {
@@ -122,10 +122,10 @@ pub(crate) fn open_project_shows_the_dialog_before_any_chooser(mut cx: HeadlessA
     let (lulu, coco) = (super::boards::repo(), folder("coco-mcp-inspector"));
     let rig = two_workspaces(&mut cx, &lulu, &coco);
     let choosing =
-        |cx: &mut HeadlessAppContext| cx.update(|cx| rig.shell.read(cx).project_choosing());
+        |cx: &mut HeadlessAppContext| cx.update(|cx| rig.shell.read(cx).projects().choosing());
     let on_choose = |cx: &mut HeadlessAppContext| {
         cx.update_window(rig.handle.into(), |_, window, cx| {
-            rig.shell.read(cx).project_choose_focused(window)
+            rig.shell.read(cx).projects().choose_focused(window)
         })
         .unwrap()
     };
@@ -157,7 +157,7 @@ pub(crate) fn open_project_shows_the_dialog_before_any_chooser(mut cx: HeadlessA
     assert!(choosing(&mut cx));
     cx.update_window(rig.handle.into(), |_, window, cx| {
         rig.shell.update(cx, |shell, cx| {
-            let generation = shell.project_generation().unwrap();
+            let generation = shell.projects().generation().unwrap();
             shell.chosen_project_folder(generation, Some(coco.clone()), window, cx);
         });
     })
@@ -171,7 +171,7 @@ pub(crate) fn open_project_shows_the_dialog_before_any_chooser(mut cx: HeadlessA
     assert!(!has(&mut cx, rig.handle, "project-main-empty"));
     assert!(
         cx.update_window(rig.handle.into(), |_, window, cx| {
-            rig.shell.read(cx).project_name_focused(window, cx)
+            rig.shell.read(cx).projects().name_focused(window, cx)
         })
         .unwrap(),
         "the name has the keyboard: enter opens"
@@ -237,14 +237,14 @@ pub(crate) fn the_acts_reach_the_dialog(mut cx: HeadlessAppContext) {
     );
     let focused = cx
         .update_window(rig.handle.into(), |_, window, cx| {
-            rig.shell.read(cx).project_name_focused(window, cx)
+            rig.shell.read(cx).projects().name_focused(window, cx)
         })
         .unwrap();
     assert!(focused, "the name has the keyboard");
     // A chooser that answers for a dialog since closed adds nothing to the
     // one up now.
     let stale = cx
-        .update(|cx| rig.shell.read(cx).project_generation())
+        .update(|cx| rig.shell.read(cx).projects().generation())
         .unwrap();
     press(&mut cx, rig.handle, "escape");
     ask(&mut cx, &rig, Act::CreateProject);
@@ -325,14 +325,14 @@ struct Live {
 
 impl Live {
     fn draft(&self, cx: &mut HeadlessAppContext) -> Option<Draft> {
-        cx.update(|cx| self.shell.read(cx).project_draft(cx))
+        cx.update(|cx| self.shell.read(cx).projects().draft(cx))
     }
 
     /// The chooser of the dialog up answered `folder`.
     fn choose(&self, cx: &mut HeadlessAppContext, folder: &Path) {
         cx.update_window(self.handle.into(), |_, window, cx| {
             self.shell.update(cx, |shell, cx| {
-                let generation = shell.project_generation().unwrap();
+                let generation = shell.projects().generation().unwrap();
                 shell.chosen_project_folder(generation, Some(folder.to_path_buf()), window, cx);
             });
         })
@@ -479,11 +479,11 @@ pub(crate) fn a_save_reaches_the_file_the_sidebar_and_new_agents(mut cx: Headles
         fleet,
         bridge,
     } = live(&mut cx, &lulu, &store, &file);
-    let up = |cx: &mut HeadlessAppContext| cx.update(|cx| shell.read(cx).project_draft(cx));
+    let up = |cx: &mut HeadlessAppContext| cx.update(|cx| shell.read(cx).projects().draft(cx));
     let choose = |cx: &mut HeadlessAppContext, folder: &Path| {
         cx.update_window(handle.into(), |_, window, cx| {
             shell.update(cx, |shell, cx| {
-                let generation = shell.project_generation().unwrap();
+                let generation = shell.projects().generation().unwrap();
                 shell.chosen_project_folder(generation, Some(folder.to_path_buf()), window, cx);
             });
         })
@@ -660,8 +660,8 @@ pub(crate) fn open_project_writes_a_record_only_when_one_is_asked_for(mut cx: He
     let asked = live.draft(&mut cx).expect("Open project is up");
     assert_eq!((asked.title(), asked.confirm()), ("Open project", "Open"));
     assert!(asked.folders.is_empty() && !asked.editing && !asked.can_confirm());
-    assert!(cx.update(|cx| live.shell.read(cx).opening_project()));
-    assert!(!cx.update(|cx| live.shell.read(cx).project_choosing()));
+    assert!(cx.update(|cx| live.shell.read(cx).projects().opening()));
+    assert!(!cx.update(|cx| live.shell.read(cx).projects().choosing()));
     click(&mut cx, handle, "project-save");
     assert_eq!(
         live.draft(&mut cx).unwrap().error,
@@ -671,18 +671,18 @@ pub(crate) fn open_project_writes_a_record_only_when_one_is_asked_for(mut cx: He
     // `enter` is Choose… on a dialog with no folder, and `⌘O` is Choose… on
     // one that is up.
     press(&mut cx, handle, "enter");
-    assert!(cx.update(|cx| live.shell.read(cx).project_choosing()));
+    assert!(cx.update(|cx| live.shell.read(cx).projects().choosing()));
     live.choose(&mut cx, &lulu);
     assert!(
         cx.update_window(handle.into(), |_, window, cx| {
-            live.shell.read(cx).project_name_focused(window, cx)
+            live.shell.read(cx).projects().name_focused(window, cx)
         })
         .unwrap(),
         "the name has the keyboard: enter opens"
     );
     ask_on(&mut cx, handle, Act::OpenWorkspace);
     assert!(
-        cx.update(|cx| live.shell.read(cx).project_choosing()),
+        cx.update(|cx| live.shell.read(cx).projects().choosing()),
         "⌘O on the dialog asks for the main folder"
     );
     live.choose(&mut cx, &plain);

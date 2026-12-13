@@ -37,7 +37,10 @@ mod tray;
 
 pub use pane::{Pane, ShownFile, StepKey, Tab, MOST_BYTES};
 pub use setup::{Folder, Setup};
-pub use shell::{Announcements, Dock, Env, FrontHistory, GitReads, PendingClose, Selection, Shell};
+pub use shell::{
+    Announcements, Dock, Env, FrontHistory, GitReads, PendingClose, ProjectDialogs, Selection,
+    Shell,
+};
 pub use trace::{TraceState, View};
 pub use transcript::{ScrollerState, TranscriptState};
 

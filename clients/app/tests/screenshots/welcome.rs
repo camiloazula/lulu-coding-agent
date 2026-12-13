@@ -869,19 +869,19 @@ pub(crate) fn the_project_chip_is_a_menu_of_the_project(mut cx: HeadlessAppConte
     assert!(has(&mut cx, handle, row_of(&coco)));
     click(&mut cx, handle, "popover-row-open-folder");
     assert!(
-        cx.update(|cx| rig.shell.read(cx).opening_project()),
+        cx.update(|cx| rig.shell.read(cx).projects().opening()),
         "Open project… is the dialog of ⌘O"
     );
     press(&mut cx, handle, "escape");
     assert!(cx
-        .update(|cx| rig.shell.read(cx).project_draft(cx))
+        .update(|cx| rig.shell.read(cx).projects().draft(cx))
         .is_none());
 
     // Edit project…: Create project, for a folder no project has.
     click(&mut cx, handle, "strip-project");
     click(&mut cx, handle, ("menu-item", 1_usize));
     let draft = cx
-        .update(|cx| rig.shell.read(cx).project_draft(cx))
+        .update(|cx| rig.shell.read(cx).projects().draft(cx))
         .expect("the dialog is up");
     assert_eq!(
         (draft.title(), draft.confirm()),

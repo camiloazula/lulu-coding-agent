@@ -34,6 +34,7 @@ pub use announce::Announcements;
 pub use arranging::Dock;
 pub use closing::PendingClose;
 pub use git::GitReads;
+pub use project::ProjectDialogs;
 pub use recent::FrontHistory;
 pub(super) use rows::{
     archived_key, group_key, layer as menu_layer, mirror_key, Mirror, Renaming, BACK, NEW_BUTTON,
@@ -261,11 +262,8 @@ pub struct Shell {
     abandoning: Vec<(PathBuf, String)>,
     /// A close that waits for your word (see [`closing`]).
     closing: PendingClose,
-    /// The Create project or Edit project dialog, while it is up (see
-    /// [`project`]).
-    project: Option<project::Dialog>,
-    /// How many project dialogs were opened: the next one's generation.
-    project_dialogs: u64,
+    /// The Create project or Edit project dialog (see [`project`]).
+    projects: ProjectDialogs,
     /// Where each folder the sidebar lists stands with git (see [`git`]).
     git: GitReads,
     kept: WindowState,
@@ -421,8 +419,7 @@ impl Shell {
             git: GitReads::new(),
             abandoning: Vec::new(),
             closing: PendingClose::default(),
-            project: None,
-            project_dialogs: 0,
+            projects: ProjectDialogs::default(),
             pane_to_restore: Some((kept.pane_open, kept.pane_tab)),
             kept,
             search: Search {
@@ -557,6 +554,12 @@ impl Shell {
     #[must_use]
     pub fn closing(&self) -> &PendingClose {
         &self.closing
+    }
+
+    /// The project dialog, while it is up.
+    #[must_use]
+    pub fn projects(&self) -> &ProjectDialogs {
+        &self.projects
     }
 
     /// A top row is pressed (`true`) or let go: while it is, a move with the
@@ -1652,7 +1655,7 @@ impl Shell {
     /// a folder picked, `enter`. With the dialog already up, `⌘O` is Choose…:
     /// the platform's chooser for the main folder.
     pub fn choose_workspace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.opening_project() {
+        if self.projects.opening() {
             self.choose_project_folder(project::Pick::Main, window, cx);
         } else {
             self.open_project_dialog(Draft::opening(), window, cx);
@@ -1696,7 +1699,7 @@ impl Shell {
             Act::CreateProject => self.create_project(window, cx),
             Act::EditProject => self.edit_front_project(window, cx),
             // The project dialog is the top of the window while it is up.
-            Act::CloseTop if self.project.is_some() => self.close_project_dialog(window, cx),
+            Act::CloseTop if self.projects.is_up() => self.close_project_dialog(window, cx),
             Act::SearchSessions => self.focus_search(window, cx),
             Act::Switch(n) => self.switch_nth(usize::from(n), window, cx),
             // A close that asked is answered by the key that asked again; the

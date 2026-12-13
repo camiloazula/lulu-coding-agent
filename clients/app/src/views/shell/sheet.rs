@@ -303,7 +303,7 @@ impl Shell {
         // A close that asks is kept, as `esc` keeps it.
         self.answer_close(false, window, cx);
         // The project dialog is cancelled, as `esc` cancels it.
-        self.project = None;
+        self.projects.close();
         if let Some(front) = self.front().cloned() {
             front.update(cx, |ws, cx| ws.close_overlays(window, cx));
         }
