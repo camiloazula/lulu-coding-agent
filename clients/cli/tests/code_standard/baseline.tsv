@@ -873,8 +873,6 @@ inner-allow	clients/cli/tests/common/mod.rs	1
 long-file	capabilities/grounding/src/ledger.rs	1
 long-file	capabilities/grounding/src/read_claims.rs	1
 long-file	capabilities/grounding/src/shown.rs	1
-long-file	capabilities/grounding/src/tests/edits_and_install.rs	1
-long-file	capabilities/grounding/src/tests/finish_gates.rs	1
 long-file	capabilities/io/src/changes.rs	1
 long-file	capabilities/io/src/sandbox.rs	1
 long-file	capabilities/io/src/sandbox/tests.rs	1
@@ -1028,7 +1026,8 @@ rule-number	capabilities/grounding/src/r12.rs	2
 rule-number	capabilities/grounding/src/read_claims.rs	35
 rule-number	capabilities/grounding/src/spill_evidence.rs	5
 rule-number	capabilities/grounding/src/tests.rs	2
-rule-number	capabilities/grounding/src/tests/finish_gates.rs	13
+rule-number	capabilities/grounding/src/tests/finish_gates/partial_reads.rs	8
+rule-number	capabilities/grounding/src/tests/finish_gates/shell_counts.rs	5
 rule-number	capabilities/grounding/src/tests/r11.rs	39
 rule-number	capabilities/grounding/src/tests/r12.rs	1
 rule-number	capabilities/grounding/src/tests/unit.rs	7
