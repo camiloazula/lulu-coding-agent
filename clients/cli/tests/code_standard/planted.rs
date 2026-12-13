@@ -204,16 +204,29 @@ fn finds_a_drawing_function_that_takes_a_view_by_mut() {
     let source = "fn a(view: &mut View, cx: &mut Context<View>) -> impl IntoElement { div() }\n\
                   pub(super) fn b(view: &mut super::View) -> Option<AnyElement> { None }\n\
                   fn c(view: &mut View) -> Vec<Stateful<Div>> { Vec::new() }\n\
+                  fn d(view: &mut Alias) -> impl Element { div() }\n\
                   fn reads(view: &View) -> AnyElement { todo!() }\n\
                   fn writes(view: &mut View) -> usize { 0 }\n\
                   fn other(state: &mut State, cx: &mut Context<View>) -> Div { div() }\n\
-                  impl View { fn method(&mut self) -> Div { div() } }\n\
+                  type Alias = View;\n\
+                  impl View {\n\
+                      fn method(&mut self) -> Div { div() }\n\
+                      fn typed(self: &mut Self) -> AnyView { todo!() }\n\
+                      fn reads(&self) -> Div { div() }\n\
+                  }\n\
+                  impl Alias { fn aliased(&mut self) -> Div { div() } }\n\
+                  impl State {\n\
+                      fn state(&mut self) -> Div { div() }\n\
+                      fn takes(&self, view: &mut View) -> Div { div() }\n\
+                  }\n\
+                  impl Paint for State { fn paint(&mut self, view: &mut View) -> Div { div() } }\n\
+                  impl RenderOnce for State { fn render(self, view: &mut View) -> Div { div() } }\n\
                   #[cfg(test)] mod tests { fn t(view: &mut View) -> Div { div() } }\n";
     let app = "clients/app/src/views/x.rs";
     let view_file = ("clients/app/src/views/view.rs", view);
     assert_eq!(
         found("mutable-draw", &[view_file, (app, source)]),
-        one(app, 3)
+        one(app, 9)
     );
     assert!(found("mutable-draw", &[(app, source)]).is_empty());
     assert!(found(

@@ -997,6 +997,16 @@ mutable-draw	clients/app/src/views/pane/page.rs	1
 mutable-draw	clients/app/src/views/pane/picture.rs	1
 mutable-draw	clients/app/src/views/pane/steps.rs	1
 mutable-draw	clients/app/src/views/rail.rs	1
+mutable-draw	clients/app/src/views/settings/app_prefs.rs	2
+mutable-draw	clients/app/src/views/settings/appearance.rs	1
+mutable-draw	clients/app/src/views/settings/context.rs	4
+mutable-draw	clients/app/src/views/settings/integrations.rs	6
+mutable-draw	clients/app/src/views/settings/keys.rs	3
+mutable-draw	clients/app/src/views/settings/model_pages.rs	4
+mutable-draw	clients/app/src/views/settings/plugins.rs	7
+mutable-draw	clients/app/src/views/settings/providers.rs	2
+mutable-draw	clients/app/src/views/settings/security.rs	1
+mutable-draw	clients/app/src/views/settings/skills.rs	1
 mutable-draw	clients/app/src/views/trace/mod.rs	1
 mutable-draw	clients/app/src/views/trace/timeline.rs	1
 mutable-draw	clients/app/src/views/transcript.rs	1

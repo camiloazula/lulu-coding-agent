@@ -1,11 +1,12 @@
 //! The rules read from a file's items, parsed with `syn`: struct sizes, the
 //! types a file declares and the inherent `impl`s it writes, the signatures
-//! that fail with a `String`, the views it draws and the drawing functions
-//! that take a `&mut`, and which of its modules are test code.
+//! that fail with a `String`, the views it draws, the drawing functions and
+//! methods that take a `&mut`, its type aliases, and which of its modules are
+//! test code.
 
 use syn::{
-    Attribute, Expr, Fields, FnArg, GenericArgument, GenericParam, ImplItem, Item, Lit, Meta,
-    PathArguments, ReturnType, Signature, TraitItem, Type, TypeParamBound, Visibility,
+    Attribute, Expr, Fields, FnArg, GenericArgument, GenericParam, ImplItem, Item, ItemImpl, Lit,
+    Meta, PathArguments, ReturnType, Signature, TraitItem, Type, TypeParamBound, Visibility,
     WherePredicate,
 };
 
@@ -27,10 +28,14 @@ pub(crate) struct ItemFacts {
     pub(crate) string_errors: usize,
     /// The types production code writes `impl Render for`.
     pub(crate) renders: Vec<String>,
-    /// For each production free function that returns an element, the types
-    /// it takes by `&mut`; the package's views among them make it a
-    /// `mutable-draw`.
+    /// For each production function or method that returns an element (but
+    /// a `render` of `impl Render` or `impl RenderOnce`), the types it takes
+    /// by `&mut`, `&mut self` as its `impl`'s type; the package's views among
+    /// them make it a `mutable-draw`.
     pub(crate) mutable_draws: Vec<Vec<String>>,
+    /// `(alias, aliased)` for each production `type` alias of a path, by
+    /// their last names: a view taken by an alias is still a view.
+    pub(crate) aliases: Vec<(String, String)>,
     /// The file is `#![cfg(test)]`.
     pub(crate) test_only: bool,
     /// The out-of-line modules the file declares as test code.
@@ -77,6 +82,15 @@ fn walk(items: &[Item], within: &[String], in_test: bool, facts: &mut ItemFacts)
             Item::Trait(item) => {
                 let test = in_test || is_cfg_test(&item.attrs);
                 declare(facts, test, &item.ident);
+                if !test {
+                    for member in &item.items {
+                        if let TraitItem::Fn(method) = member {
+                            if !is_cfg_test(&method.attrs) {
+                                draw(facts, &method.sig, None);
+                            }
+                        }
+                    }
+                }
                 if !test && is_visible(&item.vis) {
                     facts.string_errors += item
                         .items
@@ -93,8 +107,15 @@ fn walk(items: &[Item], within: &[String], in_test: bool, facts: &mut ItemFacts)
                 if production && is_visible(&item.vis) && has_string_error(&item.sig) {
                     facts.string_errors += 1;
                 }
-                if production && returns_element(&item.sig.output) {
-                    facts.mutable_draws.push(mutable_types(&item.sig));
+                if production {
+                    draw(facts, &item.sig, None);
+                }
+            }
+            Item::Type(item) => {
+                if !in_test && !is_cfg_test(&item.attrs) {
+                    if let Some(aliased) = last_ident(&item.ty) {
+                        facts.aliases.push((item.ident.to_string(), aliased));
+                    }
                 }
             }
             Item::Impl(item) if item.trait_.is_none() => {
@@ -106,6 +127,7 @@ fn walk(items: &[Item], within: &[String], in_test: bool, facts: &mut ItemFacts)
                         facts.inherent_impls.push(last.ident.to_string());
                     }
                 }
+                impl_draws(item, facts);
                 facts.string_errors += item
                     .items
                     .iter()
@@ -118,14 +140,13 @@ fn walk(items: &[Item], within: &[String], in_test: bool, facts: &mut ItemFacts)
                     .count();
             }
             Item::Impl(item) => {
-                let render = item.trait_.as_ref().is_some_and(|(_, path, _)| {
-                    path.segments
-                        .last()
-                        .is_some_and(|last| last.ident == "Render")
-                });
-                if render && !in_test && !is_cfg_test(&item.attrs) {
+                if in_test || is_cfg_test(&item.attrs) {
+                    continue;
+                }
+                if trait_is(item, &["Render"]) {
                     facts.renders.extend(last_ident(&item.self_ty));
                 }
+                impl_draws(item, facts);
             }
             Item::Mod(item) => module(item, within, in_test, facts),
             _ => {}
@@ -149,6 +170,40 @@ fn module(item: &syn::ItemMod, within: &[String], in_test: bool, facts: &mut Ite
             path: path_attribute(&item.attrs),
         }),
         None => {}
+    }
+}
+
+/// The draws of an `impl`'s methods, all but the `render` that `impl Render`
+/// and `impl RenderOnce` must write.
+fn impl_draws(item: &ItemImpl, facts: &mut ItemFacts) {
+    let drawing = trait_is(item, &["Render", "RenderOnce"]);
+    let self_name = last_ident(&item.self_ty);
+    for member in &item.items {
+        if let ImplItem::Fn(method) = member {
+            let exempt = drawing && method.sig.ident == "render";
+            if !exempt && !is_cfg_test(&method.attrs) {
+                draw(facts, &method.sig, self_name.as_deref());
+            }
+        }
+    }
+}
+
+/// Whether `item` implements a trait named, by its last name, in `names`.
+fn trait_is(item: &ItemImpl, names: &[&str]) -> bool {
+    item.trait_.as_ref().is_some_and(|(_, path, _)| {
+        path.segments
+            .last()
+            .is_some_and(|last| names.contains(&last.ident.to_string().as_str()))
+    })
+}
+
+/// Records a function that returns an element, with what it takes by `&mut`;
+/// `Self` is `self_name`.
+fn draw(facts: &mut ItemFacts, signature: &Signature, self_name: Option<&str>) {
+    if returns_element(&signature.output) {
+        facts
+            .mutable_draws
+            .push(mutable_types(signature, self_name));
     }
 }
 
@@ -297,7 +352,14 @@ fn is_string_result(path: &syn::Path) -> bool {
 
 /// The types an element is drawn as: a function returning one of them, also
 /// in an `Option` or a `Vec`, draws.
-const ELEMENTS: &[&str] = &["IntoElement", "AnyElement", "Div", "Stateful"];
+const ELEMENTS: &[&str] = &[
+    "IntoElement",
+    "Element",
+    "AnyElement",
+    "AnyView",
+    "Div",
+    "Stateful",
+];
 
 /// Whether a function's result names an element ([`ELEMENTS`]).
 fn returns_element(output: &ReturnType) -> bool {
@@ -327,19 +389,26 @@ fn names_element(written: &Type) -> bool {
     }
 }
 
-/// The types a signature's parameters take by `&mut`, by their last name.
-fn mutable_types(signature: &Signature) -> Vec<String> {
+/// The types a signature's parameters take by `&mut`, by their last name,
+/// `&mut self` included; `Self` is `self_name`.
+fn mutable_types(signature: &Signature, self_name: Option<&str>) -> Vec<String> {
     signature
         .inputs
         .iter()
-        .filter_map(|input| match input {
-            FnArg::Typed(typed) => match &*typed.ty {
+        .filter_map(|input| {
+            let written = match input {
+                FnArg::Typed(typed) => &*typed.ty,
+                FnArg::Receiver(receiver) => &*receiver.ty,
+            };
+            match written {
                 Type::Reference(reference) if reference.mutability.is_some() => {
-                    last_ident(&reference.elem)
+                    match last_ident(&reference.elem) {
+                        Some(name) if name == "Self" => self_name.map(str::to_string),
+                        name => name,
+                    }
                 }
                 _ => None,
-            },
-            FnArg::Receiver(_) => None,
+            }
         })
         .collect()
 }
