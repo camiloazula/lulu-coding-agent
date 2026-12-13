@@ -15,6 +15,12 @@ use crate::paste;
 mod sent_history;
 pub use sent_history::{Newer, Recalled, SentHistory, SENT_HISTORY_CAP};
 
+/// How many messages may wait behind a running turn (or a `/resume` load),
+/// in every frontend. Without a bound a held `enter` or a paste loop queues
+/// without end, growing memory and a stack of rows over the input; past it a
+/// message is not queued, and the frontend says so.
+pub const QUEUE_CAP: usize = 100;
+
 /// A chip in typed text: what it stands for and its number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Chip {
