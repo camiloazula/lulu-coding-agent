@@ -1,3 +1,6 @@
+//! The memory capability: its type, its constructors, `impl Capability`, its request hook,
+//! which re-surfaces the session's spills, and its session boundary.
+
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};

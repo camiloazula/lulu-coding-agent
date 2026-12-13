@@ -53,6 +53,7 @@ mod state;
 
 pub use capability::WorkspaceContextCapability;
 pub use context::{branch_of, git_branch};
+pub use guides::{guide_fallback, guide_files};
 
 /// The name this capability registers under: what its
 /// [`capabilities_core::Capability::name`] returns.
@@ -62,70 +63,6 @@ pub const ID: &str = "workspace-context";
 #[must_use]
 pub fn register() -> Arc<dyn Capability> {
     Arc::new(WorkspaceContextCapability::default())
-}
-
-/// The root guides `profile` names from `workspace_dirs`, as a frontend shows
-/// them: the primary's by file name (`["CLAUDE.md"]`), a source folder's by its
-/// path, each source folder's only when `scope` is `all`. A folder with no guide
-/// has none; with `fallback` the other convention's file stands in for the
-/// profile's.
-#[must_use]
-pub fn guide_files(
-    workspace_dirs: &[std::path::PathBuf],
-    profile: config::Profile,
-    scope: config::GuideScope,
-    fallback: bool,
-) -> Vec<String> {
-    guides::root_guides(workspace_dirs, scope, guides::Rules { profile, fallback })
-        .iter()
-        .map(|guide| {
-            if guide.folder.primary {
-                guide.found.name.clone()
-            } else {
-                guide.found.path.display().to_string()
-            }
-        })
-        .collect()
-}
-
-/// Whether `cfg` falls back to the other convention's guide in a folder with
-/// none of the profile's (`capabilities.workspace-context.configurations.
-/// guide_fallback`, on unless set to `false`).
-#[must_use]
-pub fn guide_fallback(cfg: &config::Config) -> bool {
-    capability::fallback_in(cfg)
-}
-
-/// The `guide` row of `/status`: the root guides the prompt names, and, when
-/// the project has source folders whose guides are not read, that they are not.
-fn guide_row(
-    project: &state::ProjectContext,
-    workspace_dirs: &[std::path::PathBuf],
-    scope: config::GuideScope,
-    rules: guides::Rules,
-) -> String {
-    let named: Vec<String> = project
-        .guides
-        .iter()
-        .map(|guide| {
-            if guide.folder.primary {
-                guide.found.name.clone()
-            } else {
-                guide.found.path.display().to_string()
-            }
-        })
-        .collect();
-    let mut row = if rules.is_off() {
-        "none (profile off)".to_string()
-    } else if named.is_empty() {
-        "none".to_string()
-    } else {
-        named.join(", ")
-    };
-    if !rules.is_off() && scope == config::GuideScope::Primary && workspace_dirs.len() > 1 {
-        row.push_str(" (sources' guides off)");
-    }
-    row
 }
 
 #[cfg(test)]
