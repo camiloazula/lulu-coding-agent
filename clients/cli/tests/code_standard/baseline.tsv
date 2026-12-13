@@ -875,10 +875,8 @@ long-file	capabilities/grounding/src/read_claims.rs	1
 long-file	capabilities/grounding/src/shown.rs	1
 long-file	capabilities/io/src/changes.rs	1
 long-file	capabilities/io/src/sandbox.rs	1
-long-file	capabilities/io/src/sandbox/tests.rs	1
 long-file	capabilities/io/src/state.rs	1
 long-file	capabilities/io/src/tools/bash.rs	1
-long-file	capabilities/io/src/tools/jobs/tests.rs	1
 long-file	capabilities/io/src/tools/read.rs	1
 long-file	capabilities/io/src/tools/repo_map.rs	1
 long-file	capabilities/io/src/tools/search_failure.rs	1
