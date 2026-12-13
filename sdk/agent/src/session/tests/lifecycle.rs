@@ -1,6 +1,6 @@
 //! Session tests of the capability lifecycle: reset, turn cleanup, shutdown, and a panic in one.
 
-use capabilities_core::RecoverPoisonedLock;
+use capabilities_core::{Hooks, RecoverPoisonedLock};
 
 use super::*;
 
@@ -12,6 +12,16 @@ impl capabilities_core::Capability for PanickingLifecycleCap {
         "panicking-lifecycle"
     }
 
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            lifecycle: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl capabilities_core::Lifecycle for PanickingLifecycleCap {
     async fn reset_session(&self, _source: SessionSource) {
         panic!("reset panic");
     }
@@ -32,6 +42,16 @@ impl capabilities_core::Capability for FullLifecycleCountingCap {
         "full-lifecycle-counting"
     }
 
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            lifecycle: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl capabilities_core::Lifecycle for FullLifecycleCountingCap {
     async fn reset_session(&self, _source: SessionSource) {
         self.resets
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -94,6 +114,16 @@ impl capabilities_core::Capability for TurnCleanupOrderingCap {
             .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            lifecycle: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl capabilities_core::Lifecycle for TurnCleanupOrderingCap {
     async fn shutdown(&self, _reason: capabilities_core::SessionEndReason) {
         if !self.cleaned.load(std::sync::atomic::Ordering::SeqCst) {
             self.shutdown_before_cleanup
@@ -185,6 +215,16 @@ impl capabilities_core::Capability for BlockingTurnCleanupCap {
             .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            lifecycle: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl capabilities_core::Lifecycle for BlockingTurnCleanupCap {
     async fn shutdown(&self, _reason: capabilities_core::SessionEndReason) {
         if !self.cleaned.load(std::sync::atomic::Ordering::SeqCst) {
             self.shutdown_before_cleanup

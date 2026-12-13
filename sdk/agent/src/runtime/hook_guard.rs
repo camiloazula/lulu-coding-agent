@@ -338,19 +338,17 @@ pub(super) async fn handle_slash(
 }
 
 /// `cap`'s `reset_session`: its [`Lifecycle`](capabilities_core::Lifecycle)'s
-/// when named, else [`Capability::reset_session`]. Unguarded: the caller
+/// when [`Capability::hooks`] names one, else nothing. Unguarded: the caller
 /// holds it to its deadline and catches its panic.
 pub(super) async fn reset_session(cap: &dyn Capability, source: SessionSource) {
-    match cap.hooks().lifecycle {
-        Some(lifecycle) => lifecycle.reset_session(source).await,
-        None => cap.reset_session(source).await,
+    if let Some(lifecycle) = cap.hooks().lifecycle {
+        lifecycle.reset_session(source).await;
     }
 }
 
 /// `cap`'s `shutdown`, as [`reset_session`] asks it.
 pub(super) async fn shutdown(cap: &dyn Capability, reason: SessionEndReason) {
-    match cap.hooks().lifecycle {
-        Some(lifecycle) => lifecycle.shutdown(reason).await,
-        None => cap.shutdown(reason).await,
+    if let Some(lifecycle) = cap.hooks().lifecycle {
+        lifecycle.shutdown(reason).await;
     }
 }

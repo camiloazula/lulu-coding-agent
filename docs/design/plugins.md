@@ -979,7 +979,7 @@ answers nothing and may be `async`.
 
 ### session_start
 
-Runs at a session boundary, `Capability::reset_session`: when the agent
+Runs at a session boundary, `Lifecycle::reset_session`: when the agent
 starts, starts a new session or loads one. It answers nothing and may be
 `async`.
 
@@ -1013,7 +1013,7 @@ session again.
 
 ### session_end
 
-Runs when the plugins capability shuts down, `Capability::shutdown`: when lulu
+Runs when the plugins capability shuts down, `Lifecycle::shutdown`: when lulu
 exits, a rebuild drops the capability, or (in the app) the workspace whose
 sessions share it closes: one capability, so one `session_end` for them all.
 It answers nothing and may be `async`. Every `async` process of the plugin

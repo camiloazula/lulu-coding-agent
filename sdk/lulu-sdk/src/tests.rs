@@ -552,8 +552,8 @@ fn each_capability_is_what_it_says() {
 }
 
 /// The hook traits each capability names ([`Capability::hooks`]), in
-/// registration order. A capability not yet in `MIGRATED` is still asked
-/// through its `Capability` methods and names none.
+/// registration order. A group not yet in `MIGRATED` is still asked through
+/// the `Capability` methods, and no capability names it.
 #[cfg(all(
     feature = "io",
     feature = "code",
@@ -582,7 +582,7 @@ fn each_capability_names_its_hooks() {
         "slash",
         "lifecycle",
     ];
-    const MIGRATED: &[&str] = &[];
+    const MIGRATED: &[&str] = &["lifecycle"];
     let names: [(&str, &[&str]); 15] = [
         ("io-local", &[]),
         ("code", &[]),
@@ -610,7 +610,11 @@ fn each_capability_names_its_hooks() {
     assert_eq!(built.len(), names.len());
     for (capability, (name, hooks)) in built.iter().zip(names) {
         assert_eq!(capability.name(), name);
-        let expected: &[&str] = if MIGRATED.contains(&name) { hooks } else { &[] };
+        let expected: Vec<&str> = hooks
+            .iter()
+            .copied()
+            .filter(|group| MIGRATED.contains(group))
+            .collect();
         assert_eq!(capability.hooks().names(), expected, "{name}");
     }
 }

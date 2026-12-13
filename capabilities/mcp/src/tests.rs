@@ -6,7 +6,7 @@ use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
 use capabilities_core::RecoverPoisonedLock;
-use capabilities_core::{Capability, CapabilityContext};
+use capabilities_core::{Capability, CapabilityContext, Lifecycle};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
     JsonObject, ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerInfo,

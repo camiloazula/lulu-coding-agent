@@ -8,8 +8,8 @@ use capabilities_core::budget::WindowPlan;
 use capabilities_core::history::{self, HistoryEvent, HistoryKind};
 use capabilities_core::spill::{self, SpillEntry};
 use capabilities_core::{
-    Capability, CapabilityContext, CapabilityKind, CapabilityResources, Provided, RequestEdit,
-    SessionLayout, SessionMemory, SessionMeta,
+    Capability, CapabilityContext, CapabilityKind, CapabilityResources, Lifecycle, Provided,
+    RequestEdit, SessionLayout, SessionMemory, SessionMeta,
 };
 use model::Message;
 

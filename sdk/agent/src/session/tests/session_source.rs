@@ -1,6 +1,6 @@
 //! Session tests of what a boundary's source is, and when context usage is refreshed.
 
-use capabilities_core::RecoverPoisonedLock;
+use capabilities_core::{Hooks, RecoverPoisonedLock};
 
 use super::*;
 
@@ -12,6 +12,16 @@ impl capabilities_core::Capability for SourceLogCap {
     fn name(&self) -> &'static str {
         "source-log"
     }
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            lifecycle: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl capabilities_core::Lifecycle for SourceLogCap {
     async fn reset_session(&self, source: SessionSource) {
         self.0.lock().recover_poisoned().push(source);
     }

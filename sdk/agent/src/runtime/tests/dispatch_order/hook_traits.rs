@@ -42,12 +42,6 @@ impl Capability for TraitCap {
             lifecycle: Some(self),
         }
     }
-    async fn reset_session(&self, _source: SessionSource) {
-        panic!("{OLD}");
-    }
-    async fn shutdown(&self, _reason: SessionEndReason) {
-        panic!("{OLD}");
-    }
     fn slash_commands(&self) -> &[SlashCmd] {
         panic!("{OLD}");
     }

@@ -5,8 +5,8 @@ use std::sync::{Arc, RwLock};
 use async_trait::async_trait;
 use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{
-    Capability, CapabilityContext, CapabilityKind, CapabilityResources, CapabilitySetting,
-    Instruction, Provided, RequestEdit, SessionMemory, WorkflowStep,
+    Capability, CapabilityContext, CapabilityKind, CapabilityResources, CapabilitySetting, Hooks,
+    Instruction, Lifecycle, Provided, RequestEdit, SessionMemory, WorkflowStep,
 };
 use model::Tool;
 
@@ -187,6 +187,33 @@ impl Capability for MemoryCapability {
         vec![crate::lookup::history_lookup_tool(self.inner.clone())]
     }
 
+    async fn before_request(&self, ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
+        let Some(layout) = self.inner.handle.layout(&ctx.session.id) else {
+            return;
+        };
+        let workspace_dirs = self.inner.workspace_dirs_for(ctx);
+        // How many spills recall lists is the plan's, like every share of the window.
+        let entries = capabilities_core::budget::WindowPlan::compute(
+            &ctx.model.limits,
+            &ctx.model.engine_profile,
+        )
+        .recall_entries;
+        let shown = crate::recall::Shown::of(&ctx.run.id, edit.messages);
+        if let Some(block) = recall_block(&workspace_dirs, &layout, entries, &shown).await {
+            edit.append_tail_context(&block);
+        }
+    }
+
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            lifecycle: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait]
+impl Lifecycle for MemoryCapability {
     /// A session boundary. Which writer locks the memory keeps is the
     /// agent's to say, since only it knows which session it moves to
     /// ([`SessionMemory::let_go_sessions`]), so a boundary lets go of none.
@@ -205,22 +232,5 @@ impl Capability for MemoryCapability {
     /// The agent ends: every writer lock it held is let go.
     async fn shutdown(&self, _reason: capabilities_core::SessionEndReason) {
         self.inner.handle.let_go_sessions(None);
-    }
-
-    async fn before_request(&self, ctx: &CapabilityContext, edit: &mut RequestEdit<'_>) {
-        let Some(layout) = self.inner.handle.layout(&ctx.session.id) else {
-            return;
-        };
-        let workspace_dirs = self.inner.workspace_dirs_for(ctx);
-        // How many spills recall lists is the plan's, like every share of the window.
-        let entries = capabilities_core::budget::WindowPlan::compute(
-            &ctx.model.limits,
-            &ctx.model.engine_profile,
-        )
-        .recall_entries;
-        let shown = crate::recall::Shown::of(&ctx.run.id, edit.messages);
-        if let Some(block) = recall_block(&workspace_dirs, &layout, entries, &shown).await {
-            edit.append_tail_context(&block);
-        }
     }
 }

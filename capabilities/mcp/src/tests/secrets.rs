@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use capabilities_core::{Capability, CapabilityContext};
+use capabilities_core::{Capability, CapabilityContext, Lifecycle};
 use config::credentials::{CredentialError, CredentialStore, MemoryStore, SecretString};
 use serde_json::{json, Value};
 

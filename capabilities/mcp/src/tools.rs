@@ -7,8 +7,8 @@ use async_trait::async_trait;
 use capabilities_core::budget::WindowPlan;
 use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{
-    CanonicalTool, Capability, CapabilityContext, CapabilityResources, Instruction, StatusRow,
-    ToolResponse, WorkflowStep, MAX_ERROR_BYTES,
+    CanonicalTool, Capability, CapabilityContext, CapabilityResources, Hooks, Instruction,
+    Lifecycle, StatusRow, ToolResponse, WorkflowStep, MAX_ERROR_BYTES,
 };
 use model::{Tool, ToolDef, ToolDisplay};
 use rmcp::model::{
@@ -496,12 +496,6 @@ impl Capability for McpCapability {
             .collect()
     }
 
-    async fn shutdown(&self, _reason: capabilities_core::SessionEndReason) {
-        if let Err(error) = self.shutdown_all().await {
-            tracing::warn!(%error, "failed to shut down MCP clients");
-        }
-    }
-
     fn instructions(&self) -> Vec<Instruction> {
         let state = self.state.read().recover_poisoned();
         if !state.has_usable_server() {
@@ -580,6 +574,22 @@ impl Capability for McpCapability {
             }
         }
         tools
+    }
+
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            lifecycle: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait]
+impl Lifecycle for McpCapability {
+    async fn shutdown(&self, _reason: capabilities_core::SessionEndReason) {
+        if let Err(error) = self.shutdown_all().await {
+            tracing::warn!(%error, "failed to shut down MCP clients");
+        }
     }
 }
 

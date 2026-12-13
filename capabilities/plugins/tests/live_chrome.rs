@@ -35,7 +35,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use agent::AgentBundle;
-use capabilities_core::{Capability, CapabilityContext};
+use capabilities_core::{Capability, CapabilityContext, Lifecycle};
 use capability_io::LocalIo;
 use capability_plugins::install;
 use capability_plugins::{PluginsCapability, RootSpec, Roots, Scope, Source};
