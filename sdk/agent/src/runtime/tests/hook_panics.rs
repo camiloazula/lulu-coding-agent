@@ -1,6 +1,6 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
-use capabilities_core::{Hooks, RequestHooks, ToolGates, TurnAbort, TurnHooks};
+use capabilities_core::{Hooks, RequestHooks, ToolGates, ToolResultHooks, TurnAbort, TurnHooks};
 
 /// A capability that panics in exactly one named hook (and behaves normally
 /// in the others) — used to prove a hook panic is isolated, not fatal.
@@ -16,15 +16,6 @@ impl Capability for PanickyCap {
     fn name(&self) -> &str {
         "panicky"
     }
-    async fn after_tool(
-        &self,
-        _ctx: &CapabilityContext,
-        _n: &str,
-        _a: &serde_json::Value,
-        _r: &mut String,
-    ) {
-        assert!(self.at != "after_tool", "boom");
-    }
     async fn before_finish(&self, _ctx: &CapabilityContext, _o: &str) -> OutputVerdict {
         assert!(self.at != "before_finish", "boom");
         OutputVerdict::Accept
@@ -37,8 +28,22 @@ impl Capability for PanickyCap {
             turn: Some(self),
             request: Some(self),
             gates: Some(self),
+            results: Some(self),
             ..Hooks::none()
         }
+    }
+}
+
+#[async_trait::async_trait]
+impl ToolResultHooks for PanickyCap {
+    async fn after_tool(
+        &self,
+        _ctx: &CapabilityContext,
+        _n: &str,
+        _a: &serde_json::Value,
+        _r: &mut String,
+    ) {
+        assert!(self.at != "after_tool", "boom");
     }
 }
 
@@ -264,6 +269,16 @@ impl Capability for RecordingPanicCap {
     fn name(&self) -> &str {
         "recording-panic"
     }
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            results: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl ToolResultHooks for RecordingPanicCap {
     async fn after_tool(
         &self,
         _ctx: &CapabilityContext,

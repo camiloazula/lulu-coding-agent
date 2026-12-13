@@ -431,8 +431,9 @@ impl CapabilitySet {
         })
     }
 
-    /// [`Capability::after_tool`] in registration order; each capability sees
-    /// the result as the previous one left it. A panic is a no-op.
+    /// [`ToolResultHooks::after_tool`](capabilities_core::ToolResultHooks::after_tool)
+    /// in registration order; each capability sees the result as the previous
+    /// one left it. A panic is a no-op.
     pub(crate) async fn after_tool(
         &self,
         ctx: &CapabilityContext,

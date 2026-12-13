@@ -2,7 +2,7 @@
 //! session, run, model and call facts are set at which hook.
 
 use super::*;
-use capabilities_core::{Hooks, RequestHooks, ToolGates, TurnAbort, TurnHooks};
+use capabilities_core::{Hooks, RequestHooks, ToolGates, ToolResultHooks, TurnAbort, TurnHooks};
 
 /// A capability that writes down, per run hook, what its context holds.
 struct ContextSeen(Log);
@@ -46,15 +46,6 @@ impl Capability for ContextSeen {
     fn name(&self) -> &'static str {
         "context-seen"
     }
-    async fn after_tool(
-        &self,
-        ctx: &CapabilityContext,
-        _name: &str,
-        _args: &serde_json::Value,
-        _result: &mut String,
-    ) {
-        self.see("after_tool", ctx);
-    }
     async fn before_finish(&self, ctx: &CapabilityContext, _output: &str) -> OutputVerdict {
         self.see("before_finish", ctx);
         OutputVerdict::Accept
@@ -71,8 +62,22 @@ impl Capability for ContextSeen {
             turn: Some(self),
             request: Some(self),
             gates: Some(self),
+            results: Some(self),
             ..Hooks::none()
         }
+    }
+}
+
+#[async_trait::async_trait]
+impl ToolResultHooks for ContextSeen {
+    async fn after_tool(
+        &self,
+        ctx: &CapabilityContext,
+        _name: &str,
+        _args: &serde_json::Value,
+        _result: &mut String,
+    ) {
+        self.see("after_tool", ctx);
     }
 }
 

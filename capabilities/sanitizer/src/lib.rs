@@ -38,7 +38,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use capabilities_core::{
     first_shell_command, runs_inspection_program, Capability, CapabilityContext, CapabilityKind,
-    ToolIdentity,
+    Hooks, ToolIdentity, ToolResultHooks,
 };
 use serde_json::Value;
 
@@ -62,6 +62,31 @@ impl Capability for SanitizerCapability {
         capabilities_core::CapabilityGroup::Core
     }
 
+    async fn after_finish(&self, _ctx: &CapabilityContext, answer: &mut String) {
+        let Some((clean, cleaned)) = answer::clean_answer(answer) else {
+            return;
+        };
+        tracing::info!(
+            blank_lines = cleaned.blank_lines,
+            trailing_spaces = cleaned.trailing_spaces,
+            control_chars = cleaned.control_chars,
+            zero_width = cleaned.zero_width,
+            markup = cleaned.markup,
+            "cleaned the final answer"
+        );
+        *answer = clean;
+    }
+
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            results: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait]
+impl ToolResultHooks for SanitizerCapability {
     async fn after_tool(
         &self,
         _ctx: &CapabilityContext,
@@ -82,21 +107,6 @@ impl Capability for SanitizerCapability {
                 "cleaned tool output"
             );
         }
-    }
-
-    async fn after_finish(&self, _ctx: &CapabilityContext, answer: &mut String) {
-        let Some((clean, cleaned)) = answer::clean_answer(answer) else {
-            return;
-        };
-        tracing::info!(
-            blank_lines = cleaned.blank_lines,
-            trailing_spaces = cleaned.trailing_spaces,
-            control_chars = cleaned.control_chars,
-            zero_width = cleaned.zero_width,
-            markup = cleaned.markup,
-            "cleaned the final answer"
-        );
-        *answer = clean;
     }
 }
 

@@ -1,6 +1,6 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
-use capabilities_core::{Hooks, ToolGates, TurnAbort, TurnHooks};
+use capabilities_core::{Hooks, ToolGates, ToolResultHooks, TurnAbort, TurnHooks};
 
 #[tokio::test]
 async fn lifecycle_hooks_fire_in_turn_order() {
@@ -347,6 +347,17 @@ async fn after_tool_sees_the_calls_id() {
         fn name(&self) -> &'static str {
             "ids"
         }
+        fn hooks(&self) -> Hooks<'_> {
+            Hooks {
+                gates: Some(self),
+                results: Some(self),
+                ..Hooks::none()
+            }
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl ToolResultHooks for IdCap {
         async fn after_tool(
             &self,
             ctx: &CapabilityContext,
@@ -358,12 +369,6 @@ async fn after_tool_sees_the_calls_id() {
                 .lock()
                 .expect("ids lock")
                 .push(format!("result:{}", ctx.call.id));
-        }
-        fn hooks(&self) -> Hooks<'_> {
-            Hooks {
-                gates: Some(self),
-                ..Hooks::none()
-            }
         }
     }
 

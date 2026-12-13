@@ -4,8 +4,8 @@ use async_trait::async_trait;
 use capabilities_core::{
     budget::WindowPlan, classify_shell_line, history::shown_command, shell_cwd_now, Capability,
     CapabilityContext, Hooks, Instruction, OutputVerdict, RequestEdit, RequestHooks, ShellLine,
-    ShellLineKind, ShellScope, ToolGate, ToolGates, ToolIdentity, TurnAbort, TurnHooks,
-    WorkflowStep,
+    ShellLineKind, ShellScope, ToolGate, ToolGates, ToolIdentity, ToolResultHooks, TurnAbort,
+    TurnHooks, WorkflowStep,
 };
 use model::StopReason;
 use serde_json::Value;
@@ -60,199 +60,6 @@ impl Capability for GroundingCapability {
         let modify = Instruction::lines(WorkflowStep::Modify, include_str!("prompts/MODIFY.md"));
         let report = Instruction::lines(WorkflowStep::Report, include_str!("prompts/REPORT.md"));
         inspect.chain(modify).chain(report).collect()
-    }
-
-    /// Record the call's effective args + outcome into the ledger.
-    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-    async fn after_tool(
-        &self,
-        ctx: &CapabilityContext,
-        name: &str,
-        args: &Value,
-        result: &mut String,
-    ) {
-        let tool = ToolIdentity::parse(name);
-        // A command that carried on as the session's job has not ended: the
-        // call that started it checked nothing, and the `wait` that sees it
-        // end is the end of that command (its exit, its output), recorded as
-        // the `bash` call it is the end of.
-        let running = tool == Some(ToolIdentity::Bash)
-            && is_running_job(result, args.get("command").and_then(Value::as_str));
-        let ended_job = matches!(tool, Some(ToolIdentity::Wait | ToolIdentity::Stop))
-            .then(|| job_end_command(result))
-            .flatten();
-        let shell = (tool == Some(ToolIdentity::Bash) && !running) || ended_job.is_some();
-        let command = ended_job.clone().or_else(|| {
-            args.get("command")
-                .and_then(Value::as_str)
-                .map(str::to_string)
-        });
-        let (exit, diagnostic) = if shell {
-            parse_bash(result)
-        } else {
-            (None, None)
-        };
-        let hits = tool
-            .is_some_and(ToolIdentity::is_search)
-            .then(|| parse_search_hits(result))
-            .flatten();
-        let (effect, hints) = match (shell, command.as_deref()) {
-            (true, Some(command)) => {
-                let kind = shell_kind(ctx, command);
-                // A line that only reads mentions a runner (`grep -rn pytest
-                // src`, `cat Makefile`) and runs none.
-                let hints = if kind == ShellLineKind::Reads {
-                    Vec::new()
-                } else {
-                    verify_hints(command)
-                };
-                (shell_effect(kind, command, exit), hints)
-            }
-            _ => (ShellEffect::Nothing, Vec::new()),
-        };
-        let ok = envelope_ok(result);
-        // A stage that failed (exit 2 or more: a search that could not read
-        // a path) makes no count complete, whatever the output shows.
-        let shell_hits = match (shell, ok, command.as_deref()) {
-            (true, true, Some(command)) if !a_stage_failed(result) => parse_bash_output(result)
-                .map(|(output, clamped)| shell_search_counts(command, &output, clamped))
-                .unwrap_or_default(),
-            _ => Vec::new(),
-        };
-        let coverage = (tool == Some(ToolIdentity::Read) && ok)
-            .then(|| parse_read_coverage(result))
-            .flatten();
-        let wrote_shell = effect == ShellEffect::Wrote;
-        let workspace = ctx
-            .session
-            .workspace_dirs
-            .first()
-            .cloned()
-            .unwrap_or_default();
-        let asked = extract_target(tool, args);
-        // A read that landed on another file (a missing module's twin) read
-        // that file, not the one asked.
-        let target = match (tool, ok, read_path(result)) {
-            (Some(ToolIdentity::Read), true, Some(read))
-                if asked.as_deref().is_none_or(|asked| {
-                    norm_at(asked, &workspace) != norm_at(&read, &workspace)
-                }) =>
-            {
-                Some(read)
-            }
-            _ => asked.clone(),
-        };
-        let missed = (tool == Some(ToolIdentity::Read) && !ok)
-            .then(|| parse_not_found(result))
-            .flatten()
-            .zip(asked);
-        // The end of a job is a `bash` call of the command it ran.
-        let (name, target) = match &ended_job {
-            Some(command) => (
-                ToolIdentity::Bash.as_str(),
-                Some(truncate(command, MAX_TARGET_LEN)),
-            ),
-            None => (name, target),
-        };
-        let obs = Observation {
-            tool: name.to_string(),
-            target,
-            ok,
-            unchanged: tool == Some(ToolIdentity::Write)
-                && capabilities_core::is_unchanged_result(result),
-            effect,
-            hints,
-            exit,
-            diagnostic,
-            hits,
-            shell_hits,
-        };
-        let read_evidence = (tool == Some(ToolIdentity::Read) && obs.ok)
-            .then(|| read_excerpt_evidence(result))
-            .flatten()
-            .filter(|excerpts| !excerpts.is_empty())
-            .and_then(|excerpts| {
-                obs.target
-                    .as_deref()
-                    .map(|path| (norm_at(path, &workspace), excerpts))
-            });
-        let shell_view = (tool == Some(ToolIdentity::Bash) || ended_job.is_some())
-            .then(|| {
-                let command = command.as_deref()?;
-                let budget =
-                    WindowPlan::compute(&ctx.model.limits, &ctx.model.engine_profile).offload_chars;
-                shell_output_evidence(result, budget).map(|evidence| ShellView {
-                    command: command.to_string(),
-                    evidence,
-                })
-            })
-            .flatten();
-        let read_path = (tool == Some(ToolIdentity::Read) && obs.ok)
-            .then(|| obs.target.clone())
-            .flatten();
-        let landed_prose =
-            (obs.ok && !obs.unchanged && tool.is_some_and(ToolIdentity::writes_file))
-                .then(|| obs.target.clone())
-                .flatten()
-                .filter(|path| is_prose(path));
-        let searched = (obs.ok && tool.is_some_and(ToolIdentity::is_search))
-            .then(|| args.get("path").and_then(Value::as_str).map(str::to_string));
-        let listed = (obs.ok && obs.exit == Some(0) && shell)
-            .then(|| command.clone())
-            .flatten();
-        let read_key = {
-            let mut ledger = self.lock();
-            ledger.record(obs);
-            if let (Some(coverage), Some(path)) = (coverage, &read_path) {
-                ledger.note_read_span(path, coverage);
-            }
-            // What the model looked at after a miss: a search of the folder
-            // or one that hit in it, a listing of it.
-            if ledger.has_unlooked_misses() {
-                if let Some(path) = &searched {
-                    ledger.note_search(path.as_deref(), &parse_search_files(result));
-                }
-                if let Some(command) = &listed {
-                    let cwd = shell_cwd_now(ctx).unwrap_or_else(|| ledger.workspace.clone());
-                    ledger.note_listing(&listed_folders(command, &cwd));
-                }
-            }
-            if let Some((not_found, asked)) = &missed {
-                ledger.note_miss(asked, &not_found.suggested, not_found.folder.as_deref());
-            }
-            if let Some(view) = shell_view {
-                ledger.shell_views.push(view);
-            }
-            if let Some((path, excerpts)) = read_evidence {
-                ledger
-                    .read_excerpts
-                    .entry(path)
-                    .or_default()
-                    .extend(excerpts);
-            }
-            // The prose this call wrote: a `write` or `edit` that landed, or
-            // a shell line that only writes the model's own text to files.
-            if let Some(command) = command.as_deref().filter(|_| shell) {
-                let own_text = wrote_shell && writes_own_text(command);
-                for file in ledger.take_shell_prose(command) {
-                    if own_text {
-                        ledger.note_prose_written(&file);
-                    }
-                }
-            }
-            if let Some(path) = landed_prose {
-                let normalized = ledger.normalize(&path);
-                ledger.note_prose_written(&normalized);
-            }
-            read_path.map(|path| ledger.normalize(&path))
-        };
-        self.note_claims_evidence(ctx, tool, command.as_deref(), shell, result);
-        // What the file looks like as it was read: examined off the async
-        // worker and outside the ledger's lock.
-        if let Some(key) = read_key {
-            let fingerprint = Fingerprint::of_blocking(key.clone()).await;
-            self.lock().set_fingerprint(key, fingerprint);
-        }
     }
 
     /// R8, R9, R5, R6, R10-R14: gate the final answer against truncation,
@@ -472,7 +279,204 @@ impl Capability for GroundingCapability {
             turn: Some(self),
             request: Some(self),
             gates: Some(self),
+            results: Some(self),
             ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait]
+impl ToolResultHooks for GroundingCapability {
+    /// Record the call's effective args + outcome into the ledger.
+    #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+    async fn after_tool(
+        &self,
+        ctx: &CapabilityContext,
+        name: &str,
+        args: &Value,
+        result: &mut String,
+    ) {
+        let tool = ToolIdentity::parse(name);
+        // A command that carried on as the session's job has not ended: the
+        // call that started it checked nothing, and the `wait` that sees it
+        // end is the end of that command (its exit, its output), recorded as
+        // the `bash` call it is the end of.
+        let running = tool == Some(ToolIdentity::Bash)
+            && is_running_job(result, args.get("command").and_then(Value::as_str));
+        let ended_job = matches!(tool, Some(ToolIdentity::Wait | ToolIdentity::Stop))
+            .then(|| job_end_command(result))
+            .flatten();
+        let shell = (tool == Some(ToolIdentity::Bash) && !running) || ended_job.is_some();
+        let command = ended_job.clone().or_else(|| {
+            args.get("command")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        });
+        let (exit, diagnostic) = if shell {
+            parse_bash(result)
+        } else {
+            (None, None)
+        };
+        let hits = tool
+            .is_some_and(ToolIdentity::is_search)
+            .then(|| parse_search_hits(result))
+            .flatten();
+        let (effect, hints) = match (shell, command.as_deref()) {
+            (true, Some(command)) => {
+                let kind = shell_kind(ctx, command);
+                // A line that only reads mentions a runner (`grep -rn pytest
+                // src`, `cat Makefile`) and runs none.
+                let hints = if kind == ShellLineKind::Reads {
+                    Vec::new()
+                } else {
+                    verify_hints(command)
+                };
+                (shell_effect(kind, command, exit), hints)
+            }
+            _ => (ShellEffect::Nothing, Vec::new()),
+        };
+        let ok = envelope_ok(result);
+        // A stage that failed (exit 2 or more: a search that could not read
+        // a path) makes no count complete, whatever the output shows.
+        let shell_hits = match (shell, ok, command.as_deref()) {
+            (true, true, Some(command)) if !a_stage_failed(result) => parse_bash_output(result)
+                .map(|(output, clamped)| shell_search_counts(command, &output, clamped))
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        };
+        let coverage = (tool == Some(ToolIdentity::Read) && ok)
+            .then(|| parse_read_coverage(result))
+            .flatten();
+        let wrote_shell = effect == ShellEffect::Wrote;
+        let workspace = ctx
+            .session
+            .workspace_dirs
+            .first()
+            .cloned()
+            .unwrap_or_default();
+        let asked = extract_target(tool, args);
+        // A read that landed on another file (a missing module's twin) read
+        // that file, not the one asked.
+        let target = match (tool, ok, read_path(result)) {
+            (Some(ToolIdentity::Read), true, Some(read))
+                if asked.as_deref().is_none_or(|asked| {
+                    norm_at(asked, &workspace) != norm_at(&read, &workspace)
+                }) =>
+            {
+                Some(read)
+            }
+            _ => asked.clone(),
+        };
+        let missed = (tool == Some(ToolIdentity::Read) && !ok)
+            .then(|| parse_not_found(result))
+            .flatten()
+            .zip(asked);
+        // The end of a job is a `bash` call of the command it ran.
+        let (name, target) = match &ended_job {
+            Some(command) => (
+                ToolIdentity::Bash.as_str(),
+                Some(truncate(command, MAX_TARGET_LEN)),
+            ),
+            None => (name, target),
+        };
+        let obs = Observation {
+            tool: name.to_string(),
+            target,
+            ok,
+            unchanged: tool == Some(ToolIdentity::Write)
+                && capabilities_core::is_unchanged_result(result),
+            effect,
+            hints,
+            exit,
+            diagnostic,
+            hits,
+            shell_hits,
+        };
+        let read_evidence = (tool == Some(ToolIdentity::Read) && obs.ok)
+            .then(|| read_excerpt_evidence(result))
+            .flatten()
+            .filter(|excerpts| !excerpts.is_empty())
+            .and_then(|excerpts| {
+                obs.target
+                    .as_deref()
+                    .map(|path| (norm_at(path, &workspace), excerpts))
+            });
+        let shell_view = (tool == Some(ToolIdentity::Bash) || ended_job.is_some())
+            .then(|| {
+                let command = command.as_deref()?;
+                let budget =
+                    WindowPlan::compute(&ctx.model.limits, &ctx.model.engine_profile).offload_chars;
+                shell_output_evidence(result, budget).map(|evidence| ShellView {
+                    command: command.to_string(),
+                    evidence,
+                })
+            })
+            .flatten();
+        let read_path = (tool == Some(ToolIdentity::Read) && obs.ok)
+            .then(|| obs.target.clone())
+            .flatten();
+        let landed_prose =
+            (obs.ok && !obs.unchanged && tool.is_some_and(ToolIdentity::writes_file))
+                .then(|| obs.target.clone())
+                .flatten()
+                .filter(|path| is_prose(path));
+        let searched = (obs.ok && tool.is_some_and(ToolIdentity::is_search))
+            .then(|| args.get("path").and_then(Value::as_str).map(str::to_string));
+        let listed = (obs.ok && obs.exit == Some(0) && shell)
+            .then(|| command.clone())
+            .flatten();
+        let read_key = {
+            let mut ledger = self.lock();
+            ledger.record(obs);
+            if let (Some(coverage), Some(path)) = (coverage, &read_path) {
+                ledger.note_read_span(path, coverage);
+            }
+            // What the model looked at after a miss: a search of the folder
+            // or one that hit in it, a listing of it.
+            if ledger.has_unlooked_misses() {
+                if let Some(path) = &searched {
+                    ledger.note_search(path.as_deref(), &parse_search_files(result));
+                }
+                if let Some(command) = &listed {
+                    let cwd = shell_cwd_now(ctx).unwrap_or_else(|| ledger.workspace.clone());
+                    ledger.note_listing(&listed_folders(command, &cwd));
+                }
+            }
+            if let Some((not_found, asked)) = &missed {
+                ledger.note_miss(asked, &not_found.suggested, not_found.folder.as_deref());
+            }
+            if let Some(view) = shell_view {
+                ledger.shell_views.push(view);
+            }
+            if let Some((path, excerpts)) = read_evidence {
+                ledger
+                    .read_excerpts
+                    .entry(path)
+                    .or_default()
+                    .extend(excerpts);
+            }
+            // The prose this call wrote: a `write` or `edit` that landed, or
+            // a shell line that only writes the model's own text to files.
+            if let Some(command) = command.as_deref().filter(|_| shell) {
+                let own_text = wrote_shell && writes_own_text(command);
+                for file in ledger.take_shell_prose(command) {
+                    if own_text {
+                        ledger.note_prose_written(&file);
+                    }
+                }
+            }
+            if let Some(path) = landed_prose {
+                let normalized = ledger.normalize(&path);
+                ledger.note_prose_written(&normalized);
+            }
+            read_path.map(|path| ledger.normalize(&path))
+        };
+        self.note_claims_evidence(ctx, tool, command.as_deref(), shell, result);
+        // What the file looks like as it was read: examined off the async
+        // worker and outside the ledger's lock.
+        if let Some(key) = read_key {
+            let fingerprint = Fingerprint::of_blocking(key.clone()).await;
+            self.lock().set_fingerprint(key, fingerprint);
         }
     }
 }

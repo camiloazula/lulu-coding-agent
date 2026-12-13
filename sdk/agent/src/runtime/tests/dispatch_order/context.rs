@@ -1,7 +1,7 @@
 //! Dispatch tests of a retired set's shutdown, and of what the context and the gate are told.
 
 use super::*;
-use capabilities_core::{Hooks, Lifecycle, RequestHooks, ToolGates};
+use capabilities_core::{Hooks, Lifecycle, RequestHooks, ToolGates, ToolResultHooks};
 
 struct CountingShutdownCap(Arc<AtomicUsize>);
 
@@ -104,6 +104,17 @@ impl Capability for OwnerSeenGate {
         "owner-seen"
     }
 
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            gates: Some(self),
+            results: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl ToolResultHooks for OwnerSeenGate {
     async fn after_tool(
         &self,
         ctx: &CapabilityContext,
@@ -116,13 +127,6 @@ impl Capability for OwnerSeenGate {
             ctx.call.owner.clone(),
             ctx.call.home.clone(),
         ));
-    }
-
-    fn hooks(&self) -> Hooks<'_> {
-        Hooks {
-            gates: Some(self),
-            ..Hooks::none()
-        }
     }
 }
 

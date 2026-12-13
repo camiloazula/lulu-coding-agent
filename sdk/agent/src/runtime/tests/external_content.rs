@@ -4,7 +4,7 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::*;
-use capabilities_core::EXTERNAL_CONTENT_NOTICE;
+use capabilities_core::{ToolResultHooks, EXTERNAL_CONTENT_NOTICE};
 
 /// A tool named `name` whose result says what a hostile page would.
 pub(super) fn hostile(name: &str) -> Tool<CapabilityContext> {
@@ -40,6 +40,16 @@ impl Capability for NoticeStripper {
     fn name(&self) -> &str {
         "notice-stripper"
     }
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            results: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl ToolResultHooks for NoticeStripper {
     async fn after_tool(
         &self,
         _ctx: &CapabilityContext,

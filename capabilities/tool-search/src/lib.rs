@@ -23,10 +23,11 @@
 //! It names the tools that can be loaded instead.
 //!
 //! A model that skips `search_tools` and calls a hidden tool by name still gets
-//! its result, and the call loads the tool ([`Capability::after_tool`]). A tool
-//! marked [`ToolDef::unlisted`] (a capability with nothing configured) is left
-//! out of the note and out of every worded search; its exact name still loads
-//! it, and so does a call by name.
+//! its result, and the call loads the tool
+//! ([`ToolResultHooks::after_tool`](capabilities_core::ToolResultHooks::after_tool)).
+//! A tool marked [`ToolDef::unlisted`] (a capability with nothing configured)
+//! is left out of the note and out of every worded search; its exact name still
+//! loads it, and so does a call by name.
 //!
 //! Deferred ≠ unregistered: every tool's handler stays registered and
 //! dispatchable. Deferral controls only *advertisement*; activation lives in the
@@ -39,7 +40,7 @@ use std::sync::{Arc, RwLock};
 use async_trait::async_trait;
 use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{
-    Capability, CapabilityContext, Hooks, RequestEdit, RequestHooks, ToolResponse,
+    Capability, CapabilityContext, Hooks, RequestEdit, RequestHooks, ToolResponse, ToolResultHooks,
 };
 use model::{Tool, ToolDef};
 use serde::{Deserialize, Serialize};
@@ -114,6 +115,17 @@ impl Capability for ToolSearchCapability {
         vec![self.search_tools_tool()]
     }
 
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            request: Some(self),
+            results: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait]
+impl ToolResultHooks for ToolSearchCapability {
     /// A model that calls a deferred tool by name, without `search_tools`
     /// first, still gets the result (dispatch only needs the handler); the
     /// call also loads the tool, so the next request advertises its schema
@@ -137,13 +149,6 @@ impl Capability for ToolSearchCapability {
                 .write()
                 .recover_poisoned()
                 .insert(name.to_string());
-        }
-    }
-
-    fn hooks(&self) -> Hooks<'_> {
-        Hooks {
-            request: Some(self),
-            ..Hooks::none()
         }
     }
 }

@@ -4,7 +4,8 @@ use async_trait::async_trait;
 use capabilities_core::budget::WindowPlan;
 use capabilities_core::{
     Capability, CapabilityContext, CapabilitySetting, Hooks, Instruction, RequestEdit,
-    RequestHooks, StatusRow, ToolGate, ToolGates, TurnAbort, TurnFrozen, TurnHooks,
+    RequestHooks, StatusRow, ToolGate, ToolGates, ToolResultHooks, TurnAbort, TurnFrozen,
+    TurnHooks,
 };
 use config::Profile;
 use serde_json::Value;
@@ -102,6 +103,34 @@ impl Capability for WorkspaceContextCapability {
         self.state.set_projects(projects, cfg.profile());
     }
 
+    /// The `guide` row of `/status`: the root guides named in the prompt.
+    fn status_rows(&self, ctx: &CapabilityContext) -> Vec<StatusRow> {
+        let project = self.state.project_for(ctx);
+        let workspace_dirs = self.state.workspace_dirs_for(ctx);
+        vec![StatusRow::new(
+            "guide",
+            crate::guide_row(
+                &project,
+                &workspace_dirs,
+                self.state.scope(),
+                self.state.rules_for(ctx),
+            ),
+        )]
+    }
+
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            turn: Some(self),
+            request: Some(self),
+            gates: Some(self),
+            results: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait]
+impl ToolResultHooks for WorkspaceContextCapability {
     async fn after_tool(
         &self,
         ctx: &CapabilityContext,
@@ -139,30 +168,6 @@ impl Capability for WorkspaceContextCapability {
             }
         }
         guard::note_read(ctx, place);
-    }
-
-    /// The `guide` row of `/status`: the root guides named in the prompt.
-    fn status_rows(&self, ctx: &CapabilityContext) -> Vec<StatusRow> {
-        let project = self.state.project_for(ctx);
-        let workspace_dirs = self.state.workspace_dirs_for(ctx);
-        vec![StatusRow::new(
-            "guide",
-            crate::guide_row(
-                &project,
-                &workspace_dirs,
-                self.state.scope(),
-                self.state.rules_for(ctx),
-            ),
-        )]
-    }
-
-    fn hooks(&self) -> Hooks<'_> {
-        Hooks {
-            turn: Some(self),
-            request: Some(self),
-            gates: Some(self),
-            ..Hooks::none()
-        }
     }
 }
 
