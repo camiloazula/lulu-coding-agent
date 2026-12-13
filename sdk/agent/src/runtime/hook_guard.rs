@@ -2,13 +2,15 @@
 //! call, a panicking gate's verdict, and how gate verdicts fold. Each hook has
 //! one function here that asks a capability through the hook trait its
 //! [`Capability::hooks`] names, and answers that trait's default when it
-//! names none.
+//! names none. The two plain methods a running agent asks between builds,
+//! [`Capability::tools_generation`] and [`Capability::provide`], are guarded
+//! here the same way.
 
 use std::future::Future;
 
 use capabilities_core::{
-    Capability, CapabilityContext, OutputVerdict, RequestEdit, SessionEndReason, SessionSource,
-    SlashCmd, SlashCommandSpec, SlashOutcome, ToolGate, TurnAbort,
+    Capability, CapabilityContext, OutputVerdict, Provided, RequestEdit, SessionEndReason,
+    SessionSource, SlashCmd, SlashCommandSpec, SlashOutcome, ToolGate, TurnAbort,
 };
 use serde_json::Value;
 
@@ -42,6 +44,33 @@ pub(super) fn dynamic_slash_commands(
         warn_listing_panic(cap, "dynamic_slash_commands", payload.as_ref());
         Vec::new()
     })
+}
+
+/// `cap`'s [`Capability::tools_generation`]; `0`, the trait's default (no
+/// tools found since the build), if the call panics, so a broken capability
+/// neither ends the session nor sets off a rebuild.
+pub(super) fn tools_generation(cap: &dyn Capability) -> u64 {
+    crate::panics::catch(|| cap.tools_generation()).unwrap_or_else(|payload| {
+        warn_call_panic(cap, "tools_generation", payload.as_ref());
+        0
+    })
+}
+
+/// What `cap` offers ([`Capability::provide`]); nothing if the call panics.
+pub(super) fn provided(cap: &dyn Capability) -> Provided {
+    crate::panics::catch(|| Provided::of(cap)).unwrap_or_else(|payload| {
+        warn_call_panic(cap, "provide", payload.as_ref());
+        Provided::default()
+    })
+}
+
+fn warn_call_panic(cap: &dyn Capability, call: &str, payload: &(dyn std::any::Any + Send)) {
+    tracing::warn!(
+        capability = cap.name(),
+        hook = call,
+        panic = %panic_message(payload),
+        "capability call panicked; its fail-safe value applies"
+    );
 }
 
 fn warn_listing_panic(cap: &dyn Capability, hook: &str, payload: &(dyn std::any::Any + Send)) {

@@ -97,6 +97,13 @@ the dispatcher.
   (`before_tool`, `before_tool_interactive`, `before_tool_egress`) that value is
   a `Deny` that says the gate failed: a gate that panicked has not cleared the
   call, so a read-only call does not run past it either.
+- So is a panic in the two plain methods a running agent asks between builds:
+  `tools_generation`, read before every turn, counts as `0` (no tools found
+  since the build, so no rebuild), and `provide`, read when a frontend asks
+  for the working set or the shell, offers nothing. The session goes on
+  either way. A panic while a bundle is built (in `provide`, `tools`,
+  `bind_resources` or `configure`) fails that build instead: a rebuild keeps
+  the bundle it had.
 
 Registration order in `sdk/lulu-sdk/src/capabilities.rs` still decides the ordered pipelines. Its tests pin what depends on it: for `after_tool`,
 sanitizer, then redaction, then grounding; and `plugins` last. A new
