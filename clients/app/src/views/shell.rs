@@ -20,6 +20,7 @@ mod archiving;
 mod arranging;
 mod closing;
 mod git;
+mod keeping;
 mod lists;
 mod menu_layer;
 mod open;
@@ -31,6 +32,7 @@ mod rows;
 mod search;
 mod selecting;
 mod sheet;
+mod top_row;
 mod trees;
 mod welcome;
 
@@ -38,6 +40,7 @@ pub use announce::Announcements;
 pub use arranging::Dock;
 pub use closing::PendingClose;
 pub use git::GitReads;
+use keeping::Keeper;
 pub use lists::SessionLists;
 pub(super) use menu_layer::layer as menu_layer;
 pub use open::OpenSessions;
@@ -56,25 +59,26 @@ pub(super) use sheet::{
     help_up, in_main_window, open_help, open_settings, search_field, settings_up, Close,
     SECTIONS_WIDTH,
 };
+use top_row::Press;
+pub use top_row::TopRow;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use agent::capabilities_core::SessionMemory;
-use gpui_kit::base::InteractiveElementExt as _;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::TITLE_BAR_HEIGHT;
 use gpui_kit::{
-    div, App, AppContext as _, ClickEvent, Context, Div, Entity, FocusHandle,
-    InteractiveElement as _, IntoElement, ModifiersChangedEvent, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Render, Stateful, StyleRefinement,
-    Styled as _, Subscription, Task, TestSupportExt as _, WeakEntity, Window, WindowControlArea,
+    div, App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
+    ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    ParentElement as _, Render, StyleRefinement, Styled as _, Subscription, TestSupportExt as _,
+    WeakEntity, Window,
 };
 
 use self::search::Search;
 use self::trees::Place;
-use super::{settings, sidebar, strip, toast, Link, Tab, Workspace};
+use super::{settings, sidebar, strip, toast, Link, Workspace};
 use crate::bridge::Bridge;
 use crate::clock::Clock;
 use crate::directory::{self, Group};
@@ -82,7 +86,6 @@ use crate::fleet::{Fleet, Started};
 use crate::history::Way;
 use crate::keymap::{self, Act, Do};
 use crate::notify::{self, Action, Poster};
-use crate::platform::Platform;
 use crate::project_dialog::Draft;
 use crate::sessions::{self, SessionRow, Tree};
 use crate::settings::Saver;
@@ -148,10 +151,8 @@ pub struct Shell {
     projects: ProjectDialogs,
     /// Where each folder the sidebar lists stands with git (see [`git`]).
     git: GitReads,
-    kept: WindowState,
-    /// The pane as the last launch left it, for the first session adopted.
-    pane_to_restore: Option<(bool, Tab)>,
-    size: Option<(f32, f32)>,
+    /// What the window keeps between launches (see [`keeping`]).
+    keeper: Keeper,
     /// Where the sidebar is and how wide (see [`arranging`]).
     dock: Dock,
     /// The menu of a row, while it is open (see [`row_menu`]).
@@ -160,13 +161,9 @@ pub struct Shell {
     rows: Rows,
     /// Settings or Help over the window, while one is up (see [`sheet`]).
     sheet: Option<sheet::Sheet>,
-    /// A top row (the strip, or the sidebar's) is pressed: a move with the
-    /// button held now drags the window.
-    top_pressed: bool,
-    /// How many double clicks on the strip asked the window to zoom.
-    zoomed: u32,
-    /// How many window moves a top row started.
-    moved: u32,
+    /// The top rows' press, and what they asked of the window (see
+    /// [`top_row`]).
+    top: TopRow,
     /// The sidebar's search (see [`search`]).
     search: Search,
     clock: Clock,
@@ -175,7 +172,6 @@ pub struct Shell {
     /// The keyboard when nothing in the window has it, as when every
     /// workspace is closed: the window's keys still reach the shell.
     keys: FocusHandle,
-    keeping: Option<Task<()>>,
     /// The running line over the centre column (`app.md` §7): a view of its
     /// own, following the session in front, mounted cached over the strip.
     line: Entity<super::run_line::RunLine>,
@@ -208,7 +204,9 @@ impl Shell {
             }),
             cx.observe_window_bounds(window, |shell, window, cx| {
                 let size = window.bounds().size;
-                shell.size = Some((size.width.as_f32(), size.height.as_f32()));
+                shell
+                    .keeper
+                    .set_size((size.width.as_f32(), size.height.as_f32()));
                 shell.keep_soon(cx);
             }),
             // What this launch posted does not outlive it.
@@ -254,10 +252,7 @@ impl Shell {
             sheet: None,
             menus: RowMenus::default(),
             rows: Rows::default(),
-            top_pressed: false,
-            zoomed: 0,
-            moved: 0,
-            size: kept.size,
+            top: TopRow::default(),
             lists: SessionLists::new(groups, &kept),
             env,
             sessions: OpenSessions::default(),
@@ -266,13 +261,11 @@ impl Shell {
             git: GitReads::new(),
             closing: PendingClose::default(),
             projects: ProjectDialogs::default(),
-            pane_to_restore: Some((kept.pane_open, kept.pane_tab)),
-            kept,
+            keeper: Keeper::new(kept),
             search: Search::new(input),
             clock: Clock::default(),
             refocus: false,
             keys: cx.focus_handle(),
-            keeping: None,
             line: cx.new(|_| super::run_line::RunLine::new()),
             mark: cx.new(|_| super::live_mark::LiveMark::new()),
             neurons: cx.new(super::neurons::Neurons::new),
@@ -391,118 +384,10 @@ impl Shell {
         &self.menus
     }
 
-    /// A top row is pressed (`true`) or let go: while it is, a move with the
-    /// button held drags the window.
-    fn press_top_row(&mut self, pressed: bool) {
-        self.top_pressed = pressed;
-    }
-
-    /// The pointer moves over a top row. A press on it still held moves the
-    /// window. A press whose release was never heard there is dropped: a move
-    /// with no button down never starts a window move, which on macOS holds
-    /// the pointer's events (no hover, no click) until the next release.
-    fn drag_top_row(&mut self, event: &MouseMoveEvent, window: &mut Window) {
-        if !std::mem::take(&mut self.top_pressed) {
-            return;
-        }
-        if event.pressed_button == Some(MouseButton::Left) {
-            tracing::debug!(
-                target: POINTER_LOG,
-                at = ?event.position,
-                "a top row moves the window"
-            );
-            self.moved += 1;
-            window.start_window_move();
-        } else {
-            tracing::debug!(
-                target: POINTER_LOG,
-                at = ?event.position,
-                "a top row's press was let go elsewhere: no window move"
-            );
-        }
-    }
-
-    /// Log a press or a release that lands on the window's top rows, with what
-    /// decides whether it is heard: a drag the window holds, the keyboard as
-    /// the last input (no hover then), a top row's press still held.
-    fn log_top_row(
-        &self,
-        what: &'static str,
-        button: MouseButton,
-        at: gpui_kit::Point<Pixels>,
-        window: &Window,
-        cx: &App,
-    ) {
-        if at.y >= TITLE_BAR_HEIGHT {
-            return;
-        }
-        tracing::debug!(
-            target: POINTER_LOG,
-            ?button,
-            ?at,
-            dragging = cx.has_active_drag(),
-            keyboard_last = window.last_input_was_keyboard(),
-            top_pressed = self.top_pressed,
-            sidebar_hidden = self.dock.is_hidden(),
-            "{what} on a top row"
-        );
-    }
-
-    /// A top row is pressed and not yet let go.
+    /// The top rows' press, and what they asked of the window.
     #[must_use]
-    pub const fn top_row_pressed(&self) -> bool {
-        self.top_pressed
-    }
-
-    /// The window's top rows, the strip and the sidebar's: a press there that
-    /// moves moves the window, a double click zooms it. A press is the row's
-    /// alone (what holds the row hears none, so `TitleBar`'s own move never
-    /// starts), and a release anywhere ends it.
-    pub(super) fn moves_window(row: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
-        row.window_control_area(WindowControlArea::Drag)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|shell, _: &MouseDownEvent, _, cx| {
-                    shell.press_top_row(true);
-                    cx.stop_propagation();
-                }),
-            )
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|shell, _, _, _| shell.press_top_row(false)),
-            )
-            .on_mouse_up_out(
-                MouseButton::Left,
-                cx.listener(|shell, _, _, _| shell.press_top_row(false)),
-            )
-            .on_mouse_down_out(cx.listener(|shell, _, _, _| shell.press_top_row(false)))
-            .on_mouse_move(cx.listener(|shell, event: &MouseMoveEvent, window, _| {
-                shell.drag_top_row(event, window);
-            }))
-            .on_double_click(cx.listener(|shell, _: &ClickEvent, window, _| shell.zoom(window)))
-    }
-
-    /// A double click on the strip: the window zooms (or minimizes, as the
-    /// system's setting for the title bar says).
-    pub(super) fn zoom(&mut self, window: &mut Window) {
-        self.zoomed += 1;
-        if Platform::current().follows_titlebar_setting() {
-            window.titlebar_double_click();
-        } else {
-            window.zoom_window();
-        }
-    }
-
-    /// How many double clicks on the strip asked the window to zoom.
-    #[must_use]
-    pub fn zoom_requests(&self) -> u32 {
-        self.zoomed
-    }
-
-    /// How many window moves a top row started.
-    #[must_use]
-    pub const fn move_requests(&self) -> u32 {
-        self.moved
+    pub const fn top(&self) -> &TopRow {
+        &self.top
     }
 
     // -- the sidebar's place ---------------------------------------------
@@ -769,10 +654,10 @@ impl Shell {
         let group = self.lists.group_index(&path, self.env.as_ref());
         let key = self.sessions.next_key();
         let weak = cx.weak_entity();
-        let pane = self.kept.pane_width;
+        let pane = self.keeper.kept_pane_width();
         // The first session of a launch gets the pane as it was left; those
         // that come later start with it closed.
-        let restore = self.pane_to_restore.take();
+        let restore = self.keeper.take_pane();
         // ...and a workspace collapsed at the last quit stays so, even when
         // the session this launch opens in front is in it, as does Pinned.
         let launch_collapse = restore.is_some().then(|| {
@@ -1783,18 +1668,13 @@ impl Shell {
 
     /// Keep the window's state a moment from now (changes come in bursts).
     fn keep_soon(&mut self, cx: &mut Context<Self>) {
-        if self
-            .env
-            .as_ref()
-            .and_then(|env| env.state_path.as_ref())
-            .is_none()
-        {
-            return;
-        }
-        self.keeping = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(KEEP_AFTER).await;
-            let _ = this.update(cx, Shell::keep_now);
-        }));
+        self.keeper.soon(self.env.as_ref(), cx);
+    }
+
+    /// Log a press or a release that lands on the window's top rows (see
+    /// [`TopRow::log`]).
+    fn log_top_row(&self, what: &'static str, press: Press, window: &Window, cx: &App) {
+        self.top.log(what, press, self.dock.is_hidden(), window, cx);
     }
 
     /// Write the window's state: its size, the pane's width, the sidebar, the
@@ -1804,12 +1684,13 @@ impl Shell {
             return;
         };
         let front = self.sessions.front().map(|ws| ws.read(cx));
-        let pane_width = front.map(Workspace::pane_width).or(self.kept.pane_width);
-        let (pane_open, pane_tab) = front.map_or((self.kept.pane_open, self.kept.pane_tab), |ws| {
+        let kept = self.keeper.kept();
+        let pane_width = front.map(Workspace::pane_width).or(kept.pane_width);
+        let (pane_open, pane_tab) = front.map_or((kept.pane_open, kept.pane_tab), |ws| {
             (ws.pane_open(), ws.pane_tab())
         });
         let state = WindowState {
-            size: self.size,
+            size: self.keeper.size(),
             pane_width,
             pane_open,
             pane_tab,
@@ -1831,26 +1712,7 @@ impl Shell {
             pinned_collapsed: self.lists.pinned_collapsed(),
             group_by: self.lists.group_by(),
         };
-        if state != self.kept {
-            // Written off the window's thread: the home may be on a slow
-            // volume.
-            if let Some(env) = &self.env {
-                let (to, what) = (path, state.clone());
-                drop(env.bridge.run(async move {
-                    let written = tokio::task::spawn_blocking(move || what.save(&to)).await;
-                    if let Ok(Err(error)) = written {
-                        tracing::warn!(%error, "the app's state was not kept");
-                    }
-                }));
-            }
-            self.kept = state;
-        }
-    }
-
-    /// The pane's width when the window was last left.
-    #[must_use]
-    pub fn kept_pane_width(&self) -> Option<f32> {
-        self.kept.pane_width
+        self.keeper.write(state, path, self.env.as_ref());
     }
 }
 
@@ -2068,11 +1930,19 @@ impl Render for Shell {
                     // got it, before anything under it does (`POINTER_LOG`).
                     .capture_any_mouse_down(cx.listener(
                         |shell, event: &MouseDownEvent, window, cx| {
-                            shell.log_top_row("press", event.button, event.position, window, cx);
+                            let press = Press {
+                                button: event.button,
+                                at: event.position,
+                            };
+                            shell.log_top_row("press", press, window, cx);
                         },
                     ))
                     .capture_any_mouse_up(cx.listener(|shell, event: &MouseUpEvent, window, cx| {
-                        shell.log_top_row("release", event.button, event.position, window, cx);
+                        let press = Press {
+                            button: event.button,
+                            at: event.position,
+                        };
+                        shell.log_top_row("release", press, window, cx);
                     }))
                     // The mouse's back and forward buttons (and the system's
                     // swipe, which arrives as them) go along the history. A

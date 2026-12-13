@@ -52,7 +52,8 @@ use gpui_kit::{
 use agent::worktree::Status;
 
 use super::shell::{
-    archived_key, mirror_key, Hit, Mirror, Shell, BACK, NEW_BUTTON, PINNED_HEADER, VIEW_MENU,
+    archived_key, mirror_key, Hit, Mirror, Shell, TopRow, BACK, NEW_BUTTON, PINNED_HEADER,
+    VIEW_MENU,
 };
 use crate::directory::{ArchivedRow, Day, Entry, Listing, State, View};
 use crate::glint;
@@ -103,7 +104,7 @@ const CONTROLS_ROOM: f32 = if cfg!(target_os = "macos") { 80. } else { 12. };
 /// The sidebar's top row: `TitleBar`, for the window controls, holding a row
 /// that takes every press on it, the controls' room included, so `TitleBar`'s
 /// own window move never starts; the shell's does, only while the press is
-/// held (`Shell::moves_window`). The row runs from the window's edge to the
+/// held (`TopRow::moves_window`). The row runs from the window's edge to the
 /// sidebar's.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn top_row(id: &'static str, content: AnyElement, t: &Tokens, cx: &mut Context<Shell>) -> TitleBar {
@@ -117,7 +118,7 @@ fn top_row(id: &'static str, content: AnyElement, t: &Tokens, cx: &mut Context<S
     TitleBar::new()
         .bg(t.sunk)
         .border_b_0()
-        .child(Shell::moves_window(row, cx).test_support().child(content))
+        .child(TopRow::moves_window(row, cx).test_support().child(content))
 }
 
 /// The sidebar floating over the window (§7), where the window is too narrow

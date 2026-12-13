@@ -1108,7 +1108,7 @@ wide-struct	clients/app/src/theme.rs:Tokens	29
 wide-struct	clients/app/src/views/composer.rs:Composer	21
 wide-struct	clients/app/src/views/mod.rs:Workspace	41
 wide-struct	clients/app/src/views/pane/mod.rs:Pane	39
-wide-struct	clients/app/src/views/shell.rs:Shell	28
+wide-struct	clients/app/src/views/shell.rs:Shell	23
 wide-struct	clients/app/src/views/trace/geometry.rs:Metrics	30
 wide-struct	clients/app/src/views/trace/mod.rs:TraceState	33
 wide-struct	clients/app/src/views/transcript.rs:Paint	22

@@ -2398,9 +2398,9 @@ pub(crate) fn a_top_row_moves_the_window_only_while_held(mut cx: HeadlessAppCont
         }
         .to_platform_input()
     };
-    let moves = |cx: &mut HeadlessAppContext| cx.update(|cx| rig.shell.read(cx).move_requests());
-    let pressed =
-        |cx: &mut HeadlessAppContext| cx.update(|cx| rig.shell.read(cx).top_row_pressed());
+    let moves =
+        |cx: &mut HeadlessAppContext| cx.update(|cx| rig.shell.read(cx).top().move_requests());
+    let pressed = |cx: &mut HeadlessAppContext| cx.update(|cx| rig.shell.read(cx).top().pressed());
     render(&mut cx, handle);
     // A spot on each row with nothing on it: past the strip's title and
     // folder, and the far end of the sidebar's, past Back and Forward.
@@ -2790,13 +2790,13 @@ pub(crate) fn the_strip_is_the_windows_handle(mut cx: HeadlessAppContext) {
             bounds_of(&mut cx, handle, "pane-toggle").bottom() <= strip.bottom(),
             "the toggle is in the strip, not over the transcript"
         );
-        assert_eq!(cx.update(|cx| rig.shell.read(cx).zoom_requests()), 0);
+        assert_eq!(cx.update(|cx| rig.shell.read(cx).top().zoom_requests()), 0);
         cx.update_window(handle.into(), |_, window, cx| {
             window.double_click("strip", cx);
         })
         .unwrap();
         assert_eq!(
-            cx.update(|cx| rig.shell.read(cx).zoom_requests()),
+            cx.update(|cx| rig.shell.read(cx).top().zoom_requests()),
             1,
             "a double click on the strip zooms the window"
         );
@@ -2806,7 +2806,7 @@ pub(crate) fn the_strip_is_the_windows_handle(mut cx: HeadlessAppContext) {
         assert!(transcript.top() >= strip.bottom());
         click(&mut cx, handle, "pane-toggle");
         assert_eq!(
-            cx.update(|cx| rig.shell.read(cx).zoom_requests()),
+            cx.update(|cx| rig.shell.read(cx).top().zoom_requests()),
             1,
             "the toggle's click is not the strip's"
         );

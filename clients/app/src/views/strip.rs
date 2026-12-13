@@ -24,7 +24,7 @@ use gpui_kit::{
     TestSupportExt as _, Window,
 };
 
-use super::shell::{Shell, STRIP_PROJECT, STRIP_TITLE};
+use super::shell::{Shell, TopRow, STRIP_PROJECT, STRIP_TITLE};
 use super::sidebar::{corner_button, corner_choice, panel_toggle, title_buttons};
 use super::View;
 use crate::icons::{Chrome, Glyph};
@@ -155,7 +155,7 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
         .border_b_1()
         .border_color(t.line)
         .when(welcome, |row| row.bg(t.sunk));
-    let strip = Shell::moves_window(row, cx)
+    let strip = TopRow::moves_window(row, cx)
         // After `on_double_click`, which is implemented for `Stateful` only.
         .test_support();
     let gutter = h_flex()

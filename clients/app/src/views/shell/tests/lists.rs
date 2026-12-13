@@ -97,7 +97,7 @@ fn the_window_keeps_what_keep_now_writes(cx: &mut TestAppContext) {
         shell.set_sidebar_drag_width(300., 1_000., cx);
         shell.dock.toggle();
         shell.keep_now(cx);
-        shell.kept.clone()
+        shell.keeper.kept().clone()
     });
     assert_eq!(
         kept,
