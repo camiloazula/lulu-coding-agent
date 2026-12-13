@@ -3,11 +3,13 @@
 //! header, no status line, no hint row.
 
 mod add_menu;
+mod attention;
 mod brand;
 mod commands;
 mod composer;
 mod composer_list;
 pub use add_menu::Submenu;
+pub use attention::Attention;
 pub use commands::on_app_action;
 pub use composer::Which;
 mod empty;
@@ -168,16 +170,9 @@ pub struct Workspace {
     /// The window this session is one of: the sidebar, the other sessions,
     /// the notifications. Absent in a window of one scripted session.
     shell: Option<WeakEntity<Shell>>,
-    /// The person is looking at this session: it is in front and the window
-    /// is. A turn that ends while they are not looking is `done` in the
-    /// sidebar until they look.
-    looking: bool,
-    /// How many turns finished since the person last looked.
-    unseen: u32,
-    /// When its agent last did something that is yours to see: a turn
-    /// started, a question arrived. What orders it in the sidebar (with when it
-    /// was saved); a session only opened has none and keeps its place.
-    active: Option<chrono::DateTime<chrono::Utc>>,
+    /// Whether the person looks at it, and what ended while they did not
+    /// (see [`attention`]).
+    attention: Attention,
     /// The width of what sits left of the centre column: the sidebar, the rail
     /// or nothing (`Shell::sidebar_width` tells it). A window of one session
     /// with no shell draws the sidebar's width.
@@ -261,9 +256,7 @@ impl Workspace {
             pinned: None,
             search: None,
             shell: None,
-            looking: true,
-            unseen: 0,
-            active: None,
+            attention: Attention::new(),
             sidebar: sidebar::WIDTH,
             renders: 0,
             live_slot: Rc::default(),
@@ -419,9 +412,7 @@ impl Workspace {
             // What ended while nobody looked is `done` in the sidebar until
             // they do; a turn that ended in a problem is `stopped early`
             // instead, which does not wait to be looked at.
-            if !self.looking {
-                self.unseen = self.unseen.saturating_add(1);
-            }
+            self.attention.ended_unseen();
         }
         // The turn that just ended frees what was written behind it.
         // A revert or a commit asked during that turn goes ahead of the
@@ -472,11 +463,11 @@ impl Workspace {
         }
     }
 
-    /// Whether the person is looking at this session: it is in front and its
-    /// window is the active one.
+    /// Whether the person looks at the session, and what ended while they
+    /// did not.
     #[must_use]
-    pub const fn is_looking(&self) -> bool {
-        self.looking
+    pub const fn attention(&self) -> &Attention {
+        &self.attention
     }
 
     /// Tick every 80 ms while a turn runs, on a clock that moves (a held
@@ -614,7 +605,7 @@ impl Workspace {
             State::Running
         } else if self.conversation.stopped() {
             State::Stopped
-        } else if self.unseen > 0 {
+        } else if self.attention.unseen() > 0 {
             State::Done
         } else {
             State::Idle
@@ -627,16 +618,9 @@ impl Workspace {
         self.ticker.hold_light(tick);
     }
 
-    /// When its agent last did something that is yours to see: a turn started,
-    /// a question arrived. `None` for a session only opened.
-    #[must_use]
-    pub fn active_at(&self) -> Option<chrono::DateTime<chrono::Utc>> {
-        self.active
-    }
-
     /// Note that something happened that moves the session in the sidebar.
     pub(super) fn stir(&mut self) {
-        self.active = Some(self.ticker.clock().stamp());
+        self.attention.stir(self.ticker.clock());
     }
 
     /// The width of what sits left of the centre column.
@@ -679,14 +663,9 @@ impl Workspace {
     /// The person looks at the session, or stops: what ended while they did
     /// not is `done` until they do.
     pub fn set_looking(&mut self, looking: bool, cx: &mut Context<Self>) {
-        if self.looking == looking {
-            return;
+        if self.attention.set_looking(looking) {
+            cx.notify();
         }
-        self.looking = looking;
-        if looking && self.unseen > 0 {
-            self.unseen = 0;
-        }
-        cx.notify();
     }
 
     /// Put a saved session's turns in the conversation, each as its trace

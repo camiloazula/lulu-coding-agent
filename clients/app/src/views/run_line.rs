@@ -197,7 +197,12 @@ impl Render for RunLine {
             let still = ws.ticker().is_still();
             (
                 signal,
-                moves(signal, ws.is_looking(), still, cx.reduce_motion()),
+                moves(
+                    signal,
+                    ws.attention().is_looking(),
+                    still,
+                    cx.reduce_motion(),
+                ),
                 ws.conversation.turn_elapsed_ms().unwrap_or(0),
                 still,
                 ws.ticker().goes_out_at(),

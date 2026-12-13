@@ -741,7 +741,7 @@ pub(crate) fn only_the_line_asks_for_frames(mut cx: HeadlessAppContext) {
     play(&mut cx, handle, &ws, reading());
     render(&mut cx, handle);
     assert!(
-        cx.update(|cx| ws.read(cx).is_looking()),
+        cx.update(|cx| ws.read(cx).attention().is_looking()),
         "in front of the active window"
     );
     assert_eq!(line(&mut cx, handle, &shell).0, Look::Band);

@@ -162,7 +162,7 @@ What the app adds is running several at once:
   session not saved yet is as new as it was opened, so it is first in its
   project, named by its first message. A project lists its sessions by last
   activity (`directory::entries`): the newer of the save time (`SessionRow::at`)
-  and the agent's last event (`Workspace::active_at`, set when a turn starts
+  and the agent's last event (`Attention::active_at`, set when a turn starts
   or a question arrives, from `Clock::stamp`, which a held clock puts after
   every saved time, so a scripted window's ties keep the order the memory
   capability lists them in); `directory::needs_you` mirrors the rows that wait

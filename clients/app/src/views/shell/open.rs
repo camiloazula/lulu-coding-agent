@@ -202,6 +202,7 @@ impl OpenSessions {
                     // one opened from the list keeps its place until its
                     // agent does something.
                     active: ws
+                        .attention()
                         .active_at()
                         .or_else(|| ws.current.is_none().then_some(open.opened)),
                     tree: open.tree.clone(),

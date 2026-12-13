@@ -326,7 +326,7 @@ impl Neurons {
                 .and_then(WeakEntity::upgrade)
                 .is_some_and(|ws| {
                     let ws = ws.read(cx);
-                    shows(ws) && ws.is_looking() && !ws.ticker().is_still()
+                    shows(ws) && ws.attention().is_looking() && !ws.ticker().is_still()
                 })
     }
 
