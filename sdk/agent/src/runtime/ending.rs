@@ -1,15 +1,15 @@
 //! How a run ends: [`Ending`], and [`close`], which sends its terminal events,
-//! journals it and tears the run down.
+//! journals it, tears the run down and returns its [`RunOutcome`].
 
 use capabilities_core::history;
-use model::DeferredCall;
+use model::{DeferredCall, Usage};
 
 use super::incomplete::TurnIncomplete;
 use super::job_news::end_one_shot_job;
 use super::lifecycle::append_history_event;
 use super::open_run::OpenRun;
 use super::turn_history::RunMessages;
-use super::{AgentError, Deps, RunEvent};
+use super::{AgentError, Deps, RunEnd, RunEvent};
 
 /// How a run ends. [`close`] turns it into the terminal events, the
 /// journal line and the run's result.
@@ -30,6 +30,15 @@ pub(super) enum Ending {
         at: FailedAt,
         journal: Option<JournalLine>,
     },
+}
+
+/// What a run that did not fail returns: how it ended, with its output as
+/// JSON (the caller decodes it as its output type), the conversation it ended
+/// with, and what it spent.
+pub(super) struct RunOutcome {
+    pub(super) end: RunEnd<serde_json::Value>,
+    pub(super) messages: RunMessages,
+    pub(super) usage: Usage,
 }
 
 /// How one iteration of the loop leaves it. The only exit type in `runtime/`:
@@ -136,14 +145,15 @@ impl FailedAt {
 
 /// End the run on `ending`, in this order: send its terminal events, stop a
 /// one-shot run's job, journal it, and run the capabilities' `after_turn`,
-/// awaited so it completes before the run returns. The one place a run
-/// ends.
+/// awaited so it completes before the run returns. Then return how it ended,
+/// or its error if it failed. The one place a run ends.
 pub(super) async fn close<D: Deps>(
     mut run: OpenRun<'_, D>,
     ending: Ending,
-) -> Result<RunMessages, AgentError> {
+) -> Result<RunOutcome, AgentError> {
     let journal = ending.journal_line();
-    let failure = send_terminal_events(&run, ending).await;
+    let usage = run.state.total_usage.clone();
+    let end = send_terminal_events(&run, ending, &usage).await;
     // A one-shot run ends the process with the turn, however the turn
     // ends: a job the model did not end is stopped, with a notice.
     end_one_shot_job(&run).await;
@@ -154,30 +164,44 @@ pub(super) async fn close<D: Deps>(
         append_history_event(&ctx, event).await;
     }
     run.teardown.run().await;
-    match failure {
-        Some(error) => Err(error),
-        None => Ok(run.history.snapshot()),
-    }
+    Ok(RunOutcome {
+        end: end?,
+        messages: run.history.snapshot(),
+        usage,
+    })
 }
 
-/// Send the events that end the run on `ending`, and give back the error
-/// that is the run's result, if it fails.
-async fn send_terminal_events<D: Deps>(run: &OpenRun<'_, D>, ending: Ending) -> Option<AgentError> {
-    let usage = run.state.total_usage.clone();
-    let last = match ending {
-        Ending::Answered { output, .. } => RunEvent::FinalOutput(output),
-        Ending::Incomplete(incomplete) => RunEvent::TurnIncomplete(incomplete),
-        Ending::Deferred(calls) => RunEvent::Deferred(calls),
+/// Send the events that end the run on `ending`, the last `Done` with
+/// `usage`, and give back how it ended, or its error if it failed.
+async fn send_terminal_events<D: Deps>(
+    run: &OpenRun<'_, D>,
+    ending: Ending,
+    usage: &Usage,
+) -> Result<RunEnd<serde_json::Value>, AgentError> {
+    let (last, end) = match ending {
+        Ending::Answered { output, .. } => (
+            RunEvent::FinalOutput(output.clone()),
+            RunEnd::Output(output),
+        ),
+        Ending::Incomplete(incomplete) => (
+            RunEvent::TurnIncomplete(incomplete.clone()),
+            RunEnd::Incomplete(incomplete),
+        ),
+        Ending::Deferred(calls) => (RunEvent::Deferred(calls.clone()), RunEnd::Deferred(calls)),
         // A failed run returns its error, wherever it failed, and tells it
         // in an `Error` event first unless its stream failed.
         Ending::Failed { error, at, .. } => {
             if at.is_told() {
                 run.events.send(RunEvent::Error(error.clone())).await;
             }
-            return Some(error);
+            return Err(error);
         }
     };
     run.events.send(last).await;
-    run.events.send(RunEvent::Done { usage }).await;
-    None
+    run.events
+        .send(RunEvent::Done {
+            usage: usage.clone(),
+        })
+        .await;
+    Ok(end)
 }

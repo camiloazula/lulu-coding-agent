@@ -7,10 +7,11 @@ use super::ending::{AnsweredBy, Ending, FailedAt, LoopStep};
 use super::incomplete::{first_line, TurnIncomplete};
 use super::lifecycle::{append_history_event, truncate_for_history};
 use super::open_run::OpenRun;
+use super::output_spec::output_parse;
 use super::reply::Reply;
 use super::tool_recovery::StallSignal;
 use super::turn_history::pair_superseded;
-use super::{AgentError, Deps, RunEvent, FINISH_RETRY_LIMIT};
+use super::{Deps, RunEvent, FINISH_RETRY_LIMIT};
 
 /// What the model is told when its reply stopped at the length limit.
 pub(super) const MAX_TOKENS_CONTINUE_NUDGE: &str = "Your last reply was cut off at the length \
@@ -185,10 +186,7 @@ pub(super) async fn finish_structured<D: Deps>(
             }
             // No budget → legacy behavior: surface the parse error
             // and abort with OutputParse, no retry.
-            LoopStep::End(Ending::failed(
-                AgentError::OutputParse(format!("output parse: {e}")),
-                FailedAt::FinishCall,
-            ))
+            LoopStep::End(Ending::failed(output_parse(&e), FailedAt::FinishCall))
         }
     }
 }

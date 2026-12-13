@@ -5,7 +5,8 @@ use std::sync::Arc;
 use futures::future::BoxFuture;
 use tokio::sync::mpsc;
 
-use super::{AgentError, RunEvent, TypedOutput};
+use super::output_spec::output_parse;
+use super::{RunEvent, TypedOutput};
 
 /// Where a run's events go. A closed sink is ignored: the run ends by its own
 /// rules, not because nobody listens.
@@ -45,13 +46,12 @@ impl<O: TypedOutput> RunSink for TypedSink<O> {
         // The loop sends a final output only once it decoded as `O`
         // (`OutputSpec::check`), so this second decode succeeds; were it to
         // fail (a `Deserialize` that is not a function of its input), the
-        // caller gets an `Error` event with that decode's text; the result
-        // and the journal are not changed.
+        // caller gets an `Error` event with that decode's text, as
+        // `run_request`'s own decode of the output would fail; the journal
+        // is not changed.
         let event = event.with_output(|value| match serde_json::from_value::<O>(value) {
             Ok(output) => RunEvent::FinalOutput(output),
-            Err(error) => {
-                RunEvent::Error(AgentError::OutputParse(format!("output parse: {error}")))
-            }
+            Err(error) => RunEvent::Error(output_parse(&error)),
         });
         Box::pin(async move {
             let _ = self.0.send(event).await;

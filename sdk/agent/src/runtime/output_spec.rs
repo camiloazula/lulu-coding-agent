@@ -3,7 +3,7 @@
 
 use model::ToolDef;
 
-use super::TypedOutput;
+use super::{AgentError, TypedOutput};
 
 /// What the run loop needs of its output type `O`, worked out once per run.
 /// The loop holds the output as JSON; the caller's sink decodes it.
@@ -45,6 +45,13 @@ impl OutputSpec {
 /// so a failure carries the same text.
 fn decodes_as<O: TypedOutput>(value: &serde_json::Value) -> Result<(), serde_json::Error> {
     serde_json::from_value::<O>(value.clone()).map(drop)
+}
+
+/// The error of an output that did not decode as the run's output type, with
+/// the decode's text: the one error every decode of the output fails with,
+/// the run's check and the caller's alike.
+pub(super) fn output_parse(error: &serde_json::Error) -> AgentError {
+    AgentError::OutputParse(format!("output parse: {error}"))
 }
 
 impl FinishTool {

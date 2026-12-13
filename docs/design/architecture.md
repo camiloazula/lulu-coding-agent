@@ -66,8 +66,10 @@ The seam to understand first is **agent -> capabilities**.
     text, then a text answer, a finish call or a tool batch), each going on
     to the next or leaving the loop with a `LoopStep`; and `close` turns the
     run's `Ending` into its terminal events, its journal line and its
-    result.
-    `Runner::run_request` runs a `RunRequest`; with `RunRequest::resume` it
+    result: a `RunOutcome` (how the run ended, its messages and what it
+    spent), or the error of a run that failed, wherever it failed.
+    `Runner::run_request` runs a `RunRequest` and returns that result as an
+    `AgentResult`, its output decoded; with `RunRequest::resume` it
     continues a deferred run.
 
   Beside the layers sit the operations every frontend shares, with no screen

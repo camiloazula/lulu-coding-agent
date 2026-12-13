@@ -4,7 +4,7 @@
 use std::ops::ControlFlow;
 
 use super::cut_reply::settle_cut;
-use super::ending::{close, LoopStep};
+use super::ending::{close, LoopStep, RunOutcome};
 use super::final_report::{check_iteration_budget, take_report};
 use super::finish::finish_structured;
 use super::in_turn_compaction::recover_overflow;
@@ -17,7 +17,6 @@ use super::text_finish::finish_text;
 use super::thinking_stop::recover_thinking;
 use super::tool_calls::run_calls;
 use super::truncated::{settle_error, settle_truncated};
-use super::turn_history::RunMessages;
 use super::{AgentError, Deps, RunnerCore};
 
 /// Drive one run from its start to its end: open it, go round the loop
@@ -26,7 +25,7 @@ use super::{AgentError, Deps, RunnerCore};
 pub(super) async fn drive<D: Deps>(
     runner: &RunnerCore<D>,
     start: RunStart<D>,
-) -> Result<RunMessages, AgentError> {
+) -> Result<RunOutcome, AgentError> {
     let (mut run, mut resumed) = match open(runner, start).await? {
         Opened::Started(run, resumed) => (*run, resumed),
         // A capability refused to start the turn: `close` already ran.
