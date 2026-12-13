@@ -127,15 +127,8 @@ impl Ending {
 }
 
 impl FailedAt {
-    /// Whether the failure is the run's result (`Err`). Otherwise the run
-    /// returns `Ok` with its messages, and only the `Error` event says it
-    /// failed. Today's behaviour; phase 4b: every failure is `Err`.
-    fn is_the_result(self) -> bool {
-        matches!(self, Self::FinishCall | Self::Stream)
-    }
-
-    /// Whether the failure is told in an `Error` event. Today's behaviour: a
-    /// failed stream is told only by the run's result.
+    /// Whether the failure is told in an `Error` event as well as returned.
+    /// A failed stream is told only by the run's result.
     fn is_told(self) -> bool {
         !matches!(self, Self::Stream)
     }
@@ -175,21 +168,11 @@ async fn send_terminal_events<D: Deps>(run: &OpenRun<'_, D>, ending: Ending) -> 
         Ending::Answered { output, .. } => RunEvent::FinalOutput(output),
         Ending::Incomplete(incomplete) => RunEvent::TurnIncomplete(incomplete),
         Ending::Deferred(calls) => RunEvent::Deferred(calls),
+        // A failed run returns its error, wherever it failed, and tells it
+        // in an `Error` event first unless its stream failed.
         Ending::Failed { error, at, .. } => {
-            if !at.is_the_result() {
-                run.events.send(RunEvent::Error(error)).await;
-                return None;
-            }
             if at.is_told() {
-                // Told and returned: `AgentError` is not `Clone`, so the
-                // event carries a twin. The one failure that is both, the
-                // finish call's, is an `OutputParse`, copied variant and
-                // text; any other error would be told by its text.
-                let twin = match &error {
-                    AgentError::OutputParse(text) => AgentError::OutputParse(text.clone()),
-                    other => AgentError::OutputParse(other.to_string()),
-                };
-                run.events.send(RunEvent::Error(twin)).await;
+                run.events.send(RunEvent::Error(error.clone())).await;
             }
             return Some(error);
         }

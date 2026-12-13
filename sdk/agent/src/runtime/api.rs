@@ -52,6 +52,15 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
     }
 
     /// Full streaming run. Returns a channel receiver + background task handle.
+    ///
+    /// The handle gives the run's whole conversation when it ends with an
+    /// output, deferred calls or incomplete (the receiver's `FinalOutput`,
+    /// `Deferred` or `TurnIncomplete`, then `Done`, say which), and the
+    /// error when it fails, wherever it failed. A failed run sends that error
+    /// as [`RunEvent::Error`] too, but for a failed model stream, which only
+    /// the handle reports. An `Error` in place of `FinalOutput`, on a run
+    /// whose handle gives its conversation, is the output failing to decode
+    /// as `O` on its way to the receiver, which the run checked it does.
     pub fn run_stream(
         self: &Arc<Self>,
         deps: D,

@@ -62,7 +62,7 @@ struct ScriptedModel {
     /// does not retry.
     failing_calls: Vec<u32>,
     /// The calls (0-based) that fail at once with the error the paired
-    /// function builds (`ModelError` is not `Clone`).
+    /// function builds.
     erroring_calls: Vec<(u32, fn() -> model::ModelError)>,
     /// The calls (0-based) whose `Done` reports a prompt size: the paired
     /// factor times lulu's own estimate of the request, as a server whose

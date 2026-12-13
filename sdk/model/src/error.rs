@@ -17,7 +17,7 @@ pub enum StreamErrorKind {
     Empty,
 }
 
-#[derive(Debug, Error)]
+#[derive(Debug, Clone, Error)]
 pub enum ModelError {
     /// `body` on `Http`, `Auth` and `InvalidRequest` is the server's own
     /// words, trimmed: its error object's message when it sent one, else the

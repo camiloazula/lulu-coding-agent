@@ -119,7 +119,7 @@ pub(super) async fn start_turn<D: Deps>(
 
     // Capability before_turn: open per-turn resources. An Err — or a panic
     // (treated as a failed start, fail-safe) — aborts the turn cleanly (the
-    // Error event makes the caller surface it).
+    // run returns the error, and its Error event tells it).
     if let Some(ctx) = hook_ctx(runner, deps, 0, &Usage::default(), run_id) {
         if let Err(BeforeTurnAbort { capability, reason }) =
             runner.capabilities.before_turn(&ctx).await
