@@ -2,8 +2,8 @@
 //! capability without either depending on the other.
 //!
 //! The plugins capability contributes a [`PluginMcpServers`]
-//! ([`Capability::provide`](crate::Capability::provide));
-//! bundle assembly puts it in [`CapabilityResources`](crate::CapabilityResources)
+//! (`Capability::provide`);
+//! bundle assembly puts it in `CapabilityResources`
 //! and the MCP capability binds it. The plugins capability has already decided
 //! which plugins count (on, and trusted), parsed each `mcp.json`, expanded the
 //! placeholders and checked that no program or folder leaves the plugin, so the

@@ -1,0 +1,31 @@
+[package]
+publish = false
+name = "integrations"
+description = "Describes what lulu takes from outside: the canonical tools a plugin may claim, MCP servers from the user and from plugins, the secrets their environments are owed, and skills read from SKILL.md."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+config      = { path = "../config" }
+model       = { path = "../model" }
+tool-types  = { path = "../tool-types" }
+# `#[derive(ToolArgs)]` for the canonical tools' argument types.
+tool-macro  = { path = "../tool-macro" }
+async-trait = { workspace = true }
+schemars    = { workspace = true }
+serde       = { workspace = true }
+serde_json  = { workspace = true }
+serde_yaml  = { workspace = true }
+thiserror   = { workspace = true }
+tracing     = { workspace = true }
+url         = "2"
+
+[dev-dependencies]
+tokio = { workspace = true }

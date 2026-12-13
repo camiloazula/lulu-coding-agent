@@ -24,6 +24,11 @@ use tool_macro::ToolArgs;
 
 use crate::ToolIdentity;
 
+// The derives of `tool-macro` name the tool types by `capabilities_core::`, as
+// every other crate writes it: the canonical tools' argument type derives
+// `ToolArgs` here, so that name is the crate that declares them.
+use tool_types as capabilities_core;
+
 /// The arguments of `web_search`: the contract every plugin's alias
 /// serves. Field names and `#[field]`
 /// descriptions are the schema the model sees.
@@ -469,7 +474,7 @@ pub struct ToolClaim {
 }
 
 /// The plugins' claims on the canonical names, from the plugins capability
-/// ([`crate::Capability::provide`]), so the agent can tell who owns a
+/// (`Capability::provide`), so the agent can tell who owns a
 /// name and switch it without depending on that crate.
 pub trait ToolClaims: Send + Sync {
     /// Every installed plugin whose hooks declare an alias, for each name it
@@ -608,7 +613,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::{check_golden, render_golden};
+    use tool_types::{check_golden, render_golden};
 
     #[test]
     fn a_count_outside_the_range_is_refused_not_corrected() {
@@ -686,8 +691,8 @@ mod tests {
             "display": def.label(&json!({"query": "rust async"})).text(),
             "result_range": {"minimum": 1, "maximum": WEB_SEARCH_RESULTS.max, "default": WEB_SEARCH_RESULTS.default},
         });
-        let path =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("golden/canonical_tools/web_search.json");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../capabilities-core/golden/canonical_tools/web_search.json");
         check_golden(&path, &render_golden(contract)).unwrap();
     }
 
@@ -710,7 +715,8 @@ mod tests {
     /// The `tools` stanza of `hooks.json`, as a plugin author validates it.
     #[test]
     fn the_golden_schema_of_the_tools_stanza_matches_the_type() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("golden/hooks_json/tools.json");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../capabilities-core/golden/hooks_json/tools.json");
         let mut schema = serde_json::to_value(schemars::schema_for!(ToolsStanza)).unwrap();
         // The keys are the closed list of canonical names.
         let names: Vec<&str> = CanonicalTool::ALL

@@ -2,8 +2,8 @@
 //! skills capability without either depending on the other.
 //!
 //! The plugins capability contributes a [`PluginSkillRoots`]
-//! ([`Capability::provide`](crate::Capability::provide));
-//! bundle assembly puts it in [`CapabilityResources`](crate::CapabilityResources)
+//! (`Capability::provide`);
+//! bundle assembly puts it in `CapabilityResources`
 //! and the skills capability binds it. The plugins capability has already
 //! decided which plugins count (on, and trusted) and has checked each skill, so
 //! skills reads what it is given and does not ask a plugin again.
