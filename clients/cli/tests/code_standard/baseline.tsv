@@ -234,7 +234,7 @@ expect-min_ident_chars	capabilities/permission/src/policy/scripts/justfile.rs	6
 expect-min_ident_chars	capabilities/permission/src/tests.rs	1
 expect-min_ident_chars	capabilities/permission/src/tests/addresses.rs	1
 expect-min_ident_chars	capabilities/permission/src/tests/files.rs	1
-expect-min_ident_chars	capabilities/plugins/src/capability.rs	2
+expect-min_ident_chars	capabilities/plugins/src/capability.rs	1
 expect-min_ident_chars	capabilities/plugins/src/egress.rs	4
 expect-min_ident_chars	capabilities/plugins/src/hooks.rs	2
 expect-min_ident_chars	capabilities/plugins/src/mcp.rs	1
@@ -886,7 +886,6 @@ long-file	capabilities/mcp/src/tests/secrets.rs	1
 long-file	capabilities/memory/src/tests.rs	1
 long-file	capabilities/permission/src/policy.rs	1
 long-file	capabilities/permission/src/policy/scripts/justfile.rs	1
-long-file	capabilities/plugins/src/capability.rs	1
 long-file	capabilities/plugins/src/egress.rs	1
 long-file	capabilities/plugins/src/hooks.rs	1
 long-file	capabilities/plugins/src/install.rs	1
