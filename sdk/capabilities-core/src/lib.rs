@@ -47,6 +47,7 @@ mod session_state;
 mod setting;
 mod shell;
 mod shell_cut;
+mod shell_kind;
 mod shell_line;
 pub mod shell_read;
 pub mod skill_md;
@@ -134,6 +135,11 @@ pub use setting::{
 };
 pub use shell::{shell_cwd, shell_cwd_now, shell_program, Shell, ShellFlavor};
 pub use shell_cut::{head_cuts, HeadCut};
+pub use shell_kind::{
+    classify_shell_line, first_shell_command, is_shell_inspection_command, runs_inspection_program,
+    shell_hint_kind, strip_leading_cd, ShellHintKind, ShellLineKind, SHELL_FILTER_COMMANDS,
+    SHELL_INSPECTION_COMMANDS,
+};
 pub use shell_line::{
     shell_line_redirects_to_file, shell_line_words, shell_line_writes_file, sole_plain_command,
     ShellLine, ShellScope,
@@ -142,13 +148,11 @@ pub use slash::{CommandScope, SlashCmd, SlashCommandSpec, SlashCommands, SlashOu
 pub use status::StatusRow;
 pub use tool_golden::{check as check_golden, model_schema, render as render_golden};
 pub use tool_identity::{
-    classify_shell_line, fetches_url, first_shell_command, is_shell_inspection_command, job_label,
-    mcp_addresses, mcp_commands, mcp_paths, mcp_server_name, mcp_texts, runs_inspection_program,
-    server_name_problem, shell_hint_kind, split_job_label, strip_leading_cd, tool_label,
-    tool_name_part, ShellHintKind, ShellLineKind, ToolIdentity, CONTENT_ARG, MAX_SERVER_NAME,
-    MAX_TOOL_NAME_LEN, MAX_TOOL_NAME_PART, MCP_ADDRESS_KEYS, MCP_ADDRESS_SCHEMES, MCP_CALL_TOOL,
-    MCP_COMMAND_KEYS, MCP_GET_PROMPT, MCP_PATH_KEYS, MCP_TOOL_PREFIX, PATH_ARG, REPLACEMENT_ARG,
-    SHELL_FILTER_COMMANDS, SHELL_INSPECTION_COMMANDS, URL_ARG,
+    fetches_url, job_label, mcp_addresses, mcp_commands, mcp_paths, mcp_server_name, mcp_texts,
+    server_name_problem, split_job_label, tool_label, tool_name_part, ToolIdentity, CONTENT_ARG,
+    MAX_SERVER_NAME, MAX_TOOL_NAME_LEN, MAX_TOOL_NAME_PART, MCP_ADDRESS_KEYS, MCP_ADDRESS_SCHEMES,
+    MCP_CALL_TOOL, MCP_COMMAND_KEYS, MCP_GET_PROMPT, MCP_PATH_KEYS, MCP_TOOL_PREFIX, PATH_ARG,
+    REPLACEMENT_ARG, URL_ARG,
 };
 pub use tool_metadata::{sealed, RawEnvelope, ToolArgs, ToolResult};
 pub use tool_progress::{ProgressChunk, ToolProgress};

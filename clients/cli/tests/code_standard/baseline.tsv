@@ -629,7 +629,7 @@ expect-min_ident_chars	sdk/capabilities-core/src/skill_md.rs	2
 expect-min_ident_chars	sdk/capabilities-core/src/spill.rs	3
 expect-min_ident_chars	sdk/capabilities-core/src/spill/freshness.rs	1
 expect-min_ident_chars	sdk/capabilities-core/src/tests.rs	1
-expect-min_ident_chars	sdk/capabilities-core/src/tool_identity.rs	3
+expect-min_ident_chars	sdk/capabilities-core/src/tool_identity.rs	1
 expect-min_ident_chars	sdk/capabilities-core/src/tool_response.rs	2
 expect-min_ident_chars	sdk/capabilities-core/src/workspace_fs/git.rs	1
 expect-min_ident_chars	sdk/config/src/address.rs	1
@@ -996,7 +996,6 @@ long-file	sdk/capabilities-core/src/plugin_wire.rs	1
 long-file	sdk/capabilities-core/src/sandbox.rs	1
 long-file	sdk/capabilities-core/src/session_rule.rs	1
 long-file	sdk/capabilities-core/src/shell_line.rs	1
-long-file	sdk/capabilities-core/src/tool_identity.rs	1
 long-file	sdk/capabilities-core/src/workspace_fs/tests.rs	1
 long-file	sdk/config/src/credentials/tests.rs	1
 long-file	sdk/config/src/loader/project_overrides/tests.rs	1
