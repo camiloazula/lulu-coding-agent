@@ -22,7 +22,6 @@ mod hooks;
 mod instruction;
 pub mod jobs;
 mod lifecycle;
-mod live_setting;
 mod mcp_server_status;
 mod mcp_user_server;
 pub mod memory;
@@ -30,16 +29,13 @@ mod permission_facts;
 mod plugin_mcp_servers;
 mod plugin_skill_roots;
 pub mod plugin_wire;
-mod poisoned_lock;
 pub mod process;
-mod profile;
 mod registry;
 mod resources;
 pub mod sandbox;
 mod secret_env;
 mod secret_from_store;
 mod session_rule;
-mod session_state;
 mod setting;
 mod shell;
 pub mod skill_md;
@@ -82,7 +78,6 @@ pub use hooks::{
 };
 pub use instruction::{Instruction, Position, WorkflowStep};
 pub use lifecycle::{Lifecycle, SessionEndReason, SessionSource};
-pub use live_setting::LiveSetting;
 pub use mcp_server_status::McpServerStatus;
 pub use mcp_user_server::{
     mcp_user_server_usable, read_mcp_user_server, KeysOnly, McpUserServer,
@@ -100,8 +95,6 @@ pub use plugin_mcp_servers::{
     SandboxedSpawn, SpawnGuard, SpawnSandbox, WithheldReason, WithheldTool,
 };
 pub use plugin_skill_roots::{PluginSkillRoot, PluginSkillRoots};
-pub use poisoned_lock::RecoverPoisonedLock;
-pub use profile::{profile_setting, PROFILE_SETTING};
 pub use registry::{
     capability_statuses, capability_statuses_from, discover_external, discover_external_cached,
     instantiate_all, register_capability, CapabilityStatus, Registry,
@@ -113,7 +106,9 @@ pub use secret_env::{
 };
 pub use secret_from_store::{SecretDeclaration, SecretFromStore, ServerSecrets, MAX_SECRET_LABEL};
 pub use session_rule::{SessionRule, OUTSIDE_WRITE_REASON, READ_OUTSIDE_RULE, WRITE_OUTSIDE_RULE};
-pub use session_state::SessionState;
+pub use session_state::{
+    profile_setting, LiveSetting, RecoverPoisonedLock, SessionState, PROFILE_SETTING,
+};
 pub use setting::{
     CapabilitySetting, CapabilitySettingDefault, CapabilitySettingKind, SettingInputError,
 };

@@ -13,6 +13,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+session-state     = { path = "../session-state" }
 tool-types        = { path = "../tool-types" }
 shell-syntax      = { path = "../shell-syntax" }
 model             = { path = "../model" }

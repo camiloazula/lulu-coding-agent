@@ -1,7 +1,7 @@
 //! Live settings: values a user changes during a session, such as the
 //! permission mode or the reasoning effort.
 //!
-//! A capability ([`crate::Capability::live_settings`]) or the SDK itself
+//! A capability (`Capability::live_settings`) or the SDK itself
 //! (the agent's `effort`, the [`crate::profile_setting`]) declares each one
 //! with a name, its allowed values and a default read from config. The value
 //! a session chose lives in that session's [`SessionState`], so two sessions
