@@ -1,8 +1,9 @@
 //! Reading the clients' own source in tests: the Rust files under a folder,
 //! which of them are test files, and a file's production lines. One copy,
 //! used by the unit tests that scan `src` (the glyph vocabulary, the panels,
-//! the steps, the theme) and by `tests/shared_words.rs` and the
-//! `tests/code_standard` ratchet, which include this file by path.
+//! the steps, the theme) and by `tests/shared_words.rs`, the
+//! `tests/code_standard` ratchet and the app's library (its theme's and
+//! icons' scans), which include this file by path.
 
 use std::path::{Path, PathBuf};
 

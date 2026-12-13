@@ -42,6 +42,7 @@ pub mod sessions;
 pub mod settings;
 pub mod slash;
 #[cfg(test)]
+#[path = "../../cli/src/source_scan.rs"]
 mod source_scan;
 pub mod starters;
 pub mod theme;
