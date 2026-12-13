@@ -42,7 +42,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
 
-use crate::plain_text::sanitize_text;
+use crate::sanitize_text;
 use crate::SecretFromStore;
 
 /// The capability whose configuration holds the map.
