@@ -2,13 +2,15 @@
 //! call, a panicking gate's verdict, and how gate verdicts fold. Each hook has
 //! one function here that asks a capability through the hook trait its
 //! [`Capability::hooks`] names, and answers that trait's default when it
-//! names none.
+//! names none. The two plain methods a running agent asks between builds,
+//! [`Capability::tools_generation`] and [`Capability::provide`], are guarded
+//! here the same way.
 
-use std::future::Future;
+use std::{future::Future, sync::Arc};
 
 use capabilities_core::{
-    Capability, CapabilityContext, OutputVerdict, RequestEdit, SessionEndReason, SessionSource,
-    SlashCmd, SlashCommandSpec, SlashOutcome, ToolGate, TurnAbort,
+    Capability, CapabilityContext, OutputVerdict, Provided, RequestEdit, Resource,
+    SessionEndReason, SessionSource, SlashCmd, SlashCommandSpec, SlashOutcome, ToolGate, TurnAbort,
 };
 use serde_json::Value;
 
@@ -42,6 +44,46 @@ pub(super) fn dynamic_slash_commands(
         warn_listing_panic(cap, "dynamic_slash_commands", payload.as_ref());
         Vec::new()
     })
+}
+
+/// `cap`'s [`Capability::tools_generation`]; `None` if the call panics: an
+/// unreadable generation is not a new one, so a broken capability neither
+/// ends the session nor sets off a rebuild.
+pub(super) fn tools_generation(cap: &dyn Capability) -> Option<u64> {
+    crate::panics::catch(|| cap.tools_generation())
+        .map_err(|payload| warn_call_panic(cap, "tools_generation", payload.as_ref()))
+        .ok()
+}
+
+/// What `cap` offers ([`Capability::provide`]); `None` if the call panics.
+pub(super) fn provided(cap: &dyn Capability) -> Option<Provided> {
+    crate::panics::catch(|| Provided::of(cap))
+        .map_err(|payload| warn_call_panic(cap, "provide", payload.as_ref()))
+        .ok()
+}
+
+/// The handle of `R` the first of `caps` offers, asked in order. It fails
+/// closed: the first capability whose `provide` panics ends the search with
+/// `None`, so a later capability's handle never stands in for one a broken
+/// capability may have meant to offer.
+pub(super) fn first_provided<R: Resource + ?Sized>(
+    caps: &[Arc<dyn Capability>],
+) -> Option<R::Handle> {
+    for cap in caps {
+        if let Some(handle) = provided(cap.as_ref())?.take::<R>() {
+            return Some(handle);
+        }
+    }
+    None
+}
+
+fn warn_call_panic(cap: &dyn Capability, call: &str, payload: &(dyn std::any::Any + Send)) {
+    tracing::warn!(
+        capability = cap.name(),
+        hook = call,
+        panic = %panic_message(payload),
+        "capability call panicked; its fail-safe value applies"
+    );
 }
 
 fn warn_listing_panic(cap: &dyn Capability, hook: &str, payload: &(dyn std::any::Any + Send)) {

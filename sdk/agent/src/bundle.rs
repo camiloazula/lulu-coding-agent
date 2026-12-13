@@ -68,10 +68,14 @@ impl AgentBundle {
     /// Whether a capability has found tools since this bundle collected them
     /// (an MCP server's, discovered in the background after `configure`). The
     /// session then rebuilds the bundle between turns, so the next request
-    /// carries them.
+    /// carries them. A generation that cannot be read (a capability's
+    /// `tools_generation` panicked) is not stale: it sets off no rebuild.
     #[must_use]
     pub fn tools_are_stale(&self) -> bool {
-        self.runner.capability_set().tools_generation() != self.tools_generation
+        self.runner
+            .capability_set()
+            .tools_generation()
+            .is_some_and(|now| now != self.tools_generation)
     }
 
     /// The capability dispatcher, shared with the agent. Handed to a rebuild
@@ -668,7 +672,9 @@ impl AgentBundle {
         registry: Option<Arc<Registry>>,
         workspace_dirs: Vec<std::path::PathBuf>,
     ) -> Result<Self, BuildAgentError> {
-        let runner_generation = runner.capability_set().tools_generation();
+        // A panicked read counts as 0, as in `collect_tools`: the first
+        // generation read whole afterwards then differs, and rebuilds.
+        let runner_generation = runner.capability_set().tools_generation().unwrap_or(0);
         let offers = build::offers(runner.capability_set().as_slice());
         build::check_singletons(&offers)?;
         let offered = build::offered(offers);

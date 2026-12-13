@@ -487,7 +487,9 @@ fn collect_tools(
     // exactly as they were before the attempted rebuild.
     // Read before the tools are collected: a tool found in between makes the
     // bundle stale, so the next turn collects again, never misses it.
-    let tools_generation = crate::runtime::tools_generation_of(loaded_caps);
+    // A panicked read counts as 0: the first generation read whole
+    // afterwards then differs, and the next turn collects again.
+    let tools_generation = crate::runtime::tools_generation_of(loaded_caps).unwrap_or(0);
     let mut cap_tools: Vec<Tool<CapabilityContext>> = vec![];
     let mut tool_origins: Vec<(String, String)> = vec![];
     let offered: Vec<_> = loaded_caps.iter().map(|cap| (cap, cap.tools())).collect();

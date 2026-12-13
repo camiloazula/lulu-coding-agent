@@ -10,7 +10,7 @@ use std::{fmt, future::Future, sync::Arc, time::Duration};
 
 use capabilities_core::plugin_wire::SessionSource;
 use capabilities_core::{
-    Capability, CapabilityContext, LiveSetting, OutputVerdict, Provided, RequestEdit, Shell,
+    Capability, CapabilityContext, LiveSetting, OutputVerdict, RequestEdit, Shell,
     SlashCommandSpec, SlashOutcome, StatusRow, ToolGate, WorkingSet,
 };
 
@@ -121,15 +121,16 @@ impl fmt::Debug for SlashTarget {
     }
 }
 
-/// The combined [`Capability::tools_generation`] of `caps`, in order.
-pub(crate) fn tools_generation_of(caps: &[Arc<dyn Capability>]) -> u64 {
+/// The combined [`Capability::tools_generation`] of `caps`, in order; `None`
+/// if a capability's call panics ([`hook_guard::tools_generation`]).
+pub(crate) fn tools_generation_of(caps: &[Arc<dyn Capability>]) -> Option<u64> {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     for cap in caps {
         cap.name().hash(&mut hasher);
-        cap.tools_generation().hash(&mut hasher);
+        hook_guard::tools_generation(cap.as_ref())?.hash(&mut hasher);
     }
-    hasher.finish()
+    Some(hasher.finish())
 }
 
 impl CapabilitySet {
@@ -153,7 +154,8 @@ impl CapabilitySet {
     /// One value for the whole set's tools: it differs whenever any
     /// capability's [`Capability::tools_generation`] does. Read before the
     /// tools are collected, it tells later whether the collection is stale.
-    pub(crate) fn tools_generation(&self) -> u64 {
+    /// `None` when a capability's call panics.
+    pub(crate) fn tools_generation(&self) -> Option<u64> {
         tools_generation_of(&self.caps)
     }
 
@@ -593,17 +595,19 @@ impl CapabilitySet {
     }
 
     /// The working set the first loaded capability offers: the record of the
-    /// files this session's tools wrote.
+    /// files this session's tools wrote. None once a capability's `provide`
+    /// panics before one offers it ([`hook_guard::first_provided`]).
     #[must_use]
     pub fn working_set(&self) -> Option<Arc<dyn WorkingSet>> {
-        Provided::first::<dyn WorkingSet>(self.caps.iter())
+        hook_guard::first_provided::<dyn WorkingSet>(&self.caps)
     }
 
     /// The shell the first loaded capability offers: the shell a frontend
-    /// runs one command in.
+    /// runs one command in. None once a capability's `provide` panics
+    /// before one offers it.
     #[must_use]
     pub fn shell(&self) -> Option<Arc<dyn Shell>> {
-        Provided::first::<dyn Shell>(self.caps.iter())
+        hook_guard::first_provided::<dyn Shell>(&self.caps)
     }
 
     /// [`Capability::status_rows`] in registration order, concatenated. A

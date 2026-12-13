@@ -308,6 +308,7 @@ impl Drop for WorkspaceGuard {
 }
 
 mod busy;
+mod capability_panics;
 mod compaction;
 mod denials;
 mod first_reading;

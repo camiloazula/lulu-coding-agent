@@ -341,3 +341,52 @@ async fn a_panic_the_dispatcher_catches_is_handled_when_it_is_raised() {
         "the hook's panic"
     );
 }
+
+/// Offers a shell, or panics in `provide` when `panics`.
+struct ShellOffer {
+    panics: bool,
+}
+
+struct QuietShell;
+
+#[async_trait::async_trait]
+impl capabilities_core::Shell for QuietShell {
+    async fn run(&self, _ctx: &CapabilityContext, _command: &str, _timeout_secs: u32) -> String {
+        String::new()
+    }
+}
+
+impl Capability for ShellOffer {
+    fn name(&self) -> &str {
+        if self.panics {
+            "panics"
+        } else {
+            "offers"
+        }
+    }
+    fn provide(&self, out: &mut capabilities_core::Provided) {
+        assert!(!self.panics, "provide blew up");
+        out.provide::<dyn capabilities_core::Shell>(Arc::new(QuietShell));
+    }
+}
+
+/// The shell lookup fails closed: when the first of two capabilities that
+/// offer a shell panics in `provide`, there is no shell, not the second's.
+#[test]
+fn a_panicking_provide_ends_the_shell_lookup_with_none() {
+    let set = CapabilitySet::from(vec![
+        Arc::new(ShellOffer { panics: true }) as Arc<dyn Capability>,
+        Arc::new(ShellOffer { panics: false }),
+    ]);
+    assert!(
+        set.shell().is_none(),
+        "the second capability's shell stood in"
+    );
+    let healthy = CapabilitySet::from(vec![
+        Arc::new(ShellOffer { panics: false }) as Arc<dyn Capability>
+    ]);
+    assert!(
+        healthy.shell().is_some(),
+        "a capability that does not panic offers its shell"
+    );
+}
