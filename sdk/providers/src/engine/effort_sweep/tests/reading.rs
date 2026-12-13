@@ -2,6 +2,22 @@
 
 use super::*;
 
+/// The probes for `amounts` of reasoning tokens, one per level of
+/// [`SWEEP_LEVELS`] in order, as the sweep makes them.
+fn series(amounts: &[u64]) -> Vec<EffortProbe> {
+    SWEEP_LEVELS
+        .iter()
+        .zip(amounts)
+        .map(|(level, amount)| accepted(level, *amount))
+        .collect()
+}
+
+/// The probes for `chars` of reasoning text, one per level in order, from a
+/// server that reports no reasoning tokens (oMLX's shape).
+fn series_of_chars(chars: &[usize]) -> Vec<EffortProbe> {
+    series_of_both(&[None; 7], chars)
+}
+
 #[test]
 fn the_reasoning_reading_tells_a_changing_level_from_an_ignored_one() {
     let ignored = series(&[100, 110, 95, 105, 98, 102, 108]);

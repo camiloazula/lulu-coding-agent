@@ -1,7 +1,9 @@
 //! The lines of a file's inline modules, read from its text: `syn` without
 //! span locations knows a module's items but not the lines it spans, so a
 //! small lexer finds each `mod name {` and its closing brace, past comments,
-//! strings and character literals.
+//! strings and character literals. The lexer passes over a macro's body, as
+//! `syn` does; what the two read otherwise must agree, module for module, or
+//! the file cannot be read and the scan fails.
 
 use super::items::InlineModule;
 
@@ -10,7 +12,8 @@ use super::items::InlineModule;
 pub(crate) const MAX_TEST_MODULE_LINES: usize = 80;
 
 /// A `mod name { .. }` the lexer found: the modules it is in, outermost
-/// first, its name and the lines from `mod` to its closing brace.
+/// first, its name (`r#name` for a raw one) and the lines from `mod` to its
+/// closing brace.
 #[derive(Debug, PartialEq)]
 pub(crate) struct Lexed {
     pub(crate) within: Vec<String>,
@@ -19,91 +22,168 @@ pub(crate) struct Lexed {
 }
 
 /// How many of `modules` (each inline module `syn` found, in source order)
-/// are test modules over [`MAX_TEST_MODULE_LINES`] lines of `text`. A module
-/// is matched to the lexer's by where it is, its name and how many of the
-/// same came before it.
-pub(crate) fn long_test_modules(text: &str, modules: &[InlineModule]) -> usize {
-    let lexed = lex(text);
+/// are test modules over [`MAX_TEST_MODULE_LINES`] lines of `text`; an error
+/// when the lexer cannot read `text`, or finds other modules than `syn`.
+pub(crate) fn long_test_modules(text: &str, modules: &[InlineModule]) -> Result<usize, String> {
+    let lexed = lex(text)?;
+    let path = |within: &[String], name: &str| {
+        within
+            .iter()
+            .chain(std::iter::once(&name.to_string()))
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("::")
+    };
     let mut long = 0;
-    for (at, module) in modules.iter().enumerate() {
-        if !module.test {
-            continue;
-        }
-        let same = |within: &[String], name: &str| within == module.within && name == module.name;
-        let before = modules[..at]
-            .iter()
-            .filter(|earlier| same(&earlier.within, &earlier.name))
-            .count();
-        let found = lexed
-            .iter()
-            .filter(|candidate| same(&candidate.within, &candidate.name))
-            .nth(before);
-        if found.is_some_and(|candidate| candidate.lines > MAX_TEST_MODULE_LINES) {
-            long += 1;
+    for at in 0..modules.len().max(lexed.len()) {
+        match (modules.get(at), lexed.get(at)) {
+            (Some(module), Some(found))
+                if module.within == found.within && module.name == found.name =>
+            {
+                if module.test && found.lines > MAX_TEST_MODULE_LINES {
+                    long += 1;
+                }
+            }
+            (module, found) => {
+                let module = module.map_or("nothing".into(), |module| {
+                    format!("`{}`", path(&module.within, &module.name))
+                });
+                let found = found.map_or("nothing".into(), |found| {
+                    format!("`{}`", path(&found.within, &found.name))
+                });
+                return Err(format!(
+                    "inline module {} cannot be read: syn finds {module} there, the lexer \
+                     {found} (a module in a nested block or a constant is not read)",
+                    at + 1
+                ));
+            }
         }
     }
-    long
+    Ok(long)
 }
 
-/// Every `mod name {` of `text` with the lines to its closing brace, in the
-/// order they open.
-pub(crate) fn lex(text: &str) -> Vec<Lexed> {
+/// A token the lexer keeps: a word, a punctuation mark, or a literal.
+#[derive(Clone, PartialEq)]
+enum Token {
+    Word(String),
+    Mark(char),
+    Literal,
+}
+
+/// An open delimiter: the one that closes it, the index in `found` of the
+/// module it opens, the line it opens on, and whether it is in a macro.
+struct Open {
+    closer: char,
+    module: Option<usize>,
+    line: usize,
+    in_macro: bool,
+}
+
+/// Every `mod name {` of `text`, but those in a macro's body, with the lines
+/// to its closing brace, in the order they open; an error when a delimiter is
+/// left unmatched.
+pub(crate) fn lex(text: &str) -> Result<Vec<Lexed>, String> {
     let chars: Vec<char> = text.chars().collect();
     let mut found: Vec<Lexed> = Vec::new();
-    // For each open brace: the index in `found` of the module it opens, and
-    // the line it opens on.
-    let mut open: Vec<(Option<usize>, usize)> = Vec::new();
-    let mut words: [String; 2] = [String::new(), String::new()];
+    let mut open: Vec<Open> = Vec::new();
+    // The last three tokens, the latest last.
+    let mut recent: [Token; 3] = [Token::Literal, Token::Literal, Token::Literal];
     let mut line = 1;
     let mut at = 0;
     while let Some(&next) = chars.get(at) {
         let start = at;
         at = skip_quiet(&chars, at);
-        if at != start {
+        let token = if at != start {
             line += chars[start..at].iter().filter(|&&ch| ch == '\n').count();
-            if !chars[start].is_whitespace() && chars[start] != '/' {
-                words = [String::new(), String::new()];
+            if chars[start].is_whitespace() || chars[start] == '/' {
+                continue;
             }
-            continue;
-        }
-        if next.is_alphanumeric() || next == '_' {
-            let word: String = chars[at..]
-                .iter()
-                .take_while(|ch| ch.is_alphanumeric() || **ch == '_')
-                .collect();
-            at += word.chars().count();
-            let [_, last] = words;
-            words = [last, word];
-            continue;
-        }
-        at += 1;
-        match next {
-            '{' => {
-                let module = (words[0] == "mod").then(|| {
-                    let within = open
-                        .iter()
-                        .filter_map(|(module, _)| *module)
-                        .map(|index: usize| found[index].name.clone())
-                        .collect();
-                    found.push(Lexed {
-                        within,
-                        name: words[1].clone(),
-                        lines: 0,
+            Token::Literal
+        } else if is_word(next) {
+            let (word, end) = word(&chars, at);
+            at = end;
+            Token::Word(word)
+        } else {
+            at += 1;
+            match next {
+                '{' | '(' | '[' => {
+                    let in_macro =
+                        open.last().is_some_and(|outer| outer.in_macro) || opens_macro(&recent);
+                    let module = match &recent[1..] {
+                        [Token::Word(keyword), Token::Word(name)]
+                            if next == '{' && keyword == "mod" && !in_macro =>
+                        {
+                            found.push(Lexed {
+                                within: open
+                                    .iter()
+                                    .filter_map(|outer| outer.module)
+                                    .map(|index| found[index].name.clone())
+                                    .collect(),
+                                name: name.clone(),
+                                lines: 0,
+                            });
+                            Some(found.len() - 1)
+                        }
+                        _ => None,
+                    };
+                    let closer = match next {
+                        '{' => '}',
+                        '(' => ')',
+                        _ => ']',
+                    };
+                    open.push(Open {
+                        closer,
+                        module,
+                        line,
+                        in_macro,
                     });
-                    found.len() - 1
-                });
-                open.push((module, line));
-            }
-            '}' => {
-                if let Some((Some(index), opened)) = open.pop() {
-                    found[index].lines = line - opened + 1;
                 }
+                '}' | ')' | ']' => match open.pop() {
+                    Some(opened) if opened.closer == next => {
+                        if let Some(index) = opened.module {
+                            found[index].lines = line - opened.line + 1;
+                        }
+                    }
+                    _ => return Err(format!("line {line}: an unmatched `{next}`")),
+                },
+                _ => {}
             }
-            _ => {}
-        }
-        words = [String::new(), String::new()];
+            Token::Mark(next)
+        };
+        recent = [recent[1].clone(), recent[2].clone(), token];
     }
-    found
+    match open.last() {
+        Some(unclosed) => Err(format!(
+            "line {}: a `{}` left open",
+            unclosed.line, unclosed.closer
+        )),
+        None => Ok(found),
+    }
+}
+
+/// Whether a delimiter after `recent` opens a macro's body: `name!(`,
+/// `name! {` or `macro_rules! name {`.
+fn opens_macro(recent: &[Token; 3]) -> bool {
+    match recent {
+        [_, Token::Word(_), Token::Mark('!')] => true,
+        [Token::Word(rules), Token::Mark('!'), Token::Word(_)] => rules == "macro_rules",
+        _ => false,
+    }
+}
+
+fn is_word(ch: char) -> bool {
+    ch.is_alphanumeric() || ch == '_'
+}
+
+/// The word at `at` (`r#name` for a raw identifier) and the index past it.
+fn word(chars: &[char], at: usize) -> (String, usize) {
+    let length = |from: usize| chars[from..].iter().take_while(|&&ch| is_word(ch)).count();
+    let end = at + length(at);
+    let raw = chars[at..end] == ['r']
+        && chars.get(end) == Some(&'#')
+        && chars.get(end + 1).is_some_and(|&ch| is_word(ch));
+    let end = if raw { end + 1 + length(end + 1) } else { end };
+    (chars[at..end].iter().collect(), end)
 }
 
 /// The index past whitespace, a comment, a string or a character literal at

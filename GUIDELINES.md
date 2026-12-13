@@ -179,7 +179,10 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
   the set of files over it)*.
 - **An inline test module is at most 80 lines**, from `mod` to its closing
   brace; a longer one is a file of its own, `x/tests.rs` beside `x.rs`
-  *(ratchet: `inline-tests`, production files)*.
+  *(ratchet: `inline-tests`, production files)*. `cfg(all(test, …))` and
+  `cfg(any(test, …))` are test modules too, and so is one in a function
+  body; one in a macro's body is not read, and a module the scan cannot read
+  fails it.
 - **A struct has at most 20 named fields** *(ratchet: `wide-struct`)*.
 - **A type's inherent `impl` lives in the file that declares it, or in the
   file that declares one of its parts**: a file that wants behaviour on

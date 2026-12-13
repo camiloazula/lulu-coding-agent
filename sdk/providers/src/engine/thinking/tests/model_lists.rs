@@ -178,10 +178,10 @@ fn openrouter_writes_what_the_catalog_says_the_model_takes() {
 /// today's request.
 #[test]
 fn ollama_writes_what_the_models_show_says_it_takes() {
-    use super::super::super::listed_thinking::remember_ollama;
+    use crate::engine::listed_thinking::remember_ollama;
     let endpoint = "http://127.0.0.1:9/ollama-thinking";
     let show = |name: &str| -> Value {
-        serde_json::from_str(&super::super::super::tier1_tests::fixture(&format!(
+        serde_json::from_str(&crate::engine::tier1_tests::fixture(&format!(
             "ollama/{name}.json"
         )))
         .expect("a recorded /api/show body")
@@ -201,8 +201,8 @@ fn ollama_writes_what_the_models_show_says_it_takes() {
             Some("0.40.18"),
         );
     }
-    super::super::super::remember_engine(BackendProtocol::OpenAi, endpoint, Engine::Ollama);
-    super::super::super::remember_engine(BackendProtocol::Anthropic, endpoint, Engine::Ollama);
+    crate::engine::remember_engine(BackendProtocol::OpenAi, endpoint, Engine::Ollama);
+    crate::engine::remember_engine(BackendProtocol::Anthropic, endpoint, Engine::Ollama);
     let write = |protocol, model: &str, reasoning: &Reasoning, body: Value| {
         write_reasoning(protocol, endpoint, model, Some(reasoning), &body)
     };
@@ -314,13 +314,13 @@ fn a_models_profile_carries_its_own_list_entry() {
         effort: D(true),
         toggle: D(off),
     };
-    super::super::super::listed_thinking::remember(
+    crate::engine::listed_thinking::remember(
         BackendProtocol::Anthropic,
         endpoint,
         "takes",
         control(true),
     );
-    super::super::super::listed_thinking::remember(
+    crate::engine::listed_thinking::remember(
         BackendProtocol::Anthropic,
         endpoint,
         "refuses",
@@ -353,7 +353,7 @@ fn a_models_profile_carries_its_own_list_entry() {
     .has_off_switch());
     // The list entry is read for the two clouds whose control is per
     // model only.
-    super::super::super::listed_thinking::remember(
+    crate::engine::listed_thinking::remember(
         BackendProtocol::OpenAi,
         endpoint,
         "takes",

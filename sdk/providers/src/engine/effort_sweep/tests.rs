@@ -79,16 +79,6 @@ fn the_request_names_the_level_in_the_protocols_own_field() {
     assert_eq!(body["output_config"]["effort"], "max");
 }
 
-/// The probes for `amounts` of reasoning tokens, one per level of
-/// [`SWEEP_LEVELS`] in order, as the sweep makes them.
-fn series(amounts: &[u64]) -> Vec<EffortProbe> {
-    SWEEP_LEVELS
-        .iter()
-        .zip(amounts)
-        .map(|(level, amount)| accepted(level, *amount))
-        .collect()
-}
-
 #[test]
 fn the_reasoning_tokens_are_read_where_sglang_reports_them() {
     let top_level = serde_json::json!({
@@ -309,12 +299,6 @@ fn the_recorded_llamacpp_sweeps_turn_thinking_off_with_none_on_one_template_only
         "{reasoned:?}"
     );
     assert_eq!(reasoning_reading(&gpt_oss), ReasoningReading::Inconclusive);
-}
-
-/// The probes for `chars` of reasoning text, one per level in order, from a
-/// server that reports no reasoning tokens (oMLX's shape).
-fn series_of_chars(chars: &[usize]) -> Vec<EffortProbe> {
-    series_of_both(&[None; 7], chars)
 }
 
 /// The probes for reasoning `tokens` (where the server reports them) and

@@ -21,13 +21,13 @@
 //! | `poison-recovery`: a poisoned lock taken back by hand | file | sites |
 //! | `char-boundary`: an `is_char_boundary` call | file | calls |
 //! | `inner-allow`: an inner `#![allow(…)]` | file | attributes |
-//! | `inline-tests`: an inline `#[cfg(test)]` module over 80 lines, from `mod` to its closing brace | file | modules |
+//! | `inline-tests`: an inline `#[cfg(test)]` module over 80 lines, from `mod` to its closing brace, also one in a function body; a module the scan cannot read fails it, and one in a macro's body is not read | file | modules |
 //! | `expect-<lint>`: a limit silenced with an `expect` or `allow` (also inside `cfg_attr`) | file | lints |
 //!
 //! `foreign-impl`, `duplicate-*`, `string-error`, `raw-key` and
 //! `mutable-draw` read production code only: not a test file and not a
-//! `#[cfg(test)]` item; `inline-tests` reads the `#[cfg(test)]` modules of
-//! production files. A test file is one the source scans' rule names
+//! `#[cfg(test)]` item (`test` also within a `cfg`'s `all` or `any`);
+//! `inline-tests` reads the `#[cfg(test)]` modules of production files. A test file is one the source scans' rule names
 //! (`src/source_scan.rs`: `tests.rs`, `*_tests.rs`, under a `tests` or
 //! `*_tests` folder), `#![cfg(test)]`, the file of an out-of-line
 //! `#[cfg(test)] mod`, or in the folder of one.
@@ -347,7 +347,8 @@ fn file_report(file: &SourceFile) -> Result<FileReport, String> {
     );
     row("string-error", facts.string_errors);
     if !test_file {
-        let long = modules::long_test_modules(&file.text, &facts.inline_modules);
+        let long = modules::long_test_modules(&file.text, &facts.inline_modules)
+            .map_err(|error| format!("{}: {error}", file.path))?;
         row("inline-tests", long);
     }
     row("raw-key", counts.raw_keys);
