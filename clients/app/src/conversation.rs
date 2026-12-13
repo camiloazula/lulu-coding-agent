@@ -471,8 +471,8 @@ impl Conversation {
             } => {
                 // The card and the step name the call by the arguments that
                 // would run, never by the tool's id: the request says them
-                // itself, so a rewrite still on its way cannot leave either
-                // stale (the reducer renames the step from it).
+                // itself, so neither waits on the rewrite (the reducer renames
+                // the step from it).
                 self.waiting = Some(
                     format!("{} {}", label.verb, target_words(&label.target))
                         .trim()
@@ -493,9 +493,10 @@ impl Conversation {
                 self.transcript.apply_at(event, now);
                 return Effect::None;
             }
-            // The agent asks before it starts a call it gates: the step the
-            // question is about starting is not the turn moving on, and the
-            // question already names the call by what would run.
+            // A start that comes after the question about its call is not
+            // the turn moving on (the agent sends a call's start before it
+            // asks), and the question already names the call by what would
+            // run.
             AgentEvent::ToolStart { call_id, .. }
                 if self
                     .question

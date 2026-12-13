@@ -11,7 +11,8 @@
 //!      registers a `oneshot::Sender<ApprovalAnswer>` in `pending` under that
 //!      id, and emits `AgentEvent::ApprovalRequest`, naming the session rule
 //!      an allow for the session would keep and carrying what made the gate
-//!      judge the call risky.
+//!      judge the call risky. A model's turn emits it in its place among the
+//!      run's events ([`InPlace`]): after the call's start, and all before.
 //!   2. The CLI receives the event, prompts the user, sends back
 //!      `AgentOp::ApprovalResponse { approval_id, answer }`.
 //!   3. The agent's main loop handles the op by looking up the sender
@@ -38,6 +39,7 @@ use tokio::sync::oneshot;
 
 use super::events::AgentEvent;
 use super::ops::ApprovalAnswer;
+use super::turn::{InPlace, Places};
 use crate::denial;
 
 pub(super) type ApprovalSenders = Arc<Mutex<HashMap<u64, oneshot::Sender<ApprovalAnswer>>>>;
@@ -54,6 +56,9 @@ pub(super) struct InlineApprovalProvider {
     /// Who reads the reason of a denial: the model for a turn's calls, a
     /// person for a frontend's own gated action.
     reader: denial::Reader,
+    /// Where a turn's question waits for its place among the run's events;
+    /// `None` asks at once (a frontend's own action has no run events).
+    in_place: Option<InPlace>,
 }
 
 impl InlineApprovalProvider {
@@ -70,7 +75,15 @@ impl InlineApprovalProvider {
             next_id,
             labels,
             reader: denial::Reader::Model,
+            in_place: None,
         }
+    }
+
+    /// The channel of a model's turn whose run's events the turn's
+    /// forwarder sends on: a question goes out in its place among them.
+    pub(super) fn in_turn(mut self, in_place: InPlace) -> Self {
+        self.in_place = Some(in_place);
+        self
     }
 
     /// The channel of a frontend's own gated action (its shell run, a
@@ -100,6 +113,12 @@ impl ApprovalProvider for InlineApprovalProvider {
             guard.insert(id, reply_tx);
         }
 
+        // What the run sent before the question (the call's start among
+        // it) reaches the frontend first, and the record, which hears the
+        // answer below, has heard all of it.
+        if let Some(in_place) = &self.in_place {
+            in_place.reached().await;
+        }
         let send_result = self
             .event_tx
             .send(AgentEvent::ApprovalRequest {
@@ -173,12 +192,16 @@ impl ApprovalProvider for InlineApprovalProvider {
 /// Injected onto each turn's [`CapabilityContext`] (the permission
 /// capability calls it), so a bundle rebuild needs no re-install — the
 /// channel is rebuilt fresh per turn from the agent's stable `event_tx`
-/// and pending map.
+/// and pending map. Its questions wait for their place among the run's
+/// events at the [`Places`] it gives with it, which the turn's forwarder
+/// serves (`AgentTurn::places`).
 pub(super) fn approval_channel(
     agent: &Agent,
     event_tx: &impl EventOut,
-) -> Arc<dyn ApprovalProvider> {
-    Arc::new(inline_approval(agent, event_tx))
+) -> (Arc<dyn ApprovalProvider>, Places) {
+    let (in_place, places) = InPlace::pair();
+    let channel = inline_approval(agent, event_tx).in_turn(in_place);
+    (Arc::new(channel), places)
 }
 
 /// [`approval_channel`] for a frontend's own gated action (its

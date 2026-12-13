@@ -729,6 +729,7 @@ mod args_repeat;
 mod auxiliary_model;
 mod bad_model;
 mod builder;
+mod caller_sink;
 mod deferred_approvals;
 mod deprecated_entry_points;
 mod dispatch_order;

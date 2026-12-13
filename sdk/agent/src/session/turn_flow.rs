@@ -523,6 +523,9 @@ impl Agent {
         // What the turn does is recorded for its session, under its run.
         event_tx.follow(session_id, &self.bundle);
         event_tx.begin(&run_id, !input.retry);
+        // The interactive approval channel, rebuilt per turn from the
+        // agent's stable event channel + pending map.
+        let (approval, places) = approval_channel(self, event_tx);
         let turn = AgentTurn {
             bundle: self.bundle.clone(),
             request: TurnRequest {
@@ -531,12 +534,11 @@ impl Agent {
                 // Cloned because an unfinished turn records them too.
                 text: input.text.clone(),
                 images: input.images.clone(),
-                // The interactive approval channel, rebuilt per turn from the
-                // agent's stable event channel + pending map.
-                approval: approval_channel(self, event_tx),
+                approval,
                 cleanup_tracker: capabilities_core::AsyncCleanupTracker::default(),
                 retry: input.retry,
             },
+            places: Some(places),
         };
 
         let disposition = self.drive_turn(turn, op_rx, event_tx, &turn_span).await;

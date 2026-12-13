@@ -276,9 +276,8 @@ fn steps(app: &App) -> Vec<(String, ToolStatus, Option<String>)> {
 }
 
 /// A deny settles the call's step at once, whether its start arrived
-/// before the permission request or after it (the start travels apart
-/// from the request): one failed step that says why, none running,
-/// whatever arrives for it after the deny.
+/// before the permission request or after it: one failed step that says
+/// why, none running, whatever arrives for it after the deny.
 #[tokio::test]
 async fn a_denied_call_settles_in_either_order() {
     for start_first in [true, false] {

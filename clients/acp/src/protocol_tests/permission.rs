@@ -376,8 +376,9 @@ async fn a_risky_call_shows_its_findings_to_the_editor() {
 }
 
 /// A call a gate rewrites before the person is asked: the model's arguments,
-/// then the question (it comes straight from the gate and overtakes the
-/// rewrite, carrying the arguments that run), then the rewrite, then the end.
+/// then the question ahead of the rewrite (the order a frontend must read as
+/// well as the agent's own, since the question carries the arguments that
+/// run), then the rewrite, then the end.
 fn rewrite_then_ask() -> Turn {
     let model_call = Call::new("read", json!({ "path": "a.txt" }), "call_rw");
     let run_call = Call::new("read", json!({ "path": "docs/b.txt" }), "call_rw");
@@ -394,7 +395,7 @@ fn rewrite_then_ask() -> Turn {
 }
 
 /// A gate that rewrites a call's arguments reaches the editor: the question
-/// about the call, which may overtake the rewrite, names what would run, and
+/// about the call, read before the rewrite, names what would run, and
 /// the rewrite is a `tool_call_update` with the new title and the raw input
 /// that run, before the call ends.
 #[tokio::test]

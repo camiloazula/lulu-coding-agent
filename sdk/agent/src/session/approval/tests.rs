@@ -220,8 +220,7 @@ async fn a_frontends_own_action_reads_a_short_reason() {
 }
 
 /// The question names the call itself, by the run's label for the
-/// arguments it asks about: a rewrite whose event is still on its way
-/// cannot leave the card's title stale.
+/// arguments it asks about: the card's title never waits on the rewrite.
 #[tokio::test]
 async fn the_question_names_the_call_by_the_arguments_it_asks_about() {
     let (event_tx, mut events) = mpsc::channel(4);

@@ -189,18 +189,16 @@ async fn a_turn_not_saved_keeps_no_record() {
 
 /// Fold events into `frontend` as a frontend does, answering each question
 /// with `reply` for its call (settling it in the frontend's reducer too),
-/// until the turn's `TurnIdle`. Gives the kind of each event, in order.
+/// until the turn's `TurnIdle`.
 async fn drive_turn(
     op_tx: &mpsc::Sender<AgentOp>,
     event_rx: &mut mpsc::Receiver<AgentEvent>,
     frontend: &mut Transcript,
     reply: impl Fn(&str) -> ApprovalAnswer,
-) -> Vec<String> {
-    let mut kinds = Vec::new();
+) {
     loop {
         let (event, before) = live_settings::until(event_rx, |_| true).await;
         assert!(before.is_empty());
-        kinds.push(kind_of(&event));
         frontend.apply(&event);
         if let AgentEvent::ApprovalRequest {
             approval_id,
@@ -221,17 +219,9 @@ async fn drive_turn(
             live_settings::answer(op_tx, *approval_id, answer).await;
         }
         if matches!(event, AgentEvent::TurnIdle) {
-            return kinds;
+            return;
         }
     }
-}
-
-/// An event's kind: its variant's name.
-fn kind_of(event: &AgentEvent) -> String {
-    format!("{event:?}")
-        .chars()
-        .take_while(char::is_ascii_alphanumeric)
-        .collect()
 }
 
 /// The session's turns read back from `store`, each by the run its
@@ -282,7 +272,7 @@ async fn questions_and_a_change_after_the_last_turn_read_back_as_drawn() {
         verb_len: None,
     }));
     live_settings::chat(&op_tx, "s-1").await;
-    let mut seen = drive_turn(&op_tx, &mut event_rx, &mut frontend, |call| {
+    drive_turn(&op_tx, &mut event_rx, &mut frontend, |call| {
         if call == "c1" {
             ApprovalAnswer::AllowOnce
         } else {
@@ -295,7 +285,6 @@ async fn questions_and_a_change_after_the_last_turn_read_back_as_drawn() {
         matches!(event, AgentEvent::SessionSettingChanged { .. })
     })
     .await;
-    seen.push(kind_of(&changed));
     frontend.apply(&changed);
     stop(task).await;
 
@@ -307,11 +296,7 @@ async fn questions_and_a_change_after_the_last_turn_read_back_as_drawn() {
         "the change after the last turn is kept: {file:?}"
     );
     let back = read_back(store.as_ref(), "s-1").await;
-    assert_eq!(
-        shape(&back.trace()),
-        shape(&frontend.trace()),
-        "read back (left) and drawn (right); the events the sink saw: {seen:?}"
-    );
+    assert_eq!(shape(&back.trace()), shape(&frontend.trace()));
     let kinds: Vec<String> = back.trace().turns[0]
         .nodes
         .iter()

@@ -633,10 +633,10 @@ impl Transcript {
                     self.rewrite_step(call_id, label, args, true);
                 }
             }
-            // The question names the call by the arguments that would run,
-            // and may arrive before the rewrite that set them: the step takes
-            // them from whichever comes first (the same label, the same
-            // arguments), so it never shows the model's while it is asked.
+            // The question names the call by the arguments that would run:
+            // the step takes them from it as from the rewrite that set them
+            // (the same label, the same arguments), whichever a frontend reads
+            // first, so it never shows the model's while it is asked.
             AgentEvent::ApprovalRequest {
                 call_id,
                 label,

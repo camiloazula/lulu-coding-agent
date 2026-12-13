@@ -23,9 +23,8 @@ pub(super) async fn authorize_tool_call<D: Deps>(
     let decision = call.decision;
     // A gate that rewrote the arguments: the frontend, which was shown
     // the model's on `ToolStart`, is shown the ones that would run before
-    // anyone is asked about them. The question the gate may ask next
-    // travels apart from the run's events and can overtake this one, so
-    // it carries the label and the arguments itself
+    // anyone is asked about them. The question the gate may ask next comes
+    // after this one, and carries the label and the arguments itself
     // (`AgentEvent::ApprovalRequest`): the card is never stale.
     let announce = |settled: serde_json::Value| async move {
         run.events
