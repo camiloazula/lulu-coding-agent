@@ -16,40 +16,16 @@
 //! context-overflow protection is independent (it lives in the agent run loop
 //! via [`capabilities_core::budget`]).
 
+mod capability;
 mod compact;
 mod compactor;
 mod maintainer;
 
 use std::sync::Arc;
 
-use capabilities_core::{Capability, HistoryMaintainer, Provided};
+use capabilities_core::Capability;
 
-use crate::maintainer::CompactionMaintainer;
-
-/// The session-compaction capability.
-pub struct CompactionCapability;
-
-impl Capability for CompactionCapability {
-    fn name(&self) -> &'static str {
-        ID
-    }
-
-    fn description(&self) -> &'static str {
-        "Summarises older turns near the context limit"
-    }
-
-    fn group(&self) -> capabilities_core::CapabilityGroup {
-        capabilities_core::CapabilityGroup::Context
-    }
-
-    /// Contribute the history-maintenance strategy. Bundle assembly validates
-    /// and snapshots this singleton; the agent triggers it at safe lifecycle
-    /// points, while all compaction policy and the store rewrite live in the
-    /// maintainer.
-    fn provide(&self, out: &mut Provided) {
-        out.provide::<dyn HistoryMaintainer>(Arc::new(CompactionMaintainer));
-    }
-}
+pub use capability::CompactionCapability;
 
 /// The name this capability registers under: what its
 /// [`capabilities_core::Capability::name`] returns.
