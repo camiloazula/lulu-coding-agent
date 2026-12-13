@@ -508,12 +508,13 @@ of its own. The plugins live in their own repository,
 [`camiloazula/lulu-coding-agents-plugins`](https://github.com/camiloazula/lulu-coding-agents-plugins),
 the official registry. Each folder in it is one plugin. There are five today.
 
-The rule for what leaves lulu: judge a capability by the `Capability` methods
-it overrides, not by its name. One that overrides only `tools` is a set of
-tools, and a plugin can serve it. One that overrides
-hooks, or binds a resource of lulu's, stays. Passing the test is not enough on
-its own: `web-fetch` and `vision` are only tools and stay, `web-fetch` for the
-URL policy lulu enforces and `vision` for the model call it makes.
+The rule for what leaves lulu: judge a capability by what it implements, not
+by its name. One that has tools, names no hook trait in its `hooks` and offers
+or binds no resource is a set of tools, and a plugin can serve it. One that
+has hooks, or binds a resource of lulu's, stays. Passing the test is not
+enough on its own: `web-fetch` and `vision` are only tools and stay,
+`web-fetch` for the URL policy lulu enforces and `vision` for the model call
+it makes.
 
 Browsing:
 

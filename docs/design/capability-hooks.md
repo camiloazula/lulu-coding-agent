@@ -11,7 +11,55 @@ they fire: `TurnHooks`, `RequestHooks`, `ToolGates`, `ToolResultHooks`,
 ones it needs and names each in `Capability::hooks`
 (`Hooks { results: Some(self), ..Hooks::none() }`); a trait it implements and
 does not name is never asked. `lulu-sdk`'s tests pin which traits each
-capability names.
+capability names, and the architecture test that every trait a capability
+crate implements is named in its `hooks`.
+
+What is left on `Capability` itself describes the capability and wires it
+up: its name, description and status rows, its tools (and
+`tools_generation`), instructions and settings, what it offers the others
+(`provide`, below) and takes from them (`bind_resources`), `configure`, and
+`hooks`.
+
+## A hook is handed its context in four scopes
+
+Every hook, tool and slash command is handed a `CapabilityContext`, cheap to
+clone, whose fields are grouped by how long they hold:
+
+- `session` (`SessionScope`): the session's id, its `SessionState`, the
+  workspace folders (`workspace_dirs`), the session memory and the history
+  maintainer when a capability offers them, and the transcript's label.
+- `run` (`RunScope`): the run's id, its usage and step so far, the stop
+  reason, the approval channel, the hook status line and whether it is a dry
+  run.
+- `model` (`ModelScope`): the model the run sends its requests to: its name,
+  provider, handle, limits and engine profile.
+- `call` (`CallScope`): what the run loop says of one tool call (its id, the
+  caller's decision, the guarded arguments, who owns the tool, the progress
+  sink). Every field is empty outside a tool call.
+
+A detached context (`CapabilityContext::detached`, for a handler outside the
+agent loop: a slash command, a test) has every scope empty, its session state
+a private store of its own and an approval channel that defers every request.
+
+## Resources: what one capability offers the others
+
+A capability that offers something the others use (the workspace folders,
+code intelligence, the history maintainer, session memory, the working set,
+the shell, the plugins' skill roots, MCP servers and tool claims) does it in
+`Capability::provide`, one handle per `Resource`. A resource has at most one
+owner in a bundle: bundle assembly refuses a second, with an error that names
+both, so registration order never chooses between two providers silently.
+When a bundle is wrong twice, the collision reported is the first in the
+assembly's check order (`agent`'s `CHECK_ORDER`: the workspace folders, code
+intelligence, the history maintainer, the plugins' skill roots and MCP
+servers, session memory, the working set, the shell, the tool claims), then
+any other resource in the order it was first offered.
+
+Each capability then reads what it needs in `bind_resources`, from the
+`CapabilityResources` the bundle hands every capability: the folders, the
+storage, the credentials, the guide scope and the handle of every resource
+offered. A capability names another's resource by its trait, never by the
+other's crate, so no capability depends on another.
 
 ## Hook order is the dispatcher's, not the capability's
 

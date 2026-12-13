@@ -26,8 +26,28 @@ The Cargo workspace has three folders:
 - Capabilities never use `agent` or `providers`.
 - Only `lulu` uses a client (`acp`); the app uses none.
 - Nothing in `sdk/` implements `Capability`.
+- The seven crates `capabilities-core` is built on keep the arrows below,
+  and nothing but the core and the seven names one of them in its manifest.
+- Each capability crate keeps the layout of
+  [A capability crate](#a-capability-crate).
 - Only `lulu-app` reaches a GPUI crate, directly or through another member,
   anywhere in the resolved graph.
+
+`capabilities-core` is built on seven crates, its parts, and re-exports
+each whole under the names it has always exported, so a caller has one
+import path, `capabilities_core`, and the macros' `capabilities_core::` paths
+hold. Each part names only the workspace crates its arrow lists
+(`clients/cli/tests/architecture/core_parts.rs` holds the table):
+
+- `shell-syntax` -> `model`
+- `tool-types` -> `model`, `shell-syntax`
+- `session-state` -> `config`
+- `workspace-files` -> `model`
+- `shell-jobs` -> `session-state`
+- `context-store` -> `model`, `session-state`, `shell-syntax`, `tool-types`,
+  `workspace-files`
+- `integrations` -> `config`, `model`, `tool-macro`, `tool-types`
+- `capabilities-core` -> the seven, `config`, `model`
 
 The seam to understand first is **agent -> capabilities**.
 
@@ -123,16 +143,46 @@ The seam to understand first is **agent -> capabilities**.
 - `sessions` - `capability-memory`'s file backend: each session's append-only
   log and writer lock, and the SQLite index of the logs that lists read
   (rebuilt from the logs, never the truth); no other crate uses it.
-- `capabilities-core` - the `Capability` trait, its hook traits, `Slot`
-  exclusivity, `CapabilityContext`, `LiveSetting`, and the `Registry` (per
-  agent, never global). It also holds the context budget (`WindowPlan`) and
-  the shedding of old tool output. It does not depend on `agent`. A frontend
-  reaches a capability's own state through traits here, never through the
-  capability:
-  `Shell` (a command through the shell backend, gated as `bash`) and the
-  working set (what `io` records, below). It also holds the canonical tool
-  contracts (`CanonicalTool`, `WEB_SEARCH`): the one source of what the model
-  reads of `web_search`, whoever serves it. Lulu ships no search of its own:
+- The seven parts of `capabilities-core`, each re-exported by it whole:
+  - `shell-syntax` - a `bash` line read by its words (`ShellLine`), what a
+    line is to the guards and the io capability's hint
+    (`classify_shell_line`), the cuts a `| head -N` made, and the lines that
+    are a `read`. It reads no file.
+  - `tool-types` - the built-in tools' identities and labels
+    (`ToolIdentity`), the response envelope (`ToolResponse`), the traits
+    `#[tool]` checks its types against (`ToolArgs`, `ToolResult`), a tool's
+    progress, the golden schema snapshots, and the text helpers around what
+    the model reads (plain text, code fences, turn markers, external content).
+  - `session-state` - what one session keeps: its typed state store
+    (`SessionState`), the live settings it chose (`LiveSetting`), its
+    profile, and `RecoverPoisonedLock`.
+  - `workspace-files` - `workspace_fs`, the one way to walk, read and write
+    the workspace without following a symlink out of it, and `attach`, which
+    turns an image file into a message part.
+  - `shell-jobs` - `process` (a command as its own process group, its output
+    read within a bound) and `jobs` (the session's `JobBoard` of commands
+    that outlive their call).
+  - `context-store` - the context budget (`budget`: the `WindowPlan` and the
+    shedding of old tool output), the tool results spilled to files
+    (`spill`), the session memory store's contract and layout (`memory`),
+    what a session did read back as a digest (`history`) and the history
+    maintainer's contract.
+  - `integrations` - what lulu takes in from outside: the canonical tool
+    contracts (`CanonicalTool`, `WEB_SEARCH`, `ToolClaims`), MCP servers from
+    the user's config and from plugins, the secrets and environment their
+    processes are owed, plugin skill roots, and a skill's `SKILL.md`.
+- `capabilities-core` - the contract: the `Capability` trait, its hook
+  traits and `Hooks`, the resources capabilities share (`Resource`,
+  `Provided`, `CapabilityResources`), `Slot` exclusivity, `CapabilityContext`
+  and its four scopes, and the `Registry` (per agent, never global); and what
+  needs the context (the plugin wire format in `plugin_wire/`, the sandbox
+  settings, session rules, the paths a guard judges, the working set, the
+  shell). It does not depend on `agent`. A frontend reaches a capability's own
+  state through traits here, never through the capability: `Shell` (a command
+  through the shell backend, gated as `bash`) and the working set (what `io`
+  records, below). The canonical tool contracts (in `integrations`) are the
+  one source of what the model reads of `web_search`, whoever serves it.
+  Lulu ships no search of its own:
   with nothing installed the model has no `web_search`; it exists only while a
   search plugin serves it (`lulu-tavily`, `lulu-brave` or `lulu-exa`, each with a
   small server of its own and a required key;
@@ -196,8 +246,9 @@ The seam to understand first is **agent -> capabilities**.
     lulu's egress proxy (browsing is `lulu-chrome` and `lulu-playwright`, web
     search is `lulu-tavily`, `lulu-brave` and `lulu-exa`, all in
     `camiloazula/lulu-coding-agents-plugins`); a capability with hooks or
-    resources is in-tree. The test is the `Capability` methods it overrides,
-    not its name, and passing it is not enough on its own: `code` binds `io`'s
+    resources is in-tree. The test is what it implements (the hook traits
+    its `hooks` names, the resources it offers or binds), not its name, and
+    passing it is not enough on its own: `code` binds `io`'s
     code-intelligence resource, while `web-fetch` and `vision` are only tools
     and stay all the same, `web-fetch` for its URL policy and `vision` for the
     model call its tool makes.
@@ -345,6 +396,41 @@ guard release first, then a version bump here.
   of it (a structured run's finish tool and the check of an answer), the
   output travels through the loop as JSON, and the caller's event sink
   decodes it as an `O` at the edge.
+
+## A capability crate
+
+Every package under `capabilities/` has one layout, so a reader finds the same
+thing in the same place in each:
+
+```
+capabilities/<folder>/
+  src/lib.rs            a map: the crate's doc, `mod`, `use`, `pub const ID`,
+                        `pub fn register..`
+  src/capability.rs     the capability type, its constructors and inherent
+                        impls (the `#[tool]` methods among them),
+                        `impl Capability`, and its hook-trait impls
+  src/capability/*.rs   hook-trait and resource-trait impls, when
+                        capability.rs would pass 800 lines (child modules see
+                        the private fields)
+  src/tools/<tool>.rs   a tool's code beyond its `#[tool]` method, when it
+                        has any
+  src/tests.rs, src/tests/<topic>.rs   unit tests
+  tests/<topic>.rs      integration tests
+```
+
+`ID` is the name the capability registers under, what its `Capability::name`
+returns; `lulu-sdk`'s list names each capability by it. The hook-trait impls
+follow `impl Capability` in the order of the `Hooks` fields: turn, request,
+gates, results, finish, slash, lifecycle.
+
+`clients/cli/tests/architecture.rs` checks three rules for every package
+under `capabilities/`: exactly one `impl Capability` outside test code, in
+`src/capability.rs`; a `src/lib.rs` that holds nothing but docs, attributes,
+`mod`, `use`, `pub const ID` and `pub fn register*`; and, for each type that
+implements `Capability`, the hook traits it implements anywhere in the
+package, tests included, are the ones its `hooks` names. `lulu-sdk`'s tests
+check that every entry of its list is named by its crate's `ID` and builds a
+capability of that name.
 
 ## Types and providers
 

@@ -35,8 +35,9 @@ Also used for: the macOS app, `Lulu.app` ("The app bundle",
 `CONTRIBUTING.md`).
 
 **capability**: a feature plugged into the agent: a `capability-*` crate
-implementing `Capability` (`sdk/capabilities-core/src/capability.rs`); the
-loaded set is `CapabilitySet` (`sdk/agent/src/runtime/capability_set.rs`).
+implementing `Capability` (`sdk/capabilities-core/src/capability.rs`), which
+offers the others its resources (`provide`) and names its hooks (`hooks`);
+the loaded set is `CapabilitySet` (`sdk/agent/src/runtime/capability_set.rs`).
 Also used for: `CapabilityContext`, the run's context, which is not a
 capability (`sdk/capabilities-core/src/context.rs`).
 
@@ -76,7 +77,8 @@ way"), all four reading one reducer, `agent::turn::Transcript`.
 Also used for: the enum `Frontend`, `Tui` or `App`, which leaves out ACP and
 one-shot (`sdk/agent/src/present/provider.rs`).
 
-**gate**: the check a tool call passes before it runs: `ToolGate`
+**gate**: the check a tool call passes before it runs: a `ToolGates` hook
+(`sdk/capabilities-core/src/hook_traits.rs`), which answers a `ToolGate`
 (`sdk/capabilities-core/src/hooks.rs`).
 Also used for: the permission mode, `question::Gate`
 (`sdk/agent/src/question.rs`); grounding as a draft gate on answer text
@@ -244,7 +246,9 @@ the terminal decided, and the window undoes"); a frontend's screen ("The asides
 of a window", `Asides`, `sdk/agent/src/aside/card.rs`).
 
 **workspace**: the folder a session works in, `SessionScope::workspace_dirs`
-(`sdk/capabilities-core/src/context.rs`).
+(`sdk/capabilities-core/src/context.rs`), which the capability that anchors
+them offers as the `WorkspaceDirs` resource
+(`sdk/capabilities-core/src/resources.rs`).
 Also used for: the Cargo workspace (`docs/design/architecture.md` "The
 layers"); a sidebar group, `Group` (`clients/app/src/directory.rs`); a
 session's view in the app, `Workspace` (`docs/design/architecture.md` "The
