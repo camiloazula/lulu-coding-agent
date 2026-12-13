@@ -15,12 +15,11 @@ use super::capability_set::GateOutcome;
 
 /// `cap`'s `slash_commands`: its
 /// [`SlashCommands`](capabilities_core::SlashCommands)' when
-/// [`Capability::hooks`] names them, else [`Capability::slash_commands`]; none
-/// if the call panics.
+/// [`Capability::hooks`] names them, else none; none if the call panics.
 pub(super) fn static_slash_commands(cap: &dyn Capability) -> &[SlashCmd] {
     let listed = || match cap.hooks().slash {
         Some(slash) => slash.slash_commands(),
-        None => cap.slash_commands(),
+        None => &[],
     };
     crate::panics::catch(listed).unwrap_or_else(|payload| {
         warn_listing_panic(cap, "slash_commands", payload.as_ref());
@@ -36,7 +35,7 @@ pub(super) fn dynamic_slash_commands(
 ) -> Vec<SlashCommandSpec> {
     let listed = || match cap.hooks().slash {
         Some(slash) => slash.dynamic_slash_commands(ctx),
-        None => cap.dynamic_slash_commands(ctx),
+        None => Vec::new(),
     };
     crate::panics::catch(listed).unwrap_or_else(|payload| {
         warn_listing_panic(cap, "dynamic_slash_commands", payload.as_ref());
@@ -331,7 +330,7 @@ pub(super) async fn handle_slash(
     let hook = async {
         match cap.hooks().slash {
             Some(slash) => slash.handle_slash(verb, arg, ctx).await,
-            None => cap.handle_slash(verb, arg, ctx).await,
+            None => SlashOutcome::Unhandled,
         }
     };
     catch_hook(hook, cap.name(), "handle_slash").await

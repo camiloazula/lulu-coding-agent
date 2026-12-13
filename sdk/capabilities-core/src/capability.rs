@@ -2,7 +2,7 @@
 
 use crate::{
     CapabilityContext, CapabilityResources, Hooks, LiveSetting, OutputVerdict, Provided,
-    RequestEdit, SlashCmd, SlashCommandSpec, SlashOutcome, StatusRow, ToolGate,
+    RequestEdit, StatusRow, ToolGate,
 };
 use async_trait::async_trait;
 use config::Config;
@@ -431,8 +431,8 @@ impl std::error::Error for SettingInputError {}
 /// | [`finish_note`](Self::finish_note) | registration | each note is added under the accepted text answer, after every `after_finish`, as text the answer streams | no note |
 /// | [`after_turn`](Self::after_turn) | **reverse** registration | every capability runs exactly once, on every exit path | no-op |
 /// | [`reset_session`](crate::Lifecycle::reset_session), [`shutdown`](crate::Lifecycle::shutdown) | concurrent | each bounded by a 20 s deadline; a timeout cancels that hook only; `reset_session` is told its [`SessionSource`](crate::SessionSource), `shutdown` its [`SessionEndReason`](crate::SessionEndReason) | no-op |
-/// | [`slash_commands`](Self::slash_commands), [`dynamic_slash_commands`](Self::dynamic_slash_commands) | registration | concatenated, every static listing before every dynamic one; also consulted to route a verb | no commands |
-/// | [`handle_slash`](Self::handle_slash) | one target | a static verb on any capability beats every dynamic verb; otherwise first registered wins | an error naming the capability and verb |
+/// | [`slash_commands`](crate::SlashCommands::slash_commands), [`dynamic_slash_commands`](crate::SlashCommands::dynamic_slash_commands) | registration | concatenated, every static listing before every dynamic one; also consulted to route a verb | no commands |
+/// | [`handle_slash`](crate::SlashCommands::handle_slash) | one target | a static verb on any capability beats every dynamic verb; otherwise first registered wins | an error naming the capability and verb |
 /// | [`status_rows`](Self::status_rows) | registration | concatenated into one `/status` section | no rows |
 /// | [`live_settings`](Self::live_settings) | registration | concatenated; the first declaration of a name owns it | no settings |
 #[async_trait]
@@ -525,39 +525,12 @@ pub trait Capability: Send + Sync + 'static {
         0
     }
 
-    /// Slash commands this capability contributes to the palette. The
-    /// CLI merges these with the built-in commands; the same capability
-    /// receives the invocation via `handle_slash`.
-    fn slash_commands(&self) -> &[SlashCmd] {
-        &[]
-    }
-
-    /// Runtime command metadata in addition to [`Self::slash_commands`], for
-    /// the session in `ctx`. Use this for command names discovered after
-    /// startup or that depend on the session (its skills follow its profile).
-    /// Frontends refresh this list whenever their command menus are rebuilt.
-    fn dynamic_slash_commands(&self, _ctx: &CapabilityContext) -> Vec<SlashCommandSpec> {
-        Vec::new()
-    }
-
     /// Rows this capability contributes to the `/status` report, shown under
     /// one "Capabilities" section. `ctx` is a detached, out-of-turn context
     /// carrying the live model, provider, session id, and session state.
     /// Must be cheap and must not block: `/status` is answered mid-turn.
     fn status_rows(&self, _ctx: &CapabilityContext) -> Vec<StatusRow> {
         Vec::new()
-    }
-
-    /// Handle a slash invocation. `verb` is the bare verb (no leading
-    /// slash). Default returns `Unhandled` so capabilities only need to
-    /// override if they claimed verbs via `slash_commands`.
-    async fn handle_slash(
-        &self,
-        _verb: &str,
-        _arg: &str,
-        _ctx: &CapabilityContext,
-    ) -> SlashOutcome {
-        SlashOutcome::Unhandled
     }
 
     // --- Lifecycle hooks ---------------------------------------------------

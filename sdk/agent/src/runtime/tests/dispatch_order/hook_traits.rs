@@ -42,20 +42,6 @@ impl Capability for TraitCap {
             lifecycle: Some(self),
         }
     }
-    fn slash_commands(&self) -> &[SlashCmd] {
-        panic!("{OLD}");
-    }
-    fn dynamic_slash_commands(&self, _ctx: &CapabilityContext) -> Vec<SlashCommandSpec> {
-        panic!("{OLD}");
-    }
-    async fn handle_slash(
-        &self,
-        _verb: &str,
-        _arg: &str,
-        _ctx: &CapabilityContext,
-    ) -> SlashOutcome {
-        panic!("{OLD}");
-    }
     async fn before_turn(&self, _ctx: &CapabilityContext) -> Result<(), String> {
         panic!("{OLD}");
     }

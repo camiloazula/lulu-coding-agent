@@ -1,6 +1,7 @@
 //! Tests of the SDK's effort and profile and of the state each session keeps.
 
 use super::*;
+use capabilities_core::{Hooks, SlashCommands};
 
 /// The SDK declares `effort` itself, for the model's provider and at the
 /// configured default; no capability can take the name, and `/status`
@@ -95,6 +96,15 @@ fn the_sdk_declares_the_profile_and_each_session_keeps_its_own() {
                 "x",
             )]
         }
+        fn hooks(&self) -> Hooks<'_> {
+            Hooks {
+                slash: Some(self),
+                ..Hooks::none()
+            }
+        }
+    }
+
+    impl SlashCommands for ProfileCap {
         fn dynamic_slash_commands(&self, ctx: &CapabilityContext) -> Vec<SlashCommandSpec> {
             // A real capability keeps the configured default from `configure`.
             let profile = ctx.session.state.profile(config::Profile::Claude);

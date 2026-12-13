@@ -3,8 +3,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{
-    Capability, CapabilityContext, CapabilityKind, RequestEdit, SlashCmd, SlashCommandSpec,
-    SlashOutcome, TurnFrozen,
+    Capability, CapabilityContext, CapabilityKind, Hooks, RequestEdit, SlashCmd, SlashCommandSpec,
+    SlashCommands, SlashOutcome, TurnFrozen,
 };
 use model::Tool;
 use serde_json::Value;
@@ -38,14 +38,6 @@ impl Capability for SkillsCapability {
 
     fn tools(&self) -> Vec<Tool<CapabilityContext>> {
         vec![self.use_skill_tool()]
-    }
-
-    fn slash_commands(&self) -> &[SlashCmd] {
-        &presentation::SKILLS_SLASH
-    }
-
-    fn dynamic_slash_commands(&self, ctx: &CapabilityContext) -> Vec<SlashCommandSpec> {
-        presentation::dynamic_slash_commands(self, ctx)
     }
 
     fn bind_resources(&self, resources: &capabilities_core::CapabilityResources) {
@@ -82,6 +74,24 @@ impl Capability for SkillsCapability {
 
     async fn after_turn(&self, ctx: &CapabilityContext) {
         TurnFrozen::thaw(ctx, STATE_OWNER, INDEX_KEY);
+    }
+
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            slash: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait]
+impl SlashCommands for SkillsCapability {
+    fn slash_commands(&self) -> &[SlashCmd] {
+        &presentation::SKILLS_SLASH
+    }
+
+    fn dynamic_slash_commands(&self, ctx: &CapabilityContext) -> Vec<SlashCommandSpec> {
+        presentation::dynamic_slash_commands(self, ctx)
     }
 
     async fn handle_slash(&self, verb: &str, arg: &str, ctx: &CapabilityContext) -> SlashOutcome {

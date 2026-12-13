@@ -14,8 +14,8 @@ use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{
     CanonicalTool, Capability, CapabilityContext, CapabilityKind, EgressProxy, EgressProxyHost,
     Lifecycle, OutputVerdict, PluginMcpServer, PluginMcpServers, PluginMcpTransport,
-    PluginSkillRoot, PluginSkillRoots, Provided, RequestEdit, SlashCmd, SlashOutcome, StatusRow,
-    ToolClaim, ToolClaims, ToolGate, WithheldTool,
+    PluginSkillRoot, PluginSkillRoots, Provided, RequestEdit, SlashCmd, SlashCommands,
+    SlashOutcome, StatusRow, ToolClaim, ToolClaims, ToolGate, WithheldTool,
 };
 use config::{Profile, StorageDirs};
 use serde::Serialize;
@@ -727,40 +727,6 @@ impl Capability for PluginsCapability {
         self.scan(cfg.plugins_off(), cfg.plugins_trusted_pins());
     }
 
-    fn slash_commands(&self) -> &[SlashCmd] {
-        &PLUGINS_SLASH
-    }
-
-    async fn handle_slash(&self, verb: &str, arg: &str, _ctx: &CapabilityContext) -> SlashOutcome {
-        if verb != "plugins" {
-            return SlashOutcome::Unhandled;
-        }
-        match crate::ops::parse(arg) {
-            crate::ops::Command::Open(filter) => {
-                let off = self.state.off.read().recover_poisoned();
-                let pins = self.state.pins.read().recover_poisoned();
-                SlashOutcome::SysMsg(list_table(&self.found_now(), &off, &pins, &filter))
-            }
-            crate::ops::Command::Reload => {
-                // The switches and pins last configured, on the folders as
-                // they are now. A client that writes the config rebuilds the
-                // agent instead (`ops::run`).
-                let (off, pins) = (
-                    self.state.off.read().recover_poisoned().clone(),
-                    self.state.pins.read().recover_poisoned().clone(),
-                );
-                self.scan(off.clone(), pins.clone());
-                let found = self.found_now();
-                let on = found
-                    .iter()
-                    .filter(|entry| state_of(entry, &off, &pins) == PluginState::On)
-                    .count();
-                SlashOutcome::SysMsg(format!("Reloaded plugins: {} found, {on} on.", found.len()))
-            }
-            _ => SlashOutcome::SysMsg(ELSEWHERE.to_owned()),
-        }
-    }
-
     fn status_rows(&self, _ctx: &CapabilityContext) -> Vec<StatusRow> {
         let found = self.found_now();
         let off = self.state.off.read().recover_poisoned();
@@ -991,8 +957,46 @@ impl Capability for PluginsCapability {
 
     fn hooks(&self) -> capabilities_core::Hooks<'_> {
         capabilities_core::Hooks {
+            slash: Some(self),
             lifecycle: Some(self),
             ..capabilities_core::Hooks::none()
+        }
+    }
+}
+
+#[async_trait]
+impl SlashCommands for PluginsCapability {
+    fn slash_commands(&self) -> &[SlashCmd] {
+        &PLUGINS_SLASH
+    }
+
+    async fn handle_slash(&self, verb: &str, arg: &str, _ctx: &CapabilityContext) -> SlashOutcome {
+        if verb != "plugins" {
+            return SlashOutcome::Unhandled;
+        }
+        match crate::ops::parse(arg) {
+            crate::ops::Command::Open(filter) => {
+                let off = self.state.off.read().recover_poisoned();
+                let pins = self.state.pins.read().recover_poisoned();
+                SlashOutcome::SysMsg(list_table(&self.found_now(), &off, &pins, &filter))
+            }
+            crate::ops::Command::Reload => {
+                // The switches and pins last configured, on the folders as
+                // they are now. A client that writes the config rebuilds the
+                // agent instead (`ops::run`).
+                let (off, pins) = (
+                    self.state.off.read().recover_poisoned().clone(),
+                    self.state.pins.read().recover_poisoned().clone(),
+                );
+                self.scan(off.clone(), pins.clone());
+                let found = self.found_now();
+                let on = found
+                    .iter()
+                    .filter(|entry| state_of(entry, &off, &pins) == PluginState::On)
+                    .count();
+                SlashOutcome::SysMsg(format!("Reloaded plugins: {} found, {on} on.", found.len()))
+            }
+            _ => SlashOutcome::SysMsg(ELSEWHERE.to_owned()),
         }
     }
 }
