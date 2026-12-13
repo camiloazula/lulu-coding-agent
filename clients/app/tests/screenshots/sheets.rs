@@ -319,11 +319,15 @@ const NO_AGENTS_TO_START_WITH: &str = "Sessions start with the app's agents; thi
 fn changes_of(rig: &Rig, cx: &mut HeadlessAppContext) -> (usize, usize, Vec<Vec<String>>) {
     cx.update(|cx| {
         let shell = rig.shell.read(cx);
-        let notices = (0..shell.open_count())
-            .filter_map(|at| shell.session(at))
+        let notices = (0..shell.sessions().count())
+            .filter_map(|at| shell.sessions().session(at))
             .map(|ws| ws.read(cx).notices.clone())
             .collect();
-        (shell.front_index(), shell.open_count(), notices)
+        (
+            shell.sessions().front_index(),
+            shell.sessions().count(),
+            notices,
+        )
     })
 }
 
@@ -519,8 +523,9 @@ fn a_sheet_closes_the_overlays_of_the_session_first(mut cx: HeadlessAppContext) 
 /// and a Close ask, which is answered as `esc` answers it: keep.
 fn a_sheet_closes_the_windows_transients_first(mut cx: HeadlessAppContext) {
     let rig = rig_of_two(&mut cx);
-    let front =
-        |cx: &mut HeadlessAppContext| cx.update(|cx| rig.shell.read(cx).front().cloned().unwrap());
+    let front = |cx: &mut HeadlessAppContext| {
+        cx.update(|cx| rig.shell.read(cx).sessions().front().cloned().unwrap())
+    };
 
     // A row's menu: a right click on the workspace's header.
     cx.update_window(rig.handle.into(), |_, window, cx| {
@@ -560,12 +565,12 @@ fn a_sheet_closes_the_windows_transients_first(mut cx: HeadlessAppContext) {
     cx.update(|cx| {
         let shell = rig.shell.read(cx);
         assert!(shell.closing().asked().is_none(), "the ask went");
-        assert_eq!(shell.open_count(), 2, "and kept the session");
+        assert_eq!(shell.sessions().count(), 2, "and kept the session");
     });
     assert!(!rig.has(&mut cx, "close-ask"), "and is not drawn");
     rig.press(&mut cx, "escape");
     assert!(!rig.up(&mut cx));
-    cx.update(|cx| assert_eq!(rig.shell.read(cx).open_count(), 2));
+    cx.update(|cx| assert_eq!(rig.shell.read(cx).sessions().count(), 2));
 }
 
 /// A title being renamed in its row is left when a sheet opens, and the row

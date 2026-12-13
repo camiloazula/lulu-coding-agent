@@ -75,7 +75,7 @@ impl Shell {
         self.close_menu(cx);
         self.clear_selection(cx);
         if view == View::Workspaces && self.lists.view() != View::Workspaces {
-            let front = self.open.get(self.front);
+            let front = self.sessions.in_front();
             let pinned = front
                 .and_then(|slot| slot.ws.read(cx).current.clone())
                 .is_some_and(|id| self.lists.is_pinned(&id));
@@ -105,7 +105,10 @@ impl Shell {
 
     /// `⇧⌘A`: the session in front is put away.
     pub fn archive_front(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let id = self.front().and_then(|ws| ws.read(cx).current.clone());
+        let id = self
+            .sessions
+            .front()
+            .and_then(|ws| ws.read(cx).current.clone());
         match id {
             Some(id) => self.archive_session(&id, window, cx),
             // Nothing is saved to put away yet: the SDK's words.
@@ -181,7 +184,7 @@ impl Shell {
         let mut stops = Vec::new();
         if !in_use {
             self.lists.begin_change(&ids);
-            if let Some(at) = self.slot_of_id(id, cx) {
+            if let Some(at) = self.sessions.of_id(id, cx) {
                 stops = self.leave_session(at, window, cx);
             }
             self.rows.drop_rename_of(&ids);
@@ -306,7 +309,7 @@ impl Shell {
     /// The sessions of the workspace at `group` as the sidebar would list them
     /// if it listed every one: `rows` with what is open in it.
     fn every_entry(&self, group: usize, rows: &[SessionRow], cx: &App) -> Vec<directory::Entry> {
-        let opens = self.opens(cx);
+        let opens = self.sessions.opens(&self.lists, cx);
         let folder = self
             .lists
             .groups
@@ -316,8 +319,8 @@ impl Shell {
             folder,
             self.git.states(),
             rows,
-            &self.opens_in(&opens, group),
-            Some(self.front),
+            &self.sessions.opens_in(&opens, group),
+            Some(self.sessions.front_index()),
         )
     }
 
@@ -513,11 +516,11 @@ impl Shell {
         trees.dedup();
         let mut places: Vec<usize> = ids
             .iter()
-            .filter_map(|id| self.slot_of_id(id, cx))
+            .filter_map(|id| self.sessions.of_id(id, cx))
             .collect();
         places.sort_unstable();
-        let front_goes = places.contains(&self.front);
-        let landing_group = self.open.get(self.front).map(|slot| slot.group);
+        let front_goes = places.contains(&self.sessions.front_index());
+        let landing_group = self.sessions.in_front().map(|slot| slot.group);
         let landing = landing_group
             .and_then(|group| self.lists.groups.get(group))
             .map(|group| group.path.clone());
@@ -552,7 +555,7 @@ impl Shell {
         self.after_close(cx);
         // The sessions still open (a running one stays) keep the worktrees they
         // work in.
-        let open = self.open_trees(None);
+        let open = self.sessions.trees(None);
         Leaving {
             ids: ids.to_vec(),
             stops,

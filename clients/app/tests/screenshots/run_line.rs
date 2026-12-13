@@ -607,7 +607,11 @@ pub(crate) fn the_red_goes_out_and_the_line_follows_the_front(mut cx: HeadlessAp
     .unwrap();
     cx.settle();
     render(&mut cx, handle);
-    assert_eq!(cx.update(|cx| shell.read(cx).open_count()), 0, "all closed");
+    assert_eq!(
+        cx.update(|cx| shell.read(cx).sessions().count()),
+        0,
+        "all closed"
+    );
     assert!(
         !cx.update(|cx| shell.read(cx).run_line().read(cx).follows()),
         "the line holds no session"

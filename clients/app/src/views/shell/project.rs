@@ -200,7 +200,7 @@ impl Shell {
     /// Edit project for the session in front: its workspace's; with none in
     /// front, Create project.
     pub fn edit_front_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let group = self.open.get(self.front).map(|slot| slot.group);
+        let group = self.sessions.in_front().map(|slot| slot.group);
         match group {
             Some(group) => self.edit_project(group, window, cx),
             None => self.create_project(window, cx),

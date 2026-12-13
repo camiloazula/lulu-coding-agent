@@ -374,7 +374,7 @@ impl Shell {
             id: entry.id.clone(),
             key: entry
                 .slot
-                .and_then(|at| self.open.get(at))
+                .and_then(|at| self.sessions.open.get(at))
                 .map(|slot| slot.key),
             title: entry.title.clone(),
         }
@@ -438,9 +438,9 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let front = self.front;
+        let front = self.sessions.front_index();
         let found = self.find_entry(cx, |entry| entry.current);
-        let Some((group, entry)) = found.filter(|_| front < self.open.len()) else {
+        let Some((group, entry)) = found.filter(|_| front < self.sessions.open.len()) else {
             return;
         };
         let mut target = self.target_of(group, &entry);
@@ -453,7 +453,7 @@ impl Shell {
     /// something), Edit project… and Reveal folder, all of the session in
     /// front's project.
     pub fn open_project_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(slot) = self.open.get(self.front) else {
+        let Some(slot) = self.sessions.in_front() else {
             return;
         };
         let (group, key) = (slot.group, slot.key);
@@ -663,7 +663,7 @@ impl Shell {
                 self.say("Copied the session id.", cx);
             }
             (Item::Close, _) => {
-                if let Some(at) = target.key.and_then(|key| self.slot_of_key(key)) {
+                if let Some(at) = target.key.and_then(|key| self.sessions.of_key(key)) {
                     self.close_session(at, window, cx);
                 }
             }
@@ -789,9 +789,9 @@ impl Shell {
     ) {
         // A session whose first save has landed but is not in the list yet is
         // still called what its open row says.
-        let Some(title) = self.title_of_saved(id).or_else(|| {
-            let at = self.slot_of_id(id, cx)?;
-            Some(self.title_of_slot(at, cx))
+        let Some(title) = self.lists.title_of_saved(id).or_else(|| {
+            let at = self.sessions.of_id(id, cx)?;
+            Some(self.sessions.title_of(at, &self.lists, cx))
         }) else {
             return;
         };
@@ -904,16 +904,6 @@ impl Shell {
         .detach();
     }
 
-    /// The name of the saved session `id`, archived or not: what its row says.
-    pub(super) fn title_of_saved(&self, id: &str) -> Option<String> {
-        self.lists
-            .groups
-            .iter()
-            .flat_map(|group| group.saved.iter().chain(&group.archived))
-            .find(|row| row.id == id)
-            .map(|row| row.title.clone())
-    }
-
     // -- delete ----------------------------------------------------------------
 
     /// Delete the saved session `id` after one question, in the TUI's words
@@ -923,7 +913,7 @@ impl Shell {
             self.say(&agent::present::session_in_use(id), cx);
             return;
         }
-        let detail = self.title_of_saved(id).unwrap_or_default();
+        let detail = self.lists.title_of_saved(id).unwrap_or_default();
         let ask = Ask {
             what: Closing::Delete(id.to_string()),
             title: format!("{}?", agent::present::delete_session(id)),
@@ -938,8 +928,9 @@ impl Shell {
     /// its save would bring a deleted session back, and a session in use is
     /// not put away under the person using it.
     pub(super) fn session_in_use(&self, id: &str, cx: &App) -> bool {
-        self.slot_of_id(id, cx)
-            .is_some_and(|at| self.open[at].ws.read(cx).state().busy())
+        self.sessions
+            .of_id(id, cx)
+            .is_some_and(|at| self.sessions.open[at].ws.read(cx).state().busy())
     }
 
     /// The answer was Delete: stop the session's agent if it is open (so
@@ -972,7 +963,7 @@ impl Shell {
         }
         self.rows.drop_rename_of(&[id.to_string()]);
         self.lists.begin_change(&[id.to_string()]);
-        let stops = match self.slot_of_id(id, cx) {
+        let stops = match self.sessions.of_id(id, cx) {
             Some(at) => self.leave_session(at, window, cx),
             None => Vec::new(),
         };
@@ -1278,7 +1269,7 @@ impl Shell {
         }
         let open = selected
             .iter()
-            .filter(|id| self.slot_of_id(id, cx).is_some())
+            .filter(|id| self.sessions.of_id(id, cx).is_some())
             .count();
         Some(Picked {
             ids: selected.to_vec(),
@@ -1327,7 +1318,7 @@ impl Shell {
                     .flat_map(|(_, listed)| listed)
                     .find(|entry| entry.id.as_deref() == Some(id))
                     .map(|entry| entry.title.clone())
-                    .or_else(|| self.title_of_saved(id))
+                    .or_else(|| self.lists.title_of_saved(id))
                     .unwrap_or_else(|| id.clone())
             })
             .collect();

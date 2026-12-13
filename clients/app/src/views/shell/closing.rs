@@ -247,18 +247,13 @@ impl PendingClose {
 }
 
 impl Shell {
-    /// How many times the workspace of this folder (resolved) was closed.
-    pub(super) fn closes_of(&self, key: &std::path::Path) -> u64 {
-        self.closed.get(key).copied().unwrap_or(0)
-    }
-
     /// The ask about a session becomes the ask about its workspace.
     pub(super) fn widen_close_to_workspace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Closing::Session(key)) = self.closing.take().map(|ask| ask.what) else {
             return;
         };
-        if let Some(at) = self.slot_of_key(key) {
-            self.close_workspace(self.open[at].group, window, cx);
+        if let Some(at) = self.sessions.of_key(key) {
+            self.close_workspace(self.sessions.open[at].group, window, cx);
         }
     }
 
@@ -267,7 +262,7 @@ impl Shell {
     /// Close the open session `at`: at once when nothing is going on in it,
     /// else after you say so.
     pub fn close_session(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(slot) = self.open.get(at) else {
+        let Some(slot) = self.sessions.open.get(at) else {
             return;
         };
         let key = slot.key;
@@ -287,7 +282,7 @@ impl Shell {
                 return;
             }
         };
-        let title = self.title_of_slot(at, cx);
+        let title = self.sessions.title_of(at, &self.lists, cx);
         let body = format!("{why}{}", losses.words(true));
         let ask = Ask {
             what: Closing::Session(key),
@@ -302,21 +297,21 @@ impl Shell {
     /// `⌘W` with nothing else open: the session in front closes, or, when it
     /// is the only one and has said nothing, the window.
     pub fn close_front_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let alone_and_silent = self.open.len() == 1
-            && self.front().is_some_and(|ws| {
+        let alone_and_silent = self.sessions.open.len() == 1
+            && self.sessions.front().is_some_and(|ws| {
                 let ws = ws.read(cx);
                 ws.is_empty() && ws.current.is_none()
             });
-        if alone_and_silent || self.open.is_empty() {
+        if alone_and_silent || self.sessions.open.is_empty() {
             window.remove_window();
             return;
         }
-        self.close_session(self.front, window, cx);
+        self.close_session(self.sessions.front_index(), window, cx);
     }
 
     /// Take the session with this key out of the window and stop its agent.
     pub(super) fn drop_session(&mut self, key: u64, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(at) = self.slot_of_key(key) else {
+        let Some(at) = self.sessions.of_key(key) else {
             return;
         };
         let stops = self.leave_session(at, window, cx);
@@ -331,11 +326,11 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<tokio::sync::mpsc::Sender<agent::AgentOp>> {
-        let group = self.open[at].group;
+        let group = self.sessions.open[at].group;
         let path = self.lists.groups[group].path.clone();
         let stops = self.take_slots(&[at], window, cx);
         // The window is never left with no session while it has a workspace.
-        if self.open.is_empty() {
+        if self.sessions.open.is_empty() {
             self.start_empty_in(path, window, cx);
         }
         self.after_close(cx);
@@ -353,6 +348,7 @@ impl Shell {
         let key = found.key.clone();
         let name = found.name.clone();
         let here: Vec<State> = self
+            .sessions
             .open
             .iter()
             .filter(|slot| slot.group == group)
@@ -372,7 +368,7 @@ impl Shell {
             terminals: 0,
             held: Vec::new(),
         };
-        for slot in self.open.iter().filter(|slot| slot.group == group) {
+        for slot in self.sessions.open.iter().filter(|slot| slot.group == group) {
             losses.add(Losses::of(slot.ws.read(cx), cx));
         }
         if busy + waiting + losses.terminals == 0 {
@@ -412,7 +408,7 @@ impl Shell {
 
     /// `⇧⌘W`: the workspace of the session in front.
     pub fn close_front_workspace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(slot) = self.open.get(self.front) {
+        if let Some(slot) = self.sessions.in_front() {
             self.close_workspace(slot.group, window, cx);
         }
     }
@@ -429,6 +425,7 @@ impl Shell {
             return;
         };
         let here: Vec<usize> = self
+            .sessions
             .open
             .iter()
             .enumerate()
@@ -436,15 +433,15 @@ impl Shell {
             .map(|(at, _)| at)
             .collect();
         let stops = self.take_slots(&here, window, cx);
-        *self.closed.entry(key.to_path_buf()).or_default() += 1;
+        self.sessions.count_close(key);
         self.lists.groups.remove(group);
-        for slot in &mut self.open {
+        for slot in &mut self.sessions.open {
             if slot.group > group {
                 slot.group -= 1;
             }
         }
         self.stop_agents(stops, Some(key.to_path_buf()), cx);
-        if self.open.is_empty() {
+        if self.sessions.open.is_empty() {
             match self.lists.groups.first().map(|group| group.path.clone()) {
                 Some(path) => self.start_empty_in(path, window, cx),
                 None => cx.notify(),
@@ -488,12 +485,12 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<tokio::sync::mpsc::Sender<agent::AgentOp>> {
-        let front_key = self.open.get(self.front).map(|slot| slot.key);
-        let front_group = self.open.get(self.front).map(|slot| slot.group);
+        let front_key = self.sessions.in_front().map(|slot| slot.key);
+        let front_group = self.sessions.in_front().map(|slot| slot.group);
         let mut stops = Vec::new();
         let mut gone = Vec::new();
         for &at in places.iter().rev() {
-            let slot = self.open.remove(at);
+            let slot = self.sessions.open.remove(at);
             // A session in a worktree that saved nothing leaves it nobody's.
             if let Some(tree) = slot
                 .tree
@@ -501,7 +498,7 @@ impl Shell {
                 .filter(|_| slot.ws.read(cx).current.is_none())
             {
                 if let Some(found) = agent::worktree::of_cwd(&tree.folder) {
-                    self.abandoning.push(found);
+                    self.sessions.abandon(found);
                 }
             }
             if let Some(link) = slot.ws.read(cx).link() {
@@ -513,16 +510,20 @@ impl Shell {
         for key in gone {
             self.withdraw(key, cx);
         }
-        if self.open.is_empty() {
-            self.front = 0;
+        if self.sessions.open.is_empty() {
+            self.sessions.set_front(0);
             // No session in front: the running line follows none.
             self.line.update(cx, |line, cx| line.follow(None, cx));
             return stops;
         }
         // The one in front stays in front, wherever it is now.
-        if let Some(at) = front_key.and_then(|key| self.slot_of_key(key)) {
-            self.front = at;
-        } else if let Some(at) = self.history.current().and_then(|key| self.slot_of_key(key)) {
+        if let Some(at) = front_key.and_then(|key| self.sessions.of_key(key)) {
+            self.sessions.set_front(at);
+        } else if let Some(at) = self
+            .history
+            .current()
+            .and_then(|key| self.sessions.of_key(key))
+        {
             // It went: the session the history stands on, as a browser does
             // after a closed tab, so what is ahead of it is not lost.
             self.switch_to(at, window, cx);
@@ -531,12 +532,16 @@ impl Shell {
             // the first.
             let near = front_group
                 .and_then(|group| {
-                    let before = places.first().copied().unwrap_or(0).min(self.open.len());
-                    let same = |at: &usize| self.open[*at].group == group;
+                    let before = places
+                        .first()
+                        .copied()
+                        .unwrap_or(0)
+                        .min(self.sessions.open.len());
+                    let same = |at: &usize| self.sessions.open[*at].group == group;
                     (0..before)
                         .rev()
                         .find(same)
-                        .or_else(|| (before..self.open.len()).find(same))
+                        .or_else(|| (before..self.sessions.open.len()).find(same))
                 })
                 .unwrap_or(0);
             self.switch_to(near, window, cx);
@@ -558,8 +563,8 @@ impl Shell {
         let (fleet, memory) = (env.fleet.clone(), Arc::clone(&env.memory));
         // What the sessions closed empty leave behind, once their agents are
         // stopped: their worktrees, if nothing is in them.
-        let abandoned = std::mem::take(&mut self.abandoning);
-        let open = self.open_trees(None);
+        let abandoned = self.sessions.take_abandoning();
+        let open = self.sessions.trees(None);
         let stopped = env.bridge.run(async move {
             for op_tx in stops {
                 fleet.close(&op_tx).await;
@@ -592,7 +597,7 @@ impl Shell {
     /// session while it has a workspace.
     fn start_empty_in(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let key = crate::directory::resolve(&path);
-        let marker = Starting::New(key.clone(), self.closes_of(&key));
+        let marker = Starting::New(key.clone(), self.sessions.closes_of(&key));
         self.start(path, marker, None, Place::Folder, window, cx);
     }
 
@@ -619,7 +624,11 @@ impl Shell {
         let mut keys = Vec::new();
         let mut staying = 0;
         for id in ids {
-            let Some(slot) = self.slot_of_id(id, cx).map(|at| &self.open[at]) else {
+            let Some(slot) = self
+                .sessions
+                .of_id(id, cx)
+                .map(|at| &self.sessions.open[at])
+            else {
                 continue;
             };
             if slot.ws.read(cx).state().busy() {

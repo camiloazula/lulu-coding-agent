@@ -494,8 +494,8 @@ pub(crate) fn a_save_reaches_the_file_the_sidebar_and_new_agents(mut cx: Headles
     let said = |cx: &mut HeadlessAppContext| {
         cx.update(|cx| {
             let shell = shell.read(cx);
-            (0..shell.open_count())
-                .filter_map(|at| shell.session(at))
+            (0..shell.sessions().count())
+                .filter_map(|at| shell.sessions().session(at))
                 .flat_map(|ws| ws.read(cx).notices.clone())
                 .filter(|notice| notice.starts_with("Saved project"))
                 .count()
@@ -558,6 +558,7 @@ pub(crate) fn a_save_reaches_the_file_the_sidebar_and_new_agents(mut cx: Headles
                 let shell = shell.read(cx);
                 lulu_app::directory::position(shell.lists().groups(), &other).is_some()
                     && shell
+                        .sessions()
                         .front()
                         .is_some_and(|ws| ws.read(cx).folder() == other)
             })
@@ -648,6 +649,7 @@ pub(crate) fn open_project_writes_a_record_only_when_one_is_asked_for(mut cx: He
         cx.update(|cx| {
             live.shell
                 .read(cx)
+                .sessions()
                 .front()
                 .map(|ws| ws.read(cx).folder().to_path_buf())
         })
@@ -788,7 +790,7 @@ pub(crate) fn the_at_picker_lists_every_folder_of_the_project(mut cx: HeadlessAp
     .unwrap();
     let live = live(&mut cx, &lulu, &store, &file);
     let handle = live.handle;
-    let front = cx.update(|cx| live.shell.read(cx).front().cloned().unwrap());
+    let front = cx.update(|cx| live.shell.read(cx).sessions().front().cloned().unwrap());
     // The folders the agent started with (the fleet hands them over).
     cx.update(|cx| {
         front.update(cx, |ws, _| {

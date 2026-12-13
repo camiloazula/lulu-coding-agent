@@ -115,7 +115,7 @@ pub(crate) fn a_worktree_session_is_listed_under_its_workspace(mut cx: HeadlessA
             .collect()
     });
     assert_eq!(names, ["lulu-coding-agent", "coco-mcp-inspector"]);
-    assert_eq!(cx.update(|cx| rig.shell.read(cx).open_count()), 2);
+    assert_eq!(cx.update(|cx| rig.shell.read(cx).sessions().count()), 2);
     let listed = rows(&mut cx, &rig, 3);
     assert_eq!(
         listed[1],
@@ -304,7 +304,7 @@ impl Fixture {
 }
 
 fn open_count(cx: &mut HeadlessAppContext, rig: &Rig) -> usize {
-    cx.update(|cx| rig.shell.read(cx).open_count())
+    cx.update(|cx| rig.shell.read(cx).sessions().count())
 }
 
 /// The notices of the open session `at`.
@@ -312,6 +312,7 @@ fn notices(cx: &mut HeadlessAppContext, rig: &Rig, at: usize) -> Vec<String> {
     cx.update(|cx| {
         rig.shell
             .read(cx)
+            .sessions()
             .session(at)
             .map(|ws| ws.read(cx).notices.clone())
             .unwrap_or_default()
@@ -365,8 +366,11 @@ pub(crate) fn alt_cmd_n_starts_a_session_in_its_own_worktree(mut cx: HeadlessApp
     let (front, folder_of_front, groups) = cx.update(|cx| {
         let shell = rig.shell.read(cx);
         (
-            shell.front_index(),
-            shell.front().map(|ws| ws.read(cx).folder().to_path_buf()),
+            shell.sessions().front_index(),
+            shell
+                .sessions()
+                .front()
+                .map(|ws| ws.read(cx).folder().to_path_buf()),
             shell.lists().groups().len(),
         )
     });
@@ -667,6 +671,7 @@ pub(crate) fn opening_a_saved_session_in_a_worktree(mut cx: HeadlessAppContext) 
     let folder_of_front = cx.update(|cx| {
         rig.shell
             .read(cx)
+            .sessions()
             .front()
             .map(|ws| lulu_app::directory::resolve(ws.read(cx).folder()))
     });
@@ -688,6 +693,7 @@ pub(crate) fn opening_a_saved_session_in_a_worktree(mut cx: HeadlessAppContext) 
     let folder_of_front = cx.update(|cx| {
         rig.shell
             .read(cx)
+            .sessions()
             .front()
             .map(|ws| lulu_app::directory::resolve(ws.read(cx).folder()))
     });
@@ -730,8 +736,8 @@ fn archive(cx: &mut HeadlessAppContext, rig: &Rig, id: &'static str) {
 fn every_notice(cx: &mut HeadlessAppContext, rig: &Rig) -> Vec<String> {
     cx.update(|cx| {
         let shell = rig.shell.read(cx);
-        (0..shell.open_count())
-            .filter_map(|at| shell.session(at))
+        (0..shell.sessions().count())
+            .filter_map(|at| shell.sessions().session(at))
             .flat_map(|ws| ws.read(cx).notices.clone())
             .collect()
     })
@@ -882,7 +888,7 @@ pub(crate) fn closing_a_session_that_saved_nothing_removes_its_worktree(
     let close_front = |cx: &mut HeadlessAppContext| {
         cx.update_window(handle.into(), |_, window, app| {
             rig.shell.update(app, |shell, cx| {
-                let front = shell.front_index();
+                let front = shell.sessions().front_index();
                 shell.close_session(front, window, cx);
             });
         })

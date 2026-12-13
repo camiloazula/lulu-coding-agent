@@ -203,6 +203,7 @@ impl Shell {
     /// it is in one: from its open session, else its saved row.
     pub(super) fn worktree_of(&self, id: &str, cx: &gpui_kit::App) -> Option<(PathBuf, String)> {
         let open = self
+            .sessions
             .open
             .iter()
             .find(|slot| slot.ws.read(cx).current.as_deref() == Some(id))
@@ -250,7 +251,7 @@ impl Shell {
     /// read (the sidebar reads the newest fifty) is not looked for, and a
     /// worktree is only ever removed clean.
     pub(super) fn abandon_empty_trees(&self, cx: &gpui_kit::App) {
-        for (at, slot) in self.open.iter().enumerate() {
+        for (at, slot) in self.sessions.open.iter().enumerate() {
             let Some((workspace, name)) = slot
                 .tree
                 .as_ref()
@@ -268,21 +269,11 @@ impl Shell {
                 .any(|found| found == (workspace.clone(), name.clone()));
             let used = listed
                 || self
-                    .open_trees(Some(at))
+                    .sessions
+                    .trees(Some(at))
                     .contains(&(workspace.clone(), name.clone()));
             let _ = agent::worktree::abandon(&workspace, &name, used);
         }
-    }
-
-    /// The worktrees the open sessions work in, as `(workspace, name)`, except
-    /// that of the session at `skip`.
-    pub(super) fn open_trees(&self, skip: Option<usize>) -> Vec<(PathBuf, String)> {
-        self.open
-            .iter()
-            .enumerate()
-            .filter(|(at, _)| Some(*at) != skip)
-            .filter_map(|(_, slot)| agent::worktree::of_cwd(&slot.tree.as_ref()?.folder))
-            .collect()
     }
 
     /// The session `id` is about to be archived or deleted: its worktree, if
@@ -304,7 +295,7 @@ impl Shell {
         };
         // The worktree is the unit: the sessions open in it other than this
         // one, and the saved ones other than this one.
-        let open = self.open_trees(self.slot_of_id(id, cx));
+        let open = self.sessions.trees(self.sessions.of_id(id, cx));
         let (memory, wanted, called, leaving) = (
             Arc::clone(&env.memory),
             workspace.clone(),
@@ -358,6 +349,7 @@ impl Shell {
             }
             Plan::Ask(changes) => {
                 let title = self
+                    .lists
                     .title_of_saved(&pending.id)
                     .unwrap_or_else(|| pending.id.clone());
                 let ask = Ask {

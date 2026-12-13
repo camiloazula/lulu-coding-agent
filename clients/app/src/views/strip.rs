@@ -65,7 +65,7 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
     // No sidebar beside the session: hidden, or floating in a narrow window.
     // The window controls, the toggle, Back and Forward start the strip.
     let hidden = !shell.dock().docked();
-    let front = shell.front().cloned();
+    let front = shell.sessions().front().cloned();
     let viewport = window.viewport_size().width.as_f32();
     // With the side panel beside the session the strip is two headers, the
     // session's and the panel's, with a `line` rule between them (as the rule
@@ -79,7 +79,11 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
         .map(|ws| view_switch(ws, ws.read(cx).view(), &t));
     let title = front
         .as_ref()
-        .map(|_| shell.title_of_slot(shell.front_index(), cx))
+        .map(|_| {
+            shell
+                .sessions()
+                .title_of(shell.sessions().front_index(), shell.lists(), cx)
+        })
         .unwrap_or_default();
     // The project's name, with how many other folders it has, and the branch
     // of the session in front: its own when it works in a worktree, else the

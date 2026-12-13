@@ -12,7 +12,7 @@ use crate::window_state::WindowState;
 /// The workspace each open session is listed under, by its place.
 fn places(opened: &Opened, cx: &mut TestAppContext) -> Vec<usize> {
     opened.read(cx, |shell, _| {
-        shell.open.iter().map(|slot| slot.group).collect()
+        shell.sessions.open.iter().map(|slot| slot.group).collect()
     })
 }
 
@@ -49,7 +49,10 @@ fn closing_a_workspace_moves_the_places_of_the_sessions_after_it(cx: &mut TestAp
     assert_eq!(places(&opened, cx), [1, 0]);
     assert_eq!(paths(cx), [folders[2].clone(), folders[0].clone()]);
     let key = crate::directory::resolve(&folders[1]);
-    assert_eq!(opened.read(cx, |shell, _| shell.closes_of(&key)), 1);
+    assert_eq!(
+        opened.read(cx, |shell, _| shell.sessions.closes_of(&key)),
+        1
+    );
 }
 
 #[gpui::test]

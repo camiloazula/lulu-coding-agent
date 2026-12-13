@@ -34,7 +34,7 @@ impl Shell {
     /// whether a move of it is on its way.
     #[must_use]
     pub(in crate::views) fn setup(&self) -> Setup {
-        let slot = self.open.get(self.front);
+        let slot = self.sessions.in_front();
         let group = slot.and_then(|slot| self.lists.groups.get(slot.group));
         Setup {
             folders: self
@@ -68,7 +68,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(slot) = self.open.get(self.front) else {
+        let Some(slot) = self.sessions.in_front() else {
             return;
         };
         if !self.still_empty(slot.key, cx) {
@@ -82,7 +82,7 @@ impl Shell {
     /// Whether a move of the empty session `key` is on its way: a new session
     /// is starting to take its place.
     fn moving(&self, key: u64) -> bool {
-        self.carries.values().any(|carry| carry.left == key)
+        self.sessions.carries().any(|carry| carry.left == key)
     }
 
     /// A session in the folder `path`, plain: the empty one already there
@@ -98,7 +98,7 @@ impl Shell {
     ) {
         let group = self.lists.group_index(&path, self.env.as_ref());
         let left = carry.as_ref().map(|carry| carry.left);
-        let empty = self.open.iter().position(|slot| {
+        let empty = self.sessions.open.iter().position(|slot| {
             let ws = slot.ws.read(cx);
             slot.group == group
                 && slot.tree.is_none()
@@ -110,13 +110,13 @@ impl Shell {
         if let Some(at) = empty {
             self.switch_to(at, window, cx);
             if let Some(carry) = carry {
-                let ws = self.open[at].ws.clone();
+                let ws = self.sessions.open[at].ws.clone();
                 self.carry_over(&ws, carry, window, cx);
             }
             return;
         }
         let key = self.lists.groups[group].key.clone();
-        let marker = Starting::New(key.clone(), self.closes_of(&key));
+        let marker = Starting::New(key.clone(), self.sessions.closes_of(&key));
         self.start_carrying(path, marker, Place::Folder, carry, window, cx);
     }
 
@@ -130,7 +130,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let key = crate::directory::resolve(&path);
-        let marker = Starting::NewTree(key.clone(), self.closes_of(&key));
+        let marker = Starting::NewTree(key.clone(), self.sessions.closes_of(&key));
         self.start_carrying(path, marker, Place::New, carry, window, cx);
     }
 
@@ -148,7 +148,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         if let (Some(carry), Some(_)) = (carry, &self.env) {
-            self.carries.entry(marker.clone()).or_insert(carry);
+            self.sessions.carry(marker.clone(), carry);
             cx.notify();
         }
         self.start(path, marker, None, place, window, cx);
@@ -167,7 +167,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(left) = self.open.iter().find(|slot| &slot.ws == from) else {
+        let Some(left) = self.sessions.open.iter().find(|slot| &slot.ws == from) else {
             return;
         };
         if self.moving(left.key) {
@@ -184,8 +184,8 @@ impl Shell {
     /// Whether the open session `key` is still the empty one it was: it has
     /// said nothing and nothing was saved from it.
     pub(super) fn still_empty(&self, key: u64, cx: &Context<Self>) -> bool {
-        self.slot_of_key(key).is_some_and(|at| {
-            let behind = self.open[at].ws.read(cx);
+        self.sessions.of_key(key).is_some_and(|at| {
+            let behind = self.sessions.open[at].ws.read(cx);
             crate::views::empty::applies(behind) && behind.current.is_none()
         })
     }
@@ -195,14 +195,14 @@ impl Shell {
     /// while the new one started): the person is working there.
     pub(super) fn front_to_keep(&self, carry: Option<&Carry>, cx: &Context<Self>) -> Option<u64> {
         let carry = carry?;
-        let used = self.slot_of_key(carry.left).is_some() && !self.still_empty(carry.left, cx);
-        used.then(|| self.open.get(self.front).map(|slot| slot.key))
+        let used = self.sessions.of_key(carry.left).is_some() && !self.still_empty(carry.left, cx);
+        used.then(|| self.sessions.in_front().map(|slot| slot.key))
             .flatten()
     }
 
     /// Bring the open session `key` to the front again.
     pub(super) fn keep_front(&mut self, key: u64, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(at) = self.slot_of_key(key) {
+        if let Some(at) = self.sessions.of_key(key) {
             self.switch_to(at, window, cx);
         }
     }
@@ -223,10 +223,10 @@ impl Shell {
         if !self.still_empty(left, cx) {
             return;
         }
-        let Some(at) = self.slot_of_key(left) else {
+        let Some(at) = self.sessions.of_key(left) else {
             return;
         };
-        let (text, carried) = self.open[at].ws.read(cx).drafted(cx);
+        let (text, carried) = self.sessions.open[at].ws.read(cx).drafted(cx);
         if !text.is_empty() {
             ws.update(cx, |ws, cx| ws.take_up(&text, carried, window, cx));
         }

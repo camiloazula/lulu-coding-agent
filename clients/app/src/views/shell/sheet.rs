@@ -304,7 +304,7 @@ impl Shell {
         self.answer_close(false, window, cx);
         // The project dialog is cancelled, as `esc` cancels it.
         self.projects.close();
-        if let Some(front) = self.front().cloned() {
+        if let Some(front) = self.sessions.front().cloned() {
             front.update(cx, |ws, cx| ws.close_overlays(window, cx));
         }
     }
@@ -366,6 +366,7 @@ impl Shell {
     /// the app's own quit does.
     fn quit_under_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let guarded = self
+            .sessions
             .front()
             .is_some_and(|front| front.read(cx).queued_run().is_some());
         if guarded {

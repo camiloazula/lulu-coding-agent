@@ -286,14 +286,19 @@ impl Opened {
 
     /// Which of [`Self::sessions`] is in front.
     pub(super) fn front(&self, cx: &mut TestAppContext) -> Option<usize> {
-        let front = self.read(cx, |shell, _| shell.front().cloned())?;
+        let front = self.read(cx, |shell, _| shell.sessions.front().cloned())?;
         self.sessions.iter().position(|ws| *ws == front)
     }
 
     /// Which of [`Self::sessions`] are open, in the window's order.
     pub(super) fn open(&self, cx: &mut TestAppContext) -> Vec<usize> {
         let open: Vec<Entity<Workspace>> = self.read(cx, |shell, _| {
-            shell.open.iter().map(|slot| slot.ws.clone()).collect()
+            shell
+                .sessions
+                .open
+                .iter()
+                .map(|slot| slot.ws.clone())
+                .collect()
         });
         open.iter()
             .filter_map(|ws| self.sessions.iter().position(|known| known == ws))

@@ -254,7 +254,7 @@ fn rename_begins_in_the_row_and_ends_on_enter_or_blur(cx: &mut TestAppContext) {
     });
     assert_eq!(renaming(cx), None);
     assert_eq!(
-        opened.read(cx, |shell, _| shell.title_of_saved("s3")),
+        opened.read(cx, |shell, _| shell.lists.title_of_saved("s3")),
         Some("Third".to_string())
     );
     assert_eq!(
@@ -299,7 +299,7 @@ fn rename_begins_in_the_row_and_ends_on_enter_or_blur(cx: &mut TestAppContext) {
     emit(InputEvent::Blur, cx);
     assert_eq!(renaming(cx), None);
     assert_eq!(
-        opened.read(cx, |shell, _| shell.title_of_saved("s1")),
+        opened.read(cx, |shell, _| shell.lists.title_of_saved("s1")),
         Some("One".to_string())
     );
     // And `⏎` in the field saves, as the button does.
@@ -315,7 +315,7 @@ fn rename_begins_in_the_row_and_ends_on_enter_or_blur(cx: &mut TestAppContext) {
     );
     assert_eq!(renaming(cx), None);
     assert_eq!(
-        opened.read(cx, |shell, _| shell.title_of_saved("s2")),
+        opened.read(cx, |shell, _| shell.lists.title_of_saved("s2")),
         Some("Won".to_string())
     );
 }

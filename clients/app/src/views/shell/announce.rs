@@ -15,7 +15,7 @@ use gpui_kit::{App, Context, Window};
 
 use agent::question::Choice;
 
-use super::{Shell, GLINT_REST};
+use super::{Glance, Shell, GLINT_REST};
 use crate::directory::{self, State};
 use crate::glint;
 use crate::notify::{self, Action, Kind, Notice, Poster};
@@ -200,7 +200,7 @@ impl Shell {
     /// A session changed: see what of it the window shows, and whether the
     /// person is owed word of it.
     pub(super) fn changed(&mut self, key: u64, cx: &mut Context<Self>) {
-        let Some(at) = self.slot_of_key(key) else {
+        let Some(at) = self.sessions.of_key(key) else {
             return;
         };
         // The light on a running session's title in the sidebar moves with that
@@ -208,14 +208,14 @@ impl Shell {
         // else (or gone), and only while it is drawn: a hidden sidebar and the
         // closed floating sidebar cost no frame, and a resting light costs none either.
         let glow = self.glow_of(at, cx);
-        if glow != self.open[at].glow {
-            self.open[at].glow = glow;
+        if glow != self.sessions.open[at].glow {
+            self.sessions.open[at].glow = glow;
             if self.dock.drawn() {
                 cx.notify();
             }
         }
-        let now = Self::glance(self.open[at].ws.read(cx));
-        let before = std::mem::replace(&mut self.open[at].last, now.clone());
+        let now = Glance::of(self.sessions.open[at].ws.read(cx));
+        let before = std::mem::replace(&mut self.sessions.open[at].last, now.clone());
         if now == before {
             return;
         }
@@ -234,13 +234,15 @@ impl Shell {
         }
         if now.id != before.id {
             // The agent's session, for a config handed to it from Settings.
-            if let (Some(id), Some(link), Some(_)) =
-                (&now.id, self.open[at].ws.read(cx).link(), &self.env)
-            {
+            if let (Some(id), Some(link), Some(_)) = (
+                &now.id,
+                self.sessions.open[at].ws.read(cx).link(),
+                &self.env,
+            ) {
                 link.saver.set_agent_session(&link.op_tx, id);
             }
         }
-        let seen = at == self.front && self.notices.is_active();
+        let seen = at == self.sessions.front_index() && self.notices.is_active();
         if before.question != now.question {
             // The question this session asked is over, or a new one is.
             if let Some(old) = before.question {
@@ -269,11 +271,11 @@ impl Shell {
     /// its letters, none otherwise (no turn, a question waiting, the light at
     /// rest, a held clock).
     fn glow_of(&self, at: usize, cx: &App) -> Option<usize> {
-        let ws = self.open[at].ws.read(cx);
+        let ws = self.sessions.open[at].ws.read(cx);
         if ws.state() != State::Running {
             return None;
         }
-        let letters = self.title_of_slot(at, cx).chars().count();
+        let letters = self.sessions.title_of(at, &self.lists, cx).chars().count();
         let head = glint::head(u64::from(ws.light()?), letters, GLINT_REST);
         glint::on_text(head, letters).then_some(head)
     }
@@ -282,11 +284,11 @@ impl Shell {
     /// sidebar last heard of it.
     #[must_use]
     pub fn glow(&self, at: usize) -> Option<usize> {
-        self.open.get(at).and_then(|slot| slot.glow)
+        self.sessions.open.get(at).and_then(|slot| slot.glow)
     }
 
     pub(super) fn show_badge(&mut self, cx: &App) {
-        let count = directory::waiting(&self.opens(cx));
+        let count = directory::waiting(&self.sessions.opens(&self.lists, cx));
         self.notices.show_badge(count);
     }
 
@@ -306,12 +308,12 @@ impl Shell {
 
     /// The workspace and the session's name, for a notice's title.
     fn name_of(&self, at: usize, cx: &App) -> String {
-        let ws = self.open[at].ws.read(cx);
+        let ws = self.sessions.open[at].ws.read(cx);
         // The workspace's name, also for a session in one of its worktrees.
         let folder = self
             .lists
             .groups
-            .get(self.open[at].group)
+            .get(self.sessions.open[at].group)
             .map_or_else(String::new, |group| group.name.clone());
         let name = ws
             .current
@@ -333,11 +335,17 @@ impl Shell {
         if !self.notifying() {
             return;
         }
-        let Some(prompt) = self.open[at].ws.read(cx).conversation.question.clone() else {
+        let Some(prompt) = self.sessions.open[at]
+            .ws
+            .read(cx)
+            .conversation
+            .question
+            .clone()
+        else {
             return;
         };
         let notice = Notice {
-            session: self.open[at].key,
+            session: self.sessions.open[at].key,
             kind: Kind::Question { approval_id },
             title: self.name_of(at, cx),
             body: notify::asks(&prompt),
@@ -351,7 +359,7 @@ impl Shell {
         if !self.notifying() {
             return;
         }
-        let ws = self.open[at].ws.read(cx);
+        let ws = self.sessions.open[at].ws.read(cx);
         let stopped = ws.state() == State::Stopped;
         let body = ws
             .conversation
@@ -367,7 +375,7 @@ impl Shell {
                 }
             });
         let notice = Notice {
-            session: self.open[at].key,
+            session: self.sessions.open[at].key,
             kind: Kind::Finished,
             title: self.name_of(at, cx),
             body,
@@ -382,10 +390,11 @@ impl Shell {
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn announce_waiting(&mut self, cx: &mut Context<Self>) {
         let waiting: Vec<(usize, u64)> = self
+            .sessions
             .open
             .iter()
             .enumerate()
-            .filter(|(at, _)| !(*at == self.front && self.notices.is_active()))
+            .filter(|(at, _)| !(*at == self.sessions.front_index() && self.notices.is_active()))
             .filter_map(|(at, slot)| {
                 slot.ws
                     .read(cx)
@@ -396,7 +405,7 @@ impl Shell {
             })
             .filter(|(at, approval_id)| {
                 let tag = notify::tag(
-                    self.open[*at].key,
+                    self.sessions.open[*at].key,
                     Kind::Question {
                         approval_id: *approval_id,
                     },
@@ -425,7 +434,7 @@ impl Shell {
             // What was posted to the system while the window was behind is
             // in the window now: the questions still waiting (below) and the
             // turns that finished and were not looked at.
-            let (open, front) = (&self.open, self.front);
+            let (open, front) = (&self.sessions.open, self.sessions.front_index());
             self.notices.bring_in(cx, |notice, cx| {
                 notice.kind == Kind::Finished
                     && open
@@ -435,8 +444,9 @@ impl Shell {
                             at != front && open[at].ws.read(cx).state() == State::Done
                         })
             });
-            let front_key = self.open.get(self.front).map(|slot| slot.key);
+            let front_key = self.sessions.in_front().map(|slot| slot.key);
             let waiting: Vec<(usize, u64)> = self
+                .sessions
                 .open
                 .iter()
                 .enumerate()
@@ -480,7 +490,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(at) = self.slot_of_key(session) else {
+        let Some(at) = self.sessions.of_key(session) else {
             return;
         };
         match (action, kind) {
@@ -494,7 +504,7 @@ impl Shell {
                 } else {
                     Choice::AllowOnce
                 };
-                let ws = self.open[at].ws.clone();
+                let ws = self.sessions.open[at].ws.clone();
                 let waits = ws
                     .read(cx)
                     .conversation

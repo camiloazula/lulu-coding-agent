@@ -834,6 +834,7 @@ pub(crate) fn a_session_through_a_link_is_read_in_the_workspaces_folder(
         cx.update(|cx| rig
             .shell
             .read(cx)
+            .sessions()
             .session(0)
             .map(|ws| ws.read(cx).folder().to_path_buf())),
         Some(link.clone()),
@@ -1540,7 +1541,7 @@ fn arrange(cx: &mut HeadlessAppContext, rig: &Rig, memory: &Memory) {
 
     // A workspace dragged onto another takes its place; the sessions open in
     // them keep their agents and their rows.
-    let front = cx.update(|cx| rig.shell.read(cx).front().cloned().unwrap());
+    let front = cx.update(|cx| rig.shell.read(cx).sessions().front().cloned().unwrap());
     drag(cx, ("group", 1), ("group", 0));
     let names: Vec<_> = cx.update(|cx| {
         rig.shell
@@ -1573,7 +1574,7 @@ fn arrange(cx: &mut HeadlessAppContext, rig: &Rig, memory: &Memory) {
         ]
     );
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).front().cloned().unwrap()),
+        cx.update(|cx| rig.shell.read(cx).sessions().front().cloned().unwrap()),
         front,
         "the same session is in front"
     );
@@ -2082,7 +2083,7 @@ pub(crate) fn renaming_and_deleting(mut cx: HeadlessAppContext) {
     assert!(asked(&mut cx, &rig).is_some());
     press(&mut cx, handle, "cmd-w");
     assert_eq!(asked(&mut cx, &rig), None, "⌘W keeps it");
-    assert_eq!(cx.update(|cx| rig.shell.read(cx).open_count()), 2);
+    assert_eq!(cx.update(|cx| rig.shell.read(cx).sessions().count()), 2);
     press(&mut cx, handle, "cmd-backspace");
     click(&mut cx, handle, "close-ask-yes");
     wait_for(&mut cx, handle, "the session to be gone", |cx| {
@@ -2141,7 +2142,7 @@ pub(crate) fn renaming_and_deleting(mut cx: HeadlessAppContext) {
     );
     click(&mut cx, handle, "close-ask-yes");
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).open_count()),
+        cx.update(|cx| rig.shell.read(cx).sessions().count()),
         1,
         "the session left the window at once"
     );
@@ -2205,14 +2206,14 @@ pub(crate) fn deleting_the_only_open_session_leaves_an_empty_one(mut cx: Headles
     click(&mut cx, handle, ("menu-item", words.len() - 1));
     click(&mut cx, handle, "close-ask-yes");
     wait_for(&mut cx, handle, "an empty session to start", |cx| {
-        cx.update(|cx| rig.shell.read(cx).open_count() == 1)
+        cx.update(|cx| rig.shell.read(cx).sessions().count() == 1)
     });
     wait_for(&mut cx, handle, "the transcript to go", |cx| {
         stored_title(cx, &memory, "w-3").is_none()
     });
     let (empty, current) = cx.update(|cx| {
         let shell = rig.shell.read(cx);
-        let ws = shell.front().unwrap().read(cx);
+        let ws = shell.sessions().front().unwrap().read(cx);
         (!ws.conversation.has_turns(), ws.current.clone())
     });
     assert!(
@@ -3157,8 +3158,8 @@ pub(crate) fn notices_of(cx: &mut HeadlessAppContext, rig: &Rig, at: usize) -> V
 fn shown_notices(cx: &mut HeadlessAppContext, rig: &Rig) -> Vec<String> {
     cx.update(|cx| {
         let shell = rig.shell.read(cx);
-        (0..shell.open_count())
-            .filter_map(|at| shell.session(at))
+        (0..shell.sessions().count())
+            .filter_map(|at| shell.sessions().session(at))
             .flat_map(|ws| ws.read(cx).notices.clone())
             .collect()
     })
@@ -3404,7 +3405,7 @@ pub(crate) fn archiving_from_the_menu_and_the_key(mut cx: HeadlessAppContext) {
     wait_for(&mut cx, handle, "the SDK's words", |cx| {
         notices_of(cx, &rig, 0).last().map(String::as_str) == Some("Archived Plan the sidebar rail")
     });
-    assert_eq!(cx.update(|cx| rig.shell.read(cx).open_count()), 2);
+    assert_eq!(cx.update(|cx| rig.shell.read(cx).sessions().count()), 2);
 
     // The key archives the session in front: it is open, so it is closed
     // first, and the window lands on the other session.
@@ -3412,7 +3413,7 @@ pub(crate) fn archiving_from_the_menu_and_the_key(mut cx: HeadlessAppContext) {
     click(&mut cx, handle, "composer");
     press(&mut cx, handle, "cmd-shift-a");
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).open_count()),
+        cx.update(|cx| rig.shell.read(cx).sessions().count()),
         1,
         "the session left the window at once"
     );
@@ -3450,7 +3451,7 @@ pub(crate) fn archiving_from_the_menu_and_the_key(mut cx: HeadlessAppContext) {
         notices_of(cx, &rig, 1).last().map(String::as_str) == Some(refusal)
     });
     press(&mut cx, handle, "cmd-shift-a");
-    assert_eq!(cx.update(|cx| rig.shell.read(cx).open_count()), 1);
+    assert_eq!(cx.update(|cx| rig.shell.read(cx).sessions().count()), 1);
     assert_eq!(stored_archived(&memory, "p-2"), Some(false));
     assert!(
         titles(&mut cx, &rig, 3)
@@ -3467,7 +3468,7 @@ pub(crate) fn archiving_from_the_menu_and_the_key(mut cx: HeadlessAppContext) {
     wait_for(&mut cx, handle, "the refusal while it waits", |cx| {
         notices_of(cx, &rig, 1).last().map(String::as_str) == Some(refusal)
     });
-    assert_eq!(cx.update(|cx| rig.shell.read(cx).open_count()), 1);
+    assert_eq!(cx.update(|cx| rig.shell.read(cx).sessions().count()), 1);
     assert_eq!(stored_archived(&memory, "p-2"), Some(false));
 
     // The empty session reads the record of the newest session that is not
@@ -3513,7 +3514,7 @@ pub(crate) fn archiving_from_the_menu_and_the_key(mut cx: HeadlessAppContext) {
         notices_of(cx, &ghost, 0).last().map(String::as_str)
             == Some(agent::present::ARCHIVE_NOTHING_SAVED)
     });
-    assert_eq!(cx.update(|cx| ghost.shell.read(cx).open_count()), 1);
+    assert_eq!(cx.update(|cx| ghost.shell.read(cx).sessions().count()), 1);
 
     // Nothing said yet, nothing saved to put away: the SDK's words.
     let lulu = super::boards::repo();
@@ -3562,7 +3563,7 @@ pub(crate) fn archive_all_done_asks_once(mut cx: HeadlessAppContext) {
     for id in ["w-1", "w-2", "w-3"] {
         assert_eq!(stored_archived(&memory, id), Some(false), "{id}");
     }
-    assert_eq!(cx.update(|cx| rig.shell.read(cx).open_count()), 2);
+    assert_eq!(cx.update(|cx| rig.shell.read(cx).sessions().count()), 2);
 
     // Archive: all three, the open one included, which is in front.
     ask_to_archive_all(&mut cx, &rig, 0);
@@ -3576,11 +3577,11 @@ pub(crate) fn archive_all_done_asks_once(mut cx: HeadlessAppContext) {
     wait_for(&mut cx, handle, "an empty session of the workspace", |cx| {
         cx.update(|cx| {
             let shell = rig.shell.read(cx);
-            let Some(front) = shell.front() else {
+            let Some(front) = shell.sessions().front() else {
                 return false;
             };
             let front = front.read(cx);
-            shell.open_count() == 2
+            shell.sessions().count() == 2
                 && front.current.is_none()
                 && !front.conversation.has_turns()
                 && shell
@@ -3625,7 +3626,7 @@ pub(crate) fn archive_all_done_asks_once(mut cx: HeadlessAppContext) {
         stored_archived(&memory, "p-1") == Some(true)
     });
     assert_eq!(stored_archived(&memory, "p-2"), Some(false), "it runs");
-    assert_eq!(cx.update(|cx| rig.shell.read(cx).open_count()), 2);
+    assert_eq!(cx.update(|cx| rig.shell.read(cx).sessions().count()), 2);
     // Settled before the window goes: the words said, the lists read.
     wait_for(&mut cx, handle, "the words and the lists", |cx| {
         shown_notices(cx, &rig).contains(&"Archived Refactor the bridge".to_string())
@@ -3831,7 +3832,7 @@ pub(crate) fn restoring_from_the_archived_view(mut cx: HeadlessAppContext) {
     });
     wait_for(&mut cx, handle, "the session to open, restored", |cx| {
         cx.update(|cx| {
-            rig.shell.read(cx).front().is_some_and(|front| {
+            rig.shell.read(cx).sessions().front().is_some_and(|front| {
                 let front = front.read(cx);
                 front.current.as_deref() == Some("w-2")
                     && front
@@ -3924,6 +3925,7 @@ pub(crate) fn search_finds_an_archived_session_and_opening_it_restores_it(
         cx.update(|cx| {
             let shell = rig.shell.read(cx);
             shell
+                .sessions()
                 .front()
                 .is_some_and(|front| front.read(cx).current.as_deref() == Some("w-2"))
         })
@@ -3932,6 +3934,7 @@ pub(crate) fn search_finds_an_archived_session_and_opening_it_restores_it(
         cx.update(|cx| {
             rig.shell
                 .read(cx)
+                .sessions()
                 .front()
                 .and_then(|front| front.read(cx).saying(cx))
                 .is_some_and(|said| said == "Restored Count unread turns")
@@ -4536,7 +4539,7 @@ pub(crate) fn plus_on_the_search_row_starts_a_session_in_the_workspace_in_front(
     })
     .unwrap();
     render(&mut cx, none.handle);
-    assert!(cx.update(|cx| none.shell.read(cx).front().is_none()));
+    assert!(cx.update(|cx| none.shell.read(cx).sessions().front().is_none()));
     assert_eq!(
         label_of(&mut cx, none.handle, "search-new"),
         "New session in lulu-coding-agent"
@@ -4730,6 +4733,7 @@ pub(crate) fn ctrl_tab_cycles_the_recent_sessions_across_workspaces(mut cx: Head
         cx.update(|cx| {
             rig.shell
                 .read(cx)
+                .sessions()
                 .front()
                 .and_then(|front| front.read(cx).current.clone())
         })
@@ -4969,11 +4973,11 @@ pub(crate) fn back_and_forward_walk_the_sessions_that_were_in_front(mut cx: Head
     })
     .unwrap();
     render(&mut cx, handle);
-    assert_eq!(cx.update(|cx| closing.shell.read(cx).open_count()), 2);
+    assert_eq!(cx.update(|cx| closing.shell.read(cx).sessions().count()), 2);
     assert_eq!(closing.front(&mut cx), 0);
     press(&mut cx, handle, "cmd-[");
     assert_eq!(
-        cx.update(|cx| closing.shell.read(cx).front().cloned()),
+        cx.update(|cx| closing.shell.read(cx).sessions().front().cloned()),
         Some(closing.sessions[2].clone()),
         "Back lands on the third session, now second"
     );
@@ -4999,7 +5003,7 @@ pub(crate) fn back_and_forward_walk_the_sessions_that_were_in_front(mut cx: Head
     assert!(!cx.update(|cx| front.shell.read(cx).history().can_go(Way::Back)));
     press(&mut cx, handle, "cmd-]");
     assert_eq!(
-        cx.update(|cx| front.shell.read(cx).front().cloned()),
+        cx.update(|cx| front.shell.read(cx).sessions().front().cloned()),
         Some(front.sessions[2].clone())
     );
 
@@ -5019,7 +5023,8 @@ pub(crate) fn back_and_forward_walk_the_sessions_that_were_in_front(mut cx: Head
     .unwrap();
     render(&mut cx, handle);
     let in_front = |cx: &mut HeadlessAppContext, at: usize| {
-        cx.update(|cx| four.shell.read(cx).front().cloned()) == Some(four.sessions[at].clone())
+        cx.update(|cx| four.shell.read(cx).sessions().front().cloned())
+            == Some(four.sessions[at].clone())
     };
     assert!(
         in_front(&mut cx, 0),
@@ -5992,10 +5997,10 @@ pub(crate) fn archiving_the_selection_leaves_a_session_in_use(mut cx: HeadlessAp
     wait_for(&mut cx, handle, "an empty session of the workspace", |cx| {
         cx.update(|cx| {
             let shell = rig.shell.read(cx);
-            let Some(front) = shell.front() else {
+            let Some(front) = shell.sessions().front() else {
                 return false;
             };
-            shell.open_count() == 2
+            shell.sessions().count() == 2
                 && front.read(cx).current.is_none()
                 && shell
                     .front_group()
@@ -6057,7 +6062,7 @@ pub(crate) fn closing_the_selection_leaves_a_session_in_use(mut cx: HeadlessAppC
     wait_for(&mut cx, handle, "the words", |cx| {
         shown_notices(cx, &rig).contains(&"Closed 1 session; 1 session in use stays.".to_string())
     });
-    assert_eq!(cx.update(|cx| rig.shell.read(cx).open_count()), 1);
+    assert_eq!(cx.update(|cx| rig.shell.read(cx).sessions().count()), 1);
     // Closing leaves them saved and listed.
     for id in ["w-1", "w-3", "p-2"] {
         assert_eq!(stored_archived(&memory, id), Some(false), "{id}");
@@ -6175,6 +6180,7 @@ pub(crate) fn deleting_the_selection_asks_once(mut cx: HeadlessAppContext) {
         cx.update(|cx| {
             let shell = rig.shell.read(cx);
             shell
+                .sessions()
                 .front()
                 .is_some_and(|front| front.read(cx).current.is_none())
                 && shell

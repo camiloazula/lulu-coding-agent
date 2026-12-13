@@ -22,6 +22,7 @@ mod closing;
 mod git;
 mod lists;
 mod menu_layer;
+mod open;
 mod pinning;
 mod project;
 mod recent;
@@ -39,6 +40,8 @@ pub use closing::PendingClose;
 pub use git::GitReads;
 pub use lists::SessionLists;
 pub(super) use menu_layer::layer as menu_layer;
+pub use open::OpenSessions;
+use open::{Glance, OpenSession, Resume, Starting};
 pub use project::ProjectDialogs;
 pub use recent::FrontHistory;
 pub use row_menu::RowMenus;
@@ -54,7 +57,6 @@ pub(super) use sheet::{
     SECTIONS_WIDTH,
 };
 
-use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -75,7 +77,7 @@ use self::trees::Place;
 use super::{settings, sidebar, strip, toast, Link, Tab, Workspace};
 use crate::bridge::Bridge;
 use crate::clock::Clock;
-use crate::directory::{self, Group, Open, State};
+use crate::directory::{self, Group};
 use crate::fleet::{Fleet, Started};
 use crate::history::Way;
 use crate::keymap::{self, Act, Do};
@@ -115,47 +117,6 @@ pub struct Env {
     pub state_path: Option<PathBuf>,
 }
 
-/// What of a session the shell watches, to see it change.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Glance {
-    state: State,
-    id: Option<String>,
-    title: String,
-    question: Option<u64>,
-    /// The pane's width, to the pixel: the window keeps it.
-    pane: i32,
-    /// Whether the pane is open and on which tab: kept too.
-    pane_open: bool,
-    pane_tab: Tab,
-    /// The view its centre column shows: the strip's switch says it.
-    view: super::View,
-    /// How many times it was saved.
-    saves: u32,
-}
-
-/// A session open in the window.
-struct Slot {
-    /// Stays with the session as the others come and go; notifications name
-    /// it.
-    key: u64,
-    ws: Entity<Workspace>,
-    /// The workspace group it is listed under, by its place in the list
-    /// (groups are only ever added).
-    group: usize,
-    /// The worktree its agent works in, when it works in one of its
-    /// workspace's (`agent::worktree`), with the branch last read from it.
-    tree: Option<Tree>,
-    last: Glance,
-    /// Where the light stands on this session's title in the sidebar while its
-    /// turn runs: the head of the glint (`glint::head`), none at rest and when
-    /// no turn runs. The sidebar is drawn when it changes and for nothing else
-    /// of the session's ticks (see `glow_of`).
-    glow: Option<usize>,
-    /// When it was opened: how new a session not saved yet is.
-    opened: chrono::DateTime<chrono::Utc>,
-    _watch: Subscription,
-}
-
 /// What the sidebar draws (`app.md` §7): the Needs you section and the Pinned
 /// section, each row with the workspace it is listed under, then every
 /// workspace's list, or in the By time view every workspace's rows under the
@@ -169,53 +130,18 @@ pub(super) struct Sidebar {
     pub days: Vec<directory::Day>,
 }
 
-/// How a session is opened: by id, and perhaps at a turn that holds `find`.
-#[derive(Debug, Clone)]
-struct Resume {
-    id: String,
-    find: Option<String>,
-}
-
-/// An agent that is being started: the session it is for, so that asking again
-/// before it is there starts nothing (two agents on one id would save under it
-/// both, and the store keeps the last save).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-enum Starting {
-    /// A saved session, by id.
-    Saved(String),
-    /// A new session in the workspace of this folder (resolved), as it was
-    /// after this many closes of it: a workspace's place in the list moves
-    /// (it is dragged, others are closed), its folder does not, and a close
-    /// ends the start that was on its way.
-    New(PathBuf, u64),
-    /// A new session in a worktree made for it, in the workspace of this
-    /// folder (resolved), counted as [`Self::New`] is.
-    NewTree(PathBuf, u64),
-}
-
 /// The window's root view.
 pub struct Shell {
     env: Option<Env>,
     /// What the sidebar lists, and how (see [`lists`]).
     lists: SessionLists,
-    open: Vec<Slot>,
-    front: usize,
-    next_key: u64,
+    /// The sessions open in the window (see [`open`]).
+    sessions: OpenSessions,
     /// What was announced of the sessions not in front (see [`announce`]).
     notices: Announcements,
-    /// Agents on their way (see [`Starting`]).
-    starting: HashSet<Starting>,
-    /// What a session on its way takes from the empty session it replaces
-    /// (see [`welcome`]).
-    carries: HashMap<Starting, welcome::Carry>,
-    /// How many times each workspace (by its folder, resolved) was closed.
-    closed: HashMap<PathBuf, u64>,
     /// The sessions that were in front, by the keys of their slots (see
     /// [`recent`]).
     history: FrontHistory,
-    /// Worktrees (workspace, name) whose sessions closed with nothing saved,
-    /// until their agents are stopped and `trees::abandon_all` settles them.
-    abandoning: Vec<(PathBuf, String)>,
     /// A close that waits for your word (see [`closing`]).
     closing: PendingClose,
     /// The Create project or Edit project dialog (see [`project`]).
@@ -334,16 +260,10 @@ impl Shell {
             size: kept.size,
             lists: SessionLists::new(groups, &kept),
             env,
-            open: Vec::new(),
-            front: 0,
-            next_key: 1,
+            sessions: OpenSessions::default(),
             notices: Announcements::new(window.is_window_active()),
-            starting: HashSet::new(),
-            carries: HashMap::new(),
-            closed: HashMap::new(),
             history: FrontHistory::default(),
             git: GitReads::new(),
-            abandoning: Vec::new(),
             closing: PendingClose::default(),
             projects: ProjectDialogs::default(),
             pane_to_restore: Some((kept.pane_open, kept.pane_tab)),
@@ -419,33 +339,15 @@ impl Shell {
 
     // -- what is open ---------------------------------------------------
 
-    /// The session in front.
+    /// The sessions open in the window.
     #[must_use]
-    pub fn front(&self) -> Option<&Entity<Workspace>> {
-        self.open.get(self.front).map(|slot| &slot.ws)
-    }
-
-    /// How many sessions are open.
-    #[must_use]
-    pub fn open_count(&self) -> usize {
-        self.open.len()
-    }
-
-    /// The open session at `at`, in the order they were opened.
-    #[must_use]
-    pub fn session(&self, at: usize) -> Option<&Entity<Workspace>> {
-        self.open.get(at).map(|slot| &slot.ws)
-    }
-
-    /// Which open session is in front.
-    #[must_use]
-    pub fn front_index(&self) -> usize {
-        self.front
+    pub const fn sessions(&self) -> &OpenSessions {
+        &self.sessions
     }
 
     /// The pane of the session in front opens on its Changes tab.
     pub(super) fn open_front_changes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(front) = self.front().cloned() {
+        if let Some(front) = self.sessions.front().cloned() {
             front.update(cx, |ws, cx| ws.open_changes(window, cx));
         }
     }
@@ -453,8 +355,9 @@ impl Shell {
     /// The workspace the session in front is listed under.
     #[must_use]
     pub fn front_group(&self) -> Option<&Group> {
-        self.open
-            .get(self.front)
+        self.sessions
+            .open
+            .get(self.sessions.front_index())
             .and_then(|slot| self.lists.groups.get(slot.group))
     }
 
@@ -635,6 +538,7 @@ impl Shell {
     fn sidebar_room(&self, window: &Window, cx: &Context<Self>) -> f32 {
         let viewport = window.viewport_size().width.as_f32();
         let pane = self
+            .sessions
             .front()
             .map(|ws| ws.read(cx))
             .filter(|ws| ws.pane_beside())
@@ -687,7 +591,7 @@ impl Shell {
         let Some(place) = self.lists.move_group(from, to) else {
             return;
         };
-        for slot in &mut self.open {
+        for slot in &mut self.sessions.open {
             slot.group = place(slot.group);
         }
         self.keep_soon(cx);
@@ -703,67 +607,17 @@ impl Shell {
         self.keyboard_in_rows(window, cx) || field(self.search.input())
     }
 
-    /// The state of every open session, for the badge and the sidebar.
-    fn opens(&self, cx: &App) -> Vec<Open> {
-        self.open
-            .iter()
-            .enumerate()
-            .map(|(slot, open)| {
-                let ws = open.ws.read(cx);
-                Open {
-                    slot,
-                    id: ws.current.clone(),
-                    title: self.title_of_slot(slot, cx),
-                    state: ws.state(),
-                    // A session not saved yet is as new as it was opened;
-                    // one opened from the list keeps its place until its
-                    // agent does something.
-                    active: ws
-                        .active_at()
-                        .or_else(|| ws.current.is_none().then_some(open.opened)),
-                    tree: open.tree.clone(),
-                }
-            })
-            .collect()
-    }
-
-    /// What the open session `at` is called: the name its saved session was
-    /// given, else its first message.
-    pub(super) fn title_of_slot(&self, at: usize, cx: &App) -> String {
-        let Some(slot) = self.open.get(at) else {
-            return String::new();
-        };
-        let ws = slot.ws.read(cx);
-        ws.current
-            .as_deref()
-            .and_then(|id| self.title_of_saved(id))
-            .unwrap_or_else(|| ws.title())
-    }
-
-    /// The open sessions in the workspace at `at`.
-    fn opens_in(&self, opens: &[Open], at: usize) -> Vec<Open> {
-        opens
-            .iter()
-            .filter(|open| {
-                self.open
-                    .get(open.slot)
-                    .is_some_and(|slot| slot.group == at)
-            })
-            .cloned()
-            .collect()
-    }
-
     /// Every workspace's sessions in one list each, newest activity first
     /// (`app.md` §7): open or saved, nothing sorted by whether an agent is
     /// loaded.
     pub(super) fn all_entries(&self, cx: &App) -> Vec<(usize, Vec<directory::Entry>)> {
-        let opens = self.opens(cx);
+        let opens = self.sessions.opens(&self.lists, cx);
         self.lists
             .groups
             .iter()
             .enumerate()
             .map(|(at, group)| {
-                let here = self.opens_in(&opens, at);
+                let here = self.sessions.opens_in(&opens, at);
                 (
                     at,
                     directory::entries(
@@ -771,7 +625,7 @@ impl Shell {
                         self.git.states(),
                         &group.saved,
                         &here,
-                        Some(self.front),
+                        Some(self.sessions.front_index()),
                     ),
                 )
             })
@@ -901,31 +755,6 @@ impl Shell {
         cx.notify();
     }
 
-    fn slot_of_key(&self, key: u64) -> Option<usize> {
-        self.open.iter().position(|slot| slot.key == key)
-    }
-
-    fn slot_of_id(&self, id: &str, cx: &App) -> Option<usize> {
-        self.open
-            .iter()
-            .position(|slot| slot.ws.read(cx).current.as_deref() == Some(id))
-    }
-
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn glance(ws: &Workspace) -> Glance {
-        Glance {
-            state: ws.state(),
-            id: ws.current.clone(),
-            title: ws.title(),
-            question: ws.conversation.question.as_ref().map(|q| q.approval_id),
-            pane: ws.pane_width().round() as i32,
-            pane_open: ws.pane_open(),
-            pane_tab: ws.pane_tab(),
-            view: ws.view(),
-            saves: ws.saves,
-        }
-    }
-
     // -- opening sessions -----------------------------------------------
 
     /// Take `ws` as an open session, listed under `path`, and bring it to the
@@ -938,8 +767,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> usize {
         let group = self.lists.group_index(&path, self.env.as_ref());
-        let key = self.next_key;
-        self.next_key += 1;
+        let key = self.sessions.next_key();
         let weak = cx.weak_entity();
         let pane = self.kept.pane_width;
         // The first session of a launch gets the pane as it was left; those
@@ -962,13 +790,13 @@ impl Shell {
                 ws.restore_pane(open, tab, cx);
             }
         });
-        let last = Self::glance(ws.read(cx));
+        let last = Glance::of(ws.read(cx));
         // A session whose folder is a worktree under its workspace's.
         let tree = Some(ws.read(cx).folder())
             .filter(|folder| agent::worktree::belongs_to(folder, &path))
             .and_then(Tree::of);
         let watch = cx.observe(&ws, move |shell, _, cx| shell.changed(key, cx));
-        self.open.push(Slot {
+        self.sessions.open.push(OpenSession {
             key,
             ws,
             group,
@@ -978,7 +806,7 @@ impl Shell {
             opened: self.clock.stamp(),
             _watch: watch,
         });
-        let at = self.open.len() - 1;
+        let at = self.sessions.open.len() - 1;
         self.switch_to(at, window, cx);
         if let Some((collapsed, pinned)) = launch_collapse {
             self.lists.groups[group].collapsed = collapsed;
@@ -1004,26 +832,26 @@ impl Shell {
 
     /// Bring the open session `at` to the front.
     pub fn switch_to(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if at >= self.open.len() {
+        if at >= self.sessions.open.len() {
             return;
         }
         // A session chosen closes the floating sidebar it was chosen from.
         self.dock.close_float();
-        self.front = at;
+        self.sessions.set_front(at);
         if !self.history.is_cycling() {
-            self.history.touch(self.open[at].key);
+            self.history.touch(self.sessions.open[at].key);
         }
         // The session in front always has its row in sight: a fold that hides
         // it opens (until it is folded again; it is not kept), and so does the
         // collapse of its workspace, a session not saved yet included, or of
         // Pinned for a pinned one, whose row is there.
-        let id = self.open[at].ws.read(cx).current.clone();
+        let id = self.sessions.open[at].ws.read(cx).current.clone();
         if let Some(id) = &id {
             self.unfold_for(id, cx);
         }
         let pinned = id.is_some_and(|id| self.lists.is_pinned(&id));
         if !self.lists.time_shown() && !pinned {
-            self.lists.reveal_group(self.open[at].group);
+            self.lists.reveal_group(self.sessions.open[at].group);
         }
         self.keep_soon(cx);
         self.refocus = true;
@@ -1032,18 +860,18 @@ impl Shell {
         if let Some(env) = &self.env {
             let config = env
                 .saver
-                .config_in(&self.lists.groups[self.open[at].group].key);
-            self.open[at].ws.update(cx, |ws, cx| {
+                .config_in(&self.lists.groups[self.sessions.open[at].group].key);
+            self.sessions.open[at].ws.update(cx, |ws, cx| {
                 ws.facts.set_config(config);
                 cx.notify();
             });
         }
-        let key = self.open[at].key;
+        let key = self.sessions.open[at].key;
         self.withdraw(key, cx);
         // The session just left may be waiting on you, and no one is looking.
         self.announce_waiting(cx);
-        if let Some(link) = self.open[at].ws.read(cx).link().cloned() {
-            let weak = self.open[at].ws.downgrade();
+        if let Some(link) = self.sessions.open[at].ws.read(cx).link().cloned() {
+            let weak = self.sessions.open[at].ws.downgrade();
             settings::register(&link, weak, cx);
         }
         let _ = window;
@@ -1059,12 +887,12 @@ impl Shell {
     }
 
     fn sync_looking(&mut self, cx: &mut Context<Self>) {
-        for (at, slot) in self.open.iter().enumerate() {
-            let looking = at == self.front && self.notices.is_active();
+        for (at, slot) in self.sessions.open.iter().enumerate() {
+            let looking = at == self.sessions.front_index() && self.notices.is_active();
             slot.ws.update(cx, |ws, cx| ws.set_looking(looking, cx));
         }
         // The running line follows the session in front.
-        let front = self.front().cloned();
+        let front = self.sessions.front().cloned();
         self.line
             .update(cx, |line, cx| line.follow(front.clone(), cx));
         self.mark
@@ -1102,7 +930,7 @@ impl Shell {
     /// open (a folder is asked for then).
     #[must_use]
     pub fn new_session_folder(&self, _cx: &App) -> Option<PathBuf> {
-        let front = self.open.get(self.front).map(|slot| slot.group);
+        let front = self.sessions.in_front().map(|slot| slot.group);
         self.lists.new_session_folder(front)
     }
 
@@ -1110,7 +938,7 @@ impl Shell {
     /// worktree's, else its workspace's (the one the sidebar's header shows).
     #[must_use]
     pub fn front_branch(&self) -> Option<String> {
-        let slot = self.open.get(self.front)?;
+        let slot = self.sessions.in_front()?;
         match &slot.tree {
             Some(tree) => tree.branch.clone(),
             None => self.lists.groups.get(slot.group)?.branch.clone(),
@@ -1135,7 +963,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         self.close_float(cx);
-        if let Some(at) = self.slot_of_id(id, cx) {
+        if let Some(at) = self.sessions.of_id(id, cx) {
             self.switch_to(at, window, cx);
             if let Some(find) = find {
                 self.reveal(at, &find, cx);
@@ -1148,7 +976,7 @@ impl Shell {
         let id = id.to_string();
         // On its way already (a double click, a second press of the same
         // key): it comes to the front when it is there.
-        if self.starting.contains(&Starting::Saved(id.clone())) {
+        if self.sessions.is_starting(&Starting::Saved(id.clone())) {
             return;
         }
         // The folder it was saved in: a listed session says so (a session in a
@@ -1174,7 +1002,7 @@ impl Shell {
             self.start(path, marker, Some(Resume { id, find }), place, window, cx);
             return;
         }
-        self.starting.insert(Starting::Saved(id.clone()));
+        self.sessions.begin_start(Starting::Saved(id.clone()));
         let memory = Arc::clone(&env.memory);
         let wanted = id.clone();
         let meta = env
@@ -1183,7 +1011,7 @@ impl Shell {
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Some(meta)) = meta.await else {
                 let _ = this.update(cx, |shell, _| {
-                    shell.starting.remove(&Starting::Saved(id));
+                    shell.sessions.end_start(&Starting::Saved(id));
                 });
                 return;
             };
@@ -1197,7 +1025,7 @@ impl Shell {
                 };
                 let marker = Starting::Saved(id.clone());
                 // Counted already, above, while the folder was being found.
-                shell.starting.remove(&marker);
+                shell.sessions.end_start(&marker);
                 shell.start(path, marker, Some(Resume { id, find }), place, window, cx);
             });
         })
@@ -1224,7 +1052,7 @@ impl Shell {
             return;
         };
         // One agent at a time for each thing asked for.
-        if !self.starting.insert(marker.clone()) {
+        if !self.sessions.begin_start(marker.clone()) {
             return;
         }
         let fleet = env.fleet.clone();
@@ -1232,7 +1060,7 @@ impl Shell {
         // The workspace may be closed while this agent is on its way: the
         // folder's close count tells (see [`closing`]).
         let key = directory::resolve(&path);
-        let closes = self.closes_of(&key);
+        let closes = self.sessions.closes_of(&key);
         let started = env
             .bridge
             .run(async move { trees::launch(fleet, workspace, place).await });
@@ -1243,10 +1071,10 @@ impl Shell {
                 Err(failed) => return start_failed(&this, &marker, failed.to_string(), cx),
             };
             let _ = this.update_in(cx, |shell, window, cx| {
-                shell.starting.remove(&marker);
-                let carry = shell.carries.remove(&marker);
+                shell.sessions.end_start(&marker);
+                let carry = shell.sessions.take_carry(&marker);
                 let front = shell.front_to_keep(carry.as_ref(), cx);
-                if shell.closes_of(&key) == closes {
+                if shell.sessions.closes_of(&key) == closes {
                     if let Some(ws) = shell.adopt_started(started, path, resume, window, cx) {
                         if let Some(note) = note {
                             ws.update(cx, |ws, cx| ws.notice(note, cx));
@@ -1384,14 +1212,17 @@ impl Shell {
         let Some(env) = self.env.clone() else {
             return;
         };
-        let (Some(id), find) = (self.open[at].ws.read(cx).current.clone(), find.to_string()) else {
+        let (Some(id), find) = (
+            self.sessions.open[at].ws.read(cx).current.clone(),
+            find.to_string(),
+        ) else {
             return;
         };
         let memory = Arc::clone(&env.memory);
         let loaded = env
             .bridge
             .run(async move { memory.load_transcript(&id).await.ok() });
-        let ws = self.open[at].ws.downgrade();
+        let ws = self.sessions.open[at].ws.downgrade();
         cx.spawn(async move |_, cx| {
             if let Ok(Some(messages)) = loaded.await {
                 if let Some(turn) = turn_holding(&messages, &find) {
@@ -1423,7 +1254,11 @@ impl Shell {
     pub fn open_workspace(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let group = self.lists.group_index(&path, self.env.as_ref());
         self.refresh_groups(cx);
-        let there = self.open.iter().position(|slot| slot.group == group);
+        let there = self
+            .sessions
+            .open
+            .iter()
+            .position(|slot| slot.group == group);
         match there {
             Some(at) => self.switch_to(at, window, cx),
             None => self.new_session(path, window, cx),
@@ -1432,7 +1267,7 @@ impl Shell {
     }
 
     fn say(&mut self, text: &str, cx: &mut Context<Self>) {
-        if let Some(front) = self.front().cloned() {
+        if let Some(front) = self.sessions.front().cloned() {
             front.update(cx, |ws, cx| ws.notice(text.to_string(), cx));
         }
     }
@@ -1480,7 +1315,7 @@ impl Shell {
             // the key: it takes it once this update is over (it asks the
             // window whether a close waits, which this update holds).
             Act::CloseTop => {
-                let Some(front) = self.front().cloned() else {
+                let Some(front) = self.sessions.front().cloned() else {
                     return false;
                 };
                 window.defer(cx, move |window, cx| {
@@ -1508,7 +1343,7 @@ impl Shell {
             }
             Act::TextSize(step) => self.step_text(step, window, cx),
             other => {
-                let Some(front) = self.front().cloned() else {
+                let Some(front) = self.sessions.front().cloned() else {
                     return false;
                 };
                 front.update(cx, |ws, cx| ws.run(other, window, cx));
@@ -1527,7 +1362,7 @@ impl Shell {
 
     /// The keys of the open sessions, in the window's order.
     fn open_keys(&self) -> Vec<u64> {
-        self.open.iter().map(|slot| slot.key).collect()
+        self.sessions.open.iter().map(|slot| slot.key).collect()
     }
 
     /// The places of the open sessions in the order they were last in front.
@@ -1536,7 +1371,7 @@ impl Shell {
         self.history
             .keys(&self.open_keys())
             .into_iter()
-            .filter_map(|key| self.slot_of_key(key))
+            .filter_map(|key| self.sessions.of_key(key))
             .collect()
     }
 
@@ -1548,7 +1383,7 @@ impl Shell {
         let Some(key) = self.history.step(by, &self.open_keys()) else {
             return;
         };
-        if let Some(slot) = self.slot_of_key(key) {
+        if let Some(slot) = self.sessions.of_key(key) {
             self.switch_to(slot, window, cx);
         }
         cx.notify();
@@ -1560,7 +1395,7 @@ impl Shell {
         if !self.history.end() {
             return;
         }
-        if let Some(key) = self.open.get(self.front).map(|slot| slot.key) {
+        if let Some(key) = self.sessions.in_front().map(|slot| slot.key) {
             self.history.touch(key);
         }
         cx.notify();
@@ -1572,7 +1407,7 @@ impl Shell {
         self.end_cycle(cx);
         self.close_menu(cx);
         let reached = self.history.walk(way, &self.open_keys());
-        match reached.and_then(|key| self.slot_of_key(key)) {
+        match reached.and_then(|key| self.sessions.of_key(key)) {
             Some(at) => self.switch_to(at, window, cx),
             None => cx.notify(),
         }
@@ -1605,7 +1440,7 @@ impl Shell {
                 add(&tree.folder, Some(&group.path));
             }
         }
-        for slot in &self.open {
+        for slot in &self.sessions.open {
             if let (Some(tree), Some(group)) = (&slot.tree, self.lists.groups.get(slot.group)) {
                 add(&tree.folder, Some(&group.path));
             }
@@ -1628,7 +1463,7 @@ impl Shell {
     /// worktree's, else its workspace's, in the spelling the list keeps).
     #[must_use]
     pub fn git_folder_of(&self, at: usize) -> Option<PathBuf> {
-        let slot = self.open.get(at)?;
+        let slot = self.sessions.open.get(at)?;
         slot.tree.as_ref().map_or_else(
             || {
                 self.lists
@@ -1677,6 +1512,7 @@ impl Shell {
     /// the folder it names may be spelled otherwise than the sidebar's.
     pub fn refresh_git_of_session(&mut self, session: gpui_kit::EntityId, cx: &mut Context<Self>) {
         if let Some(at) = self
+            .sessions
             .open
             .iter()
             .position(|slot| slot.ws.entity_id() == session)
@@ -1816,7 +1652,11 @@ impl Shell {
         branch: Option<String>,
         cx: &mut Context<Self>,
     ) {
-        let open = self.open.iter_mut().filter_map(|slot| slot.tree.as_mut());
+        let open = self
+            .sessions
+            .open
+            .iter_mut()
+            .filter_map(|slot| slot.tree.as_mut());
         if self.lists.set_tree_branch(open, folder, branch) {
             cx.notify();
         }
@@ -1828,7 +1668,11 @@ impl Shell {
         let Some(env) = self.env.clone() else {
             return;
         };
-        let open = self.open.iter().filter_map(|slot| slot.tree.as_ref());
+        let open = self
+            .sessions
+            .open
+            .iter()
+            .filter_map(|slot| slot.tree.as_ref());
         self.lists.refresh_branches(open, &env, cx);
     }
 
@@ -1850,7 +1694,10 @@ impl Shell {
     /// The palette's Pin and Unpin: the session in front, or, with nothing
     /// saved yet, the SDK's words to send a message first.
     pub fn pin_front(&mut self, pinned: bool, cx: &mut Context<Self>) {
-        let id = self.front().and_then(|ws| ws.read(cx).current.clone());
+        let id = self
+            .sessions
+            .front()
+            .and_then(|ws| ws.read(cx).current.clone());
         match id {
             Some(id) => self.pin_session(&id, pinned, cx),
             None => self.say(agent::present::PIN_NOTHING_SAVED, cx),
@@ -1860,7 +1707,7 @@ impl Shell {
     /// Hand each open session whether it is pinned, as the lists say now:
     /// what its palette offers (Pin, Unpin, or nothing before it is saved).
     pub(super) fn share_pins(&self, cx: &mut Context<Self>) {
-        for slot in &self.open {
+        for slot in &self.sessions.open {
             let id = slot.ws.read(cx).current.clone();
             let pinned = id.and_then(|id| self.lists.pin_state(&id));
             slot.ws.update(cx, |ws, cx| ws.set_pinned(pinned, cx));
@@ -1895,7 +1742,7 @@ impl Shell {
         let Ok(model) = landed.answer else {
             return;
         };
-        for slot in &self.open {
+        for slot in &self.sessions.open {
             let same = slot
                 .ws
                 .read(cx)
@@ -1956,7 +1803,7 @@ impl Shell {
         let Some(path) = self.env.as_ref().and_then(|env| env.state_path.clone()) else {
             return;
         };
-        let front = self.front().map(|ws| ws.read(cx));
+        let front = self.sessions.front().map(|ws| ws.read(cx));
         let pane_width = front.map(Workspace::pane_width).or(self.kept.pane_width);
         let (pane_open, pane_tab) = front.map_or((self.kept.pane_open, self.kept.pane_tab), |ws| {
             (ws.pane_open(), ws.pane_tab())
@@ -2041,8 +1888,8 @@ fn start_failed(
     cx: &mut gpui_kit::AsyncApp,
 ) {
     let _ = this.update(cx, |shell, cx| {
-        shell.starting.remove(marker);
-        shell.carries.remove(marker);
+        shell.sessions.end_start(marker);
+        shell.sessions.take_carry(marker);
         shell.say(&why, cx);
     });
 }
@@ -2114,7 +1961,7 @@ impl Render for Shell {
         // A sheet has the keyboard: the session in front takes it back when
         // the sheet is gone.
         let refocus = self.sheet.is_none() && std::mem::take(&mut self.refocus);
-        if let Some(front) = self.front().cloned() {
+        if let Some(front) = self.sessions.front().cloned() {
             // What its welcome's setup row says of where it is, read here
             // because the session cannot read the others while it draws.
             let setup = self.setup();
@@ -2135,7 +1982,7 @@ impl Render for Shell {
         // Nothing has the keyboard (the last workspace closed with it): a key,
         // or a button that asks for what a key does, would be heard by the
         // window's root alone, never by the shell under it.
-        if window.focused(cx).is_none() || (stranded && self.front().is_none()) {
+        if window.focused(cx).is_none() || (stranded && self.sessions.front().is_none()) {
             window.focus(&self.keys, cx);
         }
         let sidebar = self
@@ -2149,7 +1996,7 @@ impl Render for Shell {
             .float_open()
             .then(|| sidebar::floating(self, window, cx));
         let strip = strip::render(self, window, cx);
-        let front = self.front().cloned();
+        let front = self.sessions.front().cloned();
         // The running line over the strip's rule, across the centre column
         // only: the sidebar's edge to the pane's, or the whole width where the
         // pane is the column. The last child of the column, so it is painted

@@ -249,6 +249,15 @@ impl SessionLists {
         pinning::pin_state(&self.groups, id)
     }
 
+    /// The name of the saved session `id`, archived or not: what its row says.
+    pub(super) fn title_of_saved(&self, id: &str) -> Option<String> {
+        self.groups
+            .iter()
+            .flat_map(|group| group.saved.iter().chain(&group.archived))
+            .find(|row| row.id == id)
+            .map(|row| row.title.clone())
+    }
+
     /// Whether the session `id` is in one of the lists the window has read.
     pub(super) fn is_listed(&self, id: &str) -> bool {
         self.groups

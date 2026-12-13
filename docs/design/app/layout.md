@@ -632,7 +632,7 @@ by default.
     worktree is the unit, not the session**: another session in it, saved and
     not archived
     (`used_elsewhere`, asked of the memory capability, not of the sidebar's
-    fifty rows) or open in the window (`Shell::open_trees`, saved or not: after
+    fifty rows) or open in the window (`OpenSessions::trees`, saved or not: after
     `/clear` the agent is still in it), keeps it where it is whatever it holds,
     nothing is asked, and the notice says so (`The worktree stays: another
     session still works in it.`). Otherwise, archiving or deleting a session

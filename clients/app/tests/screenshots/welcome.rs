@@ -368,8 +368,9 @@ pub(crate) fn choosing_another_workspace_moves_the_empty_session(mut cx: Headles
         |cx| {
             cx.update(|cx| {
                 let shell = rig.shell.read(cx);
-                shell.open_count() == 1
+                shell.sessions().count() == 1
                     && shell
+                        .sessions()
                         .front()
                         .is_some_and(|ws| ws.read(cx).folder() == other.as_path())
             })
@@ -377,7 +378,7 @@ pub(crate) fn choosing_another_workspace_moves_the_empty_session(mut cx: Headles
     );
     cx.update(|cx| {
         let shell = rig.shell.read(cx);
-        let front = shell.front().unwrap().read(cx);
+        let front = shell.sessions().front().unwrap().read(cx);
         assert_eq!(
             front.draft(cx),
             "fix the strip",
@@ -385,7 +386,7 @@ pub(crate) fn choosing_another_workspace_moves_the_empty_session(mut cx: Headles
         );
         assert!(front.is_empty() && front.current.is_none());
         assert_eq!(
-            shell.open_count(),
+            shell.sessions().count(),
             1,
             "the empty session left behind is closed"
         );
@@ -403,15 +404,23 @@ pub(crate) fn choosing_another_workspace_moves_the_empty_session(mut cx: Headles
         |cx| {
             cx.update(|cx| {
                 let shell = rig.shell.read(cx);
-                shell.open_count() == 1
+                shell.sessions().count() == 1
                     && shell
+                        .sessions()
                         .front()
                         .is_some_and(|ws| ws.read(cx).folder() == fx.repo.as_path())
             })
         },
     );
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).front().unwrap().read(cx).draft(cx)),
+        cx.update(|cx| rig
+            .shell
+            .read(cx)
+            .sessions()
+            .front()
+            .unwrap()
+            .read(cx)
+            .draft(cx)),
         "fix the strip"
     );
 }
@@ -437,6 +446,7 @@ pub(crate) fn ticking_new_worktree_moves_the_session_into_one_and_back(mut cx: H
         cx.update(|cx| {
             let shell = rig.shell.read(cx);
             shell
+                .sessions()
                 .front()
                 .is_some_and(|ws| agent::worktree::of_cwd(ws.read(cx).folder()).is_some())
         })
@@ -444,12 +454,19 @@ pub(crate) fn ticking_new_worktree_moves_the_session_into_one_and_back(mut cx: H
     assert!(!in_tree(&mut cx, &rig));
     click(&mut cx, handle, "setup-worktree");
     wait_for(&mut cx, handle, "the session in a worktree", |cx| {
-        in_tree(cx, &rig) && cx.update(|cx| rig.shell.read(cx).open_count()) == 1
+        in_tree(cx, &rig) && cx.update(|cx| rig.shell.read(cx).sessions().count()) == 1
     });
     let trees = agent::worktree::list(&fx.repo);
     assert_eq!(trees.len(), 1, "{trees:?}");
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).front().unwrap().read(cx).draft(cx)),
+        cx.update(|cx| rig
+            .shell
+            .read(cx)
+            .sessions()
+            .front()
+            .unwrap()
+            .read(cx)
+            .draft(cx)),
         "wrap the chips",
         "what was typed went along"
     );
@@ -465,10 +482,17 @@ pub(crate) fn ticking_new_worktree_moves_the_session_into_one_and_back(mut cx: H
 
     click(&mut cx, handle, "setup-worktree");
     wait_for(&mut cx, handle, "the session in the folder again", |cx| {
-        !in_tree(cx, &rig) && cx.update(|cx| rig.shell.read(cx).open_count()) == 1
+        !in_tree(cx, &rig) && cx.update(|cx| rig.shell.read(cx).sessions().count()) == 1
     });
     assert_eq!(
-        cx.update(|cx| rig.shell.read(cx).front().unwrap().read(cx).draft(cx)),
+        cx.update(|cx| rig
+            .shell
+            .read(cx)
+            .sessions()
+            .front()
+            .unwrap()
+            .read(cx)
+            .draft(cx)),
         "wrap the chips"
     );
     // Closing the empty worktree session abandoned its clean worktree, and
@@ -499,7 +523,7 @@ pub(crate) fn outside_a_repository_the_box_is_disabled(mut cx: HeadlessAppContex
     std::thread::sleep(Duration::from_millis(300));
     cx.settle();
     render(&mut cx, handle);
-    assert_eq!(cx.update(|cx| rig.shell.read(cx).open_count()), 1);
+    assert_eq!(cx.update(|cx| rig.shell.read(cx).sessions().count()), 1);
     assert!(!fx.repo.join(".lulu").exists(), "no worktree was made");
 }
 
@@ -536,8 +560,8 @@ fn sessions_open(
 ) -> Vec<(PathBuf, String)> {
     cx.update(|cx| {
         let shell = rig.shell.read(cx);
-        (0..shell.open_count())
-            .filter_map(|at| shell.session(at))
+        (0..shell.sessions().count())
+            .filter_map(|at| shell.sessions().session(at))
             .map(|ws| (ws.read(cx).folder().to_path_buf(), ws.read(cx).draft(cx)))
             .collect()
     })
@@ -553,6 +577,7 @@ fn wait_in(
         cx.update(|cx| {
             rig.shell
                 .read(cx)
+                .sessions()
                 .front()
                 .is_some_and(|ws| ws.read(cx).folder() == folder)
         })
@@ -642,16 +667,16 @@ pub(crate) fn a_session_used_while_the_start_is_pending_is_left_as_it_is(
         rig.sessions[0].update(cx, |ws, cx| ws.begin_turn("hello", cx));
     });
     wait_for(&mut cx, handle, "the new session", |cx| {
-        cx.update(|cx| rig.shell.read(cx).open_count()) == 2
+        cx.update(|cx| rig.shell.read(cx).sessions().count()) == 2
     });
     cx.update(|cx| {
         let shell = rig.shell.read(cx);
         assert_eq!(
-            shell.front(),
+            shell.sessions().front(),
             Some(&rig.sessions[0]),
             "the person's session keeps the front"
         );
-        let new = shell.session(1).unwrap().read(cx);
+        let new = shell.sessions().session(1).unwrap().read(cx);
         assert!(new.folder() == other.as_path() && new.is_empty());
         assert_eq!(new.draft(cx), "", "nothing was taken from the used one");
     });
@@ -682,6 +707,7 @@ pub(crate) fn one_move_is_on_its_way_at_a_time(mut cx: HeadlessAppContext) {
         cx.update(|cx| {
             rig.shell
                 .read(cx)
+                .sessions()
                 .front()
                 .is_some_and(|ws| agent::worktree::of_cwd(ws.read(cx).folder()).is_some())
         })
@@ -698,6 +724,7 @@ pub(crate) fn one_move_is_on_its_way_at_a_time(mut cx: HeadlessAppContext) {
         cx.update(|cx| {
             rig.shell
                 .read(cx)
+                .sessions()
                 .front()
                 .is_some_and(|ws| ws.read(cx).draft(cx).is_empty())
         })
@@ -731,7 +758,7 @@ pub(crate) fn an_empty_session_with_a_draft_is_not_reused(mut cx: HeadlessAppCon
         sessions_open(cx, &rig)
             .iter()
             .any(|(_, draft)| draft == "mine")
-            && cx.update(|cx| rig.shell.read(cx).open_count()) == 2
+            && cx.update(|cx| rig.shell.read(cx).sessions().count()) == 2
     });
     let mut drafts: Vec<String> = sessions_open(&mut cx, &rig)
         .into_iter()

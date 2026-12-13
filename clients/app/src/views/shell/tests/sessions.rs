@@ -12,8 +12,11 @@ const THREE: [(usize, Option<&str>); 3] = [(0, None), (0, None), (0, None)];
 #[gpui::test]
 fn adopting_three_sessions_puts_the_last_in_front(cx: &mut TestAppContext) {
     let opened = window_of(cx, &[&[]], &THREE);
-    assert_eq!(opened.read(cx, |shell, _| shell.open_count()), 3);
-    assert_eq!(opened.read(cx, |shell, _| shell.front_index()), 2);
+    assert_eq!(opened.read(cx, |shell, _| shell.sessions().count()), 3);
+    assert_eq!(
+        opened.read(cx, |shell, _| shell.sessions().front_index()),
+        2
+    );
     assert_eq!(opened.front(cx), Some(2));
     assert_eq!(
         opened.read(cx, |shell, _| shell.recent_slots()),
