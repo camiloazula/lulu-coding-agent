@@ -193,7 +193,8 @@ What the app adds is running several at once:
 - **A session's row** (`views/shell/rows.rs`, `views/sidebar.rs`) is the
   same for an open session and a saved one. Its menu is the window's
   `RowMenus` (`views/shell/row_menu.rs`: the row it is for, where it opens,
-  the item the keyboard is on) drawn over the window; its keys are taken while
+  the item the keyboard is on) drawn over the window
+  (`views/shell/menu_layer.rs`); its keys are taken while
   it is up. Rename is a field in the row
   (`InputState`), saved with `agent::title::set` over the memory capability
   (the row says it at once, the lists are read again after) and left with `esc`
@@ -202,10 +203,11 @@ What the app adds is running several at once:
   search field enter them: its field's indent and move-down actions are taken
   first), so `F2` on it renames, `⌘⌫` asks to delete and `⌘.` opens its menu,
   which hangs from the row's `…` (the sidebar records each row's bounds while
-  it draws). Delete asks on the Close ask's card (`Closing::Delete`), refuses with
+  it draws; the selection, the edited title, the handles, their order, the
+  bounds and the hovered row are the window's `Rows`). Delete asks on the Close ask's card (`Closing::Delete`), refuses with
   `present::session_in_use` while the session's turn runs or waits, stops an
   open session's agent first, and then calls `delete_session`; a close key
-  never answers it. The pointer on a row is `Shell::hovered_row`, not a hover
+  never answers it. The pointer on a row is `Rows::is_hovered`, not a hover
   style: the actions replace the slot's content by being drawn instead of it. A key that
   reaches the window from a sidebar row (`⌘W`) is handed to the session after
   the window's update ends.

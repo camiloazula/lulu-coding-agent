@@ -60,7 +60,7 @@ fn drawn(opened: &Opened, cx: &mut TestAppContext) -> Vec<String> {
 }
 
 fn selected(opened: &Opened, cx: &mut TestAppContext) -> Vec<String> {
-    opened.read(cx, |shell, _| shell.selection().ids().to_vec())
+    opened.read(cx, |shell, _| shell.rows().selection().ids().to_vec())
 }
 
 #[gpui::test]
@@ -227,7 +227,7 @@ fn rename_begins_in_the_row_and_ends_on_enter_or_blur(cx: &mut TestAppContext) {
     let opened = window_of(cx, &[&SAVED], &[(0, None)]);
     let renaming = |cx: &mut TestAppContext| {
         opened.read(cx, |shell, cx| {
-            shell.renaming().map(|edit| {
+            shell.rows().renaming().map(|edit| {
                 (
                     edit.id().to_string(),
                     edit.in_strip(),
@@ -248,7 +248,7 @@ fn rename_begins_in_the_row_and_ends_on_enter_or_blur(cx: &mut TestAppContext) {
     assert!(!opened.read(cx, |shell, _| shell.groups()[0].collapsed));
     // `⏎` saves the words: the row says them at once.
     opened.update(cx, |shell, window, cx| {
-        let input = shell.renaming().unwrap().input.clone();
+        let input = shell.rows().renaming().unwrap().input.clone();
         input.update(cx, |state, cx| state.set_value("Third", window, cx));
         shell.finish_rename(true, window, cx);
     });
@@ -258,7 +258,7 @@ fn rename_begins_in_the_row_and_ends_on_enter_or_blur(cx: &mut TestAppContext) {
         Some("Third".to_string())
     );
     assert_eq!(
-        opened.read(cx, |shell, _| shell.focus_row.clone()),
+        opened.read(cx, |shell, _| shell.rows.focus_next().cloned()),
         None,
         "taken by the frame"
     );
@@ -282,7 +282,7 @@ fn rename_begins_in_the_row_and_ends_on_enter_or_blur(cx: &mut TestAppContext) {
     });
     let emit = |event: InputEvent, cx: &mut TestAppContext| {
         opened.update(cx, |shell, window, cx| {
-            let input = shell.renaming().unwrap().input.clone();
+            let input = shell.rows().renaming().unwrap().input.clone();
             input.update(cx, |state, cx| {
                 state.set_value("Won", window, cx);
                 cx.emit(event);
@@ -326,12 +326,12 @@ fn the_row_focus_follows_the_rows_drawn(cx: &mut TestAppContext) {
     let keys = |cx: &mut TestAppContext| {
         opened.update(cx, |shell, window, cx| {
             shell.sync_row_focus(window, cx);
-            let mut held: Vec<String> = shell.row_focus.keys().cloned().collect();
+            let mut held: Vec<String> = shell.rows.handles().cloned().collect();
             held.sort();
-            let mut order = shell.row_order.clone();
+            let mut order = shell.rows.order().to_vec();
             order.sort();
             assert_eq!(held, order, "a handle for each stop, and no other");
-            shell.row_order.clone()
+            shell.rows.order().to_vec()
         })
     };
     assert_eq!(

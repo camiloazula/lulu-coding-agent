@@ -93,6 +93,7 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
         .is_none_or(|ws| ws.read(cx).column_width(viewport) >= ROOMY);
     let front_id = front.as_ref().and_then(|ws| ws.read(cx).current.clone());
     let editing = shell
+        .rows()
         .renaming()
         .filter(|renaming| renaming.in_strip() && front_id.as_deref() == Some(renaming.id()));
     let pane_open = front.as_ref().is_some_and(|ws| ws.read(cx).pane_open());
@@ -351,7 +352,7 @@ fn title_button(
     let (raised, text) = (t.raised, t.text);
     let bounds = {
         // Where the title is laid out, for the menu to hang from.
-        let map = shell.row_bounds();
+        let map = shell.rows().bounds();
         gpui_kit::canvas(
             move |title, _, _| {
                 map.borrow_mut().insert(STRIP_TITLE.to_string(), title);
@@ -450,7 +451,7 @@ fn project_chip(
     let (raised, muted, text) = (t.raised, t.muted, t.text);
     let bounds = {
         // Where the chip is laid out, for the menu to hang from.
-        let map = shell.row_bounds();
+        let map = shell.rows().bounds();
         gpui_kit::canvas(
             move |chip, _, _| {
                 map.borrow_mut().insert(STRIP_PROJECT.to_string(), chip);

@@ -334,7 +334,6 @@ expect-min_ident_chars	clients/app/src/views/shell/announce.rs	3
 expect-min_ident_chars	clients/app/src/views/shell/closing.rs	2
 expect-min_ident_chars	clients/app/src/views/shell/project.rs	9
 expect-min_ident_chars	clients/app/src/views/shell/recent.rs	1
-expect-min_ident_chars	clients/app/src/views/shell/rows.rs	2
 expect-min_ident_chars	clients/app/src/views/shell/sheet.rs	2
 expect-min_ident_chars	clients/app/src/views/sidebar.rs	36
 expect-min_ident_chars	clients/app/src/views/slash_menu.rs	2
@@ -1109,7 +1108,7 @@ wide-struct	clients/app/src/theme.rs:Tokens	29
 wide-struct	clients/app/src/views/composer.rs:Composer	21
 wide-struct	clients/app/src/views/mod.rs:Workspace	41
 wide-struct	clients/app/src/views/pane/mod.rs:Pane	39
-wide-struct	clients/app/src/views/shell.rs:Shell	46
+wide-struct	clients/app/src/views/shell.rs:Shell	40
 wide-struct	clients/app/src/views/trace/geometry.rs:Metrics	30
 wide-struct	clients/app/src/views/trace/mod.rs:TraceState	33
 wide-struct	clients/app/src/views/transcript.rs:Paint	22

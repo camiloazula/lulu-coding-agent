@@ -23,31 +23,23 @@ use std::sync::Arc;
 
 use agent::capabilities_core::tidy_title;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::{h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, point, px, AnyElement, App, AppContext as _, Bounds, BoxShadow, ClipboardItem, Context,
-    Entity, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point,
-    SharedString, Size, StatefulInteractiveElement as _, Styled as _, Subscription,
-    TestSupportExt as _, Window,
+    point, px, App, AppContext as _, Bounds, ClipboardItem, Context, Entity, FocusHandle, Pixels,
+    Point, Subscription, Window,
 };
 
 use super::closing::{in_use_stay, sessions, Ask, Closing};
-use super::row_menu::{
-    items, menu_height, menu_width, Chip, Item, Menu, Step, Target, PADDING, SWITCH_AFTER_FIRST,
-};
-use super::selecting::{delete_body, deleted_words, Picked};
+use super::row_menu::{Chip, Item, Menu, Step, Target, SWITCH_AFTER_FIRST};
+use super::selecting::{delete_body, deleted_words, Pickable, Picked, Selection};
 use super::trees::{self, Departure, Removal};
 use super::{Shell, Sidebar};
 use crate::directory::{ArchivedRow, Entry, View};
-use crate::icons::Chrome;
 use crate::sessions;
-use crate::theme::{space, tokens, Slot, TextSize, Tokens, Type as _};
 
 /// How far the `…` button's right edge is inside its row's.
 const BUTTON_EDGE: f32 = 4.;
 /// The room the window keeps at its edges.
-const EDGE: f32 = 8.;
+pub(super) const EDGE: f32 = 8.;
 
 /// A title being edited in its row.
 pub(in crate::views) struct Renaming {
@@ -83,6 +75,161 @@ pub(in crate::views) struct RowFocus {
     pub(in crate::views) handle: FocusHandle,
     _in: Subscription,
     _out: Subscription,
+}
+
+/// The sidebar's rows (`app.md` §7): which are selected, the title edited in
+/// one, the handle each row's keys act on, the order the keyboard moves
+/// along, where each was laid out, and the one under the pointer.
+#[derive(Default)]
+pub struct Rows {
+    /// The sessions selected in the sidebar (see [`super::selecting`]).
+    selection: Selection,
+    /// The title being edited in its row.
+    renaming: Option<Renaming>,
+    /// What a row's keys act on: a handle for each row, by its session's id
+    /// (`open-n` for an open session that is not saved).
+    focus: HashMap<String, RowFocus>,
+    /// The row that takes the keyboard at the next frame.
+    focus_next: Option<String>,
+    /// The rows drawn, in order, by their keys: what `↑` and `↓` move along.
+    order: Vec<String>,
+    /// Where each row was last laid out, by the row's key: the menu hangs from
+    /// its `…` button, which is at the row's right. Written while the sidebar
+    /// is drawn.
+    bounds: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
+    /// The row the pointer is on (its key, as [`row_key`] says): its meta
+    /// gives way to its actions.
+    hovered: Option<String>,
+}
+
+/// Where the keyboard went when it moved past the rows drawn.
+enum Past {
+    /// Before the first row: the search field.
+    Top,
+    /// After the last row: the composer.
+    Bottom,
+}
+
+impl Rows {
+    /// The sessions selected in the sidebar.
+    #[must_use]
+    pub const fn selection(&self) -> &Selection {
+        &self.selection
+    }
+
+    /// The title being edited, while one is.
+    pub(in crate::views) fn renaming(&self) -> Option<&Renaming> {
+        self.renaming.as_ref()
+    }
+
+    /// Where the rows are laid out, for the sidebar to write.
+    pub(in crate::views) fn bounds(&self) -> Rc<RefCell<HashMap<String, Bounds<Pixels>>>> {
+        Rc::clone(&self.bounds)
+    }
+
+    /// The rows drawn, in order, by their keys.
+    #[cfg(test)]
+    pub(super) fn order(&self) -> &[String] {
+        &self.order
+    }
+
+    /// The keys of the rows that have a handle.
+    #[cfg(test)]
+    pub(super) fn handles(&self) -> impl Iterator<Item = &String> {
+        self.focus.keys()
+    }
+
+    /// The row that takes the keyboard at the next frame.
+    #[cfg(test)]
+    pub(super) const fn focus_next(&self) -> Option<&String> {
+        self.focus_next.as_ref()
+    }
+
+    /// The handle of the row `key`, once it has been drawn.
+    pub(in crate::views) fn row_handle(&self, key: &str) -> Option<&FocusHandle> {
+        self.focus.get(key).map(|focus| &focus.handle)
+    }
+
+    /// Whether the keyboard is on a row, or on a title edited in its row.
+    fn has_keyboard(&self, window: &Window, cx: &App) -> bool {
+        self.focus.values().any(|row| row.handle.is_focused(window))
+            || self.renaming.as_ref().is_some_and(|renaming| {
+                !renaming.in_strip
+                    && gpui_kit::Focusable::focus_handle(renaming.input.read(cx), cx)
+                        .is_focused(window)
+            })
+    }
+
+    /// The pointer is on the row `key`, or has left it; whether that changed
+    /// the row under it.
+    fn hover(&mut self, key: &str, on: bool) -> bool {
+        let was = self.hovered.as_deref() == Some(key);
+        if on && !was {
+            self.hovered = Some(key.to_string());
+            true
+        } else if !on && was {
+            self.hovered = None;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Whether the pointer is on the row `key`.
+    pub(in crate::views) fn is_hovered(&self, key: &str) -> bool {
+        self.hovered.as_deref() == Some(key)
+    }
+
+    /// The keyboard goes to the row of the saved session `id` at the next
+    /// frame.
+    fn focus_session_row(&mut self, id: &str) {
+        self.focus_next = Some(id.to_string());
+    }
+
+    /// The keyboard goes to the first row.
+    fn enter(&self, window: &mut Window, cx: &mut App) {
+        if let Some(focus) = self.order.first().and_then(|row| self.focus.get(row)) {
+            window.focus(&focus.handle, cx);
+        }
+    }
+
+    /// `esc` on a row: the selection goes first; whether there was one.
+    fn escape(&mut self) -> bool {
+        self.selection.clear()
+    }
+
+    /// The keyboard moves from the row `key` to the one `by` places after it
+    /// (before, when negative), among the rows drawn; where it went instead
+    /// when that is past them.
+    fn move_focus(&self, key: &str, by: isize, window: &mut Window, cx: &mut App) -> Option<Past> {
+        let at = self.order.iter().position(|row| row == key)?;
+        // Before the first row is the search field; after the last, the
+        // composer.
+        if at == 0 && by < 0 {
+            return Some(Past::Top);
+        }
+        if at + 1 == self.order.len() && by > 0 {
+            return Some(Past::Bottom);
+        }
+        let to = at
+            .saturating_add_signed(by)
+            .min(self.order.len().saturating_sub(1));
+        if let Some(focus) = self.order.get(to).and_then(|row| self.focus.get(row)) {
+            window.focus(&focus.handle, cx);
+        }
+        None
+    }
+
+    /// The edit of a title ends, unsaved, when it is of one of `ids`.
+    pub(super) fn drop_rename_of(&mut self, ids: &[String]) {
+        if self
+            .renaming
+            .as_ref()
+            .is_some_and(|renaming| ids.contains(&renaming.id))
+        {
+            self.renaming = None;
+        }
+    }
 }
 
 /// The key a row's handle is kept under: its session's id, or `open-n` for an
@@ -159,9 +306,10 @@ pub(in crate::views) fn archived_key(row: &ArchivedRow) -> String {
 }
 
 impl Shell {
-    /// Where the rows are laid out, for the sidebar to write.
-    pub(in crate::views) fn row_bounds(&self) -> Rc<RefCell<HashMap<String, Bounds<Pixels>>>> {
-        Rc::clone(&self.row_bounds)
+    /// The sidebar's rows.
+    #[must_use]
+    pub const fn rows(&self) -> &Rows {
+        &self.rows
     }
 
     /// The session rows `sidebar` draws, in the order it draws them, with
@@ -215,11 +363,6 @@ impl Shell {
         if let Some(group) = self.groups.get_mut(at) {
             group.collapsed = false;
         }
-    }
-
-    /// The title being edited, while one is.
-    pub(in crate::views) fn renaming(&self) -> Option<&Renaming> {
-        self.renaming.as_ref()
     }
 
     /// The row `entry`, listed under the workspace at `group`, as a menu's
@@ -404,7 +547,7 @@ impl Shell {
     ) {
         let (at, right) = pointer.map_or_else(
             || {
-                self.row_bounds.borrow().get(&key).map_or(
+                self.rows.bounds.borrow().get(&key).map_or(
                     (point(px(EDGE), px(EDGE)), false),
                     |row| {
                         // The strip's title and project chip: the sheet
@@ -657,7 +800,7 @@ impl Shell {
         }) else {
             return;
         };
-        self.renaming = None;
+        self.rows.renaming = None;
         if !in_strip {
             self.unfold_for(id, cx);
         }
@@ -669,7 +812,7 @@ impl Shell {
             state.focus(window, cx);
         });
         let events = cx.subscribe_in(&input, window, Self::on_rename_input);
-        self.renaming = Some(Renaming {
+        self.rows.renaming = Some(Renaming {
             id: id.to_string(),
             original,
             in_strip,
@@ -690,12 +833,13 @@ impl Shell {
         match event {
             InputEvent::PressEnter { .. } => self.finish_rename(true, window, cx),
             InputEvent::Focus => {
-                if let Some(renaming) = self.renaming.as_mut() {
+                if let Some(renaming) = self.rows.renaming.as_mut() {
                     renaming.focused = true;
                 }
             }
             InputEvent::Blur => {
                 if self
+                    .rows
                     .renaming
                     .as_ref()
                     .is_some_and(|renaming| renaming.focused)
@@ -710,10 +854,10 @@ impl Shell {
     /// Leave the edit: save the words when `save`, and give the keyboard back
     /// to the row.
     pub fn finish_rename(&mut self, save: bool, _window: &mut Window, cx: &mut Context<Self>) {
-        let Some(renaming) = self.renaming.take() else {
+        let Some(renaming) = self.rows.renaming.take() else {
             return;
         };
-        self.focus_row = Some(renaming.id.clone());
+        self.rows.focus_next = Some(renaming.id.clone());
         if save {
             let words = renaming.input.read(cx).value().to_string();
             match tidy_title(&words) {
@@ -830,13 +974,7 @@ impl Shell {
             self.say(&agent::present::session_in_use(id), cx);
             return;
         }
-        if self
-            .renaming
-            .as_ref()
-            .is_some_and(|renaming| renaming.id == id)
-        {
-            self.renaming = None;
-        }
+        self.rows.drop_rename_of(&[id.to_string()]);
         self.begin_change(&[id.to_string()]);
         let stops = match self.slot_of_id(id, cx) {
             Some(at) => self.leave_session(at, window, cx),
@@ -941,10 +1079,10 @@ impl Shell {
                     .collect()
             }
         };
-        self.row_focus.retain(|key, _| keys.contains(key));
-        self.row_order.clone_from(&keys);
+        self.rows.focus.retain(|key, _| keys.contains(key));
+        self.rows.order.clone_from(&keys);
         for key in keys {
-            if self.row_focus.contains_key(&key) {
+            if self.rows.focus.contains_key(&key) {
                 continue;
             }
             let handle = cx.focus_handle();
@@ -953,11 +1091,11 @@ impl Shell {
                 _out: cx.on_focus_out(&handle, window, |_, _, _, cx| cx.notify()),
                 handle,
             };
-            self.row_focus.insert(key, focus);
+            self.rows.focus.insert(key, focus);
         }
         // A sheet over the window keeps the keyboard it has.
-        if let Some(key) = self.focus_row.take().filter(|_| self.sheet.is_none()) {
-            if let Some(focus) = self.row_focus.get(&key) {
+        if let Some(key) = self.rows.focus_next.take().filter(|_| self.sheet.is_none()) {
+            if let Some(focus) = self.rows.focus.get(&key) {
                 window.focus(&focus.handle, cx);
             }
         }
@@ -972,40 +1110,16 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(at) = self.row_order.iter().position(|row| row == key) else {
-            return;
-        };
-        // Before the first row is the search field; after the last, the
-        // composer.
-        if at == 0 && by < 0 {
-            self.search.focus(window, cx);
-            return;
-        }
-        if at + 1 == self.row_order.len() && by > 0 {
-            self.leave_rows(cx);
-            return;
-        }
-        let to = at
-            .saturating_add_signed(by)
-            .min(self.row_order.len().saturating_sub(1));
-        if let Some(focus) = self
-            .row_order
-            .get(to)
-            .and_then(|row| self.row_focus.get(row))
-        {
-            window.focus(&focus.handle, cx);
+        match self.rows.move_focus(key, by, window, cx) {
+            Some(Past::Top) => self.search.focus(window, cx),
+            Some(Past::Bottom) => self.leave_rows(cx),
+            None => {}
         }
     }
 
     /// The keyboard goes from the search field to the first row (`⇥` or `↓`).
     pub(in crate::views) fn enter_rows(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(focus) = self
-            .row_order
-            .first()
-            .and_then(|row| self.row_focus.get(row))
-        {
-            window.focus(&focus.handle, cx);
-        }
+        self.rows.enter(window, cx);
     }
 
     /// The keyboard goes back to the session's composer.
@@ -1017,52 +1131,151 @@ impl Shell {
     /// `esc` on a row: the selection goes first, and the keyboard leaves the
     /// rows second.
     pub(in crate::views) fn escape_rows(&mut self, cx: &mut Context<Self>) {
-        if !self.clear_selection(cx) {
+        if self.rows.escape() {
+            cx.notify();
+        } else {
             self.leave_rows(cx);
         }
     }
 
     /// The pointer is on the row `key`, or has left it.
     pub(in crate::views) fn hover_row(&mut self, key: &str, on: bool, cx: &mut Context<Self>) {
-        let was = self.hovered_row.as_deref() == Some(key);
-        if on && !was {
-            self.hovered_row = Some(key.to_string());
-            cx.notify();
-        } else if !on && was {
-            self.hovered_row = None;
+        if self.rows.hover(key, on) {
             cx.notify();
         }
-    }
-
-    /// Whether the pointer is on the row `key`.
-    pub(in crate::views) fn is_hovered(&self, key: &str) -> bool {
-        self.hovered_row.as_deref() == Some(key)
     }
 
     /// The keyboard goes to the row of the saved session `id` at the next
     /// frame: its `enter` renames it, `⌘⌫` asks to delete it.
     pub fn focus_session_row(&mut self, id: &str, cx: &mut Context<Self>) {
-        self.focus_row = Some(id.to_string());
+        self.rows.focus_session_row(id);
         cx.notify();
     }
 
     /// Whether the keyboard is on the row `key` (a test asks).
     #[must_use]
     pub fn row_is_focused(&self, key: &str, window: &Window) -> bool {
-        self.row_handle(key)
+        self.rows
+            .row_handle(key)
             .is_some_and(|handle| handle.is_focused(window))
     }
 
-    /// The handle of the row `key`, once it has been drawn.
-    pub(in crate::views) fn row_handle(&self, key: &str) -> Option<&FocusHandle> {
-        self.row_focus.get(key).map(|focus| &focus.handle)
+    /// Whether the keyboard is on a row, or on a title edited in its row.
+    pub(super) fn keyboard_in_rows(&self, window: &Window, cx: &App) -> bool {
+        self.rows.has_keyboard(window, cx)
+    }
+
+    // -- the selection ---------------------------------------------------
+
+    /// The rows a selection may be made over, in the order they are drawn
+    /// (`drawn_rows`, or the Archived view's rows): each row by its key, with
+    /// the id of its session when it is saved. Needs you's mirror of a session
+    /// and its row in the workspace are two entries with one id. Nothing in
+    /// the search's results.
+    fn selectable(&self, cx: &App) -> Vec<Pickable> {
+        if !self.search.query().trim().is_empty() {
+            return Vec::new();
+        }
+        if self.archived_shown() {
+            return self
+                .archived_view()
+                .iter()
+                .flat_map(|(_, rows)| rows.iter())
+                .map(|row| Pickable {
+                    key: archived_key(row),
+                    id: Some(row.id.clone()),
+                })
+                .collect();
+        }
+        self.drawn_rows(&self.sidebar(cx))
+            .into_iter()
+            .map(|row| Pickable {
+                key: row.key,
+                id: row.entry.id,
+            })
+            .collect()
+    }
+
+    /// Take out of the selection what the sidebar does not draw as a row any
+    /// more: read before each frame.
+    pub(super) fn prune_selection(&mut self, cx: &App) {
+        if self.rows.selection.is_empty() {
+            return;
+        }
+        let drawn = self.selectable(cx);
+        self.rows.selection.prune(drawn);
+    }
+
+    /// Clear the selection and the row it grows from; whether there was a
+    /// selection to clear.
+    pub(in crate::views) fn clear_selection(&mut self, cx: &mut Context<Self>) -> bool {
+        let had = self.rows.selection.clear();
+        if had {
+            cx.notify();
+        }
+        had
+    }
+
+    /// A plain click on the row `key` ([`Selection::click`]).
+    pub(in crate::views) fn click_row(&mut self, key: &str, cx: &mut Context<Self>) {
+        if self.rows.selection.click(key) {
+            cx.notify();
+        }
+    }
+
+    /// `⌘`-click on the row `key` of the session `id` ([`Selection::toggle`]).
+    pub(in crate::views) fn toggle_selected(
+        &mut self,
+        key: &str,
+        id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let order = self.selectable(cx);
+        if self.rows.selection.toggle(key, id, &order) {
+            cx.notify();
+        }
+    }
+
+    /// `⇧`-click on the row `key` ([`Selection::select_to`]).
+    pub(in crate::views) fn select_to(&mut self, key: &str, cx: &mut Context<Self>) {
+        let order = self.selectable(cx);
+        if self.rows.selection.select_to(key, &order) {
+            cx.notify();
+        }
+    }
+
+    /// `⌘A` on a row: every row drawn.
+    pub(in crate::views) fn select_all(&mut self, cx: &mut Context<Self>) {
+        let order = self.selectable(cx);
+        self.rows.selection.select_all(&order);
+        cx.notify();
+    }
+
+    /// `⇧↓` and `⇧↑` on the row `key` ([`Selection::extend`]): the keyboard
+    /// moves to the row the selection grew to.
+    pub(in crate::views) fn extend_selection(
+        &mut self,
+        key: &str,
+        by: isize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let order = self.selectable(cx);
+        let Some(at) = order.iter().position(|row| row.key == key) else {
+            return;
+        };
+        let target = self.rows.selection.extend(at, by, &order);
+        if let Some(handle) = target.and_then(|to| self.rows.row_handle(&order[to].key)) {
+            window.focus(handle, cx);
+        }
+        cx.notify();
     }
 
     /// What a menu opened on the session `id` is for: the whole selection when
     /// `id` is one of two or more selected, else the row alone.
     pub(in crate::views) fn picked_for(&self, id: Option<&str>, cx: &App) -> Option<Picked> {
-        let selected = self.selection.ids();
-        if selected.len() < 2 || !self.selection.holds(id) {
+        let selected = self.rows.selection.ids();
+        if selected.len() < 2 || !self.rows.selection.holds(id) {
             return None;
         }
         let open = selected
@@ -1200,164 +1413,39 @@ impl Shell {
     }
 }
 
-/// Where the menu of `target` is drawn when it was asked to hang at `at` (its
-/// top-right corner when `right`): as near as it fits in a window of `bounds`
-/// with `EDGE` to spare, its width and height taken at the text `size` now in
-/// force (a size changed under an open menu makes it wider and taller, and a
-/// menu hung by its right edge keeps that edge).
-fn placed(
-    at: Point<Pixels>,
-    right: bool,
-    target: &Target,
-    bounds: Size<Pixels>,
-    size: TextSize,
-) -> Point<Pixels> {
-    let (width, height) = (menu_width(target, size), menu_height(target, size));
-    let left = if right { at.x - px(width) } else { at.x };
-    point(
-        left.min(bounds.width - px(width + EDGE)).max(px(EDGE)),
-        at.y.min(bounds.height - px(height + EDGE)).max(px(EDGE)),
-    )
-}
+#[cfg(test)]
+mod tests {
+    use super::super::selecting::Pickable;
+    use super::Rows;
 
-/// The menu over the window: a sheet at the point it was asked at, kept
-/// inside the window.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(in crate::views) fn layer(
-    shell: &Shell,
-    window: &Window,
-    cx: &mut Context<Shell>,
-) -> Option<AnyElement> {
-    let menu = shell.menus.menu()?;
-    let t = *tokens(cx);
-    let at = placed(
-        menu.at,
-        menu.right,
-        &menu.target,
-        window.bounds().size,
-        t.size,
-    );
-    let list = items(&menu.target);
-    let cur = menu.cur;
-    let mut sheet = v_flex()
-        .id("row-menu")
-        .test_support()
-        .absolute()
-        .left(at.x)
-        .top(at.y)
-        .w(px(menu_width(&menu.target, t.size)))
-        .p(px(PADDING))
-        .rounded(px(8.))
-        .border_1()
-        .border_color(t.line)
-        .bg(t.surface)
-        .shadow(vec![BoxShadow {
-            color: t.shadow,
-            offset: point(px(0.), px(10.)),
-            blur_radius: px(30.),
-            spread_radius: px(0.),
-            inset: false,
-        }])
-        .occlude()
-        .slot(Slot::Ui, &t);
-    for (at, item) in list.iter().copied().enumerate() {
-        if item.ends() && at > 0 && !list[at - 1].ends() {
-            sheet = sheet.child(
-                div()
-                    .h(px(1.))
-                    .mx(px(4.))
-                    .my(px(5.))
-                    .bg(t.line)
-                    .into_any_element(),
-            );
-        }
-        let checked = item.view() == Some(shell.view);
-        let line = Line {
-            item,
-            label: item.label(&menu.target),
-            current: at == cur,
-            checked,
-            why_not: (item == Item::SwitchProject)
-                .then(|| menu.target.chip.as_ref().and_then(|chip| chip.why_not))
-                .flatten(),
-        };
-        sheet = sheet.child(menu_item(at, line, &t, cx));
+    #[test]
+    fn the_rows_keep_the_pointer_and_the_next_focus_and_esc_takes_the_selection_first() {
+        let mut rows = Rows::default();
+        assert!(rows.hover("a", true), "the pointer comes onto a row");
+        assert!(!rows.hover("a", true), "and stays");
+        assert!(rows.is_hovered("a") && !rows.is_hovered("b"));
+        assert!(!rows.hover("b", false), "leaving a row it is not on");
+        assert!(rows.hover("a", false));
+        assert!(!rows.is_hovered("a"));
+
+        rows.focus_session_row("s1");
+        assert_eq!(rows.focus_next(), Some(&"s1".to_string()));
+
+        assert!(!rows.escape(), "nothing selected: the keyboard leaves");
+        let order = [
+            Pickable {
+                key: "a".to_string(),
+                id: Some("s1".to_string()),
+            },
+            Pickable {
+                key: "b".to_string(),
+                id: Some("s2".to_string()),
+            },
+        ];
+        rows.selection.select_all(&order);
+        assert!(rows.escape(), "the selection goes first");
+        assert!(rows.selection().is_empty());
+        rows.drop_rename_of(&["s1".to_string()]);
+        assert!(rows.renaming().is_none());
     }
-    // A press anywhere else closes it (and goes on to what it pressed).
-    Some(
-        sheet
-            .on_mouse_down_out(cx.listener(|shell, _, _, cx| shell.close_menu(cx)))
-            .into_any_element(),
-    )
-}
-
-/// One line of the menu: its item, its words, and how it is drawn.
-struct Line {
-    item: Item,
-    label: String,
-    /// The keyboard is on it.
-    current: bool,
-    /// It is the view the column shows.
-    checked: bool,
-    /// It is disabled, for this reason.
-    why_not: Option<&'static str>,
-}
-
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn menu_item(at: usize, line: Line, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
-    let Line {
-        item,
-        label,
-        current,
-        checked,
-        why_not,
-    } = line;
-    let (raised, err, muted, text, hint) = (t.raised, t.err, t.muted, t.text, t.hint);
-    let paint = if why_not.is_some() {
-        muted
-    } else if item.danger() {
-        err
-    } else {
-        text
-    };
-    h_flex()
-        .id(("menu-item", at))
-        .test_support()
-        .aria_label(SharedString::from(match why_not {
-            Some(why) => format!("{label}, disabled: {why}"),
-            None => label.clone(),
-        }))
-        .h(px(space::control(t.size)))
-        .px(px(9.))
-        .gap(px(9.))
-        .items_center()
-        .rounded(px(5.))
-        .when(why_not.is_none(), gpui_kit::Styled::cursor_pointer)
-        .text_color(paint)
-        .when(current, |row| row.bg(raised))
-        .hover(move |row| row.bg(raised))
-        .child(
-            item.chrome()
-                .painted(if item.danger() { err } else { muted }),
-        )
-        .child(
-            div()
-                .id(("menu-words", at))
-                .test_support()
-                .flex_1()
-                .child(label),
-        )
-        .children(why_not.map(|why| {
-            div()
-                .id(("menu-why", at))
-                .test_support()
-                .slot(Slot::Meta, t)
-                .text_color(hint)
-                .child(why)
-        }))
-        .when(checked, |row| row.child(Chrome::Checked.painted(t.accent)))
-        .on_click(cx.listener(move |shell, _, window, cx| {
-            cx.stop_propagation();
-            shell.choose(item, window, cx);
-        }))
 }

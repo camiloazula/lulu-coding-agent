@@ -298,7 +298,7 @@ fn new_button(
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
     let (raised, muted, text) = (t.raised, t.hint, t.text);
-    let handle = shell.row_handle(NEW_BUTTON).cloned();
+    let handle = shell.rows().row_handle(NEW_BUTTON).cloned();
     let focused = handle
         .as_ref()
         .is_some_and(|handle| handle.is_focused(window));
@@ -366,11 +366,12 @@ fn view_button(
 ) -> impl IntoElement {
     let (raised, muted, text) = (t.raised, t.hint, t.text);
     let focused = shell
+        .rows()
         .row_handle(VIEW_MENU)
         .is_some_and(|handle| handle.is_focused(window));
     let open = shell.menus().is_for_view() || focused;
     let away = shell.view() != View::Workspaces;
-    let handle = shell.row_handle(VIEW_MENU).cloned();
+    let handle = shell.rows().row_handle(VIEW_MENU).cloned();
     div()
         .id("view-menu")
         .test_support()
@@ -414,7 +415,7 @@ fn view_button(
         .child(
             gpui_kit::canvas(
                 {
-                    let bounds = shell.row_bounds();
+                    let bounds = shell.rows().bounds();
                     move |button, _, _| {
                         bounds.borrow_mut().insert(VIEW_MENU.to_string(), button);
                     }
@@ -556,7 +557,7 @@ fn pinned_heading(
     t: &Tokens,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
-    let handle = shell.row_handle(PINNED_HEADER).cloned();
+    let handle = shell.rows().row_handle(PINNED_HEADER).cloned();
     let raised = t.raised;
     let focused = handle
         .as_ref()
@@ -739,7 +740,7 @@ fn header(
     let (raised, muted, text) = (t.raised, t.muted, t.text);
     let ghost: SharedString = name.clone().into();
     let key = super::shell::group_key(at);
-    let handle = shell.row_handle(&key).cloned();
+    let handle = shell.rows().row_handle(&key).cloned();
     let menu_here = shell.menus().is_for_group(at);
     let collapsed = group.collapsed;
     // The workspace the session in front belongs to: its folder in `accent`,
@@ -750,7 +751,7 @@ fn header(
     let shown = handle
         .as_ref()
         .is_some_and(|handle| handle.is_focused(window))
-        || shell.is_hovered(&key)
+        || shell.rows().is_hovered(&key)
         || menu_here;
     h_flex()
         .id(("group", at))
@@ -819,7 +820,7 @@ fn header(
         .child(
             gpui_kit::canvas(
                 {
-                    let (bounds, key) = (shell.row_bounds(), key);
+                    let (bounds, key) = (shell.rows().bounds(), key);
                     move |header, _, _| {
                         bounds.borrow_mut().insert(key, header);
                     }
@@ -1052,7 +1053,7 @@ fn back_row(
     t: &Tokens,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
-    let handle = shell.row_handle(BACK).cloned();
+    let handle = shell.rows().row_handle(BACK).cloned();
     let (raised, muted, text) = (t.raised, t.muted, t.text);
     h_flex()
         .id("archived-back")
@@ -1116,16 +1117,16 @@ fn archived_row(
 ) -> impl IntoElement {
     let key = archived_key(row);
     let click_key = key.clone();
-    let handle = shell.row_handle(&key).cloned();
+    let handle = shell.rows().row_handle(&key).cloned();
     let shown = handle
         .as_ref()
         .is_some_and(|handle| handle.is_focused(window))
-        || shell.is_hovered(&key)
+        || shell.rows().is_hovered(&key)
         || shell.menus().is_for(&key);
     let menu_here = shell.menus().is_for(&key);
     let raised = t.raised;
     let accent_soft = t.accent_soft;
-    let selected = shell.selection().holds(Some(&row.id));
+    let selected = shell.rows().selection().holds(Some(&row.id));
     let (opened, menu_row, keyed) = (row.clone(), row.clone(), row.clone());
     h_flex()
         .id(("archived-session", number))
@@ -1195,7 +1196,7 @@ fn archived_row(
         .child(
             gpui_kit::canvas(
                 {
-                    let (bounds, key) = (shell.row_bounds(), key);
+                    let (bounds, key) = (shell.rows().bounds(), key);
                     move |bounds_of_row, _, _| {
                         bounds.borrow_mut().insert(key, bounds_of_row);
                     }
@@ -1513,18 +1514,20 @@ fn session(
     let click_key = key.clone();
     let renaming = mirror.is_none()
         && shell
+            .rows()
             .renaming()
             .is_some_and(|renaming| id.as_deref() == Some(renaming.id()) && !renaming.in_strip());
-    let handle = shell.row_handle(&key).cloned();
+    let handle = shell.rows().row_handle(&key).cloned();
     let acts_shown = handle
         .as_ref()
         .is_some_and(|handle| handle.is_focused(window))
-        || shell.is_hovered(&key)
+        || shell.rows().is_hovered(&key)
         || shell.menus().is_for(&key);
     let menu_here = shell.menus().is_for(&key);
-    let selected = shell.selection().holds(id.as_deref());
+    let selected = shell.rows().selection().holds(id.as_deref());
     let title = if renaming {
         shell
+            .rows()
             .renaming()
             .map(|renaming| rename_field(number, renaming, t, cx).into_any_element())
     } else {
@@ -1587,7 +1590,7 @@ fn session(
                     let (key, entry) = (key.clone(), entry.clone());
                     move |shell, event: &KeyDownEvent, window, cx| {
                         // The field has its own keys.
-                        if shell.renaming().is_some() {
+                        if shell.rows().renaming().is_some() {
                             return;
                         }
                         let stroke = &event.keystroke;
@@ -1635,7 +1638,7 @@ fn session(
         .child(
             gpui_kit::canvas(
                 {
-                    let (bounds, key) = (shell.row_bounds(), key);
+                    let (bounds, key) = (shell.rows().bounds(), key);
                     move |row, _, _| {
                         bounds.borrow_mut().insert(key, row);
                     }
@@ -1676,6 +1679,7 @@ fn session(
         .on_click(cx.listener(move |shell, event: &ClickEvent, window, cx| {
             if event.is_right_click()
                 || shell
+                    .rows()
                     .renaming()
                     .is_some_and(|r| id.as_deref() == Some(r.id()))
             {

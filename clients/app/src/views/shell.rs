@@ -20,6 +20,7 @@ mod archiving;
 mod arranging;
 mod closing;
 mod git;
+mod menu_layer;
 mod pinning;
 mod project;
 mod recent;
@@ -35,12 +36,14 @@ pub use announce::Announcements;
 pub use arranging::Dock;
 pub use closing::PendingClose;
 pub use git::GitReads;
+pub(super) use menu_layer::layer as menu_layer;
 pub use project::ProjectDialogs;
 pub use recent::FrontHistory;
 pub use row_menu::RowMenus;
+pub use rows::Rows;
 pub(super) use rows::{
-    archived_key, group_key, layer as menu_layer, mirror_key, Mirror, Renaming, BACK, NEW_BUTTON,
-    PINNED_HEADER, STRIP_PROJECT, STRIP_TITLE, VIEW_MENU,
+    archived_key, group_key, mirror_key, Mirror, Renaming, BACK, NEW_BUTTON, PINNED_HEADER,
+    STRIP_PROJECT, STRIP_TITLE, VIEW_MENU,
 };
 pub(super) use search::Hit;
 pub use selecting::Selection;
@@ -49,10 +52,8 @@ pub(super) use sheet::{
     SECTIONS_WIDTH,
 };
 
-use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -61,14 +62,13 @@ use gpui_kit::base::InteractiveElementExt as _;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::TITLE_BAR_HEIGHT;
 use gpui_kit::{
-    div, App, AppContext as _, Bounds, ClickEvent, Context, Div, Entity, FocusHandle,
+    div, App, AppContext as _, ClickEvent, Context, Div, Entity, FocusHandle,
     InteractiveElement as _, IntoElement, ModifiersChangedEvent, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Render, Stateful, StyleRefinement,
     Styled as _, Subscription, Task, TestSupportExt as _, WeakEntity, Window, WindowControlArea,
 };
 
 use self::search::Search;
-use self::selecting::Pickable;
 use self::trees::Place;
 use super::{settings, sidebar, strip, toast, Link, Tab, Workspace};
 use crate::bridge::Bridge;
@@ -242,15 +242,8 @@ pub struct Shell {
     dock: Dock,
     /// The menu of a row, while it is open (see [`row_menu`]).
     menus: RowMenus,
-    /// The title being edited in its row.
-    renaming: Option<Renaming>,
-    /// What a row's keys act on: a handle for each row, by its session's id
-    /// (`open-n` for an open session that is not saved).
-    row_focus: HashMap<String, rows::RowFocus>,
-    /// The row that takes the keyboard at the next frame.
-    focus_row: Option<String>,
-    /// The sessions selected in the sidebar (see [`selecting`]).
-    selection: Selection,
+    /// The sidebar's rows: selected, renamed, focused (see [`rows`]).
+    rows: Rows,
     /// Settings or Help over the window, while one is up (see [`sheet`]).
     sheet: Option<sheet::Sheet>,
     /// A top row (the strip, or the sidebar's) is pressed: a move with the
@@ -260,15 +253,6 @@ pub struct Shell {
     zoomed: u32,
     /// How many window moves a top row started.
     moved: u32,
-    /// The rows drawn, in order, by their keys: what `↑` and `↓` move along.
-    row_order: Vec<String>,
-    /// Where each row was last laid out, by the row's key: the menu hangs from
-    /// its `…` button, which is at the row's right. Written while the sidebar
-    /// is drawn.
-    row_bounds: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
-    /// The row the pointer is on (its key, as [`rows::row_key`] says): its meta
-    /// gives way to its actions.
-    hovered_row: Option<String>,
     /// The sidebar's search (see [`search`]).
     search: Search,
     clock: Clock,
@@ -355,16 +339,10 @@ impl Shell {
             dock: Dock::from_kept(&kept),
             sheet: None,
             menus: RowMenus::default(),
-            renaming: None,
-            row_focus: HashMap::new(),
-            focus_row: None,
-            selection: Selection::default(),
+            rows: Rows::default(),
             top_pressed: false,
             zoomed: 0,
             moved: 0,
-            row_order: Vec::new(),
-            row_bounds: Rc::default(),
-            hovered_row: None,
             size: kept.size,
             env,
             groups,
@@ -755,14 +733,7 @@ impl Shell {
         let field = |input: &Entity<InputState>| {
             gpui_kit::Focusable::focus_handle(input.read(cx), cx).is_focused(window)
         };
-        self.row_focus
-            .values()
-            .any(|row| row.handle.is_focused(window))
-            || field(self.search.input())
-            || self
-                .renaming
-                .as_ref()
-                .is_some_and(|renaming| !renaming.in_strip() && field(&renaming.input))
+        self.keyboard_in_rows(window, cx) || field(self.search.input())
     }
 
     /// The state of every open session, for the badge and the sidebar.
@@ -894,118 +865,6 @@ impl Shell {
         )
     }
 
-    // -- the selection ---------------------------------------------------
-
-    /// The sessions selected in the sidebar.
-    #[must_use]
-    pub fn selection(&self) -> &Selection {
-        &self.selection
-    }
-
-    /// The rows a selection may be made over, in the order they are drawn
-    /// (`drawn_rows`, or the Archived view's rows): each row by its key, with
-    /// the id of its session when it is saved. Needs you's mirror of a session
-    /// and its row in the workspace are two entries with one id. Nothing in
-    /// the search's results.
-    fn selectable(&self, cx: &App) -> Vec<Pickable> {
-        if !self.search.query().trim().is_empty() {
-            return Vec::new();
-        }
-        if self.archived_shown() {
-            return self
-                .archived_view()
-                .iter()
-                .flat_map(|(_, rows)| rows.iter())
-                .map(|row| Pickable {
-                    key: archived_key(row),
-                    id: Some(row.id.clone()),
-                })
-                .collect();
-        }
-        self.drawn_rows(&self.sidebar(cx))
-            .into_iter()
-            .map(|row| Pickable {
-                key: row.key,
-                id: row.entry.id,
-            })
-            .collect()
-    }
-
-    /// Take out of the selection what the sidebar does not draw as a row any
-    /// more: read before each frame.
-    pub(super) fn prune_selection(&mut self, cx: &App) {
-        if self.selection.is_empty() {
-            return;
-        }
-        let drawn = self.selectable(cx);
-        self.selection.prune(drawn);
-    }
-
-    /// Clear the selection and the row it grows from; whether there was a
-    /// selection to clear.
-    pub(in crate::views) fn clear_selection(&mut self, cx: &mut Context<Self>) -> bool {
-        let had = self.selection.clear();
-        if had {
-            cx.notify();
-        }
-        had
-    }
-
-    /// A plain click on the row `key` ([`Selection::click`]).
-    pub(in crate::views) fn click_row(&mut self, key: &str, cx: &mut Context<Self>) {
-        if self.selection.click(key) {
-            cx.notify();
-        }
-    }
-
-    /// `⌘`-click on the row `key` of the session `id` ([`Selection::toggle`]).
-    pub(in crate::views) fn toggle_selected(
-        &mut self,
-        key: &str,
-        id: &str,
-        cx: &mut Context<Self>,
-    ) {
-        let order = self.selectable(cx);
-        if self.selection.toggle(key, id, &order) {
-            cx.notify();
-        }
-    }
-
-    /// `⇧`-click on the row `key` ([`Selection::select_to`]).
-    pub(in crate::views) fn select_to(&mut self, key: &str, cx: &mut Context<Self>) {
-        let order = self.selectable(cx);
-        if self.selection.select_to(key, &order) {
-            cx.notify();
-        }
-    }
-
-    /// `⌘A` on a row: every row drawn.
-    pub(in crate::views) fn select_all(&mut self, cx: &mut Context<Self>) {
-        let order = self.selectable(cx);
-        self.selection.select_all(&order);
-        cx.notify();
-    }
-
-    /// `⇧↓` and `⇧↑` on the row `key` ([`Selection::extend`]): the keyboard
-    /// moves to the row the selection grew to.
-    pub(in crate::views) fn extend_selection(
-        &mut self,
-        key: &str,
-        by: isize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let order = self.selectable(cx);
-        let Some(at) = order.iter().position(|row| row.key == key) else {
-            return;
-        };
-        let target = self.selection.extend(at, by, &order);
-        if let Some(handle) = target.and_then(|to| self.row_handle(&order[to].key)) {
-            window.focus(handle, cx);
-        }
-        cx.notify();
-    }
-
     /// The row that `wanted` accepts, with the workspace it is listed under,
     /// hidden by a fold or a collapse or not.
     pub(super) fn find_entry(
@@ -1025,7 +884,7 @@ impl Shell {
     /// screen (each workspace's, or each day group's, in the order drawn),
     /// never a mirror (Needs you's, Pinned's). A collapsed workspace draws
     /// no rows, so it has no numbers.
-    pub(super) fn rows(&self, cx: &App) -> Vec<directory::Entry> {
+    pub(super) fn numbered_rows(&self, cx: &App) -> Vec<directory::Entry> {
         self.drawn_rows(&self.sidebar(cx))
             .into_iter()
             .filter(|row| row.mirror.is_none())
@@ -1977,7 +1836,7 @@ impl Shell {
     /// `⌘1…9`: the session in the sidebar's `n`th place, opened if it is
     /// only saved.
     fn switch_nth(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(entry) = self.rows(cx).into_iter().nth(n.saturating_sub(1)) else {
+        let Some(entry) = self.numbered_rows(cx).into_iter().nth(n.saturating_sub(1)) else {
             return;
         };
         match (entry.slot, entry.id) {

@@ -5586,7 +5586,7 @@ fn select_rows(cx: &mut HeadlessAppContext, rig: &Rig, count: usize, wanted: &[&
 
 /// The ids selected now, in the order they were selected.
 fn selected_now(cx: &mut HeadlessAppContext, rig: &Rig) -> Vec<String> {
-    cx.update(|cx| rig.shell.read(cx).selection().ids().to_vec())
+    cx.update(|cx| rig.shell.read(cx).rows().selection().ids().to_vec())
 }
 
 /// The ids of the saved sessions the first `count` rows say, in the order

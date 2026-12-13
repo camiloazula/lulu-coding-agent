@@ -206,13 +206,7 @@ impl Shell {
             if let Some(at) = self.slot_of_id(id, cx) {
                 stops = self.leave_session(at, window, cx);
             }
-            if self
-                .renaming
-                .as_ref()
-                .is_some_and(|renaming| renaming.id() == id)
-            {
-                self.renaming = None;
-            }
+            self.rows.drop_rename_of(&ids);
             self.away(&ids);
         }
         let (fleet, memory, wanted) = (env.fleet.clone(), Arc::clone(&env.memory), id.to_string());
@@ -561,13 +555,7 @@ impl Shell {
         // on the way there.
         let collapsed: Vec<bool> = self.groups.iter().map(|group| group.collapsed).collect();
         self.begin_change(ids);
-        if self
-            .renaming
-            .as_ref()
-            .is_some_and(|renaming| ids.iter().any(|id| id == renaming.id()))
-        {
-            self.renaming = None;
-        }
+        self.rows.drop_rename_of(ids);
         self.away(ids);
         let stops = if places.is_empty() {
             Vec::new()
