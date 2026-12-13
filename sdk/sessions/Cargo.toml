@@ -13,9 +13,9 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
-model = { path = "../../sdk/model" }
-secure-storage = { path = "../../sdk/secure-storage" }
-capabilities-core = { path = "../../sdk/capabilities-core" }
+model = { path = "../model" }
+secure-storage = { path = "../secure-storage" }
+capabilities-core = { path = "../capabilities-core" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
