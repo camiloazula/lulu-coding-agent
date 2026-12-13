@@ -696,7 +696,7 @@ read once for all of them (`LinkedWorktrees`).
 The workspace block also names them before any command is run
 ([system prompt](system-prompt.md)), once a turn.
 
-The pins: `nested_worktrees_*` in `workspace_fs/tests.rs`;
+The pins: `nested_worktrees_*` in `workspace_fs/tests/git.rs`;
 `tools/worktrees/tests.rs` (each program, each way a line leaves the folders
 out, the note's size and that no name is cut, and what each search tool does
 with a folder of checkouts); `a_search_through_other_checkouts_says_so_each_time`
@@ -1122,7 +1122,7 @@ serves the name. The detail is under [Canonical
 tools](plugins.md#canonical-tools). The guard needs a real server, which
 `bad_model.rs` cannot start, so its replay of the incident is
 `a_model_calling_the_vendors_search_tool_is_told_to_call_web_search` in
-`capabilities/plugins/tests/web_search_alias.rs`.
+`capabilities/plugins/tests/web_search_alias/owners.rs`.
 
 ## A sent-back answer is lulu's note
 
