@@ -47,7 +47,7 @@ Also used for: the editor in ACP (`ConnectionTo<Client>`,
 (`sdk/keyed-http`).
 
 **compaction**: replacing old turns with a summary in memory's store:
-`CompactionCapability` (`capabilities/compaction/src/lib.rs`), a
+`CompactionCapability` (`capabilities/compaction/src/capability.rs`), a
 `HistoryMaintainer`.
 Also used for: the proactive shed of old tool output from one request, which
 the compaction capability also does (`sdk/context-store/src/budget.rs`,

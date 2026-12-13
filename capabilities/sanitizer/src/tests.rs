@@ -2,8 +2,10 @@ use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::sync::{Arc, Mutex};
 
-use capabilities_core::RecoverPoisonedLock;
-use serde_json::json;
+use capabilities_core::{
+    CapabilityContext, CapabilityKind, FinishHooks, RecoverPoisonedLock, ToolResultHooks,
+};
+use serde_json::{json, Value};
 use tracing::field::{Field, Visit};
 use tracing_subscriber::layer::{Context, SubscriberExt};
 use tracing_subscriber::Layer;
