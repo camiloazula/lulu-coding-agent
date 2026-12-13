@@ -159,10 +159,12 @@ fn entry_with(behaviour: &[&str], extra: &Value) -> Value {
 }
 
 impl Fx {
+    /// Both folders in the target directory, on the file system `test_hook`
+    /// is on, so that a plugin's hook can be a link to it ([`Fx::plugin_in`]).
     fn new() -> Self {
         let fx = Self {
-            home: TempDir::new().unwrap(),
-            workspace: TempDir::new().unwrap(),
+            home: TempDir::new_in(env!("CARGO_TARGET_TMPDIR")).unwrap(),
+            workspace: TempDir::new_in(env!("CARGO_TARGET_TMPDIR")).unwrap(),
         };
         std::fs::create_dir(fx.workspace.path().join("docs")).unwrap();
         fx
@@ -193,7 +195,11 @@ impl Fx {
             json!({ "protocol": 1, "hooks": hooks }).to_string(),
         )
         .unwrap();
-        std::fs::copy(HOOK, dir.join("dev.lulu/hook")).unwrap();
+        // A link, not a copy: a file this process wrote may still be open for
+        // writing in a child another test's thread has forked and not yet
+        // exec'd, and running it then fails with "Text file busy". A link
+        // opens nothing for writing.
+        std::fs::hard_link(HOOK, dir.join("dev.lulu/hook")).unwrap();
         dir.to_path_buf()
     }
 
@@ -1044,17 +1050,20 @@ async fn an_async_session_end_is_waited_for_up_to_its_timeout_and_then_killed() 
     assert_eq!(ends[0]["params"]["reason"], "agent shutdown");
 
     // One that never ends is killed at its timeout, with what it started,
-    // and shutdown returns then: nothing outlives lulu.
+    // and shutdown returns then: nothing outlives lulu. The timeout is one
+    // the test runs past, long enough that the hook's first act (its pid
+    // file) is done by then; the limits the test stays inside are far
+    // shorter than the two minutes the hook would sleep.
     let fx = Fx::new();
     fx.plugin(
         "stuck",
-        &json!({ "session_end": entry_with(&["sleep", "end"], &json!({"async": true, "timeout_ms": 500})) }),
+        &json!({ "session_end": entry_with(&["sleep", "end"], &json!({"async": true, "timeout_ms": 5000})) }),
     );
     let set = CapabilitySet::from(vec![fx.capability() as Arc<dyn Capability>]);
     let started = Instant::now();
     set.shutdown(agent::ShutdownBoundary::AgentShutdown).await;
     assert!(
-        started.elapsed() < Duration::from_secs(10),
+        started.elapsed() < Duration::from_secs(30),
         "shutdown waited past the hook's timeout: {:?}",
         started.elapsed()
     );
@@ -1064,7 +1073,7 @@ async fn an_async_session_end_is_waited_for_up_to_its_timeout_and_then_killed() 
     let waited = Instant::now();
     while alive(pid) {
         assert!(
-            waited.elapsed() < Duration::from_secs(2),
+            waited.elapsed() < Duration::from_secs(30),
             "{pid} outlived the shutdown"
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
@@ -1450,11 +1459,19 @@ async fn a_slow_hook_gives_its_status_message_and_a_quick_one_says_nothing() {
         "a timed-out hook ends its word"
     );
 
+    // A quick hook leaves no word up. Whether it shows one at all is how long
+    // a process takes to start against `SHOW_AFTER`, which a loaded machine
+    // can pass: that a hook ending in time says nothing is held on a paused
+    // clock, in `capabilities_core::hook_status`.
     let quick = json!({ "before_tool": entry_with(
         &["slow", "20"],
         &json!({"status_message": "Checking the call"}),
     ) });
-    assert_eq!(hook_words(&Fx::new(), &[("careful", quick)]).await, []);
+    let words = hook_words(&Fx::new(), &[("careful", quick)]).await;
+    assert!(
+        words.is_empty() || words == [Some("Checking the call".to_owned()), None],
+        "a quick hook's word is not left up: {words:?}"
+    );
 }
 
 /// Through the agent bundle's own turn, as every frontend runs one: a slow

@@ -126,19 +126,24 @@ fn one_line(word: &str) -> String {
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    /// On a paused clock, so 200 ms against [`SHOW_AFTER`] is exact.
+    #[tokio::test(start_paused = true)]
     async fn a_hook_that_ends_in_time_says_nothing() {
         let (status, mut words) = HookStatus::channel();
-        let guard = status.running_after("Checking", Duration::from_millis(200));
+        let guard = status.running("Checking");
+        tokio::time::sleep(Duration::from_millis(200)).await;
         drop(guard);
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        tokio::time::sleep(SHOW_AFTER).await;
         assert!(words.try_recv().is_err());
     }
 
-    #[tokio::test]
+    /// On a paused clock: nothing before [`SHOW_AFTER`], the word at it.
+    #[tokio::test(start_paused = true)]
     async fn a_slow_hook_says_its_word_and_takes_it_back() {
         let (status, mut words) = HookStatus::channel();
-        let guard = status.running_after("Checking", Duration::from_millis(20));
+        let guard = status.running("Checking");
+        tokio::time::sleep(SHOW_AFTER.saturating_sub(Duration::from_millis(1))).await;
+        assert!(words.try_recv().is_err(), "not yet");
         assert_eq!(words.recv().await, Some(Some("Checking".to_owned())));
         drop(guard);
         assert_eq!(words.recv().await, Some(None));
