@@ -23,6 +23,8 @@
 //! view is on, the zoom step, where the plane is, whether it follows the
 //! turn, the node or the turn chosen. Only this view reads the trace, so the
 //! transcript pays nothing for it, and only what is on screen is built.
+//! Its parts are owners, each in its file: [`choice`], what is chosen;
+//! [`hover`], the caption shown and the pointer's rest that brings one.
 //!
 //! - [`caption`] draws the caption a node shows when the pointer rests on
 //!   it or the keyboard arrives on it, and the plane's `Search nodes` field.
@@ -33,8 +35,10 @@
 //! place (`pane::walk`, `Workspace::choose_stop`), whatever chose it.
 
 mod caption;
+mod choice;
 pub mod geometry;
 mod ground;
+mod hover;
 pub mod lanes;
 mod node;
 pub mod timeline;
@@ -50,11 +54,13 @@ use gpui_kit::component::v_flex;
 use gpui_kit::{
     div, px, relative, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
     IntoElement, KeyDownEvent, ModifiersChangedEvent, MouseButton, ParentElement as _, PinchEvent,
-    ScrollWheelEvent, Styled as _, Subscription, Task, TestSupportExt as _, TouchPhase, Window,
+    ScrollWheelEvent, Styled as _, Subscription, TestSupportExt as _, TouchPhase, Window,
 };
 
 pub(in crate::views) use self::caption::card_look;
+use self::choice::Choice;
 use self::geometry::{Anchor, Dir, Metrics, Pan, Plane, Shown, TurnLayout, Zoom};
+use self::hover::Hover;
 pub(super) use self::node::tile;
 use self::zoom::{Gesture, Toward};
 use super::pane::{Choosing, Showing, StepKey};
@@ -168,14 +174,8 @@ pub struct TraceState {
     /// The plane brings the newest of the turn into view when it leaves it,
     /// until the reader moves it; sending a message follows again.
     following: bool,
-    chosen: Option<NodeId>,
-    /// The stop chosen: the node chosen, or one that rides in it (a call in
-    /// its fold, a thought's piece carried on in a request), which its caption names.
-    stop: Option<NodeId>,
-    /// The turn of the node chosen, kept as it is chosen.
-    chosen_in: Option<usize>,
-    /// A turn chosen by its frame at Far.
-    chosen_turn: Option<usize>,
+    /// The node or the turn chosen.
+    choice: Choice,
     hold: Option<Hold>,
     /// A turn to bring into view at the next frame (a search hit).
     reveal: Option<usize>,
@@ -213,21 +213,8 @@ pub struct TraceState {
     /// The plane's keyboard: its zoom, Fit, arrow, `enter`, `/` and `esc`
     /// keys while it has it.
     keys: Option<FocusHandle>,
-    /// The caption shown, on a node or a turn's block.
-    caption: Option<Target>,
-    /// What the pointer rests on, and the wait before its caption shows.
-    hovered: Option<Target>,
-    hover_wait: Option<Task<()>>,
-    /// The caption was put up by the pointer resting on its node: only the
-    /// pointer leaving puts that one away (a key, or a search hit, put up
-    /// the others).
-    caption_by_pointer: bool,
-    /// How tall the caption was drawn, and for what: what it is held in
-    /// the plane by.
-    caption_h: Rc<Cell<Option<(Target, f32)>>>,
-    /// Bring the node (or the turn) chosen into view at the next frame: a
-    /// key or a search hit chose it.
-    show_chosen: bool,
+    /// The caption shown and the pointer's rest that brings one.
+    hover: Hover,
     /// The plane's `Search nodes` field, made the first time it is drawn.
     find: Option<PlaneFind>,
     /// The timeline over the plane: its lanes and a drag of its window.
@@ -249,10 +236,7 @@ impl TraceState {
             zoom: Zoom::Near,
             pan: None,
             following: true,
-            chosen: None,
-            stop: None,
-            chosen_in: None,
-            chosen_turn: None,
+            choice: Choice::new(),
             hold: None,
             reveal: None,
             pending: None,
@@ -270,12 +254,7 @@ impl TraceState {
             prefix: None,
             stale: true,
             keys: None,
-            caption: None,
-            hovered: None,
-            hover_wait: None,
-            caption_by_pointer: false,
-            caption_h: Rc::new(Cell::new(None)),
-            show_chosen: false,
+            hover: Hover::new(),
             find: None,
             strip: timeline::Strip::default(),
         }
@@ -297,9 +276,9 @@ impl TraceState {
             self.hold = None;
             self.pending = None;
             self.stale = true;
-            self.show_chosen = self.chosen.is_some() || self.chosen_turn.is_some();
+            self.choice.show_if_any();
         }
-        self.hide_caption();
+        self.hover.hide();
         self.view = view;
     }
 
@@ -338,23 +317,20 @@ impl TraceState {
     /// The node chosen, if any: the card drawn for the stop chosen.
     #[must_use]
     pub const fn chosen(&self) -> Option<NodeId> {
-        self.chosen
+        self.choice.chosen()
     }
 
     /// The stop chosen, if any: the node chosen, or one that rides in it.
     #[must_use]
     pub const fn stop(&self) -> Option<NodeId> {
-        self.stop
+        self.choice.stop()
     }
 
     /// The turn marked (from 0): the one of the node chosen, else the turn
     /// chosen by its frame at Far.
     #[must_use]
     pub const fn marked_turn(&self) -> Option<usize> {
-        match (self.chosen, self.chosen_in) {
-            (Some(_), Some(turn)) => Some(turn),
-            _ => self.chosen_turn,
-        }
+        self.choice.marked_turn()
     }
 
     /// The turn that holds node `id`: where the plane draws it, else (at
@@ -378,23 +354,7 @@ impl TraceState {
     /// The caption shown, if any.
     #[must_use]
     pub const fn caption(&self) -> Option<Target> {
-        self.caption
-    }
-
-    /// The caption goes (a press, a pan, a zoom), and the wait for one.
-    fn hide_caption(&mut self) {
-        self.caption = None;
-        self.hover_wait = None;
-        // What the pointer rests on is heard again from its next move: a
-        // node unmounted (culled, the view changed) never says it was left.
-        self.hovered = None;
-    }
-
-    /// Put up the caption of `target` now, by the pointer or not.
-    fn put_caption(&mut self, target: Target, by_pointer: bool) {
-        self.hover_wait = None;
-        self.caption = Some(target);
-        self.caption_by_pointer = by_pointer;
+        self.hover.caption()
     }
 
     /// The stop of node `id` as last read: what a choice of it opens in the
@@ -404,17 +364,6 @@ impl TraceState {
         let turn = self.turn_of(id)?;
         let read = self.drawn.as_ref()?.turns.get(turn)?;
         read.stop(read.node(id)?)
-    }
-
-    /// The card a caption of `id` stands beside on `plane`: its own, or for
-    /// the stop chosen that rides in a card (a folded call), the
-    /// node chosen.
-    fn anchor(&self, plane: &Plane, id: NodeId) -> Option<NodeId> {
-        if plane.rect_of(id).is_some() {
-            return Some(id);
-        }
-        self.chosen
-            .filter(|chosen| self.stop == Some(id) && plane.rect_of(*chosen).is_some())
     }
 
     /// The plane as last laid out, for a test to find a node on it.
@@ -482,10 +431,8 @@ impl TraceState {
 
     /// Choose `id`, or nothing.
     pub fn choose(&mut self, id: Option<NodeId>) {
-        self.chosen = id;
-        self.stop = id;
-        self.chosen_in = id.and_then(|id| self.turn_of(id));
-        self.chosen_turn = None;
+        let turn = id.and_then(|id| self.turn_of(id));
+        self.choice.choose(id, turn);
     }
 
     /// Choose `stop`: its card is the node chosen, and it comes into the
@@ -493,28 +440,22 @@ impl TraceState {
     /// names the stop itself beside its card (at Far, its turn's).
     /// [`Workspace::choose_stop`] is the one caller.
     pub(in crate::views) fn choose_stop(&mut self, stop: &Stop, caption: bool) {
-        self.chosen = Some(stop.drawn_as);
-        self.stop = Some(stop.node);
-        self.chosen_in = Some(stop.turn);
-        self.chosen_turn = None;
-        self.show_chosen = true;
+        self.choice.choose_stop(stop);
         if caption {
             let target = if self.zoom.draws_nodes() {
                 Target::Node(stop.node)
             } else {
                 Target::Turn(stop.turn)
             };
-            self.put_caption(target, false);
+            self.hover.put(target, false);
         } else {
-            self.hide_caption();
+            self.hover.hide();
         }
     }
 
     /// Choose turn `turn` (from 0) by its frame, or nothing.
     pub fn choose_turn(&mut self, turn: Option<usize>) {
-        self.chosen_turn = turn;
-        self.chosen = None;
-        self.stop = None;
+        self.choice.choose_turn(turn);
     }
 
     /// One step of zoom `toward`, keeping the place `at_y` down the view
@@ -534,7 +475,7 @@ impl TraceState {
         self.zoom = next;
         self.pending = anchor.map(Pending::Keep);
         self.hold = None;
-        self.hide_caption();
+        self.hover.hide();
         true
     }
 
@@ -561,7 +502,7 @@ impl TraceState {
         self.following = false;
         self.placed = Placed::Moved;
         self.hold = None;
-        self.hide_caption();
+        self.hover.hide();
     }
 
     /// The plane as it would be laid out at `metrics`: the turns read, from
@@ -622,13 +563,13 @@ impl TraceState {
         self.following = false;
         self.placed = Placed::Moved;
         self.hold = None;
-        self.hide_caption();
+        self.hover.hide();
     }
 
     /// Move the plane by `dx` across and `dy` down, as far as it may go:
     /// the reader moved it, so it no longer follows.
     pub fn pan_by(&mut self, dx: f32, dy: f32) {
-        self.hide_caption();
+        self.hover.hide();
         let pan = self.pan.unwrap_or_default();
         self.place(Pan {
             x: pan.x + dx,
@@ -652,7 +593,7 @@ impl TraceState {
 
     /// A press at `at` (window pixels), on a node or on the ground.
     fn press(&mut self, at: (f32, f32), on_node: bool) {
-        self.hide_caption();
+        self.hover.hide();
         self.hold = Some(Hold {
             from: at,
             pan: self.pan.unwrap_or_default(),
@@ -685,7 +626,7 @@ impl TraceState {
         }
         hold.moved = true;
         self.hold = Some(hold);
-        self.hide_caption();
+        self.hover.hide();
         self.place(Pan {
             x: hold.pan.x + dx,
             y: hold.pan.y + dy,
@@ -700,10 +641,7 @@ impl TraceState {
     fn release(&mut self) -> bool {
         match self.hold.take() {
             Some(hold) if !hold.moved && !hold.on_node => {
-                self.chosen = None;
-                self.stop = None;
-                self.chosen_turn = None;
-                self.chosen_in = None;
+                self.choice.clear();
                 true
             }
             _ => false,
@@ -805,26 +743,19 @@ impl TraceState {
         // it now rides in when that is drawn (a call folded when a sixth
         // came). At Far no node is drawn, and the choice stays with its turn
         // marked.
-        if self.zoom.draws_nodes() && self.chosen.is_some_and(|id| plane.rect_of(id).is_none()) {
-            let again = self.stop.zip(self.chosen_in).and_then(|(id, turn)| {
-                let read = turns.get(turn)?;
-                let drawn = read.drawn_as(read.node(id)?);
-                plane.rect_of(drawn).map(|_| drawn)
-            });
-            self.chosen = again;
-            if again.is_none() {
-                self.stop = None;
-                self.chosen_in = None;
-            }
+        if self.zoom.draws_nodes() {
+            self.choice.keep_drawn(&plane, &turns);
         }
         // So is a caption on it: the node, or its turn's block, is gone.
-        let gone = match self.caption {
-            Some(Target::Node(id)) => !self.zoom.draws_nodes() || self.anchor(&plane, id).is_none(),
+        let gone = match self.hover.caption() {
+            Some(Target::Node(id)) => {
+                !self.zoom.draws_nodes() || self.choice.anchor(&plane, id).is_none()
+            }
             Some(Target::Turn(turn)) => self.zoom.draws_nodes() || turn >= plane.frames.len(),
             None => false,
         };
         if gone {
-            self.hide_caption();
+            self.hover.hide();
         }
         self.drawn = Some(Drawn {
             turns,
@@ -862,7 +793,7 @@ impl TraceState {
                 geometry::opening(&plane, &metrics, view)
             }
             Some(pan) if resized => {
-                let chosen = self.chosen.and_then(|id| plane.rect_of(id));
+                let chosen = self.choice.chosen().and_then(|id| plane.rect_of(id));
                 match (before, chosen) {
                     // The column narrowed or widened (the pane opened or
                     // closed): the spine moved, the node chosen does not,
@@ -892,7 +823,7 @@ impl TraceState {
                     Some(geometry::opening(&plane, &metrics, view))
                 }
                 Pending::Keep(anchor) => {
-                    let chosen = self.chosen.and_then(|id| plane.rect_of(id));
+                    let chosen = self.choice.chosen().and_then(|id| plane.rect_of(id));
                     geometry::anchored(&plane, anchor).map(|kept| match chosen {
                         Some(rect) => geometry::keep_rect_in_view(kept, rect, view, safe),
                         None => kept,
@@ -926,24 +857,8 @@ impl TraceState {
         }
         // A key or a search hit chose a node (or a turn at Far): it comes
         // just inside the view.
-        if std::mem::take(&mut self.show_chosen) {
-            let rect = match (self.chosen, self.chosen_turn) {
-                // At Far a node chosen is shown by its turn's block.
-                (Some(id), _) => plane.rect_of(id).or_else(|| {
-                    let turn = self.chosen_in?;
-                    plane
-                        .frames
-                        .iter()
-                        .find(|frame| frame.turn == turn)
-                        .map(|frame| frame.rect)
-                }),
-                (None, Some(turn)) => plane
-                    .frames
-                    .iter()
-                    .find(|frame| frame.turn == turn)
-                    .map(|frame| frame.rect),
-                (None, None) => None,
-            };
+        if self.choice.take_show() {
+            let rect = self.choice.rect_on(&plane);
             if let Some(rect) = rect {
                 let kept = geometry::keep_rect_in_view(pan, rect, view, safe);
                 if kept != pan {
@@ -1145,9 +1060,9 @@ impl Workspace {
     fn open_chosen_stop(&mut self, replaces: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(stop) = self
             .trace
-            .stop
+            .stop()
             .and_then(|id| self.trace.stop_of(id))
-            .or_else(|| self.trace.chosen.and_then(|id| self.trace.stop_of(id)))
+            .or_else(|| self.trace.chosen().and_then(|id| self.trace.stop_of(id)))
         else {
             return;
         };
@@ -1192,9 +1107,9 @@ impl Workspace {
         }
         // A turn that runs has no end yet: the turn alone is chosen.
         self.trace.choose_turn(Some(turn));
-        self.trace.hide_caption();
+        self.trace.hover.hide();
         if replaces {
-            self.trace.put_caption(Target::Turn(turn), false);
+            self.trace.hover.put(Target::Turn(turn), false);
             self.hold_turn_page(turn);
         } else {
             self.show_turn_page(turn, cx);
@@ -1225,39 +1140,30 @@ impl Workspace {
     /// held (a pan) shows none.
     pub(super) fn trace_hover(&mut self, target: Target, on: bool, cx: &mut Context<Self>) {
         if on {
-            if self.trace.hovered == Some(target) {
+            if !self.trace.hover.point_at(target) {
                 return;
             }
-            self.trace.hovered = Some(target);
-            if self.trace.hold.is_some() || self.trace.caption == Some(target) {
+            if self.trace.hold.is_some() || self.trace.hover.caption() == Some(target) {
                 return;
             }
-            self.trace.hover_wait = Some(cx.spawn(async move |this, cx| {
+            self.trace.hover.wait(cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(CAPTION_DELAY).await;
                 let _ = this.update(cx, |ws, cx| {
-                    if ws.trace.hovered == Some(target) && ws.trace.hold.is_none() {
-                        ws.trace.put_caption(target, true);
+                    if ws.trace.hover.is_on(target) && ws.trace.hold.is_none() {
+                        ws.trace.hover.put(target, true);
                         cx.notify();
                     }
                 });
             }));
-        } else if self.trace.hovered == Some(target) {
-            self.trace.hovered = None;
-            self.trace.hover_wait = None;
-            // Only a caption the pointer put up goes with it: gpui says a
-            // resting pointer left after any key, and a caption a key or a
-            // search hit put up must stay.
-            if self.trace.caption == Some(target) && self.trace.caption_by_pointer {
-                self.trace.caption = None;
-                cx.notify();
-            }
+        } else if self.trace.hover.leave(target) {
+            cx.notify();
         }
     }
 
     /// Show the caption of `target` now, as the keyboard arriving on it
     /// does; for a scripted window too.
     pub fn show_trace_caption(&mut self, target: Target, cx: &mut Context<Self>) {
-        self.trace.put_caption(target, false);
+        self.trace.hover.put(target, false);
         cx.notify();
     }
 
@@ -1294,7 +1200,7 @@ impl Workspace {
         }
         let from = self
             .trace
-            .chosen
+            .chosen()
             .filter(|id| drawn.plane.rect_of(*id).is_some());
         let to = match from {
             Some(from) => geometry::step_to(&drawn.plane, &drawn.turns, from, dir),
@@ -1326,8 +1232,8 @@ impl Workspace {
             return;
         }
         self.trace.choose_turn(Some(turn));
-        self.trace.put_caption(Target::Turn(turn), false);
-        self.trace.show_chosen = true;
+        self.trace.hover.put(Target::Turn(turn), false);
+        self.trace.choice.show();
         if pane == Showing::Show {
             self.show_turn_page(turn, cx);
         } else {
@@ -1359,7 +1265,7 @@ impl Workspace {
         let rung = canvas(Canvas {
             marked: self.trace.strip.range().is_some(),
             detail: self.pane_open() && !self.pane_run_waits(),
-            chosen: self.trace.chosen.is_some() || self.trace.chosen_turn.is_some(),
+            chosen: self.trace.choice.any(),
             conversation: self.ladder_escape(false, cx),
         });
         match rung {
@@ -1377,7 +1283,7 @@ impl Workspace {
             CanvasRung::Unchoose => {
                 self.trace.choose(None);
                 self.trace.choose_turn(None);
-                self.trace.hide_caption();
+                self.trace.hover.hide();
             }
             // A confirmation waiting is answered by its own card: the key
             // is spent on the plane and leaves nothing, as in the composer.
@@ -1755,7 +1661,7 @@ fn plane(
         m,
         pan,
         tick: ws.ticker().tick(),
-        chosen: ws.trace.chosen,
+        chosen: ws.trace.chosen(),
         view: cx.weak_entity(),
         workspace: ws.folder().to_path_buf(),
     };
@@ -1808,7 +1714,7 @@ fn plane(
         m,
         pan,
         tick: ws.ticker().tick(),
-        chosen: ws.trace.chosen,
+        chosen: ws.trace.chosen(),
     };
     let weak = cx.weak_entity();
     let follow = ws
@@ -1878,7 +1784,7 @@ fn plane(
             &t,
             m,
             pan,
-            ws.trace.chosen,
+            ws.trace.chosen(),
         ))
         .child(zoom::control(ws.trace.zoom, &m, &t, &weak))
         .children(follow)
@@ -2149,8 +2055,7 @@ mod tests {
         assert_eq!(state.chosen(), fold, "its fold, which it rides in now");
         assert_eq!(state.stop(), Some(call), "the stop is still the call");
         // A node taken back goes, and its stop with it.
-        state.choose(Some(NodeId(u64::MAX)));
-        state.chosen_in = Some(0);
+        state.choice.choose(Some(NodeId(u64::MAX)), Some(0));
         state.touch();
         state.sync(&conversation, true, TextSize::DEFAULT);
         assert_eq!((state.chosen(), state.stop()), (None, None));
@@ -2473,14 +2378,14 @@ mod tests {
         for act in acts {
             let mut state = TraceState::new();
             state.set_view(View::Trace);
-            state.caption = Some(Target::Node(NodeId(1)));
+            state.hover.put(Target::Node(NodeId(1)), false);
             act(&mut state);
             assert_eq!(state.caption(), None);
         }
         // A node folded away takes its caption with it.
         let conversation = session(1, 2, false);
         let mut state = drawn(&conversation, view(1_000., 700.));
-        state.caption = Some(Target::Node(NodeId(9_999)));
+        state.hover.put(Target::Node(NodeId(9_999)), false);
         state.touch();
         frame(&mut state, &conversation, view(1_000., 700.));
         assert_eq!(state.caption(), None);

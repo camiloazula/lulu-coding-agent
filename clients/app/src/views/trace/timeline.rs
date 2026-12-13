@@ -588,9 +588,9 @@ impl Workspace {
         self.trace.strip.range = Some(Range {
             from: start,
             to: end,
-            chosen: self.trace.chosen,
+            chosen: self.trace.chosen(),
         });
-        self.trace.hide_caption();
+        self.trace.hover.hide();
         cx.notify();
     }
 
@@ -704,10 +704,11 @@ pub(super) fn render(ws: &mut Workspace, cx: &mut Context<Workspace>) -> Option<
             plane.frame_at(shown.y + shown.h / 2.)
         })
         .map(|at| plane.frames[at].turn);
-    let chosen = ws.trace.chosen;
-    let stop = ws.trace.stop;
+    let chosen = ws.trace.chosen();
+    let stop = ws.trace.stop();
     // A node chosen since the span was marked, and outside it, clears it.
-    if let (Some(range), Some(id), Some(turn)) = (ws.trace.strip.range, chosen, ws.trace.chosen_in)
+    if let (Some(range), Some(id), Some(turn)) =
+        (ws.trace.strip.range, chosen, ws.trace.choice.chosen_in())
     {
         if range.chosen != Some(id) && !range.holds(&laid.lanes, turn, id) {
             ws.trace.strip.range = None;
