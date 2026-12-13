@@ -15,10 +15,11 @@ use super::{
     StubPlugins,
 };
 use crate::dynamic_tools::{dedupe_exposed_tool_names, discovered_tool};
+use crate::inventory::DiscoveredTool;
 use crate::manager::{configure_mcp_state, McpManager};
 use crate::names::ServerNames;
 use crate::server_config::parse_server_configs;
-use crate::{DiscoveredTool, McpCapability, ServerConfig};
+use crate::{McpCapability, ServerConfig};
 
 fn names(entries: &[(&'static str, Option<&'static str>)]) -> ServerNames {
     ServerNames::from_ids(entries.iter().copied())

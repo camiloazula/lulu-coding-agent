@@ -13,7 +13,7 @@ use base64::Engine as _;
 use capabilities_core::{workspace_fs, CapabilityContext};
 use rmcp::model::{CallToolResult, ContentBlock};
 
-use super::CONFIG_MAX_IMAGE_BYTES;
+pub(crate) const CONFIG_MAX_IMAGE_BYTES: &str = "max_image_bytes";
 
 /// The most a single image may weigh once decoded, unless
 /// `capabilities.mcp.configurations.max_image_bytes` says otherwise.

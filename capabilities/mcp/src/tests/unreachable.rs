@@ -143,7 +143,7 @@ fn a_discovery_a_newer_config_replaced_says_nothing_about_its_servers() {
         .begin_configure(&state, current, true, true)
         .unwrap();
     let failed = |server: &str| {
-        let mut inventory = crate::Inventory::default();
+        let mut inventory = crate::inventory::Inventory::default();
         inventory
             .errors
             .insert(server.to_string(), "connection refused".to_string());
