@@ -652,9 +652,11 @@ impl SessionView {
                 self.composer.held.restore(sent.attached);
                 self.set_text(&sent.shown, window, cx);
             }
-        } else if self.composer.outbox.take(at).is_some() {
+        } else if let Some(sent) = self.composer.outbox.take(at) {
             // What is being written stays; the message, images and all, is in
-            // the history, where the arrows bring it back.
+            // the history, where the arrows bring it back: a prompt nobody
+            // typed is put there now.
+            self.composer.held.keep_sent(&sent);
             self.say("Your draft is kept; the message is in your history.", cx);
         }
     }

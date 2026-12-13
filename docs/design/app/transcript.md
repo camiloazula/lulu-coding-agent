@@ -261,7 +261,8 @@ Part of [the app design](../app.md).
   button is a square Stop while a turn runs (§9.1), and `esc` stops too. The light starts at the first
   letter each time the word changes and stops while a question waits. Messages
   queued behind the turn are rows under it with edit (the text goes back to
-  the composer, ahead of what is typed) and remove. `SessionView::queue_message`
+  an empty composer; when something is written the draft stays and the
+  message, typed or not, is in the history for `↑`) and remove. `SessionView::queue_message`
   holds one, and the composer sends the queue when the turn ends.
 - **Nothing animates on a frame callback, but the running line, the critter and
   the neurons.** The ring, the light and the clocks move with one 80 ms tick of

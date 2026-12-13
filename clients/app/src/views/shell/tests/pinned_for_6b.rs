@@ -95,8 +95,9 @@ fn a_menu_closes_with_its_workspace(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_queued_prompt_that_was_not_typed_is_dropped_by_edit_with_a_draft(cx: &mut TestAppContext) {
-    // today's behaviour; phase 6b
+fn a_queued_prompt_that_was_not_typed_is_in_the_history_after_edit_with_a_draft(
+    cx: &mut TestAppContext,
+) {
     let opened = window_of(cx, &[&[]], &[(0, None)]);
     // A typed message starts the turn and is in the history.
     on_session(&opened, cx, |ws, window, cx| {
@@ -117,7 +118,7 @@ fn a_queued_prompt_that_was_not_typed_is_dropped_by_edit_with_a_draft(cx: &mut T
         session(&opened, cx, |ws, cx| ws.composer.transient(ws, cx)),
         Some("Your draft is kept; the message is in your history.".to_string())
     );
-    // `↑` walks the history: the typed message, and never the prompt.
+    // `↑` walks the history: the prompt, then the typed message.
     on_session(&opened, cx, |ws, window, cx| {
         ws.composer_takes_keyboard(window, cx);
     });
@@ -128,7 +129,7 @@ fn a_queued_prompt_that_was_not_typed_is_dropped_by_edit_with_a_draft(cx: &mut T
         });
         recalled.push(session(&opened, cx, SessionView::draft));
     }
-    assert_eq!(recalled, ["typed", "typed", "typed"]);
+    assert_eq!(recalled, ["p", "typed", "typed"]);
 }
 
 #[gpui::test]

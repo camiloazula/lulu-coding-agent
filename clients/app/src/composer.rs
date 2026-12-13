@@ -308,6 +308,18 @@ impl Held {
         })
     }
 
+    /// Keep `sent`, taken off the queue unsent, in the history: a message
+    /// typed is there already; a prompt nobody typed (a command's, a skill's)
+    /// is recorded now, with its images, as the next `↑`.
+    pub fn keep_sent(&mut self, sent: &Submission) {
+        if self.history.entries().contains(&sent.shown) {
+            return;
+        }
+        self.history.record(&sent.shown);
+        self.history
+            .keep_attachments(&sent.shown, sent.attached.clone());
+    }
+
     /// `text` with each held paste's chip swapped for its text.
     #[must_use]
     pub fn expand(&self, text: &str) -> String {
@@ -608,6 +620,25 @@ mod tests {
             Some("first"),
             "the second `↑` goes to the message before the repeat"
         );
+    }
+
+    #[test]
+    fn keep_sent_records_once() {
+        let mut held = Held::default();
+        let typed = held.submit("typed").unwrap();
+        held.submit("after").unwrap();
+        held.keep_sent(&typed);
+        assert_eq!(held.older().as_deref(), Some("after"), "kept already");
+        assert_eq!(held.older().as_deref(), Some("typed"));
+        held.stop_browsing();
+        held.keep_sent(&Submission {
+            shown: "prompt".to_string(),
+            text: "prompt".to_string(),
+            images: Vec::new(),
+            attached: Vec::new(),
+        });
+        assert_eq!(held.older().as_deref(), Some("prompt"), "never submitted");
+        assert_eq!(held.older().as_deref(), Some("after"));
     }
 
     #[test]
