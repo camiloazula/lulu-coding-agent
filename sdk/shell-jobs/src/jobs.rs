@@ -543,7 +543,8 @@ pub struct JobInfo {
     pub run_id: String,
     /// The other runs that took an interest in the job: one that `wait`ed on
     /// it or sent its command again. They are told of its end, and its
-    /// running holds their answers, as the owner's do; they do not own it.
+    /// running holds their answers, as the owner's do, unless the model
+    /// waited on it ([`JobBoard::take_news`]); they do not own it.
     pub interested: Vec<String>,
 }
 
@@ -962,7 +963,9 @@ impl JobBoard {
     /// and nobody was told of): the run records them and tells the model
     /// nothing, for the model has not asked, and a run that began after the
     /// job did must not take it for its own work. A job whose result the
-    /// model took with `wait` is not news.
+    /// model took with `wait` is not news, and neither is one of its own it
+    /// called `wait` on: it is told of a job it never waited on, and its
+    /// next `wait` gives the result.
     #[must_use]
     pub fn take_news(&self, runs: &[String]) -> News {
         let mut state = self.lock();
@@ -974,10 +977,10 @@ impl JobBoard {
             .filter(|job| !job.told && !job.taken)
         {
             job.told = true;
-            if job.concerns(runs) {
-                news.own.push(job.clone());
-            } else {
+            if !job.concerns(runs) {
                 news.other.push(job.clone());
+            } else if !job.waited {
+                news.own.push(job.clone());
             }
         }
         news

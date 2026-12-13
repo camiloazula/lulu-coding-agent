@@ -342,25 +342,25 @@ async fn a_failed_turns_job_survives_and_the_resuming_run_hears_of_its_end() {
     assert!(again.is_empty(), "said once: {again:?}");
 }
 
-/// A later run that `wait`s on an earlier run's job and times out is told when
-/// the job ends, as the run that started it would be.
+/// A later run that `wait`s on an earlier run's job and times out takes an
+/// interest in it, and the job's end is no news to it: the model waited on
+/// the job, and its next `wait` gives the result.
 #[tokio::test]
-async fn a_later_run_that_waited_on_an_earlier_runs_job_is_told_when_it_ends() {
+async fn a_later_run_that_waited_on_an_earlier_runs_job_gets_its_end_from_wait() {
     let model = ScriptedModel::new(vec![
         // Turn one starts the job, and its answer is held for it once.
         background_call("b1", &until_go("built-ok")),
         text_turn("The build is running."),
         text_turn("It runs; I will check on it later."),
-        // Turn two waits (the budget is 1 s: it times out), ends the job, and
-        // answers.
+        // Turn two waits (the budget is 2 s: it times out), ends the job,
+        // waits on it again, and answers.
         call_turn("w1", "wait", "{}"),
         call_turn(
             "g1",
             "bash",
             &serde_json::json!({ "command": "touch go; sleep 1" }).to_string(),
         ),
-        // The job's end reaches the run with the results of that call, and
-        // the answer follows it.
+        call_turn("w2", "wait", "{}"),
         text_turn("The build is done."),
     ]);
     let session = Session::with_foreground(model, "20261210-waited-job", "bypass", 2);
@@ -375,16 +375,21 @@ async fn a_later_run_that_waited_on_an_earlier_runs_job_is_told_when_it_ends() {
     let second = session.turn("how is the build?", false).await;
     assert_eq!(second.expect("it settles").output(), "The build is done.");
     let requests = session.requests();
-    let waited = requests
-        .iter()
-        .flat_map(|request| &request.messages)
-        .flat_map(|message| &message.parts)
-        .any(|part| {
-            matches!(part, Part::ToolResult { call_id, content }
-                if call_id == "w1" && content.contains("still running"))
-        });
-    assert!(waited, "the wait timed out");
-    let notes = job_ended_notes(requests.last().expect("a request"));
-    assert_eq!(notes.len(), 1, "told once: {notes:?}");
-    assert!(notes[0].contains("built-ok"), "{}", notes[0]);
+    let result_of = |call: &str, words: &str| {
+        requests
+            .iter()
+            .flat_map(|request| &request.messages)
+            .flat_map(|message| &message.parts)
+            .any(|part| {
+                matches!(part, Part::ToolResult { call_id, content }
+                    if call_id == call && content.contains(words))
+            })
+    };
+    assert!(result_of("w1", "still running"), "the wait timed out");
+    assert!(
+        result_of("w2", "built-ok"),
+        "the next wait gives the result"
+    );
+    let notes: Vec<String> = requests.iter().flat_map(job_ended_notes).collect();
+    assert!(notes.is_empty(), "no news: {notes:?}");
 }

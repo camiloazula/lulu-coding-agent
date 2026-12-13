@@ -12,12 +12,7 @@ async fn a_background_job_is_waited_on_until_it_ends() {
     let model = ScriptedModel::new(vec![
         call_turn("b1", "bash", &background(&until_go("built-ok"))),
         call_turn("w1", "wait", "{}"),
-        // Not `let_go`: a job the model waited on that ends inside the call
-        // that let it go is told as news today (7b), and the last claim
-        // catches it. After `touch go` the job's 0.1 s loop has yet to see
-        // the file, so `wait` takes its end first, but not on every run of
-        // a loaded machine.
-        call_turn("g1", "bash", &command("touch go")),
+        call_turn("g1", "bash", &let_go()),
         call_turn("w2", "wait", "{}"),
         text_turn("The build finished."),
     ]);
@@ -36,20 +31,10 @@ async fn a_background_job_is_waited_on_until_it_ends() {
     assert!(ended.contains("job 1 ended"), "{ended}");
     // The model waited on it and answered with nothing running: no hold.
     assert_eq!(seen.nudged(NudgeKind::JobRunning), 0);
-    // Its end is no news, for the model waited on it. A red run here is 7b's
-    // "take_news skips jobs the model waited on": it says the news it was
-    // told, beside the result the second `wait` gave as well.
-    let news: Vec<&str> = seen
-        .nudges
-        .iter()
-        .filter(|(kind, _)| *kind == NudgeKind::JobEnded)
-        .map(|(_, text)| text.as_str())
-        .collect();
-    assert_eq!(
-        seen.nudged(NudgeKind::JobEnded),
-        0,
-        "a job the model waited on was told as news: {news:?}; and w2 gave: {ended}"
-    );
+    // It ended inside the call that let it go, and that call's batch says
+    // nothing of it: the model waited on it, so its end is no news, and the
+    // second `wait` gives its result once.
+    assert_eq!(seen.nudged(NudgeKind::JobEnded), 0);
     end_job(&ctx);
 }
 

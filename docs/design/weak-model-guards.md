@@ -1040,7 +1040,9 @@ its output. The run loop does four things for that (`runtime/polling.rs`,
   running and you have not waited on it. Call `wait` for its result, or
   `stop` to end it, then answer." (`NudgeKind::JobRunning`); an answer given
   again stands, and the job stays the session's. A job the model has called
-  `wait` on does not hold an answer: it chose to leave it. Both are about
+  `wait` on does not hold an answer: it chose to leave it; nor is its end
+  news, even when a later call ends it, for the next `wait` gives its result
+  (`JobBoard::take_news`). Both are about
   the **run's own** job: the run's own are the jobs started by the run, by a
   run of the unfinished turn it resumes (a failed turn keeps its job, and the
   next message runs under a new id), or by a run that took an interest in it

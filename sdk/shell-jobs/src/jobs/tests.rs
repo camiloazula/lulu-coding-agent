@@ -450,8 +450,10 @@ async fn a_job_a_stop_killed_frees_the_slot_at_once() {
     ended[0].gone().await;
 }
 
-/// A run that waited on, or sent the command of, another run's job is
-/// told how it ended; the job stays the starter's for a stop.
+/// A run that waited on, or sent the command of, another run's job takes an
+/// interest in it: it is told how the job ended, unless the model waited on
+/// the job (its next `wait` gives the result); the job stays the starter's
+/// for a stop.
 #[tokio::test]
 async fn a_run_that_took_an_interest_in_a_job_is_told_of_its_end() {
     let board = JobBoard::default();
@@ -467,6 +469,20 @@ async fn a_run_that_took_an_interest_in_a_job_is_told_of_its_end() {
         ["run-2", "run-3"],
         "once each, and the starter is not listed"
     );
+    run.finished(Duration::from_secs(20)).await;
+    let news = board.take_news(&["run-3".to_string()]);
+    assert!(
+        news.own.is_empty() && news.other.is_empty(),
+        "the model waited on it: no news"
+    );
+    assert_eq!(board.take_result().expect("for `wait`").id, 1);
+    // A run that sent its command again is told.
+    let board = JobBoard::default();
+    let run = start("true");
+    board
+        .register(&run, "true", JobOrigin::Explicit, "run-1")
+        .expect("a job");
+    board.note_interest("run-2");
     run.finished(Duration::from_secs(20)).await;
     let news = board.take_news(&["run-2".to_string()]);
     assert_eq!(news.own.len(), 1, "the interested run is told");
