@@ -7,14 +7,13 @@ use async_trait::async_trait;
 use capabilities_core::budget::WindowPlan;
 use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{
-    CanonicalTool, Capability, CapabilityContext, CapabilityResources, Hooks, Instruction,
-    Lifecycle, StatusRow, ToolResponse, WorkflowStep, MAX_ERROR_BYTES,
+    Capability, CapabilityContext, CapabilityResources, Hooks, Instruction, Lifecycle, StatusRow,
+    ToolResponse, WorkflowStep,
 };
 use model::{Tool, ToolDef, ToolDisplay};
 use rmcp::model::{
     CallToolRequestParams, ErrorCode, GetPromptRequestParams, JsonObject, ReadResourceRequestParams,
 };
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::images::{self, save_images};
@@ -28,7 +27,22 @@ use super::transport::{run_mcp_on_manager, timeout_call};
 use super::{
     DiscoveredTool, McpCapability, PublishedAlias, ServerConfig, CONFIG_SERVERS, MAX_DYNAMIC_TOOLS,
 };
-use tool_macro::{tool, ToolArgs, ToolResult};
+use tool_macro::tool;
+
+mod texts;
+mod types;
+
+use texts::{clip, SUMMARY_NAME_BYTES};
+
+pub(crate) use texts::{
+    clean_name_wanted, is_error_reply, refusal, rejection, reserved_tool, unknown_server,
+    unknown_tool,
+};
+pub(crate) use types::{
+    CallToolArgs, EmptyArgs, GetPromptArgs, ListServerItemsArgs, ListToolsArgs, McpCallResult,
+    Named, PromptRender, PromptsByServer, ReadResourceArgs, ResourceRead, ResourcesByServer,
+    ServerList, ServerSummary, ToolsByServer,
+};
 
 /// The management tool that lists a server's tools; with `mcp_call_tool`, one of
 /// the two that stay advertised once a server is configured.
@@ -65,363 +79,6 @@ fn refused_or_failed(error: &rmcp::ServiceError) -> Result<Invoked, String> {
         }
         _ => Err(error.to_string()),
     }
-}
-
-/// The most bytes of a server id or tool name that a summary repeats. A
-/// summary is for a person and is cut by the envelope anyway; an error is not
-/// cut here ([`first_fitting`], [`ending_with`]), since a cut name is one the
-/// model may send.
-const SUMMARY_NAME_BYTES: usize = 48;
-
-/// `text` cut to at most `max` bytes at a character, with `…` where it was cut.
-fn clip(text: &str, max: usize) -> String {
-    if text.len() <= max {
-        return text.to_owned();
-    }
-    let mut cut = max.saturating_sub('…'.len_utf8());
-    while !text.is_char_boundary(cut) {
-        cut -= 1;
-    }
-    format!("{}…", &text[..cut])
-}
-
-/// The least bytes of what the server said that an error keeps before it gives
-/// up a name in the call it ends with.
-const MIN_SAID: usize = 60;
-
-/// The call that gets one tool's argument schema, in words that name what to
-/// pass.
-fn schema_call(server: &str, tool: &str) -> String {
-    format!("call mcp_list_tools with server \"{server}\" and tool \"{tool}\" to get the tool's argument schema")
-}
-
-/// The call that shows a server's tools.
-fn tools_call(server: &str) -> String {
-    format!("call mcp_list_tools with server \"{server}\" to see its tools")
-}
-
-/// The call that shows the servers, when no name fits.
-const SERVERS_CALL: &str = "call mcp_list_servers to see the servers";
-
-/// The first of `sentences` that fits [`MAX_ERROR_BYTES`], the most specific
-/// first; the last, which repeats no name, when none does. A name is never cut:
-/// a sentence that cannot hold it whole gives it up.
-fn first_fitting(sentences: Vec<String>) -> String {
-    let fits = sentences
-        .iter()
-        .position(|sentence| sentence.len() <= MAX_ERROR_BYTES)
-        .unwrap_or(sentences.len() - 1);
-    sentences.into_iter().nth(fits).unwrap_or_default()
-}
-
-/// `lead`, what the server `said` and the first of `tails` (the call to make
-/// next, the most specific first) that leaves [`MIN_SAID`] bytes of the
-/// server's words in [`MAX_ERROR_BYTES`]; the server's words are cut to what
-/// is left, so that the call, at the end, is never the part the envelope cuts.
-fn ending_with(lead: &str, said: &str, tails: &[String]) -> String {
-    let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
-    let tail = tails
-        .iter()
-        .find(|tail| lead.len() + tail.len() + MIN_SAID <= MAX_ERROR_BYTES)
-        .or(tails.last())
-        .map_or("", String::as_str);
-    let room = MAX_ERROR_BYTES.saturating_sub(lead.len() + tail.len());
-    format!("{lead}{}{tail}", clip(&said, room))
-}
-
-/// The error of a call to the tool a canonical name reserves. When the
-/// canonical tool is published the server's own tool for it is called as
-/// `canonical`, with its arguments, never through `mcp_call_tool` (the tool may
-/// not be loaded yet, so the arguments are named). When it is not (the server
-/// does not list the tool, or is down) there is nothing to call instead, and
-/// the error says so.
-pub(super) fn reserved_tool(
-    server: &str,
-    tool: &str,
-    canonical: CanonicalTool,
-    available: bool,
-) -> String {
-    let name = canonical.as_str();
-    if !available {
-        return first_fitting(vec![
-            format!(
-                "\"{tool}\" on MCP server \"{server}\" is reserved for {name}, which is not \
-                 available here. Next: {SERVERS_CALL}."
-            ),
-            format!(
-                "That tool is reserved for {name}, which is not available here. Next: \
-                 {SERVERS_CALL}."
-            ),
-        ]);
-    }
-    let arguments = canonical
-        .arguments()
-        .into_iter()
-        .map(|(argument, required)| {
-            if required {
-                argument
-            } else {
-                format!("optional {argument}")
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(", ");
-    first_fitting(vec![
-        format!(
-            "\"{tool}\" on MCP server \"{server}\" is served as {name}, not through \
-             mcp_call_tool. Next: call {name} ({arguments})."
-        ),
-        format!("That tool is served as {name}, not through mcp_call_tool. Next: call {name}."),
-    ])
-}
-
-/// The error of a call to a tool the server does not list.
-pub(super) fn unknown_tool(server: &str, tool: &str) -> String {
-    first_fitting(vec![
-        format!(
-            "No tool \"{tool}\" on MCP server \"{server}\". Next: {}.",
-            tools_call(server)
-        ),
-        format!(
-            "No such tool on MCP server \"{server}\". Next: {}.",
-            tools_call(server)
-        ),
-        format!("No such tool on that MCP server. Next: {SERVERS_CALL}."),
-    ])
-}
-
-/// The error of a call that names a server that is not configured. When
-/// `given` reads as exactly one of the servers (a plugin's name, the server's
-/// name inside its plugin, or the parts of its tools' names joined by `__`)
-/// the error says the name to pass; otherwise it sends the model to the list,
-/// since a guess between two servers is a call to the wrong one.
-pub(super) fn unknown_server(given: &str, names: &ServerNames) -> String {
-    match names.guess(given).as_slice() {
-        [name] => first_fitting(vec![
-            format!("No MCP server \"{given}\". Pass server \"{name}\"."),
-            format!("No such MCP server. Pass server \"{name}\"."),
-            format!("No such MCP server. Next: {SERVERS_CALL}."),
-        ]),
-        _ => first_fitting(vec![
-            format!("No MCP server \"{given}\". Next: {SERVERS_CALL}."),
-            format!("No such MCP server. Next: {SERVERS_CALL}."),
-        ]),
-    }
-}
-
-/// The error of a call whose `tool` is a line of a listing, or quoted: refused
-/// before anything is sent, since the approval was drawn from the text as
-/// given, with the name to pass.
-pub(super) fn clean_name_wanted(server: &str, given: &str, clean: &str) -> String {
-    first_fitting(vec![
-        format!("No tool \"{given}\" on MCP server \"{server}\". Pass tool \"{clean}\"."),
-        format!("No such tool on MCP server \"{server}\". Pass tool \"{clean}\"."),
-        "No such tool on that MCP server. Pass the tool's name alone, as a listing starts its \
-         line."
-            .to_owned(),
-    ])
-}
-
-/// The error of a call whose arguments the server refused.
-pub(super) fn rejection(server: &str, tool: &str, said: &str) -> String {
-    ending_with(
-        "The server rejected the arguments: ",
-        said,
-        &[
-            format!(". Next: {}.", schema_call(server, tool)),
-            format!(". Next: {}.", tools_call(server)),
-            format!(". Next: {SERVERS_CALL}."),
-        ],
-    )
-}
-
-/// The error of a call the server refused when it could not be asked whether
-/// it lists the tool: nothing is promised of the tool.
-pub(super) fn refusal(server: &str, said: &str) -> String {
-    ending_with(
-        "The server refused the call: ",
-        said,
-        &[
-            format!(". Next: see the server's tools with mcp_list_tools, server \"{server}\"."),
-            format!(". Next: {SERVERS_CALL}."),
-        ],
-    )
-}
-
-/// The error of a reply the server marked `isError`: its words are in `data`,
-/// and nothing is promised of the tool, since a plain failure of a tool that
-/// exists is the common case.
-pub(super) fn is_error_reply(server: &str) -> String {
-    let said = "the server reported isError: true for this call; its reply is in data.";
-    first_fitting(vec![
-        format!(
-            "{said} If the tool name or its arguments were wrong, see the server's tools with \
-             mcp_list_tools, server \"{server}\"."
-        ),
-        format!("{said} If the tool name or its arguments were wrong, {SERVERS_CALL}."),
-    ])
-}
-
-/// The tool a `tool` argument of `mcp_list_tools` names, in the spellings it
-/// may come in.
-pub(super) struct Named {
-    /// The server: the one the call gave, else the one an `mcp__` name says.
-    pub(super) server: Option<String>,
-    /// The names it may be, the likeliest first; one when it was resolved.
-    pub(super) names: Vec<String>,
-}
-
-#[derive(Debug, Clone, Deserialize, ToolArgs)]
-pub(crate) struct EmptyArgs {}
-
-#[derive(Debug, Clone, Deserialize, ToolArgs)]
-pub(crate) struct ListServerItemsArgs {
-    #[field(
-        description = "One MCP server's name, as `mcp_list_servers` shows it. Omit for every server."
-    )]
-    server: Option<String>,
-}
-
-#[derive(Debug, Clone, Deserialize, ToolArgs)]
-pub(crate) struct ListToolsArgs {
-    #[field(
-        description = "One MCP server's name, as `mcp_list_servers` shows it. Omit for every server."
-    )]
-    server: Option<String>,
-    #[field(
-        description = "One tool's name, as listed. Give it to get that tool's argument schema."
-    )]
-    tool: Option<String>,
-}
-
-#[derive(Debug, Clone, Deserialize, ToolArgs)]
-pub(crate) struct CallToolArgs {
-    #[field(description = "MCP server name, as `mcp_list_servers` shows it.")]
-    server: String,
-    #[field(description = "The tool's name, as `mcp_list_tools` lists it.")]
-    tool: String,
-    #[field(description = "The tool's arguments as a JSON object, matching its argument schema.")]
-    #[serde(default)]
-    arguments: JsonObject,
-}
-
-#[derive(Debug, Clone, Deserialize, ToolArgs)]
-pub(crate) struct ReadResourceArgs {
-    #[field(description = "MCP server name, as `mcp_list_servers` shows it.")]
-    server: String,
-    #[field(description = "The resource's URI, as `mcp_list_resources` lists it.")]
-    uri: String,
-}
-
-#[derive(Debug, Clone, Deserialize, ToolArgs)]
-pub(crate) struct GetPromptArgs {
-    #[field(description = "MCP server name, as `mcp_list_servers` shows it.")]
-    server: String,
-    #[field(description = "The prompt's name, as `mcp_list_prompts` lists it.")]
-    prompt: String,
-    #[field(description = "The prompt's arguments as a JSON object.")]
-    #[serde(default)]
-    arguments: JsonObject,
-}
-
-#[derive(Debug, Clone, Serialize, ToolResult)]
-pub(crate) struct ServerSummary {
-    #[field(description = "The server's name: pass it as `server` to the other `mcp_*` tools.")]
-    name: String,
-    #[field(description = "How the server is reached (its transport).")]
-    transport: &'static str,
-    #[field(description = "Whether the server is marked trusted in the configuration.")]
-    trusted: bool,
-    #[field(description = "Whether a client is connected to the server now.")]
-    connected: bool,
-    #[field(description = "The MCP protocol version the server agreed to, when connected.")]
-    protocol_version: Option<String>,
-    #[field(description = "The server's self-reported implementation name, when connected.")]
-    implementation: Option<String>,
-    #[field(description = "The server's status: `ok`, `discovering`, or `error: <detail>`.")]
-    status: String,
-    #[field(
-        description = "The plugin that declared the server; absent for a server the user configured."
-    )]
-    source: Option<String>,
-    #[field(
-        description = "What the server's keys from the credential store are: one note each (`key set: Tavily API key`, `key missing: ...`, `no key (optional): ...`), never the key; absent when it declares none or has not started."
-    )]
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    keys: Vec<String>,
-}
-
-/// The configured MCP servers, with their discovery status.
-#[derive(Debug, Clone, Serialize, ToolResult)]
-#[schemars(description = "The configured MCP servers, with their discovery status.")]
-pub(crate) struct ServerList {
-    #[field(description = "One entry per configured server.")]
-    servers: Vec<ServerSummary>,
-}
-
-/// The tools each selected MCP server listed.
-#[derive(Debug, Clone, Serialize, ToolResult)]
-#[schemars(description = "The tools each selected MCP server listed, and the servers that failed.")]
-pub(crate) struct ToolsByServer {
-    #[field(
-        description = "Each server that answered, keyed by server name: how many tools it has and its tools, one line each."
-    )]
-    servers: BTreeMap<String, ServerTools>,
-    #[field(
-        description = "Why each server that did not answer failed, keyed by server name; absent when none failed."
-    )]
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    failed: BTreeMap<String, String>,
-}
-
-/// The resources and resource templates each selected MCP server listed.
-#[derive(Debug, Clone, Serialize, ToolResult)]
-#[schemars(description = "The resources and resource templates each selected MCP server listed.")]
-pub(crate) struct ResourcesByServer {
-    #[field(
-        description = "Each selected server's `resources` and `templates`, keyed by server name."
-    )]
-    servers: BTreeMap<String, Value>,
-}
-
-/// The prompt templates each selected MCP server listed.
-#[derive(Debug, Clone, Serialize, ToolResult)]
-#[schemars(description = "The prompt templates each selected MCP server listed.")]
-pub(crate) struct PromptsByServer {
-    #[field(
-        description = "The prompt templates each selected server listed, keyed by server name."
-    )]
-    servers: BTreeMap<String, Value>,
-}
-
-/// The result of a tool call on a configured MCP server.
-#[derive(Debug, Clone, Serialize, ToolResult)]
-#[schemars(description = "The result of a tool call on a configured MCP server.")]
-pub(crate) struct McpCallResult {
-    #[field(description = "The server the call was made to.")]
-    server: String,
-    #[field(description = "The tool's result, summarized from the server's reply.")]
-    result: Value,
-}
-
-/// The contents of a resource read from a configured MCP server.
-#[derive(Debug, Clone, Serialize, ToolResult)]
-#[schemars(description = "The contents of a resource read from a configured MCP server.")]
-pub(crate) struct ResourceRead {
-    #[field(description = "The server the resource was read from.")]
-    server: String,
-    #[field(description = "The resource's contents, summarized from the server's reply.")]
-    contents: Vec<Value>,
-}
-
-/// A prompt template rendered by a configured MCP server.
-#[derive(Debug, Clone, Serialize, ToolResult)]
-#[schemars(description = "A prompt template rendered by a configured MCP server.")]
-pub(crate) struct PromptRender {
-    #[field(description = "The server that rendered the prompt.")]
-    server: String,
-    #[field(description = "The rendered prompt, as the server returned it.")]
-    prompt: Value,
 }
 
 #[must_use]
