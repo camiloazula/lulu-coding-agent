@@ -235,12 +235,9 @@ pub struct Pane {
     resizing: bool,
     /// The image of a message the Steps tab shows in place of a step.
     picture: Option<Picture>,
-    /// The files of the workspace open in the pane, a tab each after Changes.
-    files: Vec<file::Viewer>,
-    /// The open file the Files tab shows.
-    front: Option<usize>,
-    /// The search field on the Files tab's toolbar.
-    file_find: Option<file::FileFind>,
+    /// The files of the workspace open in the pane, a tab each after
+    /// Changes, and the Files tab's search (see [`file`]).
+    files: file::OpenFiles,
     /// It takes the session's place, transcript and composer both.
     wide: bool,
     /// The trace of the turn the Steps tab last read for its facts, by
@@ -290,9 +287,7 @@ impl Pane {
             width: WIDTH,
             resizing: false,
             picture: None,
-            files: Vec::new(),
-            front: None,
-            file_find: None,
+            files: file::OpenFiles::default(),
             wide: false,
             traced: Vec::new(),
             walked: walk::Walked::default(),
@@ -328,6 +323,16 @@ impl Pane {
             || self.open
     }
 
+    /// Leave an image for the steps.
+    pub(super) fn back_to_steps(&mut self) {
+        self.picture = None;
+    }
+
+    /// The Steps tab shows an image in place of a step.
+    pub(super) fn opened(&self) -> bool {
+        self.picture.is_some()
+    }
+
     /// Forget everything about the conversation that was cleared.
     pub(in crate::views) fn reset(&mut self) {
         self.shown = None;
@@ -336,7 +341,6 @@ impl Pane {
         self.walked = walk::Walked::default();
         self.back_to_steps();
         self.files.clear();
-        self.front = None;
         self.drawn = None;
         self.find = None;
         self.changes.reset();
@@ -1198,9 +1202,9 @@ fn toolbar(ws: &mut Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Optio
 /// file shown, copy it, and the previous and the next file.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn file_toolbar(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> Option<AnyElement> {
-    let at = ws.pane.front?;
+    let at = ws.pane.files.front()?;
     let count = ws.pane.files.len();
-    let field: AnyElement = match ws.pane.file_find.as_ref() {
+    let field: AnyElement = match ws.pane.files.find() {
         Some(find) => search_box(
             Named {
                 id: "pane-file-find",

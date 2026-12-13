@@ -827,7 +827,6 @@ expect-too_many_lines	sdk/shell-syntax/src/shell_line.rs	1
 expect-too_many_lines	sdk/tool-macro/src/lib.rs	1
 foreign-impl	clients/acp::AcpState	7
 foreign-impl	clients/app::Look	1
-foreign-impl	clients/app::Pane	1
 foreign-impl	clients/app::SettingsSheet	12
 foreign-impl	clients/app::Shell	8
 foreign-impl	clients/app::StepKey	1
@@ -1111,7 +1110,7 @@ wide-struct	capabilities/grounding/src/ledger.rs:Ledger	30
 wide-struct	capabilities/plugins/src/sheet.rs:Entry	21
 wide-struct	clients/acp/src/lib.rs:AcpState	27
 wide-struct	clients/app/src/theme.rs:Tokens	29
-wide-struct	clients/app/src/views/pane/mod.rs:Pane	26
+wide-struct	clients/app/src/views/pane/mod.rs:Pane	24
 wide-struct	clients/app/src/views/trace/geometry.rs:Metrics	30
 wide-struct	clients/app/src/views/trace/mod.rs:TraceState	33
 wide-struct	clients/app/src/views/transcript.rs:Paint	22

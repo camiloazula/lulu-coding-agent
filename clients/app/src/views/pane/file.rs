@@ -23,7 +23,7 @@ use gpui_kit::{
 
 use agent::capabilities_core::workspace_fs;
 
-use super::{Pane, Tab};
+use super::Tab;
 use crate::icons::Chrome;
 use crate::theme::{self, space, Slot, Tokens, Type as _};
 use crate::views::transcript::{icon_button, language_of, open_in_editor, openable};
@@ -218,6 +218,137 @@ impl Viewer {
     }
 }
 
+/// The files open in the pane, a tab each after Changes: which one the Files
+/// tab shows, and the search field on its toolbar.
+#[derive(Default)]
+pub(super) struct OpenFiles {
+    /// The files, in the order of their tabs.
+    viewers: Vec<Viewer>,
+    /// The open file the Files tab shows.
+    front: Option<usize>,
+    /// The search field on the Files tab's toolbar.
+    find: Option<FileFind>,
+}
+
+impl OpenFiles {
+    /// Whether no file is open.
+    pub(super) fn is_empty(&self) -> bool {
+        self.viewers.is_empty()
+    }
+
+    /// How many files are open.
+    pub(super) fn len(&self) -> usize {
+        self.viewers.len()
+    }
+
+    /// Where the open file the Files tab shows is.
+    pub(super) const fn front(&self) -> Option<usize> {
+        self.front
+    }
+
+    /// The search field on the Files tab's toolbar, once it was made.
+    pub(super) const fn find(&self) -> Option<&FileFind> {
+        self.find.as_ref()
+    }
+
+    /// No file is open (the search field stays).
+    pub(super) fn clear(&mut self) {
+        self.viewers.clear();
+        self.front = None;
+    }
+
+    /// The open file the Files tab shows.
+    fn front_file(&self) -> Option<&Viewer> {
+        self.viewers.get(self.front?)
+    }
+
+    /// The open file the Files tab shows, to bring its line into view.
+    fn front_file_mut(&mut self) -> Option<&mut Viewer> {
+        self.front.and_then(|at| self.viewers.get_mut(at))
+    }
+
+    /// The files open, in the order of their tabs.
+    fn viewers(&self) -> &[Viewer] {
+        &self.viewers
+    }
+
+    /// Open `viewer`: in its file's tab when the file is open, else in a tab
+    /// after the last. Where it is.
+    fn open(&mut self, viewer: Viewer) -> usize {
+        if let Some(at) = self
+            .viewers
+            .iter()
+            .position(|open| open.path == viewer.path)
+        {
+            self.viewers[at] = viewer;
+            at
+        } else {
+            self.viewers.push(viewer);
+            self.viewers.len() - 1
+        }
+    }
+
+    /// The Files tab shows the open file at `at`.
+    const fn show(&mut self, at: usize) {
+        self.front = Some(at);
+    }
+
+    /// Close the open file at `at`: the file before it is shown, else the
+    /// one after it, else none. Whether there was one at `at`.
+    fn close(&mut self, at: usize) -> bool {
+        if at >= self.viewers.len() {
+            return false;
+        }
+        self.viewers.remove(at);
+        self.front = match self.front {
+            Some(front) if front == at => at.checked_sub(1).or(if self.viewers.is_empty() {
+                None
+            } else {
+                Some(0)
+            }),
+            Some(front) if front > at => Some(front - 1),
+            other => other,
+        };
+        true
+    }
+
+    /// The file before the one shown, or after it (`next`), when there is
+    /// one.
+    fn beside(&self, next: bool) -> Option<usize> {
+        let at = self.front?;
+        let to = if next {
+            (at + 1).min(self.viewers.len().saturating_sub(1))
+        } else {
+            at.saturating_sub(1)
+        };
+        (to != at).then_some(to)
+    }
+
+    /// The search field is `find`.
+    fn set_find(&mut self, find: FileFind) {
+        self.find = Some(find);
+    }
+
+    /// The search's words are `query`.
+    fn set_query(&mut self, query: String) {
+        if let Some(find) = self.find.as_mut() {
+            find.query = query;
+        }
+    }
+
+    /// The search's words, once the field was made.
+    fn query(&self) -> Option<&str> {
+        self.find.as_ref().map(|find| find.query.as_str())
+    }
+
+    /// The search's words go; its field, to be emptied.
+    fn clear_query(&mut self) -> Option<Entity<InputState>> {
+        let find = self.find.as_mut()?;
+        find.query.clear();
+        Some(find.input.clone())
+    }
+}
+
 impl Workspace {
     /// A click on a path in the transcript: the pane on that file's tab, at
     /// `line` (from 1) when the link named one. A file already open is read
@@ -230,13 +361,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let viewer = Viewer::open(self.folder(), path, line, window, cx);
-        let at = if let Some(at) = self.pane.files.iter().position(|open| open.path == path) {
-            self.pane.files[at] = viewer;
-            at
-        } else {
-            self.pane.files.push(viewer);
-            self.pane.files.len() - 1
-        };
+        let at = self.pane.files.open(viewer);
         self.show_file_tab(at, window, cx);
     }
 
@@ -246,7 +371,7 @@ impl Workspace {
         self.pane.open = true;
         self.pane.picture = None;
         self.pane.tab = Tab::Files;
-        self.pane.front = Some(at);
+        self.pane.files.show(at);
         self.pane.notice = None;
         window.focus(&self.pane.focus, cx);
         // The search goes with the pane to the file shown.
@@ -257,19 +382,9 @@ impl Workspace {
     /// Close the open file at `at`: the file before it is shown, else the
     /// one after it, else the tab says no file is open.
     pub(super) fn close_file_tab(&mut self, at: usize, cx: &mut Context<Self>) {
-        if at >= self.pane.files.len() {
+        if !self.pane.files.close(at) {
             return;
         }
-        self.pane.files.remove(at);
-        self.pane.front = match self.pane.front {
-            Some(front) if front == at => at.checked_sub(1).or(if self.pane.files.is_empty() {
-                None
-            } else {
-                Some(0)
-            }),
-            Some(front) if front > at => Some(front - 1),
-            other => other,
-        };
         self.apply_file_query(false, cx);
         cx.notify();
     }
@@ -279,6 +394,7 @@ impl Workspace {
     pub fn pane_file(&self, cx: &gpui_kit::App) -> Option<ShownFile> {
         let viewer = self
             .pane
+            .files
             .front_file()
             .filter(|_| self.pane.open && self.pane.tab == Tab::Files)?;
         let (lines, problem) = match &viewer.shown {
@@ -300,6 +416,7 @@ impl Workspace {
     pub fn pane_files(&self) -> Vec<String> {
         self.pane
             .files
+            .viewers()
             .iter()
             .map(|open| open.path.clone())
             .collect()
@@ -308,7 +425,7 @@ impl Workspace {
     /// The editor that shows the pane's file, for a test to look into.
     #[must_use]
     pub fn pane_file_editor(&self) -> Option<Entity<EditorState>> {
-        match &self.pane.front_file()?.shown {
+        match &self.pane.files.front_file()?.shown {
             Shown::Code { editor, .. } => Some(editor.clone()),
             Shown::Problem { .. } => None,
         }
@@ -316,7 +433,7 @@ impl Workspace {
 
     /// Open the pane's file in the editor Settings names.
     pub(super) fn open_shown_file_in_editor(&self, cx: &gpui_kit::App) {
-        if let Some(viewer) = self.pane.front_file() {
+        if let Some(viewer) = self.pane.files.front_file() {
             open_in_editor(self.folder(), &viewer.path, cx);
         }
     }
@@ -334,7 +451,7 @@ pub(super) struct FileFind {
 impl Workspace {
     /// The Files tab's search field, made the first time the tab draws it.
     pub(super) fn ensure_file_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.pane.file_find.is_some() {
+        if self.pane.files.find().is_some() {
             return;
         }
         let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search in this file"));
@@ -345,16 +462,14 @@ impl Workspace {
                 |ws, input, event: &InputEvent, _, cx| match event {
                     InputEvent::Change => {
                         let query = input.read(cx).value().to_string();
-                        if let Some(find) = ws.pane.file_find.as_mut() {
-                            find.query = query;
-                        }
+                        ws.pane.files.set_query(query);
                         ws.apply_file_query(true, cx);
                     }
                     InputEvent::PressEnter { .. } => ws.next_file_match(cx),
                     _ => {}
                 },
             );
-        self.pane.file_find = Some(FileFind {
+        self.pane.files.set_find(FileFind {
             input,
             query: String::new(),
             _events: events,
@@ -366,9 +481,9 @@ impl Workspace {
     fn apply_file_query(&mut self, jump: bool, cx: &mut Context<Self>) {
         let query = self
             .pane
-            .file_find
-            .as_ref()
-            .map(|find| find.query.clone())
+            .files
+            .query()
+            .map(str::to_string)
             .unwrap_or_default();
         let Some(editor) = self.pane_file_editor() else {
             return;
@@ -400,7 +515,7 @@ impl Workspace {
     /// nothing while the field is empty.
     #[must_use]
     pub fn file_place(&self, cx: &gpui_kit::App) -> Option<String> {
-        let query = &self.pane.file_find.as_ref()?.query;
+        let query = self.pane.files.query()?;
         if query.is_empty() {
             return None;
         }
@@ -415,7 +530,7 @@ impl Workspace {
     /// `/` on the Files tab: the keyboard in the search field.
     pub(super) fn focus_file_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.ensure_file_find(window, cx);
-        if let Some(find) = &self.pane.file_find {
+        if let Some(find) = self.pane.files.find() {
             find.input.update(cx, |state, cx| state.focus(window, cx));
         }
         cx.notify();
@@ -424,10 +539,8 @@ impl Workspace {
     /// `esc` in the search field: clear it, take the marks away, and give the
     /// keys back to the pane.
     pub(super) fn close_file_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(find) = self.pane.file_find.as_mut() {
-            find.query.clear();
-            find.input
-                .update(cx, |state, cx| state.set_value("", window, cx));
+        if let Some(input) = self.pane.files.clear_query() {
+            input.update(cx, |state, cx| state.set_value("", window, cx));
         }
         self.apply_file_query(false, cx);
         window.focus(&self.pane.focus, cx);
@@ -437,9 +550,9 @@ impl Workspace {
     /// Whether the search field on the Files tab holds words.
     pub(super) fn file_find_holds_words(&self) -> bool {
         self.pane
-            .file_find
-            .as_ref()
-            .is_some_and(|find| !find.query.is_empty())
+            .files
+            .query()
+            .is_some_and(|query| !query.is_empty())
     }
 
     /// Whether the keyboard is in the file's code or in the Files search
@@ -449,8 +562,8 @@ impl Workspace {
         self.file_editor_has_keys(window, cx)
             || self
                 .pane
-                .file_find
-                .as_ref()
+                .files
+                .find()
                 .is_some_and(|find| find.input.read(cx).focus_handle(cx).is_focused(window))
     }
 
@@ -471,34 +584,9 @@ impl Workspace {
 
     /// `←` `→` on the Files tab: the file before or after the one shown.
     pub(super) fn file_by(&mut self, next: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(at) = self.pane.front else {
-            return;
-        };
-        let to = if next {
-            (at + 1).min(self.pane.files.len().saturating_sub(1))
-        } else {
-            at.saturating_sub(1)
-        };
-        if to != at {
+        if let Some(to) = self.pane.files.beside(next) {
             self.show_file_tab(to, window, cx);
         }
-    }
-}
-
-impl Pane {
-    /// Leave an image for the steps.
-    pub(super) fn back_to_steps(&mut self) {
-        self.picture = None;
-    }
-
-    /// The Steps tab shows an image in place of a step.
-    pub(super) fn opened(&self) -> bool {
-        self.picture.is_some()
-    }
-
-    /// The open file the Files tab shows.
-    fn front_file(&self) -> Option<&Viewer> {
-        self.files.get(self.front?)
     }
 }
 
@@ -509,49 +597,55 @@ impl Pane {
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn strip(ws: &Workspace, t: &Tokens, cx: &mut Context<Workspace>) -> AnyElement {
     let t = *t;
-    let files = ws.pane.files.iter().enumerate().map(|(at, open)| {
-        let active = ws.pane.front == Some(at);
-        let name: SharedString = open.name().to_string().into();
-        let path: SharedString = open.path.clone().into();
-        h_flex()
-            .id(("tab-file", at))
-            .test_support()
-            .aria_label(name.clone())
-            .aria_value(path.clone())
-            .aria_expanded(active)
-            .flex_none()
-            .tooltip(move |window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new(path.clone()).build(window, cx)
-            })
-            .items_center()
-            .gap(px(6.))
-            .h(px(space::compact(t.size)))
-            .pl(px(8.))
-            .pr(px(2.))
-            .rounded(px(5.))
-            .border_1()
-            .border_color(if active { t.line } else { t.sunk })
-            .when(active, |tab| tab.bg(t.surface))
-            .cursor_pointer()
-            .slot(Slot::Ui, &t)
-            .text_color(if active { t.text } else { t.muted })
-            .when(!active, |tab| {
-                tab.hover(move |tab| tab.bg(t.raised).text_color(t.text))
-            })
-            .on_click(cx.listener(move |ws, _, window, cx| ws.show_file_tab(at, window, cx)))
-            .child(Chrome::File.painted(if active { t.muted } else { t.hint }))
-            .child(name)
-            .child(icon_button(
-                ("tab-file-close", at),
-                Chrome::Dismiss.icon(),
-                "Close the file",
-                &t,
-                cx.listener(move |ws, _, _, cx| {
-                    cx.stop_propagation();
-                    ws.close_file_tab(at, cx);
-                }),
-            ))
-    });
+    let files = ws
+        .pane
+        .files
+        .viewers()
+        .iter()
+        .enumerate()
+        .map(|(at, open)| {
+            let active = ws.pane.files.front() == Some(at);
+            let name: SharedString = open.name().to_string().into();
+            let path: SharedString = open.path.clone().into();
+            h_flex()
+                .id(("tab-file", at))
+                .test_support()
+                .aria_label(name.clone())
+                .aria_value(path.clone())
+                .aria_expanded(active)
+                .flex_none()
+                .tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(path.clone()).build(window, cx)
+                })
+                .items_center()
+                .gap(px(6.))
+                .h(px(space::compact(t.size)))
+                .pl(px(8.))
+                .pr(px(2.))
+                .rounded(px(5.))
+                .border_1()
+                .border_color(if active { t.line } else { t.sunk })
+                .when(active, |tab| tab.bg(t.surface))
+                .cursor_pointer()
+                .slot(Slot::Ui, &t)
+                .text_color(if active { t.text } else { t.muted })
+                .when(!active, |tab| {
+                    tab.hover(move |tab| tab.bg(t.raised).text_color(t.text))
+                })
+                .on_click(cx.listener(move |ws, _, window, cx| ws.show_file_tab(at, window, cx)))
+                .child(Chrome::File.painted(if active { t.muted } else { t.hint }))
+                .child(name)
+                .child(icon_button(
+                    ("tab-file-close", at),
+                    Chrome::Dismiss.icon(),
+                    "Close the file",
+                    &t,
+                    cx.listener(move |ws, _, _, cx| {
+                        cx.stop_propagation();
+                        ws.close_file_tab(at, cx);
+                    }),
+                ))
+        });
     h_flex()
         .id("pane-files")
         .test_support()
@@ -585,7 +679,7 @@ pub(super) fn tab(
         );
     }
     let strip = strip(ws, &t, cx);
-    let Some(viewer) = ws.pane.front.and_then(|at| ws.pane.files.get_mut(at)) else {
+    let Some(viewer) = ws.pane.files.front_file_mut() else {
         return strip;
     };
     let there = match &viewer.shown {
@@ -737,6 +831,36 @@ fn reveal_step(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A file open in the pane that could not be shown: no editor needed.
+    fn unshown(path: &str) -> Viewer {
+        Viewer {
+            path: path.to_string(),
+            line: None,
+            shown: Shown::Problem {
+                why: "it is a test".to_string(),
+                there: false,
+            },
+        }
+    }
+
+    /// A file opened again keeps its tab; closing the one shown shows the
+    /// one before it, else the first; the arrows stop at the ends.
+    #[test]
+    fn open_files_keep_their_tabs_and_a_close_shows_a_neighbour() {
+        let mut files = OpenFiles::default();
+        assert_eq!(files.open(unshown("a.rs")), 0);
+        assert_eq!(files.open(unshown("b.rs")), 1);
+        assert_eq!(files.open(unshown("a.rs")), 0, "its own tab again");
+        files.show(1);
+        assert_eq!(files.beside(true), None, "the last");
+        assert_eq!(files.beside(false), Some(0));
+        assert!(files.close(1));
+        assert_eq!(files.front(), Some(0));
+        assert!(files.close(0));
+        assert_eq!((files.front(), files.len()), (None, 0));
+        assert!(!files.close(0), "nothing there");
+    }
 
     #[test]
     fn a_link_names_a_line_after_a_colon_of_digits() {
