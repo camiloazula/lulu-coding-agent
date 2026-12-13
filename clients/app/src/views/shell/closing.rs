@@ -30,7 +30,7 @@ use gpui_kit::{
 };
 
 use super::archiving::closed_words;
-use super::starting::StartRequest;
+use super::starting::StartWith;
 use super::trees::{self, Pending, Place};
 use super::{Shell, Starting};
 use crate::directory::State;
@@ -606,8 +606,8 @@ impl Shell {
     fn start_empty_in(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let key = crate::directory::resolve(&path);
         let marker = Starting::New(key.clone(), self.sessions.closes_of(&key));
-        let request = StartRequest::new_session(path, marker, Place::Folder);
-        self.start(request, window, cx);
+        let with = StartWith::new_session(path, marker, Place::Folder);
+        self.start(with, window, cx);
     }
 
     /// The rest of a close: the badge, the notices of what is left, the

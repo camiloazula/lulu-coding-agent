@@ -190,32 +190,31 @@ Part of [the app design](../app.md).
   project (`path` or `path:line`) is a link; fenced code is on `surface`
   with the syntax colours. The links are made once, when an answer's text
   changes, never while drawing.
-- **The column.** The transcript's rows, the
-  live area and the composer share one measure, held to 760 px
-  (`views::column::MEASURE`, `empty::WIDTH`: the welcome's block, so the composer
-  keeps its width when the first message goes) and centred in the centre
-  column, so the text and the box it answers sit on one measure: they share
-  one width at 1100 and at 1800 px, and the measure is the shorter one: a line of prose is about 115 characters, not 265
-  at 1,800 px. The column's left edge is `views::column::column_side`, the margin
-  (`COLUMN_MARGIN`, 16 px) or what centres 760 px, whichever is more, and the
-  rows, the live area (`views::column::centred`) and the composer all start there, so
-  they start on one line at every width. Below 760 px and the margins nothing
-  is capped: the 16 px margin at the left, the
-  rail's gutter at the right. The turn rail stays at the list's right edge,
-  by the scrollbar, not at the column's: in a column under about 1,400 px its
-  caption reaches into the column, over the bubbles, while the pointer is on
-  the rail. What the cap costs: the empty sides (234 px each at a 1,228 px
-  column, 520 at 1,800); a `Run` row shows about 75 characters of its command,
-  cut with `…`, hover copies the whole and a
-  click opens the step in the pane; fenced code past about 95 columns scrolls
-  sideways, a diff shows about 90 columns and cuts a longer row at the block's
-  edge, as it does in a narrow window (its whole is one click away in the
-  pane, which expands to the window); a table wraps its cells and one too wide
-  scrolls; answers are about one and a half times as tall at 1,228 px.
-  Nothing breaks out of the column. If the cut hurts, the escape the design
-  names is the app's own blocks (a diff) keeping their left edge and growing
-  right to the rail's gutter; fenced code and tables are drawn inside the
-  Markdown library and cannot follow.
+- **The column.** The transcript's rows, the live area and the composer share
+  one measure, held to 760 px (`views::column::MEASURE`, `empty::WIDTH`: the
+  welcome's block, so the composer keeps its width when the first message
+  goes) and centred in the centre column, so the text and the box it answers
+  sit on one measure: they share one width at 1100 and at 1800 px, and the
+  measure is the shorter one: a line of prose is about 115 characters, not 265
+  at 1,800 px. The column's left edge is `views::column::column_side`, the
+  margin (`COLUMN_MARGIN`, 16 px) or what centres 760 px, whichever is more,
+  and the rows, the live area (`views::column::centred`) and the composer all
+  start there, so they start on one line at every width. Below 760 px and the
+  margins nothing is capped: the 16 px margin at the left, the rail's gutter
+  at the right. The turn rail stays at the list's right edge, by the
+  scrollbar, not at the column's: in a column under about 1,400 px its caption
+  reaches into the column, over the bubbles, while the pointer is on the rail.
+  What the cap costs: the empty sides (234 px each at a 1,228 px column, 520
+  at 1,800); a `Run` row shows about 75 characters of its command, cut with
+  `…`, hover copies the whole and a click opens the step in the pane; fenced
+  code past about 95 columns scrolls sideways, a diff shows about 90 columns
+  and cuts a longer row at the block's edge, as it does in a narrow window
+  (its whole is one click away in the pane, which expands to the window); a
+  table wraps its cells and one too wide scrolls; answers are about one and a
+  half times as tall at 1,228 px. Nothing breaks out of the column. If the cut
+  hurts, the escape the design names is the app's own blocks (a diff) keeping
+  their left edge and growing right to the rail's gutter; fenced code and
+  tables are drawn inside the Markdown library and cannot follow.
 - **The bubble.** Your message is a bubble at the column's right edge
   (`turn::user_bubble`): as wide as its words and no wider than 78% of the
   column's content (`Paint::measure`, the width the rows have between the

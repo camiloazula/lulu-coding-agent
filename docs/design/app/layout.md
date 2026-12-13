@@ -827,19 +827,19 @@ by default.
     (`TranscriptHit::matched`, from `quote_around`, the one matcher), never
     searched for again in the app.
 - **Centre**: the transcript (§9.4), the live area, the composer with its
-  attachments, its text and its tray, the composer at the bottom of the
-  column in every state but the empty session, whose welcome (§9.16) has it
-  in the middle of the column under a setup row, in a block 760 px wide. The
-  transcript, the live area and the composer share one measure: 760 px at
-  most (`views::column::MEASURE`, the welcome's block, so the composer keeps its width
-  when the first message is sent), centred in the column. In a column
+  attachments, its text and its tray, the composer at the bottom of the column
+  in every state but the empty session, whose welcome (§9.16) has it in the
+  middle of the column under a setup row, in a block 760 px wide. The
+  transcript, the live area and the composer share one measure: 760 px at most
+  (`views::column::MEASURE`, the welcome's block, so the composer keeps its
+  width when the first message is sent), centred in the column. In a column
   narrower than 760 px and its two margins nothing is capped: the composer's
   side margin (16 px, `COLUMN_MARGIN`) in from the column's left edge, as
-  before. The same holds under the Trace view (§16): the plane takes the
-  whole column, but the composer under it is capped at 760 px and centred in
-  the column, as under the transcript, so the box does not change width when
-  the view is switched. The message's bubble, the work row, the answer, the steps, the
-  live area and the composer's box start on the same line
+  before. The same holds under the Trace view (§16): the plane takes the whole
+  column, but the composer under it is capped at 760 px and centred in the
+  column, as under the transcript, so the box does not change width when the
+  view is switched. The message's bubble, the work row, the answer, the steps,
+  the live area and the composer's box start on the same line
   (`views::column::column_side`), at every window width. The live area and the
   composer's box end on the same line too; the transcript's rows end at the
   same place, or earlier, at the turn rail's gutter (66 px from the column's

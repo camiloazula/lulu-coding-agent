@@ -141,13 +141,33 @@ fn call_rows<'a>(
 }
 
 /// What the pane's pages read: the conversation, the Trace view's plane
-/// when it has read the conversation as it is now, and the transcript's
-/// revision and the window's tick they are read at.
+/// while the Trace view is shown and the plane has read the conversation as
+/// it is now, and the transcript's revision and the window's tick they are
+/// read at.
 pub(super) struct PageSource<'a> {
-    pub conversation: &'a Conversation,
-    pub plane: Option<&'a TraceState>,
-    pub revision: u64,
-    pub tick: u32,
+    conversation: &'a Conversation,
+    plane: Option<&'a TraceState>,
+    revision: u64,
+    tick: u32,
+}
+
+impl<'a> PageSource<'a> {
+    /// What the pages read: the `conversation`, the `plane` while the Trace
+    /// view is shown and it has read the conversation as it is now, and the
+    /// `revision` and the `tick` they are read at.
+    pub(super) const fn new(
+        conversation: &'a Conversation,
+        plane: Option<&'a TraceState>,
+        revision: u64,
+        tick: u32,
+    ) -> Self {
+        Self {
+            conversation,
+            plane,
+            revision,
+            tick,
+        }
+    }
 }
 
 /// A turn's trace as the Steps tab last read it for its facts.

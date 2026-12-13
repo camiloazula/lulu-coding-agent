@@ -34,17 +34,17 @@ pub(super) struct Carry {
     left: u64,
 }
 
-/// A request to start a session: the workspace at `path`, the `marker` that
+/// What a session starts with: the workspace at `path`, the `marker` that
 /// keeps it to one agent, the saved session to `resume` if any, and the
 /// folder it runs in (`place`).
-pub(super) struct StartRequest {
+pub(super) struct StartWith {
     pub(super) path: PathBuf,
     pub(super) marker: Starting,
     pub(super) resume: Option<Resume>,
     pub(super) place: Place,
 }
 
-impl StartRequest {
+impl StartWith {
     /// A start of a new session: nothing to resume.
     pub(super) const fn new_session(path: PathBuf, marker: Starting, place: Place) -> Self {
         Self {
@@ -106,7 +106,7 @@ impl Shell {
             let marker = Starting::Saved(id.clone());
             let resume = Some(Resume { id, find });
             self.start(
-                StartRequest {
+                StartWith {
                     path,
                     marker,
                     resume,
@@ -143,7 +143,7 @@ impl Shell {
                 shell.sessions.end_start(&marker);
                 let resume = Some(Resume { id, find });
                 shell.start(
-                    StartRequest {
+                    StartWith {
                         path,
                         marker,
                         resume,
@@ -157,21 +157,16 @@ impl Shell {
         .detach();
     }
 
-    /// Start an agent for a session of the workspace `request.path`, in the
-    /// folder `request.place` says, and adopt it as a session, resuming one
-    /// if asked.
-    pub(super) fn start(
-        &mut self,
-        request: StartRequest,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let StartRequest {
+    /// Start an agent for a session of the workspace `with.path`, in the
+    /// folder `with.place` says, and adopt it as a session, resuming one if
+    /// asked.
+    pub(super) fn start(&mut self, with: StartWith, window: &mut Window, cx: &mut Context<Self>) {
+        let StartWith {
             path,
             marker,
             resume,
             place,
-        } = request;
+        } = with;
         let Some(env) = self.env.clone() else {
             self.say(
                 "Sessions start with the app's agents; this window has none.",
@@ -492,7 +487,7 @@ impl Shell {
             self.sessions.carry(marker.clone(), carry);
             cx.notify();
         }
-        self.start(StartRequest::new_session(path, marker, place), window, cx);
+        self.start(StartWith::new_session(path, marker, place), window, cx);
     }
 
     /// The empty session `from`, set up by its welcome, goes to the workspace

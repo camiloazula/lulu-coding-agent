@@ -14,8 +14,8 @@ use crate::clock::Clock;
 ///
 /// The clock and the signaller live with the tick, not on the view: the
 /// clock decides whether the tick moves at all (a held clock never ticks),
-/// and the signaller decides what the running line shows, the one thing the
-/// tick animates.
+/// and the signaller decides what the running line shows, though the line
+/// itself moves on frame callbacks, as its own view, not on the tick.
 #[derive(Default)]
 pub struct Ticker {
     /// Where the session's time comes from: a held clock is a test's and

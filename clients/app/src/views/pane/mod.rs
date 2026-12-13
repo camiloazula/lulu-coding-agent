@@ -27,7 +27,8 @@
 //! Files tab, a sub-tab per file (`file`).
 //!
 //! `Pane` is the state; this module draws it and turns its keys into the
-//! window's changes. What the pane asks of the agent lives in `actions`.
+//! window's changes. What the pane asks of the agent lives in `actions`, and
+//! its tab strip and the toolbar under it in `tabs`.
 
 mod actions;
 mod changes;
@@ -149,15 +150,13 @@ pub(super) enum Asking {
     All,
 }
 
-/// The pane's edge: how wide it was dragged to, whether the edge is held,
-/// and whether the pane takes the session's place.
+/// The pane's edge: how wide it was dragged to, and whether the edge is
+/// held.
 pub(super) struct PaneEdge {
     /// How wide it is beside the transcript.
     width: f32,
     /// The edge is being dragged.
     resizing: bool,
-    /// It takes the session's place, transcript and composer both.
-    wide: bool,
 }
 
 impl Default for PaneEdge {
@@ -165,7 +164,6 @@ impl Default for PaneEdge {
         Self {
             width: WIDTH,
             resizing: false,
-            wide: false,
         }
     }
 }
@@ -206,16 +204,6 @@ impl PaneEdge {
     const fn let_go(&mut self) -> bool {
         std::mem::replace(&mut self.resizing, false)
     }
-
-    /// Whether it takes the session's place.
-    const fn is_wide(&self) -> bool {
-        self.wide
-    }
-
-    /// It takes the session's place (`on`), or not.
-    const fn set_wide(&mut self, on: bool) {
-        self.wide = on;
-    }
 }
 
 /// The pane's state.
@@ -237,9 +225,10 @@ pub struct Pane {
     /// question and commit dialog, and the revert or commit with the agent
     /// (see [`actions`]).
     changes: actions::Changes,
-    /// Its width beside the transcript, its edge held, and whether it takes
-    /// the session's place.
+    /// Its width beside the transcript, and its edge held.
     edge: PaneEdge,
+    /// It takes the session's place, transcript and composer both.
+    wide: bool,
     /// The image of a message the Steps tab shows in place of a step.
     picture: Option<Picture>,
     /// The files of the workspace open in the pane, a tab each after
@@ -275,6 +264,7 @@ impl Pane {
             drawn: None,
             changes: actions::Changes::default(),
             edge: PaneEdge::default(),
+            wide: false,
             picture: None,
             files: file::OpenFiles::default(),
             pages: page::PageReads::default(),
@@ -602,7 +592,7 @@ impl SessionView {
     /// Whether the pane is open in the session's place.
     #[must_use]
     pub fn pane_expanded(&self) -> bool {
-        self.pane.open && self.pane.edge.is_wide()
+        self.pane.open && self.pane.wide
     }
 
     /// Put the pane in the session's place (it opens if it is closed), or
@@ -611,7 +601,7 @@ impl SessionView {
         if on && !self.pane.open {
             self.open_pane(self.pane.tab, window, cx);
         }
-        self.pane.edge.set_wide(on);
+        self.pane.wide = on;
         cx.notify();
     }
 
@@ -640,17 +630,17 @@ impl SessionView {
     }
 
     /// The pane's reads of the trace, and what they read: the conversation,
-    /// the Trace view's plane once it has read the conversation as it is now,
-    /// the revision and the tick.
+    /// the Trace view's plane while the Trace view is shown and the plane has
+    /// read the conversation as it is now, the revision and the tick.
     fn page_reads(&mut self) -> (&mut page::PageReads, page::PageSource<'_>) {
         let plane =
             (self.view() == super::View::Trace && self.trace.is_current()).then_some(&self.trace);
-        let source = page::PageSource {
-            conversation: &self.conversation,
+        let source = page::PageSource::new(
+            &self.conversation,
             plane,
-            revision: self.transcript.revision(),
-            tick: self.ticker().tick(),
-        };
+            self.transcript.revision(),
+            self.ticker().tick(),
+        );
         (&mut self.pane.pages, source)
     }
 
@@ -779,7 +769,7 @@ impl SessionView {
     /// the pane way while the window's sheet has the keyboard.
     pub(in crate::views) fn close_pane_keeping_focus(&mut self, cx: &mut Context<Self>) {
         self.pane.open = false;
-        self.pane.edge.set_wide(false);
+        self.pane.wide = false;
         // An image is looked at once: `⇧⌘O` reopens on the steps. The open
         // files stay in the Files tab.
         self.pane.picture = None;
