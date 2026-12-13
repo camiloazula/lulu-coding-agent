@@ -15,6 +15,7 @@ use gpui_kit::component::Root;
 use agent::capabilities_core::SessionMeta;
 
 use super::*;
+use crate::theme;
 use crate::views::test_support::{facts, settle};
 
 /// The folders the workspaces of [`window_of`] are made in, in order.

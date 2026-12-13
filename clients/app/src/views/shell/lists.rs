@@ -55,6 +55,24 @@ impl SessionLists {
         }
     }
 
+    /// The lists of the workspaces `kept` names that are still folders, each
+    /// collapsed as it was, named as `global`'s projects say.
+    pub(super) fn from_kept(kept: &WindowState, global: &agent::Config) -> Self {
+        let groups = kept
+            .workspaces
+            .iter()
+            .filter(|path| path.is_dir())
+            .cloned()
+            .map(|path| {
+                let mut group = Group::new(path, global);
+                // As `workspaces` is kept, so is which of them were collapsed.
+                group.collapsed = kept.collapsed.contains(&group.path);
+                group
+            })
+            .collect();
+        Self::new(groups, kept)
+    }
+
     /// The workspaces in the sidebar.
     #[must_use]
     pub fn groups(&self) -> &[Group] {

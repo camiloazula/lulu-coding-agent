@@ -2,11 +2,15 @@
 //! cached by the window (`app.md` §5, §7, §9.16): the running line over the
 //! centre column, the critter on it, and the neurons under an empty session.
 
-use gpui_kit::{App, AppContext as _, Context, Entity};
+use gpui_kit::component::TITLE_BAR_HEIGHT;
+use gpui_kit::{
+    px, AnyElement, App, AppContext as _, Context, Entity, IntoElement as _, StyleRefinement,
+    Styled as _,
+};
 
 use super::super::live_mark::LiveMark;
 use super::super::neurons::Neurons;
-use super::super::run_line::RunLine;
+use super::super::run_line::{self, RunLine};
 use super::super::Workspace;
 use super::Shell;
 
@@ -50,6 +54,54 @@ impl FrontViews {
     #[must_use]
     pub const fn neurons(&self) -> &Entity<Neurons> {
         &self.neurons
+    }
+
+    /// The running line mounted from its cache over the strip's rule, across
+    /// a centre column `column` wide.
+    pub(super) fn cached_line(&self, column: f32) -> AnyElement {
+        self.line
+            .clone()
+            .cached(
+                StyleRefinement::default()
+                    .absolute()
+                    .left_0()
+                    .top(TITLE_BAR_HEIGHT - px(run_line::HEIGHT))
+                    .h(px(run_line::HEIGHT))
+                    .w(px(column)),
+            )
+            .into_any_element()
+    }
+
+    /// The neurons mounted from their caches under a centre column `column`
+    /// wide: the resting cells, and the light over them.
+    pub(super) fn cached_neurons(&self, column: f32, cx: &App) -> [AnyElement; 2] {
+        let whole = || {
+            StyleRefinement::default()
+                .absolute()
+                .left_0()
+                .top_0()
+                .h_full()
+                .w(px(column))
+        };
+        let resting = self.neurons.read(cx).resting().clone();
+        [
+            resting.cached(whole()).into_any_element(),
+            self.neurons.clone().cached(whole()).into_any_element(),
+        ]
+    }
+
+    /// The critter mounted from its cache over the session in front.
+    pub(super) fn cached_mark(&self) -> AnyElement {
+        self.mark
+            .clone()
+            .cached(
+                StyleRefinement::default()
+                    .absolute()
+                    .left_0()
+                    .top_0()
+                    .size_full(),
+            )
+            .into_any_element()
     }
 
     /// The three follow `front`, the session in front.

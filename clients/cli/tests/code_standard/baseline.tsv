@@ -329,7 +329,6 @@ expect-min_ident_chars	clients/app/src/views/settings/search.rs	1
 expect-min_ident_chars	clients/app/src/views/settings/security.rs	3
 expect-min_ident_chars	clients/app/src/views/settings/skills.rs	3
 expect-min_ident_chars	clients/app/src/views/setup.rs	2
-expect-min_ident_chars	clients/app/src/views/shell.rs	2
 expect-min_ident_chars	clients/app/src/views/shell/announce.rs	3
 expect-min_ident_chars	clients/app/src/views/shell/closing.rs	2
 expect-min_ident_chars	clients/app/src/views/shell/project.rs	9
@@ -766,7 +765,6 @@ expect-too_many_lines	clients/app/src/views/settings/providers.rs	1
 expect-too_many_lines	clients/app/src/views/settings/security.rs	1
 expect-too_many_lines	clients/app/src/views/settings/skills.rs	1
 expect-too_many_lines	clients/app/src/views/setup.rs	1
-expect-too_many_lines	clients/app/src/views/shell.rs	1
 expect-too_many_lines	clients/app/src/views/sidebar.rs	2
 expect-too_many_lines	clients/app/src/views/strip.rs	1
 expect-too_many_lines	clients/app/src/views/trace/geometry.rs	1
