@@ -5,6 +5,7 @@
 mod add_menu;
 mod attention;
 mod brand;
+mod column;
 mod commands;
 mod composer;
 mod composer_list;
@@ -14,7 +15,9 @@ pub use commands::on_app_action;
 pub use composer::Which;
 mod empty;
 mod files;
+mod folders;
 pub mod help;
+mod in_window;
 mod keycap;
 mod lightbox;
 pub mod live_mark;
@@ -62,9 +65,12 @@ use futures::StreamExt as _;
 use gpui_kit::component::h_flex;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, px, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    Styled as _, Subscription, TestSupportExt as _, WeakEntity, Window,
+    div, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    Styled as _, Subscription, TestSupportExt as _, Window,
 };
+
+use folders::Folders;
+use in_window::{InWindow, Listed};
 
 use crate::bridge::{drain_ready, Bridge};
 use crate::clock::Clock;
@@ -77,36 +83,6 @@ use crate::settings::Saver;
 use crate::starters::Starters;
 use crate::theme::tokens;
 
-/// The side margin of the centre column: the composer's box sits this far
-/// from the column's edges, and the transcript's rows this far from its left
-/// edge (at its right they keep the turn rail's gutter, `app.md` §7).
-const COLUMN_MARGIN: f32 = 16.;
-/// The most the reading column spans, centred: the transcript, the live area
-/// and the composer share it (`app.md` §15, "The column"). It is the welcome's
-/// block ([`empty::WIDTH`]), so the composer keeps its width when the first
-/// message is sent. In a centre column narrower than it plus its margins
-/// nothing is capped.
-const MEASURE: f32 = empty::WIDTH;
-
-/// How far the reading column's left edge is from the centre column's, in a
-/// centre column `column` wide: the margin, or what centres [`MEASURE`].
-/// The composer and the live area take the same (`centred`), so the three
-/// start on one line at every width.
-pub(super) fn column_side(column: f32) -> f32 {
-    COLUMN_MARGIN.max((column - MEASURE) / 2.)
-}
-
-/// `inner`, which has the column's margins in its own padding, held to the
-/// measure and centred in the centre column (the composer and the live area:
-/// `column_side` is where the transcript's rows start).
-pub(super) fn centred(inner: impl IntoElement) -> gpui_kit::Div {
-    div().w_full().flex().justify_center().child(
-        div()
-            .w_full()
-            .max_w(px(MEASURE + 2. * COLUMN_MARGIN))
-            .child(inner),
-    )
-}
 /// How often the window ticks while a turn runs.
 const TICK: std::time::Duration = std::time::Duration::from_millis(80);
 
@@ -118,164 +94,6 @@ pub struct Link {
     pub memory: Arc<dyn SessionMemory>,
     /// What saves a choice as the default (`⌘S` in a popover).
     pub saver: Arc<Saver>,
-}
-
-/// Where a session works: its folder, and the folders its agent started
-/// with.
-struct Folders {
-    /// The folder the session works in.
-    workspace: PathBuf,
-    /// The folders the session's agent started with (the project's, the
-    /// workspace first): the `@` list reads these, not the file's present
-    /// word.
-    run_folders: Vec<PathBuf>,
-}
-
-impl Folders {
-    /// The session works in `workspace`; its agent's folders are not known
-    /// yet.
-    const fn new(workspace: PathBuf) -> Self {
-        Self {
-            workspace,
-            run_folders: Vec::new(),
-        }
-    }
-
-    /// The folder the session works in.
-    fn folder(&self) -> &std::path::Path {
-        &self.workspace
-    }
-
-    /// The folders the session's agent started with, the workspace first.
-    fn run_folders(&self) -> &[PathBuf] {
-        &self.run_folders
-    }
-
-    /// The session's agent started with `folders`.
-    fn set_run_folders(&mut self, folders: Vec<PathBuf>) {
-        self.run_folders = folders;
-    }
-}
-
-/// What the sidebar lists of a session: how many times it was saved, and the
-/// rows a scripted window gives it.
-///
-/// The scripted rows are a test's: they live here because, like the save
-/// count, they are what the sidebar over the session reads to list it.
-#[derive(Default)]
-struct Listed {
-    /// How many times the session was saved: the sidebar lists it again each
-    /// time (a title, a time).
-    saves: u32,
-    /// The saved sessions a scripted window's sidebar lists; the [`Shell`]
-    /// over it reads them.
-    scripted_rows: Vec<SessionRow>,
-}
-
-impl Listed {
-    /// How many times the session was saved.
-    const fn saves(&self) -> u32 {
-        self.saves
-    }
-
-    /// The session was saved again, or named.
-    const fn saved_again(&mut self) {
-        self.saves = self.saves.wrapping_add(1);
-    }
-
-    /// The saved sessions a scripted window's sidebar lists.
-    fn scripted_rows(&self) -> &[SessionRow] {
-        &self.scripted_rows
-    }
-
-    /// A scripted window's sidebar lists `rows`.
-    fn set_scripted_rows(&mut self, rows: Vec<SessionRow>) {
-        self.scripted_rows = rows;
-    }
-}
-
-/// The window a session is one of, and what the session is there: the width
-/// left of it, how many times it was drawn, and where the running line's
-/// mark is.
-struct InWindow {
-    /// The window this session is one of: the sidebar, the other sessions,
-    /// the notifications. Absent in a window of one scripted session.
-    shell: Option<WeakEntity<Shell>>,
-    /// The width of what sits left of the centre column: the sidebar, the rail
-    /// or nothing (`Shell::sidebar_width` tells it). A window of one session
-    /// with no shell draws the sidebar's width.
-    sidebar: f32,
-    /// How many times the session was drawn: a test reads it to see what a
-    /// notification elsewhere in the window redraws.
-    renders: u64,
-    /// Where the running line's mark is, in the window, while the line is
-    /// drawn: set as the line is laid out, taken away as the session is
-    /// drawn again, and read by the view that paints the mark over it
-    /// ([`live_mark::LiveMark`]).
-    live_slot: Rc<live_mark::Slot>,
-}
-
-impl InWindow {
-    /// In no window yet, beside a sidebar of the usual width.
-    fn new() -> Self {
-        Self {
-            shell: None,
-            sidebar: sidebar::WIDTH,
-            renders: 0,
-            live_slot: Rc::default(),
-        }
-    }
-
-    /// The window this session is one of.
-    fn shell(&self) -> Option<Entity<Shell>> {
-        self.shell.as_ref().and_then(WeakEntity::upgrade)
-    }
-
-    /// The window this session is one of, as it is held.
-    fn weak_shell(&self) -> Option<WeakEntity<Shell>> {
-        self.shell.clone()
-    }
-
-    /// The session is one of the window `shell`.
-    fn set_shell(&mut self, shell: WeakEntity<Shell>) {
-        self.shell = Some(shell);
-    }
-
-    /// The width of what sits left of the centre column.
-    const fn sidebar_width(&self) -> f32 {
-        self.sidebar
-    }
-
-    /// Take `width` as what sits left of the centre column; whether it
-    /// changed.
-    fn set_sidebar_width(&mut self, width: f32) -> bool {
-        if (self.sidebar - width).abs() > f32::EPSILON {
-            self.sidebar = width;
-            return true;
-        }
-        false
-    }
-
-    /// How many times the session has been drawn.
-    const fn renders(&self) -> u64 {
-        self.renders
-    }
-
-    /// The session is drawn once more.
-    const fn mark_drawn(&mut self) {
-        self.renders += 1;
-    }
-
-    /// Where the running line's mark is in the window.
-    fn live_slot(&self) -> Rc<live_mark::Slot> {
-        self.live_slot.clone()
-    }
-
-    /// The session is drawn again: the running line says where its mark is
-    /// once it is laid out.
-    fn clear_slot(&self) {
-        self.live_slot.clear();
-    }
 }
 
 /// The window's root view.

@@ -18,8 +18,9 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
+use super::column::COLUMN_MARGIN;
 use super::composer::Which;
-use super::{Workspace, COLUMN_MARGIN};
+use super::Workspace;
 use crate::icons::{Chrome, Glyph};
 use crate::keymap::Act;
 use crate::popovers;

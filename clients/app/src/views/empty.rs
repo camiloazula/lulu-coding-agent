@@ -15,7 +15,8 @@ use gpui_kit::{
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
-use super::{brand, composer, setup, Setup, Workspace, COLUMN_MARGIN};
+use super::column::COLUMN_MARGIN;
+use super::{brand, composer, setup, Setup, Workspace};
 use crate::icons::{Chrome, Glyph};
 use crate::neurons::At;
 use crate::starters::Starters;

@@ -37,8 +37,9 @@ use gpui_kit::{
 use futures::FutureExt as _;
 
 use super::add_menu::Submenu;
+use super::column::{self, COLUMN_MARGIN};
 use super::outbox::Outbox;
-use super::{popover, settings, tray, Link, Workspace, COLUMN_MARGIN};
+use super::{popover, settings, tray, Link, Workspace};
 use crate::composer::{self, Attached, Carried, Held, HeldPaste, Submission};
 use crate::icons::{self, Chrome};
 use crate::keymap::COMPOSER;
@@ -1589,7 +1590,7 @@ pub(super) fn render(
     // The column the box is in.
     let column = ws.column_width(window.viewport_size().width.as_f32());
     // The box is held to the measure, in the welcome and under the transcript.
-    let column = column.min(super::MEASURE + 2. * COLUMN_MARGIN);
+    let column = column.min(column::MEASURE + 2. * COLUMN_MARGIN);
     let columns = ((column - CHROME) / char_width(t.size)) as usize;
     let height = rows_for(&text, columns) as f32 * row(t.size) + 2. + 2. * EDITOR_PAD.1;
     let images: Vec<Attached> = ws
@@ -1602,7 +1603,7 @@ pub(super) fn render(
     let pastes = ws.composer.held.pastes_in(&text);
     let bounds = ws.composer.fact_bounds.clone();
 
-    super::centred(
+    column::centred(
         v_flex().px(px(COLUMN_MARGIN)).pb(px(16.)).pt(px(4.)).child(
             v_flex()
                 .id("composer")

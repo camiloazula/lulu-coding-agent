@@ -22,8 +22,9 @@ use crate::glint as light;
 use crate::icons::{Chrome, Glyph};
 use crate::scene;
 use crate::theme::{Slot, Tokens, Type as _};
+use crate::views::column::{centred, COLUMN_MARGIN};
 use crate::views::live_mark::Slot as MarkSlot;
-use crate::views::{centred, Workspace, COLUMN_MARGIN};
+use crate::views::Workspace;
 
 /// What the turn is doing, for its line.
 pub(super) struct LiveLine<'a> {

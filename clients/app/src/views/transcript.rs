@@ -8,7 +8,7 @@
 //! live area (`live`).
 //!
 //! Content starts where the composer's box does, and is held to the same
-//! centred measure (`super::column_side`, `app.md` §15 "The column"): the
+//! centred measure (`super::column::column_side`, `app.md` §15 "The column"): the
 //! composer's side margin (`COLUMN_MARGIN`) in a narrow column, and ends at
 //! the turn rail's gutter (`rail::Metrics::gutter`) at the most, so no dot of
 //! the rail lands on a row's words, at every window width.
@@ -559,7 +559,7 @@ pub(super) fn render(
     // centred; at the right the rows end at the composer's too, or at the
     // rail's gutter where that is further in.
     let column = ws.column_width(window.viewport_size().width.as_f32());
-    let side = super::column_side(column);
+    let side = super::column::column_side(column);
     let right = side.max(rail::Metrics::at(t.size).gutter());
     let measure = (column - side - right).max(0.);
     ws.transcript.measured_at(t.size, theme::sans(cx), cx);

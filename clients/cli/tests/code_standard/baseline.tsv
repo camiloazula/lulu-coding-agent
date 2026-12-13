@@ -906,7 +906,6 @@ long-file	clients/app/src/palette.rs	1
 long-file	clients/app/src/scene/scenes.rs	1
 long-file	clients/app/src/theme.rs	1
 long-file	clients/app/src/views/composer.rs	1
-long-file	clients/app/src/views/mod.rs	1
 long-file	clients/app/src/views/neurons.rs	1
 long-file	clients/app/src/views/pane/actions.rs	1
 long-file	clients/app/src/views/pane/file.rs	1

@@ -192,13 +192,13 @@ Part of [the app design](../app.md).
   changes, never while drawing.
 - **The column.** The transcript's rows, the
   live area and the composer share one measure, held to 760 px
-  (`views::MEASURE`, `empty::WIDTH`: the welcome's block, so the composer
+  (`views::column::MEASURE`, `empty::WIDTH`: the welcome's block, so the composer
   keeps its width when the first message goes) and centred in the centre
   column, so the text and the box it answers sit on one measure: they share
   one width at 1100 and at 1800 px, and the measure is the shorter one: a line of prose is about 115 characters, not 265
-  at 1,800 px. The column's left edge is `views::column_side`, the margin
+  at 1,800 px. The column's left edge is `views::column::column_side`, the margin
   (`COLUMN_MARGIN`, 16 px) or what centres 760 px, whichever is more, and the
-  rows, the live area (`views::centred`) and the composer all start there, so
+  rows, the live area (`views::column::centred`) and the composer all start there, so
   they start on one line at every width. Below 760 px and the margins nothing
   is capped: the 16 px margin at the left, the
   rail's gutter at the right. The turn rail stays at the list's right edge,

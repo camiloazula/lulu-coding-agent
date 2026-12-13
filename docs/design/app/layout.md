@@ -831,7 +831,7 @@ by default.
   column in every state but the empty session, whose welcome (§9.16) has it
   in the middle of the column under a setup row, in a block 760 px wide. The
   transcript, the live area and the composer share one measure: 760 px at
-  most (`views::MEASURE`, the welcome's block, so the composer keeps its width
+  most (`views::column::MEASURE`, the welcome's block, so the composer keeps its width
   when the first message is sent), centred in the column. In a column
   narrower than 760 px and its two margins nothing is capped: the composer's
   side margin (16 px, `COLUMN_MARGIN`) in from the column's left edge, as
@@ -840,7 +840,7 @@ by default.
   the column, as under the transcript, so the box does not change width when
   the view is switched. The message's bubble, the work row, the answer, the steps, the
   live area and the composer's box start on the same line
-  (`views::column_side`), at every window width. The live area and the
+  (`views::column::column_side`), at every window width. The live area and the
   composer's box end on the same line too; the transcript's rows end at the
   same place, or earlier, at the turn rail's gutter (66 px from the column's
   right edge at the default text size, more with the text:
