@@ -177,23 +177,20 @@ fn centre(
                 .flex_1()
                 .min_h_0()
                 .w_full()
-                // Under an empty session, the neurons: its
-                // own view, drawn from its cache when the
-                // shell is, and alone when it moves.
+                // Under an empty session, the neurons: its own view, drawn
+                // from its cache when the shell is, and alone when it moves.
                 .children(neurons.into_iter().flatten())
                 .child(match front {
-                    // Cached: a notify to the shell draws the
-                    // sidebar, not the session in front again;
-                    // the session draws itself when it is
-                    // notified.
+                    // Cached: a notify to the shell draws the sidebar, not
+                    // the session in front again; the session draws itself
+                    // when it is notified.
                     Some(front) => front
                         .cached(StyleRefinement::default().size_full())
                         .into_any_element(),
                     None => nothing_open(look).into_any_element(),
                 })
-                // Over the session, the critter on the
-                // running line: its own view, painted
-                // into the slot the session lays out
+                // Over the session, the critter on the running line: its
+                // own view, painted into the slot the session lays out
                 // (`views::live_mark`).
                 .children(mark)
                 .children(recent::chooser(shell, window, cx)),

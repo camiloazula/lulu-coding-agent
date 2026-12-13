@@ -264,7 +264,7 @@ pub(crate) fn design_rig(cx: &mut HeadlessAppContext) -> Rig {
     let handle = rig.handle;
     render(cx, handle);
     assert!(
-        cx.update(|cx| rig.shell.read(cx).announced().announced().is_empty()),
+        cx.update(|cx| rig.shell.read(cx).announcements().announced().is_empty()),
         "no card over the board"
     );
     rig

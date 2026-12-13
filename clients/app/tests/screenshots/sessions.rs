@@ -778,7 +778,7 @@ impl Rig {
         cx.update(|cx| {
             self.shell
                 .read(cx)
-                .announced()
+                .announcements()
                 .announced()
                 .into_iter()
                 .cloned()
@@ -1464,7 +1464,7 @@ pub(crate) fn then_two_workspaces(
     let cards: Vec<_> = cx.update(|cx| {
         shell
             .read(cx)
-            .announced()
+            .announcements()
             .announced()
             .into_iter()
             .cloned()
@@ -1504,7 +1504,7 @@ pub(crate) fn then_two_workspaces(
         cx.update(|cx| {
             shell
                 .read(cx)
-                .announced()
+                .announcements()
                 .announced()
                 .iter()
                 .any(|notice| matches!(notice.kind, Kind::Question { .. }))
@@ -1513,7 +1513,7 @@ pub(crate) fn then_two_workspaces(
     let asked = cx.update(|cx| {
         shell
             .read(cx)
-            .announced()
+            .announcements()
             .announced()
             .into_iter()
             .find(|notice| matches!(notice.kind, Kind::Question { .. }))
@@ -1588,7 +1588,7 @@ pub(crate) fn then_two_workspaces(
     assert!(
         cx.update(|cx| shell
             .read(cx)
-            .announced()
+            .announcements()
             .announced()
             .iter()
             .all(|notice| !matches!(notice.kind, Kind::Question { .. }))),
@@ -1621,7 +1621,7 @@ pub(crate) fn then_two_workspaces(
     })
     .unwrap();
     wait_until(cx, handle, "the question to be announced again", |cx| {
-        cx.update(|cx| !shell.read(cx).announced().announced().is_empty())
+        cx.update(|cx| !shell.read(cx).announcements().announced().is_empty())
     });
     assert_eq!(record.borrow().chimes, 0, "sound is off by default");
     click(cx_ref(cx), handle_of(handle), "announce-2-deny");
@@ -1639,7 +1639,7 @@ pub(crate) fn then_two_workspaces(
     })
     .unwrap();
     wait_until(cx, handle, "the question, with a sound", |cx| {
-        cx.update(|cx| !shell.read(cx).announced().announced().is_empty())
+        cx.update(|cx| !shell.read(cx).announcements().announced().is_empty())
     });
     assert_eq!(record.borrow().chimes, 1, "sound is on");
     click(cx_ref(cx), handle_of(handle), "announce-2-deny");

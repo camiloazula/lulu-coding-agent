@@ -48,7 +48,7 @@ pub use lists::SessionLists;
 pub(super) use menu_layer::layer as menu_layer;
 pub use open::OpenSessions;
 use open::{Glance, OpenSession, Resume, Starting};
-pub use project::ProjectDialogs;
+pub use project::ProjectDialog;
 pub use recent::FrontHistory;
 pub use row_menu::RowMenus;
 pub use rows::Rows;
@@ -165,14 +165,14 @@ pub struct Shell {
     /// The sessions open in the window (see [`open`]).
     sessions: OpenSessions,
     /// What was announced of the sessions not in front (see [`announce`]).
-    announced: Announcements,
+    announcements: Announcements,
     /// The sessions that were in front, by their keys as open sessions (see
     /// [`recent`]).
     history: FrontHistory,
     /// A close that waits for your word (see [`closing`]).
     closing: PendingClose,
     /// The Create project or Edit project dialog (see [`project`]).
-    project_dialog: ProjectDialogs,
+    project_dialog: ProjectDialog,
     /// Where each folder the sidebar lists stands with git (see [`git`]).
     git: GitReads,
     /// What the window keeps between launches (see [`keeping`]).
@@ -221,11 +221,11 @@ impl Shell {
             lists,
             env,
             sessions: OpenSessions::default(),
-            announced: Announcements::new(window.is_window_active()),
+            announcements: Announcements::new(window.is_window_active()),
             history: FrontHistory::default(),
             git: GitReads::new(),
             closing: PendingClose::default(),
-            project_dialog: ProjectDialogs::default(),
+            project_dialog: ProjectDialog::default(),
             keeper: Keeper::new(kept),
             search: Search::new(input),
             clock: Clock::default(),
@@ -265,7 +265,7 @@ impl Shell {
             }),
             // What this launch posted does not outlive it.
             cx.on_app_quit(|shell, cx| {
-                shell.announced.dismiss_all(cx);
+                shell.announcements.dismiss_all(cx);
                 shell.abandon_empty_trees(cx);
                 async {}
             }),
@@ -334,7 +334,7 @@ impl Shell {
 
     /// Show notifications through `poster` instead of the system (a test's).
     pub fn set_poster(&mut self, poster: Box<dyn Poster>) {
-        self.announced.set_poster(poster);
+        self.announcements.set_poster(poster);
     }
 
     /// Say the window is, or is not, in front; for a scripted window (a
@@ -375,14 +375,14 @@ impl Shell {
 
     /// What was announced of the sessions not in front.
     #[must_use]
-    pub fn announced(&self) -> &Announcements {
-        &self.announced
+    pub fn announcements(&self) -> &Announcements {
+        &self.announcements
     }
 
     /// Whether the window is in front.
     #[must_use]
     pub fn window_in_front(&self) -> bool {
-        self.announced.is_active()
+        self.announcements.is_active()
     }
 
     /// The close that waits for your word, if one does.
@@ -393,7 +393,7 @@ impl Shell {
 
     /// The project dialog, while it is up.
     #[must_use]
-    pub fn project_dialog(&self) -> &ProjectDialogs {
+    pub fn project_dialog(&self) -> &ProjectDialog {
         &self.project_dialog
     }
 
@@ -785,7 +785,7 @@ impl Shell {
     /// Everything about the session `key` that was announced is taken back:
     /// the person is looking at it.
     fn withdraw(&mut self, key: u64, cx: &mut Context<Self>) {
-        if self.announced.withdraw(key, cx) {
+        if self.announcements.withdraw(key, cx) {
             cx.notify();
         }
     }

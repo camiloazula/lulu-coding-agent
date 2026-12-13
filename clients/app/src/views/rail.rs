@@ -642,6 +642,7 @@ impl RailState {
             _ => seen.current,
         }
     }
+
     /// The rail marks turn `turn` (from 0) as current while it is on screen
     /// and the view has not moved since: it was gone to, or a stop of it was
     /// walked to.

@@ -160,14 +160,14 @@ impl MeterCard {
 
 /// Words the tray shows for a moment, and which saying they are.
 #[derive(Default)]
-pub(super) struct Said {
+pub(super) struct TrayWords {
     /// The words, and the saying they are.
     say: Option<(String, u64)>,
     /// How many sayings there were.
     said: u64,
 }
 
-impl Said {
+impl TrayWords {
     /// The words the tray shows now.
     pub(super) fn words(&self) -> Option<&str> {
         self.say.as_ref().map(|(words, _)| words.as_str())
@@ -219,7 +219,7 @@ pub(super) struct Composer {
     /// The text as of the last change, to tell what an edit changed.
     pub(super) before: String,
     /// Words the tray shows for a moment.
-    said: Said,
+    tray_words: TrayWords,
     /// The instant the first `esc` of a clearing pair was pressed.
     pub(super) esc_armed: Option<Instant>,
     /// What waits behind the turn, and what holds it (see [`super::outbox`]).
@@ -277,7 +277,7 @@ impl Composer {
             files_scroll: super::composer_list::Scroll::default(),
             slash: None,
             before: String::new(),
-            said: Said::default(),
+            tray_words: TrayWords::default(),
             esc_armed: None,
             outbox: Outbox::default(),
             recalled: None,
@@ -299,7 +299,7 @@ impl Composer {
     /// The words the tray's left side holds instead of the facts, if any: a
     /// saying, the armed `esc`, or what `enter` does now.
     pub(super) fn transient(&self, ws: &Workspace, cx: &App) -> Option<String> {
-        if let Some(words) = self.said.words() {
+        if let Some(words) = self.tray_words.words() {
             return Some(words.to_string());
         }
         if self.esc_armed.is_some() {
@@ -352,12 +352,12 @@ impl Workspace {
     /// Show `words` in the tray for a moment: what the tray's facts cannot
     /// say (a refusal, a saved default, a command the app does not have).
     pub fn say(&mut self, words: impl Into<String>, cx: &mut Context<Self>) {
-        let at = self.composer.said.say(words.into());
+        let at = self.composer.tray_words.say(words.into());
         cx.notify();
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SAY_FOR).await;
             let _ = this.update(cx, |ws, cx| {
-                if ws.composer.said.unsay(at) {
+                if ws.composer.tray_words.unsay(at) {
                     cx.notify();
                 }
             });

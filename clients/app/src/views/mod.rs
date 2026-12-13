@@ -46,7 +46,7 @@ pub use pane::{Pane, ShownFile, StepKey, Tab, MOST_BYTES};
 pub use setup::{Folder, Setup};
 pub use shell::{
     Announcements, Dock, Env, FrontHistory, FrontViews, GitReads, OpenSessions, PendingClose,
-    ProjectDialogs, RowMenus, Rows, Selection, SessionLists, Shell, TopRow,
+    ProjectDialog, RowMenus, Rows, Selection, SessionLists, Shell, TopRow,
 };
 pub use ticker::Ticker;
 pub use trace::{TraceState, View};
@@ -128,7 +128,7 @@ struct Folders {
     /// The folders the session's agent started with (the project's, the
     /// workspace first): the `@` list reads these, not the file's present
     /// word.
-    run: Vec<PathBuf>,
+    run_folders: Vec<PathBuf>,
 }
 
 impl Folders {
@@ -137,7 +137,7 @@ impl Folders {
     const fn new(workspace: PathBuf) -> Self {
         Self {
             workspace,
-            run: Vec::new(),
+            run_folders: Vec::new(),
         }
     }
 
@@ -148,17 +148,20 @@ impl Folders {
 
     /// The folders the session's agent started with, the workspace first.
     fn run_folders(&self) -> &[PathBuf] {
-        &self.run
+        &self.run_folders
     }
 
     /// The session's agent started with `folders`.
     fn set_run_folders(&mut self, folders: Vec<PathBuf>) {
-        self.run = folders;
+        self.run_folders = folders;
     }
 }
 
 /// What the sidebar lists of a session: how many times it was saved, and the
 /// rows a scripted window gives it.
+///
+/// The scripted rows are a test's: they live here because, like the save
+/// count, they are what the sidebar over the session reads to list it.
 #[derive(Default)]
 struct Listed {
     /// How many times the session was saved: the sidebar lists it again each
@@ -259,7 +262,7 @@ impl InWindow {
     }
 
     /// The session is drawn once more.
-    const fn drawn(&mut self) {
+    const fn mark_drawn(&mut self) {
         self.renders += 1;
     }
 
@@ -865,7 +868,7 @@ async fn reserve_session_id(
 impl Render for Workspace {
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.in_window.drawn();
+        self.in_window.mark_drawn();
         // The running line, when it is drawn, says where its mark is as it is
         // laid out.
         self.in_window.clear_slot();

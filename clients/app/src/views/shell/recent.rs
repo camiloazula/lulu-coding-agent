@@ -99,8 +99,9 @@ impl FrontHistory {
     }
 
     /// The keys of the `open` sessions (in the window's order) in the order
-    /// they were last in front, the session in front first. A session never in front yet (it cannot happen: adopting brings
-    /// one to the front) would come last.
+    /// they were last in front, the session in front first. A session never
+    /// in front yet (it cannot happen: adopting brings one to the front)
+    /// would come last.
     pub(super) fn keys(&self, open: &[u64]) -> Vec<u64> {
         let mut keys: Vec<u64> = self
             .recent

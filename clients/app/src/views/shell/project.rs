@@ -75,13 +75,13 @@ pub(super) struct Dialog {
 /// The Create project or Edit project dialog while it is up, and how many were
 /// opened.
 #[derive(Default)]
-pub struct ProjectDialogs {
+pub struct ProjectDialog {
     dialog: Option<Dialog>,
     /// How many project dialogs were opened: the next one's generation.
     opened: u64,
 }
 
-impl ProjectDialogs {
+impl ProjectDialog {
     /// Whether a dialog is up.
     #[must_use]
     pub fn is_up(&self) -> bool {

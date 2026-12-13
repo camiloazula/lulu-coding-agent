@@ -11,6 +11,11 @@
 use crate::clock::Clock;
 
 /// The session's tick, its clock, and what the running line shows.
+///
+/// The clock and the signaller live with the tick, not on the view: the
+/// clock decides whether the tick moves at all (a held clock never ticks),
+/// and the signaller decides what the running line shows, the one thing the
+/// tick animates.
 #[derive(Default)]
 pub struct Ticker {
     /// Where the session's time comes from: a held clock is a test's and
