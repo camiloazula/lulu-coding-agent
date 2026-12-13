@@ -54,7 +54,8 @@ async fn capability_context_state_and_call_id_flow_into_tool() {
         }
 
         async fn before_turn(&self, ctx: &CapabilityContext) -> Result<(), String> {
-            ctx.session_state
+            ctx.session
+                .state
                 .set(OWNER, VALUE, "from-before-turn".to_string());
             Ok(())
         }
@@ -67,7 +68,8 @@ async fn capability_context_state_and_call_id_flow_into_tool() {
             _args: &mut serde_json::Value,
         ) -> ToolGate {
             let got = ctx
-                .session_state
+                .session
+                .state
                 .get::<String>(OWNER, VALUE)
                 .map(|v| v.as_str().to_string());
             assert_eq!(got.as_deref(), Some("from-before-turn"));
@@ -87,7 +89,8 @@ async fn capability_context_state_and_call_id_flow_into_tool() {
             let seen = seen_for_tool.clone();
             async move {
                 let state = ctx
-                    .session_state
+                    .session
+                    .state
                     .get::<String>(OWNER, VALUE)
                     .map(|v| v.as_str().to_string());
                 *seen.lock().expect("seen lock") =

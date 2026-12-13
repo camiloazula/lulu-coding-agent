@@ -139,8 +139,8 @@ async fn real_tools_command_output_is_cleaned_and_file_text_and_arguments_are_no
     let dir = tempfile::tempdir().expect("temp workspace");
     std::fs::write(dir.path().join("noisy.txt"), NOISY_FILE).expect("write fixture");
     let mut ctx = CapabilityContext::detached();
-    ctx.session_id = Arc::from("sanitizer");
-    ctx.workspace_dirs = Arc::from([dir.path().to_path_buf()]);
+    ctx.session.id = Arc::from("sanitizer");
+    ctx.session.workspace_dirs = Arc::from([dir.path().to_path_buf()]);
     set_session_mode(&ctx, Mode::Bypass);
 
     let edit_args = serde_json::json!({

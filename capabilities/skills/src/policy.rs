@@ -109,7 +109,7 @@ impl SkillsCapability {
     /// The profile the session in `ctx` uses: its own choice, else the
     /// configured one.
     pub(crate) fn profile(&self, ctx: &CapabilityContext) -> Profile {
-        ctx.session_state.profile(self.state.default_profile())
+        ctx.session.state.profile(self.state.default_profile())
     }
 
     /// The skills of the session in `ctx`: its profile's.

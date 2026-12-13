@@ -224,7 +224,7 @@ impl EventOut for EventSink {
             *followed = Followed::default();
             return;
         }
-        let state = bundle.session_context(session_id).session_state;
+        let state = bundle.session_context(session_id).session.state;
         *followed = Followed {
             session: session_id.to_string(),
             recorder: Some(Recorder::for_session(

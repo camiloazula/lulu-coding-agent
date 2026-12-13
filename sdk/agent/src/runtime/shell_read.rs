@@ -147,7 +147,7 @@ pub(super) fn gathers<D: Deps>(run: &OpenRun<'_, D>, name: &str, args: &serde_js
     let context = run.hook_ctx();
     let roots: Vec<PathBuf> = context
         .as_ref()
-        .map(|context| context.workspace_dirs.to_vec())
+        .map(|context| context.session.workspace_dirs.to_vec())
         .unwrap_or_default();
     let cwd = context
         .as_ref()
@@ -170,7 +170,7 @@ pub(super) fn workspace_place<D: Deps>(run: &OpenRun<'_, D>) -> (Vec<PathBuf>, O
     run.hook_ctx()
         .map(|context| {
             (
-                context.workspace_dirs.to_vec(),
+                context.session.workspace_dirs.to_vec(),
                 capabilities_core::shell_cwd_now(&context),
             )
         })

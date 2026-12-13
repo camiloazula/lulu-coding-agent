@@ -71,9 +71,9 @@ async fn run_before_request(cap: &MemoryCapability, ctx: &CapabilityContext) -> 
 
 fn session_ctx(cap: &MemoryCapability, workspace: &Path, session_id: &str) -> CapabilityContext {
     let mut ctx = CapabilityContext::detached();
-    ctx.session_id = Arc::from(session_id);
-    ctx.workspace_dirs = Arc::from([workspace.to_path_buf()]);
-    ctx.session_memory = Some(cap.handle());
+    ctx.session.id = Arc::from(session_id);
+    ctx.session.workspace_dirs = Arc::from([workspace.to_path_buf()]);
+    ctx.session.memory = Some(cap.handle());
     ctx.model.limits = model::ModelLimits::with_window(100_000, model::LimitSource::Engine);
     ctx
 }
@@ -1304,7 +1304,7 @@ fn bound_workspace_is_the_fallback_for_detached_contexts() {
         &CapabilityResources::new(None).with_workspace_dirs(vec![workspace.path().to_path_buf()]),
     );
     let mut ctx = CapabilityContext::detached();
-    ctx.session_id = Arc::from(SESSION);
+    ctx.session.id = Arc::from(SESSION);
     assert_eq!(
         cap.inner_workspace_dirs_for_test(&ctx).as_ref(),
         [workspace.path().to_path_buf()]

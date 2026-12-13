@@ -345,7 +345,7 @@ impl GroundingCapability {
         #[cfg(test)]
         self.ambient_reads
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let roots = ctx.workspace_dirs.to_vec();
+        let roots = ctx.session.workspace_dirs.to_vec();
         let mut places = Places {
             cwd: shell_cwd_now(ctx).or_else(|| roots.first().cloned()),
             roots,

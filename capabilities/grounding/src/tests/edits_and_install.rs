@@ -52,7 +52,7 @@ fn workspace_with(files: &[&str]) -> (tempfile::TempDir, CapabilityContext) {
         std::fs::write(path, "x\n").unwrap();
     }
     let mut ctx = CapabilityContext::detached();
-    ctx.workspace_dirs = Arc::from([dir.path().to_path_buf()]);
+    ctx.session.workspace_dirs = Arc::from([dir.path().to_path_buf()]);
     (dir, ctx)
 }
 
@@ -755,7 +755,7 @@ async fn a_test_file_the_turn_created_is_never_refused() {
     std::fs::write(dir.path().join("old_test.py"), "x\n").unwrap();
     let cap = GroundingCapability::new();
     let mut ctx = CapabilityContext::detached();
-    ctx.workspace_dirs = Arc::from([dir.path().to_path_buf()]);
+    ctx.session.workspace_dirs = Arc::from([dir.path().to_path_buf()]);
     cap.before_turn(&ctx).await.unwrap();
     let args = json!({ "path": "new_test.py", "content": "c" });
     // The gate sees no file; the write lands.
@@ -811,7 +811,7 @@ async fn creating_a_new_test_file_is_never_refused() {
     std::fs::write(dir.path().join("tests/old_test.rs"), "x\n").unwrap();
     let cap = GroundingCapability::new();
     let mut ctx = CapabilityContext::detached();
-    ctx.workspace_dirs = Arc::from([dir.path().to_path_buf()]);
+    ctx.session.workspace_dirs = Arc::from([dir.path().to_path_buf()]);
     cap.before_turn(&ctx).await.unwrap();
     bash_exited(&cap, "cargo test", 101).await;
 
@@ -881,7 +881,7 @@ async fn tail_after(steps: &[Step<'_>]) -> String {
     }
     let cap = GroundingCapability::new();
     let mut ctx = CapabilityContext::detached();
-    ctx.workspace_dirs = Arc::from([dir.path().to_path_buf()]);
+    ctx.session.workspace_dirs = Arc::from([dir.path().to_path_buf()]);
     cap.before_turn(&ctx).await.unwrap();
     for step in steps {
         match step {

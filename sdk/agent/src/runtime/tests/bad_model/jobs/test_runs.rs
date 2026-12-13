@@ -297,7 +297,7 @@ async fn stopping_a_turn_ends_the_job_it_started() {
         .parse()
         .expect("a group id");
     assert!(group_alive(group), "the job runs");
-    let board = JobBoard::existing(&ctx.session_state).expect("a board");
+    let board = JobBoard::existing(&ctx.session.state).expect("a board");
     assert!(board.running().is_some());
 
     handle.abort();

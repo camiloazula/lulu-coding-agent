@@ -108,7 +108,7 @@ async fn allow_once_keeps_no_rule_and_a_boundary_drops_them() {
     run_bash(&permission, &ctx, "cargo test").await;
     run_bash(&permission, &ctx, "cargo test").await;
     assert_eq!(asked.lock().unwrap().len(), 1);
-    ctx.session_state.clear();
+    ctx.session.state.clear();
     run_bash(&permission, &ctx, "cargo test").await;
     assert_eq!(asked.lock().unwrap().len(), 2, "asked after the boundary");
 }

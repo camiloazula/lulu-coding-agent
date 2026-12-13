@@ -241,7 +241,7 @@ Also used for: the app's OS window (`docs/design/app/foundations.md` "2. What
 the terminal decided, and the window undoes"); a frontend's screen ("The asides
 of a window", `Asides`, `sdk/agent/src/aside/card.rs`).
 
-**workspace**: the folder a session works in, `CapabilityContext::workspace_dirs`
+**workspace**: the folder a session works in, `SessionScope::workspace_dirs`
 (`sdk/capabilities-core/src/context.rs`).
 Also used for: the Cargo workspace (`docs/design/architecture.md` "The
 layers"); a sidebar group, `Group` (`clients/app/src/directory.rs`); a

@@ -51,7 +51,7 @@ const CATALOG_KEY: &str = "catalog";
 /// Names of deferred tools the model has activated this session. Starts empty;
 /// `search_tools` inserts matches; `before_request` keeps these advertised.
 fn active_set(ctx: &CapabilityContext) -> Arc<RwLock<HashSet<String>>> {
-    ctx.session_state.get_or_insert_with(
+    ctx.session.state.get_or_insert_with(
         STATE_OWNER,
         ACTIVE_KEY,
         RwLock::<HashSet<String>>::default,
@@ -62,7 +62,7 @@ fn active_set(ctx: &CapabilityContext) -> Arc<RwLock<HashSet<String>>> {
 /// `before_request` from the full tool list — so the `search_tools` handler,
 /// which never sees the tool list, has something to search.
 fn catalog(ctx: &CapabilityContext) -> Arc<RwLock<Vec<CatalogEntry>>> {
-    ctx.session_state.get_or_insert_with(
+    ctx.session.state.get_or_insert_with(
         STATE_OWNER,
         CATALOG_KEY,
         RwLock::<Vec<CatalogEntry>>::default,

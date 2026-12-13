@@ -130,6 +130,7 @@ async fn run_describe_image(
     // path-taking tool. Absolute paths are still accepted — the approval gate,
     // not this resolution, is what confines the tool.
     let cwd: PathBuf = ctx
+        .session
         .workspace_dirs
         .first()
         .cloned()
@@ -351,7 +352,7 @@ mod tests {
         let (mut ctx, _) = ctx_with_model("a red square");
         let dir = std::env::temp_dir();
         let p = write_png("lulu-vision-relative.png");
-        ctx.workspace_dirs = Arc::from([dir]);
+        ctx.session.workspace_dirs = Arc::from([dir]);
 
         let env = run_describe_image(&ctx, &args("lulu-vision-relative.png")).await;
         let _ = std::fs::remove_file(&p);

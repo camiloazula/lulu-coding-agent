@@ -550,7 +550,8 @@ type HookMutex<T> = Mutex<T>;
 /// does. The mode lives in the session's own state, so tests that switch it
 /// run in parallel without a lock.
 fn set_session_mode(ctx: &CapabilityContext, mode: capability_permission::Mode) {
-    ctx.session_state
+    ctx.session
+        .state
         .set_live_setting(capability_permission::MODE_SETTING, mode.as_str());
 }
 

@@ -561,7 +561,7 @@ pub trait Capability: Send + Sync + 'static {
     /// transcript store, and the on-disk session layout. The memory capability
     /// contributes it; bundle assembly rejects a second contributor, and peers
     /// reach it through [`CapabilityResources`] or
-    /// [`CapabilityContext::session_memory`].
+    /// [`SessionScope::memory`](crate::SessionScope::memory).
     fn session_memory(&self) -> Option<Arc<dyn SessionMemory>> {
         None
     }
@@ -815,7 +815,7 @@ pub trait Capability: Send + Sync + 'static {
 
     /// The live settings this capability owns: values a user changes during
     /// a session, per session, read back from
-    /// [`CapabilityContext::session_state`] (see [`LiveSetting`]). Each
+    /// [`SessionScope::state`](crate::SessionScope::state) (see [`LiveSetting`]). Each
     /// default comes from the config applied in [`Capability::configure`].
     /// The SDK declares its own first (the agent's `effort`), and the first
     /// declaration of a name owns it.

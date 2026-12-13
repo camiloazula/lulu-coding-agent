@@ -34,7 +34,8 @@ impl TurnFrozen {
             return make();
         }
         let frozen = ctx
-            .session_state
+            .session
+            .state
             .get_or_insert_with(owner, name, TurnFrozen::default);
         let mut text = frozen.text.lock().recover_poisoned();
         if let Some((run, text)) = text.as_ref() {
@@ -60,7 +61,7 @@ impl TurnFrozen {
         if ctx.run.dry_run {
             return None;
         }
-        let frozen = ctx.session_state.get::<TurnFrozen>(owner, name)?;
+        let frozen = ctx.session.state.get::<TurnFrozen>(owner, name)?;
         let text = frozen.text.lock().recover_poisoned();
         text.as_ref()
             .filter(|(run, _)| *run == ctx.run.id)
@@ -69,7 +70,7 @@ impl TurnFrozen {
 
     /// The turn is over: the next request builds the text afresh.
     pub fn thaw(ctx: &CapabilityContext, owner: &'static str, name: &'static str) {
-        if let Some(frozen) = ctx.session_state.get::<TurnFrozen>(owner, name) {
+        if let Some(frozen) = ctx.session.state.get::<TurnFrozen>(owner, name) {
             *frozen.text.lock().recover_poisoned() = None;
         }
     }

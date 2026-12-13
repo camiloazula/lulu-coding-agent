@@ -103,7 +103,7 @@ fn still_running(
 /// A command sent again while its own job runs: the job's status, and it was
 /// not started a second time.
 pub(crate) fn status_again(ctx: &CapabilityContext, job: &JobInfo) -> ToolResponse<BashData> {
-    let board = JobBoard::of(&ctx.session_state);
+    let board = JobBoard::of(&ctx.session.state);
     // The run that asks after the job is told when it ends, whoever started it.
     board.note_interest(&ctx.run.id);
     let output = board.take_unseen_output();
@@ -149,7 +149,8 @@ fn finished(inner: &Arc<Inner>, ctx: &CapabilityContext, job: &Finished) -> Tool
     }
     let exit_code = job.code.unwrap_or(-1);
     let sandbox = ctx
-        .session_state
+        .session
+        .state
         .get::<JobSandbox>(STATE_OWNER, JOB_SANDBOX_SLOT)
         .and_then(|words| words.of(job.id));
     let bash_output = BashOutput {
@@ -201,7 +202,7 @@ pub(crate) async fn run_wait(
     inner: &Arc<Inner>,
     ctx: &CapabilityContext,
 ) -> ToolResponse<BashData> {
-    let board = JobBoard::of(&ctx.session_state);
+    let board = JobBoard::of(&ctx.session.state);
     let cap = inner.timing().soft;
     if let Some((job, run)) = board.current() {
         board.note_waited(&ctx.run.id);
@@ -250,7 +251,7 @@ pub(crate) async fn run_stop(
     inner: &Arc<Inner>,
     ctx: &CapabilityContext,
 ) -> ToolResponse<BashData> {
-    let board = JobBoard::of(&ctx.session_state);
+    let board = JobBoard::of(&ctx.session.state);
     if board.running().is_some() {
         match board.stop().await {
             Some(ended) => return finished(inner, ctx, &ended),

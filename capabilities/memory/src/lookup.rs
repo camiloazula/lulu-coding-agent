@@ -147,7 +147,7 @@ pub(crate) fn history_lookup_tool(inner: Arc<MemoryInner>) -> Tool<CapabilityCon
                         "history lookup needs an active workspace",
                     ));
                 };
-                let Some(layout) = inner.handle.layout(&ctx.session_id) else {
+                let Some(layout) = inner.handle.layout(&ctx.session.id) else {
                     return Ok(ToolResponse::error(
                         "no session",
                         "history lookup needs an active session",

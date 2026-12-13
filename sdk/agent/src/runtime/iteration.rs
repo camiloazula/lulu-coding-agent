@@ -241,7 +241,7 @@ async fn account_reply<D: Deps>(
     // leaves the note for the next request.
     if stream.result.is_ok() && !stream.stopped() {
         if let Some(ctx) = run.hook_ctx() {
-            crate::revert_note::delivered(&ctx.session_state);
+            crate::revert_note::delivered(&ctx.session.state);
         }
     }
     // What the server reported of the request, and only that: the

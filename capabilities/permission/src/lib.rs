@@ -136,7 +136,7 @@ impl PermissionCapability {
     /// tool call, so a change mid-turn applies from the next call.
     #[must_use]
     pub fn mode(&self, ctx: &CapabilityContext) -> Mode {
-        Mode::from_config_str(self.mode_setting().current(&ctx.session_state))
+        Mode::from_config_str(self.mode_setting().current(&ctx.session.state))
     }
 
     fn mode_setting(&self) -> LiveSetting {
@@ -400,7 +400,7 @@ fn grant_approved(ctx: &CapabilityContext, tool_name: &str, args: &Value, risks:
         return;
     }
     let cwd = capabilities_core::shell_cwd_now(ctx)
-        .or_else(|| ctx.workspace_dirs.first().cloned())
+        .or_else(|| ctx.session.workspace_dirs.first().cloned())
         .unwrap_or_default();
     let home = std::env::home_dir();
     let paths = capabilities_core::sandbox::approved_paths(risks, &cwd, home.as_deref());

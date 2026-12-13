@@ -23,8 +23,8 @@ fn stalling(n: usize, turns: Vec<Vec<StreamEvent>>) -> (tempfile::TempDir, Scrip
 
 fn note_ctx(dir: &tempfile::TempDir) -> CapabilityContext {
     let mut ctx = CapabilityContext::detached();
-    ctx.session_id = Arc::from("bad-model");
-    ctx.workspace_dirs = Arc::from([dir.path().to_path_buf()]);
+    ctx.session.id = Arc::from("bad-model");
+    ctx.session.workspace_dirs = Arc::from([dir.path().to_path_buf()]);
     ctx
 }
 

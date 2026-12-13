@@ -109,7 +109,7 @@ async fn wait_is_never_refused_as_a_repeat() {
     );
     // Stopped, so nothing was left to hold the answer for.
     assert_eq!(seen.nudged(NudgeKind::JobRunning), 0);
-    assert!(JobBoard::existing(&ctx.session_state)
+    assert!(JobBoard::existing(&ctx.session.state)
         .expect("a board")
         .running()
         .is_none());
@@ -237,7 +237,7 @@ async fn an_answer_with_a_job_running_is_held_once() {
         .expect("an answer");
     assert_eq!(answer, "The server is up, and I left it running.");
     // The model's choice stands: the job is still the session's.
-    let board = JobBoard::existing(&ctx.session_state).expect("a board");
+    let board = JobBoard::existing(&ctx.session.state).expect("a board");
     assert!(board.running().is_some());
     end_job(&ctx);
 }

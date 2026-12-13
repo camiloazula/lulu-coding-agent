@@ -60,7 +60,7 @@ pub(super) fn context(
 ) -> (CapabilityContext, tempfile::TempDir, Arc<AtomicUsize>) {
     let workspace = tempfile::tempdir().expect("a workspace");
     let mut ctx = ctx_with(provider);
-    ctx.workspace_dirs = Arc::from(vec![workspace.path().to_path_buf()]);
+    ctx.session.workspace_dirs = Arc::from(vec![workspace.path().to_path_buf()]);
     let classifier = Arc::new(AtomicUsize::new(0));
     ctx.model.handle = Some(Arc::new(ScriptedModel {
         reply: "ALLOW",

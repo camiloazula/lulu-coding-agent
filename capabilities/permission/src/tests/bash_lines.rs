@@ -45,7 +45,7 @@ fn guarded(
 ) -> (CapabilityContext, tempfile::TempDir) {
     let workspace = tempfile::tempdir().expect("a workspace");
     let mut ctx = ctx_with(provider);
-    ctx.workspace_dirs = Arc::from(vec![workspace.path().to_path_buf()]);
+    ctx.session.workspace_dirs = Arc::from(vec![workspace.path().to_path_buf()]);
     in_mode(&ctx, mode);
     (ctx, workspace)
 }
@@ -471,7 +471,7 @@ async fn a_second_workspace_folder_is_inside_the_workspace() {
     let (_root, app, lib, other) = folders_outside_temp();
     let (provider, asked) = Recording::new(ApprovalDecision::Allow);
     let mut ctx = ctx_with(provider);
-    ctx.workspace_dirs = Arc::from(vec![app.clone(), lib.clone()]);
+    ctx.session.workspace_dirs = Arc::from(vec![app.clone(), lib.clone()]);
     in_mode(&ctx, Mode::Manual);
     let permission = PermissionCapability::default();
 
@@ -510,7 +510,7 @@ async fn a_missing_second_folder_is_outside_the_workspace() {
     for mode in [Mode::Manual, Mode::Auto] {
         let (provider, asked) = Recording::new(ApprovalDecision::Allow);
         let mut ctx = ctx_with(provider);
-        ctx.workspace_dirs = Arc::from(vec![app.clone(), gone.clone()]);
+        ctx.session.workspace_dirs = Arc::from(vec![app.clone(), gone.clone()]);
         in_mode(&ctx, mode);
         assert!(matches!(
             gate_bash(&ctx, &write_line(&gone)).await,

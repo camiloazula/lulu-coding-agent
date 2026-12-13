@@ -63,7 +63,7 @@ fn workspace() -> tempfile::TempDir {
 
 fn context(dir: &Path) -> CapabilityContext {
     let mut ctx = CapabilityContext::detached();
-    ctx.workspace_dirs = Arc::from([dir.to_path_buf()]);
+    ctx.session.workspace_dirs = Arc::from([dir.to_path_buf()]);
     ctx
 }
 

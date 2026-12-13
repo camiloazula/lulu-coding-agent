@@ -34,7 +34,8 @@ pub(crate) fn allows(
         return false;
     };
     let rule = rule.owned_by(ctx.call.owner.as_deref());
-    ctx.session_state
+    ctx.session
+        .state
         .get::<Rules>(STATE_OWNER, RULES_KEY)
         .is_some_and(|rules| {
             rules
@@ -51,7 +52,8 @@ pub(crate) fn allows(
 pub(crate) fn keep(ctx: &CapabilityContext, tool_name: &str, args: &Value, risks: &[RiskFinding]) {
     if let Some(rule) = SessionRule::for_asked(tool_name, args, risks) {
         let rule = rule.owned_by(ctx.call.owner.as_deref());
-        ctx.session_state
+        ctx.session
+            .state
             .get_or_insert_with(STATE_OWNER, RULES_KEY, Rules::default)
             .write()
             .recover_poisoned()

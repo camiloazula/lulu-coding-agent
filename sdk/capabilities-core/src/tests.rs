@@ -670,14 +670,14 @@ mod slot_warnings {
 #[tokio::test]
 async fn a_detached_context_is_empty() {
     let ctx = CapabilityContext::detached();
-    assert_eq!(&*ctx.session_id, "");
-    assert!(ctx.workspace_dirs.is_empty());
-    assert!(ctx.session_memory.is_none());
-    assert!(ctx.history_maintainer.is_none());
-    assert_eq!(&*ctx.transcript_label, "");
+    assert_eq!(&*ctx.session.id, "");
+    assert!(ctx.session.workspace_dirs.is_empty());
+    assert!(ctx.session.memory.is_none());
+    assert!(ctx.session.history_maintainer.is_none());
+    assert_eq!(&*ctx.session.transcript_label, "");
     let other = CapabilityContext::detached();
-    other.session_state.set("test", "value", 1_u8);
-    assert!(ctx.session_state.get::<u8>("test", "value").is_none());
+    other.session.state.set("test", "value", 1_u8);
+    assert!(ctx.session.state.get::<u8>("test", "value").is_none());
 
     assert_eq!(&*ctx.run.id, "");
     assert_eq!(ctx.run.usage.input_tokens, 0);

@@ -265,14 +265,15 @@ async fn new_session_resets_capability_session_state() {
 async fn new_session_drops_state_the_bundle_keyed_by_session_id() {
     let agent = test_agent();
     let bundle = agent.bundle.clone();
-    bundle.session_context("s1").session_state.set(
+    bundle.session_context("s1").session.state.set(
         "test-cap",
         "value",
         "session value".to_string(),
     );
     assert!(bundle
         .session_context("s1")
-        .session_state
+        .session
+        .state
         .get::<String>("test-cap", "value")
         .is_some());
 
@@ -286,7 +287,8 @@ async fn new_session_drops_state_the_bundle_keyed_by_session_id() {
 
     assert!(bundle
         .session_context("s1")
-        .session_state
+        .session
+        .state
         .get::<String>("test-cap", "value")
         .is_none());
     agent_task.request_shutdown();

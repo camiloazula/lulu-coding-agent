@@ -84,7 +84,7 @@ folder the session runs in, first, then every other folder of the project. For
 a session in a worktree of the primary, the worktree stands in for the primary
 and the primary itself is left out, wherever the list names it: the other
 sources are not branched, so they stay as they are. The SDK has always carried
-a list of workspace folders (`CapabilityContext::workspace_dirs`,
+a list of workspace folders (`SessionScope::workspace_dirs`,
 `LocalIo::with_workspace`), with the first as the one relative paths and the
 shell start from; a project is what fills it with more than one.
 

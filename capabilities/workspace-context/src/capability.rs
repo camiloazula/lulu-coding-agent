@@ -209,7 +209,7 @@ impl Capability for WorkspaceContextCapability {
             &workspace_dirs,
             &project,
             guide_bytes,
-            &ctx.session_id,
+            &ctx.session.id,
             Some(&checkouts),
         )
         .await;

@@ -3,7 +3,7 @@
 //! `Inner` holds immutable workspace roots plus the actual filesystem/shell
 //! methods. Lives behind an `Arc` in `LocalIo` so the tool closures the agent
 //! invokes can capture it cheaply. Mutable per-session state, such as bash cwd,
-//! is stored on `CapabilityContext::session_state`.
+//! is stored on `SessionScope::state`.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
@@ -542,7 +542,7 @@ impl Inner {
     ) -> SandboxResult<BashEnd> {
         let spawned = self.spawn_command(ctx, command)?;
         let run = spawned.run.clone();
-        let board = JobBoard::of(&ctx.session_state);
+        let board = JobBoard::of(&ctx.session.state);
         // A job already running keeps the command in the foreground.
         let mut beside = None;
 
@@ -693,7 +693,8 @@ impl Inner {
     /// Remember what the sandbox of job `id` allows, for the result of the
     /// `wait` that sees it end.
     fn keep_sandbox_words(&self, ctx: &CapabilityContext, id: u32, words: Option<&str>) {
-        ctx.session_state
+        ctx.session
+            .state
             .get_or_insert_with(STATE_OWNER, JOB_SANDBOX_SLOT, JobSandbox::default)
             .set(id, words.map(str::to_string));
     }

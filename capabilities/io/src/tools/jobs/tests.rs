@@ -68,7 +68,7 @@ impl Env {
     }
 
     fn board(&self) -> Arc<JobBoard> {
-        JobBoard::of(&self.ctx.session_state)
+        JobBoard::of(&self.ctx.session.state)
     }
 
     fn path(&self, name: &str) -> PathBuf {
@@ -301,7 +301,7 @@ async fn wait_reports_the_jobs_lines_as_they_come_and_never_twice() {
 
     let (progress, mut chunks) = capabilities_core::ToolProgress::channel();
     let mut ctx = CapabilityContext::detached();
-    ctx.session_state = env.ctx.session_state.clone();
+    ctx.session.state = env.ctx.session.state.clone();
     ctx.call.progress = Some(progress);
     // A short wait: the cap is the soft limit.
     env.inner.set_timing(Timing {
@@ -333,7 +333,7 @@ async fn wait_reports_the_jobs_lines_as_they_come_and_never_twice() {
     // The next wait starts after what that one gave.
     let (progress, mut chunks) = capabilities_core::ToolProgress::channel();
     let mut ctx = CapabilityContext::detached();
-    ctx.session_state = env.ctx.session_state.clone();
+    ctx.session.state = env.ctx.session.state.clone();
     ctx.call.progress = Some(progress);
     let inner = env.inner.clone();
     let call = tokio::spawn(async move { run_wait(&inner, &ctx).await });

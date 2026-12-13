@@ -62,7 +62,8 @@ pub(crate) fn for_call(ctx: &CapabilityContext, tool: &str) -> CapabilityContext
 
 /// Put `ctx`'s session in `mode`, as `SetSessionSetting` does.
 fn in_mode(ctx: &CapabilityContext, mode: Mode) {
-    ctx.session_state
+    ctx.session
+        .state
         .set_live_setting(MODE_SETTING, mode.as_str());
 }
 

@@ -68,10 +68,10 @@ impl Session {
     /// resumed session is the same id and files with a fresh state.
     fn ctx(&self, state: SessionState) -> CapabilityContext {
         let mut ctx = CapabilityContext::detached();
-        ctx.session_id = Arc::from("s1");
-        ctx.session_state = state;
-        ctx.workspace_dirs = Arc::from([self.dir.path().to_path_buf()]);
-        ctx.session_memory = Some(Arc::new(Layouts));
+        ctx.session.id = Arc::from("s1");
+        ctx.session.state = state;
+        ctx.session.workspace_dirs = Arc::from([self.dir.path().to_path_buf()]);
+        ctx.session.memory = Some(Arc::new(Layouts));
         ctx
     }
 
@@ -432,7 +432,7 @@ async fn the_status_row_counts_writes_in_every_folder() {
     .without_sandbox();
     let ctx = |state| {
         let mut ctx = session.ctx(state);
-        ctx.workspace_dirs =
+        ctx.session.workspace_dirs =
             Arc::from([session.dir.path().to_path_buf(), other.path().to_path_buf()]);
         ctx
     };
@@ -653,7 +653,7 @@ async fn a_subscriber_hears_every_write_and_revert() {
 
     // The stream ends with the record (what was still to be told comes first,
     // and says no file differs).
-    ctx.session_state.clear();
+    ctx.session.state.clear();
     drop(ctx);
     while let Some(event) = heard.recv().await {
         assert_eq!(event.file, None, "{event:?}");
