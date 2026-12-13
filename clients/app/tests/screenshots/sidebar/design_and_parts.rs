@@ -1,4 +1,4 @@
-//! The sidebar's boards: docked, floating, a workspace, the strip and a selection.
+//! The Sidebar board, floating too, and its parts: a workspace header, the strip, a selection.
 
 use super::*;
 

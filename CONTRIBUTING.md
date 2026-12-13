@@ -110,7 +110,8 @@ cargo test -p lulu-app --test screenshots -- sidebar bless   # and write its ref
 ```
 
 `-- bless` alone draws every board and writes the references, and runs no
-flow; nothing runs off macOS (below).
+flow. On every Unix the test checks its table and `-- list` prints it; its
+boards and flows run on macOS only (below).
 
 ## The app bundle
 
@@ -182,7 +183,7 @@ lulu's own log when `logger.enabled` is on in the config
 | | Built | Tested | Audited (`just deny`, `just notices`) |
 |---|---|---|---|
 | macOS (`aarch64-apple-darwin`; `x86_64-apple-darwin` is audited only) | everything, `lulu` and the app | everything: `just verify`, the screenshot boards, the bundle | yes |
-| Linux (`x86_64-unknown-linux-gnu`) | everything, `lulu` and the app | clippy and every test (`just lint`, `just test`); the screenshot boards and flows are built and checked by clippy, not run (below) | yes |
+| Linux (`x86_64-unknown-linux-gnu`) | everything, `lulu` and the app | clippy and every test (`just lint`, `just test`); the screenshot test checks its table and `-- list` prints it, and its boards and flows are built and checked by clippy, not run (below) | yes |
 | Windows (`x86_64-pc-windows-msvc`) | everything, `lulu` and the app, and every test | clippy only: the tests are built, not run ([#924](https://github.com/camiloazula/lulu-coding-agent/issues/924)) | yes |
 
 CI (`.github/workflows/ci.yml`) checks every pull request on all three, and
@@ -201,15 +202,16 @@ alert sound, the icon's count) has an answer for each of the three platforms
 in `clients/app/src/platform.rs`; the app has been opened on macOS only.
 
 The screenshot test's flows (the checks that assert and compare no picture)
-run on macOS only, like its boards. With a software Vulkan (Mesa's
-`mesa-vulkan-drivers`), gpui's headless renderer opens on Linux and 134 of
-the 144 flows pass, but ten do not: two read the system font's name, which
-only CoreText gives, and eight lean on what macOS does and Linux does not
-here: the window's drag and its controls, the program a file opens in, a
-shell's process group dying, the sandbox, which refuses a Lulu home under
-the temporary folder a Linux command may write, two moves of the empty
-session and a saved session opened in a worktree. Tabling those eight as
-macOS-only would hide them, so no flow runs on Linux until they pass there.
+run on macOS only, like its boards. On Linux, with a software Vulkan (Mesa's
+`mesa-vulkan-drivers`) for gpui's headless renderer, these ten fail:
+`theme::a_look_reaches_the_window`, `appearance::run`, `cards::run`,
+`sidebar::the_strip_is_the_windows_handle`,
+`sidebar::back_and_forward_walk_the_sessions_that_were_in_front`,
+`worktrees::opening_a_saved_session_in_a_worktree`,
+`viewer::clicks_open_the_viewer`,
+`welcome::choosing_another_workspace_moves_the_empty_session`,
+`welcome::a_session_used_while_the_start_is_pending_is_left_as_it_is` and
+`live::turn`. So no flow runs on Linux.
 
 ## Submitting a change
 

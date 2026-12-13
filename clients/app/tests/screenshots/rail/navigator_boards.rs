@@ -1,4 +1,4 @@
-//! The rail's boards: the timeline, a span, a caption, the chat, a long session.
+//! The navigators' boards: the timeline, a span, a caption, the chat's rail, a long session.
 
 use super::*;
 

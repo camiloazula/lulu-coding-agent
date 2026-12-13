@@ -303,7 +303,7 @@ fn placed(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) -> [[f32; 4];
 
 /// A session saved through the memory capability: your first words, an
 /// answer.
-pub(crate) fn save_session(
+fn save_session(
     bridge: &Bridge,
     memory: &Arc<dyn SessionMemory>,
     id: &str,

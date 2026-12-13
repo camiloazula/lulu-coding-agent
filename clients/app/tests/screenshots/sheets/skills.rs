@@ -717,6 +717,7 @@ fn a_crowded_skills_page_keeps_its_folders_apart(mut cx: HeadlessAppContext) {
             reload.top() >= add_row.bottom(),
             "{width}: Reload follows the Add folder row"
         );
+        teardown_skill_folders();
     }
 }
 

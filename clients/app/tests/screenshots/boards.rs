@@ -31,7 +31,7 @@ pub(crate) use done::*;
 pub(crate) use panes::*;
 pub(crate) use working::*;
 
-/// A step of a script: what the agent sends, or time passing.
+/// A beat of a script: what the agent sends, or time passing.
 pub(crate) enum Beat {
     Events(Vec<AgentEvent>),
     Wait(Duration),

@@ -487,17 +487,23 @@ of a tool call) are not printed.
   `Frame::for_test`).
 - The turn reducer is tested without a client: events in, blocks out
   (`sdk/agent/src/turn/tests`).
-- The app is tested by its **screenshot tests** (`clients/app/tests/screenshots.rs`
-  and `tests/screenshots/`; `harness = false`, macOS only, run by `just
-  verify`; its suites are one table, `suites.rs`). A scripted session on a held clock is rendered headlessly, dark
-  and light, and compared with a reference in `docs/design/app-screens/`
-  (`golden.rs`; `-- bless` writes the ones that changed). The same files assert
-  on rows by id, their `aria` label and value, and what a click or a key does
+- The app is tested by its **screenshot tests**
+  (`clients/app/tests/screenshots.rs` and `tests/screenshots/`;
+  `harness = false`, run by `just verify`; its suites are one table,
+  `suites.rs`, and its boards and flows run on macOS only). A scripted
+  session on a held clock is rendered headlessly, dark and light, and
+  compared with a reference in `docs/design/app-screens/` (`golden.rs`;
+  `-- bless` writes the ones that changed). The same files assert on rows by
+  id, their `aria` label and value, and what a click or a key does
   (`boards`, `cards`, `composer`, `meter`, `palette_help`, `review`,
   `sessions`, `settings`, `theme`). `live.rs` runs the real agent on the
   bridge against a loopback fake model: a turn, two workspaces at once, a
   question answered from another session's card, a session found by search.
-  [app.md](app.md) §11 lists the boards.
+  A long scenario there is a fixture, a type with a method for each part:
+  `TwoWorkspaces` (`sessions/two_workspaces.rs`) holds the second workspace
+  beside the first, and `ProjectWorkspace` (`closing.rs`) a third with a
+  project config of its own; each part of the scenario is one of its
+  methods, called in turn. [app.md](app.md) §11 lists the boards.
 
 ## The specs
 

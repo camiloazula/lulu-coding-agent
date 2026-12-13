@@ -41,6 +41,9 @@ pub mod sections;
 pub mod sessions;
 pub mod settings;
 pub mod slash;
+// The one rule of what a test file is, read by the theme's and icons' scans.
+// Built for the library's tests alone and included by path: no dependency on
+// `clients/cli`, which the app never takes.
 #[cfg(test)]
 #[path = "../../cli/src/source_scan.rs"]
 mod source_scan;

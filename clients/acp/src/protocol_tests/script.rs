@@ -93,15 +93,15 @@ pub(super) fn bash_question(command: &str, findings: Vec<agent::model::RiskFindi
     }
 }
 
-/// One turn as the agent sends it: steps, played in order.
+/// One turn as the agent sends it: beats, played in order.
 #[derive(Clone, Default)]
 pub(super) struct Turn {
-    steps: Vec<Step>,
+    beats: Vec<Beat>,
 }
 
 /// What the agent does next in a turn.
 #[derive(Clone)]
-pub(super) enum Step {
+pub(super) enum Beat {
     /// Send an event.
     Send(Box<AgentEvent>),
     /// Ask the client and go on with the branch of its answer.
@@ -115,8 +115,8 @@ pub(super) enum Step {
 }
 
 impl Turn {
-    fn step(step: Step) -> Self {
-        Self { steps: vec![step] }
+    fn beat(beat: Beat) -> Self {
+        Self { beats: vec![beat] }
     }
 
     /// Answer text.
@@ -135,7 +135,7 @@ impl Turn {
 
     /// Any event.
     pub(super) fn sends(event: AgentEvent) -> Self {
-        Self::step(Step::Send(Box::new(event)))
+        Self::beat(Beat::Send(Box::new(event)))
     }
 
     /// A call that starts and ends.
@@ -155,7 +155,7 @@ impl Turn {
 
     /// A question that waits for the client's answer.
     pub(super) fn asks(ask: Ask) -> Self {
-        Self::step(Step::Ask(Box::new(ask)))
+        Self::beat(Beat::Ask(Box::new(ask)))
     }
 
     /// The turn stops before it finishes.
@@ -178,22 +178,22 @@ impl Turn {
 
     /// The turn waits for a `Cancel`.
     pub(super) fn awaits_cancel() -> Self {
-        Self::step(Step::AwaitCancel)
+        Self::beat(Beat::AwaitCancel)
     }
 
     /// The agent goes away: its channels close.
     pub(super) fn dies() -> Self {
-        Self::step(Step::Die)
+        Self::beat(Beat::Die)
     }
 
     /// The turn waits `wait`.
     pub(super) fn holds(wait: Duration) -> Self {
-        Self::step(Step::Hold(wait))
+        Self::beat(Beat::Hold(wait))
     }
 
     /// This turn, then `next`.
     pub(super) fn then(mut self, next: Turn) -> Self {
-        self.steps.extend(next.steps);
+        self.beats.extend(next.beats);
         self
     }
 
@@ -211,8 +211,8 @@ impl Turn {
         self.then(Self::sends(AgentEvent::TurnIdle))
     }
 
-    pub(super) fn into_steps(self) -> Vec<Step> {
-        self.steps
+    pub(super) fn into_beats(self) -> Vec<Beat> {
+        self.beats
     }
 }
 
@@ -369,7 +369,7 @@ async fn expect(events: &mut Events, want: &str) {
 }
 
 #[tokio::test]
-async fn a_turn_plays_its_steps_in_order() {
+async fn a_turn_plays_its_beats_in_order() {
     let turn = Turn::thinks("hmm").then(Turn::says("Hi"));
     let turn = turn.then(Turn::calls(&Call::bash("ls", "c1"))).done();
     let (_ops, mut events, _) = sent(Script::new().on("hi", turn), "hi").await;

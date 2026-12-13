@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 use std::ops::ControlFlow;
 use std::sync::MutexGuard;
 
-use super::script::{Ask, Script, Step, Turn};
+use super::script::{Ask, Beat, Script, Turn};
 use super::*;
 
 /// The id the fake agent reserves for a new session.
@@ -277,23 +277,23 @@ impl FakeAgent {
         self.play(turn, bypass).await
     }
 
-    /// Play `turn`'s steps in order; a `Die` stops the agent.
+    /// Play `turn`'s beats in order; a `Die` stops the agent.
     async fn play(&mut self, turn: Turn, bypass: bool) -> ControlFlow<()> {
-        let mut steps: VecDeque<Step> = turn.into_steps().into();
-        while let Some(step) = steps.pop_front() {
-            match step {
-                Step::Send(event) => self.send(*event).await,
-                Step::Ask(ask) => match self.ask(*ask, bypass).await {
+        let mut beats: VecDeque<Beat> = turn.into_beats().into();
+        while let Some(beat) = beats.pop_front() {
+            match beat {
+                Beat::Send(event) => self.send(*event).await,
+                Beat::Ask(ask) => match self.ask(*ask, bypass).await {
                     Some(branch) => {
-                        for step in branch.into_steps().into_iter().rev() {
-                            steps.push_front(step);
+                        for beat in branch.into_beats().into_iter().rev() {
+                            beats.push_front(beat);
                         }
                     }
                     None => return ControlFlow::Continue(()),
                 },
-                Step::AwaitCancel => self.await_cancel().await,
-                Step::Hold(wait) => tokio::time::sleep(wait).await,
-                Step::Die => return ControlFlow::Break(()),
+                Beat::AwaitCancel => self.await_cancel().await,
+                Beat::Hold(wait) => tokio::time::sleep(wait).await,
+                Beat::Die => return ControlFlow::Break(()),
             }
         }
         ControlFlow::Continue(())
@@ -331,8 +331,8 @@ impl FakeAgent {
         let next = tokio::time::timeout(STOP_AFTER_DENY, self.ops.recv()).await;
         if let Ok(Some(AgentOp::CancelDenied)) = next {
             self.seen().stops_after_deny += 1;
-            for step in Turn::stopped().into_steps() {
-                if let Step::Send(event) = step {
+            for beat in Turn::stopped().into_beats() {
+                if let Beat::Send(event) = beat {
                     self.send(*event).await;
                 }
             }

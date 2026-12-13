@@ -118,18 +118,24 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
 - **A test file mirrors the module it tests**: `x.rs` and `x/tests.rs`, and
   past 800 lines `x/tests.rs` is the map and its tests are
   `x/tests/<topic>.rs`; a scenario across modules is `tests/<topic>.rs`. An
-  inline test module over 80 lines is `x/tests.rs` too (the ratchet below).
+  inline test module over 80 lines is `x/tests.rs` too. The `long-file`
+  ratchet counts a test file over 800 lines, and the `inline-tests` ratchet
+  an inline module over 80 (both below).
   [Contributing](CONTRIBUTING.md#where-a-test-goes)
 - **A test's setup sits beside it or in a named fixture, and no shared fake
   branches on what a test sends it**: the ACP fake plays the script each test
-  declares. [Frontends](docs/design/frontends.md#harnesses-to-extend-before-mocking-a-neighbour)
+  declares. Review holds this; nothing counts it.
+  [Frontends](docs/design/frontends.md#harnesses-to-extend-before-mocking-a-neighbour)
 - **A long scenario is a fixture with a method for each part** (the app's
-  `LiveWindow` and `TwoWorkspaces`), not one function past the line limit.
+  `TwoWorkspaces` and `ProjectWorkspace`), not one function past the line
+  limit: clippy's `too_many_lines` holds the limit, and the
+  `expect-too_many_lines` ratchet counts each exception (below).
   [Frontends](docs/design/frontends.md#harnesses-to-extend-before-mocking-a-neighbour)
 - **A test holds no claim inside a real-time limit**: what can be waited for
   by its own signal (a request seen, a file written, a process gone) is waited
   for that way; a limit a test must run past is followed only by what is
-  certain by then, and one it must stay inside is 30 s or more.
+  certain by then, and one it must stay inside is 30 s or more. Review holds
+  this; nothing counts it.
   [Contributing](CONTRIBUTING.md#where-a-test-goes)
 - **A change to what the TUI draws updates [its spec](docs/design/tui.md) and
   its golden screens**, and a change to what the app draws updates

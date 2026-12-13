@@ -78,7 +78,7 @@ Also used for: `RunEvent` (`sdk/agent/src/runtime.rs`); `StreamEvent`
 
 **fixture**: what a test is set up with, named, beside the tests that share
 it: a value, a folder, or a long scenario's type with a method for each part,
-`LiveWindow` (`clients/app/tests/screenshots/live.rs`).
+`TwoWorkspaces` (`clients/app/tests/screenshots/sessions/two_workspaces.rs`).
 Also used for: a recorded answer of a server, a `live` fixture
 (`docs/design/engines.md`, "Engine profiles").
 
@@ -86,7 +86,9 @@ Also used for: a recorded answer of a server, a `live` fixture
 asserts, comparing no picture: `Run::Flow`
 (`clients/app/tests/screenshots/suites.rs`).
 Also used for: the one path every client takes for an operation,
-`capability_skills::ops::run` (`docs/design/architecture.md`, "The crates").
+`capability_skills::ops::run` (`docs/design/architecture.md`, "The crates");
+in the app, what changes two parts of a view: a method of the view in a file
+of flows, as `clients/app/src/views/shell/closing.rs` (the same section).
 
 **frontend**: a way a person or editor uses lulu: the TUI, ACP, one-shot and
 the app (`docs/design/frontends.md` "Every frontend shows a turn the same
