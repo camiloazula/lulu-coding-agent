@@ -21,6 +21,10 @@ use serde_json::json;
 use super::live::LiveWindow;
 use super::live::DEADLINE;
 
+#[path = "review/support.rs"]
+mod support;
+use support::{click, git, menu_of, settle, step_named, wait};
+
 /// What the fake model does next in the review test.
 #[derive(Clone, Copy)]
 pub(crate) enum Step {
@@ -102,47 +106,6 @@ pub(crate) fn stream(step: Step) -> String {
         .collect()
 }
 
-fn git(workspace: &Path, args: &[&str]) -> String {
-    let output = Command::new("git")
-        .args([
-            "-c",
-            "user.name=Lulu Test",
-            "-c",
-            "user.email=test@lulu.invalid",
-        ])
-        .args(args)
-        .current_dir(workspace)
-        .output()
-        .expect("git runs");
-    assert!(
-        output.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8_lossy(&output.stdout).trim().to_string()
-}
-
-fn wait(
-    cx: &mut HeadlessAppContext,
-    handle: AnyWindowHandle,
-    what: &str,
-    ws: &Entity<SessionView>,
-    mut ready: impl FnMut(&mut HeadlessAppContext) -> bool,
-) {
-    let started = Instant::now();
-    while !ready(cx) {
-        std::thread::sleep(Duration::from_millis(20));
-        cx.settle();
-        cx.update_window(handle, |_, window, cx| window.render_frame(cx))
-            .unwrap();
-        assert!(
-            started.elapsed() < DEADLINE,
-            "timed out waiting for {what}: {}",
-            describe(cx, ws)
-        );
-    }
-}
-
 /// What the transcript and the record hold, for a timeout to say.
 fn describe(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> String {
     cx.update(|cx| {
@@ -179,66 +142,6 @@ fn describe(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> String {
             state.change_rows().len()
         )
     })
-}
-
-/// The last step the transcript holds named `name`, with its status.
-fn step_named(
-    cx: &mut HeadlessAppContext,
-    ws: &Entity<SessionView>,
-    name: &str,
-) -> Option<ToolStatus> {
-    cx.update(|cx| {
-        ws.read(cx)
-            .conversation
-            .turns()
-            .iter()
-            .flat_map(|turn| turn.blocks.iter())
-            .filter_map(|block| match block {
-                Block::ToolCall {
-                    name: step, status, ..
-                } if step == name => Some(*status),
-                _ => None,
-            })
-            .next_back()
-    })
-}
-
-/// Let a setting just chosen reach the agent: the window sends it from a task
-/// of its own (it may first reserve the session's id), and the next op must not
-/// overtake it.
-fn settle(cx: &mut HeadlessAppContext, handle: AnyWindowHandle) {
-    for _ in 0..25 {
-        std::thread::sleep(Duration::from_millis(20));
-        cx.settle();
-        cx.update_window(handle, |_, window, cx| window.render_frame(cx))
-            .unwrap();
-    }
-}
-
-/// Choose `path` and open its `…` menu, where Revert file… is.
-fn menu_of(
-    cx: &mut HeadlessAppContext,
-    handle: AnyWindowHandle,
-    ws: &Entity<SessionView>,
-    path: &str,
-) {
-    cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.choose_file(path, cx);
-            ws.open_file_menu(path, None, cx);
-        });
-    });
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx))
-        .unwrap();
-}
-
-fn click(cx: &mut HeadlessAppContext, handle: AnyWindowHandle, id: impl Into<gpui_kit::ElementId>) {
-    let id = id.into();
-    cx.update_window(handle, |_, window, cx| {
-        window.click(id, cx);
-        window.render_frame(cx);
-    })
-    .unwrap();
 }
 
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
