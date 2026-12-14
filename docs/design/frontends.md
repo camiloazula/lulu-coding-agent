@@ -473,27 +473,37 @@ of a tool call) are not printed.
 
 ## Harnesses to extend before mocking a neighbour
 
-- The ACP server is tested over the wire
-  (`clients/acp/src/protocol_tests.rs`: a scripted agent behind the real
-  handlers) and end to end (`clients/cli/tests/acp_stdio.rs`: `lulu acp` on
-  stdio against a loopback fake OpenAI server).
+- The ACP server is tested over the wire (`clients/acp/src/protocol_tests.rs`)
+  and end to end (`clients/cli/tests/acp_stdio.rs`: `lulu acp` on stdio
+  against a loopback fake OpenAI server). Over the wire, the real handlers
+  talk to a `FakeAgent` that keeps each session's mode and profile as the
+  agent does and plays the `Script` its test declares: the `Turn` each prompt
+  is answered with, in order the events it sends, the questions it asks, a
+  wait for the cancel, a hold or the agent going away. The fake holds no
+  prompt of its own, and a prompt its test did not script fails the test.
 - The fetch path is tested against a loopback fixture. Only the SSRF gate's
   test-only loopback allowance is relaxed.
 - The TUI is tested by drawing into a buffer (`panels/render_tests.rs`,
   `Frame::for_test`).
 - The turn reducer is tested without a client: events in, blocks out
   (`sdk/agent/src/turn/tests`).
-- The app is tested by its **screenshot tests** (`clients/app/tests/screenshots.rs`
-  and `tests/screenshots/`; `harness = false`, macOS only, run by `just
-  verify`). A scripted session on a held clock is rendered headlessly, dark
-  and light, and compared with a reference in `docs/design/app-screens/`
-  (`golden.rs`; `-- bless` writes the ones that changed). The same files assert
-  on rows by id, their `aria` label and value, and what a click or a key does
+- The app is tested by its **screenshot tests**
+  (`clients/app/tests/screenshots.rs` and `tests/screenshots/`;
+  `harness = false`, run by `just verify`; its suites are one table,
+  `suites.rs`, and its boards and flows run on macOS only). A scripted
+  session on a held clock is rendered headlessly, dark and light, and
+  compared with a reference in `docs/design/app-screens/` (`golden.rs`;
+  `-- bless` writes the ones that changed). The same files assert on rows by
+  id, their `aria` label and value, and what a click or a key does
   (`boards`, `cards`, `composer`, `meter`, `palette_help`, `review`,
   `sessions`, `settings`, `theme`). `live.rs` runs the real agent on the
   bridge against a loopback fake model: a turn, two workspaces at once, a
   question answered from another session's card, a session found by search.
-  [app.md](app.md) §11 lists the boards.
+  A long scenario there is a fixture, a type with a method for each part:
+  `TwoWorkspaces` (`sessions/two_workspaces.rs`) holds the second workspace
+  beside the first, and `ProjectWorkspace` (`closing.rs`) a third with a
+  project config of its own; each part of the scenario is one of its
+  methods, called in turn. [app.md](app.md) §11 lists the boards.
 
 ## The specs
 

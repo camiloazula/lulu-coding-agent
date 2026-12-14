@@ -1,0 +1,587 @@
+//! The Plugins page: managing, a crowded or empty page, adding, and a plugin's MCP servers.
+
+use super::*;
+
+/// `/plugins` opens Settings on Plugins, where the session's plugins are
+/// managed: Trust pins an untrusted one, a switch turns one off in the config,
+/// `/plugins remove` asks on the plugin's row before its folder goes (Keep
+/// keeps it), Uninstall on an opened row removes one at once, `/plugins
+/// <text>` searches the sheet, and what the window wrote
+/// is what the plugins capability's rows (the terminal's and the editor's
+/// too) read next.
+pub(super) fn plugins_are_managed_in_settings(mut cx: HeadlessAppContext) {
+    use lulu_sdk::capabilities::plugins::sheet;
+    use lulu_sdk::capabilities::plugins::{PluginState, PluginsConfigExt as _};
+
+    plugins_home();
+    registry_says(&mut cx, Ok(registry_index()));
+    let rig = rig(&mut cx);
+    let folder = cx.update(|cx| rig.ws.read(cx).folder().to_path_buf());
+    let [redact, guard, turn_log] = three_plugins(&folder);
+    let typed = |cx: &mut HeadlessAppContext, line: &str| {
+        cx.update_window(rig.handle.into(), |_, window, cx| {
+            rig.ws
+                .update(cx, |ws, cx| ws.set_composer_text(line, window, cx));
+        })
+        .unwrap();
+        rig.press(cx, "enter");
+        rig.frame(cx);
+        rig.frame(cx);
+    };
+    let found = |cx: &mut HeadlessAppContext, id: (&'static str, usize)| {
+        cx.update_window(rig.handle.into(), |_, window, _| {
+            window.try_find(id).is_some()
+        })
+        .unwrap()
+    };
+    let click = |cx: &mut HeadlessAppContext, id: (&'static str, usize)| {
+        cx.update_window(rig.handle.into(), |_, window, cx| window.click(id, cx))
+            .unwrap();
+        rig.frame(cx);
+    };
+    let rows = || sheet::entries(&rig.saver.config(), std::slice::from_ref(&folder));
+
+    typed(&mut cx, "/plugins");
+    assert!(rig.settings_up(&mut cx), "/plugins opens Settings");
+    assert_eq!(
+        cx.update(|cx| settings::current(cx).unwrap().read(cx).section()),
+        Section::Plugins
+    );
+    // Every project plugin is listed, closed; a click on its row opens it,
+    // and none of them is trusted yet, so each has its Trust and, beside its
+    // switch, Uninstall.
+    for at in 0..3 {
+        assert!(found(&mut cx, ("plugin", at)), "plugin {at} is listed");
+        assert!(
+            !found(&mut cx, ("plugin-uninstall", at)),
+            "{at} shows its actions only when opened"
+        );
+        click(&mut cx, ("plugin", at));
+        assert!(
+            found(&mut cx, ("plugin-uninstall", at)),
+            "{at} can be uninstalled"
+        );
+        assert!(found(&mut cx, ("plugin-trust", at)), "{at} asks for trust");
+        assert!(
+            found(&mut cx, ("plugin-pill", at)),
+            "{at} says it asks before it loads"
+        );
+    }
+    assert!(
+        found(&mut cx, ("plugin-hook", 0)),
+        "its first hook is a line under redact-paths"
+    );
+    // The registry offers the two plugins that are not installed, each with
+    // its Install button (`redact-paths` is installed, so it is not offered).
+    assert!(
+        found(&mut cx, ("plugin-install", 0)),
+        "lulu-chrome is offered"
+    );
+    assert!(found(&mut cx, ("plugin-install", 1)), "lulu-playwright too");
+    assert!(
+        !found(&mut cx, ("plugin-install", 2)),
+        "an installed plugin is not offered"
+    );
+    assert!(rows()
+        .iter()
+        .all(|entry| entry.state == PluginState::Untrusted));
+
+    // Trust pins redact-paths (the first), and the row reads Untrust.
+    click(&mut cx, ("plugin-trust", 0));
+    assert_eq!(rig.saver.config().plugins_trusted_pins().len(), 1);
+    assert_eq!(rows()[0].state, PluginState::On);
+
+    // The switch turns it off in the config, which every frontend reads.
+    click(&mut cx, ("plugin-switch", 0));
+    {
+        let off = rig.saver.config().plugins_off();
+        assert!(off.contains(&redact.display().to_string()), "{off:?}");
+    }
+    assert_eq!(rows()[0].state, PluginState::Off);
+    click(&mut cx, ("plugin-switch", 0));
+    assert!(rig.saver.config().plugins_off().is_empty());
+
+    // `/plugins remove shell-guard` asks on its row: Keep keeps it, Remove
+    // deletes its folder; Uninstall on a row is the answer itself.
+    rig.press(&mut cx, "escape");
+    typed(&mut cx, "/plugins remove shell-guard");
+    assert!(found(&mut cx, ("plugin-asking", 1)), "asked on the row");
+    assert!(guard.exists(), "nothing happens until you answer");
+    click(&mut cx, ("plugin-remove-keep", 1));
+    assert!(
+        !found(&mut cx, ("plugin-asking", 1)),
+        "Keep ends the question"
+    );
+    assert!(guard.exists());
+    rig.press(&mut cx, "escape");
+    typed(&mut cx, "/plugins remove shell-guard");
+    click(&mut cx, ("plugin-remove-yes", 1));
+    assert!(!guard.exists(), "its folder is gone");
+    assert!(turn_log.exists() && redact.exists());
+    assert_eq!(rows().len(), 2);
+    // Uninstall on redact-paths' opened row removes it at once, without a
+    // question.
+    click(&mut cx, ("plugin", 0));
+    click(&mut cx, ("plugin-uninstall", 0));
+    assert!(!found(&mut cx, ("plugin-asking", 0)), "nothing is asked");
+    assert!(!redact.exists(), "redact-paths' folder is gone");
+    assert!(turn_log.exists());
+    assert_eq!(rows().len(), 1);
+
+    // `/plugins <text>` searches the sheet for the plugin it names.
+    // (The first `esc` leaves the sheet's field, the next closes it.)
+    for _ in 0..3 {
+        if !rig.up(&mut cx) {
+            break;
+        }
+        rig.press(&mut cx, "escape");
+    }
+    assert!(!rig.up(&mut cx), "the sheet is closed");
+    typed(&mut cx, "/plugins turn");
+    let hits = cx.update(|cx| settings::current(cx).unwrap().read(cx).found());
+    assert_eq!(
+        hits.first().map(|hit| hit.row.as_str()),
+        Some("turn-log"),
+        "{:?}",
+        hits.iter().map(|hit| &hit.row).collect::<Vec<_>>()
+    );
+    // Leave the Lulu home with no plugin: the flows after this one read it.
+    plugins_home();
+}
+
+/// A crowded Plugins page keeps each plugin's lines apart: a dozen plugins
+/// with long descriptions, hooks, a refused entry and findings. Every plugin's
+/// row and the labelled lines of its card follow each other down the page
+/// without overlapping, whatever the window's width.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+pub(super) fn a_crowded_plugins_page_keeps_its_lines_apart(mut cx: HeadlessAppContext) {
+    use crate::sidebar::bounds_of;
+
+    plugins_home();
+    registry_says(&mut cx, Ok(registry_index()));
+    for width in [1280., 800.] {
+        let rig = rig(&mut cx);
+        let folder = cx.update(|cx| rig.ws.read(cx).folder().to_path_buf());
+        for n in 0..12 {
+            let hooks = if n % 3 == 0 {
+                // A refused gate: an unknown field.
+                r#"{"protocol":1,"hooks":{"before_tool":{"command":["./dev.lulu/gate"],"nope":1},"after_tool":{"command":["./dev.lulu/x"],"matcher":"mcp_jira/.*"}}}"#
+            } else {
+                r#"{"protocol":1,"hooks":{"before_tool":{"command":["./dev.lulu/gate"],"matcher":"bash|write|edit|read|text_search|list_files"},"after_turn":{"command":["./dev.lulu/log"],"async":true}}}"#
+            };
+            let dir = project_plugin(
+                &folder,
+                &format!("plugin-{n:02}"),
+                "A plugin whose description runs long enough to wrap onto a second line in a narrow window, as people write them",
+                hooks,
+            );
+            // A server whose command line is longer than a narrow card.
+            std::fs::write(
+                dir.join("mcp.json"),
+                r#"{"$schema":"https://agent-plugins.org/schemas/1.0.0/mcp.schema.json","mcpServers":{
+                    "browser":{"type":"stdio","command":"npx","args":["-y","browser-mcp@1.2.0","--user-data-dir=${PLUGIN_DATA}/profile","--no-usage-statistics","--no-performance-crux","--chrome-arg=--force-webrtc-ip-handling-policy=disable_non_proxied_udp"]}}}"#,
+            )
+            .unwrap();
+        }
+        // A folder the loader rejects: no switch, and a reason longer than
+        // its row's one line.
+        let broken = folder.join(".lulu/plugins/zz-broken");
+        std::fs::create_dir_all(&broken).unwrap();
+        std::fs::write(broken.join("plugin.json"), "{ not json").unwrap();
+        cx.update_window(rig.handle.into(), |_, window, _| {
+            window.resize(size(px(width), px(820.)));
+        })
+        .unwrap();
+        cx.update(|cx| settings::open_plugins("", cx));
+        rig.frame(&mut cx);
+        rig.frame(&mut cx);
+        // Every plugin opened, to measure its lines.
+        cx.update(|cx| {
+            let sheet = settings::current(cx).unwrap();
+            sheet.update(cx, settings::SettingsSheet::open_all_plugins);
+        });
+        rig.frame(&mut cx);
+        let mut previous_bottom = None;
+        for n in 0..12_usize {
+            let row = bounds_of(&mut cx, rig.handle, ("plugin", n));
+            let detail = bounds_of(&mut cx, rig.handle, ("plugin-detail", n));
+            let first = bounds_of(&mut cx, rig.handle, ("plugin-hook", n * 100));
+            let server = bounds_of(&mut cx, rig.handle, ("plugin-server", n * 100));
+            let parts = bounds_of(&mut cx, rig.handle, ("plugin-parts", n));
+            let folder = bounds_of(&mut cx, rig.handle, ("plugin-folder", n));
+            let uninstall = bounds_of(&mut cx, rig.handle, ("plugin-uninstall", n));
+            assert!(
+                row.bottom() <= detail.top() + px(1.),
+                "{width}: plugin {n}: its lines overlap its row"
+            );
+            // Its labelled lines follow each other down the card: Hooks,
+            // Runs, Contains, Folder.
+            assert!(
+                detail.top() <= first.top() && first.bottom() <= server.top() + px(1.),
+                "{width}: plugin {n}: its server overlaps its hooks"
+            );
+            assert!(
+                server.bottom() <= parts.top() + px(1.),
+                "{width}: plugin {n}: its parts overlap its server"
+            );
+            // A long command line wraps inside the card, and Uninstall stays
+            // in its row.
+            assert!(
+                server.right() <= detail.right() + px(1.) && server.left() == parts.left(),
+                "{width}: plugin {n}: its command line runs out of its card"
+            );
+            assert!(
+                uninstall.left() >= row.left()
+                    && uninstall.right() <= row.right()
+                    && uninstall.top() >= row.top()
+                    && uninstall.bottom() <= row.bottom(),
+                "{width}: plugin {n}: Uninstall is outside its row"
+            );
+            assert!(
+                parts.bottom() <= folder.top() + px(1.),
+                "{width}: plugin {n}: its folder overlaps its parts"
+            );
+            assert!(
+                folder.bottom() <= detail.bottom() + px(1.),
+                "{width}: plugin {n}: its folder runs out of its card"
+            );
+            // The values start in one column, right of the labels.
+            assert!(
+                first.left() == parts.left() && parts.left() == folder.left(),
+                "{width}: plugin {n}: its lines do not share a column"
+            );
+            // Two opened cards stand one gap apart, as closed rows do: under
+            // its detail the card's 12 px padding and its edge, the gap, then
+            // the next card's edge over its row.
+            if let Some(bottom) = previous_bottom {
+                assert_eq!(
+                    row.top() - bottom,
+                    px(12. + 1. + settings::plugins::ROW_GAP + 1.),
+                    "{width}: plugin {n} is not one gap from the card before it"
+                );
+            }
+            previous_bottom = Some(detail.bottom());
+        }
+        // The rejected folder is last: its card says why in full, on a line
+        // of its own that wraps inside the card.
+        {
+            use crate::sidebar::label_of;
+            let row = bounds_of(&mut cx, rig.handle, ("plugin", 12_usize));
+            let detail = bounds_of(&mut cx, rig.handle, ("plugin-detail", 12_usize));
+            let state = bounds_of(&mut cx, rig.handle, ("plugin-state", 12_usize));
+            assert!(row.top() >= previous_bottom.unwrap(), "{width}: zz-broken");
+            assert!(
+                state.top() >= row.bottom() - px(1.)
+                    && state.right() <= detail.right() + px(1.)
+                    && state.bottom() <= detail.bottom(),
+                "{width}: zz-broken: its reason is not inside its card"
+            );
+            let why = label_of(&mut cx, rig.handle, ("plugin-state", 12_usize));
+            assert!(why.starts_with("Not supported: "), "{why}");
+            assert!(
+                !crate::boards::has(&mut cx, rig.handle, ("plugin-switch", 12_usize)),
+                "a rejected folder has no switch"
+            );
+            previous_bottom = Some(detail.bottom());
+        }
+        // The registry's rows follow the last plugin, one under the other,
+        // each inside the window.
+        for n in 0..2_u32 {
+            let offer = bounds_of(&mut cx, rig.handle, ("plugin-offer", n));
+            let install = bounds_of(&mut cx, rig.handle, ("plugin-install", n));
+            assert!(
+                offer.top() >= previous_bottom.unwrap(),
+                "{width}: offer {n} starts above the last plugin's end"
+            );
+            assert!(
+                install.right() <= offer.right() && install.left() > offer.left(),
+                "{width}: offer {n}'s Install is inside its row"
+            );
+            previous_bottom = Some(offer.bottom());
+        }
+    }
+    // Leave the Lulu home with no plugin: the flows after this one read it.
+    plugins_home();
+}
+
+/// With no plugin at all the page says so, and the registry's plugins are
+/// there to install.
+pub(super) fn an_empty_plugins_page_points_at_the_registry(mut cx: HeadlessAppContext) {
+    plugins_home();
+    registry_says(&mut cx, Ok(registry_index()));
+    let rig = rig(&mut cx);
+    cx.update(|cx| settings::open_plugins("", cx));
+    rig.frame(&mut cx);
+    rig.frame(&mut cx);
+    let found = |cx: &mut HeadlessAppContext, id: gpui_kit::ElementId| {
+        cx.update_window(rig.handle.into(), |_, window, _| {
+            window.try_find(id).is_some()
+        })
+        .unwrap()
+    };
+    assert!(found(&mut cx, "plugins-none".into()), "the empty line");
+    assert!(!found(&mut cx, ("plugin", 0_u32).into()), "no plugin row");
+    for n in 0..3_u32 {
+        assert!(
+            found(&mut cx, ("plugin-install", n).into()),
+            "offer {n} has an Install"
+        );
+    }
+}
+
+/// The registry failing says why in one line and Refresh asks again; a
+/// plugin added from the Add panel (a folder here: nothing touches the
+/// network) lands in the Global folder, is reported, and moves into the list.
+#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
+pub(super) fn plugins_are_added_from_the_page(mut cx: HeadlessAppContext) {
+    use lulu_sdk::capabilities::plugins::sheet;
+
+    let home = plugins_home();
+    registry_says(&mut cx, Err("no route to host".to_owned()));
+    let rig = rig(&mut cx);
+    cx.update(|cx| settings::open_plugins("", cx));
+    rig.frame(&mut cx);
+    rig.frame(&mut cx);
+    let found = |cx: &mut HeadlessAppContext, id: gpui_kit::ElementId| {
+        cx.update_window(rig.handle.into(), |_, window, _| {
+            window.try_find(id).is_some()
+        })
+        .unwrap()
+    };
+    let click = |cx: &mut HeadlessAppContext, id: gpui_kit::ElementId| {
+        cx.update_window(rig.handle.into(), |_, window, cx| window.click(id, cx))
+            .unwrap();
+        rig.frame(cx);
+    };
+    let wait = |cx: &mut HeadlessAppContext, id: gpui_kit::ElementId| {
+        for _ in 0..500 {
+            rig.frame(cx);
+            if found(cx, id.clone()) {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        false
+    };
+    let type_into = |cx: &mut HeadlessAppContext, text: &str| {
+        let input = cx
+            .update(|cx| {
+                settings::current(cx)
+                    .unwrap()
+                    .read(cx)
+                    .input_of(settings::plugins::ADD_KEY)
+            })
+            .expect("the Add panel draws its box");
+        cx.update_window(rig.handle.into(), |_, window, cx| {
+            input.update(cx, |state, cx| state.set_value(text.to_owned(), window, cx));
+        })
+        .unwrap();
+    };
+
+    // The registry could not be read: one line says why, Refresh asks again.
+    assert!(found(&mut cx, "plugins-registry-failed".into()));
+    assert!(!found(&mut cx, ("plugin-install", 0_u32).into()));
+    registry_says(&mut cx, Ok(registry_index()));
+    click(&mut cx, "plugins-refresh".into());
+    assert!(!found(&mut cx, "plugins-registry-failed".into()));
+    assert!(
+        found(&mut cx, ("plugin-install", 0_u32).into()),
+        "Refresh asked again"
+    );
+
+    // The chevron opens the menu under the split button, right edges aligned
+    // (it opens leftwards, inside the page); the chevron again closes it, and
+    // so does `esc`.
+    click(&mut cx, "plugins-add-menu".into());
+    assert!(found(&mut cx, "plugins-new".into()), "New plugin…");
+    assert!(found(&mut cx, "plugins-open-folder".into()));
+    let chevron = crate::sidebar::bounds_of(&mut cx, rig.handle, "plugins-add-menu");
+    let menu = crate::sidebar::bounds_of(&mut cx, rig.handle, "plugins-menu");
+    assert!(
+        (menu.right() - chevron.right()).abs() < px(1.),
+        "the menu's right edge {:?} is the button's {:?}",
+        menu.right(),
+        chevron.right()
+    );
+    assert!(
+        menu.top() >= chevron.bottom() && menu.top() < chevron.bottom() + px(12.),
+        "the menu hangs just under the button: {menu:?} under {chevron:?}"
+    );
+    click(&mut cx, "plugins-add-menu".into());
+    assert!(
+        !found(&mut cx, "plugins-menu".into()),
+        "a second click closes it"
+    );
+    click(&mut cx, "plugins-add-menu".into());
+    assert!(
+        found(&mut cx, "plugins-menu".into()),
+        "a third opens it again"
+    );
+    rig.press(&mut cx, "escape");
+    assert!(!found(&mut cx, "plugins-menu".into()), "esc closes it");
+    assert!(
+        cx.update(|cx| settings::current(cx).is_some()),
+        "and leaves the sheet open"
+    );
+
+    // New plugin… makes a plugin to write, in the Global folder, and opens
+    // its row (the file manager is not started).
+    click(&mut cx, "plugins-add-menu".into());
+    click(&mut cx, "plugins-new".into());
+    assert!(found(&mut cx, "plugins-new-panel".into()));
+    assert!(!found(&mut cx, "plugins-new".into()), "the menu closed");
+    let input = cx
+        .update(|cx| {
+            settings::current(cx)
+                .unwrap()
+                .read(cx)
+                .input_of(settings::plugins::NEW_KEY)
+        })
+        .expect("the New panel draws its box");
+    cx.update_window(rig.handle.into(), |_, window, cx| {
+        input.update(cx, |state, cx| state.set_value("fresh-start", window, cx));
+    })
+    .unwrap();
+    click(&mut cx, "plugins-create".into());
+    assert!(home.join("plugins/fresh-start/plugin.json").exists());
+    assert!(!found(&mut cx, "plugins-new-panel".into()), "it closes");
+    assert!(
+        found(&mut cx, ("plugin-folder", 0_u32).into()),
+        "the new plugin's row is open"
+    );
+
+    // The face of the split button opens the Add panel.
+    assert!(!found(&mut cx, "plugins-add-panel".into()));
+    click(&mut cx, "plugins-add".into());
+    assert!(found(&mut cx, "plugins-add-panel".into()));
+
+    // Something that is not there is refused, in the report.
+    type_into(&mut cx, "/definitely/not/here/some-plugin");
+    click(&mut cx, "plugins-install".into());
+    assert!(
+        wait(&mut cx, ("plugin-report", 0_u32).into()),
+        "refusal reported"
+    );
+
+    // A folder is installed globally, reported, and listed.
+    let source = tempfile::tempdir().unwrap();
+    let dir = project_plugin(
+        source.path(),
+        "folder-made",
+        "Made in a folder",
+        r#"{"protocol":1,"hooks":{}}"#,
+    );
+    type_into(&mut cx, &dir.display().to_string());
+    click(&mut cx, "plugins-install".into());
+    for _ in 0..500 {
+        rig.frame(&mut cx);
+        if home.join("plugins/folder-made/plugin.json").exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(home.join("plugins/folder-made/plugin.json").exists());
+    assert!(
+        wait(&mut cx, ("plugin", 0_u32).into()),
+        "the installed plugin is listed"
+    );
+    let entries = sheet::entries(&rig.saver.config(), &[]);
+    assert_eq!(entries.len(), 2);
+    assert!(entries.iter().any(|entry| entry.name == "folder-made"));
+    assert!(
+        found(&mut cx, ("plugin-report", 0_u32).into()),
+        "its report"
+    );
+    // Leave the Lulu home with no plugin: the flows after this one read it.
+    plugins_home();
+}
+
+/// A global plugin `lulu-exa` with a main server (named like the plugin) and
+/// a second, each owed a key.
+fn main_server_plugin() {
+    global_plugin("lulu-exa", "Search the web with Exa");
+    let dir = crate::live::process_home().join("plugins/lulu-exa");
+    let schema = "https://agent-plugins.org/schemas/1.0.0";
+    std::fs::write(
+        dir.join("mcp.json"),
+        format!(
+            r#"{{"$schema":"{schema}/mcp.schema.json","mcpServers":{{
+                "lulu-exa":{{"type":"stdio","command":"npx","args":["-y","some-mcp.0.0"]}},
+                "other":{{"type":"stdio","command":"npx","args":["-y","some-mcp.0.0"]}}}}}}"#
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("dev.lulu/hooks.json"),
+        r#"{"protocol":1,"secrets":[
+            {"server":"lulu-exa","env":"EXA_API_KEY","label":"Exa API key"},
+            {"server":"other","env":"OTHER_API_KEY","label":"Other API key"}]}"#,
+    )
+    .unwrap();
+}
+
+/// Settings › MCP servers reads a server as the transcript and `/status` do:
+/// a plugin's main server (named like its plugin) by the plugin's name, its
+/// other server by `plugin/server`; and, once the user configures a server
+/// of the plugin's name, which keeps it, the plugin's main server by
+/// `plugin/plugin`. What a row opens and the keys it holds stay the id's.
+pub(crate) fn mcp_reads_a_plugins_servers_by_the_name_the_model_is_shown(
+    mut cx: HeadlessAppContext,
+) {
+    use crate::sidebar::label_of;
+
+    plugins_home();
+    main_server_plugin();
+    registry_says(
+        &mut cx,
+        Ok(lulu_sdk::capabilities::plugins::registry::Index::default()),
+    );
+    let rig = rig(&mut cx);
+    cx.update(|cx| settings::open(Show::section(Section::Mcp), cx));
+    rig.frame(&mut cx);
+    rig.frame(&mut cx);
+    let row = |cx: &mut HeadlessAppContext, at: usize| label_of(cx, rig.handle, ("mcp-server", at));
+    assert_eq!(row(&mut cx, 0), "lulu-exa", "the plugin's main server");
+    assert_eq!(row(&mut cx, 1), "lulu-exa/other");
+
+    // Opening the main server's row opens its keys: the box is the id's account.
+    cx.update_window(rig.handle.into(), |_, window, cx| {
+        window.click(("mcp-server", 0usize), cx);
+    })
+    .unwrap();
+    rig.frame(&mut cx);
+    rig.frame(&mut cx);
+    let settings_sheet = cx.update(|cx| settings::current(cx).unwrap());
+    let shown = cx.update(|cx| {
+        settings_sheet
+            .read(cx)
+            .placeholder_of("i.key:mcp:lulu-exa/lulu-exa:EXA_API_KEY")
+    });
+    assert_eq!(shown.as_deref(), Some("Paste the key"));
+
+    // The user's server of the plugin's name keeps it.
+    rig.saver.with_docs(|cfg, global, writer| {
+        let id = agent::mcp_config::add_server(cfg, global, writer, agent::mcp_config::STDIO);
+        agent::mcp_config::save_field(
+            &id,
+            agent::mcp_config::Field::Name,
+            "lulu-exa",
+            cfg,
+            global,
+            writer,
+        )
+        .unwrap();
+    });
+    cx.update(|cx| settings::open(Show::section(Section::Mcp), cx));
+    rig.frame(&mut cx);
+    rig.frame(&mut cx);
+    assert_eq!(row(&mut cx, 0), "lulu-exa", "the user's server");
+    assert_eq!(
+        row(&mut cx, 1),
+        "lulu-exa/lulu-exa",
+        "the plugin's main server, displaced"
+    );
+    assert_eq!(row(&mut cx, 2), "lulu-exa/other");
+    // Leave the Lulu home with no plugin: the flows after this one read it.
+    plugins_home();
+}

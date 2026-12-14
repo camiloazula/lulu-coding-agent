@@ -1,13 +1,14 @@
 //! The rules read from a file's items, parsed with `syn`: struct sizes, the
 //! types a file declares and the inherent `impl`s it writes, the signatures
 //! that fail with a `String`, the views it draws, the drawing functions and
-//! methods that take a `&mut`, its type aliases, and which of its modules are
-//! test code.
+//! methods that take a `&mut`, its type aliases, its inline modules, and which
+//! of its modules are test code.
 
+use syn::punctuated::Punctuated;
 use syn::{
-    Attribute, Expr, Fields, FnArg, GenericArgument, GenericParam, ImplItem, Item, ItemImpl, Lit,
-    Meta, PathArguments, ReturnType, Signature, TraitItem, Type, TypeParamBound, Visibility,
-    WherePredicate,
+    Attribute, Block, Expr, Fields, FnArg, GenericArgument, GenericParam, ImplItem, Item, ItemImpl,
+    Lit, Meta, PathArguments, ReturnType, Signature, Stmt, Token, TraitItem, Type, TypeParamBound,
+    Visibility, WherePredicate,
 };
 
 /// A struct may have at most this many named fields.
@@ -47,6 +48,18 @@ pub(crate) struct ItemFacts {
     pub(crate) test_only: bool,
     /// The out-of-line modules the file declares as test code.
     pub(crate) test_modules: Vec<TestModule>,
+    /// Every inline module, in source order.
+    pub(crate) inline_modules: Vec<InlineModule>,
+}
+
+/// An inline `mod name { .. }`: where it is, its name, and whether it is a
+/// test module of production code (`#[cfg(test)]` on it, outside test code).
+#[derive(Debug)]
+pub(crate) struct InlineModule {
+    /// The inline modules it is declared in, outermost first.
+    pub(crate) within: Vec<String>,
+    pub(crate) name: String,
+    pub(crate) test: bool,
 }
 
 /// An out-of-line `#[cfg(test)] mod name;` (or any `mod name;` within test
@@ -73,6 +86,7 @@ pub(crate) fn facts(file: &syn::File, test_file: bool) -> ItemFacts {
 
 fn walk(items: &[Item], within: &[String], in_test: bool, facts: &mut ItemFacts) {
     for item in items {
+        bodies(item, within, in_test, facts);
         match item {
             Item::Struct(item) => {
                 let test = in_test || is_cfg_test(&item.attrs);
@@ -179,8 +193,7 @@ fn module(item: &syn::ItemMod, within: &[String], in_test: bool, facts: &mut Ite
     let name = item.ident.to_string();
     match &item.content {
         Some((_, content)) => {
-            let mut inner = within.to_vec();
-            inner.push(name);
+            let inner = inline_module(item, within, in_test, facts);
             walk(content, &inner, test, facts);
         }
         None if test => facts.test_modules.push(TestModule {
@@ -189,6 +202,72 @@ fn module(item: &syn::ItemMod, within: &[String], in_test: bool, facts: &mut Ite
             path: path_attribute(&item.attrs),
         }),
         None => {}
+    }
+}
+
+/// Records an inline module, and gives the modules its items are within.
+fn inline_module(
+    item: &syn::ItemMod,
+    within: &[String],
+    in_test: bool,
+    facts: &mut ItemFacts,
+) -> Vec<String> {
+    facts.inline_modules.push(InlineModule {
+        within: within.to_vec(),
+        name: item.ident.to_string(),
+        test: !in_test && is_cfg_test(&item.attrs),
+    });
+    let mut inner = within.to_vec();
+    inner.push(item.ident.to_string());
+    inner
+}
+
+/// The inline modules declared in the function bodies of `item`, as
+/// statements of the body; a body's other items are read by no rule.
+fn bodies(item: &Item, within: &[String], in_test: bool, facts: &mut ItemFacts) {
+    let mut body = |block: &Block, attributes: &[Attribute], in_test: bool| {
+        let in_test = in_test || is_cfg_test(attributes);
+        for statement in &block.stmts {
+            if let Stmt::Item(inner) = statement {
+                body_item(inner, within, in_test, facts);
+            }
+        }
+    };
+    match item {
+        Item::Fn(function) => body(&function.block, &function.attrs, in_test),
+        Item::Impl(implementation) => {
+            let in_test = in_test || is_cfg_test(&implementation.attrs);
+            for member in &implementation.items {
+                if let ImplItem::Fn(method) = member {
+                    body(&method.block, &method.attrs, in_test);
+                }
+            }
+        }
+        Item::Trait(declared) => {
+            let in_test = in_test || is_cfg_test(&declared.attrs);
+            for member in &declared.items {
+                if let TraitItem::Fn(method) = member {
+                    if let Some(block) = &method.default {
+                        body(block, &method.attrs, in_test);
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// An item of a function body: its inline modules, and the bodies in it.
+fn body_item(item: &Item, within: &[String], in_test: bool, facts: &mut ItemFacts) {
+    bodies(item, within, in_test, facts);
+    if let Item::Mod(module) = item {
+        if let Some((_, content)) = &module.content {
+            let inner = inline_module(module, within, in_test, facts);
+            let in_test = in_test || is_cfg_test(&module.attrs);
+            for inner_item in content {
+                body_item(inner_item, &inner, in_test, facts);
+            }
+        }
     }
 }
 
@@ -238,15 +317,28 @@ fn is_visible(visibility: &Visibility) -> bool {
     !matches!(visibility, Visibility::Inherited)
 }
 
-/// Whether `attributes` hold `#[cfg(test)]` (or `#![cfg(test)]`).
+/// Whether `attributes` hold `#[cfg(test)]` (or `#![cfg(test)]`), also
+/// within an `all` or an `any`: `#[cfg(all(test, unix))]`.
 fn is_cfg_test(attributes: &[Attribute]) -> bool {
     attributes.iter().any(|attribute| {
         attribute.path().is_ident("cfg")
             && attribute
                 .meta
                 .require_list()
-                .is_ok_and(|list| list.tokens.to_string() == "test")
+                .and_then(syn::MetaList::parse_args::<Meta>)
+                .is_ok_and(|predicate| names_test(&predicate))
     })
+}
+
+/// Whether a `cfg` predicate is `test`, or an `all` or `any` holding one.
+fn names_test(predicate: &Meta) -> bool {
+    match predicate {
+        Meta::Path(path) => path.is_ident("test"),
+        Meta::List(list) if list.path.is_ident("all") || list.path.is_ident("any") => list
+            .parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)
+            .is_ok_and(|inner| inner.iter().any(names_test)),
+        _ => false,
+    }
 }
 
 /// The `"…"` of a `#[path = "…"]`.

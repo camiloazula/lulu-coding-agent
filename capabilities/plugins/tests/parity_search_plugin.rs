@@ -124,7 +124,7 @@ async fn a_search_plugin_serves_the_contract_and_without_one_there_is_none() {
             return;
         }
     };
-    let home = TempDir::new().unwrap();
+    let home = TempDir::new_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
     StorageDirs::set_lulu_home_override(home.path())
         .expect("nothing in this test process picked a Lulu home first");
 
@@ -216,7 +216,10 @@ async fn a_search_plugin_serves_the_contract_and_without_one_there_is_none() {
             .unwrap();
     assert!(declared["mcpServers"][server].is_object(), "{declared}");
     std::fs::create_dir_all(installed.join("bin")).unwrap();
-    std::fs::copy(
+    // A link, not a copy, as in turns.rs: a file this process wrote can be
+    // open for writing in a child forked and not yet exec'd, and running it
+    // then fails with "Text file busy".
+    std::fs::hard_link(
         env!("CARGO_BIN_EXE_test_mcp_server"),
         installed.join("bin/server"),
     )

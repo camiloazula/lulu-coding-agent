@@ -215,6 +215,30 @@ impl FakeOllama {
         self.ps_reads.load(Ordering::SeqCst)
     }
 
+    /// Send turns until `/api/ps` was read `count` times. A turn that ends
+    /// while a reading still runs (the load's or the turn before's) starts
+    /// none and spends none of the three, and from outside nothing says when
+    /// a reading is over: the next turn is the wait. Not a number of turns,
+    /// which a slow reading outlasts: a limit of 30 s, which a reading that
+    /// never starts runs into.
+    async fn turns_until_ps_read(
+        &self,
+        count: u32,
+        op_tx: &mpsc::Sender<AgentOp>,
+        event_rx: &mut mpsc::Receiver<AgentEvent>,
+    ) {
+        tokio::time::timeout(Duration::from_secs(30), async {
+            loop {
+                chat(op_tx, event_rx).await;
+                if self.ps_reads() >= count {
+                    break;
+                }
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("/api/ps read {} times, not {count}", self.ps_reads()));
+    }
+
     /// Wait until `/api/ps` was read `count` times.
     async fn ps_read(&self, count: u32) {
         tokio::time::timeout(Duration::from_secs(5), async {
@@ -223,7 +247,7 @@ impl FakeOllama {
             }
         })
         .await
-        .unwrap_or_else(|_| panic!("/api/ps read {count} times, not {}", self.ps_reads()));
+        .unwrap_or_else(|_| panic!("/api/ps read {} times, not {count}", self.ps_reads()));
     }
 }
 
@@ -506,11 +530,9 @@ async fn an_unknown_window_is_read_again_three_times_then_left() {
     let (op_tx, mut event_rx, agent_task) = agent_on(&fake, None).start();
     fake.ps_read(1).await;
 
-    for _ in 0..3 {
-        chat(&op_tx, &mut event_rx).await;
-    }
-    fake.ps_read(1 + 3).await;
-    // Then no more, however many turns follow.
+    fake.turns_until_ps_read(1 + 3, &op_tx, &mut event_rx).await;
+    // Then no more, however many turns follow: the third is spent when its
+    // reading starts, so no fourth can be under way.
     for _ in 0..3 {
         chat(&op_tx, &mut event_rx).await;
     }
@@ -530,8 +552,7 @@ async fn an_unknown_window_is_read_again_three_times_then_left() {
         .unwrap();
     reply_rx.await.unwrap().expect("the switch succeeds");
     fake.ps_read(5).await;
-    chat(&op_tx, &mut event_rx).await;
-    fake.ps_read(6).await;
+    fake.turns_until_ps_read(6, &op_tx, &mut event_rx).await;
 
     op_tx.send(AgentOp::Shutdown).await.ok();
     agent_task.await.unwrap();
@@ -549,8 +570,8 @@ async fn failed_turns_do_not_spend_the_reads() {
     fake.ps_read(1).await;
 
     for read in 0..5 {
-        chat(&op_tx, &mut event_rx).await;
-        fake.ps_read(2 + read).await;
+        fake.turns_until_ps_read(2 + read, &op_tx, &mut event_rx)
+            .await;
     }
 
     op_tx.send(AgentOp::Shutdown).await.ok();

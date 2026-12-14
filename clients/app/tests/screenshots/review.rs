@@ -18,7 +18,12 @@ use gpui_kit::{AnyWindowHandle, Entity, HeadlessAppContext};
 use lulu_app::views::{SessionView, Tab};
 use serde_json::json;
 
+use super::live::LiveWindow;
 use super::live::DEADLINE;
+
+#[path = "review/support.rs"]
+mod support;
+use support::{click, git, menu_of, settle, step_named, wait};
 
 /// What the fake model does next in the review test.
 #[derive(Clone, Copy)]
@@ -101,47 +106,6 @@ pub(crate) fn stream(step: Step) -> String {
         .collect()
 }
 
-fn git(workspace: &Path, args: &[&str]) -> String {
-    let output = Command::new("git")
-        .args([
-            "-c",
-            "user.name=Lulu Test",
-            "-c",
-            "user.email=test@lulu.invalid",
-        ])
-        .args(args)
-        .current_dir(workspace)
-        .output()
-        .expect("git runs");
-    assert!(
-        output.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8_lossy(&output.stdout).trim().to_string()
-}
-
-fn wait(
-    cx: &mut HeadlessAppContext,
-    handle: AnyWindowHandle,
-    what: &str,
-    ws: &Entity<SessionView>,
-    mut ready: impl FnMut(&mut HeadlessAppContext) -> bool,
-) {
-    let started = Instant::now();
-    while !ready(cx) {
-        std::thread::sleep(Duration::from_millis(20));
-        cx.settle();
-        cx.update_window(handle, |_, window, cx| window.render_frame(cx))
-            .unwrap();
-        assert!(
-            started.elapsed() < DEADLINE,
-            "timed out waiting for {what}: {}",
-            describe(cx, ws)
-        );
-    }
-}
-
 /// What the transcript and the record hold, for a timeout to say.
 fn describe(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> String {
     cx.update(|cx| {
@@ -180,73 +144,12 @@ fn describe(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> String {
     })
 }
 
-/// The last step the transcript holds named `name`, with its status.
-fn step_named(
-    cx: &mut HeadlessAppContext,
-    ws: &Entity<SessionView>,
-    name: &str,
-) -> Option<ToolStatus> {
-    cx.update(|cx| {
-        ws.read(cx)
-            .conversation
-            .turns()
-            .iter()
-            .flat_map(|turn| turn.blocks.iter())
-            .filter_map(|block| match block {
-                Block::ToolCall {
-                    name: step, status, ..
-                } if step == name => Some(*status),
-                _ => None,
-            })
-            .next_back()
-    })
-}
-
-/// Let a setting just chosen reach the agent: the window sends it from a task
-/// of its own (it may first reserve the session's id), and the next op must not
-/// overtake it.
-fn settle(cx: &mut HeadlessAppContext, handle: AnyWindowHandle) {
-    for _ in 0..25 {
-        std::thread::sleep(Duration::from_millis(20));
-        cx.settle();
-        cx.update_window(handle, |_, window, cx| window.render_frame(cx))
-            .unwrap();
-    }
-}
-
-/// Choose `path` and open its `…` menu, where Revert file… is.
-fn menu_of(
-    cx: &mut HeadlessAppContext,
-    handle: AnyWindowHandle,
-    ws: &Entity<SessionView>,
-    path: &str,
-) {
-    cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.choose_file(path, cx);
-            ws.open_file_menu(path, None, cx);
-        });
-    });
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx))
-        .unwrap();
-}
-
-fn click(cx: &mut HeadlessAppContext, handle: AnyWindowHandle, id: impl Into<gpui_kit::ElementId>) {
-    let id = id.into();
-    cx.update_window(handle, |_, window, cx| {
-        window.click(id, cx);
-        window.render_frame(cx);
-    })
-    .unwrap();
-}
-
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-pub(crate) fn then_review_the_changes(
-    cx: &mut HeadlessAppContext,
-    handle: AnyWindowHandle,
-    ws: &Entity<SessionView>,
-    workspace: &Path,
-) {
+pub(crate) fn then_review_the_changes(live: &mut LiveWindow<'_>) {
+    let cx = &mut *live.cx;
+    let handle = live.handle;
+    let ws = &live.ws;
+    let workspace = live.workspace.as_path();
     // A repository holding two files the model will then change.
     git(workspace, &["init", "-q"]);
     // The commit the pane makes runs in this repository and uses its settings,
@@ -454,12 +357,11 @@ fn reverts(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> (usize, Opt
 /// and lands after the turn's footer as a step of its own, settled `Done`
 /// (a step added during the turn would have been settled as failed by it).
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-pub(crate) fn then_queue_a_revert_during_a_turn(
-    cx: &mut HeadlessAppContext,
-    handle: AnyWindowHandle,
-    ws: &Entity<SessionView>,
-    workspace: &Path,
-) {
+pub(crate) fn then_queue_a_revert_during_a_turn(live: &mut LiveWindow<'_>) {
+    let cx = &mut *live.cx;
+    let handle = live.handle;
+    let ws = &live.ws;
+    let workspace = live.workspace.as_path();
     // The commit left `d.txt` changed: the session wrote `y`, it first saw `x`.
     assert_eq!(
         std::fs::read_to_string(workspace.join("d.txt")).unwrap(),
@@ -654,11 +556,10 @@ fn pane_rows_with(cx: &mut HeadlessAppContext, handle: AnyWindowHandle, text: &s
 /// A line a command printed before it ended is in the pane while it still
 /// runs, and the result takes over when it ends: the real agent runs `echo
 /// first-line; sleep 4; echo last-line`.
-pub(crate) fn then_see_a_command_print_before_it_ends(
-    cx: &mut HeadlessAppContext,
-    handle: AnyWindowHandle,
-    ws: &Entity<SessionView>,
-) {
+pub(crate) fn then_see_a_command_print_before_it_ends(live: &mut LiveWindow<'_>) {
+    let cx = &mut *live.cx;
+    let handle = live.handle;
+    let ws = &live.ws;
     cx.update(|cx| ws.update(cx, |ws, cx| ws.set_mode(Mode::Bypass, cx)));
     settle(cx, handle);
     cx.update_window(handle, |_, window, cx| {
@@ -711,12 +612,11 @@ pub(crate) fn then_see_a_command_print_before_it_ends(
 /// A commit asked while a model turn runs is held: its button says `Commit
 /// queued`, and when the turn has ended it commits the files as they were
 /// reviewed, as a step after the turn's footer.
-pub(crate) fn then_queue_a_commit_during_a_turn(
-    cx: &mut HeadlessAppContext,
-    handle: AnyWindowHandle,
-    ws: &Entity<SessionView>,
-    workspace: &Path,
-) {
+pub(crate) fn then_queue_a_commit_during_a_turn(live: &mut LiveWindow<'_>) {
+    let cx = &mut *live.cx;
+    let handle = live.handle;
+    let ws = &live.ws;
+    let workspace = live.workspace.as_path();
     cx.update(|cx| ws.update(cx, |ws, cx| ws.set_mode(Mode::Bypass, cx)));
     settle(cx, handle);
     let turns = cx.update(|cx| ws.read(cx).conversation.turns().len());

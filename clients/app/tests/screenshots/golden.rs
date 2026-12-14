@@ -186,6 +186,13 @@ fn blessing() -> bool {
     BLESSING.load(Ordering::SeqCst)
 }
 
+/// Where a run writes what it renders: `target/screenshots/`.
+pub(crate) fn out_dir() -> PathBuf {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/screenshots");
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
 /// Where the references live.
 pub(crate) fn directory() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/design/app-screens")

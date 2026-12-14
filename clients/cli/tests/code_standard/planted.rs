@@ -3,12 +3,18 @@
 
 use std::collections::BTreeMap;
 
+use super::modules::{lex, Lexed};
 use super::ratchet::{self, Files, Rows, BLESS};
 use super::{audit_tags, observe, Observed, SourceFile};
 
 /// What the scan observes in `files`, each `(path, text)` in the package
 /// before its `src` or `tests` folder.
 fn scan(files: &[(&str, &str)]) -> Observed {
+    read(files).expect("the planted files parse")
+}
+
+/// What the scan observes in `files`, or the files it cannot read.
+fn read(files: &[(&str, &str)]) -> Result<Observed, Vec<String>> {
     let files: Vec<SourceFile> = files
         .iter()
         .map(|(path, text)| SourceFile {
@@ -22,7 +28,7 @@ fn scan(files: &[(&str, &str)]) -> Observed {
             text: (*text).to_string(),
         })
         .collect();
-    observe(&files).expect("the planted files parse")
+    observe(&files)
 }
 
 /// The `(key, count)` rows `rule` finds in `files`.
@@ -398,6 +404,87 @@ fn counts_inner_allows_and_silenced_limits() {
     );
     assert_eq!(found("expect-min_ident_chars", &file), one("p/src/a.rs", 1));
     assert!(found("expect-expect_used", &file).is_empty());
+}
+
+#[test]
+fn finds_an_inline_test_module_over_80_lines_past_strings_and_comments() {
+    // A module of `lines` lines, from `mod` to its closing brace.
+    let module = |head: &str, lines: usize| {
+        let body = "    fn t() {}\n".repeat(lines - 2);
+        format!("{head} {{\n{body}}}\n")
+    };
+    let quiet = "    const RAW: &str = r#\"\n}\nmod fake {\n\"#;\n\
+                 \x20   const TEXT: &str = \"}\\\" {\";\n\
+                 \x20   const OPEN: char = '{';\n\
+                 \x20   fn lifetime<'a>(text: &'a str) -> &'a str { text }\n\
+                 \x20   // }\n    /* } /* { */ } */\n";
+    let literals = r###"    const BYTES: &[u8] = b"}\" {";
+    const BYTE: u8 = b'{';
+    const C_TEXT: &CStr = c"}";
+    const RAW_C: &CStr = cr#"}"#;
+    const ESCAPED: char = '\u{7B}';
+    const QUOTE: char = '"';
+    const APOSTROPHE: char = '\'';
+    const HASHES: &str = r##"}"#{"##;
+"###;
+    let filler = 81 - 2 - quiet.lines().count() - literals.lines().count();
+    let long = format!(
+        "fn f() {{}}\n#[cfg(test)]\nmod tests {{\n{quiet}{literals}{}}}\nmod outer {{\n{}}}\n\
+         {}{}fn helper() {{\n{}}}\n",
+        "    fn t() {}\n".repeat(filler),
+        module("#[cfg(test)]\nmod deep", 81),
+        module("#[cfg(test)]\nmod r#checks", 81),
+        module("#[cfg(all(test, unix))]\nmod unix_tests", 81),
+        module("    #[cfg(test)]\n    mod in_body", 81),
+    );
+    assert_eq!(
+        found("inline-tests", &[("p/src/a.rs", &long)]),
+        one("p/src/a.rs", 5)
+    );
+    // At 80 lines, under another `cfg`, in a macro's body or in a test file,
+    // it is not counted; a module is matched by its name and place, not only
+    // its name.
+    let fits = format!(
+        "{}{}{}{}macro_rules! planted {{\n() => {{\n{}}};\n}}\n",
+        module("#[cfg(test)]\nmod tests", 80),
+        module("#[cfg(not(test))]\nmod imp", 81),
+        module("#[cfg(test)]\nmod imp", 3),
+        module("#[cfg(any(unix, not(test)))]\nmod other", 81),
+        module("#[cfg(test)]\nmod in_macro", 81),
+    );
+    assert!(found("inline-tests", &[("p/src/a.rs", &fits)]).is_empty());
+    let test_file = module("#[cfg(test)]\nmod more", 81);
+    assert!(found("inline-tests", &[("p/src/tests.rs", &test_file)]).is_empty());
+}
+
+#[test]
+fn a_module_the_scan_cannot_read_fails_it() {
+    // In a nested block, `syn`'s walk does not see it, and the lexer does.
+    let nested = "fn f() {\n    {\n        #[cfg(test)]\n        mod hidden {}\n    }\n}\n";
+    let Err(errors) = read(&[("p/src/a.rs", nested)]) else {
+        panic!("a module the scan cannot read passes it");
+    };
+    assert!(
+        errors[0].starts_with("p/src/a.rs: inline module 1 cannot be read"),
+        "{errors:?}"
+    );
+}
+
+#[test]
+fn the_lexer_finds_each_module_and_its_lines() {
+    let text = "mod a {\n    mod r#b { fn f() { m!(mod c {}); } }\n\n}\n\
+                macro_rules! d { () => { mod e {} } }\n";
+    let lexed = |within: &[&str], name: &str, lines: usize| Lexed {
+        within: within.iter().map(ToString::to_string).collect(),
+        name: name.to_string(),
+        lines,
+    };
+    assert_eq!(
+        lex(text),
+        Ok(vec![lexed(&[], "a", 4), lexed(&["a"], "r#b", 1)])
+    );
+    assert_eq!(lex("mod a { ( }"), Err("line 1: an unmatched `}`".into()));
+    assert_eq!(lex("\nmod a {"), Err("line 2: a `}` left open".into()));
 }
 
 #[test]

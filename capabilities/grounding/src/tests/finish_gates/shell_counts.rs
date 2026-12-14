@@ -1,0 +1,149 @@
+//! A count held to what a shell search printed, its pipe and its cut.
+
+use super::*;
+
+/// A count claimed from a `grep -c` or a `grep -rn | wc -l` is held to what
+/// that line printed, as a claim from a `text_search` is.
+#[tokio::test]
+async fn r10_holds_a_count_to_what_a_shell_search_printed() {
+    let cap = GroundingCapability::new();
+    printed(&cap, "grep -c TODO src/a.rs", "3", false).await;
+    match verdict(&cap, "There are 12 todo matches in `src/a.rs`.").await {
+        OutputVerdict::Retry(msg) => assert!(msg.contains("found 3 hit(s)"), "{msg}"),
+        OutputVerdict::Accept => panic!("expected a bounce on a count the grep contradicts"),
+    }
+    assert!(!is_retry(
+        &verdict(&cap, "There are 3 todo matches in `src/a.rs`.").await
+    ));
+
+    // Listed matches, behind a `cd` and a banner, and counted by `wc -l`.
+    let cap = GroundingCapability::new();
+    printed(
+        &cap,
+        "cd /ws && echo \"=== todo ===\" && grep -rn TODO src",
+        "=== todo ===\nsrc/a.rs:4:// TODO a\nsrc/b.rs:9:// TODO b",
+        false,
+    )
+    .await;
+    assert!(is_retry(&verdict(&cap, "I found 7 todo comments.").await));
+    assert!(!is_retry(&verdict(&cap, "I found 2 todo comments.").await));
+    let cap = GroundingCapability::new();
+    printed(&cap, "grep -rn TODO src | wc -l", "14", false).await;
+    assert!(is_retry(&verdict(&cap, "I found 3 todo comments.").await));
+    assert!(!is_retry(&verdict(&cap, "I found 14 todo comments.").await));
+    // `rg` is a search too.
+    let cap = GroundingCapability::new();
+    printed(&cap, "rg -n TODO src", "src/a.rs:4:// TODO a", false).await;
+    assert!(is_retry(&verdict(&cap, "I found 5 todo comments.").await));
+}
+
+/// `grep -rn TODO src nothere 2>/dev/null | wc -l` printed `0` and its search
+/// failed (exit 2): the count is of a search that did not run through, so it
+/// proves nothing.
+#[tokio::test]
+async fn r10_takes_no_count_from_a_search_that_failed_behind_its_pipe() {
+    let command = "grep -rn TODO src nothere 2>/dev/null | wc -l";
+    let cap = GroundingCapability::new();
+    printed(&cap, command, "0", false).await;
+    assert!(is_retry(&verdict(&cap, "I found 3 todo comments.").await));
+    let cap = GroundingCapability::new();
+    let result = json!({
+        "code": "ok",
+        "data": {"exit": 0, "output": "0", "truncated": false, "pipe_status": [2, 0]}
+    })
+    .to_string();
+    heard(&cap, "bash", json!({ "command": command }), &result).await;
+    assert!(!is_retry(&verdict(&cap, "I found 3 todo comments.").await));
+}
+
+/// Output that stopped at `| head -N` is a floor: it contradicts a smaller
+/// claim and never a larger one, and a zero for a word it does not show is not
+/// proven by it.
+#[tokio::test]
+async fn r10_takes_a_shell_search_cut_by_head_as_a_floor() {
+    let lines = "src/a.rs:1:// TODO a\nsrc/a.rs:2:// TODO b\nsrc/a.rs:3:// TODO c";
+    let cap = GroundingCapability::new();
+    printed(&cap, "grep -rn TODO src | head -3", lines, false).await;
+    assert!(!is_retry(
+        &verdict(&cap, "There are 41 todo comments in total.").await
+    ));
+    assert!(is_retry(
+        &verdict(&cap, "There are 2 todo comments in total.").await
+    ));
+
+    // The same with the middle of the output clamped by the run loop.
+    let cap = GroundingCapability::new();
+    printed(&cap, "grep -rn TODO src", lines, true).await;
+    assert!(!is_retry(
+        &verdict(&cap, "There are 41 todo comments in total.").await
+    ));
+
+    // An alternation cut by `head`: what shows no `fixme` says nothing of the
+    // rest, so a zero for `fixme` is a claim with no proof, unless it says it was cut.
+    let cap = GroundingCapability::new();
+    printed(&cap, "grep -rn 'todo\\|fixme' src | head -3", lines, false).await;
+    match verdict(&cap, "There are zero fixme comments.").await {
+        OutputVerdict::Retry(msg) => assert!(msg.contains("only part of its matches"), "{msg}"),
+        OutputVerdict::Accept => panic!("expected a bounce on a zero from a cut output"),
+    }
+    assert!(!is_retry(
+        &verdict(&cap, "The first 3 lines show zero fixme comments.").await
+    ));
+    assert!(!is_retry(
+        &verdict(&cap, "I did not search for fixme.").await
+    ));
+
+    // The same alternation whose output was not cut: the zero is real.
+    let cap = GroundingCapability::new();
+    printed(&cap, "grep -rn 'todo\\|fixme' src", lines, false).await;
+    assert!(!is_retry(
+        &verdict(&cap, "There are zero fixme comments.").await
+    ));
+}
+
+/// A grep for a common word is no claim about a test run: "All 14 tests
+/// passed" after `grep -rn test src | head -20` is not a count of that grep's
+/// hits. A sentence that quotes the pattern as code is held to it still.
+#[tokio::test]
+async fn r10_does_not_hold_a_test_run_to_a_shell_grep_for_test() {
+    let lines = "src/a.rs:1:fn test_a\nsrc/a.rs:2:fn test_b\nsrc/a.rs:3:fn test_c";
+    let cap = GroundingCapability::new();
+    printed(&cap, "grep -rn test src | head -20", lines, false).await;
+    for answer in [
+        "All 14 tests passed.",
+        "0 tests failed.",
+        "There are 14 test files.",
+    ] {
+        assert!(!is_retry(&verdict(&cap, answer).await), "{answer}");
+    }
+    // Quoted as code, the sentence is about the search.
+    assert!(is_retry(
+        &verdict(&cap, "I found 9 matches for `test`.").await
+    ));
+    // A pattern that is a word of its own is held when the sentence names it.
+    let cap = GroundingCapability::new();
+    printed(&cap, "grep -rn unwrap src", "src/a.rs:4:x.unwrap()", false).await;
+    assert!(is_retry(&verdict(&cap, "I found 5 unwrap matches.").await));
+    assert!(!is_retry(
+        &verdict(&cap, "I found 5 unwraps in total.").await
+    ));
+}
+
+/// A line this does not read (a second search, a filter, a regex pattern) is
+/// never a contradicted one.
+#[tokio::test]
+async fn r10_leaves_a_shell_line_it_cannot_read_alone() {
+    for command in [
+        "grep -rn TODO src | sort | uniq -c",
+        "grep -rn 'TODO.*x' src",
+        "grep -rn TODO src && grep -rn FIXME src",
+        "grep -rnv TODO src",
+    ] {
+        let cap = GroundingCapability::new();
+        printed(&cap, command, "src/a.rs:4:// TODO a", false).await;
+        assert!(
+            !is_retry(&verdict(&cap, "I found 9 todo comments.").await),
+            "{command}"
+        );
+    }
+}

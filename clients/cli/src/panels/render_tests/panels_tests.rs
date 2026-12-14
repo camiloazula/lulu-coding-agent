@@ -311,3 +311,59 @@ fn the_mcp_panel_lists_servers_or_says_there_are_none() {
         "{rows:#?}"
     );
 }
+
+/// Settings labels read the one way (spec §8): sentence case, no colon, no
+/// snake case; an unset value says `not set` or `default`, never `(unset)`.
+#[test]
+fn settings_rows_use_the_label_style_and_the_empty_value_words() {
+    let cfg = Config::default();
+    // Every setting and action row the sheet draws. A choice's options
+    // are values (the log levels `off`, `debug`), not labels.
+    let telemetry = telemetry_sheet(&cfg);
+    for row in telemetry
+        .sheet()
+        .rows()
+        .iter()
+        .filter(|row| !matches!(row.kind, super::super::sheet::RowKind::Choice { .. }))
+    {
+        assert!(crate::format::is_label(&row.label), "{}", row.label);
+    }
+    let value_of = |rows: &[String], label: &str| {
+        rows.iter()
+            .map(|row| inside(row))
+            .find(|row| row.contains(label))
+            .map_or_else(
+                || panic!("no {label}: {rows:#?}"),
+                |row| row.trim_end().to_string(),
+            )
+    };
+    let telemetry = draw(|frame, area| telemetry_sheet(&cfg).sheet().render(frame, area, true));
+    assert!(value_of(&telemetry, "Endpoint").ends_with(" not set"));
+    let text = telemetry.join("\n");
+    assert!(
+        !text.contains("(unset") && !text.contains("(default"),
+        "{text}"
+    );
+}
+
+/// A choose-one list marks the chosen option `●`, the others `○`, and the
+/// focused row `›`: one glyph, one meaning (spec §5).
+#[test]
+fn a_choose_one_list_marks_chosen_other_and_focused_rows() {
+    let panel = super::super::PermissionsSheet::new(capability_permission::Mode::Auto);
+    let rows = draw(|frame, area| panel.sheet().render(frame, area, true));
+    let row = |mode: &str| {
+        rows.iter()
+            .map(|row| inside(row))
+            .find(|row| {
+                row.trim_start_matches(['›', '●', '○', ' '])
+                    .starts_with(mode)
+            })
+            .unwrap_or_else(|| panic!("{mode}: {rows:?}"))
+    };
+    assert!(row("Auto").starts_with("  › ● Auto"), "{rows:?}");
+    assert!(row("Manual").starts_with("    ○ Manual"), "{rows:?}");
+    assert!(row("Bypass").starts_with("    ○ Bypass"), "{rows:?}");
+    let text = rows.join("\n");
+    assert!(!text.contains('❯'), "the prompt glyph is only the prompt");
+}

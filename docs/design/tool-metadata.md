@@ -1059,7 +1059,7 @@ what they return. None advises `&`, `nohup` or a log file to `read`: the job is
 the tool for that, and a command that backgrounds itself with `&` is adopted
 anyway.
 
-Pinned by `capabilities/io/src/tools/jobs/tests.rs` (a fast command with
+Pinned by `capabilities/io/src/tools/jobs/tests/` (a fast command with
 `background`, a server that never ends and `stop`, `wait` at its cap and at the
 end, cancel kills the group, a session's teardown, the working directory left
 alone by a late job, a second command at the hard limit, a second
@@ -1132,6 +1132,6 @@ The model sees none of it: the result is still the one record of the output, and
 shows the lines until the result replaces them
 ([frontends](frontends.md)). Pinned by `state/progress.rs` and
 `state::tests::bash_reports_a_line_before_the_command_ends` (io),
-`tools/jobs/tests.rs` (`wait` reports a job's lines once), `runtime/tests/streamed_tool_output.rs` (the order of events, and a secret
+`tools/jobs/tests/carrying_on.rs` (`wait` reports a job's lines once), `runtime/tests/streamed_tool_output.rs` (the order of events, and a secret
 printed mid-run never shown raw) and
 `turn/tests/progress.rs` (the reducer).

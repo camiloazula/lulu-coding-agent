@@ -1,0 +1,153 @@
+//! The no-follow primitives: folders, files and listings, the state folder and its modes.
+
+use super::*;
+
+#[cfg(unix)]
+#[test]
+fn ensure_dir_rejects_symlinked_component() {
+    let workspace = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    symlink(outside.path(), workspace.path().join(".lulu")).unwrap();
+
+    let error =
+        ensure_dir_nofollow(workspace.path(), Path::new(".lulu/sessions/s1"), "test").unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+}
+
+#[cfg(unix)]
+#[test]
+fn open_file_rejects_symlinked_target() {
+    let workspace = tempfile::tempdir().unwrap();
+    let outside = tempfile::NamedTempFile::new().unwrap();
+    std::fs::create_dir_all(workspace.path().join(".lulu/sessions/s1")).unwrap();
+    symlink(
+        outside.path(),
+        workspace.path().join(".lulu/sessions/s1/events.jsonl"),
+    )
+    .unwrap();
+
+    let error = open_file_nofollow(
+        workspace.path(),
+        Path::new(".lulu/sessions/s1/events.jsonl"),
+        "test",
+    )
+    .unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+}
+
+#[test]
+fn list_dir_lists_only_safe_child_directories() {
+    let workspace = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(workspace.path().join(".agents/skills/a")).unwrap();
+    std::fs::create_dir_all(workspace.path().join(".agents/skills/b")).unwrap();
+    std::fs::write(workspace.path().join(".agents/skills/not-dir"), "x").unwrap();
+
+    let dirs = list_dir_nofollow(workspace.path(), Path::new(".agents/skills"), "test").unwrap();
+    let names: Vec<String> = dirs
+        .iter()
+        .filter_map(|path| path.file_name().and_then(|name| name.to_str()))
+        .map(String::from)
+        .collect();
+    assert_eq!(names, ["a", "b"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn list_dir_rejects_symlinked_subdir_by_omission() {
+    let workspace = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(workspace.path().join(".agents/skills/real")).unwrap();
+    symlink(outside.path(), workspace.path().join(".agents/skills/link")).unwrap();
+
+    let dirs = list_dir_nofollow(workspace.path(), Path::new(".agents/skills"), "test").unwrap();
+    let names: Vec<String> = dirs
+        .iter()
+        .filter_map(|path| path.file_name().and_then(|name| name.to_str()))
+        .map(String::from)
+        .collect();
+    assert_eq!(names, ["real"]);
+}
+
+#[test]
+fn lulu_gitignore_is_written_on_fresh_workspace_state_dir() {
+    let workspace = tempfile::tempdir().unwrap();
+
+    ensure_dir_nofollow(workspace.path(), Path::new(".lulu/sessions/s1"), "test").unwrap();
+
+    assert_eq!(
+        std::fs::read_to_string(workspace.path().join(".lulu/.gitignore")).unwrap(),
+        "*\n"
+    );
+}
+
+#[test]
+fn lulu_gitignore_existing_file_is_not_overwritten() {
+    let workspace = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(workspace.path().join(".lulu")).unwrap();
+    std::fs::write(workspace.path().join(".lulu/.gitignore"), "keep\n").unwrap();
+
+    ensure_dir_nofollow(workspace.path(), Path::new(".lulu/sessions/s1"), "test").unwrap();
+
+    assert_eq!(
+        std::fs::read_to_string(workspace.path().join(".lulu/.gitignore")).unwrap(),
+        "keep\n"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn lulu_dirs_are_created_owner_only_and_tightened_when_they_exist() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let workspace = tempfile::tempdir().unwrap();
+    ensure_dir_nofollow(workspace.path(), Path::new(".lulu/sessions/s1"), "test").unwrap();
+    for relative in [".lulu", ".lulu/sessions", ".lulu/sessions/s1"] {
+        assert_eq!(
+            mode_of(&workspace.path().join(relative)),
+            0o700,
+            "{relative} must be owner-only"
+        );
+    }
+
+    // A store an older build left world-readable is tightened on reuse.
+    let sessions = workspace.path().join(".lulu/sessions");
+    std::fs::set_permissions(&sessions, std::fs::Permissions::from_mode(0o755)).unwrap();
+    ensure_dir_nofollow(workspace.path(), Path::new(".lulu/sessions/s2"), "test").unwrap();
+    assert_eq!(mode_of(&sessions), 0o700);
+
+    // The user's own tree keeps the umask default, whatever it is here.
+    ensure_dir_nofollow(workspace.path(), Path::new("src/generated"), "test").unwrap();
+    std::fs::create_dir(workspace.path().join("plain")).unwrap();
+    assert_eq!(
+        mode_of(&workspace.path().join("src/generated")),
+        mode_of(&workspace.path().join("plain"))
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn spill_files_are_owner_only_but_source_files_keep_umask_default() {
+    let workspace = tempfile::tempdir().unwrap();
+    let cache = ensure_dir_nofollow(workspace.path(), Path::new(".lulu/cache"), "test").unwrap();
+    let spill = cache.join("call-1.txt");
+    write_file_nofollow(&spill, b"tool output", "test").unwrap();
+    assert_eq!(mode_of(&spill), 0o600);
+
+    write_workspace_file_atomic_nofollow(
+        workspace.path(),
+        Path::new(".lulu/state.json"),
+        b"{}",
+        "test",
+    )
+    .unwrap();
+    assert_eq!(mode_of(&workspace.path().join(".lulu/state.json")), 0o600);
+
+    write_workspace_file_atomic_nofollow(workspace.path(), Path::new("notes.txt"), b"hi", "test")
+        .unwrap();
+    std::fs::write(workspace.path().join("plain.txt"), "hi").unwrap();
+    assert_eq!(
+        mode_of(&workspace.path().join("notes.txt")),
+        mode_of(&workspace.path().join("plain.txt")),
+        "source-tree writes must not be narrowed to owner-only"
+    );
+}

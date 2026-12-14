@@ -15,28 +15,9 @@ use super::cards::{click, press, render};
 use super::sessions::{folder, rig, session, Rig};
 use super::sidebar::notices_of;
 
-/// The lulu workspace in front and the coco one beside it.
-fn two_workspaces(cx: &mut HeadlessAppContext, lulu: &Path, coco: &Path) -> Rig {
-    rig(cx, 1440., 0, true, None, |window, cx| {
-        vec![
-            session(window, cx, lulu, Some("s-run"), None),
-            session(window, cx, coco, Some("s-bridge"), None),
-        ]
-    })
-}
-
-fn draft(cx: &mut HeadlessAppContext, rig: &Rig) -> Option<Draft> {
-    cx.update(|cx| rig.shell.read(cx).project_dialog().draft(cx))
-}
-
-fn ask(cx: &mut HeadlessAppContext, rig: &Rig, act: Act) {
-    cx.update_window(rig.handle.into(), |_, window, cx| {
-        window.dispatch_action(Box::new(Do(act)), cx);
-    })
-    .unwrap();
-    cx.settle();
-    render(cx, rig.handle);
-}
+#[path = "projects/support.rs"]
+mod support;
+use support::{ask, ask_on, draft, live, on_disk, parent_with, two_workspaces, Live};
 
 /// The dialog's board: the lulu workspace named by its project in the
 /// sidebar, and Edit project over it with the name and two folders, the
@@ -309,127 +290,173 @@ pub(crate) fn the_acts_reach_the_dialog(mut cx: HeadlessAppContext) {
     );
 }
 
-/// The project of `folder` as the file at `file` has it now.
-fn on_disk(file: &Path, folder: &Path) -> agent::project::Project {
-    let config = agent::config::load_config_files(file, None).unwrap();
-    agent::project::Project::find(&config, folder)
+/// What the steps of [`a_save_reaches_the_file_the_sidebar_and_new_agents`]
+/// share: the window over the config file, the folders and the file.
+struct ProjectSave {
+    cx: HeadlessAppContext,
+    live: Live,
+    /// The folder the others are made in, kept for the steps.
+    _parent: tempfile::TempDir,
+    lulu: PathBuf,
+    guards: PathBuf,
+    other: PathBuf,
+    /// The config file the saver writes.
+    file: PathBuf,
+    /// What the start says of the entry the SDK skips.
+    skipped: &'static str,
 }
 
-/// A real window over a config file: real agents, the saver writing that
-/// file, the window's first session in `lulu`.
-struct Live {
-    shell: gpui_kit::Entity<lulu_app::views::Shell>,
-    handle: gpui_kit::WindowHandle<gpui_kit::component::Root>,
-    fleet: lulu_app::fleet::Fleet,
-    bridge: lulu_app::bridge::Bridge,
-}
-
-impl Live {
-    fn draft(&self, cx: &mut HeadlessAppContext) -> Option<Draft> {
-        cx.update(|cx| self.shell.read(cx).project_dialog().draft(cx))
+impl ProjectSave {
+    /// The folders, a config with one project and one entry the SDK skips,
+    /// what the start says of it, and a real window over the file.
+    fn open(mut cx: HeadlessAppContext) -> Self {
+        let parent = tempfile::tempdir().unwrap();
+        for name in ["lulu", "guards", "other", "store"] {
+            std::fs::create_dir_all(parent.path().join(name)).unwrap();
+        }
+        let at = |name: &str| parent.path().join(name).canonicalize().unwrap();
+        let (lulu, guards, other, store) = (at("lulu"), at("guards"), at("other"), at("store"));
+        let file = store.join("config.yaml");
+        std::fs::write(
+            &file,
+            format!(
+                "model: {{provider: openai, id: fake}}\n\
+                 providers: {{openai: {{base_url: 'http://127.0.0.1:9/v1', models: {{}}}}}}\n\
+                 projects:\n  - name: other\n    folders: ['{}']\n  - name: ''\n    folders: ['{}']\n",
+                other.display(),
+                guards.display()
+            ),
+        )
+        .unwrap();
+        let global = agent::config::load_config_files(&file, None).unwrap();
+        let skipped = "Project number 2 in your config is skipped: it has no name.";
+        assert_eq!(
+            lulu_app::boot::start_notices(agent::start_notices::StartFacts {
+                folder: lulu.clone(),
+                merged: global.clone(),
+                global,
+                key_notices: Vec::new(),
+                export_notice: None,
+            }),
+            [skipped],
+            "what the start says of it"
+        );
+        let live = live(&mut cx, &lulu, &store, &file);
+        Self {
+            cx,
+            live,
+            _parent: parent,
+            lulu,
+            guards,
+            other,
+            file,
+            skipped,
+        }
     }
 
-    /// The chooser of the dialog up answered `folder`.
-    fn choose(&self, cx: &mut HeadlessAppContext, folder: &Path) {
-        cx.update_window(self.handle.into(), |_, window, cx| {
-            self.shell.update(cx, |shell, cx| {
-                let generation = shell.project_dialog().generation().unwrap();
-                shell.chosen_project_folder(generation, Some(folder.to_path_buf()), window, cx);
-            });
+    /// Create project: the primary first, then a source, and a name typed on.
+    fn create_project(&mut self) {
+        let (cx, live) = (&mut self.cx, &self.live);
+        let (shell, handle, fleet, bridge) = (&live.shell, live.handle, &live.fleet, &live.bridge);
+        ask_on(cx, handle, Act::CreateProject);
+        live.choose(cx, &self.lulu);
+        live.choose(cx, &self.guards);
+        cx.update_window(handle.into(), |_, window, cx| window.input("-app", cx))
+            .unwrap();
+        let name = live.draft(cx).unwrap().name;
+        assert_ne!(name, "lulu", "typed on");
+        click(cx, handle, "project-save");
+        super::cards::wait_for(cx, handle, "the save", |cx| live.draft(cx).is_none());
+        let saved = on_disk(&self.file, &self.lulu);
+        assert!(saved.defined, "the file holds the record");
+        assert_eq!(
+            (saved.name.as_str(), saved.folders.len()),
+            (name.as_str(), 2)
+        );
+        assert_eq!(
+            cx.update(|cx| shell.read(cx).lists().groups()[0].name.clone()),
+            name,
+            "the workspace is named by its project"
+        );
+        assert_eq!(live.said(cx), 1, "the folders changed");
+        assert_eq!(
+            fleet.sources(&self.lulu),
+            [self.lulu.clone(), self.guards.clone()]
+        );
+        let started = {
+            let (fleet, lulu) = (fleet.clone(), self.lulu.clone());
+            bridge
+                .block_on_for(
+                    super::live::DEADLINE,
+                    async move { fleet.start(lulu).await },
+                )
+                .unwrap()
+                .unwrap()
+        };
+        assert!(
+            !started.notices.iter().any(|notice| notice == self.skipped),
+            "the skipped entry is not said again"
+        );
+    }
+
+    /// Add folder… on another record's primary edits that record; saved with
+    /// its folders as they were it says nothing of new sessions, and its
+    /// primary, not in the sidebar, is opened.
+    fn add_folder_on_another_records_primary(&mut self) {
+        let (cx, live) = (&mut self.cx, &self.live);
+        let (shell, handle) = (&live.shell, live.handle);
+        ask_on(cx, handle, Act::CreateProject);
+        live.choose(cx, &self.other);
+        let found = live.draft(cx).unwrap();
+        assert!(found.editing, "the record of that primary");
+        assert_eq!(found.name, "other");
+        click(cx, handle, "project-save");
+        // Its session in front, too: the next save's notice goes to the session
+        // in front, and one that repeats the last notice a session holds is not
+        // said twice, so the count below would miss it on the first session.
+        super::cards::wait_for(cx, handle, "the other workspace", |cx| {
+            live.draft(cx).is_none()
+                && cx.update(|cx| {
+                    let shell = shell.read(cx);
+                    lulu_app::directory::position(shell.lists().groups(), &self.other).is_some()
+                        && shell
+                            .sessions()
+                            .front()
+                            .is_some_and(|ws| ws.read(cx).folder() == self.other)
+                })
+        });
+        assert_eq!(live.said(cx), 1, "the same folders say nothing");
+        assert!(
+            on_disk(&self.file, &self.other).defined,
+            "still the user's record"
+        );
+        assert!(
+            on_disk(&self.file, &self.lulu).defined,
+            "and the first one too"
+        );
+    }
+
+    /// Edit project on the first header: its record; a folder off, saved.
+    fn edit_project_on_the_first_header(&mut self) {
+        let (cx, live) = (&mut self.cx, &self.live);
+        let (shell, handle, fleet) = (&live.shell, live.handle, &live.fleet);
+        cx.update_window(handle.into(), |_, window, cx| {
+            shell.update(cx, |shell, cx| shell.edit_project(0, window, cx));
         })
         .unwrap();
-        render(cx, self.handle);
-    }
-
-    fn finish(self) {
-        let Self { fleet, bridge, .. } = self;
-        bridge
-            .block_on_for(super::live::DEADLINE, async move { fleet.shutdown().await })
-            .unwrap();
-    }
-}
-
-/// Open a window over the config `file` (in `store`) with its first session
-/// in `lulu`.
-fn live(cx: &mut HeadlessAppContext, lulu: &Path, store: &Path, file: &Path) -> Live {
-    use gpui_kit::AppContext as _;
-    use lulu_app::views::{Env, Link, SessionView, Shell};
-    use std::sync::Arc;
-
-    let global = agent::config::load_config_files(file, None).unwrap();
-    let saver = Arc::new(
-        lulu_app::settings::Saver::new(
-            global.clone(),
-            global,
-            agent::config_writer::ConfigWriter::new(file.to_path_buf()),
-        )
-        .reading(file.to_path_buf()),
-    );
-    let storage = agent::StorageDirs::at(store);
-    let memory_capability = Arc::new(capability_memory::MemoryCapability::in_storage(&storage));
-    let fleet = lulu_app::fleet::Fleet::new(
-        Arc::clone(&memory_capability),
-        capability_mcp::register(),
-        Arc::clone(&saver),
-        storage,
-        lulu,
-    );
-    let bridge = lulu_app::bridge::Bridge::new().unwrap();
-    let first = {
-        let (fleet, lulu) = (fleet.clone(), lulu.to_path_buf());
-        bridge
-            .block_on_for(
-                super::live::DEADLINE,
-                async move { fleet.start(lulu).await },
-            )
-            .unwrap()
-            .unwrap()
-    };
-    let memory = fleet.sessions();
-    let env = Env {
-        fleet: fleet.clone(),
-        bridge: bridge.clone(),
-        memory: Arc::clone(&memory),
-        saver: Arc::clone(&saver),
-        state_path: None,
-    };
-    let link = Link {
-        bridge: bridge.clone(),
-        op_tx: first.op_tx.clone(),
-        memory,
-        saver,
-    };
-    let events = bridge.forward(first.events, |event| event);
-    let (folder, facts) = (first.workspace.clone(), first.facts);
-    let mut made = None;
-    let handle = cx
-        .open_window(
-            gpui_kit::size(gpui_kit::px(1440.), gpui_kit::px(900.)),
-            |window, cx| {
-                let ws = cx.new(|cx| {
-                    SessionView::new(Some(link), Some(events), facts, folder.clone(), window, cx)
-                });
-                let shell = cx.new(|cx| {
-                    let mut shell = Shell::new(
-                        Some(env),
-                        lulu_app::window_state::WindowState::default(),
-                        window,
-                        cx,
-                    );
-                    shell.adopt_first(ws.clone(), folder, window, cx);
-                    shell
-                });
-                made = Some((shell.clone(), ws));
-                cx.new(|cx| gpui_kit::component::Root::new(shell, window, cx))
-            },
-        )
-        .unwrap();
-    let (shell, _first) = made.unwrap();
-    Live {
-        shell,
-        handle,
-        fleet,
-        bridge,
+        render(cx, handle);
+        let editing = live.draft(cx).unwrap();
+        assert!(editing.editing);
+        assert_eq!(editing.folders, [self.lulu.clone(), self.guards.clone()]);
+        cx.update(|cx| shell.update(cx, |shell, cx| shell.remove_project_folder(1, cx)));
+        click(cx, handle, "project-save");
+        super::cards::wait_for(cx, handle, "the edit", |cx| live.draft(cx).is_none());
+        assert_eq!(
+            on_disk(&self.file, &self.lulu).folders,
+            std::slice::from_ref(&self.lulu)
+        );
+        assert_eq!(fleet.sources(&self.lulu), std::slice::from_ref(&self.lulu));
+        assert_eq!(live.said(cx), 2);
     }
 }
 
@@ -441,190 +468,12 @@ fn live(cx: &mut HeadlessAppContext, lulu: &Path, store: &Path, file: &Path) -> 
 /// project on the header takes a folder off again. (The app's start, which
 /// says the skipped entry once, is `boot`'s, which a process runs once: the
 /// live turn's. `boot::start_notices` has the unit test.)
-#[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-pub(crate) fn a_save_reaches_the_file_the_sidebar_and_new_agents(mut cx: HeadlessAppContext) {
-    let parent = tempfile::tempdir().unwrap();
-    for name in ["lulu", "guards", "other", "store"] {
-        std::fs::create_dir_all(parent.path().join(name)).unwrap();
-    }
-    let at = |name: &str| parent.path().join(name).canonicalize().unwrap();
-    let (lulu, guards, other, store) = (at("lulu"), at("guards"), at("other"), at("store"));
-    let file = store.join("config.yaml");
-    std::fs::write(
-        &file,
-        format!(
-            "model: {{provider: openai, id: fake}}\n\
-             providers: {{openai: {{base_url: 'http://127.0.0.1:9/v1', models: {{}}}}}}\n\
-             projects:\n  - name: other\n    folders: ['{}']\n  - name: ''\n    folders: ['{}']\n",
-            other.display(),
-            guards.display()
-        ),
-    )
-    .unwrap();
-    let global = agent::config::load_config_files(&file, None).unwrap();
-    let skipped = "Project number 2 in your config is skipped: it has no name.";
-    assert_eq!(
-        lulu_app::boot::start_notices(agent::start_notices::StartFacts {
-            folder: lulu.clone(),
-            merged: global.clone(),
-            global,
-            key_notices: Vec::new(),
-            export_notice: None,
-        }),
-        [skipped],
-        "what the start says of it"
-    );
-    let Live {
-        shell,
-        handle,
-        fleet,
-        bridge,
-    } = live(&mut cx, &lulu, &store, &file);
-    let up =
-        |cx: &mut HeadlessAppContext| cx.update(|cx| shell.read(cx).project_dialog().draft(cx));
-    let choose = |cx: &mut HeadlessAppContext, folder: &Path| {
-        cx.update_window(handle.into(), |_, window, cx| {
-            shell.update(cx, |shell, cx| {
-                let generation = shell.project_dialog().generation().unwrap();
-                shell.chosen_project_folder(generation, Some(folder.to_path_buf()), window, cx);
-            });
-        })
-        .unwrap();
-        render(cx, handle);
-    };
-    // What every open session was told of a save.
-    let said = |cx: &mut HeadlessAppContext| {
-        cx.update(|cx| {
-            let shell = shell.read(cx);
-            (0..shell.sessions().count())
-                .filter_map(|at| shell.sessions().session(at))
-                .flat_map(|ws| ws.read(cx).notices.clone())
-                .filter(|notice| notice.starts_with("Saved project"))
-                .count()
-        })
-    };
-
-    // Create project: the primary first, then a source, and a name typed on.
-    ask_on(&mut cx, handle, Act::CreateProject);
-    choose(&mut cx, &lulu);
-    choose(&mut cx, &guards);
-    cx.update_window(handle.into(), |_, window, cx| window.input("-app", cx))
-        .unwrap();
-    let name = up(&mut cx).unwrap().name;
-    assert_ne!(name, "lulu", "typed on");
-    click(&mut cx, handle, "project-save");
-    super::cards::wait_for(&mut cx, handle, "the save", |cx| up(cx).is_none());
-    let saved = on_disk(&file, &lulu);
-    assert!(saved.defined, "the file holds the record");
-    assert_eq!(
-        (saved.name.as_str(), saved.folders.len()),
-        (name.as_str(), 2)
-    );
-    assert_eq!(
-        cx.update(|cx| shell.read(cx).lists().groups()[0].name.clone()),
-        name,
-        "the workspace is named by its project"
-    );
-    assert_eq!(said(&mut cx), 1, "the folders changed");
-    assert_eq!(fleet.sources(&lulu), [lulu.clone(), guards.clone()]);
-    let started = {
-        let (fleet, lulu) = (fleet.clone(), lulu.clone());
-        bridge
-            .block_on_for(
-                super::live::DEADLINE,
-                async move { fleet.start(lulu).await },
-            )
-            .unwrap()
-            .unwrap()
-    };
-    assert!(
-        !started.notices.iter().any(|notice| notice == skipped),
-        "the skipped entry is not said again"
-    );
-
-    // Add folder… on another record's primary edits that record; saved with
-    // its folders as they were it says nothing of new sessions, and its
-    // primary, not in the sidebar, is opened.
-    ask_on(&mut cx, handle, Act::CreateProject);
-    choose(&mut cx, &other);
-    let found = up(&mut cx).unwrap();
-    assert!(found.editing, "the record of that primary");
-    assert_eq!(found.name, "other");
-    click(&mut cx, handle, "project-save");
-    // Its session in front, too: the next save's notice goes to the session
-    // in front, and one that repeats the last notice a session holds is not
-    // said twice, so the count below would miss it on the first session.
-    super::cards::wait_for(&mut cx, handle, "the other workspace", |cx| {
-        up(cx).is_none()
-            && cx.update(|cx| {
-                let shell = shell.read(cx);
-                lulu_app::directory::position(shell.lists().groups(), &other).is_some()
-                    && shell
-                        .sessions()
-                        .front()
-                        .is_some_and(|ws| ws.read(cx).folder() == other)
-            })
-    });
-    assert_eq!(said(&mut cx), 1, "the same folders say nothing");
-    assert!(on_disk(&file, &other).defined, "still the user's record");
-    assert!(on_disk(&file, &lulu).defined, "and the first one too");
-
-    // Edit project on the first header: its record; a folder off, saved.
-    cx.update_window(handle.into(), |_, window, cx| {
-        shell.update(cx, |shell, cx| shell.edit_project(0, window, cx));
-    })
-    .unwrap();
-    render(&mut cx, handle);
-    let editing = up(&mut cx).unwrap();
-    assert!(editing.editing);
-    assert_eq!(editing.folders, [lulu.clone(), guards]);
-    cx.update(|cx| shell.update(cx, |shell, cx| shell.remove_project_folder(1, cx)));
-    click(&mut cx, handle, "project-save");
-    super::cards::wait_for(&mut cx, handle, "the edit", |cx| up(cx).is_none());
-    assert_eq!(on_disk(&file, &lulu).folders, std::slice::from_ref(&lulu));
-    assert_eq!(fleet.sources(&lulu), std::slice::from_ref(&lulu));
-    assert_eq!(said(&mut cx), 2);
-
-    let all = fleet;
-    bridge
-        .block_on_for(super::live::DEADLINE, async move { all.shutdown().await })
-        .unwrap();
-}
-
-fn ask_on(
-    cx: &mut HeadlessAppContext,
-    handle: gpui_kit::WindowHandle<gpui_kit::component::Root>,
-    act: Act,
-) {
-    cx.update_window(handle.into(), |_, window, cx| {
-        window.dispatch_action(Box::new(Do(act)), cx);
-    })
-    .unwrap();
-    cx.settle();
-    render(cx, handle);
-}
-
-/// The folders of `names` made under a temporary folder, with a store beside
-/// them and a config file that has one record: `other`, with its folder.
-fn parent_with(names: &[&str]) -> (tempfile::TempDir, PathBuf, PathBuf) {
-    let parent = tempfile::tempdir().unwrap();
-    for name in names.iter().chain(&["other", "store"]) {
-        std::fs::create_dir_all(parent.path().join(name)).unwrap();
-    }
-    let store = parent.path().join("store").canonicalize().unwrap();
-    let file = store.join("config.yaml");
-    let other = parent.path().join("other").canonicalize().unwrap();
-    std::fs::write(
-        &file,
-        format!(
-            "model: {{provider: openai, id: fake}}\n\
-             providers: {{openai: {{base_url: 'http://127.0.0.1:9/v1', models: {{}}}}}}\n\
-             projects:\n  - name: other\n    folders: ['{}']\n",
-            other.display()
-        ),
-    )
-    .unwrap();
-    (parent, store, file)
+pub(crate) fn a_save_reaches_the_file_the_sidebar_and_new_agents(cx: HeadlessAppContext) {
+    let mut save = ProjectSave::open(cx);
+    save.create_project();
+    save.add_folder_on_another_records_primary();
+    save.edit_project_on_the_first_header();
+    save.live.finish();
 }
 
 /// Open project (`⌘O`, the sidebar's button) is the Create / Edit project

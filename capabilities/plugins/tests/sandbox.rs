@@ -170,7 +170,10 @@ fn server_plugin(name: &str, hooks: Option<&Value>) -> PathBuf {
         json!({ "$schema": SCHEMA, "name": name }).to_string(),
     )
     .unwrap();
-    std::fs::copy(
+    // A link, not a copy, as in turns.rs: a file this process wrote can be
+    // open for writing in a child forked and not yet exec'd, and running it
+    // then fails with "Text file busy".
+    std::fs::hard_link(
         env!("CARGO_BIN_EXE_test_mcp_server"),
         dir.join("bin/server"),
     )
