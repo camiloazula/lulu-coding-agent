@@ -73,6 +73,15 @@ struct TurnInput {
     retry: bool,
 }
 
+/// A turn while it runs: whose it is, its run, what it sent and its span. What
+/// an end that records the turn unfinished needs.
+struct RunningTurn<'a> {
+    session_id: &'a str,
+    run_id: String,
+    input: TurnInput,
+    span: &'a tracing::Span,
+}
+
 /// How a turn that made no answer ended, for the record the next message
 /// resumes.
 enum Unfinished<'a> {
@@ -229,26 +238,27 @@ impl Agent {
     /// user request plus a cancelled or errored marker, both under the run's
     /// `run_id`), refresh the gauge, and save it, so the next message can
     /// resume it.
-    #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     async fn record_unfinished_turn(
         &self,
         ending: Unfinished<'_>,
-        session_id: &str,
-        run_id: &str,
-        input: TurnInput,
-        turn_span: &tracing::Span,
+        turn: RunningTurn<'_>,
         event_tx: &impl EventOut,
     ) {
-        let TurnInput { text, images, .. } = input;
+        let RunningTurn {
+            session_id,
+            run_id,
+            input: TurnInput { text, images, .. },
+            span: turn_span,
+        } = turn;
         let recorded = match ending {
             Unfinished::Cancelled { stopped_job } => {
                 self.bundle
-                    .record_cancelled_turn(session_id, run_id, &text, images, stopped_job)
+                    .record_cancelled_turn(session_id, &run_id, &text, images, stopped_job)
                     .await
             }
             Unfinished::Errored => {
                 self.bundle
-                    .record_errored_turn(session_id, run_id, &text, images)
+                    .record_errored_turn(session_id, &run_id, &text, images)
                     .await
             }
         };
@@ -519,10 +529,15 @@ impl Agent {
         // its capability context from the id.
         // Chosen here, not by the run, so a cancelled turn (whose run returns
         // nothing) is recorded under the same run id.
-        let run_id = crate::tool_offload::new_run_id();
+        let running = RunningTurn {
+            session_id,
+            run_id: crate::tool_offload::new_run_id(),
+            input,
+            span: &turn_span,
+        };
         // What the turn does is recorded for its session, under its run.
         event_tx.follow(session_id, &self.bundle);
-        event_tx.begin(&run_id, !input.retry);
+        event_tx.begin(&running.run_id, !running.input.retry);
         // The interactive approval channel, rebuilt per turn from the
         // agent's stable event channel + pending map.
         let (approval, questions) = approval_channel(self, event_tx);
@@ -530,13 +545,13 @@ impl Agent {
             bundle: self.bundle.clone(),
             request: TurnRequest {
                 session_id: session_id.to_string(),
-                run_id: run_id.clone(),
+                run_id: running.run_id.clone(),
                 // Cloned because an unfinished turn records them too.
-                text: input.text.clone(),
-                images: input.images.clone(),
+                text: running.input.text.clone(),
+                images: running.input.images.clone(),
                 approval,
                 cleanup_tracker: capabilities_core::AsyncCleanupTracker::default(),
-                retry: input.retry,
+                retry: running.input.retry,
             },
             questions: Some(questions),
         };
@@ -567,15 +582,8 @@ impl Agent {
                 // next message resumes it. A conversation that could not be
                 // loaded cannot be saved over.
                 if source != AgentErrorSource::Agent {
-                    self.record_unfinished_turn(
-                        Unfinished::Errored,
-                        session_id,
-                        &run_id,
-                        input,
-                        &turn_span,
-                        event_tx,
-                    )
-                    .await;
+                    self.record_unfinished_turn(Unfinished::Errored, running, event_tx)
+                        .await;
                     // The request may still have loaded the model.
                     self.reread_limits_after_turn(session_id, false);
                 }
@@ -592,26 +600,19 @@ impl Agent {
                 // The run loop's own teardown did so already; this closes the window
                 // where the stop landed after the loop returned and before
                 // the task ended.
-                let ended = self.bundle.end_run_jobs(session_id, &run_id).await;
+                let ended = self.bundle.end_run_jobs(session_id, &running.run_id).await;
                 let stopped_job = ended.into_iter().next();
                 if let Some(command) = &stopped_job {
                     // The run's own teardown journals the job it ended; this
                     // one is the stop's own, so it is journaled here.
                     self.bundle
-                        .journal_stopped_job(session_id, &run_id, command)
+                        .journal_stopped_job(session_id, &running.run_id, command)
                         .await;
                 }
-                self.record_unfinished_turn(
-                    Unfinished::Cancelled {
-                        stopped_job: stopped_job.as_deref(),
-                    },
-                    session_id,
-                    &run_id,
-                    input,
-                    &turn_span,
-                    event_tx,
-                )
-                .await;
+                let ending = Unfinished::Cancelled {
+                    stopped_job: stopped_job.as_deref(),
+                };
+                self.record_unfinished_turn(ending, running, event_tx).await;
                 self.reread_limits_after_turn(session_id, false);
                 return Self::fail_turn(event_tx, AgentErrorSource::Cancel, "Cancelled").await;
             }
