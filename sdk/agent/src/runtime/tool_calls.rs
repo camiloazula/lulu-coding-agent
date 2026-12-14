@@ -242,16 +242,8 @@ fn record_outcome<D: Deps>(
                 .edit_streaks
                 .record(identity, &call.args, &body, true);
             run.state.memory.mark_denied(call_sig);
-            run.state.memory.settle(&Settling {
-                id,
-                signature: call_sig,
-                name,
-                args: &call.args_text,
-                result_hash: None,
-                gathered: None,
-                body: &body,
-                summary: CallMemory::summarise(&body),
-            });
+            let settling = Settling::not_run(id, call_sig, name, &call.args_text, &body);
+            run.state.memory.settle(&settling);
             (body, hash, false)
         }
         // A guide hold waits like a denial (the next call that
@@ -262,16 +254,8 @@ fn record_outcome<D: Deps>(
         // without reading is stopped as a repeat.
         CallOutcome::GuideHeld { body, hash } => {
             run.state.memory.mark_denied(call_sig);
-            run.state.memory.settle(&Settling {
-                id,
-                signature: call_sig,
-                name,
-                args: &call.args_text,
-                result_hash: None,
-                gathered: None,
-                body: &body,
-                summary: CallMemory::summarise(&body),
-            });
+            let settling = Settling::not_run(id, call_sig, name, &call.args_text, &body);
+            run.state.memory.settle(&settling);
             (body, hash, false)
         }
         CallOutcome::Ran { body, hash } => {
@@ -292,16 +276,8 @@ fn record_outcome<D: Deps>(
         // `call_guards.rs`), and it does not count as a refused
         // call for the streak.
         CallOutcome::Undecodable { body } => {
-            run.state.memory.settle(&Settling {
-                id,
-                signature: call_sig,
-                name,
-                args: &call.args_text,
-                result_hash: None,
-                gathered: None,
-                body: &body,
-                summary: CallMemory::summarise(&body),
-            });
+            let settling = Settling::not_run(id, call_sig, name, &call.args_text, &body);
+            run.state.memory.settle(&settling);
             batch.results.push((id.to_string(), body));
             return None;
         }

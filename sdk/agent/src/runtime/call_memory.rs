@@ -98,6 +98,29 @@ pub(super) struct Settling<'a> {
     pub(super) summary: Option<String>,
 }
 
+impl<'a> Settling<'a> {
+    /// A call that did not run (refused, held, or not decodable): no result
+    /// hash and nothing gathered; a repeat of it is told `body`'s summary.
+    pub(super) fn not_run(
+        id: &'a str,
+        signature: &'a str,
+        name: &'a str,
+        args: &'a str,
+        body: &'a str,
+    ) -> Self {
+        Self {
+            id,
+            signature,
+            name,
+            args,
+            result_hash: None,
+            gathered: None,
+            body,
+            summary: CallMemory::summarise(body),
+        }
+    }
+}
+
 pub(super) struct CallMemory {
     /// The run the memory is of: only a result of this run's own messages
     /// can be one of its calls.
