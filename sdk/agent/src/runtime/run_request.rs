@@ -93,8 +93,12 @@ impl<'a, O> RunRequest<'a, O> {
 
     /// Forward every intermediate [`RunEvent`] to `events` as it happens, so
     /// a caller can render the run live while still receiving the assembled
-    /// final result. A closed sink is not fatal: the run keeps draining so it
-    /// completes and reports its usage.
+    /// final result. The loop sends straight to `events` and waits for room:
+    /// a full channel holds the run until the caller reads, so the caller
+    /// must read the events while the run goes, never only after it returns
+    /// (a run that sends more than the channel holds would wait for good). A
+    /// closed sink is not fatal: its events are dropped, and the run completes
+    /// and reports its usage.
     #[must_use]
     pub fn events(self, events: mpsc::Sender<RunEvent<O>>) -> Self {
         self.events_opt(Some(events))

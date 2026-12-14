@@ -1079,9 +1079,11 @@ Pinned by `runtime/polling.rs`'s unit tests (the third read of the job's log
 is held, a new job or a clear starts over, a source file and a call that is no
 read are no polls, the path is the last operand that is no flag or count), by
 `runtime/tests/bad_model/jobs/` (the poll pattern held and sent to `wait`,
-source files left alone, `wait` four times never refused and never beside the
-call that ended its job, a slow command piped through `tail` loses nothing, an answer held once, the news of an unwaited job,
-a job's end letting a read run again, the one-shot end), by
+source files left alone, `wait` called four times on a running job and never
+refused as a repeat, a `wait` beside the call that ended its job not refused
+either and giving the result, a slow command piped through `tail` loses
+nothing, an answer held once, the news of a job whose end no `wait` gave, a
+job's end letting a read run again, the one-shot end), by
 `runtime/tests/exits.rs` (the one-shot end of every way a run ends) and by
 `session_states.rs` (a session's end kills its job's process group).
 

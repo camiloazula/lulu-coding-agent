@@ -525,7 +525,7 @@ impl Agent {
         event_tx.begin(&run_id, !input.retry);
         // The interactive approval channel, rebuilt per turn from the
         // agent's stable event channel + pending map.
-        let (approval, places) = approval_channel(self, event_tx);
+        let (approval, questions) = approval_channel(self, event_tx);
         let turn = AgentTurn {
             bundle: self.bundle.clone(),
             request: TurnRequest {
@@ -538,7 +538,7 @@ impl Agent {
                 cleanup_tracker: capabilities_core::AsyncCleanupTracker::default(),
                 retry: input.retry,
             },
-            places: Some(places),
+            questions: Some(questions),
         };
 
         let disposition = self.drive_turn(turn, op_rx, event_tx, &turn_span).await;

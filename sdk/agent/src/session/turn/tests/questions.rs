@@ -122,14 +122,14 @@ async fn what_the_frontend_saw(wakes: usize) -> Vec<String> {
     );
     let (event_tx, mut event_rx) = mpsc::channel(256);
     let pending: ApprovalSenders = Arc::default();
-    let (in_place, places) = InPlace::pair();
+    let (queue, questions) = QuestionQueue::pair();
     let approval = InlineApprovalProvider::new(
         event_tx.clone(),
         pending.clone(),
         Arc::default(),
         Arc::new(model::tool_display::ToolLabel::fallback),
     )
-    .in_turn(in_place);
+    .in_turn(queue);
     let turn = AgentTurn {
         bundle: bundle(
             Runner::<CapabilityContext, String>::builder()
@@ -147,7 +147,7 @@ async fn what_the_frontend_saw(wakes: usize) -> Vec<String> {
             approval: Arc::new(approval),
             ..request("")
         },
-        places: Some(places),
+        questions: Some(questions),
     };
     let task = tokio::spawn(turn.run(event_tx));
     let mut seen = Vec::new();
