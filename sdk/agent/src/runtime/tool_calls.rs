@@ -389,50 +389,64 @@ fn settle_call<D: Deps>(
     facts: &CallFacts,
     outcome: CallOutcome,
 ) -> WorkspaceChange {
-    let Some(CallResult {
-        result,
-        hash: result_hash,
-        ran: call_ran,
-    }) = record_outcome(run, batch, &mut call, facts, outcome)
-    else {
+    let Some(result) = record_outcome(run, batch, &mut call, facts, outcome) else {
         return WorkspaceChange::Unchanged;
     };
-    let (id, name) = (call.id, call.name);
-    let call_sig = &facts.sig;
-    let (identity, gathers) = (facts.identity, facts.gathers);
     // A writable tool that succeeded changed the world: see
     // [`workspace_change`].
-    let change = workspace_change(run, &call, facts, &result);
+    let change = workspace_change(run, &call, facts, &result.result);
+    let identity = facts.identity;
     if matches!(identity, Some(ToolIdentity::Wait | ToolIdentity::Stop)) {
         run.state.memory.polls.clear();
     }
+    let body = if result.ran {
+        settle_ran(run, &call, facts, result, change)
+    } else {
+        settle_refused(run, &call, facts, result)
+    };
+    batch.results.push((call.id.to_string(), body));
+    change
+}
+
+/// A call that ran: what it gathered, the body the guards give its history,
+/// its line in the report, the ledger and the call memory.
+fn settle_ran<D: Deps>(
+    run: &mut OpenRun<'_, D>,
+    call: &PreparedCall<'_>,
+    facts: &CallFacts,
+    result: CallResult,
+    change: WorkspaceChange,
+) -> String {
+    let (id, name, call_sig) = (call.id, call.name, &facts.sig);
+    let result_hash = result.hash;
     // What the call brought, from the result as the tool gave it
-    // ([`same_result_guard`] may replace it): a call a gate denied
-    // gathered nothing and is no part of a streak.
-    let mut gathered = None;
-    if gathers && call_ran {
+    // ([`redundant_result_guard`] may replace it).
+    let gathered = facts.gathers.then(|| {
         let gather = Call {
-            tool: identity,
+            tool: facts.identity,
             args: &call.args,
             roots: &facts.roots,
             cwd: facts.cwd.as_deref(),
         };
-        gathered = Some(run.state.gathering.observe(gather, &result));
-    }
+        run.state.gathering.observe(gather, &result.result)
+    });
     // What a repeat of this call is told it returned (from the result
-    // as the tool gave it, which [`same_result_guard`] may replace).
-    let ran_summary = call_ran.then(|| CallMemory::summarise(&result)).flatten();
+    // as the tool gave it, which [`redundant_result_guard`] may replace).
+    let ran_summary = CallMemory::summarise(&result.result);
     // How the call ended, from the result as the tool gave it:
-    // [`same_result_guard`] may replace the body, and the report says
+    // [`redundant_result_guard`] may replace the body, and the report says
     // what the call did, not what the model was told in its place.
-    let failed = capabilities_core::is_error_result(&result);
+    let failed = capabilities_core::is_error_result(&result.result);
 
-    let body = same_result_guard(run, &call, facts, result, result_hash, call_ran);
+    // The exact call returned the very body it did last time, however
+    // much ran in between: nothing it looks at has changed.
+    let same_body = run.state.memory.same_body(call_sig, result_hash);
+    let body = redundant_result_guard(run, call, facts, result, same_body);
 
     // Said once the guards have chosen the body: a call that was run
     // in the read's place tells the model so, whatever the guards did
     // to what it returned.
-    let body = if call.served_by_read && call_ran {
+    let body = if call.served_by_read {
         with_note(body, SERVED_BY_READ)
     } else {
         body
@@ -440,23 +454,21 @@ fn settle_call<D: Deps>(
 
     // What the turn did, kept whatever changes, for the report the run
     // writes if the model gives none (`final_report`).
-    if call_ran {
-        let how = ran_summary.clone().unwrap_or_default();
-        let outcome = if failed { "failed" } else { "ok" };
-        let digest = super::work_ledger::normalize_arg_digest(&call.args_text);
-        let done = if digest.is_empty() {
-            name.to_string()
-        } else {
-            format!("{name}({digest})")
-        };
-        run.state.memory.note_done(
-            call_sig,
-            format!("{done}: {outcome}, {how}")
-                .trim_end_matches([',', ' '])
-                .to_string(),
-            failed || change == WorkspaceChange::Changed,
-        );
-    }
+    let how = ran_summary.clone().unwrap_or_default();
+    let outcome = if failed { "failed" } else { "ok" };
+    let digest = super::work_ledger::normalize_arg_digest(&call.args_text);
+    let done = if digest.is_empty() {
+        name.to_string()
+    } else {
+        format!("{name}({digest})")
+    };
+    run.state.memory.note_done(
+        call_sig,
+        format!("{done}: {outcome}, {how}")
+            .trim_end_matches([',', ' '])
+            .to_string(),
+        failed || change == WorkspaceChange::Changed,
+    );
 
     // Log this completed action so later iterations can see it was
     // already done (Fix D). Records from the real result on the
@@ -467,36 +479,44 @@ fn settle_call<D: Deps>(
 
     // And what to forget of the call if its result is shed: the
     // result as it entered the history names it.
-    if call_ran {
-        run.state.memory.settle(&Settling {
-            id,
-            signature: call_sig,
-            name,
-            args: &call.args_text,
-            result_hash: Some(result_hash),
-            gathered,
-            body: &body,
-            summary: ran_summary,
-        });
-    }
-
-    batch.results.push((id.to_string(), body));
-    change
+    run.state.memory.settle(&Settling {
+        id,
+        signature: call_sig,
+        name,
+        args: &call.args_text,
+        result_hash: Some(result_hash),
+        gathered,
+        body: &body,
+        summary: ran_summary,
+    });
+    body
 }
 
-/// The body a settled call's history gets: `result`, or the result-equality
-/// guard's word in its place. `result_hash` is the hash of the raw result;
-/// `call_ran`, whether the tool ran.
-fn same_result_guard<D: Deps>(
+/// A call a gate refused or held: the result-equality guard's count of its body, and the
+/// ledger. It gathered nothing, and the call memory has it already ([`record_outcome`]).
+fn settle_refused<D: Deps>(
     run: &mut OpenRun<'_, D>,
     call: &PreparedCall<'_>,
     facts: &CallFacts,
-    result: String,
-    result_hash: u64,
-    call_ran: bool,
+    result: CallResult,
+) -> String {
+    let body = redundant_result_guard(run, call, facts, result, SameBody::NONE);
+    let ledger = &mut run.state.memory.ledger;
+    ledger.record(call.name, &call.args_text, &body);
+    body
+}
+
+/// The body a settled call's history gets: `result`, or the result-equality guard's word in
+/// its place. `same_body` is how it compares with the last the same call returned.
+fn redundant_result_guard<D: Deps>(
+    run: &mut OpenRun<'_, D>,
+    call: &PreparedCall<'_>,
+    facts: &CallFacts,
+    result: CallResult,
+    same_body: SameBody,
 ) -> String {
     let (name, identity, awaited) = (call.name, facts.identity, facts.awaited);
-    let call_sig = &facts.sig;
+    let (result, result_hash) = (result.result, result.hash);
     // Result-equality guard (Fix A). The signature guard
     // (`repeat_guard`, in `call_guards.rs`) keys on (name, args); a
     // weak model can vary args while the body is byte-identical,
@@ -514,16 +534,6 @@ fn same_result_guard<D: Deps>(
     // patterns, so deduping it would turn a real "absence" fact into
     // a false "you already have this". Small results are cheap to
     // re-inject anyway, so the guard only applies above the floor.
-    // The exact call returned the very body it did last time, however
-    // much ran in between: nothing it looks at has changed.
-    let same_body = if call_ran {
-        run.state.memory.same_body(call_sig, result_hash)
-    } else {
-        SameBody {
-            count: 0,
-            after_change: false,
-        }
-    };
     if result.len() >= REDUNDANT_RESULT_MIN_BYTES && !awaited {
         let entry = run
             .state
@@ -688,7 +698,7 @@ fn call_facts<D: Deps>(run: &OpenRun<'_, D>, call: &PreparedCall<'_>) -> CallFac
     let gathers = gathers(run, name, &call.args);
     let identity = ToolIdentity::parse(name);
     // The read the retry guard asks for runs whatever the guards
-    // ([`refusal_before_dispatch`], [`same_result_guard`]) would say of
+    // ([`refusal_before_dispatch`], [`redundant_result_guard`]) would say of
     // it: the same read as before, a body like the last, a stopped
     // gathering. Its lines are what the model lacks.
     // Only a read that can run: one whose arguments do not decode

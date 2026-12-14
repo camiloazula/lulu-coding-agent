@@ -58,6 +58,14 @@ pub(super) struct SameBody {
     pub(super) after_change: bool,
 }
 
+impl SameBody {
+    /// A call that did not run: no result the same call returned before.
+    pub(super) const NONE: Self = Self {
+        count: 0,
+        after_change: false,
+    };
+}
+
 /// A call as its result sits in the history: its id and a hash of that body.
 type Instance = (String, u64);
 
