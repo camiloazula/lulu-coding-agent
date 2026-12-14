@@ -275,8 +275,8 @@ async fn nudge_empty_reply<D: Deps>(run: &mut OpenRun<'_, D>, text: &str) -> Con
 /// An answer given while a job of the run's ended or runs unheeded goes
 /// back once, with the news.
 async fn hold_for_job<D: Deps>(run: &mut OpenRun<'_, D>) -> ControlFlow<LoopStep> {
-    // A job ended that the model never waited on, or still runs and it
-    // never waited on it: the answer goes back once, with what it needs
+    // A job ended whose end no `wait` gave the model, or still runs and
+    // it never waited on it: the answer goes back once, with what it needs
     // to know. The news is said once; the running job is held for once.
     if let Some(board) = run.job_board() {
         let news = board.take_news(&run.state.own_runs);

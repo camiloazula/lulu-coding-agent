@@ -26,7 +26,7 @@ fn how(job: &Finished) -> String {
     }
 }
 
-/// What the model reads when jobs ended and it never waited on them: each
+/// What the model reads when jobs ended whose end no `wait` gave it: each
 /// one's command, how it ended and the end of what it wrote.
 pub(super) fn ended_text(jobs: &[Finished]) -> String {
     let mut text = String::new();

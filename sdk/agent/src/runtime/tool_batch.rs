@@ -191,8 +191,8 @@ pub(super) async fn settle_batch<D: Deps>(
         )
         .await;
     }
-    // A job ended that the model never waited on: what it wrote goes in
-    // the next request, since nothing else will bring it.
+    // A job ended whose end no `wait` gave the model: what it wrote goes
+    // in the next request, since nothing else will bring it.
     if let Some(board) = run.job_board() {
         let news = board.take_news(&run.state.own_runs);
         if !news.other.is_empty() {

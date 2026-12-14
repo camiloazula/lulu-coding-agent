@@ -1032,10 +1032,13 @@ its output. The run loop does four things for that (`runtime/polling.rs`,
   has an `exit` that is not its command's. A run starts
   counting from the jobs that had ended when it began, so one that ended
   between two turns is no change inside the next.
-- **A job the model never waited on is told to it, in the run that owns
-  it.** A job that ended while the model did something else puts "Job N (`command`) exited with code C after Ns.
-  The end of its output: …" in the next request as lulu's own message
-  (`NudgeKind::JobEnded`), once. A final answer given while a job the model
+- **A job whose end no `wait` gave the model is told to it, in the run that
+  owns it.** A job that ended while the model did something else puts "Job N
+  (`command`) exited with code C after Ns. The end of its output: …" in the
+  next request as lulu's own message (`NudgeKind::JobEnded`), once, even when
+  the model waited on it before and was told it still ran; the next `wait`
+  then gives its whole result, once. A job whose result a `wait` gave is no
+  news (`JobBoard::take_news`). A final answer given while a job the model
   never waited on still runs is held once, with "Job N (`command`) is still
   running and you have not waited on it. Call `wait` for its result, or
   `stop` to end it, then answer." (`NudgeKind::JobRunning`); an answer given
