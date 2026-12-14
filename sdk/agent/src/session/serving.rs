@@ -5,7 +5,10 @@ use super::record::{EventOut, EventSink};
 use std::ops::ControlFlow;
 
 use capabilities_core::RecoverPoisonedLock;
-use tokio::sync::mpsc;
+use capabilities_core::{ChangedFile, FileSides, WorkingSetError};
+use tokio::sync::{mpsc, oneshot};
+
+use crate::{ContextBreakdown, SlashCommandSpec, StatusReport};
 
 use super::{events::AgentEvent, ops::AgentOp};
 
@@ -17,7 +20,8 @@ use super::{
 impl Agent {
     /// Route an `ApprovalResponse` to whichever in-flight approval is
     /// waiting on this id. If the slot is gone, the response is stale and is
-    /// ignored.
+    /// ignored. Answered at once while work is in flight: the work may be
+    /// blocked awaiting exactly this answer.
     pub(super) fn route_approval(&self, approval_id: u64, answer: super::ApprovalAnswer) {
         if let Some(sender) = self
             .approval_pending
@@ -33,12 +37,15 @@ impl Agent {
     /// the value into the session's state, confirm it with
     /// `SessionSettingChanged`, and reply with the canonical value or the
     /// reason it was rejected.
+    ///
+    /// Never deferred: switching a runaway turn out of `bypass` must reach its
+    /// very next tool call, and the turn shares the session state this writes.
     pub(super) async fn set_session_setting(
         &self,
         session_id: &str,
         name: &str,
         value: &str,
-        reply: tokio::sync::oneshot::Sender<Result<String, String>>,
+        reply: oneshot::Sender<Result<String, String>>,
         event_tx: &impl EventOut,
     ) {
         // What it ran at before, for a reader of the change.
@@ -75,10 +82,7 @@ impl Agent {
         Self::send_context_usage(&breakdown, event_tx).await;
     }
 
-    pub(super) async fn send_context_usage(
-        breakdown: &crate::ContextBreakdown,
-        event_tx: &impl EventOut,
-    ) {
+    pub(super) async fn send_context_usage(breakdown: &ContextBreakdown, event_tx: &impl EventOut) {
         let _ = event_tx
             .send(AgentEvent::ContextUsage {
                 used_tokens: breakdown.used_tokens,
@@ -97,6 +101,46 @@ impl Agent {
                 commands: self.slash_command_list(session_id),
             })
             .await;
+    }
+
+    /// `AgentOp::ContextReport`: the `/context` report. Read-only against
+    /// session memory: a turn saves its pair only after it settles, and the
+    /// store replaces a transcript atomically, so a compaction in flight is
+    /// seen either before or after its rewrite. Answering inline keeps
+    /// `/context` responsive instead of dropping the reply (M1).
+    async fn context_report(&self, session_id: &str, reply: oneshot::Sender<ContextBreakdown>) {
+        let _ = reply.send(self.bundle.context_breakdown(session_id).await);
+    }
+
+    /// `AgentOp::StatusSnapshot`: the `/status` report. Read-only against the
+    /// immutable live bundle, just like the command catalog. Keep `/status`
+    /// responsive mid-turn without making the frontend rediscover
+    /// capabilities.
+    async fn status_snapshot(&self, session_id: &str, reply: oneshot::Sender<StatusReport>) {
+        let _ = reply.send(self.bundle.status_report(session_id).await);
+    }
+
+    /// `AgentOp::WorkingSet`: the files the session's tools changed.
+    /// Read-only: it reads the files and the record, writes none.
+    async fn working_set(&self, session_id: &str, reply: oneshot::Sender<Vec<ChangedFile>>) {
+        let _ = reply.send(self.bundle.working_set_changes(session_id).await);
+    }
+
+    /// `AgentOp::FileSides`: a changed file's two sides.
+    async fn file_sides(
+        &self,
+        session_id: &str,
+        path: &str,
+        reply: oneshot::Sender<Result<FileSides, WorkingSetError>>,
+    ) {
+        let _ = reply.send(self.bundle.file_sides(session_id, path).await);
+    }
+
+    /// `AgentOp::SlashCommands`: the slash catalog. Read-only: capabilities
+    /// are fixed for the in-flight work, so the list is safe to answer inline
+    /// (like `ContextReport`).
+    fn slash_commands(&self, session_id: &str, reply: oneshot::Sender<Vec<SlashCommandSpec>>) {
+        let _ = reply.send(self.slash_command_list(session_id));
     }
 
     /// Serve one op. `Break` ends the op loop: a `Shutdown`, as the op or
@@ -159,30 +203,26 @@ impl Agent {
             }
             op @ AgentOp::Compact { .. } => return self.compact_op(op, op_rx, event_tx).await,
             AgentOp::ContextReport { session_id, reply } => {
-                let _ = reply.send(self.bundle.context_breakdown(&session_id).await);
+                self.context_report(&session_id, reply).await;
             }
             AgentOp::StatusSnapshot { session_id, reply } => {
-                let _ = reply.send(self.bundle.status_report(&session_id).await);
+                self.status_snapshot(&session_id, reply).await;
             }
             AgentOp::WorkingSet { session_id, reply } => {
-                let _ = reply.send(self.bundle.working_set_changes(&session_id).await);
+                self.working_set(&session_id, reply).await;
             }
             AgentOp::FileSides {
                 session_id,
                 path,
                 reply,
-            } => {
-                let _ = reply.send(self.bundle.file_sides(&session_id, &path).await);
-            }
+            } => self.file_sides(&session_id, &path, reply).await,
             AgentOp::WatchChanges { session_id } => {
                 self.watch_changes(&session_id, event_tx).await;
             }
             AgentOp::OneShot { session_id } => self.bundle.mark_one_shot(&session_id),
             op @ AgentOp::RevertChange { .. } => return self.revert_op(op, op_rx, event_tx).await,
             op @ AgentOp::RunShell { .. } => return self.run_shell_op(op, op_rx, event_tx).await,
-            AgentOp::SlashCommands { session_id, reply } => {
-                let _ = reply.send(self.slash_command_list(&session_id));
-            }
+            AgentOp::SlashCommands { session_id, reply } => self.slash_commands(&session_id, reply),
             op @ AgentOp::Slash { .. } => self.slash_op(op, op_rx, event_tx).await,
             AgentOp::ApprovalResponse {
                 approval_id,
@@ -231,83 +271,6 @@ impl Agent {
                 return ControlFlow::Break(Interrupted::Cancelled);
             }
             AgentOp::Shutdown => return ControlFlow::Break(Interrupted::Shutdown),
-            AgentOp::ApprovalResponse {
-                approval_id,
-                answer,
-            } => {
-                // The in-flight work may be blocked awaiting exactly this
-                // answer — route it through.
-                self.route_approval(approval_id, answer);
-            }
-            AgentOp::SetSessionSetting {
-                session_id,
-                name,
-                value,
-                reply,
-            } => {
-                // Never deferred: switching a runaway turn out of `bypass`
-                // must reach its very next tool call, and the turn shares
-                // the session state this writes.
-                self.set_session_setting(&session_id, &name, &value, reply, event_tx)
-                    .await;
-            }
-            AgentOp::ContextReport { session_id, reply } => {
-                // Read-only against session memory: a turn saves its pair
-                // only after it settles, and the store replaces a transcript
-                // atomically, so a compaction in flight is seen either before
-                // or after its rewrite. Answering inline keeps `/context`
-                // responsive instead of dropping the reply (M1).
-                let _ = reply.send(self.bundle.context_breakdown(&session_id).await);
-            }
-            AgentOp::StatusSnapshot { session_id, reply } => {
-                // Read-only against the immutable live bundle, just like the
-                // command catalog. Keep `/status` responsive mid-turn without
-                // making the frontend rediscover capabilities.
-                let _ = reply.send(self.bundle.status_report(&session_id).await);
-            }
-            op @ (AgentOp::SetModel { .. } | AgentOp::ReloadConfig { .. }) => {
-                // Settings can be selected deliberately while a turn is still
-                // running. Preserve the reply-bearing op and run it at the
-                // next idle boundary; rejecting it would lose a user choice.
-                self.deferred.push_back(op);
-            }
-            op @ (AgentOp::LoadSession { .. }
-            | AgentOp::ResetSession { .. }
-            | AgentOp::ReserveSessionId { .. }
-            | AgentOp::Compact { .. }
-            | AgentOp::RevertChange { .. }
-            | AgentOp::RunShell { .. }
-            | AgentOp::Slash { .. }) => {
-                // These operations mutate conversation/capability state and
-                // carry their own reply. Keep FIFO order and retain the sender
-                // until the agent is idle, rather than returning a transient
-                // busy error for a command the user already submitted.
-                self.deferred.push_back(op);
-            }
-            AgentOp::WorkingSet { session_id, reply } => {
-                // Read-only: it reads the files and the record, writes none.
-                let _ = reply.send(self.bundle.working_set_changes(&session_id).await);
-            }
-            AgentOp::FileSides {
-                session_id,
-                path,
-                reply,
-            } => {
-                let _ = reply.send(self.bundle.file_sides(&session_id, &path).await);
-            }
-            AgentOp::WatchChanges { session_id } => {
-                // Reads nothing and writes nothing: it only starts a task.
-                self.watch_changes(&session_id, event_tx).await;
-            }
-            AgentOp::OneShot { session_id } => {
-                // A flag of the session's, set at once.
-                self.bundle.mark_one_shot(&session_id);
-            }
-            AgentOp::SlashCommands { session_id, reply } => {
-                // Read-only: capabilities are fixed for the in-flight work, so
-                // the list is safe to answer inline (like ContextReport).
-                let _ = reply.send(self.slash_command_list(&session_id));
-            }
             AgentOp::NewSession => {
                 // A session reset is a destructive boundary, not ordinary
                 // FIFO work. Cancel the active turn/maintenance, discard
@@ -328,26 +291,72 @@ impl Agent {
                 self.deferred.push_front(AgentOp::NewSession);
                 return ControlFlow::Break(Interrupted::Cancelled);
             }
-            op @ AgentOp::RefreshConfig { .. } => {
-                // A capability toggle during a turn: defer the rebuild to the
-                // next idle boundary so the in-flight run keeps its full tool
-                // set and the change applies to the upcoming turn. This is the
-                // fire-and-forget sibling of the reply-bearing deferred reload
-                // above.
-                self.deferred.push_back(op);
+            // Answered at once, as when idle: each method says why that is
+            // safe while work is in flight.
+            AgentOp::ApprovalResponse {
+                approval_id,
+                answer,
+            } => self.route_approval(approval_id, answer),
+            AgentOp::SetSessionSetting {
+                session_id,
+                name,
+                value,
+                reply,
+            } => {
+                self.set_session_setting(&session_id, &name, &value, reply, event_tx)
+                    .await;
             }
-            op @ AgentOp::ModelMetadataReady { .. } => {
-                // Recompute against settled history at the next idle boundary.
-                // Generation checking in the outer loop discards stale probes.
-                self.deferred.push_back(op);
+            AgentOp::ContextReport { session_id, reply } => {
+                self.context_report(&session_id, reply).await;
             }
-            // A concurrent frontend can submit another user turn while work is
-            // still busy. Defer it to the next idle boundary instead of
-            // dropping it: dropping silently loses the TUI message and wedges
-            // an ACP prompt waiting for events from a turn that never started.
-            op @ (AgentOp::Chat { .. } | AgentOp::Retry { .. }) => {
-                self.deferred.push_back(op);
+            AgentOp::StatusSnapshot { session_id, reply } => {
+                self.status_snapshot(&session_id, reply).await;
             }
+            AgentOp::WorkingSet { session_id, reply } => {
+                self.working_set(&session_id, reply).await;
+            }
+            AgentOp::FileSides {
+                session_id,
+                path,
+                reply,
+            } => self.file_sides(&session_id, &path, reply).await,
+            AgentOp::WatchChanges { session_id } => {
+                self.watch_changes(&session_id, event_tx).await;
+            }
+            // A flag of the session's, set at once.
+            AgentOp::OneShot { session_id } => self.bundle.mark_one_shot(&session_id),
+            AgentOp::SlashCommands { session_id, reply } => self.slash_commands(&session_id, reply),
+            // Kept, in FIFO order, for the next idle boundary, rather than
+            // answered with a transient busy error or dropped:
+            // - a setting (`SetModel`, `ReloadConfig`) can be chosen
+            //   deliberately while a turn still runs; rejecting it would lose
+            //   a user choice;
+            // - a mutation of conversation or capability state carries its own
+            //   reply, kept until the agent is idle, for a command the user
+            //   already submitted;
+            // - a capability toggle (`RefreshConfig`) rebuilds: the in-flight
+            //   run keeps its full tool set and the change applies to the
+            //   upcoming turn (the fire-and-forget sibling of `ReloadConfig`);
+            // - a model reading (`ModelMetadataReady`) is recomputed against
+            //   settled history; the generation check in the outer loop
+            //   discards a stale one;
+            // - a concurrent frontend can submit another user turn while work
+            //   is still busy: dropping it would lose the TUI message and wedge
+            //   an ACP prompt waiting for events from a turn that never
+            //   started.
+            op @ (AgentOp::SetModel { .. }
+            | AgentOp::ReloadConfig { .. }
+            | AgentOp::LoadSession { .. }
+            | AgentOp::ResetSession { .. }
+            | AgentOp::ReserveSessionId { .. }
+            | AgentOp::Compact { .. }
+            | AgentOp::RevertChange { .. }
+            | AgentOp::RunShell { .. }
+            | AgentOp::Slash { .. }
+            | AgentOp::RefreshConfig { .. }
+            | AgentOp::ModelMetadataReady { .. }
+            | AgentOp::Chat { .. }
+            | AgentOp::Retry { .. }) => self.deferred.push_back(op),
         }
         ControlFlow::Continue(())
     }
