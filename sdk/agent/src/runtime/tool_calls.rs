@@ -471,7 +471,7 @@ fn settle_ran<D: Deps>(
     );
 
     // Log this completed action so later iterations can see it was
-    // already done (Fix D). Records from the real result on the
+    // already done. Records from the real result on the
     // first occurrence; a deduped occurrence's `body` is an error
     // envelope, which `record` skips. Skips errors / `_return_output`
     // / dups internally.
@@ -517,7 +517,7 @@ fn redundant_result_guard<D: Deps>(
 ) -> String {
     let (name, identity, awaited) = (call.name, facts.identity, facts.awaited);
     let (result, result_hash) = (result.result, result.hash);
-    // Result-equality guard (Fix A). The signature guard
+    // Result-equality guard. The signature guard
     // (`repeat_guard`, in `call_guards.rs`) keys on (name, args); a
     // weak model can vary args while the body is byte-identical,
     // which this catches by keying on the body:

@@ -672,7 +672,7 @@ async fn a_call_is_named_while_its_arguments_stream() {
     let first = vec![
         start("c0", "map_folder"),
         args("c0", "{\"path\""),
-        // The name lands in a second chunk too (M4): still one call.
+        // The name lands in a second chunk too: still one call.
         start("c0", "map_folder"),
         args("c0", ":\".\"}"),
         StreamEvent::ToolCallEnd { id: "c0".into() },
