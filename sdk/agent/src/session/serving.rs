@@ -101,7 +101,7 @@ impl Agent {
 
     /// Serve one op. `Break` ends the op loop: a `Shutdown`, as the op or
     /// arriving while a turn, a compaction, a revert or a shell run waited.
-    pub(super) async fn handle_op(
+    pub(super) async fn serve_op(
         &mut self,
         op: AgentOp,
         op_rx: &mut mpsc::Receiver<AgentOp>,
@@ -216,7 +216,7 @@ impl Agent {
     /// reset barrier, and read-only / cheap ops are served inline. Interrupting
     /// ops are returned to the caller, which owns the in-flight work, as the
     /// interruption they are; every other op is handled here.
-    pub(super) async fn handle_busy_op(
+    pub(super) async fn serve_busy_op(
         &mut self,
         op: AgentOp,
         event_tx: &impl EventOut,
@@ -378,7 +378,7 @@ impl Agent {
             tokio::select! {
                 biased;
                 Some(mid_op) = op_rx.recv() => {
-                    let flow = self.handle_busy_op(mid_op, event_tx).await;
+                    let flow = self.serve_busy_op(mid_op, event_tx).await;
                     if let ControlFlow::Break(interrupted) = flow {
                         return Err(interrupted);
                     }

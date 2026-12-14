@@ -76,7 +76,7 @@ async fn a_shell_run_waits_for_the_running_turn() {
     let (event_tx, mut events) = mpsc::channel(4);
     let (op, mut answer) = run_shell("touch ran");
 
-    let disposition = agent.handle_busy_op(op, &event_tx).await;
+    let disposition = agent.serve_busy_op(op, &event_tx).await;
 
     assert!(matches!(disposition, ControlFlow::Continue(())));
     assert!(matches!(

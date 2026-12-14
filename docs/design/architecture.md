@@ -63,9 +63,9 @@ The seam to understand first is **agent -> capabilities**.
     `agent::Agent` takes `AgentOp`s in and emits `AgentEvent`s out: the op
     queue in front of one bundle (cancel, inline approvals, model switching,
     shutdown). Its op loop (`serve`) takes one op at a time (`next_op`) and
-    serves it in `handle_op`, which calls one method for each op; an op that
+    serves it in `serve_op`, which calls one method for each op; an op that
     arrives while a turn, a compaction, a revert or a shell run waits is
-    answered by `handle_busy_op`, and `Cancel`, `CancelDenied`, `NewSession` and
+    answered by `serve_busy_op`, and `Cancel`, `CancelDenied`, `NewSession` and
     `Shutdown` stop that work as an `Interrupted`. Both tables are in
     `session/serving.rs`. It holds no session and no
     conversation: every op that touches a conversation names it by session id,

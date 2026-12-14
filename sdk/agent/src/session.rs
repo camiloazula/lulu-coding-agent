@@ -484,7 +484,7 @@ impl Agent {
         // `ModelMetadataReady`.
         self.emit_context_usage("", &event_tx).await;
         while let Some(op) = self.next_op(&mut op_rx).await {
-            if self.handle_op(op, &mut op_rx, &event_tx).await.is_break() {
+            if self.serve_op(op, &mut op_rx, &event_tx).await.is_break() {
                 break;
             }
         }
@@ -660,7 +660,7 @@ impl Agent {
     ) {
         // Fire-and-forget sibling of ReloadConfig (capability
         // toggles). Only reached at an idle boundary — when busy
-        // it's deferred (see `handle_busy_op`), so the rebuilt
+        // it's deferred (see `serve_busy_op`), so the rebuilt
         // tool set always lands before the next turn, never during
         // the current one.
         let result = self.reload_from_config(cfg, &[], session_id).await;

@@ -62,7 +62,7 @@ async fn the_record_is_answered_at_once_while_a_turn_runs() {
     let (event_tx, _events) = mpsc::channel(4);
     let (reply, changes) = tokio::sync::oneshot::channel();
     let disposition = agent
-        .handle_busy_op(
+        .serve_busy_op(
             AgentOp::WorkingSet {
                 session_id: "s".into(),
                 reply,
@@ -85,7 +85,7 @@ async fn the_record_is_answered_at_once_while_a_turn_runs() {
 
     let (reply, sides) = tokio::sync::oneshot::channel();
     let _ = agent
-        .handle_busy_op(
+        .serve_busy_op(
             AgentOp::FileSides {
                 session_id: "s".into(),
                 path: "a.txt".into(),
@@ -110,7 +110,7 @@ async fn a_revert_waits_for_the_running_turn() {
     let (reply, mut answer) = tokio::sync::oneshot::channel();
 
     let disposition = agent
-        .handle_busy_op(
+        .serve_busy_op(
             AgentOp::RevertChange {
                 session_id: "s".into(),
                 path: "a.txt".into(),
@@ -491,7 +491,7 @@ async fn a_watch_forwards_each_change_to_the_record_as_an_event() {
 
     for _ in 0..2 {
         let disposition = agent
-            .handle_busy_op(
+            .serve_busy_op(
                 AgentOp::WatchChanges {
                     session_id: "s".into(),
                 },
