@@ -5,6 +5,7 @@ use model::ProviderName;
 
 mod failed_turns;
 mod session_lock;
+mod turn_ends;
 
 /// Reserve a fresh session id through the agent, the way a frontend does
 /// before its first turn.
