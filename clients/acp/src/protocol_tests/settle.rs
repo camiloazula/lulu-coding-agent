@@ -154,17 +154,18 @@ async fn a_calls_time_counts_from_its_start_not_from_its_request() {
     );
 }
 
-/// The start usually reaches the editor's side during the wait for the
-/// answer (the run sends it before the gate asks), and the call's time then
-/// includes the rest of that wait, as the TUI's does: whether the start came
-/// after the request (held behind it) or won the race against it.
+/// The run sends a call's start before the gate asks, so the call's time
+/// includes the wait for the answer, as the TUI's does. A start that comes
+/// after the request (no model call sends that order now, but a frontend reads
+/// it) is held until the answer with the instant it arrived, so its time
+/// includes the rest of the wait too.
 #[tokio::test]
-async fn a_start_that_arrives_during_the_wait_counts_the_wait() {
-    let ask = Ask::new(bash_question("echo hi", Vec::new()));
-    let start_first = approval_turn_with(Turn::starts(&echo_hi()), ask);
+async fn the_wait_for_the_answer_is_part_of_the_calls_time() {
+    let ask = Ask::new(bash_question("echo hi", Vec::new())).behind(echo_hi().start());
+    let asked_first = approval_turn_with(Turn::default(), ask);
     for (prompt, turn) in [
         ("run echo hi", approval_turn()),
-        ("start, then ask", start_first),
+        ("ask, then start", asked_first),
     ] {
         let harness = prompted(prompt, turn, "allow_late").await;
         let client = harness.client.lock().unwrap();

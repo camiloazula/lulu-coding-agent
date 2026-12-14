@@ -45,11 +45,12 @@ impl Script {
     }
 }
 
-/// The turn most tests share: "Let me run it.", a `bash` call that needs
-/// approval, its result, a draft a capability sends back, the answer, done.
+/// The turn most tests share: "Let me run it.", a `bash` call that starts and
+/// then needs approval (a model's call starts before it is asked about), its
+/// result, a draft a capability sends back, the answer, done.
 pub(super) fn approval_turn() -> Turn {
-    let ask = Ask::new(bash_question("echo hi", Vec::new())).behind(echo_hi().start());
-    approval_turn_with(Turn::default(), ask)
+    let ask = Ask::new(bash_question("echo hi", Vec::new()));
+    approval_turn_with(Turn::starts(&echo_hi()), ask)
 }
 
 /// [`approval_turn`] asking `ask`, with `before` sent between its text and its
@@ -224,8 +225,9 @@ impl Turn {
 pub(super) struct Ask {
     /// The `ApprovalRequest`.
     pub(super) request: AgentEvent,
-    /// What reaches the client right behind the question, before it answers:
-    /// the call's start, which comes through the run's relay.
+    /// What reaches the client right behind the question, before it answers.
+    /// No model call sends its start or a rewrite after its question now, but
+    /// a frontend still reads that order (a test of it puts them here).
     pub(super) behind: Vec<AgentEvent>,
     pub(super) allowed: Turn,
     pub(super) denied: Turn,

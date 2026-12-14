@@ -12,6 +12,9 @@ pub(super) const LATE_ANSWER_WAIT: Duration = Duration::from_millis(400);
 pub(super) struct ClientSide {
     pub(super) updates: Vec<SessionUpdate>,
     pub(super) permission_requests: Vec<RequestPermissionRequest>,
+    /// How many updates the editor had when each permission request came, so
+    /// a test can read the two in the order they arrived.
+    pub(super) asked_after: Vec<usize>,
     pub(super) terminal: EditorTerminal,
 }
 
@@ -108,6 +111,8 @@ pub(super) async fn answer_permission(
     let decision = {
         let mut sink = editor.lock().unwrap();
         let first = sink.permission_requests.is_empty();
+        let seen = sink.updates.len();
+        sink.asked_after.push(seen);
         sink.permission_requests.push(req);
         match decision.strip_prefix("delete_then_") {
             Some(_) if first => "delete",
