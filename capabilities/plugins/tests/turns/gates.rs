@@ -217,15 +217,18 @@ async fn a_plugin_rewrites_a_writes_path_and_after_tool_sees_the_effective_argum
     ]);
 
     let (events, mut seen) = tokio::sync::mpsc::channel(64);
-    fx.runner(model, vec![], &fx.capability())
-        .run_request(fx.context(), RunRequest::prompt("write it").events(events))
-        .await
-        .unwrap();
+    let (ran, events) = reading_events(
+        fx.runner(model, vec![], &fx.capability())
+            .run_request(fx.context(), RunRequest::prompt("write it").events(events)),
+        &mut seen,
+    )
+    .await;
+    ran.unwrap();
 
     // The frontend was shown the model's call on its start, then the
     // arguments that ran, named by them, before the call ended.
     let mut shown = Vec::new();
-    while let Ok(event) = seen.try_recv() {
+    for event in events {
         match event {
             RunEvent::ToolStart { args, .. } => shown.push(("start", args)),
             RunEvent::ToolArgsRewritten {

@@ -224,12 +224,14 @@ async fn a_rerouted_read_is_the_read_tool_and_a_read_beyond_the_workspace_is_not
     ]);
 
     let (tx, mut rx) = mpsc::channel(64);
-    let result = runner(model, &dir)
-        .run_request(ctx, RunRequest::prompt("show the keys").events(tx))
-        .await
-        .expect("the run ends");
+    let (result, events) = reading_events(
+        runner(model, &dir).run_request(ctx, RunRequest::prompt("show the keys").events(tx)),
+        &mut rx,
+    )
+    .await;
+    let result = result.expect("the run ends");
     let mut starts = Vec::new();
-    while let Ok(event) = rx.try_recv() {
+    for event in events {
         if let RunEvent::ToolStart { name, .. } = event {
             starts.push(name);
         }
@@ -452,8 +454,8 @@ async fn an_edited_approval_runs_as_the_tool_its_arguments_are_for() {
         assert_eq!(calls[0].args, serde_json::json!({ "path": "notes.md" }));
 
         let (tx, mut rx) = mpsc::channel(64);
-        let second = runner
-            .run_request(
+        let (second, events) = reading_events(
+            runner.run_request(
                 ctx,
                 RunRequest::resume(vec![CallDecision {
                     call_id: "b1".into(),
@@ -461,11 +463,13 @@ async fn an_edited_approval_runs_as_the_tool_its_arguments_are_for() {
                 }])
                 .history(&first.messages)
                 .events(tx),
-            )
-            .await
-            .expect("the resume ends");
+            ),
+            &mut rx,
+        )
+        .await;
+        let second = second.expect("the resume ends");
         let mut starts = Vec::new();
-        while let Ok(event) = rx.try_recv() {
+        for event in events {
             if let RunEvent::ToolStart { name, .. } = event {
                 starts.push(name);
             }
@@ -523,8 +527,8 @@ async fn an_approved_call_on_resume_is_not_rerouted() {
     assert_eq!(calls[0].tool_name, "read", "the first pass reroutes it");
 
     let (tx, mut rx) = mpsc::channel(64);
-    let second = runner
-        .run_request(
+    let (second, events) = reading_events(
+        runner.run_request(
             ctx,
             RunRequest::resume(vec![CallDecision {
                 call_id: "b1".into(),
@@ -532,12 +536,14 @@ async fn an_approved_call_on_resume_is_not_rerouted() {
             }])
             .history(&first.messages)
             .events(tx),
-        )
-        .await
-        .expect("the resume ends");
+        ),
+        &mut rx,
+    )
+    .await;
+    let second = second.expect("the resume ends");
 
     let mut starts = Vec::new();
-    while let Ok(event) = rx.try_recv() {
+    for event in events {
         if let RunEvent::ToolStart { name, .. } = event {
             starts.push(name);
         }

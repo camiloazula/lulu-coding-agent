@@ -17,13 +17,15 @@ async fn a_tool_call_whose_stream_breaks_is_sent_again_once() {
     let requests = model.requests.clone();
     let (events_tx, mut events_rx) = mpsc::channel(64);
 
-    let result = runner(model, &dir)
-        .run_request(
+    let (result, events) = reading_events(
+        runner(model, &dir).run_request(
             ctx,
             RunRequest::prompt("what is in notes.md?").events(events_tx),
-        )
-        .await
-        .expect("the run ends");
+        ),
+        &mut events_rx,
+    )
+    .await;
+    let result = result.expect("the run ends");
 
     assert_eq!(result.end, RunEnd::Output("It says alpha-marker.".into()));
     let results = tool_results(&result.new_messages);
@@ -40,7 +42,7 @@ async fn a_tool_call_whose_stream_breaks_is_sent_again_once() {
 
     let mut drafts = Vec::new();
     let mut sizes = Vec::new();
-    while let Ok(event) = events_rx.try_recv() {
+    for event in events {
         if let RunEvent::FinishRejected {
             capability,
             draft_bytes,
@@ -74,18 +76,20 @@ async fn a_broken_stream_after_a_continuation_rejects_only_its_own_text() {
     .truncating(&[1]);
     let (events_tx, mut events_rx) = mpsc::channel(64);
 
-    let result = runner(model, &dir)
-        .run_request(
+    let (result, events) = reading_events(
+        runner(model, &dir).run_request(
             ctx,
             RunRequest::prompt("what is in notes.md?").events(events_tx),
-        )
-        .await
-        .expect("the run ends");
+        ),
+        &mut events_rx,
+    )
+    .await;
+    let result = result.expect("the run ends");
 
     assert_eq!(result.end, RunEnd::Output("It says alpha-marker.".into()));
     let mut streamed = String::new();
     let mut sizes = Vec::new();
-    while let Ok(event) = events_rx.try_recv() {
+    for event in events {
         match event {
             RunEvent::TextDelta(text) if sizes.is_empty() => streamed.push_str(&text),
             RunEvent::FinishRejected { draft_bytes, .. } => sizes.push(draft_bytes),

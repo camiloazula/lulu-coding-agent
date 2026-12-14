@@ -203,11 +203,12 @@ async fn a_bundle_turn_relays_a_slow_hooks_word_and_its_end() {
         cleanup_tracker: capabilities_core::AsyncCleanupTracker::default(),
         retry: false,
     };
-    bundle.run_turn(request, Some(events)).await.unwrap();
+    let (ran, events) = reading_events(bundle.run_turn(request, Some(events)), &mut seen).await;
+    ran.unwrap();
 
     // The events in order, and every event by its kind, said on a mismatch.
     let (mut order, mut every) = (Vec::new(), Vec::new());
-    while let Ok(event) = seen.try_recv() {
+    for event in events {
         let named = match &event {
             RunEvent::ToolStart { .. } => Some("start".to_owned()),
             RunEvent::HookRunning { label } => Some(format!("hook {label:?}")),
