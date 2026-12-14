@@ -270,9 +270,20 @@ async fn the_late_stop_of_a_resumed_run_ends_the_failed_runs_job_too() {
     assert!(board.running().is_none());
 }
 
-/// A job that runs until the file `go` exists, writing `line` as it ends.
+/// A job that runs until the file `go` exists, writing `line` as it ends. Its
+/// shell's pid is in `job.pid` first, for [`let_go`].
 fn until_go(line: &str) -> String {
-    format!("while [ ! -f go ]; do sleep 0.1; done; echo {line}")
+    format!("echo $$ > job.pid; while [ ! -f go ]; do sleep 0.1; done; echo {line}")
+}
+
+/// The foreground command that ends a job waiting for `go`: it makes the file,
+/// and returns once the process in `job.pid` has ended and been reaped, so the
+/// job is over when the call's result is.
+fn let_go() -> String {
+    serde_json::json!({
+        "command": r#"touch go; while kill -0 "$(cat job.pid)" 2>/dev/null; do sleep 0.05; done"#
+    })
+    .to_string()
 }
 
 fn background_call(id: &str, command: &str) -> Vec<StreamEvent> {
@@ -351,14 +362,10 @@ async fn a_later_run_that_waited_on_an_earlier_runs_job_is_told_when_it_ends() {
         background_call("b1", &until_go("built-ok")),
         text_turn("The build is running."),
         text_turn("It runs; I will check on it later."),
-        // Turn two waits (the budget is 1 s: it times out), ends the job, and
+        // Turn two waits (the budget is 2 s: it times out), ends the job, and
         // answers.
         call_turn("w1", "wait", "{}"),
-        call_turn(
-            "g1",
-            "bash",
-            &serde_json::json!({ "command": "touch go; sleep 1" }).to_string(),
-        ),
+        call_turn("g1", "bash", &let_go()),
         // The job's end reaches the run with the results of that call, and
         // the answer follows it.
         text_turn("The build is done."),

@@ -10,9 +10,7 @@
 //! A job here waits for a file the test's model creates ([`let_go`]), so what
 //! ends it is a step of the script and no clock decides a test: the step
 //! returns once the job's shell is gone, so a `wait` after it finds the job
-//! over, however slow the machine. The one exception is
-//! `a_background_job_is_waited_on_until_it_ends`, which lets its job go with
-//! `touch go` until 7b: see there.
+//! over, however slow the machine.
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::*;

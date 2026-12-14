@@ -12,12 +12,7 @@ async fn a_background_job_is_waited_on_until_it_ends() {
     let model = ScriptedModel::new(vec![
         call_turn("b1", "bash", &background(&until_go("built-ok"))),
         call_turn("w1", "wait", "{}"),
-        // Not `let_go`: a job the model waited on that ends inside the call
-        // that let it go is told as news today (7b), and the last claim
-        // catches it. After `touch go` the job's 0.1 s loop has yet to see
-        // the file, so `wait` takes its end first, but not on every run of
-        // a loaded machine.
-        call_turn("g1", "bash", &command("touch go")),
+        call_turn("g1", "bash", &let_go()),
         call_turn("w2", "wait", "{}"),
         text_turn("The build finished."),
     ]);
@@ -36,20 +31,18 @@ async fn a_background_job_is_waited_on_until_it_ends() {
     assert!(ended.contains("job 1 ended"), "{ended}");
     // The model waited on it and answered with nothing running: no hold.
     assert_eq!(seen.nudged(NudgeKind::JobRunning), 0);
-    // Its end is no news, for the model waited on it. A red run here is 7b's
-    // "take_news skips jobs the model waited on": it says the news it was
-    // told, beside the result the second `wait` gave as well.
-    let news: Vec<&str> = seen
+    // It ended inside the call that let it go, while the model did something
+    // else, so it is told as news (no `wait` had given its end), and `w2`
+    // gives the whole result once.
+    assert_eq!(seen.nudged(NudgeKind::JobEnded), 1);
+    let news = &seen
         .nudges
         .iter()
-        .filter(|(kind, _)| *kind == NudgeKind::JobEnded)
-        .map(|(_, text)| text.as_str())
-        .collect();
-    assert_eq!(
-        seen.nudged(NudgeKind::JobEnded),
-        0,
-        "a job the model waited on was told as news: {news:?}; and w2 gave: {ended}"
-    );
+        .find(|(kind, _)| *kind == NudgeKind::JobEnded)
+        .expect("the news")
+        .1;
+    assert!(news.contains("built-ok"), "{news}");
+    assert_eq!(seen.held("w2"), None, "{ended}");
     end_job(&ctx);
 }
 
@@ -161,6 +154,8 @@ async fn a_wait_beside_the_call_that_ended_its_job_gives_the_result() {
     let ended = seen.result("w2");
     assert!(ended.contains("job 1 ended"), "{ended}");
     assert!(ended.contains("built-ok"), "{ended}");
+    // The `wait` gave the job's end, so it is no news.
+    assert_eq!(seen.nudged(NudgeKind::JobEnded), 0);
     end_job(&ctx);
 }
 
