@@ -154,10 +154,11 @@ a `Step` (`capabilities/skills/src/ops.rs`); `model_ops` and `provider_ops`
 (`sdk/agent/src/model_ops.rs`).
 
 **op loop**: the agent's loop that takes one op at a time and serves it,
-`Agent::serve`, `next_op` and `handle_op` (`sdk/agent/src/session.rs`); an op
-that arrives while a turn, a compaction, a revert or a shell run waits is
-answered by `Agent::handle_busy_op` (`sdk/agent/src/session/busy.rs`). It is
-not the run loop, which drives one run (`sdk/agent/src/runtime/run_loop.rs`).
+`Agent::serve` and `next_op` (`sdk/agent/src/session.rs`) and `handle_op`
+(`sdk/agent/src/session/serving.rs`); an op that arrives while a turn, a
+compaction, a revert or a shell run waits is answered by
+`Agent::handle_busy_op`, in the same file. It is not the run loop, which
+drives one run (`sdk/agent/src/runtime/run_loop.rs`).
 
 **permission**: the policy that decides whether a call runs:
 `PermissionCapability` (`capabilities/permission/src/capability.rs`) fills the
