@@ -180,6 +180,7 @@ async fn sandbox_says_its_state_and_saves_a_switch() {
 #[cfg(all(unix, not(lulu_no_sandbox)))]
 #[tokio::test]
 async fn sandbox_off_says_the_other_switches_apply_when_it_is_on() {
+    use super::harness::run_registered;
     use agent::capabilities_core::{
         sandbox, Capability, CapabilityGroup, CapabilityKind, CapabilitySetting,
     };
