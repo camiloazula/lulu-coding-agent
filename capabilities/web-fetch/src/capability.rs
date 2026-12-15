@@ -44,9 +44,9 @@ pub struct WebFetchData {
 }
 
 #[derive(Clone)]
-pub struct WebFetchCapability;
+pub struct DirectWebFetch;
 
-impl Capability for WebFetchCapability {
+impl Capability for DirectWebFetch {
     fn name(&self) -> &'static str {
         crate::ID
     }
@@ -79,7 +79,7 @@ pub(crate) struct WebFetchArgs {
     url: String,
 }
 
-impl WebFetchCapability {
+impl DirectWebFetch {
     #[tool(
         name = "web_fetch",
         canonical,

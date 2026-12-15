@@ -14,11 +14,6 @@ use syn::{Expr, ExprCall, ImplItem, Item, Lit, Stmt, Type};
 
 use super::*;
 
-/// Capabilities named before the rule, each `(id, type)`. The list only
-/// shrinks: phase 8 renames `WebFetchCapability` to `DirectWebFetch` and
-/// empties it.
-const NAMED_BEFORE_THE_RULE: &[(&str, &str)] = &[("web-fetch-direct", "WebFetchCapability")];
-
 /// What a capability crate says of itself: its id, the type that
 /// implements `Capability`, and the slot it fills, if any.
 #[derive(Debug, PartialEq)]
@@ -32,7 +27,6 @@ struct Named {
 fn a_capability_type_is_named_from_its_id() {
     let workspace = load_workspace();
     let mut violations = Vec::new();
-    let mut exceptions_seen = BTreeSet::new();
     for package in workspace
         .packages
         .iter()
@@ -47,10 +41,7 @@ fn a_capability_type_is_named_from_its_id() {
         });
         match named {
             Ok(named) => {
-                let pair = (named.id.as_str(), named.type_name.as_str());
-                if NAMED_BEFORE_THE_RULE.contains(&pair) {
-                    exceptions_seen.insert(pair.0.to_owned());
-                } else if let Some(fault) = misnamed(&named) {
+                if let Some(fault) = misnamed(&named) {
                     violations.push(format!("`{}` (capabilities/): {fault}", package.name));
                 }
             }
@@ -58,13 +49,6 @@ fn a_capability_type_is_named_from_its_id() {
                 "`{}` (capabilities/): its id and type cannot be read: {why}",
                 package.name
             )),
-        }
-    }
-    for (id, type_name) in NAMED_BEFORE_THE_RULE {
-        if !exceptions_seen.contains(*id) {
-            violations.push(format!(
-                "`{id}` is no longer `{type_name}`: remove it from NAMED_BEFORE_THE_RULE"
-            ));
         }
     }
     assert!(violations.is_empty(), "{}", violations.join("\n"));
@@ -280,6 +264,10 @@ fn a_type_named_from_its_id_passes_and_another_fails() {
     );
     assert_eq!(
         fault("permission", "PermissionCapability", &slot("approval")),
+        None
+    );
+    assert_eq!(
+        fault("web-fetch-direct", "DirectWebFetch", &slot("web-fetch")),
         None
     );
     assert_eq!(

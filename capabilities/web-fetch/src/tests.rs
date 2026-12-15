@@ -9,8 +9,8 @@ use crate::ssrf::validate_url;
 #[test]
 fn tool_metadata_is_complete() {
     use capabilities_core::Capability;
-    capabilities_core::check_tool_metadata(&WebFetchCapability.tools()).unwrap();
-    capabilities_core::check_tool_display(&WebFetchCapability.tools()).unwrap();
+    capabilities_core::check_tool_metadata(&DirectWebFetch.tools()).unwrap();
+    capabilities_core::check_tool_display(&DirectWebFetch.tools()).unwrap();
 }
 
 /// The description says where a page is cut, and the number is the one the
@@ -18,7 +18,7 @@ fn tool_metadata_is_complete() {
 #[test]
 fn the_description_names_the_cap_the_fetch_cuts_at() {
     use capabilities_core::Capability;
-    let tools = WebFetchCapability.tools();
+    let tools = DirectWebFetch.tools();
     assert_eq!(
         tools[0].def.description,
         format!(
@@ -37,7 +37,7 @@ fn the_description_names_the_cap_the_fetch_cuts_at() {
 #[test]
 fn the_gate_reads_the_fetch_tool_by_its_url_argument() {
     use capabilities_core::{Capability, ToolIdentity};
-    let tools = WebFetchCapability.tools();
+    let tools = DirectWebFetch.tools();
     let fetch = tools.iter().find(|t| t.def.name == "web_fetch").unwrap();
     assert_eq!(
         ToolIdentity::parse(&fetch.def.name),
