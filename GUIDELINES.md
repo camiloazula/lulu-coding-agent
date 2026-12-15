@@ -187,6 +187,12 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
   short words: `cfg`, `ctx`, `cx`, `tx`, `rx`, `id`, `io`, `fs`, `ui`, `os`,
   `op`, `at`, `ch`, `buf`, `tmp`, `pid`, `env`, `dir`, `args`, `def`, `src`,
   `len`, `fmt`, and the geometry pairs (`dx`, `dy`, `sx`, `sy`).
+- **The same thing has the same name everywhere**: a parameter of a type of
+  `PARAM_WORDS` (in `clients/cli/tests/code_standard/names.rs`), also through
+  the file's type alias and in a closure that writes its type, is named the
+  type's word or ends in `_<word>` (`session_view: &SessionView`,
+  `left_session_view`, `cfg: Arc<Config>`), tests included; a type joins the
+  table when review finds it under a second name *(ratchet: `param-name`)*.
 - **Imports are named, not globbed** (`clippy::wildcard_imports`);
   `use super::*` in a test module is fine.
 - **A file is at most 800 lines, tests included** *(ratchet: `long-file`,

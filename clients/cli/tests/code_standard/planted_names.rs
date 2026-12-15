@@ -93,3 +93,23 @@ fn finds_the_short_forms_but_not_another_crates_name() {
         one("p/src/tests.rs", 1)
     );
 }
+
+#[test]
+fn finds_a_parameter_of_a_tabled_type_not_named_its_word() {
+    let source = "fn a(ws: &SessionView, m: &mut Metrics) {}\n\
+                  impl S { fn b(&self, f: &mut fmt::Formatter<'_>, config: Option<Arc<Config>>) {} }\n\
+                  trait T { fn c(cap: &dyn Capability, out: &impl EventOut); }\n\
+                  fn d() { fn inner(view: Box<SessionView>) {} }\n\
+                  type Cfg = Arc<Config>;\nfn e(config: Cfg) { let _ = |ws: &SessionView| 1; }\n";
+    assert_eq!(
+        found("param-name", &[("p/src/tests.rs", source)]),
+        one("p/src/tests.rs", 9)
+    );
+    // The word, a name ending in it, a type not in the table and a pattern
+    // are not counted.
+    let near = "fn a(session_view: &SessionView, left_session_view: &SessionView, \
+                cfg: Arc<Config>, ws: &Workspace, (one, two): (SessionView, Config), \
+                _: &Config, formatter: &mut Formatter) {}\n\
+                type Cfg = Config;\nfn b(cfg: Cfg) { let _ = |session_view: &SessionView, ws| 1; }\n";
+    assert!(found("param-name", &[("p/src/a.rs", near)]).is_empty());
+}
