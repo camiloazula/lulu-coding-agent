@@ -440,9 +440,8 @@ pub(super) fn keep_current(session_view: &mut SessionView, cx: &mut Context<Sess
 }
 
 /// What a row needs to be drawn, taken once per frame.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) struct RowPaint {
-    t: Tokens,
+    tokens: Tokens,
     mono: SharedString,
     sans: SharedString,
     workspace: PathBuf,
@@ -504,7 +503,7 @@ impl RowPaint {
     /// What draws the parts' copy controls (`button::Copier`).
     fn copier(&self) -> button::Copier {
         button::Copier {
-            t: self.t,
+            tokens: self.tokens,
             view: self.view.clone(),
             copied: self.copied.clone(),
         }
@@ -567,24 +566,23 @@ pub(super) fn sync_cards(
     cards::sync(session_view, window, cx);
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
     session_view: &mut SessionView,
     window: &Window,
     cx: &mut Context<SessionView>,
 ) -> impl IntoElement {
     keep_current(session_view, cx);
-    let t = *tokens(cx);
+    let tokens = *tokens(cx);
     // The reading column: the composer's side, held to the measure and
     // centred; at the right the rows end at the composer's too, or at the
     // rail's gutter where that is further in.
     let column = session_view.column_width(window.viewport_size().width.as_f32());
     let side = super::column::column_side(column);
-    let right = side.max(rail::RailMetrics::at(t.size).gutter());
+    let right = side.max(rail::RailMetrics::at(tokens.size).gutter());
     let measure = (column - side - right).max(0.);
     session_view
         .transcript
-        .measured_at(t.size, theme::sans(cx), cx);
+        .measured_at(tokens.size, theme::sans(cx), cx);
     let mono = theme::mono(cx);
     let running = session_view
         .conversation
@@ -592,7 +590,7 @@ pub(super) fn render(
         .into_iter()
         .collect();
     let paint = RowPaint {
-        t,
+        tokens,
         mono: mono.clone(),
         sans: theme::sans(cx),
         workspace: session_view.folder().to_path_buf(),
@@ -623,7 +621,7 @@ pub(super) fn render(
     };
     let rows = session_view.transcript.rows.clone();
     let list = session_view.transcript.list.clone();
-    let scroller = Scroller::new("transcript-list", list, &t, move |row_index, _, cx| {
+    let scroller = Scroller::new("transcript-list", list, &tokens, move |row_index, _, cx| {
         row_view(&paint, row_index, &rows[row_index], cx)
     })
     // The rows carry their own spacing (`plan::PlanRow::gap`); at the right they
@@ -635,7 +633,7 @@ pub(super) fn render(
     let (seen, spot) = session_view.transcript.rail_seen(cx);
     let recheck = session_view.transcript.rail_recheck();
     let rail = rail::render(session_view, seen, spot, Some(recheck), cx);
-    let live = live::area(session_view, &t, &mono, cx);
+    let live = live::area(session_view, &tokens, &mono, cx);
     v_flex()
         .id("transcript")
         .test_support()
@@ -655,45 +653,43 @@ pub(super) fn render(
 /// The live area alone (the question card, the line, the queued
 /// messages): what the Trace view keeps under its plane, as the transcript
 /// keeps it under its list.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn live_area(
     session_view: &SessionView,
     cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
-    let t = *tokens(cx);
+    let tokens = *tokens(cx);
     let mono = theme::mono(cx);
-    live::area(session_view, &t, &mono, cx)
+    live::area(session_view, &tokens, &mono, cx)
 }
 
 /// One row of the list, with the space above it.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn row_view(p: &RowPaint, row_index: usize, row: &PlanRow, cx: &mut App) -> AnyElement {
+fn row_view(paint: &RowPaint, row_index: usize, row: &PlanRow, cx: &mut App) -> AnyElement {
     let element = match row.place {
         RowId::Notice(at) => prose::notice(
             Glyph::Notice,
-            &p.t,
-            p.notices.get(at).cloned().unwrap_or_default(),
+            &paint.tokens,
+            paint.notices.get(at).cloned().unwrap_or_default(),
             row_index,
         ),
         RowId::Saved => prose::notice(
             Glyph::Notice,
-            &p.t,
+            &paint.tokens,
             agent::present::UNRECORDED.to_string(),
             row_index,
         ),
         RowId::Work(at) => turn::work_row(
-            p,
+            paint,
             row_index,
             at,
-            &p.frame.turns[at],
-            p.opened.turns.contains(&at),
+            &paint.frame.turns[at],
+            paint.opened.turns.contains(&at),
         ),
-        RowId::Block(turn, block) => block_view(p, row_index, turn, block, cx),
+        RowId::Block(turn, block) => block_view(paint, row_index, turn, block, cx),
         RowId::Member(turn, block, member) => {
-            let entry = &p.frame.turns[turn].blocks[block];
+            let entry = &paint.frame.turns[turn].blocks[block];
             match (&*entry.block, entry.calls.get(member)) {
                 (Block::Steps { steps }, Some(call)) => {
-                    step::step_row(p, row_index, call, &steps[member], true)
+                    step::step_row(paint, row_index, call, &steps[member], true)
                 }
                 _ => div().into_any_element(),
             }
@@ -707,7 +703,7 @@ fn row_view(p: &RowPaint, row_index: usize, row: &PlanRow, cx: &mut App) -> AnyE
             .pl(px(WORK_INDENT))
             .pt(px(row.gap))
             .border_l(px(1.))
-            .border_color(p.t.line)
+            .border_color(paint.tokens.line)
             .child(element)
             .into_any_element()
     } else {
@@ -721,45 +717,56 @@ const WORK_RULE_AT: f32 = 6.;
 /// How far the rows of an opened work are from the rule.
 const WORK_INDENT: f32 = 16.;
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn block_view(p: &RowPaint, row_index: usize, turn: usize, at: usize, cx: &mut App) -> AnyElement {
-    let block = &*p.frame.turns[turn].blocks[at].block;
+fn block_view(
+    paint: &RowPaint,
+    row_index: usize,
+    turn: usize,
+    at: usize,
+    cx: &mut App,
+) -> AnyElement {
+    let block = &*paint.frame.turns[turn].blocks[at].block;
     match block {
         Block::UserBar { text, verb_len } => {
-            let whole = p.opened.messages.contains(&turn);
-            let pictures = p.turn_pictures.get(turn).map_or(&[][..], Vec::as_slice);
-            turn::user_bubble(p, row_index, turn, text, *verb_len, whole, pictures, cx)
+            let whole = paint.opened.messages.contains(&turn);
+            let pictures = paint.turn_pictures.get(turn).map_or(&[][..], Vec::as_slice);
+            turn::user_bubble(paint, row_index, turn, text, *verb_len, whole, pictures, cx)
         }
         Block::Thinking { text, elapsed_ms } => {
-            step::thought_row(p, row_index, turn, at, text, *elapsed_ms)
+            step::thought_row(paint, row_index, turn, at, text, *elapsed_ms)
         }
-        Block::Text { .. } => match p.linked.get(&(turn, at)) {
-            Some((_, linked)) => prose::answer(p, row_index, turn, at, linked),
+        Block::Text { .. } => match paint.linked.get(&(turn, at)) {
+            Some((_, linked)) => prose::answer(paint, row_index, turn, at, linked),
             None => div().into_any_element(),
         },
-        Block::ToolCall { .. } => match p.frame.turns[turn].blocks[at].calls.first() {
-            Some(call) => step::step_row(p, row_index, call, block, false),
+        Block::ToolCall { .. } => match paint.frame.turns[turn].blocks[at].calls.first() {
+            Some(call) => step::step_row(paint, row_index, call, block, false),
             None => div().into_any_element(),
         },
-        Block::Steps { steps } => step::fold_row(p, row_index, turn, at, steps),
+        Block::Steps { steps } => step::fold_row(paint, row_index, turn, at, steps),
         // A rejected draft is a step of the pane too: a click opens it there.
         Block::RejectedDraft { .. } => div()
             .id(("draft", row_index))
             .test_support()
             .aria_label("Open the rejected draft")
             .cursor_pointer()
-            .on_click(p.open_step(StepKey::Block(turn, at)))
+            .on_click(paint.open_step(StepKey::Block(turn, at)))
             .child(
-                prose::aside(p, row_index, block, turn + 1 == p.frame.turns.len(), false)
-                    .unwrap_or_else(|| div().into_any_element()),
+                prose::aside(
+                    paint,
+                    row_index,
+                    block,
+                    turn + 1 == paint.frame.turns.len(),
+                    false,
+                )
+                .unwrap_or_else(|| div().into_any_element()),
             )
             .into_any_element(),
         other => prose::aside(
-            p,
+            paint,
             row_index,
             other,
-            turn + 1 == p.frame.turns.len(),
-            p.latest_problem == Some((turn, at)),
+            turn + 1 == paint.frame.turns.len(),
+            paint.latest_problem == Some((turn, at)),
         )
         .unwrap_or_else(|| div().into_any_element()),
     }

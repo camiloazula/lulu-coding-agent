@@ -92,10 +92,9 @@ impl Cards {
 
 /// The cards the live area draws, in the order they sit: the question, the
 /// shell card, the aside. Empty when none is up.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn live(
     session_view: &SessionView,
-    t: &Tokens,
+    tokens: &Tokens,
     mono: &SharedString,
     cx: &mut Context<SessionView>,
 ) -> Vec<AnyElement> {
@@ -109,16 +108,21 @@ pub(super) fn live(
             cards.preview.clone(),
             cards.whole,
             session_view.facts.mode(),
-            t,
+            tokens,
             mono,
             cx,
         ));
     }
     if cards.runs.is_asking() {
-        out.push(run::card(&cards.runs, t, mono, cx));
+        out.push(run::card(&cards.runs, tokens, mono, cx));
     }
     if let Some(card) = cards.asides.card() {
-        out.push(aside::card(card, t, session_view.ticker().is_still(), cx));
+        out.push(aside::card(
+            card,
+            tokens,
+            session_view.ticker().is_still(),
+            cx,
+        ));
     }
     out
 }

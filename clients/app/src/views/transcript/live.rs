@@ -46,10 +46,9 @@ pub(super) struct LiveLine<'a> {
 ///
 /// A question is the one place for the eye while it waits: the line gives
 /// way to its card (the step it is about says `waiting on you`).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn area(
     session_view: &SessionView,
-    t: &Tokens,
+    tokens: &Tokens,
     mono: &SharedString,
     cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
@@ -77,7 +76,7 @@ pub(super) fn area(
     let still = session_view.ticker().is_still();
     let slot = session_view.live_slot();
     let view = cx.weak_entity();
-    let cards = super::cards::live(session_view, t, mono, cx);
+    let cards = super::cards::live(session_view, tokens, mono, cx);
     Some(
         centred(
             v_flex()
@@ -86,14 +85,14 @@ pub(super) fn area(
                 .gap(px(10.))
                 .px(px(COLUMN_MARGIN))
                 .pb(px(8.))
-                .slot(TextRole::Ui, t)
+                .slot(TextRole::Ui, tokens)
                 .children(cards)
-                .children(line.map(|line| live_line(&line, t, still, &slot)))
+                .children(line.map(|line| live_line(&line, tokens, still, &slot)))
                 .children(
                     waiting_behind
                         .iter()
                         .enumerate()
-                        .map(|(at, text)| queued(at, text, t, view.clone())),
+                        .map(|(at, text)| queued(at, text, tokens, view.clone())),
                 ),
         )
         .into_any_element(),
@@ -108,8 +107,7 @@ const GLINT_GAP: usize = 6;
 /// The highlights of the line's word: where the light is `word_ms` after the
 /// word appeared. It enters from the left, crosses and leaves, so a new word
 /// always begins its own sweep. Nothing while a question waits.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn sweep(line: &LiveLine<'_>, t: &Tokens) -> Vec<(std::ops::Range<usize>, HighlightStyle)> {
+fn sweep(line: &LiveLine<'_>, tokens: &Tokens) -> Vec<(std::ops::Range<usize>, HighlightStyle)> {
     if line.waiting {
         return Vec::new();
     }
@@ -118,7 +116,7 @@ fn sweep(line: &LiveLine<'_>, t: &Tokens) -> Vec<(std::ops::Range<usize>, Highli
         line.word.chars().count(),
         GLINT_GAP,
     );
-    light::marks(line.word, head, t)
+    light::marks(line.word, head, tokens)
 }
 
 /// The box the critter is painted in, the scene's stage (`crate::scene`: 44 px
@@ -154,10 +152,13 @@ fn mark_box(slot: &Rc<MarkBox>) -> impl gpui_kit::IntoElement {
         )
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn live_line(line: &LiveLine<'_>, t: &Tokens, still: bool, slot: &Rc<MarkBox>) -> AnyElement {
-    let t = *t;
-    let marks = if still { Vec::new() } else { sweep(line, &t) };
+fn live_line(line: &LiveLine<'_>, tokens: &Tokens, still: bool, slot: &Rc<MarkBox>) -> AnyElement {
+    let tokens = *tokens;
+    let marks = if still {
+        Vec::new()
+    } else {
+        sweep(line, &tokens)
+    };
     let word = StyledText::new(line.word.to_string()).with_highlights(marks);
     h_flex()
         .id("liveline")
@@ -165,8 +166,8 @@ fn live_line(line: &LiveLine<'_>, t: &Tokens, still: bool, slot: &Rc<MarkBox>) -
         .items_center()
         .gap(px(10.))
         .child(mark_box(slot))
-        .child(div().strong().text_color(t.accent).child(word))
-        .child(div().text_color(t.hint).child(facts(line)))
+        .child(div().strong().text_color(tokens.accent).child(word))
+        .child(div().text_color(tokens.hint).child(facts(line)))
         .into_any_element()
 }
 
@@ -193,21 +194,20 @@ fn facts(line: &LiveLine<'_>) -> String {
 
 /// `↳ then update @docs/design/tui.md`, and the icons that edit it or take
 /// it out.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn queued(
     at: usize,
     text: &str,
-    t: &Tokens,
+    tokens: &Tokens,
     view: gpui_kit::WeakEntity<SessionView>,
 ) -> AnyElement {
-    let t = *t;
+    let tokens = *tokens;
     let marks: Vec<_> = at_paths(text)
         .into_iter()
         .map(|range| {
             (
                 range,
                 HighlightStyle {
-                    color: Some(t.tag_path),
+                    color: Some(tokens.tag_path),
                     ..HighlightStyle::default()
                 },
             )
@@ -219,8 +219,8 @@ fn queued(
         .test_support()
         .items_center()
         .gap(px(10.))
-        .text_color(t.hint)
-        .child(Glyph::Queued.icon(&t))
+        .text_color(tokens.hint)
+        .child(Glyph::Queued.icon(&tokens))
         .child(
             div()
                 .min_w_0()
@@ -235,7 +235,7 @@ fn queued(
                     ("edit-queued", at),
                     Chrome::Edit.icon(),
                     "Edit the queued message",
-                    &t,
+                    &tokens,
                     move |_, window, cx| {
                         let _ = edit_view.update(cx, |session_view, cx| {
                             session_view.edit_queued(at, window, cx);
@@ -246,7 +246,7 @@ fn queued(
                     ("remove-queued", at),
                     Chrome::Dismiss.icon(),
                     "Remove the queued message",
-                    &t,
+                    &tokens,
                     move |_, _, cx| {
                         let _ = remove_view
                             .update(cx, |session_view, cx| session_view.remove_queued(at, cx));

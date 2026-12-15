@@ -279,14 +279,17 @@ pub(super) struct Change {
 /// A row measured again keeps the reader's place in it; a row replaced does
 /// not, so the answer of a turn that finishes, its work folding above it and
 /// its footer coming in below it in the same frame, is kept.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn change(old: &[PlanRow], new: &[PlanRow]) -> Change {
-    let prefix = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+    let prefix = old
+        .iter()
+        .zip(new)
+        .take_while(|(old_row, new_row)| old_row == new_row)
+        .count();
     let suffix = old[prefix..]
         .iter()
         .rev()
         .zip(new[prefix..].iter().rev())
-        .take_while(|(a, b)| a == b)
+        .take_while(|(old_row, new_row)| old_row == new_row)
         .count();
     let (old_end, new_end) = (old.len() - suffix, new.len() - suffix);
     // Where each place of the new middle is; the saved-session notice can

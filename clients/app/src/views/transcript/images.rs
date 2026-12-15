@@ -19,15 +19,14 @@ use crate::theme::{self, Type as _};
 pub(super) const BOX: (f32, f32) = (144., 96.);
 
 /// The thumbnails of turn `turn`'s message, drawn in row `row_index`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn row(
-    p: &RowPaint,
+    paint: &RowPaint,
     row_index: usize,
     turn: usize,
     pictures: &[Picture],
     cx: &mut App,
 ) -> AnyElement {
-    let t = p.t;
+    let tokens = paint.tokens;
     h_flex()
         .id(("pictures", row_index))
         .test_support()
@@ -35,7 +34,7 @@ pub(super) fn row(
         .gap(px(8.))
         .mt(px(8.))
         .children(pictures.iter().enumerate().map(|(n, picture)| {
-            let slot = p.pictures.update(cx, |pictures, cx| {
+            let slot = paint.pictures.update(cx, |pictures, cx| {
                 pictures.show(picture, PictureSize::Thumb, cx)
             });
             let state = match &slot {
@@ -55,8 +54,8 @@ pub(super) fn row(
                     .flex()
                     .items_center()
                     .justify_center()
-                    .slot(theme::TextRole::Meta, &t)
-                    .text_color(t.hint)
+                    .slot(theme::TextRole::Meta, &tokens)
+                    .text_color(tokens.hint)
                     .child("can't show this image")
                     .into_any_element(),
             };
@@ -71,11 +70,11 @@ pub(super) fn row(
                 .overflow_hidden()
                 .rounded(px(6.))
                 .border_1()
-                .border_color(t.line)
-                .bg(t.surface)
+                .border_color(tokens.line)
+                .bg(tokens.surface)
                 .cursor_pointer()
-                .hover(move |style| style.border_color(t.hint))
-                .on_click(p.open_picture(picture.clone()))
+                .hover(move |style| style.border_color(tokens.hint))
+                .on_click(paint.open_picture(picture.clone()))
                 .child(inside)
                 .into_any_element()
         }))

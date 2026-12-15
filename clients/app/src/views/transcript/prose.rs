@@ -39,39 +39,38 @@ pub(super) struct Linked {
 }
 
 /// The answer, as Markdown.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn answer(
-    p: &RowPaint,
+    paint: &RowPaint,
     row_index: usize,
     turn: usize,
     at: usize,
     linked: &Linked,
 ) -> AnyElement {
-    let view = p.view.clone();
+    let view = paint.view.clone();
     let paths = linked.paths.clone();
     let group: SharedString = format!("answer-{row_index}").into();
     // What the model wrote, not the text with the app's links in it.
-    let said = match &*p.frame.turns[turn].blocks[at].block {
+    let said = match &*paint.frame.turns[turn].blocks[at].block {
         Block::Text { text } => text.clone(),
         _ => String::new(),
     };
-    let copier = p.copier();
-    let corner = (copier.clone(), group.clone(), p.sans.clone());
+    let copier = paint.copier();
+    let corner = (copier.clone(), group.clone(), paint.sans.clone());
     h_flex()
         .id(("answer", row_index))
         .test_support()
         .group(group.clone())
         .items_end()
         .gap(px(8.))
-        .slot(TextRole::Body, &p.t)
-        .text_color(p.t.text)
+        .slot(TextRole::Body, &paint.tokens)
+        .text_color(paint.tokens.text)
         .child(
             div().flex_1().min_w_0().child(
                 TextView::markdown(
                     SharedString::from(format!("answer-{turn}-{at}")),
                     linked.text.clone(),
                 )
-                .style(p.text_style.clone())
+                .style(paint.text_style.clone())
                 .selectable(true)
                 .code_block_actions(move |code, _, _| {
                     code_corner(&corner.0, &corner.1, &corner.2, turn, at, code)
@@ -122,8 +121,8 @@ fn code_corner(
         .relative()
         .items_center()
         .min_h(px(20.))
-        .sans(TextRole::Meta, &copier.t, sans.clone())
-        .text_color(copier.t.muted)
+        .sans(TextRole::Meta, &copier.tokens, sans.clone())
+        .text_color(copier.tokens.muted)
         .children(
             code.lang()
                 .filter(|lang| !lang.is_empty())
@@ -218,13 +217,15 @@ fn linkify_line(
 
 /// The file a code span names, if it names one that exists: a path, with
 /// or without the `:line` an editor shows after it.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn file_in<'a>(span: &'a str, workspace: &Path, known: &mut HashSet<String>) -> Option<&'a str> {
-    if span.is_empty() || span.len() > 240 || span.chars().any(|c| c.is_whitespace() || c == ')') {
+    if span.is_empty() || span.len() > 240 || span.chars().any(|ch| ch.is_whitespace() || ch == ')')
+    {
         return None;
     }
     let path = match span.rsplit_once(':') {
-        Some((path, line)) if !line.is_empty() && line.chars().all(|c| c.is_ascii_digit()) => path,
+        Some((path, line)) if !line.is_empty() && line.chars().all(|ch| ch.is_ascii_digit()) => {
+            path
+        }
         _ => span,
     };
     let looks_like_a_file = path.contains('/')
@@ -244,21 +245,20 @@ fn file_in<'a>(span: &'a str, workspace: &Path, known: &mut HashSet<String>) -> 
 
 /// The turn's footer: `24.8s · 6.1k in · 412 out`, and for the last turn
 /// `· 2 files changed` when the session's tools wrote any.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn footer(
-    p: &RowPaint,
+    paint: &RowPaint,
     row_index: usize,
     in_tok: u32,
     out_tok: u32,
     elapsed_ms: u64,
     changed: usize,
 ) -> AnyElement {
-    let t = p.t;
+    let tokens = paint.tokens;
     h_flex()
         .id(("footer", row_index))
         .test_support()
-        .code(TextRole::Meta, &t, p.mono.clone())
-        .text_color(t.hint)
+        .code(TextRole::Meta, &tokens, paint.mono.clone())
+        .text_color(tokens.hint)
         .child(present::footer(
             elapsed_ms,
             u64::from(in_tok),
@@ -271,11 +271,11 @@ pub(super) fn footer(
                     .test_support()
                     .aria_label("Review the changes")
                     .cursor_pointer()
-                    .text_color(t.muted)
+                    .text_color(tokens.muted)
                     .underline()
-                    .text_decoration_color(t.hint)
-                    .hover(move |link| link.text_color(t.text))
-                    .on_click(p.open_changes())
+                    .text_decoration_color(tokens.hint)
+                    .hover(move |link| link.text_color(tokens.text))
+                    .on_click(paint.open_changes())
                     .child(files_changed(changed)),
             )
         })
@@ -288,38 +288,36 @@ pub(super) fn files_changed(count: usize) -> String {
 }
 
 /// A line in `colour` after its icon (§9.9).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn notice(glyph: Glyph, t: &Tokens, words: String, row_index: usize) -> AnyElement {
+pub(super) fn notice(glyph: Glyph, tokens: &Tokens, words: String, row_index: usize) -> AnyElement {
     h_flex()
         .id(("notice", row_index))
         .test_support()
         .items_start()
         .gap(px(8.))
-        .slot(TextRole::Ui, t)
-        .text_color(glyph.paint(t))
-        .child(div().flex_none().pt(px(2.)).child(glyph.icon(t)))
+        .slot(TextRole::Ui, tokens)
+        .text_color(glyph.paint(tokens))
+        .child(div().flex_none().pt(px(2.)).child(glyph.icon(tokens)))
         .child(div().flex_1().min_w_0().child(words))
         .into_any_element()
 }
 
 /// A problem block (§9.10): its icon and bold title in its colour, the
 /// cause under it.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn problem(
-    p: &RowPaint,
+    paint: &RowPaint,
     row_index: usize,
     failed: bool,
     title: &str,
     cause: &str,
     ways: &'static [Way],
 ) -> AnyElement {
-    let t = p.t;
+    let tokens = paint.tokens;
     let glyph = if failed {
         Glyph::Failed
     } else {
         Glyph::StoppedEarly
     };
-    let colour = glyph.paint(&t);
+    let colour = glyph.paint(&tokens);
     v_flex()
         .id(("problem", row_index))
         .test_support()
@@ -327,18 +325,18 @@ pub(super) fn problem(
         .child(
             h_flex()
                 .gap(px(8.))
-                .child(glyph.icon(&t))
+                .child(glyph.icon(&tokens))
                 .child(div().strong().text_color(colour).child(title.to_string())),
         )
         .child(
             div()
                 .pl(px(22.))
-                .slot(TextRole::Ui, &t)
-                .text_color(t.muted)
+                .slot(TextRole::Ui, &tokens)
+                .text_color(tokens.muted)
                 .child(cause.to_string()),
         )
         .when(!ways.is_empty(), |block| {
-            block.child(super::cards::problem::bar(p, row_index, ways))
+            block.child(super::cards::problem::bar(paint, row_index, ways))
         })
         .into_any_element()
 }
@@ -346,22 +344,21 @@ pub(super) fn problem(
 /// A non-text block, drawn: a notice, a problem, the footer, a stop. A
 /// problem that is the conversation's latest and nothing runs after it
 /// carries the buttons of its ways forward (`latest`).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn aside(
-    p: &RowPaint,
+    paint: &RowPaint,
     row_index: usize,
     block: &Block,
     last_turn: bool,
     latest: bool,
 ) -> Option<AnyElement> {
-    let t = p.t;
+    let tokens = paint.tokens;
     Some(match block {
-        Block::System { text } => notice(Glyph::Notice, &t, text.clone(), row_index),
+        Block::System { text } => notice(Glyph::Notice, &tokens, text.clone(), row_index),
         Block::RejectedDraft {
             capability, reason, ..
         } => notice(
             Glyph::Retried,
-            &t,
+            &tokens,
             format!(
                 "{capability} rejected this draft: {}",
                 agent::first_line(reason)
@@ -376,23 +373,23 @@ pub(super) fn aside(
             elapsed_ms,
             ..
         } => footer(
-            p,
+            paint,
             row_index,
             *in_tok,
             *out_tok,
             *elapsed_ms,
-            if last_turn { p.files_changed } else { 0 },
+            if last_turn { paint.files_changed } else { 0 },
         ),
         Block::Cancelled { elapsed_ms } => notice(
             Glyph::StoppedByYou,
-            &t,
+            &tokens,
             present::stopped_by_you(*elapsed_ms),
             row_index,
         ),
         Block::Incomplete { ending } => {
             let which = TurnProblem::incomplete(ending);
             problem(
-                p,
+                paint,
                 row_index,
                 false,
                 which.title(),
@@ -403,7 +400,7 @@ pub(super) fn aside(
         Block::Failed { failure, message } => {
             let which = TurnProblem::of_failure(*failure);
             problem(
-                p,
+                paint,
                 row_index,
                 true,
                 which.title(),
@@ -413,7 +410,7 @@ pub(super) fn aside(
         }
         // The TUI's words for it (`turn/render/problem.rs`).
         Block::AgentGone => problem(
-            p,
+            paint,
             row_index,
             true,
             TurnProblem::AgentGone.title(),
@@ -421,7 +418,7 @@ pub(super) fn aside(
             &[],
         ),
         Block::Error { text } => problem(
-            p,
+            paint,
             row_index,
             true,
             agent::first_line(text),

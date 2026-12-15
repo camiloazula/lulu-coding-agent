@@ -19,14 +19,13 @@ use crate::icons::Glyph;
 use crate::theme::{TextRole, Tokens, Type as _};
 use crate::views::{SessionView, StepKey};
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn card(
     runs: &Runs,
-    t: &Tokens,
+    tokens: &Tokens,
     mono: &SharedString,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
-    let t = *t;
+    let tokens = *tokens;
     let output = runs
         .asking()
         .last()
@@ -37,8 +36,8 @@ pub(super) fn card(
         v_flex()
             .id("shell-output")
             .test_support()
-            .code(TextRole::Ui, &t, mono.clone())
-            .text_color(t.hint)
+            .code(TextRole::Ui, &tokens, mono.clone())
+            .text_color(tokens.hint)
             .children(
                 shown
                     .more
@@ -59,12 +58,12 @@ pub(super) fn card(
         .aria_label("Shell")
         .px(px(14.))
         .py(px(12.))
-        .bg(t.surface)
+        .bg(tokens.surface)
         .border_1()
-        .border_color(t.line)
+        .border_color(tokens.line)
         .rounded(px(10.))
-        .slot(TextRole::Ui, &t)
-        .text_color(t.text)
+        .slot(TextRole::Ui, &tokens)
+        .text_color(tokens.text)
         .child(
             h_flex()
                 .items_baseline()
@@ -73,8 +72,8 @@ pub(super) fn card(
                 .child(div().strong().child("Shell"))
                 .child(
                     div()
-                        .slot(TextRole::Meta, &t)
-                        .text_color(t.hint)
+                        .slot(TextRole::Meta, &tokens)
+                        .text_color(tokens.hint)
                         .child(GOES_WITH),
                 ),
         )
@@ -82,7 +81,7 @@ pub(super) fn card(
             runs.asking()
                 .iter()
                 .enumerate()
-                .map(|(at, run)| row(at, run, &t, mono, cx)),
+                .map(|(at, run)| row(at, run, &tokens, mono, cx)),
         )
         .children(output)
         .child(
@@ -92,14 +91,14 @@ pub(super) fn card(
                     "save-shell",
                     "Save into the conversation",
                     true,
-                    &t,
+                    &tokens,
                     cx.listener(|session_view, _, _, cx| session_view.save_shell(cx)),
                 ))
                 .child(pill(
                     "skip-shell",
                     "Skip",
                     false,
-                    &t,
+                    &tokens,
                     cx.listener(|session_view, _, _, cx| session_view.skip_shell(cx)),
                 )),
         )
@@ -107,15 +106,14 @@ pub(super) fn card(
 }
 
 /// One run: its icon, the command, and how much it printed.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn row(
     at: usize,
     run: &ShellRun,
-    t: &Tokens,
+    tokens: &Tokens,
     mono: &SharedString,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
-    let t = *t;
+    let tokens = *tokens;
     let glyph = if run.failed() {
         Glyph::Failed
     } else {
@@ -128,21 +126,21 @@ fn row(
         .aria_label(run.command().to_string())
         .aria_value(run.size())
         .gap(px(10.))
-        .code(TextRole::Ui, &t, mono.clone())
-        .child(glyph.icon(&t))
+        .code(TextRole::Ui, &tokens, mono.clone())
+        .child(glyph.icon(&tokens))
         .child(
             div()
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .text_color(t.muted)
+                .text_color(tokens.muted)
                 .child(run.command().replace('\n', " ")),
         )
         .child(
             h_flex()
                 .flex_none()
                 .gap(px(4.))
-                .text_color(t.hint)
+                .text_color(tokens.hint)
                 .child(run.size())
                 .child(present::FACT_SEPARATOR.trim().to_string())
                 // The pane opens the run's step once its row is in the
@@ -153,7 +151,7 @@ fn row(
                         .test_support()
                         .cursor_pointer()
                         .aria_label("Open the run in the pane")
-                        .hover(move |link| link.text_color(t.text))
+                        .hover(move |link| link.text_color(tokens.text))
                         .on_click({
                             // The run's own step: its id is no other step's.
                             let id = run.block.call_id().unwrap_or_default().to_string();

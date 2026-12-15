@@ -27,15 +27,14 @@ const MESSAGE_MAX_LINES: usize = 6;
 /// The finished turn's work as one row: `▸`, then `N steps · +A −D · time` in
 /// `muted`, `▾` once opened. A click shows or hides the rows of the work in
 /// place, behind a 1 px `line` rule.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn work_row(
-    p: &RowPaint,
+    paint: &RowPaint,
     row_index: usize,
     at: usize,
     turn: &FrameTurn,
     open: bool,
 ) -> AnyElement {
-    let t = p.t;
+    let tokens = paint.tokens;
     let meta = work_meta(turn);
     let present::WorkFacts { steps, lines, time } = work_facts(turn);
     // A separator stands between two facts, never before the first.
@@ -63,24 +62,24 @@ pub(super) fn work_row(
                 .px(px(8.))
                 .py(px(3.))
                 .rounded(px(4.))
-                .slot(TextRole::Ui, &p.t)
-                .text_color(t.muted)
-                .hover(move |row| row.bg(t.raised).text_color(t.text))
-                .on_click(p.act(move |state| state.toggle_turn(at)))
+                .slot(TextRole::Ui, &paint.tokens)
+                .text_color(tokens.muted)
+                .hover(move |row| row.bg(tokens.raised).text_color(tokens.text))
+                .on_click(paint.act(move |state| state.toggle_turn(at)))
                 .child(
                     div()
                         .w(px(14.))
                         .flex_none()
-                        .child(Glyph::fold(open).icon(&t)),
+                        .child(Glyph::fold(open).icon(&tokens)),
                 )
                 .child(
                     h_flex()
                         .child(steps.unwrap_or_default())
                         .when_some(lines, |row, (added, removed)| {
                             separator(row)
-                                .child(div().text_color(t.ok).child(format!("+{added}")))
+                                .child(div().text_color(tokens.ok).child(format!("+{added}")))
                                 .child(" ")
-                                .child(div().text_color(t.err).child(format!("−{removed}")))
+                                .child(div().text_color(tokens.err).child(format!("−{removed}")))
                         })
                         .when_some(time, |row, time| separator(row).child(time)),
                 ),
@@ -131,9 +130,8 @@ pub(super) fn shown(text: &str, whole: bool) -> (&str, usize) {
 /// message shows its first lines and `… N more lines` (a click shows it
 /// whole); the images it carried are thumbnails under the words (`images`).
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn user_bubble(
-    p: &RowPaint,
+    paint: &RowPaint,
     row_index: usize,
     at: usize,
     text: &str,
@@ -142,7 +140,7 @@ pub(super) fn user_bubble(
     pictures: &[Picture],
     cx: &mut App,
 ) -> AnyElement {
-    let t = p.t;
+    let tokens = paint.tokens;
     let (cut, more) = shown(text, whole);
     let mut marks: Vec<(std::ops::Range<usize>, HighlightStyle)> = Vec::new();
     if let Some(len) = verb_len {
@@ -150,7 +148,7 @@ pub(super) fn user_bubble(
         marks.push((
             0..end,
             HighlightStyle {
-                color: Some(t.accent),
+                color: Some(tokens.accent),
                 font_weight: Some(STRONG),
                 ..HighlightStyle::default()
             },
@@ -161,7 +159,7 @@ pub(super) fn user_bubble(
             marks.push((
                 range,
                 HighlightStyle {
-                    color: Some(t.tag_path),
+                    color: Some(tokens.tag_path),
                     ..HighlightStyle::default()
                 },
             ));
@@ -175,13 +173,13 @@ pub(super) fn user_bubble(
         .test_support()
         .flex_shrink(1.)
         .min_w_0()
-        .max_w(px(p.measure * BUBBLE_SHARE))
+        .max_w(px(paint.measure * BUBBLE_SHARE))
         .px(px(14.))
         .py(px(8.))
         .rounded(px(12.))
-        .bg(t.surface)
-        .slot(TextRole::Body, &p.t)
-        .text_color(t.text)
+        .bg(tokens.surface)
+        .slot(TextRole::Body, &paint.tokens)
+        .text_color(tokens.text)
         .child(StyledText::new(words).with_highlights(marks))
         .when(long, |bubble| {
             bubble.child(
@@ -194,10 +192,10 @@ pub(super) fn user_bubble(
                         "Show the whole message"
                     })
                     .cursor_pointer()
-                    .slot(TextRole::Ui, &p.t)
-                    .text_color(t.hint)
-                    .hover(move |row| row.text_color(t.muted))
-                    .on_click(p.act(move |state| state.toggle_message(at)))
+                    .slot(TextRole::Ui, &paint.tokens)
+                    .text_color(tokens.hint)
+                    .hover(move |row| row.text_color(tokens.muted))
+                    .on_click(paint.act(move |state| state.toggle_message(at)))
                     .child(if whole {
                         "Show less".to_string()
                     } else {
@@ -205,7 +203,7 @@ pub(super) fn user_bubble(
                     }),
             )
         })
-        .children((!pictures.is_empty()).then(|| images::row(p, row_index, at, pictures, cx)));
+        .children((!pictures.is_empty()).then(|| images::row(paint, row_index, at, pictures, cx)));
     // The bubble and its copy are one box at the column's right edge, so the
     // pointer over either shows the copy; the room left of the bubble is
     // always free.
@@ -219,7 +217,7 @@ pub(super) fn user_bubble(
                 .group(group.clone())
                 .items_end()
                 .gap(px(6.))
-                .child(div().flex_none().pb(px(6.)).child(p.copier().control(
+                .child(div().flex_none().pb(px(6.)).child(paint.copier().control(
                     group,
                     format!("copy-message-{at}").into(),
                     "Copy your message",
@@ -232,16 +230,15 @@ pub(super) fn user_bubble(
 
 /// The `@path` words of a message, as byte ranges. This is the TUI's
 /// typed-text rule (`tui/typed.rs`) for paths alone.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn at_paths(text: &str) -> Vec<std::ops::Range<usize>> {
     let mut found = Vec::new();
     let mut start = None;
-    for (at, c) in text
+    for (at, ch) in text
         .char_indices()
         .chain(std::iter::once((text.len(), ' ')))
     {
-        match (start, c.is_whitespace()) {
-            (None, false) if c == '@' => start = Some(at),
+        match (start, ch.is_whitespace()) {
+            (None, false) if ch == '@' => start = Some(at),
             (None, false) => start = Some(usize::MAX),
             (Some(from), true) => {
                 if from != usize::MAX && at - from > 1 {
@@ -257,7 +254,6 @@ pub(super) fn at_paths(text: &str) -> Vec<std::ops::Range<usize>> {
 
 #[cfg(test)]
 mod tests {
-    #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use super::*;
 
     fn turn(steps: usize, added: usize, removed: usize, ms: Option<u64>) -> FrameTurn {
@@ -300,7 +296,10 @@ mod tests {
     #[test]
     fn the_at_paths_of_a_message_are_found_by_their_bytes() {
         let text = "the card should say @clients/cli/src/tui/shell.rs esc skip @ alone @a.rs";
-        let found: Vec<&str> = at_paths(text).iter().map(|r| &text[r.clone()]).collect();
+        let found: Vec<&str> = at_paths(text)
+            .iter()
+            .map(|range| &text[range.clone()])
+            .collect();
         assert_eq!(found, ["@clients/cli/src/tui/shell.rs", "@a.rs"]);
         assert!(at_paths("no tags here").is_empty());
     }
