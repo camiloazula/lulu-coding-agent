@@ -241,6 +241,14 @@ impl Lifecycle for McpCapability {
 }
 
 impl McpCapability {
+    /// A new capability, shared: the frontends keep it to reach its servers
+    /// (their status, a test of one) through the same instance the bundle
+    /// loads. [`crate::register`] gives it as a `dyn Capability`.
+    #[must_use]
+    pub fn shared() -> Arc<Self> {
+        Arc::new(Self::default())
+    }
+
     /// The seven `mcp_*` management tools as they stand with a server
     /// configured (`true`) or with none (`false`); [`Capability::tools`] calls
     /// it with the state it holds. It is public so that a test of every

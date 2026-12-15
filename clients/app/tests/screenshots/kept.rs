@@ -83,7 +83,7 @@ pub(crate) fn what_was_left_comes_back(context: impl Fn() -> HeadlessAppContext)
         ));
         let fleet = lulu_app::fleet::Fleet::new(
             Arc::clone(&memory),
-            capability_mcp::register(),
+            capability_mcp::McpCapability::shared(),
             Arc::clone(&saver),
             agent::StorageDirs::at(home.path()),
             &folder,

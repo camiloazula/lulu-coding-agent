@@ -161,7 +161,7 @@ impl Fx {
             plugins: Arc::new(
                 PluginsCapability::with_storage(StorageDirs::at(home.path())).without_sandbox(),
             ),
-            mcp: capability_mcp::register(),
+            mcp: McpCapability::shared(),
             home,
             workspace: TempDir::new_in(env!("CARGO_TARGET_TMPDIR")).unwrap(),
         }

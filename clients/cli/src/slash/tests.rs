@@ -50,7 +50,7 @@ async fn app_with_sessions(
         vec![],
         Arc::from([]),
         crate::app::CapabilityHandles::new(
-            capability_mcp::register(),
+            capability_mcp::McpCapability::shared(),
             memory.clone(),
             Arc::default(),
         ),

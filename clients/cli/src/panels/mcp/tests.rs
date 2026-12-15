@@ -88,7 +88,7 @@ fn open_gateway() -> (McpSheet, Arc<Config>, Arc<Config>) {
     let cfg = Arc::new(gateway_config());
     let mut global = Arc::clone(&cfg);
     let mut session = Arc::clone(&cfg);
-    let mut sheet = McpSheet::new(capability_mcp::register(), &cfg);
+    let mut sheet = McpSheet::new(capability_mcp::McpCapability::shared(), &cfg);
     sheet.sheet_mut().set_focus("server:gateway");
     key(&mut sheet, &mut session, &mut global, KeyCode::Enter);
     (sheet, session, global)
@@ -255,7 +255,7 @@ fn keyed_config() -> Config {
 fn keyed_sheet(cfg: &Config) -> (McpSheet, KeyBook, Arc<agent::credentials::MemoryStore>) {
     let store = Arc::new(agent::credentials::MemoryStore::new());
     let book = KeyBook::inline(store.clone());
-    let sheet = McpSheet::new(capability_mcp::register(), cfg).with_keys(
+    let sheet = McpSheet::new(capability_mcp::McpCapability::shared(), cfg).with_keys(
         book.clone(),
         vec![tavily_secrets()],
         cfg,
@@ -338,7 +338,7 @@ fn a_plugin_servers_key_under_env_is_allowed_from_its_form() {
     }
     let cfg = keyed_config();
     let book = KeyBook::inline(Arc::new(KeyringOff));
-    let mut sheet = McpSheet::new(capability_mcp::register(), &cfg).with_keys(
+    let mut sheet = McpSheet::new(capability_mcp::McpCapability::shared(), &cfg).with_keys(
         book,
         vec![tavily_secrets()],
         &cfg,
@@ -481,7 +481,7 @@ fn labels(sheet: &McpSheet) -> Vec<(String, String)> {
 fn a_plugins_main_server_is_listed_by_the_plugins_name() {
     let cfg = Config::default();
     let book = KeyBook::inline(Arc::new(agent::credentials::MemoryStore::new()));
-    let mut sheet = McpSheet::new(capability_mcp::register(), &cfg).with_keys(
+    let mut sheet = McpSheet::new(capability_mcp::McpCapability::shared(), &cfg).with_keys(
         book,
         vec![
             secrets_of("lulu-exa", "lulu-exa"),
@@ -531,7 +531,7 @@ fn a_users_server_of_a_plugins_name_displaces_its_main_server_in_the_list() {
         },
     );
     let book = KeyBook::inline(Arc::new(agent::credentials::MemoryStore::new()));
-    let sheet = McpSheet::new(capability_mcp::register(), &cfg).with_keys(
+    let sheet = McpSheet::new(capability_mcp::McpCapability::shared(), &cfg).with_keys(
         book,
         vec![secrets_of("lulu-exa", "lulu-exa")],
         &cfg,

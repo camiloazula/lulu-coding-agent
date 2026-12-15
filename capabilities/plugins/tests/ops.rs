@@ -129,7 +129,7 @@ impl Fx {
                 PluginsCapability::with_storage(StorageDirs::at(lulu_home())).without_sandbox(),
             ),
             skills: Arc::new(SkillsCapability::default()),
-            mcp: capability_mcp::register(),
+            mcp: McpCapability::shared(),
             io: Arc::new(io),
             workspace,
         }

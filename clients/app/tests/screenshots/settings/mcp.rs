@@ -99,7 +99,7 @@ pub(crate) fn a_failed_server_is_marked_and_its_form_shows_and_tests_it(
     let dir = tempfile::tempdir().unwrap();
     let storage = agent::StorageDirs::at(dir.path());
     let memory = Arc::new(capability_memory::MemoryCapability::in_storage(&storage));
-    let mcp = capability_mcp::register();
+    let mcp = capability_mcp::McpCapability::shared();
     let shared: [Arc<dyn agent::capabilities_core::Capability>; 2] = [memory, mcp.clone()];
     let registry = Arc::new(lulu_sdk::capabilities::registry(shared));
     let (mut backend, saver) = backend(&board_config(), dir.path());

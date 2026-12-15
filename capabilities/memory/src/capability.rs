@@ -80,6 +80,15 @@ impl MemoryCapability {
         Self::with_file_backend(storage.sessions())
     }
 
+    /// The capability with Lulu's defaults, transcripts in
+    /// `~/.lulu/sessions`, shared: the frontends keep it to reach the same
+    /// handle the bundle exposes. [`crate::register`] gives it as a
+    /// `dyn Capability`.
+    #[must_use]
+    pub fn shared_in_lulu_home() -> Arc<Self> {
+        Arc::new(Self::in_storage(&config::StorageDirs::lulu_home()))
+    }
+
     fn placed(kind: BackendKind, placement: Placement) -> Self {
         Self {
             inner: Arc::new(MemoryInner {

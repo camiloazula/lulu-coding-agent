@@ -465,7 +465,7 @@ pub(crate) fn the_text_size_keys_work_without_a_sheet(mut cx: HeadlessAppContext
     ));
     let fleet = lulu_app::fleet::Fleet::new(
         Arc::clone(&memory),
-        capability_mcp::register(),
+        capability_mcp::McpCapability::shared(),
         Arc::clone(&saver),
         agent::StorageDirs::at(home.path()),
         &folder,

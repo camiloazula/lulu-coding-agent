@@ -63,7 +63,7 @@ pub(crate) fn empty_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     ));
     let fleet = lulu_app::fleet::Fleet::new(
         memory_capability,
-        capability_mcp::register(),
+        capability_mcp::McpCapability::shared(),
         Arc::clone(&saver),
         agent::StorageDirs::at(store.path()),
         &lulu,

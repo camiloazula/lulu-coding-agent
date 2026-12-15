@@ -52,7 +52,7 @@ async fn title_names_the_session_the_list_then_shows() {
         vec![],
         Arc::from([]),
         crate::app::CapabilityHandles::new(
-            capability_mcp::register(),
+            capability_mcp::McpCapability::shared(),
             memory.clone(),
             Arc::default(),
         ),
@@ -293,7 +293,7 @@ async fn session_subcommands_are_case_insensitive_like_acp() {
         vec![],
         Arc::from([]),
         crate::app::CapabilityHandles::new(
-            capability_mcp::register(),
+            capability_mcp::McpCapability::shared(),
             Arc::new(capability_memory::FileMemory::at(home.path().to_path_buf())),
             Arc::default(),
         ),

@@ -386,7 +386,7 @@ pub(crate) fn with_registry(cfg: &Config, dir: &Path) -> (Backend, Arc<Saver>) {
     use agent::capabilities_core::Capability;
     let storage = agent::StorageDirs::at(dir);
     let memory = Arc::new(capability_memory::MemoryCapability::in_storage(&storage));
-    let mcp = capability_mcp::register();
+    let mcp = capability_mcp::McpCapability::shared();
     let shared: [Arc<dyn Capability>; 2] = [memory, mcp.clone()];
     registry_backend(cfg, dir, lulu_sdk::capabilities::registry(shared), mcp)
 }
@@ -417,7 +417,7 @@ fn with_sample_registry(cfg: &Config, dir: &Path) -> (Backend, Arc<Saver>) {
     use agent::capabilities_core::Capability;
     let storage = agent::StorageDirs::at(dir);
     let memory = Arc::new(capability_memory::MemoryCapability::in_storage(&storage));
-    let mcp = capability_mcp::register();
+    let mcp = capability_mcp::McpCapability::shared();
     let shared: [Arc<dyn Capability>; 2] = [memory, mcp.clone()];
     let registry = lulu_sdk::capabilities::registry(shared);
     registry.register(|_| Arc::new(Sample));

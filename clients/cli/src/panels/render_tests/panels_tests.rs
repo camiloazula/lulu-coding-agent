@@ -279,7 +279,7 @@ fn with_no_color_only_a_live_edit_shows_the_tail_of_a_long_value() {
 #[test]
 fn the_mcp_panel_lists_servers_or_says_there_are_none() {
     let cfg = Config::default();
-    let panel = McpSheet::new(capability_mcp::register(), &cfg);
+    let panel = McpSheet::new(capability_mcp::McpCapability::shared(), &cfg);
     let height = panel.sheet().height();
     let lines = draw_sized(100, height, |frame, area| {
         panel.sheet().render(frame, area, true);

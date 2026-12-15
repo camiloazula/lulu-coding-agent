@@ -163,7 +163,7 @@ fn two_commands() -> KeysSheet {
 /// installed, the web search section says so.
 fn integrations() -> crate::panels::integrations::IntegrationsSheet {
     crate::panels::integrations::IntegrationsSheet::new(
-        capability_mcp::register(),
+        capability_mcp::McpCapability::shared(),
         Arc::new(crate::registration::capability_registry(
             capability_memory::register(),
             capability_mcp::register(),

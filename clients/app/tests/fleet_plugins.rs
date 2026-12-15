@@ -257,7 +257,7 @@ fn rebuilding_one_session_leaves_the_others_plugin_server_and_proxy_alone() {
     ));
     let fleet = Fleet::new(
         Arc::new(capability_memory::MemoryCapability::in_storage(&storage)),
-        capability_mcp::register(),
+        capability_mcp::McpCapability::shared(),
         saver,
         storage,
         &folder,

@@ -84,7 +84,7 @@ pub(super) fn env_in(home: &Path) -> Env {
     ));
     let fleet = Fleet::new(
         Arc::clone(&memory),
-        capability_mcp::register(),
+        capability_mcp::McpCapability::shared(),
         Arc::clone(&saver),
         agent::StorageDirs::at(home),
         home,
