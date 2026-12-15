@@ -72,3 +72,23 @@ fn finds_the_names_that_say_nothing() {
     let test_file = "fn handle() {}\nstruct JobInfo;\n";
     assert!(found("vague-name", &[("p/src/utils/tests.rs", test_file)]).is_empty());
 }
+
+#[test]
+fn finds_the_short_forms_but_not_another_crates_name() {
+    let source = "struct Paint { cap: usize }\n\
+                  fn draw(ws: &View) { let msg = 1; ws.go(msg); }\n\
+                  fn close() { let _ = items.iter().map(|cmd| cmd.len()); }\n\
+                  macro_rules! planted { () => { let req = 1; }; }\n";
+    assert_eq!(
+        found("short-name", &[("p/src/a.rs", source)]),
+        one("p/src/a.rs", 8)
+    );
+    // A field read after `.`, a name after `::`, a longer word and a string
+    // are not counted; a test file is.
+    let near = "fn f(&self) { let _ = self.cap + other::cap + caps_left + wsx; let _ = \"ws\"; }\n";
+    assert!(found("short-name", &[("p/src/a.rs", near)]).is_empty());
+    assert_eq!(
+        found("short-name", &[("p/src/tests.rs", "fn f(ws: u8) {}")]),
+        one("p/src/tests.rs", 1)
+    );
+}

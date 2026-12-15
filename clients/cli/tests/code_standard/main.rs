@@ -25,6 +25,7 @@
 //! | `wide-module`: a module with more than 20 child modules (`mod x;` and `mod x { }` at the top of its file, but a `#[cfg(test)]` one) | file | child modules |
 //! | `sibling-names`: two child modules of one module whose names are one word: one is the other with an `s`, or both are in one group of `names::SYNONYMS` | `folder::a+b` | 1 |
 //! | `vague-name`: a name that says nothing (`names.rs`): the file's module named in `VAGUE_MODULES` (`utils.rs`), and an inline one; a type ending in a word of `VAGUE_TYPE_ENDS` (`JobInfo`) or named `Base`; a function in `VAGUE_FUNCTIONS`, beginning `handle_` or `do_`, or ending `_inner`, `_impl`, `_helper` or `_2`; also in a function body, but not in a macro's | file | names |
+//! | `short-name`: an identifier that is one of `names::SHORT_FORMS` (`ws`, `cap`, `fx`), but after `.` (a field or method) or `::` (a path); tests and macro bodies included | file | uses |
 //! | `expect-<lint>`: a limit silenced with an `expect` or `allow` (also inside `cfg_attr`) | file | lints |
 //!
 //! `foreign-impl`, `duplicate-*`, `string-error`, `raw-key`,
@@ -342,7 +343,7 @@ fn file_report(file: &SourceFile) -> Result<FileReport, String> {
     };
     report
         .rows
-        .extend(names::rows(&file.path, &syntax, test_file));
+        .extend(names::rows(&file.path, &syntax, &stream, test_file));
     let mut row = |rule: &str, count: usize| {
         if count > 0 {
             report
