@@ -216,7 +216,7 @@ memory's file backend.
 **sheet**: a panel drawn over the screen; in the TUI every open panel is one
 (`ActivePanel`, `clients/cli/src/panels/active.rs`).
 Also used for: the app's popover, `PopoverSheet`
-(`clients/app/src/popover.rs`); the app's Settings or Help page, `ShownSheet`
+(`clients/app/src/popover_rows.rs`); the app's Settings or Help page, `ShownSheet`
 (`clients/app/src/views/shell/sheet.rs`).
 
 **skill**: a guide in `skills/<name>/SKILL.md` the model loads with

@@ -22,8 +22,8 @@ use gpui_kit::{
 use super::popover::Side;
 use super::{settings, Link, SessionView};
 use crate::icons::Chrome;
-use crate::meter::Card;
-use crate::sections::NavSection;
+use crate::nav_sections::NavSection;
+use crate::request_parts::Card;
 use crate::theme::{space, tokens, TextRole, Tokens, Type as _};
 
 /// The card's width.

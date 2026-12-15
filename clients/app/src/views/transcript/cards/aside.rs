@@ -12,7 +12,7 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
 };
 
-use super::button::pill;
+use super::card_button::pill;
 use crate::icons::Glyph;
 use crate::theme::{text_view_style, TextRole, Tokens, Type as _};
 use crate::views::SessionView;

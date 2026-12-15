@@ -21,7 +21,7 @@ use super::index::setting_element;
 use super::kit::{self, ButtonPurpose, Tone};
 use super::{SettingsSheet, Show};
 use crate::icons::Glyph;
-use crate::sections::NavSection;
+use crate::nav_sections::NavSection;
 use crate::theme::{TextRole, Tokens, Type as _};
 
 /// What the integration pages keep between draws.

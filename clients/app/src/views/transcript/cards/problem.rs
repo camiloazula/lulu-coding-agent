@@ -10,7 +10,7 @@ use gpui_kit::{px, AnyElement, IntoElement as _, ParentElement as _, Styled as _
 
 use super::super::frame::TranscriptFrame;
 use super::super::RowPaint;
-use super::button::pill;
+use super::card_button::pill;
 
 /// The problem a block is, if it is one a turn ends in.
 pub(in crate::views) fn problem_of(block: &Block) -> Option<TurnProblem> {

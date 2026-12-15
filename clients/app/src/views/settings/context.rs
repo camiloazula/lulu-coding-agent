@@ -36,7 +36,7 @@ use gpui_kit::{
 use super::index::FrontSession as Known;
 use super::kit::{self, ButtonPurpose, Tone};
 use super::SettingsSheet;
-use crate::meter::Card;
+use crate::request_parts::Card;
 use crate::theme::{TextRole, Tokens, Type as _};
 
 /// The compaction capability's name: its row is on this page too.

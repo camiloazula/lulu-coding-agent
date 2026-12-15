@@ -18,9 +18,9 @@ use super::add_menu::{self, Submenu};
 use super::composer::{FactBounds, OpenPopover, TrayFact};
 use super::SessionView;
 use crate::keymap::{Context as KeyContext, BINDINGS, POPOVER_LETTERS};
-use crate::popover::{Answer, PopoverRow, PopoverRowKind, PopoverSheet};
-use crate::popovers;
+use crate::popover_rows::{Answer, PopoverRow, PopoverRowKind, PopoverSheet};
 use crate::theme::{mono, space, tokens, TextRole, Tokens, Type as _};
+use crate::tray_popovers;
 
 /// A popover's width.
 const WIDTH: f32 = 540.;
@@ -898,15 +898,15 @@ fn search_field(sheet: &PopoverSheet, t: &Tokens) -> impl IntoElement {
 /// Commands, Skills and Plugins sections' own, in the row's colour.
 fn add_icon(id: &str, paint: crate::theme::Colour) -> Option<gpui_kit::component::Icon> {
     use crate::icons::{Chrome, PageIcon};
-    use crate::sections::NavSection;
+    use crate::nav_sections::NavSection;
     match id {
-        popovers::ADD_FILES => Some(Chrome::Attach.painted(paint)),
-        popovers::ADD_FOLDER => Some(Chrome::Folder.painted(paint)),
-        popovers::ADD_COMMANDS => {
-            Some(PageIcon::Help(crate::help::HelpSection::Commands).painted(paint))
+        tray_popovers::ADD_FILES => Some(Chrome::Attach.painted(paint)),
+        tray_popovers::ADD_FOLDER => Some(Chrome::Folder.painted(paint)),
+        tray_popovers::ADD_COMMANDS => {
+            Some(PageIcon::Help(crate::help_sections::HelpSection::Commands).painted(paint))
         }
-        popovers::ADD_SKILLS => Some(PageIcon::Settings(NavSection::Skills).painted(paint)),
-        popovers::ADD_PLUGINS => Some(PageIcon::Settings(NavSection::Plugins).painted(paint)),
+        tray_popovers::ADD_SKILLS => Some(PageIcon::Settings(NavSection::Skills).painted(paint)),
+        tray_popovers::ADD_PLUGINS => Some(PageIcon::Settings(NavSection::Plugins).painted(paint)),
         _ => None,
     }
 }
@@ -997,17 +997,18 @@ fn menu_item(
         None if link => Some(crate::icons::Chrome::Settings.painted(t.hint)),
         _ => None,
     };
-    let tip: SharedString = if row.id == popovers::NO_PLUGINS || row.id == popovers::NO_SKILLS {
-        SharedString::default()
-    } else if locked && row.describe.is_empty() {
-        "locked".into()
-    } else if reason {
-        row.value.clone().into()
-    } else if which == Some(TrayFact::Provider) && !row.failing {
-        SharedString::default()
-    } else {
-        row.describe.clone().into()
-    };
+    let tip: SharedString =
+        if row.id == tray_popovers::NO_PLUGINS || row.id == tray_popovers::NO_SKILLS {
+            SharedString::default()
+        } else if locked && row.describe.is_empty() {
+            "locked".into()
+        } else if reason {
+            row.value.clone().into()
+        } else if which == Some(TrayFact::Provider) && !row.failing {
+            SharedString::default()
+        } else {
+            row.describe.clone().into()
+        };
     let raised = t.raised;
     // A row of the Add menu that opens a submenu, and whether that one is up.
     let opens = add.then(|| Submenu::of_row(&row.id)).flatten();
@@ -1096,7 +1097,7 @@ fn menu_item(
         // The workspace menu: the branch in mono, then the tick's place, kept
         // by the rows that have none so the branches line up.
         .when(workspace && !row.value.is_empty(), |el| {
-            let branch = row.id != popovers::OPEN_FOLDER;
+            let branch = row.id != tray_popovers::OPEN_FOLDER;
             el.child(
                 div()
                     .flex_none()

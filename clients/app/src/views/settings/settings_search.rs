@@ -1,6 +1,6 @@
 //! The Settings sheet's search (`app.md` §10): a field at the head of the
 //! section list that matches every row the pages draw (`super::index`) with
-//! the palette's rules (`crate::palette::find_settings`). With text in it the
+//! the palette's rules (`crate::palette_entries::find_settings`). With text in it the
 //! section list gives way to the rows found, grouped by section; `↑ ↓` move
 //! over them, scrolling the list to the marked one, and `enter` or a click
 //! takes the sheet to the row (the section, the provider or server, the row
@@ -22,7 +22,7 @@ use gpui_kit::{
 };
 
 use super::{index, SettingsSheet};
-use crate::palette::{find_settings, SettingHit};
+use crate::palette_entries::{find_settings, SettingHit};
 use crate::theme::{TextRole, Tokens, Type as _};
 use crate::views::palette::marked;
 

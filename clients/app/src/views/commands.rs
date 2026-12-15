@@ -14,10 +14,10 @@ use gpui_kit::{App, AppContext as _, Context, Entity, Focusable as _, KeyDownEve
 use super::palette::{Palette, PaletteEvent};
 use super::{help, settings, SessionView, TrayFact};
 use crate::catalog::Catalog;
-use crate::help::HelpSection;
+use crate::help_sections::HelpSection;
 use crate::keymap::{Act, Do};
-use crate::palette::{self as listing, PaletteTarget, SettingValues};
-use crate::sections::{opens_settings, NavSection};
+use crate::nav_sections::{opens_settings, NavSection};
+use crate::palette_entries::{self as listing, PaletteTarget, SettingValues};
 
 /// How long the filter waits after a keystroke before it searches transcripts.
 const SEARCH_PAUSE: Duration = Duration::from_millis(150);

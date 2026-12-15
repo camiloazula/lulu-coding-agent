@@ -11,7 +11,7 @@ use agent::config::{AppearanceSettings, ThemeChoice, ThemePreset};
 use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{ClipboardItem, Entity, HeadlessAppContext, WindowHandle};
-use lulu_app::sections::NavSection;
+use lulu_app::nav_sections::NavSection;
 use lulu_app::settings::Saver;
 use lulu_app::theme::{
     self, derive, presets, space, AppearanceLook, Font, Hex, Refusal, TextRole, TextSize, Tokens,

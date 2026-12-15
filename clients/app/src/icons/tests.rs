@@ -218,10 +218,14 @@ fn a_calls_kind_is_its_tools_identity() {
 /// Every section of both sheets has an icon, in the sheets' order.
 #[test]
 fn every_section_of_both_sheets_has_an_icon() {
-    let sections: Vec<PageIcon> = sections::NavSection::ALL
+    let sections: Vec<PageIcon> = nav_sections::NavSection::ALL
         .into_iter()
         .map(PageIcon::Settings)
-        .chain(help::HelpSection::ALL.into_iter().map(PageIcon::Help))
+        .chain(
+            help_sections::HelpSection::ALL
+                .into_iter()
+                .map(PageIcon::Help),
+        )
         .collect();
     assert_eq!(sections, PageIcon::ALL);
 }

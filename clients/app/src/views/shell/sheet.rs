@@ -25,7 +25,7 @@ use gpui_kit::{
 };
 
 use super::Shell;
-use crate::help::HelpSection;
+use crate::help_sections::HelpSection;
 use crate::icons::Chrome;
 use crate::keymap::{self, Act, Do, TextStep};
 use crate::theme::{self, tokens, TextRole, Tokens, Type as _};

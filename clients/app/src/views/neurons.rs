@@ -1,4 +1,4 @@
-//! The neurons behind an empty session (`app.md` §9.16): [`crate::neurons`]'s
+//! The neurons behind an empty session (`app.md` §9.16): [`crate::neuron_field`]'s
 //! field painted as a ghost under the welcome, in the theme's own colours: the
 //! cells in `muted` over `sunk` (the ground, the sidebar's colour), the light of a signal in `accent` and `glint`.
 //!
@@ -29,8 +29,8 @@ use gpui_kit::{
 };
 
 use super::{empty, SessionView};
-use crate::neurons::{fan, At, NeuronField, DEPTHS, GLOW, PRESENCE, SPEED};
-use crate::theme::neurons::NeuronColours;
+use crate::neuron_field::{fan, At, NeuronField, DEPTHS, GLOW, PRESENCE, SPEED};
+use crate::theme::neuron_colours::NeuronColours;
 use crate::theme::tokens;
 
 /// How long a frame of the field is: thirty a second, enough for light

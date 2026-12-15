@@ -8,7 +8,7 @@
 //! section. About shows the mark, the version and the tagline, and is not
 //! searched.
 //!
-//! What it lists is `crate::help`'s, read from the keymap, the command enum
+//! What it lists is `crate::help_sections`'s, read from the keymap, the command enum
 //! and the started agent's tools; this draws it.
 
 use gpui_kit::component::input::InputState;
@@ -24,7 +24,7 @@ use super::brand;
 use super::keycap::keycap;
 use super::shell::{self, Close, SECTIONS_WIDTH};
 use crate::catalog::Catalog;
-use crate::help::{self, HelpSection};
+use crate::help_sections::{self, HelpSection};
 use crate::icons::PageIcon;
 use crate::platform::Platform;
 use crate::theme::{mono, space, tokens, TextRole, Tokens, Type as _};
@@ -201,7 +201,7 @@ fn row(
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn key_rows(query: &str, t: &Tokens) -> Vec<AnyElement> {
     let mut rows = Vec::new();
-    for (context, keys) in help::key_groups(query) {
+    for (context, keys) in help_sections::key_groups(query) {
         rows.push(heading(context.name(), t).into_any_element());
         for (at, binding) in keys.into_iter().enumerate() {
             rows.push(row(
@@ -219,7 +219,7 @@ fn key_rows(query: &str, t: &Tokens) -> Vec<AnyElement> {
 
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn command_rows(query: &str, t: &Tokens) -> Vec<AnyElement> {
-    help::command_rows(query)
+    help_sections::command_rows(query)
         .into_iter()
         .enumerate()
         .map(|(at, command)| {
@@ -246,7 +246,7 @@ fn tool_rows(
     t: &Tokens,
     family: gpui_kit::SharedString,
 ) -> Vec<AnyElement> {
-    help::tool_rows(&catalog.tools, query)
+    help_sections::tool_rows(&catalog.tools, query)
         .into_iter()
         .enumerate()
         .map(|(at, tool)| {
@@ -289,7 +289,7 @@ fn tool_rows(
 /// the licence line, which opens the third-party notices in the browser.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn about(t: &Tokens) -> AnyElement {
-    let about = help::about();
+    let about = help_sections::about();
     v_flex()
         .id("about")
         .test_support()
@@ -332,7 +332,7 @@ fn licence_line(t: &Tokens) -> AnyElement {
 
 /// Open the notices in the browser.
 fn open_notices() {
-    let url = help::notices_url();
+    let url = help_sections::notices_url();
     if let Some(launch) = Platform::current().open_url(&url) {
         crate::platform::run("the third-party notices", &[launch]);
     }

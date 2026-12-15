@@ -18,9 +18,9 @@ use gpui_kit::{
 use super::column::COLUMN_MARGIN;
 use super::{brand, composer, setup, SessionView, Setup};
 use crate::icons::{Chrome, Glyph};
-use crate::neurons::At;
+use crate::neuron_field::At;
 use crate::starters::Starters;
-use crate::theme::brand::BrandColours;
+use crate::theme::brand_colours::BrandColours;
 use crate::theme::{tokens, TextRole, Tokens, Type as _};
 
 /// How wide the block's composer gets.

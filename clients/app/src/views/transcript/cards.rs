@@ -12,7 +12,7 @@
 //! where a thing is drawn.
 
 mod aside;
-pub(super) mod button;
+pub(super) mod card_button;
 pub(super) mod problem;
 mod question;
 mod run;

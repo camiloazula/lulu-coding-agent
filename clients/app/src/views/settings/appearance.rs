@@ -25,7 +25,7 @@ use super::picker;
 use super::SettingsSheet;
 use crate::icons::Chrome;
 use crate::keymap::TextStep;
-use crate::sections::NavSection;
+use crate::nav_sections::NavSection;
 use crate::settings::Saver;
 use crate::theme::presets::{self, Swatch};
 use crate::theme::{self, AppearanceLook, Colour, Font, Hex, Refusal, TextSize, Tokens, Type as _};

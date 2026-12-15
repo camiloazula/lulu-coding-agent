@@ -20,8 +20,8 @@ mod model_pages;
 mod picker;
 pub mod plugins;
 mod providers;
-mod search;
 mod security;
+mod settings_search;
 pub mod skills;
 
 use std::collections::{HashMap, HashSet};
@@ -47,7 +47,7 @@ use super::shell::{self, Close, SECTIONS_WIDTH};
 use super::{Link, SessionView};
 use crate::bridge::Bridge;
 use crate::icons::PageIcon;
-use crate::sections::{NavGroup, NavSection};
+use crate::nav_sections::{NavGroup, NavSection};
 use crate::settings::Saver;
 use crate::theme::{space, tokens, TextRole, Tokens, Type as _};
 
@@ -343,7 +343,7 @@ pub struct SettingsSheet {
     /// hold (a refusal puts the saved value back; a key typed is cleared).
     force: HashSet<String>,
     /// The search field at the head of the section list.
-    search: search::SettingsSearch,
+    search: settings_search::SettingsSearch,
     /// The page's scroll: a search moves it to bring a setting into view.
     scroll: ScrollHandle,
     /// The row a search took the sheet to, marked until something else is
@@ -381,7 +381,7 @@ impl SettingsSheet {
             fields: HashMap::new(),
             drawn: HashSet::new(),
             force: HashSet::new(),
-            search: search::SettingsSearch::new(window, cx),
+            search: settings_search::SettingsSearch::new(window, cx),
             scroll: ScrollHandle::new(),
             aim: None,
             arrival: None,

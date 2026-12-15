@@ -20,7 +20,7 @@ use crate::catalog::Catalog;
 use crate::directory::SidebarList;
 use crate::keymap::{self, Act};
 use crate::menus;
-use crate::sections::NavSection;
+use crate::nav_sections::NavSection;
 use crate::views::settings::index::Setting;
 use crate::views::settings::Show;
 

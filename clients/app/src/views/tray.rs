@@ -20,7 +20,7 @@ use gpui_kit::{
 use super::composer::{FactBounds, TrayFact};
 use super::SessionView;
 use crate::icons::{self, Chrome, Glyph, PageIcon};
-use crate::sections::NavSection;
+use crate::nav_sections::NavSection;
 use crate::theme::{tokens, TextRole, Tokens, Type as _};
 
 /// The centre column under this width drops the profile from the tray, and

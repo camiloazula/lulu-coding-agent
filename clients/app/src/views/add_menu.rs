@@ -29,9 +29,9 @@ use super::composer::{FactBounds, TrayFact};
 use super::{popover, settings, SessionView};
 use crate::icons::Chrome;
 use crate::platform::{Choose, Choosers};
-use crate::popover::{Answer, PopoverRowKind, PopoverSheet};
-use crate::popovers;
+use crate::popover_rows::{Answer, PopoverRowKind, PopoverSheet};
 use crate::theme::Tokens;
+use crate::tray_popovers;
 
 /// Where the `+` is drawn, in the composer's fact bounds.
 pub(super) const BUTTON: &str = "composer-add";
@@ -61,8 +61,8 @@ impl Submenu {
     #[must_use]
     pub const fn row(self) -> &'static str {
         match self {
-            Self::Skills => popovers::ADD_SKILLS,
-            Self::Plugins => popovers::ADD_PLUGINS,
+            Self::Skills => tray_popovers::ADD_SKILLS,
+            Self::Plugins => tray_popovers::ADD_PLUGINS,
         }
     }
 
@@ -96,11 +96,11 @@ impl Submenu {
 /// The Add menu's rows, each drawn under its own id in the fact bounds: the
 /// pointer finds its row by them.
 pub(super) const ROWS: [&str; 5] = [
-    popovers::ADD_FILES,
-    popovers::ADD_FOLDER,
-    popovers::ADD_COMMANDS,
-    popovers::ADD_SKILLS,
-    popovers::ADD_PLUGINS,
+    tray_popovers::ADD_FILES,
+    tray_popovers::ADD_FOLDER,
+    tray_popovers::ADD_COMMANDS,
+    tray_popovers::ADD_SKILLS,
+    tray_popovers::ADD_PLUGINS,
 ];
 
 /// A submenu that is open: which, its rows, its keyboard and what each switch
@@ -166,9 +166,9 @@ impl SessionView {
     /// A row of the Add menu chosen, the menu closed: what it asks for.
     pub(super) fn add_chosen(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         match id {
-            popovers::ADD_FILES => self.choose_attachments(Choose::Files, window, cx),
-            popovers::ADD_FOLDER => self.choose_attachments(Choose::Folders, window, cx),
-            popovers::ADD_COMMANDS => self.open_slash(window, cx),
+            tray_popovers::ADD_FILES => self.choose_attachments(Choose::Files, window, cx),
+            tray_popovers::ADD_FOLDER => self.choose_attachments(Choose::Folders, window, cx),
+            tray_popovers::ADD_COMMANDS => self.open_slash(window, cx),
             _ => {}
         }
     }
@@ -474,9 +474,9 @@ impl SessionView {
                 let names = entries
                     .iter()
                     .filter(|entry| entry.can_switch)
-                    .map(|entry| (popovers::plugin_id(&entry.dir), entry.name.clone()))
+                    .map(|entry| (tray_popovers::plugin_id(&entry.dir), entry.name.clone()))
                     .collect();
-                (popovers::plugins(&entries), names)
+                (tray_popovers::plugins(&entries), names)
             }
             Submenu::Skills => {
                 let roots = session_skill_roots(&config, &at.folders);
@@ -484,9 +484,9 @@ impl SessionView {
                     capability_skills::sheet::entries(&config, at.profile, &at.folders, &roots);
                 let names = entries
                     .iter()
-                    .map(|entry| (popovers::skill_id(entry), entry.skill.name.clone()))
+                    .map(|entry| (tray_popovers::skill_id(entry), entry.skill.name.clone()))
                     .collect();
-                (popovers::skills(&entries), names)
+                (tray_popovers::skills(&entries), names)
             }
         }
     }

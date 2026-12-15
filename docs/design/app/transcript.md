@@ -299,7 +299,7 @@ Part of [the app design](../app.md).
   rows and clears on `esc` before it closes. The Files dialog shows the
   project in its footer and the current folder in the filter as a muted
   prefix; a file's row shows its size (`FileEntry::len`, read by the walk).
-- **Only open-ended overlays have a filter.** `popover::PopoverSheet` has a
+- **Only open-ended overlays have a filter.** `popover_rows::PopoverSheet` has a
   `filterable` the builder sets (Model), and `views::popover` draws the row
   only for those. On
   the others a letter jumps to the next choosable row whose label starts with

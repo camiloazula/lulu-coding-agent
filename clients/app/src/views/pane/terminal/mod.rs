@@ -17,8 +17,8 @@
 //! `Option` characters, dead keys and an input method's commits come out as
 //! the person typed them.
 
-mod frame;
-mod keys;
+mod grid;
+mod key_bytes;
 mod session;
 
 use std::ops::Range;
@@ -39,7 +39,7 @@ use gpui_kit::{
     TestSupportExt as _, TextAlign, TextRun, UTF16Selection, UnderlineStyle, Window,
 };
 
-use self::frame::{GridSize, TerminalFrame};
+use self::grid::{GridSize, TerminalFrame};
 use self::session::{Session, Start};
 use super::widgets;
 use crate::bridge::{drain_ready, Receiver};
@@ -379,7 +379,7 @@ impl Terminal {
             self.fitted = Some((size, pixels));
         }
         let term = session.term.lock();
-        let frame = frame::frame(&term, ansi, focused && lit);
+        let frame = grid::frame(&term, ansi, focused && lit);
         drop(term);
         self.cursor = frame.cursor.map(|cursor| (cursor.row, cursor.column));
         frame
@@ -405,7 +405,7 @@ impl Terminal {
         if is_paste(keystroke) {
             let text = cx.read_from_clipboard().and_then(|item| item.text());
             if let Some(text) = text {
-                let bytes = keys::paste(&text, self.mode());
+                let bytes = key_bytes::paste(&text, self.mode());
                 self.type_bytes(bytes, cx);
             }
             cx.stop_propagation();
@@ -417,7 +417,7 @@ impl Terminal {
             cx.stop_propagation();
             return;
         }
-        if let Some(bytes) = keys::encode(keystroke, self.mode()) {
+        if let Some(bytes) = key_bytes::encode(keystroke, self.mode()) {
             self.type_bytes(bytes, cx);
             cx.stop_propagation();
         }
@@ -444,7 +444,7 @@ impl Terminal {
         {
             let key = if lines > 0 { "up" } else { "down" };
             if let Ok(stroke) = gpui_kit::Keystroke::parse(key) {
-                if let Some(bytes) = keys::encode(&stroke, mode) {
+                if let Some(bytes) = key_bytes::encode(&stroke, mode) {
                     for _ in 0..lines.unsigned_abs() {
                         session.write(bytes.clone());
                     }
@@ -500,7 +500,7 @@ impl EntityInputHandler for Terminal {
 
     fn paste(&mut self, item: ClipboardItem, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(text) = item.text() {
-            let bytes = keys::paste(&text, self.mode());
+            let bytes = key_bytes::paste(&text, self.mode());
             self.type_bytes(bytes, cx);
         }
     }
@@ -731,7 +731,7 @@ fn grid(
 /// nothing to draw.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn shape(
-    row: &frame::GridRow,
+    row: &grid::GridRow,
     font: f32,
     advance: f32,
     window: &mut Window,

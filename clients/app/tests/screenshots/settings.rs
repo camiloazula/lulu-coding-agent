@@ -23,7 +23,7 @@ use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{px, size, AppContext as _, Entity, HeadlessAppContext, WindowHandle};
 use lulu_app::bridge::Bridge;
-use lulu_app::sections::NavSection;
+use lulu_app::nav_sections::NavSection;
 use lulu_app::settings::Saver;
 use lulu_app::views::settings::{self, Backend, SettingsSheet, Show};
 

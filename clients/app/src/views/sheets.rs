@@ -16,8 +16,8 @@ use tokio::sync::mpsc::error::TrySendError;
 use super::composer::TrayFact;
 use super::settings;
 use super::SessionView;
-use crate::popover::PopoverSheet;
-use crate::popovers;
+use crate::popover_rows::PopoverSheet;
+use crate::tray_popovers;
 
 /// What the agent did with a `/clear`.
 enum Asked {
@@ -64,7 +64,7 @@ impl SessionView {
                 .unwrap_or(Err(agent::status_report::AGENT_STOPPED));
             let _ = this.update(cx, |ws, cx| match outcome {
                 Ok(report) => ws.show_status_report(&report, cx),
-                Err(why) => ws.fill_status(popovers::status_unavailable(why), cx),
+                Err(why) => ws.fill_status(tray_popovers::status_unavailable(why), cx),
             });
         })
         .detach();
@@ -73,7 +73,7 @@ impl SessionView {
     /// The agent's report arrived: the popover, if it is open, shows it; for
     /// a scripted window too, which has no agent to ask.
     pub fn show_status_report(&mut self, report: &StatusReport, cx: &mut Context<Self>) {
-        self.fill_status(popovers::status(report), cx);
+        self.fill_status(tray_popovers::status(report), cx);
     }
 
     fn fill_status(&mut self, sheet: PopoverSheet, cx: &mut Context<Self>) {

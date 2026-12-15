@@ -166,7 +166,7 @@ pub(super) fn a_question_never_takes_the_keyboard_from_a_sheet(mut cx: HeadlessA
         // The sheet goes up with the turn running; the question arrives under it.
         cx.update(|cx| {
             if help {
-                lulu_app::views::help::open(lulu_app::help::HelpSection::Keys, cx);
+                lulu_app::views::help::open(lulu_app::help_sections::HelpSection::Keys, cx);
             } else {
                 lulu_app::views::settings::open(lulu_app::views::settings::Show::default(), cx);
             }

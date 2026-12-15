@@ -4,7 +4,7 @@
 //! each its own small drawing in `assets/brand/` (the outline, the body laid
 //! over it and the eyes), each tinted by a colour of [`BrandColours`]. All three share
 //! one tight view box, so the box is the mark's ink and its height follows its
-//! width ([`height`]). The colours are the theme's (`theme::brand`): the
+//! width ([`height`]). The colours are the theme's (`theme::brand_colours`): the
 //! mark stays orange whatever accent the person picks. The running line's
 //! critter, which moves, is `crate::scene`, drawn by `views::live_mark`.
 
@@ -15,7 +15,7 @@ use gpui_kit::{
 };
 
 use crate::assets::{MARK_BODY, MARK_EYES, MARK_OUTLINE};
-use crate::theme::brand::{self, BrandColours};
+use crate::theme::brand_colours::{self, BrandColours};
 
 /// The mark's shape: its view box is 560 by 440.
 const ASPECT: f32 = 440. / 560.;
@@ -68,7 +68,7 @@ pub(super) fn icon(id: &'static str, size: f32) -> impl IntoElement {
         .items_center()
         .justify_center()
         .rounded(px(size * 184. / 824.))
-        .bg(brand::tile())
+        .bg(brand_colours::tile())
         .child(mark("mark-icon", size * ICON_SHARE, BrandColours::icon()))
 }
 

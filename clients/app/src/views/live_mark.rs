@@ -26,7 +26,7 @@ use gpui_kit::{
 use super::run_line::moves;
 use super::SessionView;
 use crate::scene::{self, Pose, Scene, STAGE};
-use crate::theme::brand::Cast;
+use crate::theme::brand_colours::Cast;
 use crate::theme::tokens;
 
 /// Where the critter's box is in the window, shared by the session that lays

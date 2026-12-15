@@ -75,7 +75,7 @@ pub(crate) fn large_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 /// twice) it is the colour the model gives at the very place read, and the
 /// ring's centre is the colour picked.
 pub(crate) fn picker_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
-    use lulu_app::theme::picker::Hsv;
+    use lulu_app::theme::colour_model::Hsv;
 
     if !dark {
         cx.update(|cx| theme::set_dark(false, None, cx));

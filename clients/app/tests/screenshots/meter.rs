@@ -17,7 +17,7 @@ use gpui_kit::{
     px, size, AnyWindowHandle, AppContext as _, Entity, HeadlessAppContext, Hsla, SharedString,
 };
 use lulu_app::facts::Facts;
-use lulu_app::meter::Card;
+use lulu_app::request_parts::Card;
 use lulu_app::sessions::SessionRow;
 use lulu_app::theme::Role;
 use lulu_app::views::SessionView;

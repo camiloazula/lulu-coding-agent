@@ -8,7 +8,7 @@
 //! `enter` sends, or queues while a turn runs; `⇧enter` is a new line; `↑`
 //! and `↓` walk what was sent; an image or a file dropped or pasted is
 //! attached, and a long paste becomes an attachment with its size, both
-//! reaching the model as the TUI's chips do ([`crate::composer::ComposerHeld`]).
+//! reaching the model as the TUI's chips do ([`crate::composer_draft::ComposerHeld`]).
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -40,13 +40,13 @@ use super::add_menu::Submenu;
 use super::column::{self, COLUMN_MARGIN};
 use super::outbox::Outbox;
 use super::{popover, settings, tray, Link, SessionView};
-use crate::composer::{self, Attached, Carried, ComposerHeld, HeldPaste, Submission};
+use crate::composer_draft::{self, Attached, Carried, ComposerHeld, HeldPaste, Submission};
 use crate::icons::{self, Chrome};
 use crate::keymap::COMPOSER;
 use crate::pictures::Picture;
-use crate::popover::{Answer, PopoverSheet};
-use crate::popovers;
+use crate::popover_rows::{Answer, PopoverSheet};
 use crate::theme::{sans, tokens, TextRole, TextSize, Tokens, Type as _, STRONG};
+use crate::tray_popovers;
 
 /// The reservation of the window's session id, shared by whoever needs it first.
 pub(super) type Reserved =
@@ -726,7 +726,7 @@ impl SessionView {
                     let mention = mention_of(path, self.folder());
                     self.insert_text(&format!("{mention} "), window, cx);
                 }
-                Err(error) => self.say(composer::refusal(&error), cx),
+                Err(error) => self.say(composer_draft::refusal(&error), cx),
             }
         }
         self.restyle(cx);
@@ -741,7 +741,7 @@ impl SessionView {
     ) {
         match self.composer.held.attach_image("pasted image", bytes) {
             Ok(chip) => self.insert_text(&format!("{chip} "), window, cx),
-            Err(error) => self.say(composer::refusal(&error), cx),
+            Err(error) => self.say(composer_draft::refusal(&error), cx),
         }
         self.restyle(cx);
     }
@@ -966,15 +966,15 @@ impl SessionView {
         self.close_lightbox_keeping_focus(cx);
         self.drop_files(cx);
         let sheet = match which {
-            TrayFact::Mode => popovers::mode(self.facts.mode()),
-            TrayFact::Profile => popovers::profile(self.facts.profile()),
-            TrayFact::Effort => popovers::effort(&self.facts),
+            TrayFact::Mode => tray_popovers::mode(self.facts.mode()),
+            TrayFact::Profile => tray_popovers::profile(self.facts.profile()),
+            TrayFact::Effort => tray_popovers::effort(&self.facts),
             TrayFact::Provider => {
-                popovers::provider(self.facts.config(), self.facts.provider(), |provider| {
+                tray_popovers::provider(self.facts.config(), self.facts.provider(), |provider| {
                     self.facts.provider_problem(provider)
                 })
             }
-            TrayFact::Model => popovers::model(
+            TrayFact::Model => tray_popovers::model(
                 self.facts.config(),
                 self.facts.model_ref(),
                 browsing.as_ref(),
@@ -984,12 +984,13 @@ impl SessionView {
                     .and_then(|provider| self.facts.provider_problem(provider))
                     .as_ref(),
             ),
-            TrayFact::Status => popovers::status_loading(),
-            TrayFact::Clear => popovers::clear_ask(),
-            TrayFact::Add => popovers::add(),
-            TrayFact::Workspace => {
-                popovers::workspaces(&self.welcome.setup().menu_rows(), self.welcome.setup().at)
-            }
+            TrayFact::Status => tray_popovers::status_loading(),
+            TrayFact::Clear => tray_popovers::clear_ask(),
+            TrayFact::Add => tray_popovers::add(),
+            TrayFact::Workspace => tray_popovers::workspaces(
+                &self.welcome.setup().menu_rows(),
+                self.welcome.setup().at,
+            ),
         };
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -1107,7 +1108,7 @@ impl SessionView {
         }
         let facts = &self.facts;
         let sheet = if open.which == TrayFact::Provider {
-            popovers::provider(facts.config(), facts.provider(), |provider| {
+            tray_popovers::provider(facts.config(), facts.provider(), |provider| {
                 facts.provider_problem(provider)
             })
         } else {
@@ -1115,7 +1116,7 @@ impl SessionView {
                 .browsing
                 .as_ref()
                 .and_then(|provider| facts.provider_problem(provider));
-            popovers::model(
+            tray_popovers::model(
                 facts.config(),
                 facts.model_ref(),
                 open.browsing.as_ref(),
@@ -1248,8 +1249,8 @@ impl SessionView {
                 self.close_popover(window, cx);
                 settings::open(
                     settings::Show {
-                        section: Some(crate::sections::NavSection::Providers),
-                        place: popovers::provider_of(&id).map_or(
+                        section: Some(crate::nav_sections::NavSection::Providers),
+                        place: tray_popovers::provider_of(&id).map_or(
                             settings::SettingsTarget::Top,
                             settings::SettingsTarget::Provider,
                         ),
@@ -1266,7 +1267,7 @@ impl SessionView {
                     .take()
                     .map(|open| open.lists)
                     .unwrap_or_default();
-                match popovers::provider_of(&id) {
+                match tray_popovers::provider_of(&id) {
                     Some(provider) => {
                         self.open_popover_on(TrayFact::Model, Some(provider), lists, window, cx);
                     }
@@ -1306,12 +1307,12 @@ impl SessionView {
                         None => self.set_effort(id, cx),
                     },
                     TrayFact::Model => {
-                        if let Some(model) = popovers::model_of(&id) {
+                        if let Some(model) = tray_popovers::model_of(&id) {
                             self.set_model(model, cx);
                         }
                     }
                     TrayFact::Clear => {
-                        if id == popovers::CLEAR {
+                        if id == tray_popovers::CLEAR {
                             self.clear_now(cx);
                         }
                     }
@@ -1891,7 +1892,7 @@ fn attachments(
                                 .child(format!(
                                     "{} · {}",
                                     attached.name,
-                                    composer::size_words(attached.bytes)
+                                    composer_draft::size_words(attached.bytes)
                                 )),
                         ),
                 )

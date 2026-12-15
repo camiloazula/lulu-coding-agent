@@ -1,7 +1,7 @@
 //! The welcome's setup row (`app.md` §9.16), above the composer while the
 //! session is drawn empty: where the session begins. At the left the
 //! **workspace** (its folder in `accent`, its name, a chevron; a press opens
-//! the workspace menu, [`crate::popovers::workspaces`]), then its **branch**
+//! the workspace menu, [`crate::tray_popovers::workspaces`]), then its **branch**
 //! (read only), and at the right end a **Worktree** checkbox that shows
 //! whether the session is in a worktree and moves it into one or back out.
 //! The window knows the workspaces and the branch, not the session: it hands
@@ -23,8 +23,8 @@ use super::composer::TrayFact;
 use super::SessionView;
 use crate::icons::{Chrome, Glyph};
 use crate::keymap::Act;
-use crate::popovers;
 use crate::theme::{mono, TextRole, Tokens, Type as _};
+use crate::tray_popovers;
 
 /// How far in from the composer's box the row starts and ends.
 pub(super) const INSET: f32 = 4.;
@@ -95,13 +95,13 @@ impl SessionView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if id == popovers::OPEN_FOLDER {
+        if id == tray_popovers::OPEN_FOLDER {
             self.ask_shell(Act::OpenWorkspace, window, cx);
             return;
         }
         // The row names the folder, not its place: the list may have changed
         // since the menu was drawn.
-        let Some(folder) = popovers::workspace_of(id).and_then(|path| {
+        let Some(folder) = tray_popovers::workspace_of(id).and_then(|path| {
             self.welcome
                 .setup()
                 .folders

@@ -17,7 +17,7 @@ use alacritty_terminal::tty;
 use alacritty_terminal::vte::ansi::Processor;
 use alacritty_terminal::vte::ansi::{CursorShape, CursorStyle};
 
-use super::frame::GridSize;
+use super::grid::GridSize;
 use crate::bridge::{channel, Receiver, Sender};
 
 /// What the emulator's thread lets the window know: its events, as they are.
@@ -195,7 +195,7 @@ mod tests {
     #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     use alacritty_terminal::grid::Dimensions as _;
 
-    use super::super::frame::frame;
+    use super::super::grid::frame;
     use super::*;
     use crate::theme::terminal::Ansi;
     use crate::theme::Tokens;

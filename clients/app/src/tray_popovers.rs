@@ -19,7 +19,7 @@ use capability_skills::sheet::Entry as SkillEntry;
 use lulu_sdk::capabilities::plugins::sheet::Entry as PluginEntry;
 
 use crate::facts::Facts;
-use crate::popover::{ChoiceScope, PopoverRow, PopoverSheet};
+use crate::popover_rows::{ChoiceScope, PopoverRow, PopoverSheet};
 
 /// What a model row's id starts with, then the model (`openai:gpt-4o`).
 pub const MODEL: &str = "model:";

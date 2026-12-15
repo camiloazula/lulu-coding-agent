@@ -8,10 +8,10 @@
 //! [`derive`] the measures of contrast they are held to, and [`AppearanceLook`] is
 //! what Settings › Appearance chooses among them.
 
-pub mod brand;
+pub mod brand_colours;
+pub mod colour_model;
 pub mod derive;
-pub mod neurons;
-pub mod picker;
+pub mod neuron_colours;
 pub mod presets;
 mod share;
 pub mod terminal;

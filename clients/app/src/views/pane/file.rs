@@ -72,7 +72,7 @@ pub fn read(workspace: &Path, path: &str) -> Read {
         Err(error) => return problem(&reason(&error), true),
     };
     if size > MOST_BYTES {
-        let words = crate::composer::size_words(usize::try_from(size).unwrap_or(usize::MAX));
+        let words = crate::composer_draft::size_words(usize::try_from(size).unwrap_or(usize::MAX));
         return problem(&format!("it is {words}, over 1 MB"), true);
     }
     let mut bytes = Vec::new();

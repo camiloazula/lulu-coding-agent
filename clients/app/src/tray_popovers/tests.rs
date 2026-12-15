@@ -4,7 +4,7 @@ use agent::present::Frontend;
 use std::sync::{Arc, Mutex};
 
 use super::*;
-use crate::popover::PopoverRowKind;
+use crate::popover_rows::PopoverRowKind;
 
 fn loaded(provider: &str, models: &[&str]) -> ModelList {
     ModelList {

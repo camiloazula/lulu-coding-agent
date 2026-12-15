@@ -1,6 +1,6 @@
 //! The palette (`app.md` §9.13): an overlay over a scrim, 640 px wide and
 //! 120 px from the top, with gpui-component's `Command` for the filter and
-//! the list. The rows, their groups and their order are `crate::palette`'s;
+//! the list. The rows, their groups and their order are `crate::palette_entries`'s;
 //! this draws them: a command's key beside its name as a bordered key, the
 //! typed letters marked in `accent`, the alias or the quote at the end of
 //! the description, and a keys row under the list.
@@ -26,7 +26,7 @@ use super::keycap::keycap;
 use super::popover::{overlay, shell, PanelAnchor};
 use crate::icons::Chrome;
 use crate::keymap::{Context as KeyContext, BINDINGS};
-use crate::palette::{matching, PaletteEntry, PaletteRow, PaletteScope};
+use crate::palette_entries::{matching, PaletteEntry, PaletteRow, PaletteScope};
 use crate::theme::{space, tokens, TextRole, TextSize, Tokens, Type as _, STRONG};
 
 /// How tall the list may grow before it scrolls.

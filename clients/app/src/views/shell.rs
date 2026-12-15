@@ -142,7 +142,8 @@ impl Keyboard {
     }
 }
 
-/// The window's root view.
+/// The window's root (the glossary's *view*): the view that holds the others,
+/// the sidebar's lists and the sessions open in the window.
 pub struct Shell {
     env: Option<Env>,
     /// What the sidebar lists, and how (see [`lists`]).

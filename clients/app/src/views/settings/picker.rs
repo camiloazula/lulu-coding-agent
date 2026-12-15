@@ -3,7 +3,7 @@
 //! square over a hue strip, each with a round handle at the colour it shows.
 //!
 //! This file is layout and events; it names no colour. What a place on the
-//! square or the strip means is `theme::picker`'s (`Hsv`, `square`, `strip`,
+//! square or the strip means is `theme::colour_model`'s (`Hsv`, `square`, `strip`,
 //! `ring`, `pure`), and the colours of the panel are the tokens.
 
 use gpui_kit::component::{h_flex, v_flex};
@@ -19,7 +19,7 @@ use gpui_kit::{
 use super::appearance::{preview_look, AdjustedColour};
 use super::kit::Tone;
 use super::SettingsSheet;
-use crate::theme::picker::{self, Hsv};
+use crate::theme::colour_model::{self, Hsv};
 use crate::theme::{self, Hex, Refusal, Tokens};
 
 /// The panel's width, and the room round what it holds.
@@ -512,7 +512,7 @@ fn square(
 ) -> AnyElement {
     let shown = open.shown();
     let Hsv { h, s, v } = shown;
-    let [under, over] = picker::square(h);
+    let [under, over] = colour_model::square(h);
     let size = HANDLE
         + if open.square.is_focused(window) {
             FOCUSED_GROWTH
@@ -555,7 +555,7 @@ fn square(
                 .size(px(size))
                 .rounded_full()
                 .border_2()
-                .border_color(picker::ring(colour))
+                .border_color(colour_model::ring(colour))
                 .bg(colour.colour()),
         )
         .into_any_element()
@@ -576,7 +576,7 @@ fn strip(
         } else {
             0.
         };
-    let pure = picker::pure(h);
+    let pure = colour_model::pure(h);
     h_flex()
         .id("colour-picker-hue")
         .test_support()
@@ -595,15 +595,20 @@ fn strip(
         .role(Role::Slider)
         .aria_label("Hue")
         .aria_value(format!("{}°", (h * 360.).round()))
-        .children(picker::strip().into_iter().enumerate().map(|(at, paint)| {
-            div()
-                .flex_none()
-                .w(px(SIXTH))
-                .h_full()
-                .bg(paint)
-                .when(at == 0, |ramp| ramp.rounded_l(px(STRIP.1 / 2.)))
-                .when(at == 5, |ramp| ramp.rounded_r(px(STRIP.1 / 2.)))
-        }))
+        .children(
+            colour_model::strip()
+                .into_iter()
+                .enumerate()
+                .map(|(at, paint)| {
+                    div()
+                        .flex_none()
+                        .w(px(SIXTH))
+                        .h_full()
+                        .bg(paint)
+                        .when(at == 0, |ramp| ramp.rounded_l(px(STRIP.1 / 2.)))
+                        .when(at == 5, |ramp| ramp.rounded_r(px(STRIP.1 / 2.)))
+                }),
+        )
         .child(tracker(Surface::Hue, this))
         .child(
             div()
@@ -615,7 +620,7 @@ fn strip(
                 .size(px(size))
                 .rounded_full()
                 .border_2()
-                .border_color(picker::ring(Hex::of(pure)))
+                .border_color(colour_model::ring(Hex::of(pure)))
                 .bg(pure),
         )
         .into_any_element()

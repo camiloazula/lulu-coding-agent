@@ -94,7 +94,7 @@ impl Picture {
     /// How big the image is as saved, in the words of the composer's cards.
     #[must_use]
     pub fn size_words(&self) -> String {
-        crate::composer::size_words(self.data.len() / 4 * 3)
+        crate::composer_draft::size_words(self.data.len() / 4 * 3)
     }
 }
 

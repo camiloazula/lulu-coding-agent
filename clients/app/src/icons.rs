@@ -23,8 +23,8 @@ use gpui_kit::{
     TestSupportExt as _, Transformation,
 };
 
-use crate::help;
-use crate::sections;
+use crate::help_sections;
+use crate::nav_sections;
 use crate::theme::{Colour, Role, Tokens};
 
 /// An icon is 14 px wide and high. gpui-component's `small` size is 0.875 rem,
@@ -401,40 +401,40 @@ impl Chrome {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PageIcon {
     /// A section of the Settings sheet.
-    Settings(sections::NavSection),
+    Settings(nav_sections::NavSection),
     /// A section of the Help sheet.
-    Help(help::HelpSection),
+    Help(help_sections::HelpSection),
 }
 
 impl PageIcon {
     /// Every section of both sheets: fifteen of Settings, then four of Help.
     pub const ALL: [Self; 19] = [
-        Self::Settings(sections::NavSection::Providers),
-        Self::Settings(sections::NavSection::Defaults),
-        Self::Settings(sections::NavSection::Effort),
-        Self::Settings(sections::NavSection::Context),
-        Self::Settings(sections::NavSection::Permissions),
-        Self::Settings(sections::NavSection::Security),
-        Self::Settings(sections::NavSection::Profiles),
-        Self::Settings(sections::NavSection::Capabilities),
-        Self::Settings(sections::NavSection::Skills),
-        Self::Settings(sections::NavSection::Plugins),
-        Self::Settings(sections::NavSection::Mcp),
-        Self::Settings(sections::NavSection::WebSearch),
-        Self::Settings(sections::NavSection::Editor),
-        Self::Settings(sections::NavSection::Appearance),
-        Self::Settings(sections::NavSection::Logs),
-        Self::Help(help::HelpSection::Keys),
-        Self::Help(help::HelpSection::Commands),
-        Self::Help(help::HelpSection::Tools),
-        Self::Help(help::HelpSection::About),
+        Self::Settings(nav_sections::NavSection::Providers),
+        Self::Settings(nav_sections::NavSection::Defaults),
+        Self::Settings(nav_sections::NavSection::Effort),
+        Self::Settings(nav_sections::NavSection::Context),
+        Self::Settings(nav_sections::NavSection::Permissions),
+        Self::Settings(nav_sections::NavSection::Security),
+        Self::Settings(nav_sections::NavSection::Profiles),
+        Self::Settings(nav_sections::NavSection::Capabilities),
+        Self::Settings(nav_sections::NavSection::Skills),
+        Self::Settings(nav_sections::NavSection::Plugins),
+        Self::Settings(nav_sections::NavSection::Mcp),
+        Self::Settings(nav_sections::NavSection::WebSearch),
+        Self::Settings(nav_sections::NavSection::Editor),
+        Self::Settings(nav_sections::NavSection::Appearance),
+        Self::Settings(nav_sections::NavSection::Logs),
+        Self::Help(help_sections::HelpSection::Keys),
+        Self::Help(help_sections::HelpSection::Commands),
+        Self::Help(help_sections::HelpSection::Tools),
+        Self::Help(help_sections::HelpSection::About),
     ];
 
     /// The shape of this section's icon.
     #[must_use]
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn shape(self) -> IconName {
-        use sections::NavSection as S;
+        use nav_sections::NavSection as S;
         match self {
             Self::Settings(S::Providers) => IconName::Server,
             Self::Settings(S::Defaults) => IconName::Cpu,
@@ -451,10 +451,10 @@ impl PageIcon {
             Self::Settings(S::Editor) => IconName::Bell,
             Self::Settings(S::Appearance) => IconName::Palette,
             Self::Settings(S::Logs) => IconName::Logs,
-            Self::Help(help::HelpSection::Keys) => IconName::Keyboard,
-            Self::Help(help::HelpSection::Commands) => IconName::SquareSlash,
-            Self::Help(help::HelpSection::Tools) => IconName::Wrench,
-            Self::Help(help::HelpSection::About) => IconName::BookOpen,
+            Self::Help(help_sections::HelpSection::Keys) => IconName::Keyboard,
+            Self::Help(help_sections::HelpSection::Commands) => IconName::SquareSlash,
+            Self::Help(help_sections::HelpSection::Tools) => IconName::Wrench,
+            Self::Help(help_sections::HelpSection::About) => IconName::BookOpen,
         }
     }
 
@@ -610,7 +610,7 @@ impl TraceNodeKind {
     #[must_use]
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub const fn owner(self) -> Option<Owner> {
-        use sections::NavSection as S;
+        use nav_sections::NavSection as S;
         match self {
             Self::Request => Some(Owner::Page(PageIcon::Settings(S::Defaults))),
             Self::Thinking => Some(Owner::Glyph(Glyph::Reasoning)),
@@ -618,7 +618,9 @@ impl TraceNodeKind {
             Self::Web => Some(Owner::Page(PageIcon::Settings(S::WebSearch))),
             Self::Mcp => Some(Owner::Page(PageIcon::Settings(S::Mcp))),
             Self::Skill => Some(Owner::Page(PageIcon::Settings(S::Skills))),
-            Self::Tool => Some(Owner::Page(PageIcon::Help(help::HelpSection::Tools))),
+            Self::Tool => Some(Owner::Page(PageIcon::Help(
+                help_sections::HelpSection::Tools,
+            ))),
             Self::Waiting => Some(Owner::Glyph(Glyph::Waiting)),
             Self::Done => Some(Owner::Glyph(Glyph::Done)),
             Self::Failed => Some(Owner::Glyph(Glyph::Failed)),

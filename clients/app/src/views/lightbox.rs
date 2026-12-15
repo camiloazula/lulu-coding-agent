@@ -19,7 +19,7 @@ use gpui_kit::{
 
 use super::popover::{overlay, shell, PanelAnchor, MARGIN};
 use super::SessionView;
-use crate::composer::Attached;
+use crate::composer_draft::Attached;
 use crate::pictures::{CachedPicture, Picture, PictureSize};
 use crate::theme::{self, tokens, Type as _};
 

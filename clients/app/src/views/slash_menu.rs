@@ -11,7 +11,7 @@
 //! until the next edit.
 //!
 //! What it lists and how it ranks them is the palette's
-//! ([`crate::palette::matching`] in [`PaletteScope::Commands`]); the word it
+//! ([`crate::palette_entries::matching`] in [`PaletteScope::Commands`]); the word it
 //! matches is the SDK's ([`agent::commands::verb_at`]).
 
 use std::collections::HashMap;
@@ -23,7 +23,7 @@ use gpui_kit::{
 
 use super::palette::marked;
 use super::{composer_list, SessionView};
-use crate::palette::{matching, PaletteEntry, PaletteGroup, PaletteRow, PaletteScope};
+use crate::palette_entries::{matching, PaletteEntry, PaletteGroup, PaletteRow, PaletteScope};
 use crate::theme::{tokens, TextRole, Tokens, Type as _};
 
 /// The list while the caret is in a command word.

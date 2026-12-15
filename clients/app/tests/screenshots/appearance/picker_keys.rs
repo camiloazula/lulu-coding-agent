@@ -51,7 +51,7 @@ fn saved_accent_is(cx: &mut HeadlessAppContext, saver: &Saver, hex: Hex) {
 /// saves once, when it is let go. `tab` goes from the square to the strip;
 /// `enter` closes the picker, saving what is in force.
 pub(crate) fn the_arrows_move_the_picker_and_save_on_key_up(mut cx: HeadlessAppContext) {
-    use lulu_app::theme::picker::Hsv;
+    use lulu_app::theme::colour_model::Hsv;
 
     let dir = tempfile::tempdir().unwrap();
     let (handle, settings, saver) = open(&mut cx, dir.path());
@@ -132,7 +132,7 @@ pub(crate) fn the_arrows_move_the_picker_and_save_on_key_up(mut cx: HeadlessAppC
 /// one shown, and saved. Light mode moves up and then left instead of down.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn a_background_stops_where_its_mode_stops(mut cx: HeadlessAppContext) {
-    use lulu_app::theme::picker::Hsv;
+    use lulu_app::theme::colour_model::Hsv;
 
     let dir = tempfile::tempdir().unwrap();
     let (handle, settings, saver) = open(&mut cx, dir.path());
@@ -420,7 +420,7 @@ pub(crate) fn moving_the_picker_saves_the_pick_in_force(mut cx: HeadlessAppConte
 /// colour typed there moves the handles to it. A press in another colour's box
 /// is outside, and closes it.
 pub(crate) fn a_press_in_its_own_box_keeps_the_picker_open(mut cx: HeadlessAppContext) {
-    use lulu_app::theme::picker::Hsv;
+    use lulu_app::theme::colour_model::Hsv;
 
     let dir = tempfile::tempdir().unwrap();
     let (handle, settings, _) = open(&mut cx, dir.path());

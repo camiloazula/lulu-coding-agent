@@ -313,7 +313,7 @@ a paste and the wheel, and nothing else of what a terminal application does.
 - **Drawing** is one element in the tab's body (`terminal/mod.rs`): it
   measures a cell, fits the grid to its box (`GridSize::fit`: whole cells, never
   under 2 columns by 1 row), tells the emulator and the PTY when the grid
-  changed, reads the emulator's grid under its lock into a frame (`frame.rs`:
+  changed, reads the emulator's grid under its lock into a frame (`grid.rs`:
   rows of text, the styles that run along them, the fills behind them, the
   cursor, every colour resolved through the palette) and paints it: the
   fills as one quad for each run of cells with a ground of its own, the text a
@@ -328,7 +328,7 @@ a paste and the wheel, and nothing else of what a terminal application does.
   (10,000 lines) and any key, a paste included, returns to the bottom; on the
   alternate screen of `less` or an editor, where the program has asked for it
   (`ALTERNATE_SCROLL`), the wheel is the up and down arrows.
-- **Keys** (`terminal/keys.rs`, xterm's), in two ways. **What a key types is
+- **Keys** (`terminal/key_bytes.rs`, xterm's), in two ways. **What a key types is
   the platform's text input's**: the grid registers an input handler as it
   paints (`ElementInputHandler`, with `Terminal` as its `EntityInputHandler`)
   while it has the keyboard, and the text that arrives there is written to the
@@ -337,7 +337,7 @@ a paste and the wheel, and nothing else of what a terminal application does.
   layout), with `Option` on a Mac, with a dead key, or committed by an input
   method is typed as the layout and the input method made it, and is written
   once: `key_down` leaves such a key alone (it does not stop it) and only
-  the named keys and the chords below are encoded. **The rest is `keys.rs`**:
+  the named keys and the chords below are encoded. **The rest is `key_bytes.rs`**:
   Return `CR`, Backspace `DEL`, Tab, `⇧⇥` as `CSI Z`, `esc`; the arrows, Home and
   End as `CSI` or, when the program asked for application cursor keys, `SS3`,
   and with a modifier as `CSI 1;m`; Insert, Delete, `⇞` and `⇟`; `F1` to `F12`
@@ -383,9 +383,9 @@ a paste and the wheel, and nothing else of what a terminal application does.
   the app never does: a terminal with bytes fed starts no pty and no process
   as it first draws, at the size its grid fits, where a shell would start).
 - **Tests.** `theme/terminal.rs`: every preset in both modes; the 256-colour
-  table; the metrics. `terminal/keys.rs`: the bytes of each kind of key and of
+  table; the metrics. `terminal/key_bytes.rs`: the bytes of each kind of key and of
   a paste, and that a character made with `AltGr` or `Option` is no bytes of
-  the key's (it is text). `terminal/frame.rs`: a `Term` fed a fixed byte fixture and read
+  the key's (it is text). `terminal/grid.rs`: a `Term` fed a fixed byte fixture and read
   back through the palette (the sixteen colours, 256 and truecolor, inverse,
   styles, a wide character, the cursor in each state, a program's own palette)
   and the cols and rows a box fits. `terminal/session.rs`: a session fed

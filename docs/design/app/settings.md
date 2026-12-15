@@ -69,7 +69,7 @@ row or field, a heading, a list of choices) that the table does not name, with a
 short list of exceptions it states, on a table row no page draws, and on a row
 with a text box whose box is not drawn. Matching is the palette's
 (`agent::commands::fuzzy`: starts with, holds, letters apart, and a word of the
-description; `palette::find_settings` is `palette::matching` over the index)
+description; `palette_entries::find_settings` is `palette_entries::matching` over the index)
 over the section, the name and the description; the sheet holds none of the
 values the palette shows at the right of a row (`none` for an empty effort is
 not a row's name), so it matches words only. While the field holds text the
@@ -106,7 +106,7 @@ asking for Settings replaces it. Its search field heads the section list and
 has the keyboard whichever section is on show (About too), so letters narrow
 the lists at once; it takes `esc` (clear the search, then close). The one field
 narrows Keys, Commands and What each tool does together, by the words of a
-row (`help::keeps`: every word of the query somewhere in the row, without
+row (`help_sections::keeps`: every word of the query somewhere in the row, without
 case), and with text in it the list is what the three kept, each under its
 section's heading and only if it kept a row, so `⌘O` finds its binding and
 `/settings` its command from the same field (the Keys rows still under their

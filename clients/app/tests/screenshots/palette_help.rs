@@ -12,8 +12,8 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{px, size, AppContext as _, Entity, HeadlessAppContext, WindowHandle};
 use lulu_app::catalog::{Catalog, SkillRow, ToolRow};
 use lulu_app::facts::Facts;
-use lulu_app::help::HelpSection;
-use lulu_app::palette::PaletteGroup;
+use lulu_app::help_sections::HelpSection;
+use lulu_app::palette_entries::PaletteGroup;
 use lulu_app::sessions::SessionRow;
 use lulu_app::views::help as help_sheet;
 use lulu_app::views::{SessionView, TrayFact};
@@ -615,7 +615,7 @@ fn a_query_finds_keys_commands_and_tools_together(
     cx.update_window(handle.into(), |_, window, _| {
         assert!(window.try_find("about").is_none(), "About is not searched");
         // `/settings` and the key that opens Settings, from the one field.
-        let keys = lulu_app::help::key_groups("settings");
+        let keys = lulu_app::help_sections::key_groups("settings");
         assert!(!keys.is_empty(), "a key holds the word");
         for (context, _) in &keys {
             assert!(
@@ -624,7 +624,7 @@ fn a_query_finds_keys_commands_and_tools_together(
                 context.name()
             );
         }
-        let commands = lulu_app::help::command_rows("settings");
+        let commands = lulu_app::help_sections::command_rows("settings");
         let at = commands.iter().position(|row| row.name == "/settings");
         let at = at.expect("the command holds the word");
         assert!(window.try_find(("command", at)).is_some(), "/settings");
@@ -639,7 +639,7 @@ fn a_query_finds_keys_commands_and_tools_together(
     .unwrap();
     frame(cx, handle);
     cx.update_window(handle.into(), |_, window, _| {
-        let keys = lulu_app::help::key_groups("⌘O");
+        let keys = lulu_app::help_sections::key_groups("⌘O");
         assert!(keys
             .iter()
             .flat_map(|(_, keys)| keys)

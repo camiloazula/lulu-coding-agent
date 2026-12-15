@@ -43,8 +43,8 @@ use gpui_kit::ElementId;
 
 use super::{app_prefs, appearance, context, integrations, kit, plugins, skills, Show};
 use crate::facts::Facts;
-use crate::palette::SettingValues;
-use crate::sections::NavSection;
+use crate::nav_sections::NavSection;
+use crate::palette_entries::SettingValues;
 
 /// Where `enter` on a setting goes in its section.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

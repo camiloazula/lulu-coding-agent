@@ -255,7 +255,7 @@ impl SettingsSheet {
         kit::page(
             &self.scroll,
             "editor",
-            crate::sections::NavSection::Editor.name(),
+            crate::nav_sections::NavSection::Editor.name(),
             body,
             t,
         )
@@ -455,7 +455,7 @@ impl SettingsSheet {
         kit::page(
             &self.scroll,
             "logs",
-            crate::sections::NavSection::Logs.name(),
+            crate::nav_sections::NavSection::Logs.name(),
             body,
             t,
         )
