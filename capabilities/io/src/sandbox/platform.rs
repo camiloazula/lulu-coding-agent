@@ -124,11 +124,7 @@ fn apply_and_exec(plan: &Plan) -> String {
     if let Err(error) = nix::unistd::setsid() {
         return format!("the launcher could not leave the terminal's session ({error})");
     }
-    let caps = match capability_set(plan) {
-        Ok(caps) => caps,
-        Err(error) => return error,
-    };
-    if let Err(error) = quietly(|| apply(&caps)) {
+    if let Err(error) = confine(plan) {
         if !(nested_refusal(&error, std::env::var_os(INSIDE_VAR).is_some())
             && already_confined(plan))
         {
@@ -145,6 +141,41 @@ fn apply_and_exec(plan: &Plan) -> String {
         .env(INSIDE_VAR, mechanism)
         .exec();
     format!("{} could not start in the sandbox ({error})", plan.program)
+}
+
+/// How many times [`confine`] builds and applies `plan`'s set while a read
+/// grant goes away under it.
+const CONFINE_TRIES: u32 = 8;
+
+/// Build `plan`'s capability set and apply it. On Linux nono opens each
+/// granted path only as it applies the set, after the set was built, and a
+/// path gone by then refuses the whole set: the reads list every entry beside
+/// a hidden path, and one removed in between (a build's or a test's scratch
+/// folder beside the Lulu home) would refuse the command. Nothing is applied
+/// before every path is open, so when a read path the set held is gone the
+/// set is built again, which leaves it out. A write grant gone is still a
+/// refusal: building the set again fails on it.
+fn confine(plan: &Plan) -> Result<(), String> {
+    let mut tries = 0;
+    loop {
+        tries += 1;
+        let present = present_reads(plan);
+        let caps = capability_set(plan)?;
+        match quietly(|| apply(&caps)) {
+            Ok(()) => return Ok(()),
+            Err(_) if tries < CONFINE_TRIES && present.iter().any(|path| !path.exists()) => {}
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+/// The read paths of `plan` there now: the ones [`capability_set`] grants.
+fn present_reads(plan: &Plan) -> Vec<&PathBuf> {
+    plan.read_dirs
+        .iter()
+        .chain(&plan.read_files)
+        .filter(|path| path.exists())
+        .collect()
 }
 
 fn apply(caps: &CapabilitySet) -> Result<(), String> {
@@ -220,15 +251,21 @@ pub(super) fn capability_set(plan: &Plan) -> Result<CapabilitySet, String> {
     // A folder or file gone since the plan was made (or a link to nothing)
     // is not read; nono grants only existing paths. On Linux the reads list
     // every entry beside a hidden path, and one removed meanwhile (a build's
-    // scratch folder in the home) would otherwise refuse the command.
+    // scratch folder in the home) would otherwise refuse the command. A path
+    // can go between a check and nono's grant, so it is the grant that fails
+    // and the path then gone that leave it out.
     for dir in &plan.read_dirs {
-        if dir.exists() {
-            caps = caps.allow_path(dir, AccessMode::Read).map_err(fail)?;
+        match nono::FsCapability::new_dir(dir, AccessMode::Read) {
+            Ok(cap) => caps.add_fs(cap),
+            Err(_) if !dir.exists() => {}
+            Err(error) => return Err(fail(error)),
         }
     }
     for file in &plan.read_files {
-        if file.exists() {
-            caps = caps.allow_file(file, AccessMode::Read).map_err(fail)?;
+        match nono::FsCapability::new_file(file, AccessMode::Read) {
+            Ok(cap) => caps.add_fs(cap),
+            Err(_) if !file.exists() => {}
+            Err(error) => return Err(fail(error)),
         }
     }
     for dir in &plan.write_dirs {
