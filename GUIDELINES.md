@@ -198,6 +198,15 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
   (`ending`, `finish`; the groups are `SYNONYMS` in
   `clients/cli/tests/code_standard/names.rs`, and review adds a pair when it
   finds one) *(ratchet: `sibling-names`, production code)*.
+- **A name says what the thing is or does**: no module named `utils`,
+  `helpers`, `common`, `support`, `types`, `manager` or `handlers`; no type
+  ending `Manager`, `Helper`, `Info`, `Handler`, `Wrapper` or `Impl`, nor one
+  named `Base`; no function named `handle`, `process`, `execute`, `go` or
+  `work`, beginning `handle_`, `do_` or `run_with_`, or ending `_inner`, `_impl`,
+  `_helper` or `_2` (the lists are in
+  `clients/cli/tests/code_standard/names.rs`). `*Data` is fine: a tool's
+  result type says which. A test's name is a sentence and is not read
+  *(ratchet: `vague-name`, production code)*.
 - **A type's inherent `impl` lives in the file that declares it, or in the
   file that declares one of its parts**: a file that wants behaviour on
   another type declares a smaller type of its own (a struct with named

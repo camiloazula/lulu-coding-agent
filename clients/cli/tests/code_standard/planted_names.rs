@@ -45,3 +45,30 @@ fn finds_sibling_modules_a_plural_or_a_synonym_apart() {
     );
     assert!(found("sibling-names", &[("p/src/tests.rs", named)]).is_empty());
 }
+
+#[test]
+fn finds_the_names_that_say_nothing() {
+    let source = "fn handle() {}\nfn handle_key() {}\nfn load_inner() {}\nstruct JobInfo;\n\
+                  struct Base { at: u8 }\n\
+                  // `handle` the noun cannot be told from the verb: `job_handle` says which.\n\
+                  fn handle_of() {}\n\
+                  impl S { fn go(&self) { fn do_it() {} } }\ntrait T { fn execute(&self); }\n\
+                  mod helpers {}\nfn run_with() {}\nfn run_with_events() {}\n";
+    assert_eq!(
+        found("vague-name", &[("p/src/utils.rs", source)]),
+        one("p/src/utils.rs", 13)
+    );
+    assert_eq!(
+        found("vague-name", &[("p/src/manager/mod.rs", "")]),
+        one("p/src/manager/mod.rs", 1)
+    );
+    // A type that says what it holds, a verb with its object, and test code
+    // are not counted.
+    let near = "struct ReadData;\nstruct Information;\nfn run() {}\nfn process_group_id() {}\n\
+                fn handler_count() {}\nfn run_within() {}\n\
+                #[cfg(test)]\nmod tests { fn handle() {} struct JobInfo; }\n\
+                impl S { #[cfg(test)] fn go(&self) {} }\n";
+    assert!(found("vague-name", &[("p/src/jobs.rs", near)]).is_empty());
+    let test_file = "fn handle() {}\nstruct JobInfo;\n";
+    assert!(found("vague-name", &[("p/src/utils/tests.rs", test_file)]).is_empty());
+}
