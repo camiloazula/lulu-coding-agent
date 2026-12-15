@@ -38,11 +38,11 @@ impl Agent {
             debug_assert!(false, "run_shell_op takes only a `RunShell` op");
             return ControlFlow::Continue(());
         };
-        // The run ends here, before the op is answered.
+        // The block drops the run's future before the op is answered.
         let ran = {
             let approval = frontend_approval_channel(self, event_tx);
-            // The future borrows the bundle handle, not `self`, so `self` is free
-            // for the busy-op arm.
+            // The future owns a clone of the bundle handle and does not
+            // borrow `self`, so `self` is free for the busy-op arm.
             let bundle = self.bundle.clone();
             let run = std::pin::pin!(async move {
                 bundle

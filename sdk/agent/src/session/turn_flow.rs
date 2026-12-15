@@ -521,24 +521,27 @@ impl Agent {
     ) -> ControlFlow<Shutdown> {
         self.refresh_stale_tools(session_id, event_tx).await;
         self.await_first_reading().await;
-        let (turn, task) = self.open_turn(session_id, input, &turn_span, event_tx);
-        let end = self.drive_turn(task, op_rx, event_tx, &turn_span).await;
+        let (running, agent_turn) = self.open_turn(session_id, input, &turn_span, event_tx);
+        let end = self
+            .drive_turn(agent_turn, op_rx, event_tx, &turn_span)
+            .await;
         self.drain_pending_approvals();
         match end {
             Ok(TurnTaskEnd::Settled(settled)) => {
                 self.record_and_persist(session_id, settled, &turn_span, op_rx, event_tx)
                     .await
             }
-            Ok(TurnTaskEnd::Failed(error)) => self.turn_failed(&error, turn, event_tx).await,
+            Ok(TurnTaskEnd::Failed(error)) => self.turn_failed(&error, running, event_tx).await,
             Ok(TurnTaskEnd::Panicked(error)) => Self::turn_panicked(&error, event_tx).await,
-            Err(Interrupted::Cancelled) => self.turn_cancelled(turn, event_tx).await,
+            Err(Interrupted::Cancelled) => self.turn_cancelled(running, event_tx).await,
             Err(Interrupted::Shutdown) => ControlFlow::Break(Shutdown),
         }
     }
 
     /// Open a turn: choose its run id, start recording it, and build the
-    /// task that runs it, with the approval channel. The turn as its ends
-    /// record it, and the task to drive.
+    /// `AgentTurn` that runs it, with the approval channel. It returns the
+    /// running turn, which an end that records the turn reads, and the agent
+    /// turn for `drive_turn` to drive.
     fn open_turn<'a>(
         &self,
         session_id: &'a str,
@@ -566,7 +569,7 @@ impl Agent {
         // The interactive approval channel, rebuilt per turn from the
         // agent's stable event channel + pending map.
         let (approval, questions) = approval_channel(self, event_tx);
-        let turn = AgentTurn {
+        let agent_turn = AgentTurn {
             bundle: self.bundle.clone(),
             request: TurnRequest {
                 session_id: session_id.to_string(),
@@ -580,13 +583,11 @@ impl Agent {
             },
             questions: Some(questions),
         };
-        (running, turn)
+        (running, agent_turn)
     }
 
     /// Where a failed turn's error comes from and the words it shows.
     fn failure_words(&self, error: &TurnError) -> (AgentErrorSource, String) {
-        // A server out of memory names its own problem, with the
-        // server's words as the cause (they say what to free).
         match error {
             // A session open in another lulu process says so.
             TurnError::Load(capabilities_core::MemoryError::Busy(_)) => (
@@ -594,6 +595,8 @@ impl Agent {
                 crate::present::session_open_elsewhere().to_string(),
             ),
             TurnError::Load(_) => (AgentErrorSource::Agent, error.to_string()),
+            // A server out of memory names its own problem, with the
+            // server's words as the cause (they say what to free).
             TurnError::Agent(crate::AgentError::Model(model::ModelError::ServerOutOfMemory {
                 message,
                 ..

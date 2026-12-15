@@ -126,7 +126,8 @@ impl Agent {
         let _ = reply.send(self.bundle.working_set_changes(session_id).await);
     }
 
-    /// `AgentOp::FileSides`: a changed file's two sides.
+    /// `AgentOp::FileSides`: a changed file's two sides. Read-only: it
+    /// reads the file and the record, writes neither.
     async fn file_sides(
         &self,
         session_id: &str,
@@ -249,13 +250,14 @@ impl Agent {
         ControlFlow::Continue(())
     }
 
-    /// Handle an op that arrived while background work (a turn or a
-    /// compaction) is in flight. One shared implementation so the two busy
-    /// loops can't drift apart: reply-bearing mutations retain their channel
-    /// and are deferred to the next idle boundary, `NewSession` becomes a
-    /// reset barrier, and read-only / cheap ops are served inline. Interrupting
-    /// ops are returned to the caller, which owns the in-flight work, as the
-    /// interruption they are; every other op is handled here.
+    /// Serve an op while a turn, a compaction, a revert or a shell run
+    /// waits. One shared implementation so the four callers of
+    /// [`Self::multiplex_busy`] can't drift apart: reply-bearing mutations
+    /// retain their channel and are deferred to the next idle boundary,
+    /// `NewSession` becomes a reset barrier, and read-only / cheap ops are
+    /// served inline. Interrupting ops are returned to the caller, which owns
+    /// the in-flight work, as the interruption they are; every other op is
+    /// handled here.
     pub(super) async fn serve_busy_op(
         &mut self,
         op: AgentOp,
@@ -331,19 +333,20 @@ impl Agent {
             // - a setting (`SetModel`, `ReloadConfig`) can be chosen
             //   deliberately while a turn still runs; rejecting it would lose
             //   a user choice;
-            // - a mutation of conversation or capability state carries its own
-            //   reply, kept until the agent is idle, for a command the user
-            //   already submitted;
+            // - a mutation of conversation or capability state (`LoadSession`,
+            //   `ResetSession`, `ReserveSessionId`, `Compact`, `RevertChange`,
+            //   `RunShell`, `Slash`) carries its own reply, kept until the
+            //   agent is idle, for a command the user already submitted;
             // - a capability toggle (`RefreshConfig`) rebuilds: the in-flight
             //   run keeps its full tool set and the change applies to the
             //   upcoming turn (the fire-and-forget sibling of `ReloadConfig`);
             // - a model reading (`ModelMetadataReady`) is recomputed against
             //   settled history; the generation check in the outer loop
             //   discards a stale one;
-            // - a concurrent frontend can submit another user turn while work
-            //   is still busy: dropping it would lose the TUI message and wedge
-            //   an ACP prompt waiting for events from a turn that never
-            //   started.
+            // - a user turn (`Chat`, `Retry`) a concurrent frontend submits
+            //   while work is still busy: dropping it would lose the TUI
+            //   message and wedge an ACP prompt waiting for events from a
+            //   turn that never started.
             op @ (AgentOp::SetModel { .. }
             | AgentOp::ReloadConfig { .. }
             | AgentOp::LoadSession { .. }
@@ -364,15 +367,16 @@ impl Agent {
     /// Drive an in-flight `fut` while keeping the agent's control ops live,
     /// returning when the future completes OR a `Cancel` / `Shutdown` arrives.
     ///
-    /// This owns the one biased-`select!` ordering both busy loops share: ops
-    /// are polled FIRST (`biased`, op arm ahead of the completion arm) so an
+    /// This owns the one biased-`select!` ordering its four callers (a turn,
+    /// a compaction, a revert and a shell run) share: ops are polled FIRST
+    /// (`biased`, op arm ahead of the completion arm) so an
     /// `ApprovalResponse` the in-flight work is blocked awaiting is always
     /// routed through before the future is re-polled — the work can't finish
     /// until we answer, so prioritising the op side keeps the approval
     /// handshake from wedging under event backpressure. Reply-bearing
     /// mutations retain their sender in the deferred FIFO rather than being
     /// dropped or spuriously rejected. Keeping this in exactly one place is
-    /// what stops the turn and compaction loops drifting apart.
+    /// what stops those callers drifting apart.
     ///
     /// The future is passed by value (e.g. `&mut handle` for a `JoinHandle`, so
     /// the caller retains ownership to `.abort()` it when it is interrupted).

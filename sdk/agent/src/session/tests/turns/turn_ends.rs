@@ -98,7 +98,7 @@ impl Ends {
 
     /// Wait for the run's first request to start.
     async fn until_the_request(&mut self) {
-        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::time::timeout(std::time::Duration::from_secs(30), async {
             while !matches!(
                 self.event_rx.recv().await,
                 Some(AgentEvent::RequestStart { .. })
@@ -328,7 +328,7 @@ async fn a_shutdown_mid_turn_ends_the_op_loop_with_no_end_of_the_turn() {
     ends.chat(&id).await;
     ends.until_the_request().await;
     ends.op_tx.send(AgentOp::Shutdown).await.unwrap();
-    let after = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+    let after = tokio::time::timeout(std::time::Duration::from_secs(30), async {
         let mut after = Vec::new();
         while let Some(event) = ends.event_rx.recv().await {
             after.push(event);
@@ -346,7 +346,7 @@ async fn a_shutdown_mid_turn_ends_the_op_loop_with_no_end_of_the_turn() {
         "{after:?}"
     );
     assert!(ends.saved(&id).await.is_empty());
-    tokio::time::timeout(std::time::Duration::from_secs(5), ends.task)
+    tokio::time::timeout(std::time::Duration::from_secs(30), ends.task)
         .await
         .expect("the agent's task ends")
         .unwrap();

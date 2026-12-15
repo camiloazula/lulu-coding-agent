@@ -395,8 +395,10 @@ fn settle_call<D: Deps>(
     // A writable tool that succeeded changed the world: see
     // [`workspace_change`].
     let change = workspace_change(run, &call, facts, &result.result);
-    let identity = facts.identity;
-    if matches!(identity, Some(ToolIdentity::Wait | ToolIdentity::Stop)) {
+    if matches!(
+        facts.identity,
+        Some(ToolIdentity::Wait | ToolIdentity::Stop)
+    ) {
         run.state.memory.polls.clear();
     }
     let body = if result.ran {
@@ -492,8 +494,9 @@ fn settle_ran<D: Deps>(
     body
 }
 
-/// A call a gate refused or held: the result-equality guard's count of its body, and the
-/// ledger. It gathered nothing, and the call memory has it already ([`record_outcome`]).
+/// A call a gate refused or held: the result-equality guard's count of
+/// its body, and the ledger. It gathered nothing, and the call memory has
+/// it already ([`record_outcome`]).
 fn settle_refused<D: Deps>(
     run: &mut OpenRun<'_, D>,
     call: &PreparedCall<'_>,
@@ -501,13 +504,16 @@ fn settle_refused<D: Deps>(
     result: CallResult,
 ) -> String {
     let body = redundant_result_guard(run, call, facts, result, SameBody::NONE);
-    let ledger = &mut run.state.memory.ledger;
-    ledger.record(call.name, &call.args_text, &body);
+    run.state
+        .memory
+        .ledger
+        .record(call.name, &call.args_text, &body);
     body
 }
 
-/// The body a settled call's history gets: `result`, or the result-equality guard's word in
-/// its place. `same_body` is how it compares with the last the same call returned.
+/// The body a settled call's history gets: `result`, or the
+/// result-equality guard's word in its place. `same_body` is how it
+/// compares with the last the same call returned.
 fn redundant_result_guard<D: Deps>(
     run: &mut OpenRun<'_, D>,
     call: &PreparedCall<'_>,

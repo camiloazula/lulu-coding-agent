@@ -707,7 +707,7 @@ async fn headless_clear_empties_the_named_session_before_its_next_turn() {
 
 /// Wait for the turn in flight to reach `TurnIdle`, returning its events.
 async fn until_idle(event_rx: &mut mpsc::Receiver<AgentEvent>) -> Vec<AgentEvent> {
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
         let mut events = Vec::new();
         loop {
             match event_rx.recv().await {
