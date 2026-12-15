@@ -27,6 +27,11 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
   when it would pass 800 lines), every hook trait it implements named in its
   `hooks`; a test enforces it.
   [Architecture](docs/design/architecture.md#a-capability-crate)
+- **A capability's type is named from its id**: `<slot>-<impl>` filling that
+  slot is `<Impl><Slot>` (`io-local` is `LocalIo`), any other id is
+  `<Id>Capability`; the type follows the id, which config files name. A test
+  enforces it (`clients/cli/tests/architecture/capability_names.rs`), with
+  `web-fetch-direct` listed until its type is renamed.
 - **The SDK picks no location**: a client chooses where files live.
   [Architecture](docs/design/architecture.md#capabilities-and-the-sdk)
 - **One capability may own each singleton resource**; alternatives share a

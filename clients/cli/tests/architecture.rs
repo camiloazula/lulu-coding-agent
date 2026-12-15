@@ -55,6 +55,8 @@ use serde_json::Value;
 
 #[path = "architecture/capability_crates.rs"]
 mod capability_crates;
+#[path = "architecture/capability_names.rs"]
+mod capability_names;
 #[path = "architecture/core_parts.rs"]
 mod core_parts;
 #[path = "architecture/gates.rs"]
