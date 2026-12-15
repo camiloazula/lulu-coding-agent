@@ -456,8 +456,8 @@ fn a_form_scrolls_with_the_field_and_the_cursor_on_screen() {
         app.settings.global_config = Arc::clone(&cfg);
         app.panel = integrations(&cfg, "mcp");
         // MCP servers, then the `github` server's form.
-        crate::events::keys::handle_key(&mut app, KeyEvent::from(KeyCode::Enter));
-        crate::events::keys::handle_key(&mut app, KeyEvent::from(KeyCode::Enter));
+        crate::events::keys::press_key(&mut app, KeyEvent::from(KeyCode::Enter));
+        crate::events::keys::press_key(&mut app, KeyEvent::from(KeyCode::Enter));
         let rows: Vec<crate::panels::sheet::Row> = app
             .panel
             .sheet()
@@ -479,12 +479,12 @@ fn a_form_scrolls_with_the_field_and_the_cursor_on_screen() {
             if !matches!(row.kind, RowKind::Value { .. }) {
                 continue;
             }
-            crate::events::keys::handle_key(&mut app, KeyEvent::from(KeyCode::Enter));
-            crate::events::keys::handle_key(
+            crate::events::keys::press_key(&mut app, KeyEvent::from(KeyCode::Enter));
+            crate::events::keys::press_key(
                 &mut app,
                 KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL),
             );
-            crate::events::keys::handle_key(&mut app, KeyEvent::from(KeyCode::Char('7')));
+            crate::events::keys::press_key(&mut app, KeyEvent::from(KeyCode::Char('7')));
             let live = on_terminal(&mut app, width, height);
             assert_whole_list(&live, width, height, &row.id);
             let line = live.cursor_row();
@@ -515,7 +515,7 @@ fn a_form_scrolls_with_the_field_and_the_cursor_on_screen() {
                 // 46 cells hold no more than the way out and the last key.
                 assert_eq!(hints, "esc cancel the edit  ·  ctrl+u clear the field");
             }
-            crate::events::keys::handle_key(&mut app, KeyEvent::from(KeyCode::Esc));
+            crate::events::keys::press_key(&mut app, KeyEvent::from(KeyCode::Esc));
         }
         assert!(scrolled, "{width}×{height}: the form never scrolled");
     }
@@ -534,7 +534,7 @@ fn the_provider_form_keeps_its_field_and_the_cursor_on_screen() {
         app.settings.global_config = Arc::clone(&cfg);
         app.panel = ActivePanel::settings(crate::panels::ProvidersSheet::new(&cfg));
         // The first provider's form.
-        crate::events::keys::handle_key(&mut app, KeyEvent::from(KeyCode::Enter));
+        crate::events::keys::press_key(&mut app, KeyEvent::from(KeyCode::Enter));
         let rows: Vec<crate::panels::sheet::Row> = app
             .panel
             .sheet()
@@ -552,12 +552,12 @@ fn the_provider_form_keeps_its_field_and_the_cursor_on_screen() {
             if !matches!(row.kind, RowKind::Value { .. }) {
                 continue;
             }
-            crate::events::keys::handle_key(&mut app, KeyEvent::from(KeyCode::Enter));
-            crate::events::keys::handle_key(
+            crate::events::keys::press_key(&mut app, KeyEvent::from(KeyCode::Enter));
+            crate::events::keys::press_key(
                 &mut app,
                 KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL),
             );
-            crate::events::keys::handle_key(&mut app, KeyEvent::from(KeyCode::Char('7')));
+            crate::events::keys::press_key(&mut app, KeyEvent::from(KeyCode::Char('7')));
             let live = on_terminal(&mut app, width, height);
             assert_whole_list(&live, width, height, &row.id);
             let line = live.cursor_row();
@@ -582,7 +582,7 @@ fn the_provider_form_keeps_its_field_and_the_cursor_on_screen() {
                 "ctrl+u clear the field"
             };
             assert!(hints.ends_with(last), "{width}: {hints}");
-            crate::events::keys::handle_key(&mut app, KeyEvent::from(KeyCode::Esc));
+            crate::events::keys::press_key(&mut app, KeyEvent::from(KeyCode::Esc));
         }
     }
 }
@@ -719,7 +719,7 @@ fn a_sheet_asking_on_a_short_terminal_keeps_its_question() {
     let mut sheet = super::super::SessionsSheet::new(vec![session]);
     sheet
         .sheet_mut()
-        .handle_key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL));
+        .apply_key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL));
     app.panel = ActivePanel::Session(sheet);
     let live = on_terminal(&mut app, 50, 10);
     assert_whole_list(&live, 50, 10, "asking");

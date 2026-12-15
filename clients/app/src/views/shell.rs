@@ -630,7 +630,7 @@ impl Shell {
             Act::View(view) => self.show_view(view, window, cx),
             Act::RecentNext => self.cycle_recent(1, window, cx),
             Act::RecentPrevious => self.cycle_recent(-1, window, cx),
-            Act::Go(way) => self.go(way, window, cx),
+            Act::Go(way) => self.walk_history(way, window, cx),
             Act::CloseSession => self.close_front_session(window, cx),
             Act::CloseWorkspace => self.close_front_workspace(window, cx),
             Act::ToggleSidebar => {

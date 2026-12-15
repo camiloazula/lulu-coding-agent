@@ -24,7 +24,7 @@ pub(crate) fn empty_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     let memory_capability = Arc::new(capability_memory::MemoryCapability::with_file_backend(
         store.path().join("sessions"),
     ));
-    let memory = memory_capability.handle();
+    let memory = memory_capability.session_memory();
     // Oldest first, a second apart, so that the list is in this order.
     for (id, title, cwd) in [
         ("s-3", "Headless screenshot flows", &coco),

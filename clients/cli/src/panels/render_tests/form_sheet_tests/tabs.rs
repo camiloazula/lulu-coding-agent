@@ -74,7 +74,7 @@ fn the_delete_question_says_what_stays() {
     let writer = agent::config_writer::ConfigWriter::test_sink();
     let ctrl_d = KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL);
     let key = |settings: &mut crate::panels::SettingsSheet, key| {
-        SheetOwner::handle_key(
+        SheetOwner::take_key(
             settings,
             key,
             &mut Arc::clone(&cfg),

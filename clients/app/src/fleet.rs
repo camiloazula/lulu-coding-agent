@@ -484,7 +484,7 @@ impl Fleet {
 
     /// The memory capability's sessions.
     pub fn sessions(&self) -> Arc<dyn SessionMemory> {
-        self.memory.handle()
+        self.memory.session_memory()
     }
 
     /// Ask every agent started to tear down and wait for them, for

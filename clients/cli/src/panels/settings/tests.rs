@@ -13,7 +13,7 @@ fn drive(owner: &mut impl SheetOwner, cfg: &mut Arc<Config>, keys: &[KeyEvent]) 
     let writer = ConfigWriter::test_sink();
     let mut last = PanelAction::None;
     for key in keys {
-        let event = owner.sheet_mut().handle_key(*key);
+        let event = owner.sheet_mut().apply_key(*key);
         last = owner.answer(event, cfg, &mut global, &writer);
     }
     last

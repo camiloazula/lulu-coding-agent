@@ -173,7 +173,7 @@ pub enum SlashOutcome {
 pub trait SlashCommands: Send + Sync {
     /// Slash commands this capability contributes to the palette. The
     /// CLI merges these with the built-in commands; the same capability
-    /// receives the invocation via `handle_slash`.
+    /// receives the invocation via `run_slash`.
     fn slash_commands(&self) -> &[SlashCmd] {
         &[]
     }
@@ -189,12 +189,7 @@ pub trait SlashCommands: Send + Sync {
     /// Handle a slash invocation. `verb` is the bare verb (no leading
     /// slash). Default returns `Unhandled` so capabilities only need to
     /// override if they claimed verbs via `slash_commands`.
-    async fn handle_slash(
-        &self,
-        _verb: &str,
-        _arg: &str,
-        _ctx: &CapabilityContext,
-    ) -> SlashOutcome {
+    async fn run_slash(&self, _verb: &str, _arg: &str, _ctx: &CapabilityContext) -> SlashOutcome {
         SlashOutcome::Unhandled
     }
 }

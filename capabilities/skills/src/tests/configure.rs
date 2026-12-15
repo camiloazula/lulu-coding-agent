@@ -49,7 +49,7 @@ async fn each_session_reads_its_own_profiles_skills() {
             "{error}"
         );
         assert!(matches!(
-            cap.handle_slash(other, "", ctx).await,
+            cap.run_slash(other, "", ctx).await,
             SlashOutcome::Unhandled
         ));
     }
@@ -259,7 +259,7 @@ async fn an_off_skill_is_in_no_index_command_or_tool() {
         .collect();
     assert_eq!(commands, ["kept"]);
     let SlashOutcome::SysMsg(said) = cap
-        .handle_slash("quiet", "", &CapabilityContext::detached())
+        .run_slash("quiet", "", &CapabilityContext::detached())
         .await
     else {
         panic!("an off skill's command is answered, not run");

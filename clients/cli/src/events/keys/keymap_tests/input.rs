@@ -78,9 +78,9 @@ fn esc_twice_clears_the_typed_text() {
 fn ctrl_c_clears_the_typed_text() {
     let mut app = test_app();
     type_text(&mut app, "draft");
-    assert!(matches!(handle_key(&mut app, ctrl('u')), KeyAction::None));
+    assert!(matches!(press_key(&mut app, ctrl('u')), KeyAction::None));
     assert_eq!(app.composer.input_buf, "draft");
-    assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::None));
+    assert!(matches!(press_key(&mut app, ctrl('c')), KeyAction::None));
     assert_eq!(app.composer.input_buf, "");
     assert_eq!(app.composer.cursor_pos, 0);
     assert!(
@@ -90,7 +90,7 @@ fn ctrl_c_clears_the_typed_text() {
 
     type_text(&mut app, "next");
     app.start_stream();
-    assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::None));
+    assert!(matches!(press_key(&mut app, ctrl('c')), KeyAction::None));
     assert_eq!(app.composer.input_buf, "");
     assert!(app.turn.is_streaming, "the turn goes on");
 }
@@ -128,14 +128,14 @@ fn question_mark_opens_the_keys_only_on_an_empty_input() {
     let mut app = test_app();
     let question_mark = KeyEvent::new(KeyCode::Char('?'), KeyModifiers::SHIFT);
     assert!(matches!(
-        handle_key(&mut app, question_mark),
+        press_key(&mut app, question_mark),
         KeyAction::Submit(command) if command == "/keys"
     ));
     assert_eq!(app.composer.input_buf, "");
 
     type_text(&mut app, "why");
     assert!(matches!(
-        handle_key(&mut app, question_mark),
+        press_key(&mut app, question_mark),
         KeyAction::None
     ));
     assert_eq!(app.composer.input_buf, "why?");
@@ -146,40 +146,40 @@ fn shift_tab_cycles_the_mode_from_the_input_only() {
     let shift_tab = KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT);
     let mut app = test_app();
     assert!(matches!(
-        handle_key(&mut app, shift_tab),
+        press_key(&mut app, shift_tab),
         KeyAction::CyclePermissions
     ));
 
     index_files(&mut app);
     type_text(&mut app, "@");
-    assert!(matches!(handle_key(&mut app, shift_tab), KeyAction::None));
+    assert!(matches!(press_key(&mut app, shift_tab), KeyAction::None));
 
     let mut app = test_app();
     ask(&mut app);
-    assert!(matches!(handle_key(&mut app, shift_tab), KeyAction::None));
+    assert!(matches!(press_key(&mut app, shift_tab), KeyAction::None));
 
     let mut app = test_app();
     app.panel = ActivePanel::settings(ProfileSheet::new(app.profile()));
-    assert!(matches!(handle_key(&mut app, shift_tab), KeyAction::None));
+    assert!(matches!(press_key(&mut app, shift_tab), KeyAction::None));
 }
 
 #[test]
 fn ctrl_c_stops_a_turn_and_quits_only_from_an_idle_empty_input() {
     let mut app = test_app();
-    assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::None));
-    assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::Quit));
+    assert!(matches!(press_key(&mut app, ctrl('c')), KeyAction::None));
+    assert!(matches!(press_key(&mut app, ctrl('c')), KeyAction::Quit));
 
     // With text, the first press clears it; quitting takes two more.
     let mut app = test_app();
     type_text(&mut app, "draft");
-    assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::None));
+    assert!(matches!(press_key(&mut app, ctrl('c')), KeyAction::None));
     assert_eq!(app.composer.input_buf, "");
-    assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::None));
-    assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::Quit));
+    assert!(matches!(press_key(&mut app, ctrl('c')), KeyAction::None));
+    assert!(matches!(press_key(&mut app, ctrl('c')), KeyAction::Quit));
 
     let mut app = test_app();
     app.start_stream();
-    assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::Cancel));
+    assert!(matches!(press_key(&mut app, ctrl('c')), KeyAction::Cancel));
 }
 
 /// §6.1: `ctrl+c` means the same with a sheet or a question open. It stops
@@ -190,7 +190,7 @@ fn ctrl_c_stops_a_turn_from_a_sheet_and_from_a_question() {
     let mut app = test_app();
     app.panel = telemetry();
     app.start_stream();
-    assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::Cancel));
+    assert!(matches!(press_key(&mut app, ctrl('c')), KeyAction::Cancel));
     assert!(matches!(app.panel.settings_tab(), Some(SettingsTab::Logs)));
 
     // Editing a field: the edit stays too.
@@ -198,13 +198,13 @@ fn ctrl_c_stops_a_turn_from_a_sheet_and_from_a_question() {
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Enter);
     assert_eq!(app.panel.keymap(), crate::panels::sheet::field_keymap());
-    assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::Cancel));
+    assert!(matches!(press_key(&mut app, ctrl('c')), KeyAction::Cancel));
     assert_eq!(app.panel.keymap(), crate::panels::sheet::field_keymap());
 
     let mut app = test_app();
     app.start_stream();
     ask(&mut app);
-    assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::Cancel));
+    assert!(matches!(press_key(&mut app, ctrl('c')), KeyAction::Cancel));
     assert!(app.turn.approval_prompt.is_none());
 
     // A question over a sheet: the turn stops, the sheet stays.
@@ -212,7 +212,7 @@ fn ctrl_c_stops_a_turn_from_a_sheet_and_from_a_question() {
     app.panel = telemetry();
     app.start_stream();
     ask(&mut app);
-    assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::Cancel));
+    assert!(matches!(press_key(&mut app, ctrl('c')), KeyAction::Cancel));
     assert!(app.turn.approval_prompt.is_none());
     assert!(matches!(app.panel.settings_tab(), Some(SettingsTab::Logs)));
 
@@ -222,13 +222,13 @@ fn ctrl_c_stops_a_turn_from_a_sheet_and_from_a_question() {
     app.start_stream();
     ask(&mut app);
     app.begin_agent_reply(crate::app::PendingAgentReplyKind::ContextReport);
-    assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::Cancel));
+    assert!(matches!(press_key(&mut app, ctrl('c')), KeyAction::Cancel));
     assert!(app.turn.approval_prompt.is_some());
 
     // Idle with an empty input, a sheet open: two presses quit, as anywhere.
     let mut app = test_app();
     app.panel = telemetry();
-    assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::None));
+    assert!(matches!(press_key(&mut app, ctrl('c')), KeyAction::None));
     assert!(matches!(app.panel.settings_tab(), Some(SettingsTab::Logs)));
-    assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::Quit));
+    assert!(matches!(press_key(&mut app, ctrl('c')), KeyAction::Quit));
 }

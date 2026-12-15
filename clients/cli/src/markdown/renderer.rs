@@ -38,7 +38,7 @@ pub(crate) fn render_markdown_block(text: &str, width: u16) -> Vec<Line<'static>
     let mut renderer = Renderer::new(width);
     let parser = Parser::new_ext(&cleaned, opts);
     for event in parser {
-        renderer.handle(event);
+        renderer.render_event(event);
     }
     renderer.finish();
     renderer.out
@@ -96,7 +96,7 @@ impl Renderer {
     }
 
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn handle(&mut self, event: Event<'_>) {
+    fn render_event(&mut self, event: Event<'_>) {
         // While inside a code block, collect text/code events verbatim and
         // do nothing else until we get the End(CodeBlock).
         if let Some(frame) = self.code_block.as_mut() {
@@ -121,7 +121,7 @@ impl Renderer {
         // While inside a table, route events into the table builder until
         // we see End(Table).
         if self.table.is_some() {
-            self.handle_in_table(event);
+            self.render_table_event(event);
             return;
         }
 
@@ -246,7 +246,7 @@ impl Renderer {
                 self.table = Some(TableBuilder::new());
             }
             Tag::TableHead | Tag::TableRow | Tag::TableCell => {
-                // Routed via handle_in_table when self.table is Some.
+                // Routed via render_table_event when self.table is Some.
             }
             Tag::FootnoteDefinition(_) => {}
             _ => {}
@@ -312,7 +312,7 @@ impl Renderer {
     }
 
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn handle_in_table(&mut self, event: Event<'_>) {
+    fn render_table_event(&mut self, event: Event<'_>) {
         let Some(builder) = self.table.as_mut() else {
             return;
         };
@@ -416,7 +416,7 @@ impl Renderer {
 /// The inline modifier style for the three pure inline-formatting tags
 /// (`Strong` → bold, `Emphasis` → italic, `Strikethrough` → crossed-out);
 /// `None` for any other tag. The single truth table shared by both the
-/// block sink (`start_tag`) and the table sink (`handle_in_table`) so the two
+/// block sink (`start_tag`) and the table sink (`render_table_event`) so the two
 /// can't drift in what bold/italic/strike mean.
 fn inline_style(tag: &Tag<'_>) -> Option<Style> {
     let modifier = match tag {

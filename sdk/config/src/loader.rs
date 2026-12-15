@@ -323,7 +323,7 @@ fn overlay_project(cfg: &Config, path: &Path) -> Result<Config, ConfigError> {
 ///    `capability-workspace-context`; no project-level `SYSTEM_*` files are loaded.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn load_config() -> Config {
-    match load_config_inner(true) {
+    match read_layered_config(true) {
         Ok(loaded) => loaded.merged,
         Err(e) => {
             tracing::error!(
@@ -341,7 +341,7 @@ pub fn load_config() -> Config {
 /// default config after a transient parse failure. See
 /// [`try_load_global_config`] for what strictness does — and does not — cover.
 pub fn try_load_config() -> Result<Config, ConfigError> {
-    load_config_inner(true).map(|loaded| loaded.merged)
+    read_layered_config(true).map(|loaded| loaded.merged)
 }
 
 /// Both views a live reload needs — the merged runtime config and the
@@ -359,18 +359,18 @@ pub struct LoadedConfig {
 /// consistent (two separate loads could straddle a concurrent file write and
 /// disagree about which snapshot they saw).
 pub fn try_load_config_pair() -> Result<LoadedConfig, ConfigError> {
-    load_config_inner(true)
+    read_layered_config(true)
 }
 
 fn load_config_lossy() -> Config {
     // In non-strict mode the global read is lossy and the project-parse error
-    // arm logs-and-continues, so `load_config_inner(false)` has no remaining
+    // arm logs-and-continues, so `read_layered_config(false)` has no remaining
     // `Err` path; the fallback is defensive only.
-    load_config_inner(false).map_or_else(|_| Config::default(), |loaded| loaded.merged)
+    read_layered_config(false).map_or_else(|_| Config::default(), |loaded| loaded.merged)
 }
 
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn load_config_inner(strict: bool) -> Result<LoadedConfig, ConfigError> {
+fn read_layered_config(strict: bool) -> Result<LoadedConfig, ConfigError> {
     // Start from the global doc (a typo there is logged, not silently dropped —
     // see `load_global_config`), then overlay the project config.
     let global = if strict {

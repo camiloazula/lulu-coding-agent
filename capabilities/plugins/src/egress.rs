@@ -181,7 +181,7 @@ async fn serve(
                 let paths = Arc::clone(&paths);
                 connections.spawn(async move {
                     let _permit = permit;
-                    handle(stream, own, &paths).await;
+                    serve_connection(stream, own, &paths).await;
                 });
             }
             Err(_) => {
@@ -252,7 +252,7 @@ impl Refusal {
     }
 }
 
-async fn handle(mut client: TcpStream, own: SocketAddr, paths: &Paths) {
+async fn serve_connection(mut client: TcpStream, own: SocketAddr, paths: &Paths) {
     let outcome = match tokio::time::timeout(HEAD_TIMEOUT, read_head(&mut client)).await {
         Ok(Ok(head)) => route(&mut client, head, own, paths).await,
         Ok(Err(refusal)) => Err(refusal),

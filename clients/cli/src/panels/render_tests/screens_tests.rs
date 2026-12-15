@@ -945,7 +945,7 @@ fn type_text(app: &mut App, text: &str) {
 
 /// Press `code` as the run loop would.
 fn press(app: &mut App, code: KeyCode) {
-    crate::events::keys::handle_key(app, KeyEvent::from(code));
+    crate::events::keys::press_key(app, KeyEvent::from(code));
 }
 
 /// `app` on a terminal of `size`: `history` and then the app's pending

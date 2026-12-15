@@ -12,7 +12,7 @@ fn the_palette_opens_a_setting_completes_a_command_and_closes() {
     type_text(&mut app, "@");
     assert_eq!(keymap(&app).context(), Context::FilePicker);
     assert!(matches!(
-        handle_key(&mut app, ctrl('k')),
+        press_key(&mut app, ctrl('k')),
         KeyAction::OpenPalette
     ));
 

@@ -60,7 +60,7 @@ async fn a_turn_that_ends_on_a_problem_draws_it_and_sets_its_key() {
         app.start_stream();
         app.conversation.transcript.live.began =
             std::time::Instant::now().checked_sub(std::time::Duration::from_secs(12));
-        handle_agent_event(&mut app, event).await;
+        apply_agent_event(&mut app, event).await;
         let block = app
             .conversation
             .transcript
@@ -97,7 +97,7 @@ async fn a_turn_that_ends_on_a_problem_draws_it_and_sets_its_key() {
     stopped.start_stream();
     stopped.conversation.transcript.live.began =
         std::time::Instant::now().checked_sub(std::time::Duration::from_secs(12));
-    handle_agent_event(&mut stopped, error(AgentErrorSource::Cancel, "Cancelled")).await;
+    apply_agent_event(&mut stopped, error(AgentErrorSource::Cancel, "Cancelled")).await;
     let [block] = stopped.conversation.transcript.pending_blocks.as_slice() else {
         panic!("{:?}", stopped.conversation.transcript.pending_blocks);
     };
@@ -112,12 +112,12 @@ async fn text_is_drawn_live_before_its_block_closes() {
     app.start_stream();
     let mut printed = flush(&mut app);
 
-    handle_agent_event(&mut app, text_delta("The answer is")).await;
+    apply_agent_event(&mut app, text_delta("The answer is")).await;
     printed.extend(flush(&mut app));
     assert_eq!(live(&app), ["  The answer is"]);
     assert!(printed.is_empty(), "nothing closed yet: {printed:?}");
 
-    handle_agent_event(&mut app, text_delta(" **42**.\n\n- one\n- tw")).await;
+    apply_agent_event(&mut app, text_delta(" **42**.\n\n- one\n- tw")).await;
     printed.extend(flush(&mut app));
     assert_eq!(printed, ["  The answer is 42.", ""]);
     assert_eq!(
@@ -126,7 +126,7 @@ async fn text_is_drawn_live_before_its_block_closes() {
         "the next block, live"
     );
 
-    handle_agent_event(
+    apply_agent_event(
         &mut app,
         AgentEvent::Done {
             input_tokens: 1,
@@ -177,7 +177,7 @@ async fn text_streamed_a_character_at_a_time_prints_every_row_once() {
     let mut streamed = String::new();
     for ch in ANSWER.chars() {
         streamed.push(ch);
-        handle_agent_event(&mut app, text_delta(&ch.to_string())).await;
+        apply_agent_event(&mut app, text_delta(&ch.to_string())).await;
         printed.extend(flush(&mut app));
         assert!(
             expected.starts_with(&printed),
@@ -205,11 +205,11 @@ async fn text_streamed_a_character_at_a_time_prints_every_row_once() {
 async fn a_rejected_draft_leaves_the_live_area_unprinted() {
     let mut app = test_app();
     app.start_stream();
-    handle_agent_event(&mut app, text_delta("There are 12 crates")).await;
+    apply_agent_event(&mut app, text_delta("There are 12 crates")).await;
     let mut printed = flush(&mut app);
     assert_eq!(live(&app), ["  There are 12 crates"]);
 
-    handle_agent_event(&mut app, draft_rejected()).await;
+    apply_agent_event(&mut app, draft_rejected()).await;
     printed.extend(flush(&mut app));
     assert!(live(&app).is_empty(), "{:?}", live(&app));
     assert_eq!(
@@ -217,7 +217,7 @@ async fn a_rejected_draft_leaves_the_live_area_unprinted() {
         ["  ↻ Draft rejected by grounding: unsupported claim  ▸"]
     );
 
-    handle_agent_event(&mut app, text_delta("There are 3.")).await;
+    apply_agent_event(&mut app, text_delta("There are 3.")).await;
     printed.extend(flush(&mut app));
     assert_eq!(live(&app), ["  There are 3."]);
     assert!(!printed.iter().any(|row| row.contains("12 crates")));
@@ -284,10 +284,10 @@ async fn a_denied_call_settles_in_either_order() {
         let mut app = test_app();
         app.start_stream();
         if start_first {
-            handle_agent_event(&mut app, start_bash("c1")).await;
+            apply_agent_event(&mut app, start_bash("c1")).await;
         }
-        handle_agent_event(&mut app, ask_bash("c1")).await;
-        let action = crate::events::keys::handle_key(
+        apply_agent_event(&mut app, ask_bash("c1")).await;
+        let action = crate::events::keys::press_key(
             &mut app,
             crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Esc),
         );
@@ -299,9 +299,9 @@ async fn a_denied_call_settles_in_either_order() {
             "esc on the card denies"
         );
         if !start_first {
-            handle_agent_event(&mut app, start_bash("c1")).await;
+            apply_agent_event(&mut app, start_bash("c1")).await;
         }
-        handle_agent_event(
+        apply_agent_event(
             &mut app,
             AgentEvent::ToolEnd {
                 call_id: "c1".to_string(),
@@ -310,8 +310,8 @@ async fn a_denied_call_settles_in_either_order() {
             },
         )
         .await;
-        handle_agent_event(&mut app, stopped()).await;
-        handle_agent_event(&mut app, AgentEvent::TurnIdle).await;
+        apply_agent_event(&mut app, stopped()).await;
+        apply_agent_event(&mut app, AgentEvent::TurnIdle).await;
 
         let steps = steps(&app);
         assert_eq!(steps.len(), 1, "start first: {start_first}: {steps:?}");
@@ -345,7 +345,7 @@ async fn the_reasoning_shows_its_last_rows_live_and_prints_none() {
     let mut app = test_app();
     app.start_stream();
     let mut printed = flush(&mut app);
-    handle_agent_event(
+    apply_agent_event(
         &mut app,
         thinking("First I read the file.\n\nThen the test.\nThe test fails on line 4.\nSo the fix"),
     )
@@ -363,7 +363,7 @@ async fn the_reasoning_shows_its_last_rows_live_and_prints_none() {
     assert!(printed.is_empty(), "nothing settled yet: {printed:?}");
     assert_eq!(app.turn.phase.label(), "Thinking");
 
-    handle_agent_event(&mut app, text_delta("Done.")).await;
+    apply_agent_event(&mut app, text_delta("Done.")).await;
     printed.extend(flush(&mut app));
     assert!(
         printed.iter().any(|row| row.contains("Thought for")),
@@ -384,8 +384,8 @@ async fn a_call_being_written_shows_a_pending_row_until_it_starts() {
     let mut app = test_app();
     app.start_stream();
     let mut printed = flush(&mut app);
-    handle_agent_event(&mut app, thinking("I should run it.")).await;
-    handle_agent_event(&mut app, calling(Some("Run"))).await;
+    apply_agent_event(&mut app, thinking("I should run it.")).await;
+    apply_agent_event(&mut app, calling(Some("Run"))).await;
     printed.extend(flush(&mut app));
     assert!(
         printed.iter().any(|row| row.contains("Thought for")),
@@ -398,7 +398,7 @@ async fn a_call_being_written_shows_a_pending_row_until_it_starts() {
     assert!(rows[0].ends_with("writing 0s"), "{rows:?}");
     assert_eq!(app.turn.phase.label(), "Calling");
 
-    handle_agent_event(&mut app, start_bash("c1")).await;
+    apply_agent_event(&mut app, start_bash("c1")).await;
     let rows = live(&app);
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert!(rows[0].contains("echo hi"), "{rows:?}");
@@ -422,7 +422,7 @@ fn quiet(quiet_ms: Option<u64>) -> AgentEvent {
 async fn a_quiet_stream_shows_its_row_until_output_comes_again() {
     let mut app = test_app();
     app.start_stream();
-    handle_agent_event(&mut app, quiet(Some(30_000))).await;
+    apply_agent_event(&mut app, quiet(Some(30_000))).await;
     assert!(
         live(&app).is_empty(),
         "the engine reads the request: {:?}",
@@ -430,8 +430,8 @@ async fn a_quiet_stream_shows_its_row_until_output_comes_again() {
     );
     assert_eq!(app.turn.phase.label(), "Reading");
 
-    handle_agent_event(&mut app, text_delta("I will run it")).await;
-    handle_agent_event(&mut app, quiet(Some(14_000))).await;
+    apply_agent_event(&mut app, text_delta("I will run it")).await;
+    apply_agent_event(&mut app, quiet(Some(14_000))).await;
     let rows = live(&app);
     let row = rows.last().expect("the quiet row");
     assert!(row.starts_with("  ⊙ Call"), "{rows:?}");
@@ -443,8 +443,8 @@ async fn a_quiet_stream_shows_its_row_until_output_comes_again() {
         "a quiet row is never printed"
     );
 
-    handle_agent_event(&mut app, quiet(None)).await;
-    handle_agent_event(&mut app, text_delta(" now")).await;
+    apply_agent_event(&mut app, quiet(None)).await;
+    apply_agent_event(&mut app, text_delta(" now")).await;
     assert!(
         live(&app).iter().all(|row| !row.contains("no output yet")),
         "{:?}",
@@ -480,7 +480,7 @@ async fn a_question_that_overtakes_a_rewrite_shows_the_arguments_that_run() {
     app.start_stream();
     let model_args = serde_json::json!({ "path": "notes.txt", "content": "todo" });
     let run_args = serde_json::json!({ "path": "docs/notes.txt", "content": "todo" });
-    handle_agent_event(
+    apply_agent_event(
         &mut app,
         AgentEvent::ToolStart {
             name: "write".to_string(),
@@ -490,7 +490,7 @@ async fn a_question_that_overtakes_a_rewrite_shows_the_arguments_that_run() {
         },
     )
     .await;
-    handle_agent_event(
+    apply_agent_event(
         &mut app,
         AgentEvent::ApprovalRequest {
             approval_id: 4,
@@ -519,7 +519,7 @@ async fn a_rewritten_step_is_drawn_and_printed_with_the_arguments_that_run() {
     app.start_stream();
     let model_args = serde_json::json!({ "path": "notes.txt", "content": "todo" });
     let run_args = serde_json::json!({ "path": "docs/notes.txt", "content": "todo" });
-    handle_agent_event(
+    apply_agent_event(
         &mut app,
         AgentEvent::ToolStart {
             name: "write".to_string(),
@@ -533,7 +533,7 @@ async fn a_rewritten_step_is_drawn_and_printed_with_the_arguments_that_run() {
     assert!(before.contains("notes.txt"), "{before}");
     assert!(!before.contains("docs/notes.txt"), "{before}");
 
-    handle_agent_event(
+    apply_agent_event(
         &mut app,
         AgentEvent::ToolArgsRewritten {
             call_id: "w1".to_string(),
@@ -545,7 +545,7 @@ async fn a_rewritten_step_is_drawn_and_printed_with_the_arguments_that_run() {
     let drawn = live(&app).join("\n");
     assert!(drawn.contains("docs/notes.txt"), "{drawn}");
 
-    handle_agent_event(
+    apply_agent_event(
         &mut app,
         AgentEvent::ToolEnd {
             call_id: "w1".to_string(),
@@ -569,13 +569,13 @@ async fn a_rewritten_step_is_drawn_and_printed_with_the_arguments_that_run() {
 async fn a_call_without_a_verb_or_never_run_leaves_no_row() {
     let mut app = test_app();
     app.start_stream();
-    handle_agent_event(&mut app, calling(None)).await;
+    apply_agent_event(&mut app, calling(None)).await;
     assert!(live(&app).is_empty(), "{:?}", live(&app));
     assert_eq!(app.turn.phase.label(), "Calling");
 
-    handle_agent_event(&mut app, calling(Some("Edit"))).await;
+    apply_agent_event(&mut app, calling(Some("Edit"))).await;
     assert_eq!(live(&app).len(), 1);
-    handle_agent_event(&mut app, draft_rejected()).await;
+    apply_agent_event(&mut app, draft_rejected()).await;
     assert!(live(&app).is_empty(), "{:?}", live(&app));
     assert_eq!(app.turn.phase.label(), "Reading");
 }

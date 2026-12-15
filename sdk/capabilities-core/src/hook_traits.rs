@@ -40,7 +40,7 @@ use crate::{CapabilityContext, Lifecycle, OutputVerdict, RequestEdit, SlashComma
 /// | [`after_turn`](TurnHooks::after_turn) | **reverse** registration | every capability runs exactly once, on every exit path | no-op |
 /// | [`reset_session`](Lifecycle::reset_session), [`shutdown`](Lifecycle::shutdown) | concurrent | each bounded by a 20 s deadline; a timeout cancels that hook only; `reset_session` is told its [`SessionSource`](crate::SessionSource), `shutdown` its [`SessionEndReason`](crate::SessionEndReason) | no-op |
 /// | [`slash_commands`](SlashCommands::slash_commands), [`dynamic_slash_commands`](SlashCommands::dynamic_slash_commands) | registration | concatenated, every static listing before every dynamic one; also consulted to route a verb | no commands |
-/// | [`handle_slash`](SlashCommands::handle_slash) | one target | a static verb on any capability beats every dynamic verb; otherwise first registered wins | an error naming the capability and verb |
+/// | [`run_slash`](SlashCommands::run_slash) | one target | a static verb on any capability beats every dynamic verb; otherwise first registered wins | an error naming the capability and verb |
 /// | [`status_rows`](crate::Capability::status_rows) | registration | concatenated into one `/status` section | no rows |
 /// | [`live_settings`](crate::Capability::live_settings) | registration | concatenated; the first declaration of a name owns it | no settings |
 #[derive(Clone, Copy)]
@@ -57,7 +57,7 @@ pub struct Hooks<'a> {
     /// [`FinishHooks`]: `before_finish`, `after_finish`, `finish_note`.
     pub finish: Option<&'a dyn FinishHooks>,
     /// [`SlashCommands`]: `slash_commands`, `dynamic_slash_commands`,
-    /// `handle_slash`.
+    /// `run_slash`.
     pub slash: Option<&'a dyn SlashCommands>,
     /// [`Lifecycle`]: `reset_session`, `shutdown`.
     pub lifecycle: Option<&'a dyn Lifecycle>,

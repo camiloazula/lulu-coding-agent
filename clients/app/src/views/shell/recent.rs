@@ -174,7 +174,7 @@ impl FrontHistory {
         let mut walk = self.history.clone();
         let mut stale = Vec::new();
         let reached = loop {
-            let Some(key) = walk.go(way) else {
+            let Some(key) = walk.walk(way) else {
                 break None;
             };
             if open.contains(&key) {
@@ -234,7 +234,7 @@ impl Shell {
 
     /// Back or Forward: the session one step `way` along the history comes to
     /// the front ([`FrontHistory::walk`]). Nowhere to go does nothing.
-    pub fn go(&mut self, way: Way, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn walk_history(&mut self, way: Way, window: &mut Window, cx: &mut Context<Self>) {
         self.end_cycle(cx);
         self.close_menu(cx);
         let reached = self.history.walk(way, &self.open_keys());

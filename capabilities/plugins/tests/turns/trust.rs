@@ -186,7 +186,7 @@ async fn a_bundle_turn_relays_a_slow_hooks_word_and_its_end() {
     ]);
     let bundle = agent::AgentBuilder::new()
         .config(cfg)
-        .model_impl(Arc::new(model))
+        .own_model(Arc::new(model))
         .storage(fx.dirs())
         .capability_arc(Arc::new(io))
         .capability_arc(fx.capability())

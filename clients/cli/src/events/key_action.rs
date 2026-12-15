@@ -1,5 +1,5 @@
 //! Keyboard-action dispatch for the run loop, extracted from `mod.rs`.
-//! `run_loop` decodes a key into a [`KeyAction`] (via `keys::handle_key`)
+//! `run_loop` decodes a key into a [`KeyAction`] (via `keys::press_key`)
 //! and hands it here; the only control-flow signal back is
 //! [`ControlFlow::Break`] on quit.
 
@@ -20,7 +20,7 @@ use crate::slash::{error_msg, outcome, sys_msg, SlashAction};
 
 use super::keys::KeyAction;
 use super::pending_reply::{self, PendingReplySender};
-use super::submit::{handle_submit, is_local_submission};
+use super::submit::{is_local_submission, submit_input};
 
 /// Dispatch one decoded keyboard action. Returns [`ControlFlow::Break`] to
 /// tell the run loop to exit (quit); [`ControlFlow::Continue`] otherwise.
@@ -102,7 +102,7 @@ pub(crate) async fn dispatch_key_action(
                     ),
                 ),
                 SubmitRoute::Run => {
-                    match handle_submit(app, op_tx, local_tx, pending_tx, text, images).await {
+                    match submit_input(app, op_tx, local_tx, pending_tx, text, images).await {
                         SlashAction::Continue => {}
                         SlashAction::ClearScreen => {
                             terminal.clear_and_anchor_top()?;
@@ -121,7 +121,7 @@ pub(crate) async fn dispatch_key_action(
         }
         KeyAction::ClearScreen => {
             // Full screen wipe + viewport reset to (0,0). Done
-            // here (not inside handle_key) because keys.rs has
+            // here (not inside press_key) because keys.rs has
             // no terminal handle. resize_viewport at the bottom
             // of the loop will re-grow the chrome from the
             // freshly-anchored top.

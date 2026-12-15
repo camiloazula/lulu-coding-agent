@@ -70,7 +70,7 @@ fn press_raw(
     global: &mut Arc<Config>,
     writer: &ConfigWriter,
 ) -> PanelAction {
-    SheetOwner::handle_key(sheet, KeyEvent::new(code, modifiers), cfg, global, writer)
+    SheetOwner::take_key(sheet, KeyEvent::new(code, modifiers), cfg, global, writer)
 }
 
 fn press(

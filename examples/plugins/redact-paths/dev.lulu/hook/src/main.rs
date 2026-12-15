@@ -44,7 +44,7 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     let home = std::env::home_dir();
-    let response = handle(&line, home.as_deref().and_then(|home| home.to_str()));
+    let response = answer_line(&line, home.as_deref().and_then(|home| home.to_str()));
     let mut out = std::io::stdout().lock();
     if writeln!(out, "{response}")
         .and_then(|()| out.flush())
@@ -57,7 +57,7 @@ fn main() -> ExitCode {
 
 /// Answer one request line. `home` is the user's home folder, the one lulu's
 /// file tools read `~` as.
-fn handle(line: &[u8], home: Option<&str>) -> Value {
+fn answer_line(line: &[u8], home: Option<&str>) -> Value {
     let Ok(request) = serde_json::from_slice::<Value>(line) else {
         return failure(&Value::Null, PARSE_ERROR, "the line is not JSON");
     };

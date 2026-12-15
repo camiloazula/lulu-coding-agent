@@ -124,7 +124,7 @@ fn value_style(buffer: &Buffer, label: &str, value: &str) -> ratatui::style::Sty
 }
 
 fn press(sheet: &mut Sheet, code: KeyCode) {
-    sheet.handle_key(KeyEvent::from(code));
+    sheet.apply_key(KeyEvent::from(code));
 }
 
 /// However narrow the terminal, a sheet draws without a panic: with filter

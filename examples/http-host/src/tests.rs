@@ -98,7 +98,7 @@ async fn start_host_with(
     let storage = tempfile::tempdir().expect("a storage directory");
     let bundle = Agent::builder()
         .config(host_config())
-        .model_impl(Arc::new(ScriptedModel {
+        .own_model(Arc::new(ScriptedModel {
             turns: Mutex::new(turns.into()),
         }))
         .capability(LocalIo::with_workspace(vec![workspace.to_path_buf()]).expect("a workspace"))

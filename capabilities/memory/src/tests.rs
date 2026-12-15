@@ -80,7 +80,7 @@ fn session_ctx(cap: &MemoryCapability, workspace: &Path, session_id: &str) -> Ca
     let mut ctx = CapabilityContext::detached();
     ctx.session.id = Arc::from(session_id);
     ctx.session.workspace_dirs = Arc::from([workspace.to_path_buf()]);
-    ctx.session.memory = Some(cap.handle());
+    ctx.session.memory = Some(cap.session_memory());
     ctx.model.limits = model::ModelLimits::with_window(100_000, model::LimitSource::Engine);
     ctx
 }

@@ -101,7 +101,7 @@ fn key(
     code: KeyCode,
 ) -> PanelAction {
     let writer = ConfigWriter::test_sink();
-    SheetOwner::handle_key(sheet, KeyEvent::from(code), cfg, global, &writer)
+    SheetOwner::take_key(sheet, KeyEvent::from(code), cfg, global, &writer)
 }
 
 fn type_text(sheet: &mut McpSheet, cfg: &mut Arc<Config>, global: &mut Arc<Config>, text: &str) {

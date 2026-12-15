@@ -26,12 +26,12 @@ pub(crate) mod pending_reply;
 pub(crate) mod submit;
 pub(crate) mod viewport;
 
-use agent_events::{handle_agent_disconnect, handle_agent_event};
+use agent_events::{apply_agent_event, settle_agent_gone};
 use config_reload::maybe_reload_config;
 use key_action::{dispatch_key_action, settle_operation, OperationResult};
-use keys::handle_key;
-use pending_reply::handle_pending_reply;
-use submit::handle_submit;
+use keys::press_key;
+use pending_reply::settle_pending_reply;
+use submit::submit_input;
 use viewport::{resize_viewport, schedule_reflow_if_needed};
 
 /// Await a oneshot agent reply without dropping the authoritative receiver.
@@ -186,11 +186,11 @@ pub(crate) async fn run_loop(
             // Keyboard events take priority — UI must feel responsive.
             Some(key) = key_rx.recv() => {
                 let repaint_prompt_mark = should_repaint_prompt_mark(&key);
-                let action = handle_key(app, key);
+                let action = press_key(app, key);
 
                 // Terminal.app creates a native row mark as soon as Return,
                 // Ctrl+C, or Ctrl+D is pressed, before LULU receives the key.
-                // Repaint the current viewport after `handle_key` has updated
+                // Repaint the current viewport after `press_key` has updated
                 // the composer/panel, but before dispatch can insert history
                 // or move the viewport. Otherwise the marked input row is
                 // stranded inside the new chrome and its [ ] indicators stay
@@ -278,9 +278,9 @@ pub(crate) async fn run_loop(
             }
 
             Some(reply) = pending_rx.recv() => {
-                handle_pending_reply(app, reply, op_tx, &pending_tx).await;
+                settle_pending_reply(app, reply, op_tx, &pending_tx).await;
                 while let Ok(reply) = pending_rx.try_recv() {
-                    handle_pending_reply(app, reply, op_tx, &pending_tx).await;
+                    settle_pending_reply(app, reply, op_tx, &pending_tx).await;
                 }
             }
 
@@ -290,15 +290,15 @@ pub(crate) async fn run_loop(
             // exit normally.
             ev = event_rx.recv(), if agent_events_open => {
                 if let Some(ev) = ev {
-                    handle_agent_event(app, ev).await;
+                    apply_agent_event(app, ev).await;
                     // Drain any additional buffered events in one pass so a
                     // burst of deltas renders as a single frame.
                     while let Ok(ev) = event_rx.try_recv() {
-                        handle_agent_event(app, ev).await;
+                        apply_agent_event(app, ev).await;
                     }
                 } else {
                     agent_events_open = false;
-                    handle_agent_disconnect(app);
+                    settle_agent_gone(app);
                 }
             }
 
@@ -330,8 +330,7 @@ pub(crate) async fn run_loop(
         // agent `Done`/`Error` will land here again.
         if can_dispatch_queued_turn(app) {
             if let Some(msg) = app.turn.pending_user_msgs.pop_front() {
-                match handle_submit(app, op_tx, &local_tx, &pending_tx, msg.text, msg.images).await
-                {
+                match submit_input(app, op_tx, &local_tx, &pending_tx, msg.text, msg.images).await {
                     SlashAction::Continue => {}
                     SlashAction::ClearScreen => {
                         terminal.clear_and_anchor_top()?;

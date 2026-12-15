@@ -170,7 +170,7 @@ impl Default for CapabilityHandles {
             capability_memory::MemoryCapability::with_file_backend(
                 std::env::temp_dir().join(format!("lulu-cli-test-sessions-{}", std::process::id())),
             )
-            .handle(),
+            .session_memory(),
             Arc::default(),
         )
     }

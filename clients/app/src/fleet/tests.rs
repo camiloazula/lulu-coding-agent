@@ -526,7 +526,7 @@ fn letting_go_in_one_memory_capability_leaves_the_others_claims_alone() {
         Arc::new(capability_memory::MemoryCapability::in_storage(&storage)),
     );
     let reserved = {
-        let handle = one.handle();
+        let handle = one.session_memory();
         let cwd = dir.path().to_path_buf();
         bridge
             .block_on_for(Duration::from_secs(10), async move {
@@ -545,8 +545,8 @@ fn letting_go_in_one_memory_capability_leaves_the_others_claims_alone() {
                 agent::capabilities_core::SessionSource::New,
             )
             .await;
-            boundary.handle().let_go_sessions(None);
-            boundary.handle().hold_session(&wanted).await
+            boundary.session_memory().let_go_sessions(None);
+            boundary.session_memory().hold_session(&wanted).await
         })
         .unwrap();
     assert!(
@@ -558,6 +558,6 @@ fn letting_go_in_one_memory_capability_leaves_the_others_claims_alone() {
         1,
         "the other's boundary did not take it"
     );
-    one.handle().let_go_sessions(None);
+    one.session_memory().let_go_sessions(None);
     assert_eq!(one.unsaved_claims(), 0, "its own letting go does");
 }

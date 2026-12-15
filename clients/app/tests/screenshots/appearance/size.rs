@@ -473,7 +473,7 @@ pub(crate) fn the_text_size_keys_work_without_a_sheet(mut cx: HeadlessAppContext
     let env = Env {
         fleet,
         bridge: lulu_app::bridge::Bridge::new().unwrap(),
-        memory: memory.handle(),
+        memory: memory.session_memory(),
         saver: Arc::clone(&saver),
         state_path: None,
     };

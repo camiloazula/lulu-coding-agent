@@ -50,7 +50,7 @@ pub(super) fn maybe_reload_config(app: &mut App, pending_tx: &pending_reply::Pen
 }
 
 /// Read the config files and fetch the keys on a thread of its own, and hold the
-/// pending slot until it answers ([`handle_config_read`]). The keys come back
+/// pending slot until it answers ([`ship_config_read`]). The keys come back
 /// from the keyring in the same step (a config read from disk holds none), and
 /// keep what this process already held that the keyring could not give: a locked
 /// keychain must not take a working session's keys away. Neither the disk nor a
@@ -94,7 +94,7 @@ pub(super) fn start_config_read(
 
 /// The thread answered: ship what it read to the agent, once the guards below
 /// hold.
-pub(super) async fn handle_config_read(
+pub(super) async fn ship_config_read(
     app: &mut App,
     generation: u64,
     saves: u64,

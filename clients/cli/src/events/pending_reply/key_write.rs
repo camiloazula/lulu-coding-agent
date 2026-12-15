@@ -65,7 +65,7 @@ pub(crate) fn start_key_write(app: &mut App, pending_tx: &PendingReplySender, jo
 /// form, then reload the agent or say why not. A step the keyring still owes (the
 /// key out again after a creation whose file could not be written, a rename's old
 /// entry) is a second job, started in its place.
-pub(super) async fn handle_key_write(
+pub(super) async fn finish_key_write(
     app: &mut App,
     generation: u64,
     job: KeyJob,

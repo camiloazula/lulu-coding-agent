@@ -311,7 +311,7 @@ pub(crate) fn commands_open_their_section(mut cx: HeadlessAppContext) {
     use lulu_app::views::{settings, Link, SessionView};
     let dir = tempfile::tempdir().unwrap();
     let storage = agent::StorageDirs::at(dir.path());
-    let memory = capability_memory::MemoryCapability::in_storage(&storage).handle();
+    let memory = capability_memory::MemoryCapability::in_storage(&storage).session_memory();
     let (backend, saver) = backend(&board_config(), dir.path());
     let (op_tx, _ops) = tokio::sync::mpsc::channel(8);
     let link = Link {

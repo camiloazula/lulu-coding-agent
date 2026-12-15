@@ -250,7 +250,7 @@ async fn a_turn_runs_the_callers_model_capabilities_and_own_tool() {
     let ran = Arc::new(AtomicBool::new(false));
     let model = ScriptedModel::new(vec![call_turn("c1", "ping"), text_turn("pong it is")]);
     let bundle = Agent::builder()
-        .model_impl(model.clone())
+        .own_model(model.clone())
         .capability_arc(ToolCap::new("first", "look"))
         .capability_arc(ToolCap::new("second", "peek"))
         .tool(own_tool("ping", ran.clone()))
@@ -293,7 +293,7 @@ fn a_rebuild_keeps_storage_own_tools_and_the_callers_model() {
     let root = tempfile::tempdir().expect("a storage root");
     let model: Arc<dyn Model> = ScriptedModel::new(Vec::new());
     let bundle = Agent::builder()
-        .model_impl(model.clone())
+        .own_model(model.clone())
         .tool(own_tool("ping", Arc::new(AtomicBool::new(false))))
         .storage_dir(root.path())
         .build()

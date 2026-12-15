@@ -20,7 +20,7 @@ async fn an_approval_request_opens_the_card_with_the_offered_rule() {
     ] {
         let mut app = test_app();
         app.start_stream();
-        handle_agent_event(
+        apply_agent_event(
             &mut app,
             AgentEvent::ApprovalRequest {
                 approval_id: 9,
@@ -53,7 +53,7 @@ async fn a_step_and_its_approval_read_as_the_label_the_tool_declared() {
     app.start_stream();
     let args = serde_json::json!({ "path": "shot.png" });
     let label = crate::registration::label_of("describe_image", &args);
-    handle_agent_event(
+    apply_agent_event(
         &mut app,
         AgentEvent::ToolStart {
             name: "describe_image".to_string(),
@@ -69,7 +69,7 @@ async fn a_step_and_its_approval_read_as_the_label_the_tool_declared() {
     };
     assert_eq!(shown, &label);
     assert_eq!(label.text(), "Describe shot.png");
-    handle_agent_event(
+    apply_agent_event(
         &mut app,
         AgentEvent::ApprovalRequest {
             approval_id: 3,
@@ -94,7 +94,7 @@ async fn a_clamped_bash_step_prints_as_done() {
     app.start_stream();
     let mut printed = flush(&mut app);
     let args = serde_json::json!({ "command": "seq 1 6000" });
-    handle_agent_event(
+    apply_agent_event(
         &mut app,
         AgentEvent::ToolStart {
             name: "bash".to_string(),
@@ -104,7 +104,7 @@ async fn a_clamped_bash_step_prints_as_done() {
         },
     )
     .await;
-    handle_agent_event(
+    apply_agent_event(
         &mut app,
         AgentEvent::ToolEnd {
             call_id: "c1".to_string(),
@@ -114,7 +114,7 @@ async fn a_clamped_bash_step_prints_as_done() {
         },
     )
     .await;
-    handle_agent_event(
+    apply_agent_event(
         &mut app,
         AgentEvent::Done {
             input_tokens: 1,
@@ -122,7 +122,7 @@ async fn a_clamped_bash_step_prints_as_done() {
         },
     )
     .await;
-    handle_agent_event(&mut app, AgentEvent::TurnIdle).await;
+    apply_agent_event(&mut app, AgentEvent::TurnIdle).await;
     printed.extend(flush(&mut app));
 
     let steps: Vec<&String> = printed
@@ -140,7 +140,7 @@ async fn done_renders_output_but_queue_waits_for_turn_idle() {
     app.start_stream();
     app.append_text("answer");
 
-    handle_agent_event(
+    apply_agent_event(
         &mut app,
         AgentEvent::Done {
             input_tokens: 2,
@@ -155,7 +155,7 @@ async fn done_renders_output_but_queue_waits_for_turn_idle() {
         Some(TurnBlock::Text { text }) if text == "answer"
     ));
 
-    handle_agent_event(&mut app, AgentEvent::TurnIdle).await;
+    apply_agent_event(&mut app, AgentEvent::TurnIdle).await;
     assert!(!app.turn.is_streaming);
 }
 
@@ -165,7 +165,7 @@ async fn done_renders_output_but_queue_waits_for_turn_idle() {
 async fn a_message_opens_the_turn_the_transcript_lists() {
     let mut app = test_app();
     app.start_turn("map the shell card code".to_string(), None);
-    handle_agent_event(
+    apply_agent_event(
         &mut app,
         AgentEvent::TextDelta {
             data: "It lives in tui/shell.rs. More.".to_string(),
@@ -189,7 +189,7 @@ async fn a_count_mid_turn_moves_the_meter() {
     let mut app = test_app();
     app.start_stream();
     for used in [1_200, 9_100] {
-        handle_agent_event(
+        apply_agent_event(
             &mut app,
             AgentEvent::ContextUsage {
                 used_tokens: used,
@@ -210,14 +210,14 @@ async fn clear_suppression_ignores_old_turn_events_until_session_cleared() {
     app.start_stream();
     app.turn.suppress_agent_events_until_session_cleared = true;
 
-    handle_agent_event(
+    apply_agent_event(
         &mut app,
         AgentEvent::TextDelta {
             data: "old answer".to_string(),
         },
     )
     .await;
-    handle_agent_event(
+    apply_agent_event(
         &mut app,
         AgentEvent::Done {
             input_tokens: 10,
@@ -225,7 +225,7 @@ async fn clear_suppression_ignores_old_turn_events_until_session_cleared() {
         },
     )
     .await;
-    handle_agent_event(
+    apply_agent_event(
         &mut app,
         AgentEvent::SessionSaved {
             session_id: "old-session".to_string(),
@@ -239,7 +239,7 @@ async fn clear_suppression_ignores_old_turn_events_until_session_cleared() {
     assert!(app.conversation.transcript.pending_blocks.is_empty());
     assert!(app.session_id.is_none());
 
-    handle_agent_event(&mut app, AgentEvent::SessionCleared).await;
+    apply_agent_event(&mut app, AgentEvent::SessionCleared).await;
 
     assert!(!app.turn.suppress_agent_events_until_session_cleared);
     assert!(!app.turn.is_streaming);
@@ -262,7 +262,7 @@ async fn a_setting_change_mid_turn_updates_the_status_not_the_stream() {
         was: None,
     };
 
-    handle_agent_event(&mut app, changed("s-1", "bypass")).await;
+    apply_agent_event(&mut app, changed("s-1", "bypass")).await;
     assert_eq!(app.permission_mode(), capability_permission::Mode::Bypass);
     assert!(app.turn.is_streaming, "the turn keeps streaming");
     assert!(matches!(
@@ -274,10 +274,10 @@ async fn a_setting_change_mid_turn_updates_the_status_not_the_stream() {
         "no transcript row"
     );
 
-    handle_agent_event(&mut app, changed("s-2", "auto")).await;
+    apply_agent_event(&mut app, changed("s-2", "auto")).await;
     assert_eq!(app.permission_mode(), capability_permission::Mode::Bypass);
 
-    handle_agent_event(&mut app, AgentEvent::SessionCleared).await;
+    apply_agent_event(&mut app, AgentEvent::SessionCleared).await;
     assert_eq!(app.permission_mode(), capability_permission::Mode::Auto);
 }
 
@@ -297,7 +297,7 @@ async fn an_effort_change_mid_turn_updates_the_status_not_the_stream() {
         was: None,
     };
 
-    handle_agent_event(&mut app, changed("s-1", "xhigh")).await;
+    apply_agent_event(&mut app, changed("s-1", "xhigh")).await;
     assert_eq!(app.effort_level(), "xhigh");
     assert!(app.turn.is_streaming, "the turn keeps streaming");
     assert!(matches!(
@@ -306,10 +306,10 @@ async fn an_effort_change_mid_turn_updates_the_status_not_the_stream() {
     ));
     assert!(app.conversation.transcript.pending_blocks.is_empty());
 
-    handle_agent_event(&mut app, changed("s-2", "none")).await;
+    apply_agent_event(&mut app, changed("s-2", "none")).await;
     assert_eq!(app.effort_level(), "xhigh", "another session's");
 
-    handle_agent_event(&mut app, AgentEvent::SessionCleared).await;
+    apply_agent_event(&mut app, AgentEvent::SessionCleared).await;
     assert_eq!(app.effort_level(), agent::config::DEFAULT_EFFORT);
 }
 
@@ -329,7 +329,7 @@ async fn a_profile_change_mid_turn_updates_the_session_not_the_stream() {
         was: None,
     };
 
-    handle_agent_event(&mut app, changed("s-1", "claude")).await;
+    apply_agent_event(&mut app, changed("s-1", "claude")).await;
     assert_eq!(app.profile(), agent::config::Profile::Claude);
     assert!(app.turn.is_streaming, "the turn keeps streaming");
     assert!(matches!(
@@ -338,14 +338,14 @@ async fn a_profile_change_mid_turn_updates_the_session_not_the_stream() {
     ));
     assert!(app.conversation.transcript.pending_blocks.is_empty());
 
-    handle_agent_event(&mut app, changed("s-2", "agents")).await;
+    apply_agent_event(&mut app, changed("s-2", "agents")).await;
     assert_eq!(
         app.profile(),
         agent::config::Profile::Claude,
         "another session's"
     );
 
-    handle_agent_event(&mut app, AgentEvent::SessionCleared).await;
+    apply_agent_event(&mut app, AgentEvent::SessionCleared).await;
     assert_eq!(app.profile(), agent::config::DEFAULT_PROFILE);
 }
 
@@ -361,7 +361,7 @@ fn agent_disconnect_settles_stream_and_discards_unrunnable_queue() {
             images: Vec::new(),
         });
 
-    handle_agent_disconnect(&mut app);
+    settle_agent_gone(&mut app);
 
     assert!(!app.turn.is_streaming);
     assert!(app.turn.pending_user_msgs.is_empty());
@@ -390,7 +390,7 @@ async fn a_tool_end_after_a_text_delta_prints_its_step_once_settled() {
     app.start_stream();
     let mut printed = flush(&mut app);
     let args = serde_json::json!({ "path": "src/lib.rs" });
-    handle_agent_event(
+    apply_agent_event(
         &mut app,
         AgentEvent::ToolStart {
             name: "read".to_string(),
@@ -401,7 +401,7 @@ async fn a_tool_end_after_a_text_delta_prints_its_step_once_settled() {
     )
     .await;
     printed.extend(flush(&mut app));
-    handle_agent_event(&mut app, text_delta("Reading it now.\n\n")).await;
+    apply_agent_event(&mut app, text_delta("Reading it now.\n\n")).await;
     printed.extend(flush(&mut app));
     let running: Vec<String> = live(&app)
         .into_iter()
@@ -413,7 +413,7 @@ async fn a_tool_end_after_a_text_delta_prints_its_step_once_settled() {
         "nothing of the step is printed while it runs: {printed:?}"
     );
 
-    handle_agent_event(
+    apply_agent_event(
         &mut app,
         AgentEvent::ToolEnd {
             call_id: "c1".to_string(),
@@ -425,7 +425,7 @@ async fn a_tool_end_after_a_text_delta_prints_its_step_once_settled() {
     printed.extend(flush(&mut app));
     // A settled read waits in the live area while the run may fold more
     // reads into it (§9.6); the turn's end releases it.
-    handle_agent_event(
+    apply_agent_event(
         &mut app,
         AgentEvent::Done {
             input_tokens: 1,
@@ -433,7 +433,7 @@ async fn a_tool_end_after_a_text_delta_prints_its_step_once_settled() {
         },
     )
     .await;
-    handle_agent_event(&mut app, AgentEvent::TurnIdle).await;
+    apply_agent_event(&mut app, AgentEvent::TurnIdle).await;
     printed.extend(flush(&mut app));
 
     let steps: Vec<&String> = printed
@@ -466,7 +466,7 @@ async fn steps_in_parallel_are_each_printed_once() {
     let mut printed = flush(&mut app);
     for (call_id, command) in [("c1", "make one"), ("c2", "make two")] {
         let args = serde_json::json!({ "command": command });
-        handle_agent_event(
+        apply_agent_event(
             &mut app,
             AgentEvent::ToolStart {
                 name: "bash".to_string(),
@@ -479,7 +479,7 @@ async fn steps_in_parallel_are_each_printed_once() {
         printed.extend(flush(&mut app));
     }
     for call_id in ["c1", "c2"] {
-        handle_agent_event(
+        apply_agent_event(
             &mut app,
             AgentEvent::ToolEnd {
                 call_id: call_id.to_string(),
@@ -502,7 +502,7 @@ async fn steps_in_parallel_are_each_printed_once() {
 async fn a_save_under_another_id_never_moves_the_tui() {
     let mut app = test_app();
     app.session_id = Some("mine".to_string());
-    handle_agent_event(
+    apply_agent_event(
         &mut app,
         AgentEvent::SessionSaved {
             session_id: "theirs".to_string(),
@@ -523,13 +523,13 @@ async fn a_rejected_draft_collapses_printed_and_live_text_into_one_row() {
         verb_len: None,
     });
     app.start_stream();
-    handle_agent_event(&mut app, text_delta("There are 12.\n\nAll in ")).await;
+    apply_agent_event(&mut app, text_delta("There are 12.\n\nAll in ")).await;
     // The first paragraph is printed and peeled into the transcript.
     let _ = crate::scrollback::pending_lines(&mut app, 80);
     assert_eq!(app.conversation.transcript.transcript_cells.len(), 3);
-    handle_agent_event(&mut app, text_delta("src.")).await;
+    apply_agent_event(&mut app, text_delta("src.")).await;
 
-    handle_agent_event(&mut app, draft_rejected()).await;
+    apply_agent_event(&mut app, draft_rejected()).await;
 
     let blocks: Vec<&TurnBlock> = app
         .conversation
@@ -563,7 +563,7 @@ async fn a_rejected_draft_collapses_printed_and_live_text_into_one_row() {
         "printed draft rows are replaced by a reflow"
     );
 
-    handle_agent_event(&mut app, text_delta("There are 3.")).await;
+    apply_agent_event(&mut app, text_delta("There are 3.")).await;
     assert!(matches!(
         &app.conversation.transcript.active_block,
         Some(TurnBlock::Text { text }) if text == "There are 3."
@@ -588,7 +588,7 @@ async fn an_approval_closes_the_detail_view() {
         elapsed_ms: Some(1),
     });
     assert!(app.open_detail());
-    handle_agent_event(
+    apply_agent_event(
         &mut app,
         AgentEvent::ApprovalRequest {
             approval_id: 3,

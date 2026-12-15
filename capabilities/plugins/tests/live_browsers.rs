@@ -168,7 +168,7 @@ async fn chrome_and_playwright_run_side_by_side_behind_one_proxy() {
         Arc::new(PluginsCapability::with_storage(StorageDirs::at(home.path())).without_sandbox());
     let _bundle: AgentBundle = agent::AgentBuilder::new()
         .config(cfg)
-        .model_impl(Arc::new(NoModel))
+        .own_model(Arc::new(NoModel))
         .storage(StorageDirs::at(home.path()))
         .capability_arc(Arc::new(io))
         .capability_arc(mcp.clone())

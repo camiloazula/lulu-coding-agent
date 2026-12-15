@@ -70,7 +70,7 @@ struct Ends {
 impl Ends {
     fn start(workspace: &WorkspaceGuard, plays: Plays) -> Self {
         let memory = workspace.memory();
-        let store = memory.handle();
+        let store = memory.session_memory();
         let agent = test_agent_with_model_and_capabilities(
             Arc::new(PlayingModel(plays)),
             vec![workspace.path().to_path_buf()],
@@ -174,7 +174,7 @@ fn recorded_with(saved: &[(String, Option<String>)], marker: &str) {
 async fn a_session_open_elsewhere_ends_on_its_words_and_records_nothing() {
     let workspace = WorkspaceGuard::new("ends-elsewhere");
     let mut ends = Ends::start(&workspace, Plays::Waits);
-    let other = workspace.memory().handle();
+    let other = workspace.memory().session_memory();
     let id = other
         .reserve_session_id(workspace.path())
         .await

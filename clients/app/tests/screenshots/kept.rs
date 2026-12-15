@@ -91,7 +91,7 @@ pub(crate) fn what_was_left_comes_back(context: impl Fn() -> HeadlessAppContext)
         let env = Env {
             fleet,
             bridge,
-            memory: memory.handle(),
+            memory: memory.session_memory(),
             saver,
             state_path: Some(state_path.clone()),
         };

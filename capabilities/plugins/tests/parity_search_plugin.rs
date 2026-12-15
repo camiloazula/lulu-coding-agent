@@ -83,7 +83,7 @@ fn build(
     cfg.set_profile(Profile::Off);
     agent::AgentBuilder::new()
         .config(cfg)
-        .model_impl(Arc::new(NoModel))
+        .own_model(Arc::new(NoModel))
         .storage(StorageDirs::at(home.path()))
         .secret_store(store.clone())
         .capability_arc(mcp.clone())

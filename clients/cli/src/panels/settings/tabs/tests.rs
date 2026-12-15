@@ -6,7 +6,7 @@ use crate::panels::sheet::RowKind;
 fn press(settings: &mut SettingsSheet, cfg: &mut Arc<Config>, key: KeyEvent) -> PanelAction {
     let mut global = Arc::clone(cfg);
     let writer = ConfigWriter::test_sink();
-    SheetOwner::handle_key(settings, key, cfg, &mut global, &writer)
+    SheetOwner::take_key(settings, key, cfg, &mut global, &writer)
 }
 
 fn key(code: KeyCode) -> KeyEvent {

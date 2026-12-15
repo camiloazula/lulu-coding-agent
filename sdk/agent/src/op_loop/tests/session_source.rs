@@ -32,7 +32,7 @@ async fn only_loading_a_session_is_a_resume_boundary() {
     let sources = Arc::new(Mutex::new(Vec::new()));
     let memory = workspace.memory();
     memory
-        .handle()
+        .session_memory()
         .save_transcript(
             "20260926-saved",
             &[Message::user("hi")],

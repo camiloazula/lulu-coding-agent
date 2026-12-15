@@ -29,7 +29,7 @@ impl SlashCommands for PluginsCapability {
         &PLUGINS_SLASH
     }
 
-    async fn handle_slash(&self, verb: &str, arg: &str, _ctx: &CapabilityContext) -> SlashOutcome {
+    async fn run_slash(&self, verb: &str, arg: &str, _ctx: &CapabilityContext) -> SlashOutcome {
         if verb != "plugins" {
             return SlashOutcome::Unhandled;
         }

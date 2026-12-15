@@ -221,19 +221,17 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
             sheet.sheet_mut().set_focus("set:io-local/sandbox");
             sheet
                 .sheet_mut()
-                .handle_key(crossterm::event::KeyEvent::from(
+                .apply_key(crossterm::event::KeyEvent::from(
                     crossterm::event::KeyCode::Enter,
                 ));
             sheet.sheet().render(frame, area, true);
         }),
         Box::new(|frame, area| {
             let mut sheet = super::SessionsSheet::new(vec![session.clone()]);
-            sheet
-                .sheet_mut()
-                .handle_key(crossterm::event::KeyEvent::new(
-                    crossterm::event::KeyCode::Char('d'),
-                    crossterm::event::KeyModifiers::CONTROL,
-                ));
+            sheet.sheet_mut().apply_key(crossterm::event::KeyEvent::new(
+                crossterm::event::KeyCode::Char('d'),
+                crossterm::event::KeyModifiers::CONTROL,
+            ));
             sheet.sheet().render(frame, area, true);
         }),
         Box::new(|frame, area| {
@@ -269,7 +267,7 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
         Box::new(|frame, area| {
             let mut mcp = form_sheet_tests::mcp_with_server();
             mcp.sheet_mut().set_focus("startup");
-            mcp.sheet_mut().handle_key(crossterm::event::KeyEvent::from(
+            mcp.sheet_mut().apply_key(crossterm::event::KeyEvent::from(
                 crossterm::event::KeyCode::Enter,
             ));
             mcp.sheet().render(frame, area, true);

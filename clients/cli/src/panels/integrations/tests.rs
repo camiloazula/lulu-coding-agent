@@ -28,7 +28,7 @@ fn press(page: &mut IntegrationsSheet, cfg: &mut Arc<Config>, code: KeyCode) -> 
 fn press_key(page: &mut IntegrationsSheet, cfg: &mut Arc<Config>, key: KeyEvent) -> PanelAction {
     let mut global = Arc::clone(cfg);
     let writer = ConfigWriter::test_sink();
-    SheetOwner::handle_key(page, key, cfg, &mut global, &writer)
+    SheetOwner::take_key(page, key, cfg, &mut global, &writer)
 }
 
 fn ctrl_e() -> KeyEvent {

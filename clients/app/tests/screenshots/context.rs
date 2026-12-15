@@ -156,7 +156,7 @@ fn rig(cx: &mut HeadlessAppContext, setup: &Setup) -> (Rig, settings::Backend) {
     let model = cfg.model.clone().unwrap();
     let (mut backend, saver) = with_registry(&cfg, dir.path());
     let storage = agent::StorageDirs::at(dir.path());
-    let memory = capability_memory::MemoryCapability::in_storage(&storage).handle();
+    let memory = capability_memory::MemoryCapability::in_storage(&storage).session_memory();
     let (op_tx, mut ops) = tokio::sync::mpsc::channel::<AgentOp>(16);
     let seen = Arc::new(Seen::default());
     seen.drop_next_report

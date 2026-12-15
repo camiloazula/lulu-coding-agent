@@ -80,7 +80,7 @@ pub(crate) fn fixture(name: &str) -> Fixture {
     let capability = Arc::new(capability_memory::MemoryCapability::with_file_backend(
         store.path().join("sessions"),
     ));
-    let memory = capability.handle();
+    let memory = capability.session_memory();
     let saver = Arc::new(Saver::new(
         agent::Config::default(),
         agent::Config::default(),

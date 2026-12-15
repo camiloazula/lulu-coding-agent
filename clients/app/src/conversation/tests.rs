@@ -573,7 +573,7 @@ fn a_saved_session_gives_its_image_parts_back() {
 
     let home = tempfile::tempdir().unwrap();
     let storage = agent::StorageDirs::at(home.path());
-    let memory = capability_memory::MemoryCapability::in_storage(&storage).handle();
+    let memory = capability_memory::MemoryCapability::in_storage(&storage).session_memory();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

@@ -31,13 +31,13 @@ fn visiting_the_entry_in_front_adds_nothing() {
 #[test]
 fn back_and_forward_move_the_cursor_and_stop_at_the_ends() {
     let mut history = walked(&['A', 'B', 'C'], 2);
-    assert_eq!(history.go(Way::Forward), None);
-    assert_eq!(history.go(Way::Back), Some('B'));
-    assert_eq!(history.go(Way::Back), Some('A'));
-    assert_eq!(history.go(Way::Back), None);
+    assert_eq!(history.walk(Way::Forward), None);
+    assert_eq!(history.walk(Way::Back), Some('B'));
+    assert_eq!(history.walk(Way::Back), Some('A'));
+    assert_eq!(history.walk(Way::Back), None);
     assert!(!history.can_go(Way::Back));
     assert!(history.can_go(Way::Forward));
-    assert_eq!(history.go(Way::Forward), Some('B'));
+    assert_eq!(history.walk(Way::Forward), Some('B'));
     assert_eq!(history.current(), Some(&'B'));
 }
 
@@ -75,7 +75,7 @@ fn forgetting_everything_leaves_nowhere_to_go() {
     assert_eq!(history.current(), None);
     assert!(!history.can_go(Way::Back));
     assert!(!history.can_go(Way::Forward));
-    assert_eq!(history.go(Way::Back), None);
+    assert_eq!(history.walk(Way::Back), None);
 }
 
 #[test]
@@ -86,9 +86,9 @@ fn the_history_keeps_its_newest_entries_up_to_the_cap() {
     }
     assert_eq!(history.len(), CAP);
     assert_eq!(history.current(), Some(&(CAP + 4)));
-    assert_eq!(history.go(Way::Back), Some(CAP + 3));
+    assert_eq!(history.walk(Way::Back), Some(CAP + 3));
     let mut back = 0;
-    while history.go(Way::Back).is_some() {
+    while history.walk(Way::Back).is_some() {
         back += 1;
     }
     assert_eq!(back, CAP - 2);

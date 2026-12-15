@@ -66,7 +66,7 @@ pub(crate) fn index(capability: &SkillsCapability, ctx: &CapabilityContext) -> O
 const ELSEWHERE: &str = "Usage: /skills [list | reload]. To turn a skill on or off, trust, \
      add or remove one, use /skills in lulu's terminal, app or editor session.";
 
-pub(crate) fn handle_slash(
+pub(crate) fn run_slash(
     capability: &SkillsCapability,
     verb: &str,
     arg: &str,

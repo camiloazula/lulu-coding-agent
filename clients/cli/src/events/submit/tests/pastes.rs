@@ -18,7 +18,7 @@ async fn a_saved_shell_run_goes_with_the_next_message() {
         Some(5),
     ));
 
-    handle_submit(
+    submit_input(
         &mut app,
         &op_tx,
         &local_tx,
@@ -54,7 +54,7 @@ async fn chat_turns_name_one_reserved_session_until_cleared() {
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
     let mut named = Vec::new();
     for text in ["first", "second"] {
-        handle_submit(
+        submit_input(
             &mut app,
             &op_tx,
             &local_tx,
@@ -74,7 +74,7 @@ async fn chat_turns_name_one_reserved_session_until_cleared() {
 
     app.finish_stream(); // the turn ends
     app.session_id = None; // what `/clear` and `SessionCleared` do
-    handle_submit(
+    submit_input(
         &mut app,
         &op_tx,
         &local_tx,
@@ -109,7 +109,7 @@ async fn expand_opens_the_detail_view_on_the_last_step() {
     let (local_tx, _local_rx) = mpsc::unbounded_channel();
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    let action = handle_submit(
+    let action = submit_input(
         &mut app,
         &op_tx,
         &local_tx,
@@ -131,7 +131,7 @@ async fn expand_opens_the_detail_view_on_the_last_step() {
 
     // `ctrl+o` opens the same view on the same step.
     app.detail = None;
-    crate::events::keys::handle_key(
+    crate::events::keys::press_key(
         &mut app,
         crossterm::event::KeyEvent::new(
             crossterm::event::KeyCode::Char('o'),
@@ -159,7 +159,7 @@ async fn expand_mid_turn_opens_at_once() {
     let (local_tx, _local_rx) = mpsc::unbounded_channel();
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    handle_submit(
+    submit_input(
         &mut app,
         &op_tx,
         &local_tx,
@@ -184,7 +184,7 @@ async fn expand_with_no_step_is_a_notice() {
     let (local_tx, _local_rx) = mpsc::unbounded_channel();
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    handle_submit(
+    submit_input(
         &mut app,
         &op_tx,
         &local_tx,
@@ -231,7 +231,7 @@ async fn submit_with_paste(
     let (local_tx, local_rx) = mpsc::unbounded_channel();
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
     app.session_id = Some("s-1".to_string());
-    handle_submit(app, &op_tx, &local_tx, &pending_tx, text, Vec::new()).await;
+    submit_input(app, &op_tx, &local_tx, &pending_tx, text, Vec::new()).await;
     drop(op_tx);
     (op_rx.recv().await, local_rx)
 }
@@ -269,7 +269,7 @@ async fn a_paste_glued_to_a_slash_does_not_pick_the_command() {
     let (local_tx, _local_rx) = mpsc::unbounded_channel();
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    let action = handle_submit(&mut app, &op_tx, &local_tx, &pending_tx, text, Vec::new()).await;
+    let action = submit_input(&mut app, &op_tx, &local_tx, &pending_tx, text, Vec::new()).await;
 
     assert!(!matches!(action, SlashAction::Quit), "the paste said quit");
     drop(op_tx);
@@ -323,7 +323,7 @@ async fn pid_in(file: &Path) -> String {
 }
 
 fn esc(app: &mut App) -> crate::events::keys::KeyAction {
-    crate::events::keys::handle_key(
+    crate::events::keys::press_key(
         app,
         crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Esc),
     )
@@ -346,7 +346,7 @@ async fn esc_stops_a_running_command_and_then_the_turn() {
         let (op_tx, _op_rx) = mpsc::channel(1);
         let (local_tx, mut local_rx) = mpsc::unbounded_channel();
         let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
-        handle_submit(
+        submit_input(
             &mut app,
             &op_tx,
             &local_tx,

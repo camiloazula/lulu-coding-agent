@@ -361,7 +361,7 @@ fn memory_with(extra: usize) -> Memory {
     let capability = Arc::new(capability_memory::MemoryCapability::with_file_backend(
         store.path().join("sessions"),
     ));
-    let memory = capability.handle();
+    let memory = capability.session_memory();
     // Oldest first, a second apart, so that the list is in this order.
     for (id, asked, answered, cwd) in [
         (

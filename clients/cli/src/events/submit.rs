@@ -52,7 +52,7 @@ async fn run_local_shell(
     }
 }
 
-pub(crate) async fn handle_submit(
+pub(crate) async fn submit_input(
     app: &mut App,
     op_tx: &mpsc::Sender<AgentOp>,
     local_tx: &mpsc::UnboundedSender<Ended>,
@@ -62,14 +62,14 @@ pub(crate) async fn handle_submit(
 ) -> SlashAction {
     let trimmed = text.trim();
     // What the model and a `!cmd` get: each paste chip swapped for its text
-    // (§9.1); a slash command gets its arguments back in `handle_slash`. What
+    // (§9.1); a slash command gets its arguments back in `run_slash`. What
     // kind of message it is, and what the transcript shows, stay with the
     // chips, so a pasted `/etc/hosts` is never taken for a command.
     let expanded = app.expand_pastes(&text);
     // A leading '/' is a slash command when its verb is one lulu dispatches
-    // (`slash::is_known_verb`, the same set as `handle_slash`), or when it is a
+    // (`slash::is_known_verb`, the same set as `run_slash`), or when it is a
     // bare `/word` that cannot be a path: that is a command attempt, and
-    // `handle_slash` reports it as an unknown command, an error row.
+    // `run_slash` reports it as an unknown command, an error row.
     // A dropped/absolute file path (`/Users/me/shot.png`) still falls through
     // to normal chat, where `expand_at_refs` inlines it as an image. We do NOT
     // mutate the paste or auto-`@`-prefix anything (that would silently read
@@ -81,7 +81,7 @@ pub(crate) async fn handle_submit(
         // or dispatch agent ops; they should not create a visible conversation
         // turn in the TUI. A prompt with an image is always a model turn, which
         // matches ACP and prevents an attachment from being discarded silently.
-        return slash::handle_slash(app, op_tx, pending_tx, trimmed).await;
+        return slash::run_slash(app, op_tx, pending_tx, trimmed).await;
     }
     // Anything else starting with '/' is a path, or prose that happens to
     // start with a slash: fall through to chat.

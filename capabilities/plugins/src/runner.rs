@@ -492,7 +492,7 @@ async fn converse(child: &mut Child, line: String) -> Result<Vec<u8>, Reason> {
 /// Start `prepared`, drain its stderr, and run the conversation under
 /// `timeout`. When this returns, or is dropped, the child and every process
 /// it started are dead, and the child is reaped.
-async fn execute<R: DeserializeOwned>(
+async fn run_conversation<R: DeserializeOwned>(
     ctx: &RunContext,
     method: &str,
     prepared: Prepared,
@@ -553,7 +553,9 @@ async fn run_request<R: DeserializeOwned>(
     request: HookRequest,
 ) -> Outcome<R> {
     let outcome = match prepare(ctx, method, spec, &request) {
-        Ok(prepared) => execute(ctx, method, prepared, spec.timeout.min(MAX_TIMEOUT)).await,
+        Ok(prepared) => {
+            run_conversation(ctx, method, prepared, spec.timeout.min(MAX_TIMEOUT)).await
+        }
         Err(why) => Outcome::Failed(why.reason(ctx, method)),
     };
     log_failure(ctx, method, &outcome);

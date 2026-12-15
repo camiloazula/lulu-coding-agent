@@ -119,7 +119,7 @@ impl Open {
     }
 
     /// The keyboard's place on `surface`.
-    fn handle(&self, surface: Surface) -> &FocusHandle {
+    fn focus_of(&self, surface: Surface) -> &FocusHandle {
         match surface {
             Surface::Square => &self.square,
             Surface::Hue => &self.hue,
@@ -219,7 +219,7 @@ impl SettingsSheet {
         };
         open.drag = Some(surface);
         open.told = false;
-        window.focus(open.handle(surface), cx);
+        window.focus(open.focus_of(surface), cx);
         self.pick_at(surface, at, window, cx);
     }
 

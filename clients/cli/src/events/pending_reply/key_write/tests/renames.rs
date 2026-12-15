@@ -100,7 +100,7 @@ async fn a_rename_waits_for_the_keyring_step_by_step_and_the_loop_goes_on() {
     ));
     let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
     assert!(matches!(
-        handle_key(&mut fixture.app, ctrl_c),
+        press_key(&mut fixture.app, ctrl_c),
         KeyAction::None
     ));
     assert!(fixture.configured("Groq") && !fixture.configured("Fast Groq"));

@@ -96,7 +96,7 @@ fn in_the_list(buffer: &Buffer, cursor: Option<ratatui::layout::Position>) -> bo
 }
 
 fn press(app: &mut App, code: KeyCode) {
-    crate::events::keys::handle_key(app, KeyEvent::from(code));
+    crate::events::keys::press_key(app, KeyEvent::from(code));
 }
 
 /// Nothing open: the input has the keyboard, its border `hint`, the caret

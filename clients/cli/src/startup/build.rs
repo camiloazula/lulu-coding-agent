@@ -105,7 +105,7 @@ pub(crate) async fn start(
     // memory (the registered memory capability's handle).
     let session_memory = bundle
         .session_memory()
-        .unwrap_or_else(|| memory_capability.handle());
+        .unwrap_or_else(|| memory_capability.session_memory());
     // The welcome block's languages come from a workspace walk that only the
     // TUI starts ([`spawn_languages_walk`]).
     let code_intelligence = bundle.code_intelligence();

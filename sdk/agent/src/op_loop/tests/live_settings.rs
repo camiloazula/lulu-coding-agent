@@ -473,7 +473,7 @@ async fn two_sessions_in_one_agent_keep_their_own_mode() {
 async fn a_loaded_session_starts_at_the_default() {
     let workspace = WorkspaceGuard::new("live-load");
     let memory = workspace.memory();
-    let store = memory.handle();
+    let store = memory.session_memory();
     let permission = Arc::new(PermissionCapability::default());
     let agent = test_agent_with_text_model_and_capabilities(
         "ok",
@@ -565,7 +565,7 @@ async fn resetting_one_session_keeps_another_sessions_stricter_mode() {
 async fn loading_or_clearing_one_session_keeps_the_others_modes() {
     let workspace = WorkspaceGuard::new("live-load-other");
     let memory = workspace.memory();
-    let store = memory.handle();
+    let store = memory.session_memory();
     let permission = permission_in("bypass");
     let agent = test_agent_with_text_model_and_capabilities(
         "ok",

@@ -76,7 +76,7 @@ fn stand_in_with(bridge: &Bridge, saver: Arc<Saver>) -> (Link, Arc<Mutex<Vec<See
     let link = Link {
         bridge: bridge.clone(),
         op_tx,
-        memory: memory.handle(),
+        memory: memory.session_memory(),
         saver,
     };
     (link, seen)
@@ -492,7 +492,7 @@ pub(crate) fn reloads_reach_every_agent(mut cx: HeadlessAppContext) {
     let env = Env {
         fleet,
         bridge: bridge.clone(),
-        memory: memory_capability.handle(),
+        memory: memory_capability.session_memory(),
         saver: Arc::clone(&saver),
         state_path: None,
     };

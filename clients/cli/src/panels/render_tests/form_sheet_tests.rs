@@ -105,7 +105,7 @@ pub(super) fn mcp_with_server() -> McpSheet {
 fn press(owner: &mut impl SheetOwner, cfg: &Arc<Config>, key: KeyEvent) -> PanelAction {
     let writer = agent::config_writer::ConfigWriter::test_sink();
     let mut global = Arc::clone(cfg);
-    SheetOwner::handle_key(owner, key, &mut Arc::clone(cfg), &mut global, &writer)
+    SheetOwner::take_key(owner, key, &mut Arc::clone(cfg), &mut global, &writer)
 }
 
 /// `owner`'s sheet drawn `WIDTH` wide at the height it asks for: the buffer,

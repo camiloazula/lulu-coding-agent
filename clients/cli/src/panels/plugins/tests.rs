@@ -174,7 +174,7 @@ mod tests {
         }
 
         fn press(&mut self, code: KeyCode) -> PanelAction {
-            self.panel.handle_key(
+            self.panel.take_key(
                 KeyEvent::from(code),
                 &mut self.cfg,
                 &mut self.global,
@@ -183,7 +183,7 @@ mod tests {
         }
 
         fn ctrl_d(&mut self) -> PanelAction {
-            self.panel.handle_key(
+            self.panel.take_key(
                 KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL),
                 &mut self.cfg,
                 &mut self.global,

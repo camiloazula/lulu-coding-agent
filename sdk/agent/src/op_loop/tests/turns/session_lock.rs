@@ -15,7 +15,7 @@ async fn a_session_open_elsewhere_is_neither_opened_nor_run_and_moving_on_lets_g
     let workspace = WorkspaceGuard::new("writer-lock");
     let (agent, _store) = workspace.agent_with_memory("finished", 128_000);
     // Another lulu process on the same store.
-    let other = workspace.memory().handle();
+    let other = workspace.memory().session_memory();
     let (op_tx, mut event_rx, agent_task) = agent.start();
     let first = reserve(&op_tx, workspace.path()).await;
     assert!(chat_until_idle(&op_tx, &mut event_rx, &first, "one")
@@ -82,7 +82,7 @@ async fn a_session_open_elsewhere_is_neither_opened_nor_run_and_moving_on_lets_g
 async fn the_lock_moves_with_the_thread_a_turn_runs_in() {
     let workspace = WorkspaceGuard::new("lock-moves");
     let (agent, store) = workspace.agent_with_memory("finished", 128_000);
-    let other = workspace.memory().handle();
+    let other = workspace.memory().session_memory();
     let (op_tx, mut event_rx, agent_task) = agent.start();
     let left = reserve(&op_tx, workspace.path()).await;
     chat_until_idle(&op_tx, &mut event_rx, &left, "left one").await;

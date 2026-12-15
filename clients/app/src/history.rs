@@ -103,7 +103,7 @@ impl<T: PartialEq + Clone> History<T> {
 
     /// The cursor goes one entry `way` and the entry reached comes back;
     /// `None` at an end, where it stays.
-    pub fn go(&mut self, way: Way) -> Option<T> {
+    pub fn walk(&mut self, way: Way) -> Option<T> {
         if !self.can_go(way) {
             return None;
         }

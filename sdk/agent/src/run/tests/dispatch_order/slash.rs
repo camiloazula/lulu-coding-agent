@@ -100,7 +100,7 @@ impl SlashCommands for AnsweringCap {
     fn slash_commands(&self) -> &[SlashCmd] {
         self.statics
     }
-    async fn handle_slash(&self, verb: &str, arg: &str, _ctx: &CapabilityContext) -> SlashOutcome {
+    async fn run_slash(&self, verb: &str, arg: &str, _ctx: &CapabilityContext) -> SlashOutcome {
         if verb == "decline" {
             SlashOutcome::Unhandled
         } else {
@@ -141,16 +141,16 @@ async fn handle_slash_routes_to_the_resolved_target_and_reports_unknown_and_unha
     let ctx = CapabilityContext::detached();
 
     // The alias resolves to the canonical verb on the first registered owner.
-    match set.handle_slash("EX", "arg", &ctx).await {
+    match set.run_slash("EX", "arg", &ctx).await {
         Ok(SlashOutcome::SysMsg(text)) => assert_eq!(text, "first:x:arg"),
         other => panic!("expected the first owner to answer, got {other:?}"),
     }
     assert_eq!(
-        set.handle_slash("nope", "", &ctx).await.unwrap_err(),
+        set.run_slash("nope", "", &ctx).await.unwrap_err(),
         "Unknown command: /nope"
     );
     assert_eq!(
-        set.handle_slash("decline", "", &ctx).await.unwrap_err(),
+        set.run_slash("decline", "", &ctx).await.unwrap_err(),
         "Capability 'first' did not handle /decline"
     );
 }

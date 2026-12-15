@@ -60,7 +60,7 @@ impl model::Model for FailsOnceModel {
 async fn a_failed_turn_keeps_its_question_and_retry_runs_it_again() {
     let workspace = WorkspaceGuard::new("retry-after-error");
     let memory = workspace.memory();
-    let store = memory.handle();
+    let store = memory.session_memory();
     let agent = test_agent_with_model_and_capabilities(
         Arc::new(FailsOnceModel {
             calls: std::sync::atomic::AtomicU32::new(0),
@@ -157,7 +157,7 @@ async fn a_server_out_of_memory_fails_the_turn_with_the_servers_words() {
     }
     let workspace = WorkspaceGuard::new("out-of-memory");
     let memory = workspace.memory();
-    let store = memory.handle();
+    let store = memory.session_memory();
     let agent = test_agent_with_model_and_capabilities(
         Arc::new(FailsOnceModel {
             calls: std::sync::atomic::AtomicU32::new(0),

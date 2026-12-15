@@ -77,7 +77,7 @@ impl Scripted {
 /// caller's model in place of a resolved provider client.
 fn scripted_agent(model: Arc<Scripted>) -> AgentBundle {
     builder(&Config::default(), capability_sanitizer::register())
-        .model_impl(model)
+        .own_model(model)
         .build()
         .expect("the side agent builds")
 }
@@ -329,7 +329,7 @@ async fn ask_refuses_without_a_model_and_reads_a_missing_session_as_empty() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let memory =
         capability_memory::MemoryCapability::with_file_backend(dir.path().join("session-records"));
-    let store: Arc<dyn SessionMemory> = memory.handle();
+    let store: Arc<dyn SessionMemory> = memory.session_memory();
     let cfg = Config::default();
 
     let refused = ask(
