@@ -22,7 +22,7 @@ use std::rc::Rc;
 use agent::aside::{Asides, Card};
 use agent::ladder;
 use agent::present::{self, Way};
-use agent::question::{Choice, Prompt};
+use agent::question::{ApprovalChoice, Prompt};
 use agent::shell::{Ended, Runs};
 use agent::turn::{Block, Redo};
 use agent::{AgentEvent, AgentOp, Part};
@@ -270,7 +270,12 @@ impl SessionView {
     /// the answer goes to the agent, and a deny settles its step as denied
     /// now (`STEP_DENIED`), because the stop that follows usually ends the
     /// turn before the call's own end arrives.
-    pub fn answer_question(&mut self, choice: Choice, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn answer_question(
+        &mut self,
+        choice: ApprovalChoice,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.answer_question_from_afar(choice, cx);
         self.composer_takes_keyboard(window, cx);
     }
@@ -279,7 +284,7 @@ impl SessionView {
     /// notification's Allow once or Deny, for a session that is not in
     /// front. The same answer, to the same agent, with the keyboard left
     /// where it is.
-    pub fn answer_question_from_afar(&mut self, choice: Choice, cx: &mut Context<Self>) {
+    pub fn answer_question_from_afar(&mut self, choice: ApprovalChoice, cx: &mut Context<Self>) {
         // A question outside a turn (the pane's revert or commit asks through
         // the same route) has no step of a turn to settle: the pane's own run
         // ends it.
@@ -530,11 +535,11 @@ impl SessionView {
             redo: self.conversation.live().redo,
         });
         match step {
-            ladder::Step::SaveRun => self.save_shell(cx),
-            ladder::Step::KeepAnswer => self.keep_aside(cx),
-            ladder::Step::Redo(Redo::Resume) => self.take_way(Way::Resume, window, cx),
-            ladder::Step::Redo(Redo::TryAgain) => self.take_way(Way::TryAgain, window, cx),
-            ladder::Step::Nothing => return false,
+            ladder::EnterAction::SaveRun => self.save_shell(cx),
+            ladder::EnterAction::KeepAnswer => self.keep_aside(cx),
+            ladder::EnterAction::Redo(Redo::Resume) => self.take_way(Way::Resume, window, cx),
+            ladder::EnterAction::Redo(Redo::TryAgain) => self.take_way(Way::TryAgain, window, cx),
+            ladder::EnterAction::Nothing => return false,
         }
         true
     }
@@ -550,7 +555,7 @@ impl SessionView {
     ) -> bool {
         match rung {
             // A question dismissed is never answered yes.
-            ladder::Rung::Deny => self.answer_question(Choice::SAFE, window, cx),
+            ladder::Rung::Deny => self.answer_question(ApprovalChoice::SAFE, window, cx),
             ladder::Rung::Shell => self.skip_shell(cx),
             ladder::Rung::Aside => self.dismiss_aside(cx),
             ladder::Rung::StopCommand => {

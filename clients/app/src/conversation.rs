@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use agent::question::{Choice, Prompt};
+use agent::question::{ApprovalChoice, Prompt};
 use agent::turn::{Activity, Block, Live, Transcript, TurnView, UserMessage};
 use agent::{AgentEvent, AgentOp};
 
@@ -339,7 +339,7 @@ impl Conversation {
     /// as denied now, through the reducer; outside one (`in_turn` false) there
     /// is no step of a turn to settle, whoever's run asked. `None` with no
     /// question open.
-    pub fn answer(&mut self, choice: Choice, in_turn: bool) -> Option<Vec<AgentOp>> {
+    pub fn answer(&mut self, choice: ApprovalChoice, in_turn: bool) -> Option<Vec<AgentOp>> {
         let prompt = self.question.take()?;
         self.waiting = None;
         let ops = if in_turn {

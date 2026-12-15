@@ -8,7 +8,7 @@ fn the_config_alone_says_when_a_provider_cannot_work() {
     let anthropic = ProviderName::anthropic();
     assert_eq!(
         provider_problem(&anthropic, &cfg, Frontend::App),
-        Some(Problem::plain(Frontend::App.no_api_key())),
+        Some(ProviderProblem::plain(Frontend::App.no_api_key())),
         "the official cloud with no key"
     );
     cfg.providers.entry(anthropic.clone()).or_default().base_url =
@@ -29,7 +29,7 @@ fn the_config_alone_says_when_a_provider_cannot_work() {
 #[test]
 fn a_provider_does_not_work_by_its_config_or_by_its_list() {
     let (name, cfg) = provider_at("http://127.0.0.1:9/v1", "k");
-    let down = ModelListState::Error(Problem::plain("Not reachable at 127.0.0.1:9"));
+    let down = ModelListState::Error(ProviderProblem::plain("Not reachable at 127.0.0.1:9"));
     let lists = [ModelList {
         provider: name.clone(),
         state: Arc::new(Mutex::new(down)),
@@ -38,7 +38,7 @@ fn a_provider_does_not_work_by_its_config_or_by_its_list() {
     }];
     assert_eq!(
         problem_in(&lists, &name, &cfg, Frontend::App),
-        Some(Problem::plain("Not reachable at 127.0.0.1:9")),
+        Some(ProviderProblem::plain("Not reachable at 127.0.0.1:9")),
         "the list says"
     );
     assert_eq!(
@@ -54,7 +54,7 @@ fn a_provider_does_not_work_by_its_config_or_by_its_list() {
         &ghost,
         &cfg,
         Frontend::App,
-        Some(&ModelListState::Error(Problem::plain("late"))),
+        Some(&ModelListState::Error(ProviderProblem::plain("late"))),
     )
     .expect("a ghost cannot be used");
     assert!(said.summary.starts_with("It cannot be used: "), "{said:?}");
@@ -64,7 +64,7 @@ fn a_provider_does_not_work_by_its_config_or_by_its_list() {
 fn a_list_names_a_problem_only_when_it_failed() {
     assert_eq!(ModelListState::Loading.problem(), None);
     assert_eq!(ModelListState::Loaded(Vec::new()).problem(), None);
-    let problem = Problem::plain("refused");
+    let problem = ProviderProblem::plain("refused");
     assert_eq!(
         ModelListState::Error(problem.clone()).problem(),
         Some(&problem)
@@ -197,6 +197,6 @@ fn a_provider_with_no_key_never_starts_its_fetch_and_says_why() {
     .is_none());
     assert_eq!(
         *state.lock().unwrap(),
-        ModelListState::Error(Problem::plain(Frontend::App.no_api_key()))
+        ModelListState::Error(ProviderProblem::plain(Frontend::App.no_api_key()))
     );
 }

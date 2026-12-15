@@ -14,8 +14,10 @@ use crate::panels::sheet::SheetEvent;
 use agent::config::schema::ProviderConfig;
 use agent::config::{BackendProtocol, ProviderName};
 use agent::config_writer::ConfigWriter;
-use agent::provider_form::Mode;
-use agent::provider_ops::connection_test::{Outcome, Standing, Test, TIMEOUT, WIDEST};
+use agent::provider_form::FormSubject;
+use agent::provider_ops::connection_test::{
+    ConnectionTestStanding, Test, TestVerdict, TIMEOUT, WIDEST,
+};
 use agent::providers::ProbeError;
 use std::sync::Mutex;
 
@@ -222,11 +224,14 @@ impl Harness {
     async fn answered(&mut self) -> Row {
         assert_ne!(
             self.form.model.test.standing(),
-            Standing::Idle,
+            ConnectionTestStanding::Idle,
             "a test was started"
         );
         until("the test's answer", || {
-            matches!(self.form.model.test.standing(), Standing::Answered(_))
+            matches!(
+                self.form.model.test.standing(),
+                ConnectionTestStanding::Answered(_)
+            )
         })
         .await;
         self.form.refresh(&self.cfg);
@@ -497,7 +502,10 @@ async fn a_form_with_nowhere_to_ask_says_what_is_missing() {
         PanelAction::Message(words) => assert!(words.contains("base URL"), "{words}"),
         other => panic!("{other:?}"),
     }
-    assert_eq!(harness.form.model.test.standing(), Standing::Idle);
+    assert_eq!(
+        harness.form.model.test.standing(),
+        ConnectionTestStanding::Idle
+    );
 }
 
 #[tokio::test]
@@ -515,7 +523,7 @@ async fn a_task_that_ended_without_an_answer_is_a_failure_not_a_wait_without_end
 #[test]
 fn an_answer_put_in_by_hand_shows_like_a_real_one() {
     let mut form = ProviderForm::new_provider(&Config::default());
-    form.model.test = Test::standing_at(Some(Outcome {
+    form.model.test = Test::standing_at(Some(TestVerdict {
         words: "reachable · 12 models".to_string(),
         reachable: true,
         problem: None,
@@ -532,7 +540,7 @@ fn an_answer_put_in_by_hand_shows_like_a_real_one() {
 
 #[tokio::test]
 async fn a_key_written_for_the_provider_drops_an_answer_given_for_the_old_one() {
-    use crate::panels::providers::Settled;
+    use crate::panels::providers::KeyJobEnd;
 
     let server = serve(|_| model_list(2)).await;
     let name = ProviderName::new("Local").unwrap();
@@ -547,7 +555,7 @@ async fn a_key_written_for_the_provider_drops_an_answer_given_for_the_old_one() 
     );
     let mut harness = Harness::over(cfg, |cfg| ProviderForm::edit(name.clone(), cfg));
     assert_eq!(harness.tested().await.detail, "reachable · 2 models");
-    harness.form.settle(&Settled::new(name, true, false));
+    harness.form.settle(&KeyJobEnd::new(name, true, false));
     harness.form.refresh(&harness.cfg);
     assert!(harness.row().detail.starts_with("Asks the server"));
 }
@@ -585,7 +593,7 @@ async fn a_draft_never_borrows_the_opt_in_of_a_provider_with_its_name() {
         },
     );
     let mut harness = Harness::over(cfg, ProviderForm::new_provider);
-    if let Mode::New(draft) = &mut harness.form.model.mode {
+    if let FormSubject::New(draft) = &mut harness.form.model.mode {
         draft.name = Some(name);
         draft.base_url = Some("http://models.invalid/v1".to_string());
         draft.key = Some(TYPED.to_string().into());

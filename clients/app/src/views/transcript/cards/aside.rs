@@ -2,7 +2,7 @@
 //! you typed it, then `Thinking`, the answer as prose or why there is none,
 //! and Keep in the conversation / Dismiss.
 
-use agent::aside::{Card, Status};
+use agent::aside::{AsideStatus, Card};
 use agent::present;
 use gpui_kit::component::text::TextView;
 use gpui_kit::component::{h_flex, v_flex};
@@ -92,7 +92,7 @@ pub(super) fn card(
 fn body(card: &Card, t: &Tokens, still: bool, cx: &mut Context<SessionView>) -> AnyElement {
     let t = *t;
     match &card.status {
-        Status::Waiting => h_flex()
+        AsideStatus::Waiting => h_flex()
             .id("aside-thinking")
             .test_support()
             .gap(px(8.))
@@ -100,7 +100,7 @@ fn body(card: &Card, t: &Tokens, still: bool, cx: &mut Context<SessionView>) -> 
             .child(Glyph::Running.icon(&t))
             .child(if still { "Thinking" } else { "Thinking…" })
             .into_any_element(),
-        Status::Answered(answer) => div()
+        AsideStatus::Answered(answer) => div()
             .id("aside-answer")
             .test_support()
             .slot(Slot::Body, &t)
@@ -113,7 +113,7 @@ fn body(card: &Card, t: &Tokens, still: bool, cx: &mut Context<SessionView>) -> 
                 .selectable(true),
             )
             .into_any_element(),
-        Status::Failed(reason) => h_flex()
+        AsideStatus::Failed(reason) => h_flex()
             .id("aside-failed")
             .test_support()
             .gap(px(8.))

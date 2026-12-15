@@ -182,7 +182,7 @@ async fn invalid_profile_is_an_error_and_does_not_refresh_config() {
     assert!(matches!(
         app.conversation.transcript.pending_blocks.as_slice(),
         [TurnBlock::Error { text }] if *text == agent::present::unknown_setting(
-            agent::present::Setting::Profile,
+            agent::present::SessionSetting::Profile,
             "unknown",
             None,
             &["agents", "claude", "off"],

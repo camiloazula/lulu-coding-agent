@@ -5,7 +5,7 @@
 //! row only what it needs to match and focus it ([`ListRow`]). How the
 //! filter matches and where the focus rests are written here once.
 
-use crate::input::field::{Edit, Field};
+use crate::input::field::{FieldEdit, TextField};
 
 /// What the list asks of a row.
 pub trait ListRow {
@@ -42,7 +42,7 @@ pub enum Filtering {
 #[derive(Debug, Clone)]
 pub struct List<R> {
     rows: Vec<R>,
-    filter: Field,
+    filter: TextField,
     filtering: Filtering,
     /// The id of the row the focus was last put on; the focus falls to
     /// another row while that one is not shown (see [`List::focused`]).
@@ -55,7 +55,7 @@ impl<R: ListRow> List<R> {
     pub fn new(rows: Vec<R>, filtering: Filtering) -> Self {
         Self {
             rows,
-            filter: Field::default(),
+            filter: TextField::default(),
             filtering,
             focus: None,
         }
@@ -89,13 +89,13 @@ impl<R: ListRow> List<R> {
 
     /// The filter, with its caret; empty while filtering is off.
     #[must_use]
-    pub fn filter(&self) -> &Field {
+    pub fn filter(&self) -> &TextField {
         &self.filter
     }
 
     /// Apply `edit` to the filter. Returns `false`, and changes nothing,
     /// while filtering is off.
-    pub fn edit_filter(&mut self, edit: Edit) -> bool {
+    pub fn edit_filter(&mut self, edit: FieldEdit) -> bool {
         if self.filtering == Filtering::Off {
             return false;
         }
@@ -103,7 +103,7 @@ impl<R: ListRow> List<R> {
         true
     }
 
-    /// Paste `text` into the filter at its caret ([`Field::paste`]).
+    /// Paste `text` into the filter at its caret ([`TextField::paste`]).
     /// Returns `false`, and changes nothing, while filtering is off.
     pub fn paste_into_filter(&mut self, text: &str) -> bool {
         if self.filtering == Filtering::Off {

@@ -8,7 +8,7 @@
 //!     enter resume  ·  /retry start over  ·  /model try another model
 //! ```
 
-use agent::present::{sentence, Hint, Problem};
+use agent::present::{sentence, Hint, TurnProblem};
 use agent::TurnIncomplete;
 use ratatui::{
     style::{Color, Modifier, Style},
@@ -36,7 +36,7 @@ struct Keys {
 /// and the keys: `enter resume` unless the turn had already resumed one
 /// (the second strike: nothing resumes it on its own any more).
 pub(super) fn render_incomplete(ending: &TurnIncomplete, width: usize) -> Vec<Line<'static>> {
-    let shape = Problem::incomplete(ending);
+    let shape = TurnProblem::incomplete(ending);
     let keys = Keys {
         redo: (!ending.recovery_spent).then_some(Redo::Resume),
         commands: shape.hints(),
@@ -56,7 +56,7 @@ pub(super) fn render_incomplete(ending: &TurnIncomplete, width: usize) -> Vec<Li
 /// again; a failed run only, as the input's `redo`), then the problem's
 /// commands.
 pub(super) fn render_failed(failure: Failure, message: &str, width: usize) -> Vec<Line<'static>> {
-    let shape = Problem::of_failure(failure);
+    let shape = TurnProblem::of_failure(failure);
     let keys = Keys {
         redo: failure.worth_retrying().then_some(Redo::TryAgain),
         commands: shape.hints(),
@@ -76,12 +76,12 @@ pub(super) fn render_failed(failure: Failure, message: &str, width: usize) -> Ve
 pub(super) fn render_agent_gone(width: usize) -> Vec<Line<'static>> {
     let keys = Keys {
         redo: None,
-        commands: Problem::AgentGone.hints(),
+        commands: TurnProblem::AgentGone.hints(),
     };
     problem(
         Glyph::Failed,
         theme().err,
-        Problem::AgentGone.title(),
+        TurnProblem::AgentGone.title(),
         "Exit and restart lulu.",
         &keys,
         width,

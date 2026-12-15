@@ -40,10 +40,10 @@ impl std::fmt::Display for FlushError {
 /// What the client keeps between a flush and the calls that take the outcome of
 /// the writes it flushed: [`ConfigWriter::settle_documents`] and
 /// [`ConfigWriter::take_writes`]. Filled only from a flush's own answer (see
-/// [`Answer`]), on the client's thread: a write that lands after its flush gave
+/// [`FlushAnswer`]), on the client's thread: a write that lands after its flush gave
 /// up has no answer to arrive in, so it can fill nothing.
 #[derive(Default)]
-struct Settled {
+struct FlushSettled {
     /// The marks the last write put on disk (taken once, by the live documents).
     marks: Mutex<Option<Settlement>>,
     /// What the writes since the client last looked did to the file's stamp
@@ -120,14 +120,14 @@ struct Unreported {
 
 /// A flush's answer: how the writes went, and what they left (the outcome of
 /// those very writes, delivered with the reply the client waits for).
-struct Answer {
+struct FlushAnswer {
     result: Result<(), String>,
     left: Unreported,
 }
 
 enum Cmd {
     Save(Box<Config>, Removal),
-    Flush(mpsc::Sender<Answer>),
+    Flush(mpsc::Sender<FlushAnswer>),
     Shutdown(mpsc::Sender<Result<(), String>>),
 }
 
@@ -147,7 +147,7 @@ pub struct ConfigWriter {
     /// and the record of the writes against the file's stamp, for the
     /// watcher's baseline ([`Self::take_writes`]). Only an answer a flush
     /// received fills it.
-    settled: Settled,
+    settled: FlushSettled,
     /// How long a flush waits for its answer.
     response_timeout: Duration,
     /// How many saves were handed to this writer: a client that sees the count
@@ -189,7 +189,7 @@ impl ConfigWriter {
             handle: Some(handle),
             credentials: placeholder.clone(),
             server_keys: Self::book_for(&placeholder),
-            settled: Settled::default(),
+            settled: FlushSettled::default(),
             response_timeout: WRITER_RESPONSE_TIMEOUT,
             saves: AtomicU64::new(0),
             path: file,
@@ -363,8 +363,8 @@ impl ConfigWriter {
 
     /// Keep what a flush's answer says the writes left, for the calls that take
     /// it, and give back how they went.
-    fn receive(&self, answer: Answer) -> Result<(), String> {
-        let Answer { result, left } = answer;
+    fn receive(&self, answer: FlushAnswer) -> Result<(), String> {
+        let FlushAnswer { result, left } = answer;
         if let Ok(mut marks) = self.settled.marks.lock() {
             match (&result, left.marks) {
                 // A failed write has no marks to settle.
@@ -398,7 +398,7 @@ impl ConfigWriter {
             handle: Some(handle),
             credentials: placeholder.clone(),
             server_keys: Self::book_for(&placeholder),
-            settled: Settled::default(),
+            settled: FlushSettled::default(),
             response_timeout: WRITER_RESPONSE_TIMEOUT,
             saves: AtomicU64::new(0),
             path: PathBuf::new(),
@@ -490,7 +490,7 @@ fn serve_saves(path: &Path, rx: &mpsc::Receiver<Cmd>) {
                 }
                 // Taken whether or not anybody still waits: a flush that gave up
                 // leaves the outcome it would have reported to nobody.
-                let _ = reply.send(Answer {
+                let _ = reply.send(FlushAnswer {
                     result: last_result.clone(),
                     left: std::mem::take(&mut unreported),
                 });

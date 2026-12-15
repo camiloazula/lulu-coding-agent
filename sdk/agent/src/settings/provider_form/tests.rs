@@ -6,7 +6,7 @@ use model::Engine;
 
 use super::*;
 use crate::credentials::SecretString;
-use crate::settings::provider_ops::Settled;
+use crate::settings::provider_ops::KeyJobEnd;
 
 fn name(value: &str) -> ProviderName {
     ProviderName::new(value).unwrap()
@@ -161,7 +161,7 @@ fn creating_a_provider_with_a_key_writes_the_key_then_the_section() {
         assert!(matches!(effect, Effect::Nothing), "{effect:?}");
     }
     let (effect, outcome) = form.create(&mut cfg, &mut global, &writer);
-    assert_eq!(outcome, Outcome::Stay, "the keyring has not answered yet");
+    assert_eq!(outcome, FormEnd::Stay, "the keyring has not answered yet");
     let Effect::WriteKey(job) = effect else {
         panic!("a key is a write: {effect:?}");
     };
@@ -170,7 +170,7 @@ fn creating_a_provider_with_a_key_writes_the_key_then_the_section() {
     let (settled, next) = job.run_to_end(&store, &mut cfg, &mut global, &writer);
     assert!(settled.created && settled.saved);
     assert!(matches!(next, Next::Reload(_)), "{next:?}");
-    assert_eq!(form.settle(&settled), Outcome::Created(name("Groq")));
+    assert_eq!(form.settle(&settled), FormEnd::Created(name("Groq")));
     assert!(!form.saving);
     assert!(global.providers.contains_key(&name("Groq")));
     // The entry is the one the next start finds, for the address it was
@@ -262,10 +262,10 @@ fn a_form_whose_provider_went_is_gone_and_a_key_variable_is_checked() {
 fn a_settled_write_of_another_provider_changes_nothing_here() {
     let mut form = Form::edit(name("Groq"));
     form.saving = true;
-    let other = Settled::new(name("Other"), true, false);
-    assert_eq!(form.settle(&other), Outcome::Stay);
+    let other = KeyJobEnd::new(name("Other"), true, false);
+    assert_eq!(form.settle(&other), FormEnd::Stay);
     assert!(form.saving, "still waiting for its own write");
-    let mine = Settled::new(name("Groq"), true, false);
-    assert_eq!(form.settle(&mine), Outcome::Stay);
+    let mine = KeyJobEnd::new(name("Groq"), true, false);
+    assert_eq!(form.settle(&mine), FormEnd::Stay);
     assert!(!form.saving);
 }

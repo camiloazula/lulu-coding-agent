@@ -51,7 +51,7 @@ async fn text_held_back_before_a_run_error_still_reaches_the_editor() {
             "✗ The turn failed\nModel unreachable.\n/retry try again · /model change provider"
         ]
     );
-    let title = agent::present::Problem::Failed.title();
+    let title = agent::present::TurnProblem::Failed.title();
     assert!(messages[1].starts_with(&format!("✗ {title}\n")));
 }
 

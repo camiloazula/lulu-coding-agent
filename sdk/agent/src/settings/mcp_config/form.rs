@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use super::{
     array_to_text, map_to_text, server_bool_from_object, server_ids, server_object,
-    server_str_value, server_transport, server_trusted, server_u64_from_object, Field, HTTP,
+    server_str_value, server_transport, server_trusted, server_u64_from_object, ServerField, HTTP,
     NOT_LOADED_DETAIL, REDACTED_VALUE, SECONDS_UNIT, STARTUP_DEFAULT, STDIO, TOOL_DEFAULT,
 };
 use crate::present::FACT_SEPARATOR;
@@ -161,7 +161,7 @@ pub enum ServerFormKind {
     /// Typed text; saving it is [`save_field`](super::save_field) with `field`. A `secret` is
     /// masked while it is typed, and its `value` is [`REDACTED_VALUE`] when
     /// set.
-    Text { field: Field, secret: bool },
+    Text { field: ServerField, secret: bool },
     /// One of the two transports; choosing it is [`set_transport`](super::set_transport).
     Transport {
         transport: &'static str,
@@ -172,7 +172,7 @@ pub enum ServerFormKind {
     /// A timeout in [`SECONDS_UNIT`]; an empty value is `default` seconds
     /// (`default_words`, `10 seconds`).
     Seconds {
-        field: Field,
+        field: ServerField,
         default: u64,
         default_words: String,
     },
@@ -204,17 +204,17 @@ pub fn server_form(cfg: &Config, id: &str) -> Option<ServerForm> {
     let http = server_str_value(server, "transport", STDIO) == HTTP;
     let map_detail =
         format!("NAME=value, comma-separated; a secret shows as {REDACTED_VALUE}, kept as saved.");
-    let text = |field: Field, label: &str, value: String, detail: &str| ServerFormField {
+    let text = |field: ServerField, label: &str, value: String, detail: &str| ServerFormField {
         kind: ServerFormKind::Text {
             field,
-            secret: field == Field::BearerToken,
+            secret: field == ServerField::BearerToken,
         },
         label: label.to_string(),
         value,
         detail: detail.to_string(),
     };
-    let seconds =
-        |field: Field, label: &str, key: &str, default: u64, detail: String| ServerFormField {
+    let seconds = |field: ServerField, label: &str, key: &str, default: u64, detail: String| {
+        ServerFormField {
             kind: ServerFormKind::Seconds {
                 field,
                 default,
@@ -226,7 +226,8 @@ pub fn server_form(cfg: &Config, id: &str) -> Option<ServerForm> {
                 .map(|_| server_u64_from_object(server, key, default).to_string())
                 .unwrap_or_default(),
             detail,
-        };
+        }
+    };
     let transport = |name: &'static str, label: &str, detail: &str| ServerFormField {
         kind: ServerFormKind::Transport {
             transport: name,
@@ -240,13 +241,13 @@ pub fn server_form(cfg: &Config, id: &str) -> Option<ServerForm> {
         let token = server_str_value(server, "bearer_token", "");
         (
             text(
-                Field::Primary,
+                ServerField::Primary,
                 "URL",
                 server_str_value(server, "url", "").to_string(),
                 "",
             ),
             Some(text(
-                Field::BearerToken,
+                ServerField::BearerToken,
                 "Bearer token",
                 if token.is_empty() {
                     String::new()
@@ -258,19 +259,19 @@ pub fn server_form(cfg: &Config, id: &str) -> Option<ServerForm> {
                 ),
             )),
             text(
-                Field::Secondary,
+                ServerField::Secondary,
                 "Bearer token from env",
                 server_str_value(server, "bearer_token_env", "").to_string(),
                 "Name of an environment variable that holds the token. Set it before starting lulu from a terminal.",
             ),
             text(
-                Field::Map,
+                ServerField::Map,
                 "Headers",
                 map_to_text(server.get("headers")),
                 &map_detail,
             ),
             text(
-                Field::MapFrom,
+                ServerField::MapFrom,
                 "Headers from",
                 map_to_text(server.get("headers_from")),
                 "NAME=VARIABLE, comma-separated: headers read from the environment.",
@@ -279,26 +280,26 @@ pub fn server_form(cfg: &Config, id: &str) -> Option<ServerForm> {
     } else {
         (
             text(
-                Field::Primary,
+                ServerField::Primary,
                 "Command",
                 server_str_value(server, "command", "").to_string(),
                 "",
             ),
             None,
             text(
-                Field::Secondary,
+                ServerField::Secondary,
                 "Args",
                 array_to_text(server.get("args")),
                 "Arguments, separated by spaces.",
             ),
             text(
-                Field::Map,
+                ServerField::Map,
                 "Env",
                 map_to_text(server.get("env")),
                 &map_detail,
             ),
             text(
-                Field::MapFrom,
+                ServerField::MapFrom,
                 "Env from",
                 map_to_text(server.get("env_from")),
                 "NAME=VARIABLE, comma-separated: variables passed on from yours.",
@@ -306,7 +307,7 @@ pub fn server_form(cfg: &Config, id: &str) -> Option<ServerForm> {
         )
     };
     let mut fields = vec![
-        text(Field::Name, "Name", id.to_string(), ""),
+        text(ServerField::Name, "Name", id.to_string(), ""),
         transport(STDIO, "stdio", "A local program"),
         transport(HTTP, "HTTP", "A URL"),
         primary,
@@ -325,7 +326,7 @@ pub fn server_form(cfg: &Config, id: &str) -> Option<ServerForm> {
             detail: "A trusted server's tools run without asking.".to_string(),
         },
         seconds(
-            Field::StartupTimeout,
+            ServerField::StartupTimeout,
             "Startup timeout",
             "startup_timeout_secs",
             STARTUP_DEFAULT,
@@ -334,7 +335,7 @@ pub fn server_form(cfg: &Config, id: &str) -> Option<ServerForm> {
             ),
         ),
         seconds(
-            Field::ToolTimeout,
+            ServerField::ToolTimeout,
             "Tool timeout",
             "tool_timeout_secs",
             TOOL_DEFAULT,

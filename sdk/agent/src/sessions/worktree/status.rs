@@ -14,14 +14,14 @@ use std::path::Path;
 use std::time::Duration;
 
 use super::manage::run_within;
-use super::Refusal;
+use super::WorktreeRefusal;
 
 /// The longest a read of one folder may take.
 const LIMIT: Duration = Duration::from_secs(5);
 
 /// Where a folder stands with git (see [`status`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Status {
+pub struct WorktreeStatus {
     /// The branch it is on; none when `HEAD` is detached.
     pub branch: Option<String>,
     /// Files changed and not committed, untracked ones included.
@@ -31,9 +31,9 @@ pub struct Status {
     pub ahead: usize,
 }
 
-/// How a [`Status`] reads at a glance: one state, uncommitted changes first.
+/// How a [`WorktreeStatus`] reads at a glance: one state, uncommitted changes first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Standing {
+pub enum WorktreeStanding {
     /// Nothing uncommitted and nothing to push.
     Clean,
     /// Something is changed and not committed.
@@ -42,17 +42,17 @@ pub enum Standing {
     Ahead,
 }
 
-impl Status {
+impl WorktreeStatus {
     /// The state the folder is in: a change not committed outranks commits not
     /// pushed, which only count once the folder is clean.
     #[must_use]
-    pub const fn standing(&self) -> Standing {
+    pub const fn standing(&self) -> WorktreeStanding {
         if self.changed > 0 {
-            Standing::Dirty
+            WorktreeStanding::Dirty
         } else if self.ahead > 0 {
-            Standing::Ahead
+            WorktreeStanding::Ahead
         } else {
-            Standing::Clean
+            WorktreeStanding::Clean
         }
     }
 }
@@ -70,8 +70,11 @@ impl Status {
 /// (`GIT_OPTIONAL_LOCKS`), so it can run while the person works in it.
 ///
 /// # Errors
-/// [`Refusal::NoGit`], or [`Refusal::Failed`] for a read that ran past its time.
-pub fn status(folder: &Path, workspace: Option<&Path>) -> Result<Option<Status>, Refusal> {
+/// [`WorktreeRefusal::NoGit`], or [`WorktreeRefusal::Failed`] for a read that ran past its time.
+pub fn status(
+    folder: &Path,
+    workspace: Option<&Path>,
+) -> Result<Option<WorktreeStatus>, WorktreeRefusal> {
     status_within(folder, workspace, LIMIT)
 }
 
@@ -79,7 +82,7 @@ fn status_within(
     folder: &Path,
     workspace: Option<&Path>,
     limit: Duration,
-) -> Result<Option<Status>, Refusal> {
+) -> Result<Option<WorktreeStatus>, WorktreeRefusal> {
     if !folder.is_dir() {
         return Ok(None);
     }
@@ -107,7 +110,7 @@ fn status_within(
             None => 0,
         },
     };
-    Ok(Some(Status {
+    Ok(Some(WorktreeStatus {
         branch: read.branch,
         changed: read.changed,
         ahead,
@@ -151,7 +154,7 @@ fn read(text: &str) -> Read {
 ///
 /// # Errors
 /// As [`status`]: git could not be asked, or ran out of time.
-fn beyond(folder: &Path, workspace: &Path, limit: Duration) -> Result<usize, Refusal> {
+fn beyond(folder: &Path, workspace: &Path, limit: Duration) -> Result<usize, WorktreeRefusal> {
     let own = run_within(workspace, &["branch", "--show-current"], limit)?;
     let base = String::from_utf8_lossy(&own.stdout).trim().to_string();
     if !own.status.success() || base.is_empty() {

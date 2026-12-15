@@ -351,7 +351,7 @@ What the app adds is running several at once:
 - **The git state of a row** (`views/shell/git.rs`, `agent::sessions::worktree::status`).
   A row shows the state of the folder its session works in: its worktree's, else
   its project's (`directory::entries` looks it up in `GitReads::states`, a map from
-  folder to `Status`, and puts it on `Entry::git`; Needs you's and By time's
+  folder to `WorktreeStatus`, and puts it on `Entry::git`; Needs you's and By time's
   mirrors are clones of the row, so they carry it). The read is in the SDK, where
   `git` is already run for worktrees: one `git status --porcelain=v2 --branch`
   gives the branch, the changed files (untracked ones too) and, when the branch has

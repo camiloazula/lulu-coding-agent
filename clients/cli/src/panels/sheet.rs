@@ -19,7 +19,7 @@ use crossterm::event::{KeyCode, KeyEvent};
 use crate::keymap::{Action, Binding, Key, Keymap, Typing};
 use crate::panels::PanelAction;
 use agent::config_writer::ConfigWriter;
-use agent::field::{Edit, Field};
+use agent::field::{FieldEdit, TextField};
 use agent::sheet::{Filtering, List, ListRow};
 
 mod render;
@@ -490,7 +490,7 @@ enum Step {
     /// caret after the text.
     Editing {
         row: String,
-        field: Field,
+        field: TextField,
         /// A secret's text shown in clear, until the edit ends. Never carried
         /// to another edit: each one starts masked.
         revealed: bool,
@@ -569,7 +569,7 @@ impl std::fmt::Debug for Sheet {
                 revealed,
             } if self.is_secret(row) && !field.is_empty() => Step::Editing {
                 row: row.clone(),
-                field: Field::new("<redacted>"),
+                field: TextField::new("<redacted>"),
                 revealed: *revealed,
             },
             step => step.clone(),
@@ -717,14 +717,14 @@ impl Sheet {
     }
 
     /// The filter, `None` for a sheet without one.
-    fn filter_field(&self) -> Option<&Field> {
+    fn filter_field(&self) -> Option<&TextField> {
         self.has_filter().then_some(self.list.filter())
     }
 
     /// What is typed in the filter, `None` for a sheet without one.
     #[cfg(test)]
     fn filter(&self) -> Option<&str> {
-        self.filter_field().map(Field::text)
+        self.filter_field().map(TextField::text)
     }
 
     /// Whether the sheet has a filter: letters type into it.
@@ -1130,8 +1130,11 @@ impl Sheet {
                         !filter.at_start()
                     };
                     if inside {
-                        self.list
-                            .edit_filter(if right { Edit::Right } else { Edit::Left });
+                        self.list.edit_filter(if right {
+                            FieldEdit::Right
+                        } else {
+                            FieldEdit::Left
+                        });
                         return SheetEvent::None;
                     }
                 }
@@ -1180,7 +1183,7 @@ impl Sheet {
                 };
                 self.step = Step::Editing {
                     row,
-                    field: Field::new(text),
+                    field: TextField::new(text),
                     revealed: false,
                 };
             }
@@ -1289,7 +1292,8 @@ pub(crate) trait SheetOwner {
     /// A key write the sheet's form started (`PanelAction::WriteKey`) ended as
     /// `settled` says; `cfg` is the config after it. The form stops saying
     /// `saving…`, and a creation that went through closes it.
-    fn key_write_settled(&mut self, _settled: &crate::panels::providers::Settled, _cfg: &Config) {}
+    fn key_write_settled(&mut self, _settled: &crate::panels::providers::KeyJobEnd, _cfg: &Config) {
+    }
 
     /// Hand `key` to the sheet and answer what it did.
     fn handle_key(

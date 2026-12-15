@@ -248,8 +248,8 @@ pub(crate) fn then_review_the_changes(live: &mut LiveWindow<'_>) {
             .as_ref()
             .map(agent::question::Prompt::choices)),
         Some(vec![
-            agent::question::Choice::AllowOnce,
-            agent::question::Choice::Deny
+            agent::question::ApprovalChoice::AllowOnce,
+            agent::question::ApprovalChoice::Deny
         ]),
     );
     assert!(

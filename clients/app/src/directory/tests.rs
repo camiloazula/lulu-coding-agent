@@ -10,8 +10,8 @@ fn entries(saved: &[SessionRow], open: &[Open], front: Option<usize>) -> Vec<Ent
 }
 
 /// Where a folder stands with git, as the shell's read leaves it.
-fn status(branch: &str, changed: usize, ahead: usize) -> Status {
-    Status {
+fn status(branch: &str, changed: usize, ahead: usize) -> WorktreeStatus {
+    WorktreeStatus {
         branch: Some(branch.to_string()),
         changed,
         ahead,

@@ -112,8 +112,8 @@ pub(crate) fn a_failed_server_is_marked_and_its_form_shows_and_tests_it(
         // The same server the capability reads from the home's file: a test
         // connects with what the window has saved.
         for (field, text) in [
-            (mcp_config::Field::Primary, "http://127.0.0.1:1"),
-            (mcp_config::Field::Secondary, VARIABLE),
+            (mcp_config::ServerField::Primary, "http://127.0.0.1:1"),
+            (mcp_config::ServerField::Secondary, VARIABLE),
         ] {
             mcp_config::save_field(&id, field, text, cfg, global, writer).unwrap();
         }

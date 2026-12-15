@@ -357,7 +357,7 @@ fn an_allow_through_the_question_ends_the_wait_on_its_clock() {
     )
     .with_call_id("c1".to_string());
     let at = held.at(3_010);
-    let ops = prompt.answer_at(Choice::AllowOnce, &mut held.t, at);
+    let ops = prompt.answer_at(ApprovalChoice::AllowOnce, &mut held.t, at);
     assert!(!ops.is_empty());
     held.on(3_510, &end_ok("c1"));
 

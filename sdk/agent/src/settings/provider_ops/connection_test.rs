@@ -28,7 +28,7 @@ use providers::probe::secrets_of;
 use providers::resolver::endpoint_host;
 use providers::{probe_models, ProbeError, ProbeTarget};
 
-use super::{NewProvider, Problem};
+use super::{NewProvider, ProviderProblem};
 use crate::credentials::{ExposeSecret, SecretString};
 use crate::present::text::truncate_to_width;
 use crate::present::{models, FACT_SEPARATOR};
@@ -47,7 +47,7 @@ pub const WIDEST: usize = 100;
 
 /// What a finished test says.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Outcome {
+pub struct TestVerdict {
     /// One line, safe to print.
     pub words: String,
     /// The server listed its models.
@@ -55,25 +55,25 @@ pub struct Outcome {
     /// What is wrong, when the test failed: a short line and the raw words
     /// behind it, for a frontend that shows a pill and the details on demand
     /// instead of `words`. `None` when the server answered.
-    pub problem: Option<Problem>,
+    pub problem: Option<ProviderProblem>,
 }
 
 #[derive(Debug)]
-enum State {
+enum TestState {
     Running,
-    Done(Outcome),
+    Done(TestVerdict),
 }
 
 /// A test in flight, or finished and not yet replaced. The task is aborted
 /// when this goes.
 #[derive(Debug)]
-struct Run {
-    state: Arc<Mutex<State>>,
+struct TestRun {
+    state: Arc<Mutex<TestState>>,
     /// `None` only for an answer put in by hand (a golden screen's).
     task: Option<tokio::task::JoinHandle<()>>,
 }
 
-impl Drop for Run {
+impl Drop for TestRun {
     fn drop(&mut self) {
         if let Some(task) = &self.task {
             task.abort();
@@ -81,45 +81,45 @@ impl Drop for Run {
     }
 }
 
-impl Run {
+impl TestRun {
     /// Where the test stands. A task that ended without an answer (it
     /// panicked) is a failure, not a `testing…` that never ends.
-    fn outcome(&self) -> Option<Outcome> {
+    fn outcome(&self) -> Option<TestVerdict> {
         let mut state = self.state.lock().recover_poisoned();
         let ended = self
             .task
             .as_ref()
             .is_some_and(tokio::task::JoinHandle::is_finished);
-        if matches!(*state, State::Running) && ended {
+        if matches!(*state, TestState::Running) && ended {
             let words = "the test ended without an answer";
-            *state = State::Done(Outcome {
+            *state = TestState::Done(TestVerdict {
                 words: words.to_string(),
                 reachable: false,
-                problem: Some(Problem::plain(words)),
+                problem: Some(ProviderProblem::plain(words)),
             });
         }
         match &*state {
-            State::Running => None,
-            State::Done(outcome) => Some(outcome.clone()),
+            TestState::Running => None,
+            TestState::Done(outcome) => Some(outcome.clone()),
         }
     }
 }
 
 /// Where a test stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Standing {
+pub enum ConnectionTestStanding {
     /// No test was started, or it was forgotten.
     Idle,
     /// The server is being asked.
     Asking,
     /// The server answered.
-    Answered(Outcome),
+    Answered(TestVerdict),
 }
 
 /// A form's connection test: at most one, and how long it may take.
 #[derive(Debug)]
 pub struct Test {
-    run: Option<Run>,
+    run: Option<TestRun>,
     timeout: Duration,
 }
 
@@ -145,11 +145,11 @@ impl Test {
     }
 
     /// Where the test stands: what a form shows on its row.
-    pub fn standing(&self) -> Standing {
-        match self.run.as_ref().map(Run::outcome) {
-            None => Standing::Idle,
-            Some(None) => Standing::Asking,
-            Some(Some(outcome)) => Standing::Answered(outcome),
+    pub fn standing(&self) -> ConnectionTestStanding {
+        match self.run.as_ref().map(TestRun::outcome) {
+            None => ConnectionTestStanding::Idle,
+            Some(None) => ConnectionTestStanding::Asking,
+            Some(Some(outcome)) => ConnectionTestStanding::Answered(outcome),
         }
     }
 
@@ -157,9 +157,9 @@ impl Test {
     /// The words never hold the key (`providers::probe`), and a server's own
     /// words are untrusted: they are stripped of what a terminal would obey,
     /// put on one line and cut.
-    pub fn begin(&mut self, request: Request) {
+    pub fn begin(&mut self, request: TestRequest) {
         let timeout = self.timeout;
-        let state = Arc::new(Mutex::new(State::Running));
+        let state = Arc::new(Mutex::new(TestState::Running));
         let answer = Arc::clone(&state);
         // What the words must not hold, kept to take out of them again after
         // they are made printable.
@@ -181,9 +181,9 @@ impl Test {
                 &host,
                 &secrets,
             );
-            *answer.lock().recover_poisoned() = State::Done(outcome);
+            *answer.lock().recover_poisoned() = TestState::Done(outcome);
         });
-        self.run = Some(Run {
+        self.run = Some(TestRun {
             state,
             task: Some(task),
         });
@@ -192,10 +192,12 @@ impl Test {
     /// A test in the state a golden screen draws: waiting (`None`), or
     /// answered with these words.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn standing_at(answer: Option<Outcome>) -> Self {
-        let state = Arc::new(Mutex::new(answer.map_or(State::Running, State::Done)));
+    pub fn standing_at(answer: Option<TestVerdict>) -> Self {
+        let state = Arc::new(Mutex::new(
+            answer.map_or(TestState::Running, TestState::Done),
+        ));
         Self {
-            run: Some(Run { state, task: None }),
+            run: Some(TestRun { state, task: None }),
             timeout: TIMEOUT,
         }
     }
@@ -223,7 +225,7 @@ impl Test {
 /// already holds goes only when the draft's address is the one that key was
 /// saved for (`Config::key_for_route`). An existing provider has no unsaved
 /// fields (each is saved on `enter`), so it asks with what it has saved.
-pub struct Request {
+pub struct TestRequest {
     provider: ProviderName,
     protocol: BackendProtocol,
     base_url: Option<String>,
@@ -231,7 +233,7 @@ pub struct Request {
     key: Option<SecretString>,
 }
 
-impl Request {
+impl TestRequest {
     /// Where to ask and with what, for a provider that does not exist yet. A
     /// draft that cannot say yet where to ask says what is missing.
     pub fn for_draft(draft: &NewProvider, cfg: &Config) -> Result<Self, String> {
@@ -299,17 +301,21 @@ impl Request {
 
 /// What the row says of a probe's answer from the server at `host`; `secrets`
 /// never show in it.
-fn describe(result: Result<Vec<String>, ProbeError>, host: &str, secrets: &[String]) -> Outcome {
+fn describe(
+    result: Result<Vec<String>, ProbeError>,
+    host: &str,
+    secrets: &[String],
+) -> TestVerdict {
     match result {
-        Ok(ids) => Outcome {
+        Ok(ids) => TestVerdict {
             words: format!("reachable{FACT_SEPARATOR}{}", models(ids.len())),
             reachable: true,
             problem: None,
         },
-        Err(error) => Outcome {
+        Err(error) => TestVerdict {
             words: shown(&error.to_string(), secrets),
             reachable: false,
-            problem: Some(Problem::of(&error, host, secrets)),
+            problem: Some(ProviderProblem::of(&error, host, secrets)),
         },
     }
 }
@@ -363,7 +369,7 @@ mod tests {
         );
         assert_eq!(
             wrong.problem,
-            Some(Problem::plain("The key was refused (401)"))
+            Some(ProviderProblem::plain("The key was refused (401)"))
         );
     }
 }

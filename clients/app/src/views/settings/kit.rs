@@ -552,7 +552,7 @@ pub fn switch(
 }
 
 /// A [`switch`] that cannot be turned: a setting that is saved and has no
-/// effect now (`agent::commands::security::Row::dormant`). Its state is what
+/// effect now (`agent::commands::security::SecurityRow::dormant`). Its state is what
 /// is saved, and a press does nothing.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn switch_disabled(id: impl Into<ElementId>, on: bool, label: &str, t: &Tokens) -> AnyElement {

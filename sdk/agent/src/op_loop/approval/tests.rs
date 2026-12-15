@@ -177,7 +177,7 @@ async fn every_way_nobody_is_asked_reads_the_same_and_a_persons_no_reads_otherwi
     let risks = vec![deleting()];
     let expected = denial::reason(
         denial::Reader::Model,
-        denial::Refusal::NobodyToAsk,
+        denial::ApprovalRefusal::NobodyToAsk,
         "bash",
         &risks,
     );
@@ -202,7 +202,7 @@ async fn every_way_nobody_is_asked_reads_the_same_and_a_persons_no_reads_otherwi
         denial(said_no),
         denial::reason(
             denial::Reader::Model,
-            denial::Refusal::PersonSaidNo,
+            denial::ApprovalRefusal::PersonSaidNo,
             "bash",
             &[],
         )

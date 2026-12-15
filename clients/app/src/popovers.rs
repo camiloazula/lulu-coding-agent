@@ -10,7 +10,7 @@ use agent::capabilities_core::RecoverPoisonedLock;
 use agent::config::{Config, Profile};
 use agent::model_facts::ModelFacts;
 use agent::model_ops::{provider_note, ModelList, ModelListState};
-use agent::provider_ops::Problem;
+use agent::provider_ops::ProviderProblem;
 use agent::providers::resolver::host_of;
 use agent::sheet::Filtering;
 use agent::{choices, ModelRef, ProviderName, StatusReport};
@@ -104,7 +104,7 @@ pub fn model(
     current: Option<&ModelRef>,
     browsing: Option<&ProviderName>,
     lists: &[ModelList],
-    remembered: Option<&Problem>,
+    remembered: Option<&ProviderProblem>,
 ) -> Sheet {
     let Some(provider) = browsing else {
         return Sheet::new("Model", Scope::Saved, Filtering::Words, Vec::new())
@@ -158,7 +158,7 @@ pub fn model(
 pub fn provider(
     cfg: &Config,
     current: Option<&ProviderName>,
-    problem: impl Fn(&ProviderName) -> Option<Problem>,
+    problem: impl Fn(&ProviderName) -> Option<ProviderProblem>,
 ) -> Sheet {
     let mut rows: Vec<Row> = cfg
         .provider_names()

@@ -8,7 +8,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::Arc;
 
-use agent::present::{self, Problem, Way};
+use agent::present::{self, TurnProblem, Way};
 use agent::turn::Block;
 use gpui_kit::base::text::CodeBlock;
 use gpui_kit::component::text::TextView;
@@ -382,7 +382,7 @@ pub(super) fn aside(
             ix,
         ),
         Block::Incomplete { ending } => {
-            let which = Problem::incomplete(ending);
+            let which = TurnProblem::incomplete(ending);
             problem(
                 p,
                 ix,
@@ -393,7 +393,7 @@ pub(super) fn aside(
             )
         }
         Block::Failed { failure, message } => {
-            let which = Problem::of_failure(*failure);
+            let which = TurnProblem::of_failure(*failure);
             problem(
                 p,
                 ix,
@@ -408,7 +408,7 @@ pub(super) fn aside(
             p,
             ix,
             true,
-            Problem::AgentGone.title(),
+            TurnProblem::AgentGone.title(),
             "Exit and restart lulu.",
             &[],
         ),
@@ -425,7 +425,7 @@ pub(super) fn aside(
 }
 
 /// The buttons after `which`, when it is the one to answer.
-fn ways(which: Problem, latest: bool) -> &'static [Way] {
+fn ways(which: TurnProblem, latest: bool) -> &'static [Way] {
     if latest {
         which.ways()
     } else {

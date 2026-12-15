@@ -42,7 +42,7 @@ pub(crate) async fn archive(app: &mut App, op_tx: &mpsc::Sender<AgentOp>) -> boo
     let archived =
         agent::sessions::archive_current(memory.as_ref(), session_id.as_deref(), in_use).await;
     match archived {
-        agent::sessions::Outcome::Archived(said) => {
+        agent::sessions::SessionChange::Archived(said) => {
             let started = start_new_session(app, op_tx).await;
             let (ok, message) = if started {
                 (true, format!("{said}. Started a new conversation."))
@@ -55,7 +55,7 @@ pub(crate) async fn archive(app: &mut App, op_tx: &mpsc::Sender<AgentOp>) -> boo
             outcome(app, ok, message);
             true
         }
-        agent::sessions::Outcome::Failed(said) => {
+        agent::sessions::SessionChange::Failed(said) => {
             error_msg(app, said);
             false
         }
@@ -224,14 +224,14 @@ pub(crate) async fn delete_session(app: &mut App, op_tx: &mpsc::Sender<AgentOp>,
         .await
         .map(|meta| std::path::PathBuf::from(meta.cwd));
     let deleted = agent::sessions::delete(memory.as_ref(), session_id, in_use).await;
-    let was_deleted = matches!(deleted, agent::sessions::Outcome::Deleted(_));
+    let was_deleted = matches!(deleted, agent::sessions::SessionChange::Deleted(_));
     if was_deleted {
         if let ActivePanel::Session(panel) = &mut app.panel {
             panel.remove_session(session_id);
         }
     }
     match deleted {
-        agent::sessions::Outcome::Deleted(_) if active => {
+        agent::sessions::SessionChange::Deleted(_) if active => {
             let (ok, message) = if start_new_session(app, op_tx).await {
                 (
                     true,
@@ -247,7 +247,7 @@ pub(crate) async fn delete_session(app: &mut App, op_tx: &mpsc::Sender<AgentOp>,
             };
             outcome(app, ok, message);
         }
-        agent::sessions::Outcome::Failed(said) => error_msg(app, said),
+        agent::sessions::SessionChange::Failed(said) => error_msg(app, said),
         other => sys_msg(app, other.words()),
     }
     if let (true, Some(folder)) = (was_deleted, folder) {
@@ -261,7 +261,7 @@ pub(crate) async fn delete_session(app: &mut App, op_tx: &mpsc::Sender<AgentOp>,
 /// another saved session works in, stays and says so; one with files not
 /// committed asks, in the card's words (`enter` deletes it, `esc` keeps it).
 async fn leave_worktree(app: &mut App, session_id: &str, folder: &std::path::Path) {
-    use agent::worktree::{discard, leaving, Leaving, Outcome, Plan};
+    use agent::worktree::{discard, leaving, LeaveOutcome, Leaving, Plan};
     let memory = std::sync::Arc::clone(&app.settings.capabilities.memory);
     // This terminal works in it when its own folder is in it.
     let here: Vec<std::path::PathBuf> = std::env::current_dir().ok().into_iter().collect();
@@ -288,8 +288,8 @@ async fn leave_worktree(app: &mut App, session_id: &str, folder: &std::path::Pat
                 action: crate::app::question::Confirmed::RemoveWorktree { workspace, name },
             });
         }
-        Plan::InUse => say_worktree(app, &Outcome::InUse),
-        Plan::Failed(refusal) => say_worktree(app, &Outcome::Failed(refusal)),
+        Plan::InUse => say_worktree(app, &LeaveOutcome::InUse),
+        Plan::Failed(refusal) => say_worktree(app, &LeaveOutcome::Failed(refusal)),
     }
 }
 
@@ -305,9 +305,9 @@ pub(crate) async fn remove_worktree(app: &mut App, workspace: std::path::PathBuf
     }
 }
 
-fn say_worktree(app: &mut App, outcome: &agent::worktree::Outcome) {
+fn say_worktree(app: &mut App, outcome: &agent::worktree::LeaveOutcome) {
     match (outcome, outcome.words()) {
-        (agent::worktree::Outcome::Failed(_), Some(words)) => error_msg(app, words),
+        (agent::worktree::LeaveOutcome::Failed(_), Some(words)) => error_msg(app, words),
         (_, Some(words)) => sys_msg(app, words),
         (_, None) => {}
     }

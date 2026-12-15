@@ -14,7 +14,7 @@ use std::time::Instant;
 use capabilities_core::ToolIdentity;
 
 use super::{Block, ToolStatus, Transcript};
-use crate::present::{self, Problem};
+use crate::present::{self, TurnProblem};
 
 /// One turn, as the app lists it.
 #[derive(Debug)]
@@ -403,10 +403,10 @@ fn view<'a>(
 /// The title of the problem a turn ended on (§9.10).
 pub(super) fn problem_title(block: &Block) -> String {
     match block {
-        Block::Incomplete { ending } => Problem::incomplete(ending).title().to_string(),
-        Block::Failed { failure, .. } => Problem::of_failure(*failure).title().to_string(),
+        Block::Incomplete { ending } => TurnProblem::incomplete(ending).title().to_string(),
+        Block::Failed { failure, .. } => TurnProblem::of_failure(*failure).title().to_string(),
         Block::Cancelled { .. } => present::STOPPED_BY_YOU.to_string(),
-        _ => Problem::AgentGone.title().to_string(),
+        _ => TurnProblem::AgentGone.title().to_string(),
     }
 }
 

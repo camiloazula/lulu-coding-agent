@@ -6,32 +6,32 @@ use super::*;
 #[test]
 fn commit_parses_sets_and_clears() {
     let mut s = ModelSettings::default();
-    assert!(Field::Temperature.commit(&mut s, "0.2"));
+    assert!(SamplingField::Temperature.commit(&mut s, "0.2"));
     assert_eq!(s.temperature, Some(0.2));
-    assert!(Field::MaxTokens.commit(&mut s, "2048"));
+    assert!(SamplingField::MaxTokens.commit(&mut s, "2048"));
     assert_eq!(s.max_tokens, Some(2048));
     // Empty clears to None.
-    assert!(Field::Temperature.commit(&mut s, ""));
+    assert!(SamplingField::Temperature.commit(&mut s, ""));
     assert_eq!(s.temperature, None);
     // Unparseable leaves the value untouched and reports "no change".
     s.top_k = Some(40);
-    assert!(!Field::TopK.commit(&mut s, "abc"));
+    assert!(!SamplingField::TopK.commit(&mut s, "abc"));
     assert_eq!(s.top_k, Some(40));
 }
 
 #[test]
 fn stop_sequences_round_trip_and_clear() {
     let mut s = ModelSettings::default();
-    assert!(Field::StopSequences.commit(&mut s, "END, STOP ,, done"));
+    assert!(SamplingField::StopSequences.commit(&mut s, "END, STOP ,, done"));
     assert_eq!(
         s.stop_sequences,
         Some(vec!["END".into(), "STOP".into(), "done".into()])
     );
     assert_eq!(
-        Field::StopSequences.stored(&s).as_deref(),
+        SamplingField::StopSequences.stored(&s).as_deref(),
         Some("END, STOP, done")
     );
-    assert!(Field::StopSequences.commit(&mut s, "   "));
+    assert!(SamplingField::StopSequences.commit(&mut s, "   "));
     assert_eq!(s.stop_sequences, None);
 }
 
@@ -63,12 +63,12 @@ fn automatic_blanks_only_the_field_it_is_asked_about() {
     });
     let in_force = |cfg: &Config| crate::bundle::model_facts::ModelFacts::for_model(&model, cfg);
     // The window is blank in the window's own answer, and not in the others'.
-    let window = automatic(&model, &cfg, Field::ContextWindow);
+    let window = automatic(&model, &cfg, SamplingField::ContextWindow);
     assert_ne!(
         window.limits.window.map(|w| w.source),
         Some(LimitSource::Configured)
     );
-    let reply = automatic(&model, &cfg, Field::MaxTokens);
+    let reply = automatic(&model, &cfg, SamplingField::MaxTokens);
     assert_eq!(
         reply.limits.window.map(|w| w.tokens),
         Some(262_144),
@@ -82,7 +82,7 @@ fn automatic_blanks_only_the_field_it_is_asked_about() {
     cleared.set_model_settings(&model, settings);
     assert_eq!(in_force(&cleared).plan.reply, reply.plan.reply);
     // And the budget's hint reads the configured window and reply room.
-    let budget = automatic(&model, &cfg, Field::ReasoningBudget);
+    let budget = automatic(&model, &cfg, SamplingField::ReasoningBudget);
     assert_eq!(budget.plan.reply, 512);
     assert_eq!(
         cfg.model_settings(&model).context_window,
@@ -93,24 +93,39 @@ fn automatic_blanks_only_the_field_it_is_asked_about() {
 
 #[test]
 fn a_value_the_resolver_would_ignore_is_refused() {
-    assert_eq!(Field::MaxTokens.check("0"), Err(Refusal::Zero));
-    assert_eq!(Field::ReasoningBudget.check(" 0 "), Err(Refusal::Zero));
-    assert_eq!(Field::MaxTokens.check("lots"), Err(Refusal::NotANumber));
-    assert_eq!(Field::MaxTokens.check("-1"), Err(Refusal::NotANumber));
     assert_eq!(
-        Field::ContextWindow.check("0"),
-        Err(Refusal::ImplausibleWindow)
+        SamplingField::MaxTokens.check("0"),
+        Err(SamplingRefusal::Zero)
     );
     assert_eq!(
-        Field::ContextWindow.check("100000001"),
-        Err(Refusal::ImplausibleWindow)
+        SamplingField::ReasoningBudget.check(" 0 "),
+        Err(SamplingRefusal::Zero)
     );
-    assert_eq!(Field::ContextWindow.check("x"), Err(Refusal::NotANumber));
+    assert_eq!(
+        SamplingField::MaxTokens.check("lots"),
+        Err(SamplingRefusal::NotANumber)
+    );
+    assert_eq!(
+        SamplingField::MaxTokens.check("-1"),
+        Err(SamplingRefusal::NotANumber)
+    );
+    assert_eq!(
+        SamplingField::ContextWindow.check("0"),
+        Err(SamplingRefusal::ImplausibleWindow)
+    );
+    assert_eq!(
+        SamplingField::ContextWindow.check("100000001"),
+        Err(SamplingRefusal::ImplausibleWindow)
+    );
+    assert_eq!(
+        SamplingField::ContextWindow.check("x"),
+        Err(SamplingRefusal::NotANumber)
+    );
     for ok in ["1", "32768", "100000000", ""] {
-        assert_eq!(Field::ContextWindow.check(ok), Ok(()), "{ok:?}");
+        assert_eq!(SamplingField::ContextWindow.check(ok), Ok(()), "{ok:?}");
     }
-    assert_eq!(Field::MaxTokens.check(""), Ok(()));
-    assert_eq!(Field::Temperature.check("0"), Ok(()));
+    assert_eq!(SamplingField::MaxTokens.check(""), Ok(()));
+    assert_eq!(SamplingField::Temperature.check("0"), Ok(()));
 }
 
 /// A save changes the user's own file's field and nothing else, so what a
@@ -149,7 +164,7 @@ fn a_save_writes_the_users_file_and_a_project_value_still_wins() {
         &mut global,
         &writer,
     );
-    assert_eq!(saved, Saved::Written);
+    assert_eq!(saved, SavedSampling::Written);
     assert_eq!(global.model_settings(&model).max_tokens, Some(2048));
     assert_eq!(runtime.model_settings(&model).max_tokens, Some(2048));
 
@@ -164,7 +179,7 @@ fn a_save_writes_the_users_file_and_a_project_value_still_wins() {
         &mut global,
         &writer,
     );
-    assert_eq!(saved, Saved::Overridden("0.9".into()));
+    assert_eq!(saved, SavedSampling::Overridden("0.9".into()));
     assert_eq!(global.model_settings(&model).temperature, Some(0.2));
     assert_eq!(runtime.model_settings(&model).temperature, Some(0.9));
     let saved = save(
@@ -176,7 +191,7 @@ fn a_save_writes_the_users_file_and_a_project_value_still_wins() {
         &mut global,
         &writer,
     );
-    assert_eq!(saved, Saved::Overridden("0.9".into()));
+    assert_eq!(saved, SavedSampling::Overridden("0.9".into()));
     assert_eq!(global.model_settings(&model).temperature, None);
     assert_eq!(runtime.model_settings(&model).temperature, Some(0.9));
     // Typing the project's own value is no conflict.
@@ -189,7 +204,7 @@ fn a_save_writes_the_users_file_and_a_project_value_still_wins() {
         &mut global,
         &writer,
     );
-    assert_eq!(saved, Saved::Written);
+    assert_eq!(saved, SavedSampling::Written);
 
     // Refusals change nothing.
     let none = ModelSettings::default();
@@ -203,7 +218,7 @@ fn a_save_writes_the_users_file_and_a_project_value_still_wins() {
             &mut global,
             &writer
         ),
-        Saved::Refused(Refusal::Zero)
+        SavedSampling::Refused(SamplingRefusal::Zero)
     );
     assert_eq!(global.model_settings(&model).max_tokens, Some(2048));
     assert_eq!(
@@ -216,7 +231,7 @@ fn a_save_writes_the_users_file_and_a_project_value_still_wins() {
             &mut global,
             &writer
         ),
-        Saved::Nothing
+        SavedSampling::Nothing
     );
 }
 
@@ -248,6 +263,6 @@ fn what_a_project_may_set_is_read_from_its_file() {
 #[test]
 fn integer_field_rejects_float() {
     let mut s = ModelSettings::default();
-    assert!(!Field::MaxTokens.commit(&mut s, "0.5"));
+    assert!(!SamplingField::MaxTokens.commit(&mut s, "0.5"));
     assert_eq!(s.max_tokens, None);
 }

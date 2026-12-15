@@ -181,7 +181,7 @@ impl Layout {
 fn common_noun(calls: &[TraceNode]) -> Option<(&'static str, &'static str)> {
     let verb = |node: &TraceNode| match &node.kind {
         NodeKind::Tool(facts) => match facts.family {
-            present::Step::Call(Some(identity)) => {
+            present::StepSource::Call(Some(identity)) => {
                 steps::Verb::of(identity.as_str()).and_then(steps::Verb::fold_noun)
             }
             _ => None,

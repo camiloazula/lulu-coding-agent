@@ -49,7 +49,7 @@ use gpui_kit::{
     StyledText, TestSupportExt as _, Window,
 };
 
-use agent::worktree::Status;
+use agent::worktree::WorktreeStatus;
 
 use super::shell::{
     archived_key, mirror_key, Hit, Mirror, Shell, TopRow, BACK, NEW_BUTTON, PINNED_HEADER,
@@ -1290,7 +1290,11 @@ fn state_icon(state: State, t: &Tokens) -> Option<AnyElement> {
 /// (`hint`, `warn` or `ahead`), else nothing. A running or idle session has no
 /// state icon here: a running one is told by the light on its title.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn slot_icon(state: State, git: Option<&Status>, t: &Tokens) -> Option<AnyElement> {
+pub(super) fn slot_icon(
+    state: State,
+    git: Option<&WorktreeStatus>,
+    t: &Tokens,
+) -> Option<AnyElement> {
     if state.needs_you() {
         return state_icon(state, t);
     }
@@ -1299,7 +1303,7 @@ pub(super) fn slot_icon(state: State, git: Option<&Status>, t: &Tokens) -> Optio
 
 /// Whether [`slot_icon`] gives the git icon: no state needs you, and the folder
 /// is a repository.
-pub(super) fn slot_holds_git(state: State, git: Option<&Status>) -> bool {
+pub(super) fn slot_holds_git(state: State, git: Option<&WorktreeStatus>) -> bool {
     !state.needs_you() && git.is_some()
 }
 

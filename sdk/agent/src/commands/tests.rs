@@ -168,7 +168,7 @@ mod plan {
 
     use crate::commands::plan::{
         check_thinking, effort, effort_message, profile, profile_message, resume, thinking,
-        thinking_message, Ask, EffortState, Refusal, Resume, ThinkingState,
+        thinking_message, EffortState, Resume, SettingAsk, SettingRefusal, ThinkingState,
     };
     use crate::commands::{command_parts, typed_verb, verb_at};
 
@@ -223,12 +223,12 @@ mod plan {
         let cfg = Config::default();
         assert_eq!(
             effort("", &effort_state(None, &cfg, None)),
-            Ask::Open { focus: None }
+            SettingAsk::Open { focus: None }
         );
         // A level with no model to set it for says so.
         assert!(matches!(
             effort("high", &effort_state(None, &cfg, None)),
-            Ask::Notice(words) if words.contains("Choose a model first")
+            SettingAsk::Notice(words) if words.contains("Choose a model first")
         ));
     }
 
@@ -241,7 +241,9 @@ mod plan {
                 "high",
                 &effort_state(Some(&model), &cfg, Some("the model change"))
             ),
-            Ask::Notice("Still waiting for the model change; the effort is unchanged.".to_string())
+            SettingAsk::Notice(
+                "Still waiting for the model change; the effort is unchanged.".to_string()
+            )
         );
     }
 
@@ -255,26 +257,28 @@ mod plan {
         };
         assert_eq!(
             thinking("", &state),
-            Ask::Open {
+            SettingAsk::Open {
                 focus: Some("thinking:off".to_string())
             }
         );
-        assert_eq!(thinking("ON", &state), Ask::Set { value: "on" });
-        assert!(
-            matches!(thinking("maybe", &state), Ask::Error(words) if words.contains("Unknown thinking"))
-        );
+        assert_eq!(thinking("ON", &state), SettingAsk::Set { value: "on" });
+        assert!(matches!(
+            thinking("maybe", &state),
+            SettingAsk::Error(words) if words.contains("Unknown thinking")
+        ));
         let none = ThinkingState {
             has_switch: false,
             current: None,
             ..state
         };
         // `--save` is gone: every switch is saved, so the word is unknown.
-        assert!(
-            matches!(thinking("on --save", &state), Ask::Error(words) if words.contains("Unknown thinking"))
-        );
+        assert!(matches!(
+            thinking("on --save", &state),
+            SettingAsk::Error(words) if words.contains("Unknown thinking")
+        ));
         assert_eq!(
             check_thinking(&none),
-            Err(Refusal::Error(
+            Err(SettingRefusal::Error(
                 crate::present::THINKING_UNSUPPORTED.to_string()
             ))
         );
@@ -282,15 +286,15 @@ mod plan {
             has_model: false,
             ..state
         };
-        assert!(matches!(thinking("on", &no_model), Ask::Notice(_)));
-        assert_eq!(check_thinking(&no_model), Err(Refusal::Silent));
+        assert!(matches!(thinking("on", &no_model), SettingAsk::Notice(_)));
+        assert_eq!(check_thinking(&no_model), Err(SettingRefusal::Silent));
         let waiting = ThinkingState {
             blocker: Some("a reload"),
             ..state
         };
         assert_eq!(
             check_thinking(&waiting),
-            Err(Refusal::Notice(
+            Err(SettingRefusal::Notice(
                 "Still waiting for a reload; the thinking is unchanged.".to_string()
             ))
         );
@@ -298,14 +302,16 @@ mod plan {
 
     #[test]
     fn a_profile_is_read_by_name() {
-        assert_eq!(profile(""), Ask::Open { focus: None });
+        assert_eq!(profile(""), SettingAsk::Open { focus: None });
         assert_eq!(
             profile("CLAUDE"),
-            Ask::Set {
+            SettingAsk::Set {
                 value: Profile::Claude
             }
         );
-        assert!(matches!(profile("nope"), Ask::Error(words) if words.contains("Unknown profile")));
+        assert!(
+            matches!(profile("nope"), SettingAsk::Error(words) if words.contains("Unknown profile"))
+        );
         assert!(profile_message(Profile::Off).contains("it reads no guide and no skills"));
     }
 

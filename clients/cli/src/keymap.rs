@@ -196,14 +196,16 @@ impl Keymap {
                     running: state.running,
                     redo: state.redo.map(Into::into),
                 }) {
-                    agent::ladder::Step::SaveRun => {
+                    agent::ladder::EnterAction::SaveRun => {
                         bindings.push(Binding::new(&[Key::ENTER], Action::SaveRun));
                     }
-                    agent::ladder::Step::KeepAnswer => {
+                    agent::ladder::EnterAction::KeepAnswer => {
                         bindings.push(Binding::new(&[Key::ENTER], Action::KeepAnswer));
                     }
-                    agent::ladder::Step::Redo(redo) => bindings.push(Redo::from(redo).binding()),
-                    agent::ladder::Step::Nothing => {}
+                    agent::ladder::EnterAction::Redo(redo) => {
+                        bindings.push(Redo::from(redo).binding());
+                    }
+                    agent::ladder::EnterAction::Nothing => {}
                 }
                 bindings.extend([
                     Binding::new(const { &[Key::char('/')] }, Action::Commands),

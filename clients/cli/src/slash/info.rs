@@ -44,10 +44,10 @@ pub(crate) fn open(app: &mut App, tab: SettingsTab, focus: Option<&str>) {
 /// (`agent::commands::security`). It applies at the next start, so the agent is
 /// not reloaded.
 pub(crate) fn security(app: &mut App, arg: &str) {
-    use agent::commands::security::{apply_key_store, parse, Ask};
+    use agent::commands::security::{apply_key_store, parse, SecurityAsk};
     match parse(arg) {
-        Ask::Open => open_security(app),
-        Ask::SetKeyStore { store, said } => {
+        SecurityAsk::Open => open_security(app),
+        SecurityAsk::SetKeyStore { store, said } => {
             let settings = &mut app.settings;
             agent::config_writer::apply_config_change(
                 &mut settings.config,
@@ -57,7 +57,7 @@ pub(crate) fn security(app: &mut App, arg: &str) {
             );
             super::sys_msg(app, said);
         }
-        Ask::Error(words) => super::feedback::error_msg(app, words),
+        SecurityAsk::Error(words) => super::feedback::error_msg(app, words),
     }
 }
 

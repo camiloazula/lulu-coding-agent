@@ -10,8 +10,8 @@ use agent::capabilities_core::RecoverPoisonedLock;
 use agent::choices::{self, EFFORT_GROUP, THINKING_GROUP, THINKING_ID};
 use agent::config::Profile;
 use agent::model_ops::{problem_in, ModelList, ModelListState};
-use agent::present::{saved_as_default, Frontend, Setting};
-use agent::provider_ops::Problem;
+use agent::present::{saved_as_default, Frontend, SessionSetting};
+use agent::provider_ops::ProviderProblem;
 use agent::{ModelRef, ProviderName};
 use capability_permission::{Mode, PermissionConfigExt as _};
 use gpui_kit::component::h_flex;
@@ -237,7 +237,7 @@ impl SettingsSheet {
         &self,
         provider: Option<&ProviderName>,
         config: &agent::Config,
-    ) -> (Listing, Option<Problem>) {
+    ) -> (Listing, Option<ProviderProblem>) {
         let Some(provider) = provider else {
             return (Listing::Empty, None);
         };
@@ -758,7 +758,7 @@ impl SettingsSheet {
                 mode == current,
                 t,
                 cx.listener(move |settings, _, _, cx| {
-                    let message = saved_as_default(Setting::Mode, mode.as_str(), None);
+                    let message = saved_as_default(SessionSetting::Mode, mode.as_str(), None);
                     settings.save_default(
                         Some(message),
                         move |cfg| cfg.set_permission_mode(mode.as_str()),

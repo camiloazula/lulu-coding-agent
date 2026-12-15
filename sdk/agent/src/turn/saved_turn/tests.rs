@@ -1,11 +1,11 @@
 use model::{Message, Part, Role};
 
 use super::*;
-use crate::commands::shell::{local_tool_block, Run};
+use crate::commands::shell::{local_tool_block, ShellRun};
 use crate::turn::{ToolStatus, LOCAL_RUN};
 
-fn run(command: &str, status: ToolStatus, output: &str, during_turn: bool) -> Run {
-    Run {
+fn run(command: &str, status: ToolStatus, output: &str, during_turn: bool) -> ShellRun {
+    ShellRun {
         block: local_tool_block(
             LOCAL_RUN,
             serde_json::json!({ "value": command }),

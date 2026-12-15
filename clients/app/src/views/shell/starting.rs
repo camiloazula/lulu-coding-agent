@@ -676,7 +676,7 @@ mod tests {
         use agent::model::{Part, Role};
 
         let run = |command: &str, output: &str| {
-            let run = agent::shell::Run {
+            let run = agent::shell::ShellRun {
                 block: agent::shell::local_tool_block(
                     agent::turn::LOCAL_RUN,
                     serde_json::json!({ "value": command }),

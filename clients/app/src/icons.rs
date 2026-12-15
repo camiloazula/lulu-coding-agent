@@ -11,7 +11,7 @@
 //! send/stop button are here too, since they are drawn from the same rules.
 
 use agent::turn::trace::{NodeKind, TurnOutcome};
-use agent::worktree::Standing;
+use agent::worktree::WorktreeStanding;
 use capability_permission::Mode;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, Sizable as _};
@@ -569,7 +569,7 @@ impl Kind {
     #[must_use]
     pub fn of(kind: &NodeKind) -> Self {
         use agent::capabilities_core::ToolIdentity as Id;
-        use agent::present::Step;
+        use agent::present::StepSource;
         match kind {
             NodeKind::You => Self::You,
             NodeKind::Prompt(_) => Self::Prompt,
@@ -578,14 +578,16 @@ impl Kind {
             NodeKind::Text { .. } => Self::Text,
             NodeKind::Draft { .. } => Self::Draft,
             NodeKind::Tool(facts) => match facts.family {
-                Step::Shell | Step::Call(Some(Id::Bash | Id::Wait | Id::Stop)) => Self::Run,
-                Step::Call(None) => Self::Mcp,
-                Step::Call(Some(Id::Read)) => Self::Read,
-                Step::Call(Some(Id::TextSearch | Id::AstSearch)) => Self::Search,
-                Step::Call(Some(Id::Write | Id::Edit)) => Self::Write,
-                Step::Call(Some(Id::WebSearch | Id::WebFetch)) => Self::Web,
-                Step::Call(Some(Id::UseSkill)) => Self::Skill,
-                Step::Call(Some(Id::RepoMap | Id::DetectLanguages)) => Self::Tool,
+                StepSource::Shell | StepSource::Call(Some(Id::Bash | Id::Wait | Id::Stop)) => {
+                    Self::Run
+                }
+                StepSource::Call(None) => Self::Mcp,
+                StepSource::Call(Some(Id::Read)) => Self::Read,
+                StepSource::Call(Some(Id::TextSearch | Id::AstSearch)) => Self::Search,
+                StepSource::Call(Some(Id::Write | Id::Edit)) => Self::Write,
+                StepSource::Call(Some(Id::WebSearch | Id::WebFetch)) => Self::Web,
+                StepSource::Call(Some(Id::UseSkill)) => Self::Skill,
+                StepSource::Call(Some(Id::RepoMap | Id::DetectLanguages)) => Self::Tool,
             },
             NodeKind::Fold { .. } => Self::Fold,
             NodeKind::Waiting { .. } => Self::Waiting,
@@ -752,11 +754,11 @@ pub fn ring(t: &Tokens, tick: u32) -> AnyElement {
 /// folder is clean, `warn` while something is changed and not committed, and
 /// `ahead` once it is clean with commits not yet pushed.
 #[must_use]
-pub const fn git_role(standing: Standing) -> Role {
+pub const fn git_role(standing: WorktreeStanding) -> Role {
     match standing {
-        Standing::Clean => Role::Hint,
-        Standing::Dirty => Role::Warn,
-        Standing::Ahead => Role::Ahead,
+        WorktreeStanding::Clean => Role::Hint,
+        WorktreeStanding::Dirty => Role::Warn,
+        WorktreeStanding::Ahead => Role::Ahead,
     }
 }
 
@@ -764,7 +766,7 @@ pub const fn git_role(standing: Standing) -> Role {
 /// folder stands ([`git_role`]).
 #[must_use]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn git(standing: Standing, t: &Tokens) -> AnyElement {
+pub fn git(standing: WorktreeStanding, t: &Tokens) -> AnyElement {
     Chrome::Branch
         .painted(t.of(git_role(standing)))
         .into_any_element()

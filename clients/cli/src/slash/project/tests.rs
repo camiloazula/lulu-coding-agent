@@ -250,25 +250,25 @@ fn new_in_a_worktree_makes_the_owning_primary_the_projects_primary() {
 fn a_leading_tilde_is_the_home_folder() {
     let home = Path::new("/home/me");
     assert_eq!(
-        with_home(Request::Add("~/lib".to_string()), Some(home)),
-        Request::Add("/home/me/lib".to_string())
+        with_home(ProjectRequest::Add("~/lib".to_string()), Some(home)),
+        ProjectRequest::Add("/home/me/lib".to_string())
     );
     assert_eq!(
-        with_home(Request::Remove("~".to_string()), Some(home)),
-        Request::Remove("/home/me".to_string())
+        with_home(ProjectRequest::Remove("~".to_string()), Some(home)),
+        ProjectRequest::Remove("/home/me".to_string())
     );
     for untouched in ["~lib", "lib/~", "/a/~/b"] {
         assert_eq!(
-            with_home(Request::Add(untouched.to_string()), Some(home)),
-            Request::Add(untouched.to_string())
+            with_home(ProjectRequest::Add(untouched.to_string()), Some(home)),
+            ProjectRequest::Add(untouched.to_string())
         );
     }
     assert_eq!(
-        with_home(Request::Add("~/lib".to_string()), None),
-        Request::Add("~/lib".to_string())
+        with_home(ProjectRequest::Add("~/lib".to_string()), None),
+        ProjectRequest::Add("~/lib".to_string())
     );
     assert_eq!(
-        with_home(Request::New("~/x".to_string()), Some(home)),
-        Request::New("~/x".to_string())
+        with_home(ProjectRequest::New("~/x".to_string()), Some(home)),
+        ProjectRequest::New("~/x".to_string())
     );
 }

@@ -8,7 +8,7 @@
 
 use std::path::{Path, PathBuf};
 
-use agent::project::command::{self, Outcome, Request};
+use agent::project::command::{self, ProjectAnswer, ProjectRequest};
 
 use crate::app::App;
 use crate::sanitize::sanitize_text;
@@ -17,7 +17,7 @@ use super::feedback::{error_msg, sys_msg};
 
 /// `/project` with whatever followed it.
 pub(crate) fn project(app: &mut App, arg: &str) {
-    let request = match Request::parse(arg) {
+    let request = match ProjectRequest::parse(arg) {
         Ok(request) => with_home(request, std::env::home_dir().as_deref()),
         Err(usage) => {
             error_msg(app, usage);
@@ -52,9 +52,9 @@ pub(crate) fn project(app: &mut App, arg: &str) {
         request,
     );
     match outcome {
-        Outcome::Show(words) => sys_msg(app, sanitize_text(&words).into_owned()),
-        Outcome::Refused(words) => error_msg(app, sanitize_text(&words).into_owned()),
-        Outcome::Saved { words } => {
+        ProjectAnswer::Show(words) => sys_msg(app, sanitize_text(&words).into_owned()),
+        ProjectAnswer::Refused(words) => error_msg(app, sanitize_text(&words).into_owned()),
+        ProjectAnswer::Saved { words } => {
             let projects = config.projects;
             let settings = &mut app.settings;
             agent::config_writer::apply_config_change(
@@ -70,7 +70,7 @@ pub(crate) fn project(app: &mut App, arg: &str) {
 
 /// The request with a leading `~` in its path spelled as the home folder: the
 /// terminal's line is not expanded by a shell.
-fn with_home(request: Request, home: Option<&Path>) -> Request {
+fn with_home(request: ProjectRequest, home: Option<&Path>) -> ProjectRequest {
     let expand = |path: String| -> String {
         let Some(home) = home else {
             return path;
@@ -84,8 +84,8 @@ fn with_home(request: Request, home: Option<&Path>) -> Request {
         }
     };
     match request {
-        Request::Add(path) => Request::Add(expand(path)),
-        Request::Remove(path) => Request::Remove(expand(path)),
+        ProjectRequest::Add(path) => ProjectRequest::Add(expand(path)),
+        ProjectRequest::Remove(path) => ProjectRequest::Remove(expand(path)),
         other => other,
     }
 }

@@ -155,7 +155,7 @@ fn an_output_over_the_budget_keeps_head_and_tail() {
         .collect::<Vec<_>>()
         .join("\n")
         + "\n";
-    let run = Run {
+    let run = ShellRun {
         block: block("seq", ToolStatus::Done, &output),
         during_turn: false,
         printed: true,
@@ -174,14 +174,14 @@ fn the_card_shows_the_last_rows_after_a_note_of_what_it_leaves_out() {
         .join("\n");
     assert_eq!(
         tail(&all),
-        Tail {
+        OutputTail {
             more: None,
             rows: vec!["row 1", "row 2", "row 3"]
         }
     );
     assert_eq!(
         tail(""),
-        Tail {
+        OutputTail {
             more: None,
             rows: Vec::new()
         }
@@ -203,7 +203,7 @@ fn the_card_shows_the_last_rows_after_a_note_of_what_it_leaves_out() {
 #[test]
 fn a_run_says_how_much_it_printed() {
     let size = |output: &str| {
-        Run {
+        ShellRun {
             block: block("x", ToolStatus::Done, output),
             during_turn: false,
             printed: false,
@@ -218,7 +218,7 @@ fn a_run_says_how_much_it_printed() {
 #[tokio::test]
 async fn a_command_ends_as_a_step_with_its_output_or_its_exit() {
     let done = run("echo hi".to_string(), std::env::temp_dir(), TIMEOUT).await;
-    let finished = Run {
+    let finished = ShellRun {
         block: done,
         during_turn: false,
         printed: true,
@@ -227,7 +227,7 @@ async fn a_command_ends_as_a_step_with_its_output_or_its_exit() {
     assert!(!finished.failed());
     assert_eq!(finished.output(), "hi");
 
-    let failed = Run {
+    let failed = ShellRun {
         block: run(
             "echo no >&2; exit 3".to_string(),
             std::env::temp_dir(),
@@ -240,7 +240,7 @@ async fn a_command_ends_as_a_step_with_its_output_or_its_exit() {
     assert!(failed.failed());
     assert_eq!(failed.output(), "exit 3: no");
 
-    let quiet = Run {
+    let quiet = ShellRun {
         block: run("true".to_string(), std::env::temp_dir(), TIMEOUT).await,
         during_turn: false,
         printed: true,
@@ -252,7 +252,7 @@ async fn a_command_ends_as_a_step_with_its_output_or_its_exit() {
 /// with the words every frontend gives a step that was stopped.
 #[test]
 fn a_command_stopped_ends_as_a_stopped_step() {
-    let stopped = Run {
+    let stopped = ShellRun {
         block: stopped("sleep 30", 1500),
         during_turn: false,
         printed: true,
@@ -280,7 +280,7 @@ async fn a_command_runs_in_the_folder_it_is_given() {
     let started_in = std::env::current_dir().unwrap();
     for _ in 0..2 {
         let folder = tempfile::tempdir().unwrap();
-        let ran = Run {
+        let ran = ShellRun {
             block: run("pwd".to_string(), folder.path().to_path_buf(), TIMEOUT).await,
             during_turn: false,
             printed: true,
@@ -303,7 +303,7 @@ async fn a_command_runs_in_the_folder_it_is_given() {
 async fn a_relative_path_is_the_session_folders() {
     let folder = tempfile::tempdir().unwrap();
     std::fs::write(folder.path().join("only-here.txt"), "x").unwrap();
-    let ran = Run {
+    let ran = ShellRun {
         block: run("ls".to_string(), folder.path().to_path_buf(), TIMEOUT).await,
         during_turn: false,
         printed: true,
@@ -317,7 +317,7 @@ async fn a_command_in_a_folder_that_is_gone_is_not_run() {
     let parent = tempfile::tempdir().unwrap();
     let gone = parent.path().join("gone");
     let marker = parent.path().join("ran");
-    let ran = Run {
+    let ran = ShellRun {
         block: run(format!("touch {}", marker.display()), gone.clone(), TIMEOUT).await,
         during_turn: false,
         printed: true,
@@ -332,7 +332,7 @@ async fn a_command_in_a_folder_that_is_gone_is_not_run() {
 
 #[tokio::test]
 async fn a_command_that_runs_too_long_is_killed() {
-    let timed_out = Run {
+    let timed_out = ShellRun {
         block: run(
             "sleep 30".to_string(),
             std::env::temp_dir(),
@@ -435,7 +435,7 @@ async fn a_stopped_run_kills_the_shell_and_its_child_and_ends_as_the_stopped_ste
     runs.ended(Ended::Stopped(block.clone(), epoch), false);
     assert!(!runs.is_running());
     assert!(!runs.stop(), "nothing is going");
-    let run = Run {
+    let run = ShellRun {
         block,
         during_turn: false,
         printed: true,

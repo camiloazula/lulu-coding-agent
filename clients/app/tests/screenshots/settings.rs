@@ -17,7 +17,7 @@ use agent::config::schema::ProviderConfig;
 use agent::config_writer::ConfigWriter;
 use agent::credentials::{KeyRefusal, MemoryStore, SecretString};
 use agent::model::{Engine, EngineChoice};
-use agent::provider_ops::connection_test::{Outcome, Test};
+use agent::provider_ops::connection_test::{Test, TestVerdict};
 use agent::{BackendProtocol, Config, ProviderName};
 use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt as _;
@@ -166,7 +166,7 @@ pub(crate) fn providers(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     cx.update(|cx| {
         settings.update(cx, |settings, cx| {
             settings.set_test(
-                Test::standing_at(Some(Outcome {
+                Test::standing_at(Some(TestVerdict {
                     words: "reachable · 12 models".to_string(),
                     reachable: true,
                     problem: None,

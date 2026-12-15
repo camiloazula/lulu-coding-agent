@@ -6,7 +6,7 @@ use super::{glyph, FACT_SEPARATOR};
 /// fix it. Each frontend adds the cause and its own way to redo the turn
 /// (the TUI's `enter`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Problem {
+pub enum TurnProblem {
     /// The model stopped before finishing; `again` on the second strike,
     /// when nothing resumes the turn on its own any more.
     Incomplete { again: bool },
@@ -52,7 +52,7 @@ const EXIT_QUIT: Hint = Hint {
     words: "quit",
 };
 
-impl Problem {
+impl TurnProblem {
     /// Every problem, the second strike included.
     pub const ALL: [Self; 6] = [
         Self::Incomplete { again: false },

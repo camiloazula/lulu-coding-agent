@@ -73,10 +73,10 @@ impl SheetOwner for PermissionsSheet {
     }
 }
 
-use agent::choices::{self, Choice, THINKING_ID};
+use agent::choices::{self, ChoiceRow, THINKING_ID};
 
 /// A choice of the session's settings as the sheet's row.
-fn row_of(choice: &Choice) -> Row {
+fn row_of(choice: &ChoiceRow) -> Row {
     let row = match choice.locked {
         Some(why) => Row::locked(&choice.id, &choice.label).describe(why),
         None => Row::choice(&choice.id, &choice.label, choice.chosen),

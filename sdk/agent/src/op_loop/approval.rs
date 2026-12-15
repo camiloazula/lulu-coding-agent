@@ -146,7 +146,7 @@ impl ApprovalProvider for InlineApprovalProvider {
         let nobody = || {
             ApprovalDecision::Deny(denial::reason(
                 self.reader,
-                denial::Refusal::NobodyToAsk,
+                denial::ApprovalRefusal::NobodyToAsk,
                 tool_name,
                 risks,
             ))
@@ -177,7 +177,7 @@ impl ApprovalProvider for InlineApprovalProvider {
             Ok(ApprovalAnswer::AllowForSession) => ApprovalDecision::AllowForSession,
             Ok(ApprovalAnswer::Deny) => ApprovalDecision::Deny(denial::reason(
                 self.reader,
-                denial::Refusal::PersonSaidNo,
+                denial::ApprovalRefusal::PersonSaidNo,
                 tool_name,
                 risks,
             )),

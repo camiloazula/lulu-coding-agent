@@ -5,7 +5,7 @@ use crate::shutdown::{
 };
 use crate::startup::Started;
 use crate::{app, glyph, runtime, sanitize, worktree};
-use agent::present::Problem;
+use agent::present::TurnProblem;
 use agent::AgentOp;
 use anyhow::{anyhow, Result};
 use std::io::Write;
@@ -172,10 +172,10 @@ async fn run_one_shot_to(
         op_tx
             .send(AgentOp::StatusSnapshot { session_id, reply })
             .await
-            .map_err(|_| anyhow!("{} before the status", Problem::AgentGone.title()))?;
+            .map_err(|_| anyhow!("{} before the status", TurnProblem::AgentGone.title()))?;
         let report = report
             .await
-            .map_err(|_| anyhow!("{} before the status", Problem::AgentGone.title()))?;
+            .map_err(|_| anyhow!("{} before the status", TurnProblem::AgentGone.title()))?;
         writeln!(out, "{}", report.to_markdown())?;
         return Ok(());
     }
@@ -193,7 +193,7 @@ async fn run_one_shot_to(
     op_tx.send(op).await.map_err(|_| {
         anyhow!(
             "{} before accepting the one-shot prompt",
-            Problem::AgentGone.title()
+            TurnProblem::AgentGone.title()
         )
     })?;
 
@@ -269,7 +269,7 @@ async fn run_one_shot_to(
                 incomplete = blocks.iter().find_map(|block| match block {
                     agent::turn::Block::Incomplete { ending } => Some(format!(
                         "{}: {}",
-                        Problem::incomplete(ending).title(),
+                        TurnProblem::incomplete(ending).title(),
                         ending.detail()
                     )),
                     _ => None,
@@ -318,7 +318,7 @@ async fn run_one_shot_to(
                 }
                 // One-shot has no user to cancel, so a cancel reads as a
                 // failed run, as it always has.
-                let problem = Problem::of_error(source).unwrap_or(Problem::Failed);
+                let problem = TurnProblem::of_error(source).unwrap_or(TurnProblem::Failed);
                 break Err(anyhow!("{}: {message}", problem.title()));
             }
             // The agent went away: the answer it held back would never have
@@ -330,7 +330,7 @@ async fn run_one_shot_to(
                 }
                 break Err(anyhow!(
                     "{} before completing the one-shot prompt",
-                    Problem::AgentGone.title()
+                    TurnProblem::AgentGone.title()
                 ));
             }
             // Everything else is the transcript's (reasoning, a call being

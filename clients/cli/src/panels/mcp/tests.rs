@@ -275,7 +275,7 @@ fn value_of(sheet: &McpSheet, id: &str) -> String {
         )
 }
 
-async fn answered(action: PanelAction) -> agent::server_keys::Said {
+async fn answered(action: PanelAction) -> agent::server_keys::KeyNotice {
     match action {
         PanelAction::ServerKey(done) => done.await,
         other => panic!("{other:?}"),

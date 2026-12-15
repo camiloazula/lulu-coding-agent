@@ -88,8 +88,8 @@ fn the_rows_are_ordered_by_group_with_a_slot_as_one_group() {
     let shape: Vec<String> = rows
         .iter()
         .map(|row| match row {
-            Row::Group { slot, .. } => format!("group {slot}"),
-            Row::Capability { level, cap } => format!("{level} {}", cap.id),
+            CapabilityRow::Group { slot, .. } => format!("group {slot}"),
+            CapabilityRow::Capability { level, cap } => format!("{level} {}", cap.id),
         })
         .collect();
     let position = |what: &str| shape.iter().position(|entry| entry == what).unwrap();
@@ -105,7 +105,9 @@ fn a_mandatory_capability_is_locked_and_a_slot_of_them_is_locked() {
     let rows = build_rows(&Config::default(), &registry());
     let memory = find_capability(&rows, "memory").unwrap();
     assert!(memory.locked);
-    let Some(Row::Group { state, .. }) = rows.iter().find(|row| matches!(row, Row::Group { .. }))
+    let Some(CapabilityRow::Group { state, .. }) = rows
+        .iter()
+        .find(|row| matches!(row, CapabilityRow::Group { .. }))
     else {
         panic!("no group: {rows:#?}");
     };

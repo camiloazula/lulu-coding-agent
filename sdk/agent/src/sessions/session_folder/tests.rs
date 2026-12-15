@@ -11,16 +11,30 @@ fn folders() -> (tempfile::TempDir, PathBuf) {
 fn a_saved_folder_is_there_gone_or_unrecorded() {
     let (saved, gone) = folders();
     let cwd = saved.path().to_string_lossy();
-    assert_eq!(saved_folder(&cwd), Saved::There(saved.path().to_path_buf()));
+    assert_eq!(
+        saved_folder(&cwd),
+        SavedFolder::There(saved.path().to_path_buf())
+    );
     assert_eq!(
         saved_folder(&gone.to_string_lossy()),
-        Saved::Gone(gone.clone())
+        SavedFolder::Gone(gone.clone())
     );
-    assert_eq!(saved_folder(""), Saved::Unrecorded, "a log that names none");
-    assert_eq!(saved_folder("work"), Saved::Unrecorded, "a relative one");
+    assert_eq!(
+        saved_folder(""),
+        SavedFolder::Unrecorded,
+        "a log that names none"
+    );
+    assert_eq!(
+        saved_folder("work"),
+        SavedFolder::Unrecorded,
+        "a relative one"
+    );
     // A file where the folder was is no folder to run in.
     std::fs::write(&gone, "").unwrap();
-    assert_eq!(saved_folder(&gone.to_string_lossy()), Saved::Gone(gone));
+    assert_eq!(
+        saved_folder(&gone.to_string_lossy()),
+        SavedFolder::Gone(gone)
+    );
 }
 
 #[test]

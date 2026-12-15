@@ -133,7 +133,7 @@ in-process secret store, `MemoryStore` (`sdk/credential-store/src/lib.rs`).
 **mode**: the permission mode, `manual`, `auto` or `bypass`:
 `capability_permission::Mode` (`capabilities/permission/src/modes.rs`).
 Also used for: how lulu runs, TUI, one-shot or ACP (`docs/configuration.md`
-"Command line"); whether a provider form adds or edits, `Mode`
+"Command line"); whether a provider form adds or edits, `FormSubject`
 (`sdk/agent/src/settings/provider_form.rs`); how a hook's command runs, `HookMode`
 (`capabilities/plugins/src/hooks.rs`).
 
@@ -194,7 +194,7 @@ Also used for: the crate `sdk/providers`, the protocol backends;
 **run**: one pass of the run loop, to an output, a deferral or an incomplete
 end: `Runner` and `RunEnd` (`sdk/agent/src/run.rs`).
 Also used for: a process, `jobs::Run`
-(`sdk/shell-jobs/src/jobs.rs`); a finished `!cmd`, `commands::shell::Run`
+(`sdk/shell-jobs/src/jobs.rs`); a finished `!cmd`, `commands::shell::ShellRun`
 (`sdk/agent/src/commands/shell.rs`); a run of settled reads, `steps::fold_runs`.
 
 **sandbox**: the OS sandbox a `bash` child runs in: `capability_io::sandbox`,

@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::panels::sheet::RowKind;
-use agent::model_ops::settings::Refusal;
+use agent::model_ops::settings::SamplingRefusal;
 
 fn model() -> ModelRef {
     ModelRef::new(agent::config::ProviderName::openai(), "m")
@@ -12,7 +12,7 @@ fn model() -> ModelRef {
 /// not the field's text: editing starts empty); labels are sentence case.
 #[test]
 fn the_rows_say_not_set_or_the_default_and_edit_the_stored_value() {
-    let value = |rows: &[Row], field: Field| {
+    let value = |rows: &[Row], field: SamplingField| {
         rows.iter()
             .find(|row| row.id == field.label())
             .map(|row| row.kind.clone())
@@ -20,16 +20,16 @@ fn the_rows_say_not_set_or_the_default_and_edit_the_stored_value() {
     };
     let mut cfg = Config::default();
     let rows_now = rows(&model(), &cfg);
-    assert_eq!(rows_now.len(), Field::ALL.len());
+    assert_eq!(rows_now.len(), SamplingField::ALL.len());
     assert_eq!(
-        value(&rows_now, Field::MaxTokens),
+        value(&rows_now, SamplingField::MaxTokens),
         RowKind::Value {
             value: None,
             unset: "not set".to_string()
         }
     );
     assert_eq!(
-        value(&rows_now, Field::Temperature),
+        value(&rows_now, SamplingField::Temperature),
         RowKind::Value {
             value: None,
             unset: "0.2  default".to_string()
@@ -43,10 +43,10 @@ fn the_rows_say_not_set_or_the_default_and_edit_the_stored_value() {
         },
     );
     assert!(matches!(
-        value(&rows(&model(), &cfg), Field::Temperature),
+        value(&rows(&model(), &cfg), SamplingField::Temperature),
         RowKind::Value { value: Some(value), .. } if value == "0.7"
     ));
-    for field in Field::ALL {
+    for field in SamplingField::ALL {
         assert!(crate::format::is_label(field.label()), "{field:?}");
     }
 }
@@ -66,7 +66,9 @@ fn saving_a_field_writes_the_models_settings_and_says_what_happened() {
     let action = go("Reply room", " 4096 ", &none);
     assert!(
         matches!(&action, PanelAction::ReloadConfigWithMessage(words)
-            if *words == agent::present::limit_saved(Field::MaxTokens, "openai:m", " 4096 ")),
+        if *words == agent::present::limit_saved(
+            SamplingField::MaxTokens, "openai:m", " 4096 "
+        )),
         "{action:?}"
     );
     // Temperature has no tokens to speak of: the bundle reloads, silently.
@@ -78,13 +80,17 @@ fn saving_a_field_writes_the_models_settings_and_says_what_happened() {
     let action = go("Top k", "many", &none);
     assert!(
         matches!(&action, PanelAction::Message(words)
-            if *words == agent::present::setting_refused(Field::TopK, Refusal::NotANumber)),
+        if *words == agent::present::setting_refused(
+            SamplingField::TopK, SamplingRefusal::NotANumber
+        )),
         "{action:?}"
     );
     let action = go("Reply room", "0", &none);
     assert!(
         matches!(&action, PanelAction::Message(words)
-            if *words == agent::present::setting_refused(Field::MaxTokens, Refusal::Zero)),
+        if *words == agent::present::setting_refused(
+            SamplingField::MaxTokens, SamplingRefusal::Zero
+        )),
         "{action:?}"
     );
     let hot = ModelSettings {
@@ -94,7 +100,9 @@ fn saving_a_field_writes_the_models_settings_and_says_what_happened() {
     let action = go("Temperature", "0.1", &hot);
     assert!(
         matches!(&action, PanelAction::ReloadConfigWithMessage(words)
-            if *words == agent::present::setting_overridden(Field::Temperature, "openai:m", "0.9")),
+        if *words == agent::present::setting_overridden(
+            SamplingField::Temperature, "openai:m", "0.9"
+        )),
         "{action:?}"
     );
     assert!(matches!(go("Nope", "1", &none), PanelAction::None));

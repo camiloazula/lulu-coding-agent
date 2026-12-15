@@ -1293,7 +1293,7 @@ impl SessionView {
     /// The words typed changed: the plane goes to the first hit.
     fn search_trace(&mut self, query: String, cx: &mut Context<Self>) {
         if let Some(find) = self.trace.find.as_mut() {
-            find.search.query = agent::field::Field::new(query);
+            find.search.query = agent::field::TextField::new(query);
             find.search.current = 0;
         }
         self.go_to_trace_hit(cx);

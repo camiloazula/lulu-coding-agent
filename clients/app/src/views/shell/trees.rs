@@ -114,7 +114,7 @@ pub(super) struct Pending {
 }
 
 /// Remove a worktree as `removal` says; the words to say when something is to
-/// be said (`agent::worktree::Outcome::words`).
+/// be said (`agent::worktree::LeaveOutcome::words`).
 pub(super) async fn discard(removal: Removal) -> Option<String> {
     let Removal {
         workspace,
@@ -134,7 +134,7 @@ pub(super) async fn discard(removal: Removal) -> Option<String> {
 
 /// A plan that could not be made.
 fn failed(why: &str) -> agent::worktree::Plan {
-    agent::worktree::Plan::Failed(agent::worktree::Refusal::Failed(why.to_string()))
+    agent::worktree::Plan::Failed(agent::worktree::WorktreeRefusal::Failed(why.to_string()))
 }
 
 /// Whether the worktree is one `open` sessions work in, or a saved session
@@ -164,7 +164,7 @@ pub(super) async fn leave_all(
     for (workspace, name) in trees {
         let used = in_use(memory.as_ref(), &open, &workspace, &name, &[]).await;
         let done = tokio::task::spawn_blocking(move || {
-            agent::worktree::leave(&workspace, &name, used, agent::worktree::Answer::Keep)
+            agent::worktree::leave(&workspace, &name, used, agent::worktree::LeaveAnswer::Keep)
         })
         .await;
         if let Ok(outcome) = done {
@@ -190,7 +190,7 @@ pub(super) async fn abandon_all(
                 .await;
         if let Ok(outcome) = done {
             // A worktree another session works in staying is nothing to say.
-            if !matches!(outcome, agent::worktree::Outcome::InUse) {
+            if !matches!(outcome, agent::worktree::LeaveOutcome::InUse) {
                 outcomes.push(outcome);
             }
         }
@@ -334,7 +334,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        use agent::worktree::{Outcome, Plan};
+        use agent::worktree::{LeaveOutcome, Plan};
         let silent = |pending: Pending| Removal {
             workspace: pending.workspace,
             name: pending.name,
@@ -364,7 +364,7 @@ impl Shell {
             // Another session works in it: it stays, whatever it holds, and
             // that is said; the session leaves.
             Plan::InUse => {
-                if let Some(words) = Outcome::InUse.words() {
+                if let Some(words) = LeaveOutcome::InUse.words() {
                     self.say(&words, cx);
                 }
                 self.leave_by(pending.how, &pending.id, None, window, cx);

@@ -120,7 +120,7 @@ fn a_folder_is_named_with_a_tilde_under_the_real_home() {
 #[test]
 fn the_context_page_words_say_where_it_compacts_and_what_blank_gives() {
     use crate::bundle::model_facts::{EngineFound, ModelFacts};
-    use crate::settings::model_ops::sampling::Field;
+    use crate::settings::model_ops::sampling::SamplingField;
     use capabilities_core::CompactionEstimate;
     use model::{Limit, LimitSource, ModelLimits};
 
@@ -163,9 +163,9 @@ fn the_context_page_words_say_where_it_compacts_and_what_blank_gives() {
     assert_eq!(super::limit_words(None), "unknown");
 
     // One name for each setting, in every frontend and the plan's rows.
-    assert_eq!(Field::ContextWindow.label(), "Context window");
-    assert_eq!(Field::MaxTokens.label(), "Reply room");
-    assert_eq!(Field::ReasoningBudget.label(), "Thinking budget");
+    assert_eq!(SamplingField::ContextWindow.label(), "Context window");
+    assert_eq!(SamplingField::MaxTokens.label(), "Reply room");
+    assert_eq!(SamplingField::ReasoningBudget.label(), "Thinking budget");
     assert_eq!(
         super::window_line(Some(Limit::new(32_768, LimitSource::Configured))),
         "Window: 32,768 tokens, set in config"
@@ -182,20 +182,20 @@ fn the_context_page_words_say_where_it_compacts_and_what_blank_gives() {
         knob: None,
     };
     assert_eq!(
-        super::limit_hint(Field::ContextWindow, &facts),
+        super::limit_hint(SamplingField::ContextWindow, &facts),
         "Tokens the model reads at most. Blank is automatic: 32,768 tokens, reported by the engine."
     );
     assert_eq!(
-        super::limit_hint(Field::MaxTokens, &facts),
+        super::limit_hint(SamplingField::MaxTokens, &facts),
         format!(
             "The room held for one reply's answer. Blank is automatic: {} tokens.",
             exact_tokens(facts.plan.reply)
         )
     );
     assert!(
-        super::limit_hint(Field::ReasoningBudget, &facts).contains("Blank is automatic: "),
+        super::limit_hint(SamplingField::ReasoningBudget, &facts).contains("Blank is automatic: "),
         "{}",
-        super::limit_hint(Field::ReasoningBudget, &facts)
+        super::limit_hint(SamplingField::ReasoningBudget, &facts)
     );
     let none = ModelFacts {
         limits: ModelLimits::UNKNOWN,
@@ -203,7 +203,7 @@ fn the_context_page_words_say_where_it_compacts_and_what_blank_gives() {
         ..facts
     };
     assert_eq!(
-        super::limit_hint(Field::ContextWindow, &none),
+        super::limit_hint(SamplingField::ContextWindow, &none),
         "Tokens the model reads at most. Blank is automatic, and nothing says the window yet."
     );
 }
@@ -212,7 +212,7 @@ fn the_context_page_words_say_where_it_compacts_and_what_blank_gives() {
 #[test]
 fn a_limit_box_says_what_automatic_is_and_what_saving_says() {
     use crate::bundle::model_facts::{EngineFound, ModelFacts};
-    use crate::settings::model_ops::sampling::{Field, Refusal};
+    use crate::settings::model_ops::sampling::{SamplingField, SamplingRefusal};
     use model::{LimitSource, ModelLimits};
 
     let limits = ModelLimits::with_window(32_768, LimitSource::Engine);
@@ -224,11 +224,11 @@ fn a_limit_box_says_what_automatic_is_and_what_saving_says() {
         knob: None,
     };
     assert_eq!(
-        super::limit_placeholder(Field::ContextWindow, &facts),
+        super::limit_placeholder(SamplingField::ContextWindow, &facts),
         "automatic · 32,768"
     );
     assert_eq!(
-        super::limit_placeholder(Field::MaxTokens, &facts),
+        super::limit_placeholder(SamplingField::MaxTokens, &facts),
         format!("automatic · {}", exact_tokens(facts.plan.reply))
     );
     let unknown = ModelFacts {
@@ -237,7 +237,7 @@ fn a_limit_box_says_what_automatic_is_and_what_saving_says() {
         ..facts
     };
     assert_eq!(
-        super::limit_placeholder(Field::ContextWindow, &unknown),
+        super::limit_placeholder(SamplingField::ContextWindow, &unknown),
         "automatic"
     );
     assert_eq!(
@@ -249,34 +249,35 @@ fn a_limit_box_says_what_automatic_is_and_what_saving_says() {
         "Set for local:qwen, the default model. A blank box is automatic."
     );
     assert_eq!(
-        super::setting_refused(Field::MaxTokens, Refusal::NotANumber),
+        super::setting_refused(SamplingField::MaxTokens, SamplingRefusal::NotANumber),
         "Reply room takes a whole number of tokens, or nothing for automatic."
     );
     assert_eq!(
-        super::setting_refused(Field::MaxTokens, Refusal::Zero),
+        super::setting_refused(SamplingField::MaxTokens, SamplingRefusal::Zero),
         "A reply room of 0 is ignored: use a number above 0, or nothing for automatic."
     );
     assert!(
-        super::setting_refused(Field::ReasoningBudget, Refusal::Zero).ends_with("Thinking switch.")
+        super::setting_refused(SamplingField::ReasoningBudget, SamplingRefusal::Zero)
+            .ends_with("Thinking switch.")
     );
     assert_eq!(
-        super::setting_refused(Field::ContextWindow, Refusal::ImplausibleWindow),
+        super::setting_refused(SamplingField::ContextWindow, SamplingRefusal::ImplausibleWindow),
         "Context window must be between 1 and 100,000,000 tokens; a window outside that is ignored. Leave it blank for automatic."
     );
     assert_eq!(
-        super::limit_saved(Field::ContextWindow, "local:qwen", "32768"),
+        super::limit_saved(SamplingField::ContextWindow, "local:qwen", "32768"),
         "Context window for local:qwen is 32768 tokens."
     );
     assert_eq!(
-        super::limit_saved(Field::ReasoningBudget, "local:qwen", " "),
+        super::limit_saved(SamplingField::ReasoningBudget, "local:qwen", " "),
         "Thinking budget for local:qwen is automatic again."
     );
     assert_eq!(
-        super::setting_overridden(Field::Temperature, "local:qwen", "0.9"),
+        super::setting_overridden(SamplingField::Temperature, "local:qwen", "0.9"),
         "Temperature for local:qwen is saved in your config, but this project's config sets it to 0.9, which wins here."
     );
     assert_eq!(
-        super::setting_refused(Field::Temperature, Refusal::NotANumber),
+        super::setting_refused(SamplingField::Temperature, SamplingRefusal::NotANumber),
         "Temperature takes a number, or nothing for the default."
     );
 }

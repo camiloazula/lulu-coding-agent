@@ -17,10 +17,10 @@ use std::sync::Arc;
 
 use agent::capability_rows::SettingFieldKind;
 use agent::commands::security::{
-    self, Kind as RowKind, Page, Place, KEYS_ROW, MODE_GROUP, MODE_ROW, SANDBOX_GROUP,
+    self, Page, Place, SecurityRowKind as RowKind, KEYS_ROW, MODE_GROUP, MODE_ROW, SANDBOX_GROUP,
 };
 use agent::config::KeyStore;
-use agent::present::{saved_as_default, Setting};
+use agent::present::{saved_as_default, SessionSetting};
 use agent::{Config, Registry};
 use capability_permission::{facts, Mode, PermissionConfigExt as _};
 use gpui_kit::component::{h_flex, v_flex};
@@ -191,7 +191,7 @@ impl SettingsSheet {
             // The page says which mode is in force: draw it again.
             cx.notify();
         } else {
-            let message = saved_as_default(Setting::Mode, mode.as_str(), None);
+            let message = saved_as_default(SessionSetting::Mode, mode.as_str(), None);
             self.save_default(
                 Some(message),
                 move |cfg| cfg.set_permission_mode(mode.as_str()),

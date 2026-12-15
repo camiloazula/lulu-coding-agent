@@ -6,7 +6,7 @@
 
 use crossterm::event::{KeyCode, KeyEvent};
 
-use crate::app::question::{choice_of, Choice};
+use crate::app::question::{choice_of, ApprovalChoice};
 use crate::app::App;
 use crate::keymap::{Action, Context, InputState, Key, Keymap};
 use crate::panels::{ActivePanel, PanelAction};
@@ -305,7 +305,7 @@ fn escape(app: &mut App) -> KeyAction {
             app.close_lists();
             KeyAction::None
         }
-        Escape::Deny => answer_approval(app, Choice::Deny),
+        Escape::Deny => answer_approval(app, ApprovalChoice::Deny),
         Escape::Keep => {
             app.confirmation = None;
             KeyAction::None
@@ -386,7 +386,7 @@ fn answer(app: &mut App, action: Action, key: KeyEvent) -> KeyAction {
 }
 
 /// Close the approval card with `choice` as its answer.
-fn answer_approval(app: &mut App, choice: Choice) -> KeyAction {
+fn answer_approval(app: &mut App, choice: ApprovalChoice) -> KeyAction {
     match app.turn.approval_prompt.take() {
         Some(prompt) => {
             let answer = choice.answer();

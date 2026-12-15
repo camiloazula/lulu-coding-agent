@@ -30,7 +30,7 @@ pub mod worktree;
 
 /// What deleting or archiving a session came to, with the words to say.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Outcome {
+pub enum SessionChange {
     /// The transcript and the session's workspace state are gone.
     Deleted(String),
     /// The session is put away: out of every list, and kept.
@@ -48,7 +48,7 @@ pub enum Outcome {
     Failed(String),
 }
 
-impl Outcome {
+impl SessionChange {
     /// The words, whichever the outcome.
     #[must_use]
     pub fn words(&self) -> &str {
@@ -67,17 +67,19 @@ impl Outcome {
 /// Delete the saved session `id`. `in_use` is whether a turn of it runs or
 /// waits (or is being loaded): the session is then left alone and the outcome
 /// says why.
-pub async fn delete(memory: &dyn SessionMemory, id: &str, in_use: bool) -> Outcome {
+pub async fn delete(memory: &dyn SessionMemory, id: &str, in_use: bool) -> SessionChange {
     if in_use {
-        return Outcome::Said(present::session_in_use(id));
+        return SessionChange::Said(present::session_in_use(id));
     }
     match memory.delete_session(id).await {
-        Ok(true) => Outcome::Deleted(present::session_deleted(id)),
-        Ok(false) => Outcome::Said(present::session_not_found(id)),
+        Ok(true) => SessionChange::Deleted(present::session_deleted(id)),
+        Ok(false) => SessionChange::Said(present::session_not_found(id)),
         // Another lulu process writes it: deleting it there would be undone
         // by its next save, so it is left alone.
-        Err(MemoryError::Busy(_)) => Outcome::Failed(present::session_open_elsewhere().to_string()),
-        Err(error) => Outcome::Failed(present::session_delete_failed(&error.to_string())),
+        Err(MemoryError::Busy(_)) => {
+            SessionChange::Failed(present::session_open_elsewhere().to_string())
+        }
+        Err(error) => SessionChange::Failed(present::session_delete_failed(&error.to_string())),
     }
 }
 
@@ -90,12 +92,12 @@ pub async fn archive(
     id: &str,
     archived: bool,
     in_use: bool,
-) -> Outcome {
+) -> SessionChange {
     if in_use {
-        return Outcome::Said(present::session_in_use(id));
+        return SessionChange::Said(present::session_in_use(id));
     }
     let Some(meta) = memory.session_meta(id).await else {
-        return Outcome::Said(present::session_not_found(id));
+        return SessionChange::Said(present::session_not_found(id));
     };
     match memory.set_archived(id, archived).await {
         Ok(()) => {
@@ -106,13 +108,13 @@ pub async fn archive(
                 .filter(|title| !title.is_empty())
                 .unwrap_or(id);
             if archived {
-                Outcome::Archived(present::session_archived(title))
+                SessionChange::Archived(present::session_archived(title))
             } else {
-                Outcome::Restored(present::session_restored(title))
+                SessionChange::Restored(present::session_restored(title))
             }
         }
-        Err(MemoryError::NotFound(_)) => Outcome::Said(present::session_not_found(id)),
-        Err(error) => Outcome::Failed(present::session_archive_failed(
+        Err(MemoryError::NotFound(_)) => SessionChange::Said(present::session_not_found(id)),
+        Err(error) => SessionChange::Failed(present::session_archive_failed(
             archived,
             &error.to_string(),
         )),
@@ -127,13 +129,13 @@ pub async fn archive_current(
     memory: &dyn SessionMemory,
     id: Option<&str>,
     in_use: bool,
-) -> Outcome {
+) -> SessionChange {
     let Some(id) = id else {
-        return Outcome::Said(present::ARCHIVE_NOTHING_SAVED.to_string());
+        return SessionChange::Said(present::ARCHIVE_NOTHING_SAVED.to_string());
     };
     match archive(memory, id, true, in_use).await {
-        Outcome::Said(_) if !in_use && memory.session_meta(id).await.is_none() => {
-            Outcome::Said(present::ARCHIVE_NOTHING_SAVED.to_string())
+        SessionChange::Said(_) if !in_use && memory.session_meta(id).await.is_none() => {
+            SessionChange::Said(present::ARCHIVE_NOTHING_SAVED.to_string())
         }
         outcome => outcome,
     }
@@ -144,9 +146,9 @@ pub async fn archive_current(
 /// session is never archived (the memory capability takes an archived one
 /// out of the archive to pin it). The words name the session by its title
 /// (its id when it has none), as [`archive`]'s do.
-pub async fn pin(memory: &dyn SessionMemory, id: &str, pinned: bool) -> Outcome {
+pub async fn pin(memory: &dyn SessionMemory, id: &str, pinned: bool) -> SessionChange {
     let Some(meta) = memory.session_meta(id).await else {
-        return Outcome::Said(present::session_not_found(id));
+        return SessionChange::Said(present::session_not_found(id));
     };
     match memory.set_pinned(id, pinned).await {
         Ok(()) => {
@@ -157,13 +159,15 @@ pub async fn pin(memory: &dyn SessionMemory, id: &str, pinned: bool) -> Outcome 
                 .filter(|title| !title.is_empty())
                 .unwrap_or(id);
             if pinned {
-                Outcome::Pinned(present::session_pinned(title))
+                SessionChange::Pinned(present::session_pinned(title))
             } else {
-                Outcome::Unpinned(present::session_unpinned(title))
+                SessionChange::Unpinned(present::session_unpinned(title))
             }
         }
-        Err(MemoryError::NotFound(_)) => Outcome::Said(present::session_not_found(id)),
-        Err(error) => Outcome::Failed(present::session_pin_failed(pinned, &error.to_string())),
+        Err(MemoryError::NotFound(_)) => SessionChange::Said(present::session_not_found(id)),
+        Err(error) => {
+            SessionChange::Failed(present::session_pin_failed(pinned, &error.to_string()))
+        }
     }
 }
 
@@ -171,16 +175,20 @@ pub async fn pin(memory: &dyn SessionMemory, id: &str, pinned: bool) -> Outcome 
 /// it is talking to, `None` before its first message is reserved; a session
 /// not saved yet has nothing to pin, and the outcome says to send a message
 /// first.
-pub async fn pin_current(memory: &dyn SessionMemory, id: Option<&str>, pinned: bool) -> Outcome {
+pub async fn pin_current(
+    memory: &dyn SessionMemory,
+    id: Option<&str>,
+    pinned: bool,
+) -> SessionChange {
     match id {
         Some(id) if memory.session_meta(id).await.is_some() => pin(memory, id, pinned).await,
-        _ => Outcome::Said(present::PIN_NOTHING_SAVED.to_string()),
+        _ => SessionChange::Said(present::PIN_NOTHING_SAVED.to_string()),
     }
 }
 
 /// Take the session `id` back when it is archived, as opening one does; `None`
 /// when it is not (or is not saved), so nothing is said.
-pub async fn restore_if_archived(memory: &dyn SessionMemory, id: &str) -> Option<Outcome> {
+pub async fn restore_if_archived(memory: &dyn SessionMemory, id: &str) -> Option<SessionChange> {
     if memory.session_meta(id).await?.archived {
         Some(archive(memory, id, false, false).await)
     } else {

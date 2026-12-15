@@ -16,9 +16,9 @@ fn prompt(tool: &str, args: Value, workspace: &Path) -> ApprovalPrompt {
 #[test]
 fn each_choice_has_its_key_action() {
     for (choice, action) in [
-        (Choice::AllowOnce, Action::Allow),
-        (Choice::AllowForSession, Action::AllowForSession),
-        (Choice::Deny, Action::Deny),
+        (ApprovalChoice::AllowOnce, Action::Allow),
+        (ApprovalChoice::AllowForSession, Action::AllowForSession),
+        (ApprovalChoice::Deny, Action::Deny),
     ] {
         assert_eq!(action_of(choice), action);
         assert_eq!(choice_of(action), Some(choice));

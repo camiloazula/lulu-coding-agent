@@ -82,7 +82,7 @@ pub(super) enum PendingReplyPayload {
     /// state from the book; `said` is what to tell the person, when there is
     /// something to. It takes no pending slot.
     ServerKeys {
-        said: Option<agent::server_keys::Said>,
+        said: Option<agent::server_keys::KeyNotice>,
     },
 }
 
@@ -142,7 +142,7 @@ impl PendingReplyEvent {
     /// The credential store changed what it holds for a server's key, or a
     /// write of one ended: wake the loop so the open sheet draws it, saying
     /// what the write said.
-    pub(crate) fn server_keys(said: Option<agent::server_keys::Said>) -> Self {
+    pub(crate) fn server_keys(said: Option<agent::server_keys::KeyNotice>) -> Self {
         Self::new(0, PendingReplyPayload::ServerKeys { said })
     }
 

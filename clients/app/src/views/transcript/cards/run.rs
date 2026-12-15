@@ -7,7 +7,7 @@
 //! choice (unlike the TUI, whose printed row shows the output in full).
 
 use agent::present;
-use agent::shell::{tail, Run, Runs, GOES_WITH};
+use agent::shell::{tail, Runs, ShellRun, GOES_WITH};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     div, px, AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
@@ -27,7 +27,11 @@ pub(super) fn card(
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let t = *t;
-    let output = runs.asking().last().map(Run::output).unwrap_or_default();
+    let output = runs
+        .asking()
+        .last()
+        .map(ShellRun::output)
+        .unwrap_or_default();
     let shown = tail(&output);
     let output = (shown.more.is_some() || !shown.rows.is_empty()).then(|| {
         v_flex()
@@ -106,7 +110,7 @@ pub(super) fn card(
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn row(
     at: usize,
-    run: &Run,
+    run: &ShellRun,
     t: &Tokens,
     mono: &SharedString,
     cx: &mut Context<SessionView>,

@@ -247,7 +247,7 @@ impl App {
     /// so (`agent::model_ops::provider_problem`: no protocol, no key to
     /// send). The status row marks that provider `!`. The model lists live
     /// in the `/model` sheet, so what a list says is not read here.
-    pub(crate) fn provider_problem(&self) -> Option<agent::provider_ops::Problem> {
+    pub(crate) fn provider_problem(&self) -> Option<agent::provider_ops::ProviderProblem> {
         let model = self.settings.model.as_ref()?;
         agent::model_ops::provider_problem(
             &model.provider,

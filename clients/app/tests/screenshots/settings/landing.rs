@@ -167,7 +167,9 @@ pub(crate) fn search_finds_every_setting_and_enter_goes_to_it(mut cx: HeadlessAp
     let capability = nodes
         .iter()
         .find_map(|node| match node {
-            agent::capability_rows::Row::Capability { level: 0, cap } => Some(cap.name.clone()),
+            agent::capability_rows::CapabilityRow::Capability { level: 0, cap } => {
+                Some(cap.name.clone())
+            }
             _ => None,
         })
         .expect("the registry lists a capability");

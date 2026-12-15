@@ -13,14 +13,14 @@ use providers::ProbeError;
 /// What is wrong with a provider: [`summary`](Self::summary) always, and the raw
 /// words behind it ([`detail`](Self::detail)) when there are any.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Problem {
+pub struct ProviderProblem {
     /// A short line a person can act on: `Not reachable at localhost:9090`.
     pub summary: String,
     /// The transport's or the server's own words, for a person who asks.
     pub detail: Option<String>,
 }
 
-impl Problem {
+impl ProviderProblem {
     /// A problem the config alone tells, with nothing behind it.
     #[must_use]
     pub fn plain(summary: impl Into<String>) -> Self {
@@ -44,13 +44,13 @@ impl Problem {
     }
 }
 
-impl From<&str> for Problem {
+impl From<&str> for ProviderProblem {
     fn from(summary: &str) -> Self {
         Self::plain(summary)
     }
 }
 
-impl From<String> for Problem {
+impl From<String> for ProviderProblem {
     fn from(summary: String) -> Self {
         Self::plain(summary)
     }
@@ -78,7 +78,7 @@ mod tests {
     #[test]
     fn a_problem_says_what_is_wrong_and_keeps_the_raw_words_apart() {
         let error = ProbeError::Unreachable("error sending request\nfor url (http://h/v1)".into());
-        let problem = Problem::of(&error, "h:9090", &[]);
+        let problem = ProviderProblem::of(&error, "h:9090", &[]);
         assert_eq!(problem.summary, "Not reachable at h:9090");
         assert_eq!(
             problem.detail.as_deref(),
@@ -90,21 +90,21 @@ mod tests {
     #[test]
     fn a_problem_with_nothing_behind_it_has_no_detail() {
         let error = ProbeError::TimedOut(Duration::from_secs(8));
-        let problem = Problem::of(&error, "h", &[]);
+        let problem = ProviderProblem::of(&error, "h", &[]);
         assert_eq!(problem.summary, "No answer from h after 8 s");
         assert_eq!(problem.detail, None);
-        assert_eq!(Problem::plain("No API key"), "No API key".into());
-        assert_eq!(Problem::from("x".to_string()).detail, None);
+        assert_eq!(ProviderProblem::plain("No API key"), "No API key".into());
+        assert_eq!(ProviderProblem::from("x".to_string()).detail, None);
         // Words that clean up to nothing are no detail.
         let blank = ProbeError::Failed("\u{1b}\n  ".into());
-        assert_eq!(Problem::of(&blank, "h", &[]).detail, None);
+        assert_eq!(ProviderProblem::of(&blank, "h", &[]).detail, None);
     }
 
     #[test]
     fn the_detail_never_holds_a_secret_or_a_control_sequence() {
         let key = "sk-secret-0123456789".to_string();
         let error = ProbeError::Failed(format!("echo \u{1b}[31m{key}\u{1b}[0m and more"));
-        let problem = Problem::of(&error, "h", std::slice::from_ref(&key));
+        let problem = ProviderProblem::of(&error, "h", std::slice::from_ref(&key));
         let detail = problem.detail.expect("the server's words");
         assert!(!detail.contains(&key), "{detail}");
         assert!(!detail.contains('\u{1b}'), "{detail}");
@@ -116,7 +116,7 @@ mod tests {
     fn the_detail_is_not_cut() {
         let words = "word ".repeat(80);
         let error = ProbeError::Failed(words.clone());
-        let detail = Problem::of(&error, "h", &[]).detail.unwrap();
+        let detail = ProviderProblem::of(&error, "h", &[]).detail.unwrap();
         assert_eq!(detail, words.trim());
     }
 }

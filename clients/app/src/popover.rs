@@ -16,7 +16,7 @@
 //! locked row is skipped), `enter` chooses (a setting's choice is saved as the
 //! default too), `esc` closes.
 
-use agent::field::Edit;
+use agent::field::FieldEdit;
 use agent::sheet::{self, Filtering, ListRow};
 
 /// What the popover's title row says about where a choice applies.
@@ -324,7 +324,7 @@ impl Sheet {
         if ch.is_control() {
             return;
         }
-        if !self.list.edit_filter(Edit::Insert(ch)) {
+        if !self.list.edit_filter(FieldEdit::Insert(ch)) {
             self.jump_to(ch);
             return;
         }
@@ -356,7 +356,7 @@ impl Sheet {
 
     /// `backspace`: one character off the filter, if the sheet has one.
     pub fn backspace(&mut self) {
-        if !self.list.edit_filter(Edit::Backspace) {
+        if !self.list.edit_filter(FieldEdit::Backspace) {
             return;
         }
         self.list.name_focus(None);

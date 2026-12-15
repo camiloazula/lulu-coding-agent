@@ -67,7 +67,7 @@ fn a_worktree_is_a_folder_and_a_branch_of_the_workspace_and_the_exclude_line_is_
     );
     assert_eq!(
         add(repo.path(), "ab12cd34"),
-        Err(Refusal::Exists("ab12cd34".to_string()))
+        Err(WorktreeRefusal::Exists("ab12cd34".to_string()))
     );
 }
 
@@ -91,14 +91,17 @@ fn an_exclude_file_without_a_final_newline_keeps_its_last_line() {
 #[test]
 fn outside_a_repository_and_with_a_bad_name_nothing_is_made() {
     let plain = tempfile::tempdir().unwrap();
-    assert_eq!(add(plain.path(), "one"), Err(Refusal::NotARepository));
+    assert_eq!(
+        add(plain.path(), "one"),
+        Err(WorktreeRefusal::NotARepository)
+    );
     assert!(!plain.path().join(".lulu").exists());
     assert!(list(plain.path()).is_empty());
 
     let repo = repository();
     for bad in ["", "a/b", "..", "has space"] {
         assert!(
-            matches!(add(repo.path(), bad), Err(Refusal::Failed(_))),
+            matches!(add(repo.path(), bad), Err(WorktreeRefusal::Failed(_))),
             "{bad:?}"
         );
     }
@@ -110,7 +113,7 @@ fn a_repository_with_no_commit_is_refused_in_plain_words_and_left_as_it_was() {
     let dir = tempfile::tempdir().unwrap();
     sh(dir.path(), &["init", "-q", "-b", "main"]);
     let refused = add(dir.path(), "one").unwrap_err();
-    assert_eq!(refused, Refusal::NoCommit);
+    assert_eq!(refused, WorktreeRefusal::NoCommit);
     assert_eq!(refused.words(), present::WORKTREE_NO_COMMIT);
     assert!(
         !dir.path().join(".git/info/exclude").exists() || !exclude(dir.path()).contains(".lulu/"),
@@ -192,11 +195,11 @@ fn a_commit_of_its_own_a_push_a_taken_name_or_a_switched_branch_stop_the_rename(
     sh(repo.path(), &["branch", "lulu/taken"]);
     assert_eq!(
         rename_branch(repo.path(), "one", "taken"),
-        Err(Refusal::Taken("lulu/taken".to_string()))
+        Err(WorktreeRefusal::Taken("lulu/taken".to_string()))
     );
     assert_eq!(
         rename_branch(repo.path(), "one", "!!"),
-        Err(Refusal::NoName)
+        Err(WorktreeRefusal::NoName)
     );
 
     // Pushed: a remote-tracking branch of its name.
@@ -206,7 +209,7 @@ fn a_commit_of_its_own_a_push_a_taken_name_or_a_switched_branch_stop_the_rename(
     );
     assert_eq!(
         rename_branch(repo.path(), "one", "later"),
-        Err(Refusal::Pushed("lulu/one".to_string()))
+        Err(WorktreeRefusal::Pushed("lulu/one".to_string()))
     );
     sh(
         &made.folder,
@@ -219,7 +222,7 @@ fn a_commit_of_its_own_a_push_a_taken_name_or_a_switched_branch_stop_the_rename(
     sh(&made.folder, &["commit", "-q", "-m", "two"]);
     assert_eq!(
         rename_branch(repo.path(), "one", "later"),
-        Err(Refusal::HasCommits("lulu/one".to_string()))
+        Err(WorktreeRefusal::HasCommits("lulu/one".to_string()))
     );
     // Merged into the workspace's branch, the commit is nobody's alone.
     sh(repo.path(), &["merge", "-q", "lulu/one"]);
@@ -232,7 +235,7 @@ fn a_commit_of_its_own_a_push_a_taken_name_or_a_switched_branch_stop_the_rename(
     sh(&made.folder, &["checkout", "-q", "-b", "feature"]);
     assert_eq!(
         rename_branch(repo.path(), "one", "again"),
-        Err(Refusal::NotOurs("feature".to_string()))
+        Err(WorktreeRefusal::NotOurs("feature".to_string()))
     );
 }
 
@@ -273,7 +276,7 @@ fn leaving_asks_about_uncommitted_files_and_a_forced_removal_takes_them() {
 
     assert!(matches!(
         remove(repo.path(), "one", false),
-        Err(Refusal::Failed(_))
+        Err(WorktreeRefusal::Failed(_))
     ));
     assert!(
         made.folder.exists(),
@@ -325,17 +328,17 @@ fn leave_follows_the_one_rule_for_every_frontend() {
 
     // Another session in it: left alone, said.
     add(repo.path(), "shared").unwrap();
-    let kept = leave(repo.path(), "shared", true, Answer::Keep);
-    assert_eq!(kept, Outcome::InUse);
+    let kept = leave(repo.path(), "shared", true, LeaveAnswer::Keep);
+    assert_eq!(kept, LeaveOutcome::InUse);
     assert_eq!(kept.words().as_deref(), Some(present::WORKTREE_IN_USE));
     assert!(folder_of(repo.path(), "shared").exists());
 
     // Clean: removed without a word, the branch kept.
     add(repo.path(), "clean").unwrap();
-    let removed = leave(repo.path(), "clean", false, Answer::Keep);
+    let removed = leave(repo.path(), "clean", false, LeaveAnswer::Keep);
     assert_eq!(
         removed,
-        Outcome::Removed {
+        LeaveOutcome::Removed {
             branch: Some("lulu/clean".to_string()),
             asked: false
         }
@@ -348,8 +351,8 @@ fn leave_follows_the_one_rule_for_every_frontend() {
     let dirty = add(repo.path(), "dirty").unwrap();
     std::fs::write(dirty.folder.join("new.txt"), "x").unwrap();
     assert_eq!(
-        leave(repo.path(), "dirty", false, Answer::Keep),
-        Outcome::Kept(1)
+        leave(repo.path(), "dirty", false, LeaveAnswer::Keep),
+        LeaveOutcome::Kept(1)
     );
     let mut asked = Vec::new();
     let mut no = |lines: &[String]| {
@@ -357,13 +360,13 @@ fn leave_follows_the_one_rule_for_every_frontend() {
         false
     };
     assert_eq!(
-        leave(repo.path(), "dirty", false, Answer::Ask(&mut no)),
-        Outcome::Kept(1)
+        leave(repo.path(), "dirty", false, LeaveAnswer::Ask(&mut no)),
+        LeaveOutcome::Kept(1)
     );
     assert_eq!(asked, [["?? new.txt".to_string()]]);
     assert!(dirty.folder.exists());
     let mut yes = |_: &[String]| true;
-    let gone = leave(repo.path(), "dirty", false, Answer::Ask(&mut yes));
+    let gone = leave(repo.path(), "dirty", false, LeaveAnswer::Ask(&mut yes));
     assert_eq!(
         gone.words().as_deref(),
         Some("Removed the worktree; lulu/dirty is kept.")
@@ -374,15 +377,19 @@ fn leave_follows_the_one_rule_for_every_frontend() {
     add(repo.path(), "vanished").unwrap();
     std::fs::remove_dir_all(folder_of(repo.path(), "vanished")).unwrap();
     assert_eq!(
-        leave(repo.path(), "vanished", false, Answer::Keep),
-        Outcome::Gone
+        leave(repo.path(), "vanished", false, LeaveAnswer::Keep),
+        LeaveOutcome::Gone
     );
     sh(repo.path(), &["checkout", "-q", "lulu/vanished"]);
 }
 
 #[test]
 fn a_batch_says_what_it_kept_and_why() {
-    let kept = [Outcome::Kept(2), Outcome::Kept(1), Outcome::InUse];
+    let kept = [
+        LeaveOutcome::Kept(2),
+        LeaveOutcome::Kept(1),
+        LeaveOutcome::InUse,
+    ];
     assert_eq!(
         summary(&kept).as_deref(),
         Some(
@@ -390,21 +397,21 @@ fn a_batch_says_what_it_kept_and_why() {
         )
     );
     assert_eq!(
-        summary(&[Outcome::Kept(1)]).as_deref(),
+        summary(&[LeaveOutcome::Kept(1)]).as_deref(),
         Some("1 worktree with uncommitted files kept")
     );
     assert_eq!(
         summary(&[
-            Outcome::Removed {
+            LeaveOutcome::Removed {
                 branch: None,
                 asked: false
             },
-            Outcome::Gone
+            LeaveOutcome::Gone
         ]),
         None
     );
-    let failed = [Outcome::Failed(Refusal::NoName)];
-    assert_eq!(summary(&failed), Some(Refusal::NoName.words()));
+    let failed = [LeaveOutcome::Failed(WorktreeRefusal::NoName)];
+    assert_eq!(summary(&failed), Some(WorktreeRefusal::NoName.words()));
 }
 
 /// An empty session's worktree goes with its branch; one touched by hand, or
@@ -417,18 +424,21 @@ fn an_abandoned_worktree_goes_with_its_branch_unless_it_holds_something() {
     add(repo.path(), "empty").unwrap();
     assert!(matches!(
         abandon(repo.path(), "empty", false),
-        Outcome::Removed { .. }
+        LeaveOutcome::Removed { .. }
     ));
     assert!(!folder_of(repo.path(), "empty").exists());
     assert!(!branch_there("empty"), "a branch with nothing on it goes");
 
     let touched = add(repo.path(), "touched").unwrap();
     std::fs::write(touched.folder.join("new.txt"), "x").unwrap();
-    assert_eq!(abandon(repo.path(), "touched", false), Outcome::Kept(1));
+    assert_eq!(
+        abandon(repo.path(), "touched", false),
+        LeaveOutcome::Kept(1)
+    );
     assert!(touched.folder.exists() && branch_there("touched"));
 
     add(repo.path(), "shared").unwrap();
-    assert_eq!(abandon(repo.path(), "shared", true), Outcome::InUse);
+    assert_eq!(abandon(repo.path(), "shared", true), LeaveOutcome::InUse);
     assert!(folder_of(repo.path(), "shared").exists());
 
     // A commit of its own: the worktree goes, the branch (unmerged) stays.
@@ -438,7 +448,7 @@ fn an_abandoned_worktree_goes_with_its_branch_unless_it_holds_something() {
     sh(&worked.folder, &["commit", "-q", "-m", "two"]);
     assert!(matches!(
         abandon(repo.path(), "worked", false),
-        Outcome::Removed { .. }
+        LeaveOutcome::Removed { .. }
     ));
     assert!(branch_there("worked"), "git branch -d keeps unmerged work");
 }
@@ -610,19 +620,19 @@ fn fresh_names_are_short_distinct_and_usable() {
 
 #[test]
 fn every_refusal_has_its_words() {
-    assert_eq!(Refusal::NoGit.words(), present::WORKTREE_NO_GIT);
+    assert_eq!(WorktreeRefusal::NoGit.words(), present::WORKTREE_NO_GIT);
     assert_eq!(
-        Refusal::NotARepository.to_string(),
+        WorktreeRefusal::NotARepository.to_string(),
         present::WORKTREE_NOT_A_REPOSITORY
     );
     for refusal in [
-        Refusal::Exists("x".into()),
-        Refusal::NotOurs("x".into()),
-        Refusal::HasCommits("x".into()),
-        Refusal::Pushed("x".into()),
-        Refusal::Taken("x".into()),
-        Refusal::NoName,
-        Refusal::Failed("why".into()),
+        WorktreeRefusal::Exists("x".into()),
+        WorktreeRefusal::NotOurs("x".into()),
+        WorktreeRefusal::HasCommits("x".into()),
+        WorktreeRefusal::Pushed("x".into()),
+        WorktreeRefusal::Taken("x".into()),
+        WorktreeRefusal::NoName,
+        WorktreeRefusal::Failed("why".into()),
     ] {
         assert!(refusal.words().ends_with('.') || refusal.words().contains("why"));
     }
@@ -642,7 +652,7 @@ fn a_gone_folder_says_it_is_gone_and_not_that_git_is_missing() {
     add(repo.path(), "one").unwrap();
     let folder = folder_of(repo.path(), "one");
     std::fs::remove_dir_all(&folder).unwrap();
-    let gone = Refusal::Failed(present::worktree_folder_gone(&folder.to_string_lossy()));
+    let gone = WorktreeRefusal::Failed(present::worktree_folder_gone(&folder.to_string_lossy()));
     assert_eq!(
         rename_branch(repo.path(), "one", "later"),
         Err(gone.clone())
@@ -658,7 +668,7 @@ fn gone_words(folder: &Path) -> String {
 
 // -- where a folder stands with git ----------------------------------------------
 
-fn standing(repo: &Path, workspace: Option<&Path>) -> Status {
+fn standing(repo: &Path, workspace: Option<&Path>) -> WorktreeStatus {
     status(repo, workspace).unwrap().expect("a repository")
 }
 
@@ -668,7 +678,7 @@ fn a_clean_repository_with_nothing_to_push_is_clean() {
     let found = standing(repo.path(), None);
     assert_eq!(found.branch.as_deref(), Some("main"));
     assert_eq!((found.changed, found.ahead), (0, 0));
-    assert_eq!(found.standing(), Standing::Clean);
+    assert_eq!(found.standing(), WorktreeStanding::Clean);
 }
 
 #[test]
@@ -677,16 +687,19 @@ fn a_modified_file_and_an_untracked_one_each_make_it_dirty() {
     std::fs::write(repo.path().join("a.txt"), "two\n").unwrap();
     let modified = standing(repo.path(), None);
     assert_eq!(modified.changed, 1);
-    assert_eq!(modified.standing(), Standing::Dirty);
+    assert_eq!(modified.standing(), WorktreeStanding::Dirty);
 
     sh(repo.path(), &["checkout", "-q", "--", "a.txt"]);
-    assert_eq!(standing(repo.path(), None).standing(), Standing::Clean);
+    assert_eq!(
+        standing(repo.path(), None).standing(),
+        WorktreeStanding::Clean
+    );
     std::fs::create_dir(repo.path().join("new")).unwrap();
     std::fs::write(repo.path().join("new/one.txt"), "x\n").unwrap();
     std::fs::write(repo.path().join("new/two.txt"), "y\n").unwrap();
     let untracked = standing(repo.path(), None);
     assert_eq!(untracked.changed, 2, "each untracked file counts");
-    assert_eq!(untracked.standing(), Standing::Dirty);
+    assert_eq!(untracked.standing(), WorktreeStanding::Dirty);
 }
 
 #[test]
@@ -699,7 +712,10 @@ fn commits_not_pushed_make_a_clean_folder_ahead_and_a_dirty_one_stays_dirty() {
         &["remote", "add", "origin", &remote.path().to_string_lossy()],
     );
     sh(repo.path(), &["push", "-q", "-u", "origin", "main"]);
-    assert_eq!(standing(repo.path(), None).standing(), Standing::Clean);
+    assert_eq!(
+        standing(repo.path(), None).standing(),
+        WorktreeStanding::Clean
+    );
 
     std::fs::write(repo.path().join("b.txt"), "b\n").unwrap();
     sh(repo.path(), &["add", "b.txt"]);
@@ -709,14 +725,14 @@ fn commits_not_pushed_make_a_clean_folder_ahead_and_a_dirty_one_stays_dirty() {
     sh(repo.path(), &["commit", "-q", "-m", "three"]);
     let ahead = standing(repo.path(), None);
     assert_eq!((ahead.changed, ahead.ahead), (0, 2));
-    assert_eq!(ahead.standing(), Standing::Ahead);
+    assert_eq!(ahead.standing(), WorktreeStanding::Ahead);
 
     std::fs::write(repo.path().join("a.txt"), "edited\n").unwrap();
     let both = standing(repo.path(), None);
     assert_eq!((both.changed, both.ahead), (1, 2));
     assert_eq!(
         both.standing(),
-        Standing::Dirty,
+        WorktreeStanding::Dirty,
         "uncommitted outranks ahead"
     );
 }
@@ -727,14 +743,18 @@ fn a_worktree_branch_with_no_upstream_is_ahead_of_its_workspaces_branch() {
     let made = add(repo.path(), "ab12cd34").unwrap();
     let fresh = standing(&made.folder, Some(repo.path()));
     assert_eq!(fresh.branch.as_deref(), Some("lulu/ab12cd34"));
-    assert_eq!(fresh.standing(), Standing::Clean, "nothing of its own yet");
+    assert_eq!(
+        fresh.standing(),
+        WorktreeStanding::Clean,
+        "nothing of its own yet"
+    );
 
     std::fs::write(made.folder.join("w.txt"), "w\n").unwrap();
     sh(&made.folder, &["add", "w.txt"]);
     sh(&made.folder, &["commit", "-q", "-m", "work"]);
     let shipped = standing(&made.folder, Some(repo.path()));
     assert_eq!((shipped.changed, shipped.ahead), (0, 1));
-    assert_eq!(shipped.standing(), Standing::Ahead);
+    assert_eq!(shipped.standing(), WorktreeStanding::Ahead);
 
     // The workspace's own branch with no upstream is ahead of nothing, and a
     // worktree read without its workspace has nothing to measure against.

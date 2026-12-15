@@ -19,7 +19,7 @@
 use std::sync::Arc;
 
 use super::providers::form::{self, ProviderForm};
-use super::providers::Settled;
+use super::providers::KeyJobEnd;
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
 use super::PanelAction;
 use agent::capabilities_core::RecoverPoisonedLock;
@@ -437,7 +437,7 @@ impl SheetOwner for ModelSheet {
         }
     }
 
-    fn key_write_settled(&mut self, settled: &Settled, cfg: &Config) {
+    fn key_write_settled(&mut self, settled: &KeyJobEnd, cfg: &Config) {
         // A provider deleted from its form leaves it, as `esc` does.
         if let Some(Sub::Provider(form)) = &mut self.sub {
             if form.settle(settled) == form::Outcome::Deleted {

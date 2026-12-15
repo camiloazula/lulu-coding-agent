@@ -359,7 +359,9 @@ async fn one_shot_prints_nothing_it_held_when_the_agent_goes_away() {
     )
     .await
     .expect_err("the agent went away");
-    assert!(error.to_string().starts_with(Problem::AgentGone.title()));
+    assert!(error
+        .to_string()
+        .starts_with(TurnProblem::AgentGone.title()));
     assert!(out.is_empty(), "{:?}", String::from_utf8(out));
 }
 

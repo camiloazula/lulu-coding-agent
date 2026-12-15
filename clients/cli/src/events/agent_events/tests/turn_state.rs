@@ -6,13 +6,17 @@ use super::*;
 /// session choice exactly when the request names a rule, in its words.
 #[tokio::test]
 async fn an_approval_request_opens_the_card_with_the_offered_rule() {
-    use crate::app::question::Choice;
+    use crate::app::question::ApprovalChoice;
     for (session_rule, choices) in [
         (
             Some("cargo test".to_string()),
-            vec![Choice::AllowOnce, Choice::AllowForSession, Choice::Deny],
+            vec![
+                ApprovalChoice::AllowOnce,
+                ApprovalChoice::AllowForSession,
+                ApprovalChoice::Deny,
+            ],
         ),
-        (None, vec![Choice::AllowOnce, Choice::Deny]),
+        (None, vec![ApprovalChoice::AllowOnce, ApprovalChoice::Deny]),
     ] {
         let mut app = test_app();
         app.start_stream();

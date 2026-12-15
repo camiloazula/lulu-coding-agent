@@ -1,12 +1,12 @@
 //! Tests of a problem's title, commands, cause and buttons.
 
-use super::{Problem, Way};
+use super::{TurnProblem, Way};
 
 /// The problem titles and their commands (§9.10), pinned: every frontend
 /// says these words.
 #[test]
 fn each_problem_has_its_title_and_commands() {
-    let shown: Vec<(&str, Vec<String>)> = Problem::ALL
+    let shown: Vec<(&str, Vec<String>)> = TurnProblem::ALL
         .iter()
         .map(|problem| {
             let hints = problem
@@ -56,10 +56,10 @@ fn an_incomplete_turn_is_its_strike() {
             promised: String::new(),
             recovery_spent,
         };
-        let problem = Problem::incomplete(&ending);
+        let problem = TurnProblem::incomplete(&ending);
         assert_eq!(
             problem,
-            Problem::Incomplete {
+            TurnProblem::Incomplete {
                 again: recovery_spent
             }
         );
@@ -73,29 +73,29 @@ fn an_incomplete_turn_is_its_strike() {
 #[test]
 fn a_problem_reads_as_glyph_title_cause_and_the_way_forward() {
     assert_eq!(
-        Problem::Incomplete { again: false }
+        TurnProblem::Incomplete { again: false }
             .text("it said \"Let me read:\" but made no tool call", true),
         "▲ Stopped before finishing\nIt said \"Let me read:\" but made no tool call.\n\
          send a message to resume · /retry start over · /model try another model"
     );
     assert_eq!(
-        Problem::Incomplete { again: true }.text("the reply was cut off", true),
+        TurnProblem::Incomplete { again: true }.text("the reply was cut off", true),
         "▲ Stopped again before finishing\nThe reply was cut off.\n\
          /retry start over · /model try another model"
     );
     assert_eq!(
-        Problem::Failed.text("model   unreachable", true),
+        TurnProblem::Failed.text("model   unreachable", true),
         "✗ The turn failed\nModel unreachable.\n/retry try again · /model change provider"
     );
     assert_eq!(
-        Problem::NotRun.text("no conversation", true),
+        TurnProblem::NotRun.text("no conversation", true),
         "✗ Lulu could not run the turn\nNo conversation.\n/model change provider"
     );
     assert_eq!(
-        Problem::AgentGone.text("Restart it.", false),
+        TurnProblem::AgentGone.text("Restart it.", false),
         "✗ The agent stopped unexpectedly\nRestart it."
     );
-    assert_eq!(Problem::Failed.text("", false), "✗ The turn failed");
+    assert_eq!(TurnProblem::Failed.text("", false), "✗ The turn failed");
 }
 
 #[test]
@@ -110,18 +110,18 @@ fn a_sentence_starts_upper_case_and_ends_with_a_stop() {
 fn each_error_source_is_its_problem() {
     use crate::AgentErrorSource;
     assert_eq!(
-        Problem::of_error(AgentErrorSource::Run),
-        Some(Problem::Failed)
+        TurnProblem::of_error(AgentErrorSource::Run),
+        Some(TurnProblem::Failed)
     );
     assert_eq!(
-        Problem::of_error(AgentErrorSource::OutOfMemory),
-        Some(Problem::OutOfMemory)
+        TurnProblem::of_error(AgentErrorSource::OutOfMemory),
+        Some(TurnProblem::OutOfMemory)
     );
     assert_eq!(
-        Problem::of_error(AgentErrorSource::Agent),
-        Some(Problem::NotRun)
+        TurnProblem::of_error(AgentErrorSource::Agent),
+        Some(TurnProblem::NotRun)
     );
-    assert_eq!(Problem::of_error(AgentErrorSource::Cancel), None);
+    assert_eq!(TurnProblem::of_error(AgentErrorSource::Cancel), None);
 }
 
 /// A button for every way the TUI offers: the redo where there is one, then
@@ -130,7 +130,7 @@ fn each_error_source_is_its_problem() {
 /// from `redo()` and `hints()`.
 #[test]
 fn every_way_the_tui_offers_is_a_button() {
-    for problem in Problem::ALL {
+    for problem in TurnProblem::ALL {
         let ways = problem.ways();
         let redo = ways
             .first()
@@ -151,7 +151,7 @@ fn every_way_the_tui_offers_is_a_button() {
         assert_eq!(wanted, offered, "{problem:?}");
     }
     assert_eq!(
-        Problem::OutOfMemory
+        TurnProblem::OutOfMemory
             .ways()
             .iter()
             .map(|way| way.label())
@@ -163,12 +163,12 @@ fn every_way_the_tui_offers_is_a_button() {
         ]
     );
     assert_eq!(
-        Problem::Incomplete { again: false }
+        TurnProblem::Incomplete { again: false }
             .ways()
             .iter()
             .map(|way| way.label())
             .collect::<Vec<_>>(),
         ["Resume", "Start over", "Try another model…"]
     );
-    assert!(Problem::AgentGone.ways().is_empty(), "nothing to press");
+    assert!(TurnProblem::AgentGone.ways().is_empty(), "nothing to press");
 }

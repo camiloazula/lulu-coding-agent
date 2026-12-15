@@ -7,10 +7,10 @@
 use agent::capabilities_core::{CapabilityGroup, McpServerStatus};
 use agent::capability_rows::{
     self, build_rows, capability_page_fields, choose_web_search, slot_on, toggle_capability,
-    toggle_slot, web_search_members, web_search_note, CapabilityNode, GroupState, Row,
+    toggle_slot, web_search_members, web_search_note, CapabilityNode, CapabilityRow, GroupState,
     SettingChange, SettingFieldKind,
 };
-use agent::mcp_config::{self, Field, ServerFormKind, ServerState, TestStanding};
+use agent::mcp_config::{self, ServerField, ServerFormKind, ServerState, TestStanding};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     div, px, AnyElement, Context, ElementId, InteractiveElement as _, IntoElement as _,
@@ -44,29 +44,29 @@ pub(super) const MCP_TRUSTED: &str = "mcp.trusted";
 
 /// The id a typed MCP field's box and its row have, the same whichever
 /// transport the form is for (its input's key is this with `i.` before it).
-pub(super) fn mcp_key(field: Field) -> &'static str {
+pub(super) fn mcp_key(field: ServerField) -> &'static str {
     match field {
-        Field::Name => "mcp.name",
-        Field::Primary => "mcp.primary",
-        Field::BearerToken => "mcp.token",
-        Field::Secondary => "mcp.secondary",
-        Field::Map => "mcp.map",
-        Field::MapFrom => "mcp.mapfrom",
-        Field::StartupTimeout => "mcp.startup",
-        Field::ToolTimeout => "mcp.tool",
+        ServerField::Name => "mcp.name",
+        ServerField::Primary => "mcp.primary",
+        ServerField::BearerToken => "mcp.token",
+        ServerField::Secondary => "mcp.secondary",
+        ServerField::Map => "mcp.map",
+        ServerField::MapFrom => "mcp.mapfrom",
+        ServerField::StartupTimeout => "mcp.startup",
+        ServerField::ToolTimeout => "mcp.tool",
     }
 }
 
-fn mcp_field(key: &str) -> Option<Field> {
+fn mcp_field(key: &str) -> Option<ServerField> {
     [
-        Field::Name,
-        Field::Primary,
-        Field::BearerToken,
-        Field::Secondary,
-        Field::Map,
-        Field::MapFrom,
-        Field::StartupTimeout,
-        Field::ToolTimeout,
+        ServerField::Name,
+        ServerField::Primary,
+        ServerField::BearerToken,
+        ServerField::Secondary,
+        ServerField::Map,
+        ServerField::MapFrom,
+        ServerField::StartupTimeout,
+        ServerField::ToolTimeout,
     ]
     .into_iter()
     .find(|field| mcp_key(*field) == key)
@@ -377,7 +377,7 @@ impl SettingsSheet {
         let mut listed: Vec<AnyElement> = Vec::new();
         for (at, node) in nodes.iter().enumerate() {
             let (this_group, element) = match node {
-                Row::Group {
+                CapabilityRow::Group {
                     slot,
                     label,
                     group,
@@ -409,7 +409,7 @@ impl SettingsSheet {
                         ),
                     )
                 }
-                Row::Capability { level: 0, cap } => {
+                CapabilityRow::Capability { level: 0, cap } => {
                     let control = if cap.locked {
                         kit::locked_word(t)
                     } else {
@@ -436,7 +436,7 @@ impl SettingsSheet {
                     )
                 }
                 // A slot's members are on the Web search page.
-                Row::Capability { .. } => continue,
+                CapabilityRow::Capability { .. } => continue,
             };
             if group != Some(this_group) {
                 if !listed.is_empty() {
@@ -446,7 +446,7 @@ impl SettingsSheet {
                 body.push(kit::heading(this_group.as_str(), t).into_any_element());
             }
             let mut entry = vec![element];
-            if let Row::Capability { level: 0, cap } = node {
+            if let CapabilityRow::Capability { level: 0, cap } = node {
                 // A locked capability's settings are still the user's (io's
                 // sandbox switches): only its own switch is locked.
                 if !cap.settings.is_empty() {

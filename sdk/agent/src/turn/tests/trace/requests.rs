@@ -110,7 +110,7 @@ fn one_call_sits_on_the_spine_between_its_request_and_the_next() {
     assert_eq!(read.label, "Read src/lib.rs", "its label, never `read`");
     assert_eq!(
         facts.family,
-        crate::present::Step::Call(Some(capabilities_core::ToolIdentity::Read))
+        crate::present::StepSource::Call(Some(capabilities_core::ToolIdentity::Read))
     );
     assert_eq!((read.began_ms, read.elapsed_ms), (1_000, 100));
     assert_eq!(read.status, NodeStatus::Done);
@@ -346,7 +346,7 @@ fn the_questions_answer_ends_the_wait() {
         Path::new("."),
     )
     .with_call_id("c1".to_string());
-    prompt.settle(Choice::Deny, &mut held.t);
+    prompt.settle(ApprovalChoice::Deny, &mut held.t);
     held.on(1_500, &stopped());
 
     let trace = held.trace(1_500);

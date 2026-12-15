@@ -115,7 +115,7 @@ pub enum AgentEvent {
     /// `Done`; every `TextDelta` of the turn arrives before it. The text since
     /// the last tool call was unfinished narration, never the answer: a
     /// frontend shows the problem in its place
-    /// (`present::Problem::incomplete`), which on the second strike
+    /// (`present::TurnProblem::incomplete`), which on the second strike
     /// (`ending.recovery_spent`) says to retry, rephrase or switch model.
     TurnIncomplete {
         ending: crate::TurnIncomplete,

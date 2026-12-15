@@ -226,7 +226,8 @@ async fn a_turn_that_ends_settles_the_call_that_lost_its_end() {
         let after = if incomplete {
             // The problem the turn ends on.
             let ending = lost_end_ending();
-            let problem = agent::present::Problem::incomplete(&ending).text(&ending.detail(), true);
+            let problem =
+                agent::present::TurnProblem::incomplete(&ending).text(&ending.detail(), true);
             client.updates.iter().position(|update| match update {
                 SessionUpdate::AgentMessageChunk(chunk) => {
                     matches!(&chunk.content, ContentBlock::Text(text) if text.text == problem)

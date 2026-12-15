@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 
 /// Where the folder a session was saved in is now.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Saved {
+pub enum SavedFolder {
     /// The folder it was saved in, a folder on this machine.
     There(PathBuf),
     /// The folder it was saved in, which is not there any more (moved,
@@ -35,14 +35,14 @@ pub enum Saved {
 
 /// What the saved `cwd` of a session names now.
 #[must_use]
-pub fn saved_folder(cwd: &str) -> Saved {
+pub fn saved_folder(cwd: &str) -> SavedFolder {
     let folder = PathBuf::from(cwd);
     if cwd.is_empty() || !folder.is_absolute() {
-        Saved::Unrecorded
+        SavedFolder::Unrecorded
     } else if folder.is_dir() {
-        Saved::There(folder)
+        SavedFolder::There(folder)
     } else {
-        Saved::Gone(folder)
+        SavedFolder::Gone(folder)
     }
 }
 
@@ -64,13 +64,13 @@ pub struct Start {
 /// folder, when its folder is gone.
 pub fn start(id: &str, cwd: &str, here: &Path) -> Result<Start, String> {
     match saved_folder(cwd) {
-        Saved::There(folder) => {
+        SavedFolder::There(folder) => {
             let notice = (!crate::sessions::worktree::same_folder(&folder, here))
                 .then(|| runs_in(id, &folder));
             Ok(Start { folder, notice })
         }
-        Saved::Gone(folder) => Err(gone(id, &folder)),
-        Saved::Unrecorded => Ok(Start {
+        SavedFolder::Gone(folder) => Err(gone(id, &folder)),
+        SavedFolder::Unrecorded => Ok(Start {
             folder: here.to_path_buf(),
             notice: Some(unrecorded(id, here)),
         }),
@@ -85,10 +85,12 @@ pub fn start(id: &str, cwd: &str, here: &Path) -> Result<Start, String> {
 /// elsewhere is opened there (`lulu --session <id>`), never here.
 pub fn load_here(id: &str, cwd: &str, here: &Path) -> Result<Option<String>, String> {
     match saved_folder(cwd) {
-        Saved::There(folder) if crate::sessions::worktree::same_folder(&folder, here) => Ok(None),
-        Saved::There(folder) => Err(elsewhere(id, &folder, here)),
-        Saved::Gone(folder) => Err(gone(id, &folder)),
-        Saved::Unrecorded => Ok(Some(unrecorded(id, here))),
+        SavedFolder::There(folder) if crate::sessions::worktree::same_folder(&folder, here) => {
+            Ok(None)
+        }
+        SavedFolder::There(folder) => Err(elsewhere(id, &folder, here)),
+        SavedFolder::Gone(folder) => Err(gone(id, &folder)),
+        SavedFolder::Unrecorded => Ok(Some(unrecorded(id, here))),
     }
 }
 

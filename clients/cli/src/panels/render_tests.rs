@@ -3,7 +3,7 @@
 //! panel asks for.
 
 use agent::config::DiffPalette;
-use agent::field::Edit;
+use agent::field::FieldEdit;
 use agent::Config;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -194,7 +194,7 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
         let mut searching = searching.borrow_mut();
         searching.open_detail_search();
         for ch in "timeout".chars() {
-            searching.type_detail_search(Edit::Insert(ch));
+            searching.type_detail_search(FieldEdit::Insert(ch));
         }
     }
     let screens: [Screen<'_>; 23] = [

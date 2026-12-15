@@ -29,7 +29,7 @@ use crate::runtime::terminal::Frame;
 use crate::sanitize::sanitize_text;
 use crate::theme::theme;
 use crate::ui_text::fit_line_to_width;
-use agent::aside::Status as AsideStatus;
+use agent::aside::AsideStatus;
 
 /// Cells from the section's edge to the card's border: the content column.
 const MARGIN: u16 = 2;

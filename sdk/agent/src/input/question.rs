@@ -9,7 +9,7 @@
 //!
 //! - the choices, in order: `Allow once`, `Allow <rule> for this session`
 //!   only when a rule can cover the call, `Deny, and tell Lulu why`;
-//! - the safe choice ([`Choice::SAFE`], what `esc` answers) is the deny, never
+//! - the safe choice ([`ApprovalChoice::SAFE`], what `esc` answers) is the deny, never
 //!   an allow: a question that cannot be answered is not answered yes;
 //! - a deny settles the call's step as denied through the turn reducer at
 //!   once, and stops the turn ([`Prompt::answer`]);
@@ -37,7 +37,7 @@ pub const COMMAND_ROWS: usize = 3;
 
 /// One choice of an approval, in the card's order (§9.11).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Choice {
+pub enum ApprovalChoice {
     /// `Allow once` (`y`).
     AllowOnce,
     /// `Allow <rule> for this session` (`a`).
@@ -47,7 +47,7 @@ pub enum Choice {
     Deny,
 }
 
-impl Choice {
+impl ApprovalChoice {
     /// The answer a question gets when it is dismissed instead of answered
     /// (`esc`): the deny. Every frontend answers a dismissed approval with
     /// this and never with an allow.
@@ -190,18 +190,18 @@ impl Prompt {
     /// The choices, in order: `Allow … for this session` only when a rule
     /// can cover the call.
     #[must_use]
-    pub fn choices(&self) -> Vec<Choice> {
-        let mut choices = vec![Choice::AllowOnce];
+    pub fn choices(&self) -> Vec<ApprovalChoice> {
+        let mut choices = vec![ApprovalChoice::AllowOnce];
         if self.session_rule.is_some() {
-            choices.push(Choice::AllowForSession);
+            choices.push(ApprovalChoice::AllowForSession);
         }
-        choices.push(Choice::Deny);
+        choices.push(ApprovalChoice::Deny);
         choices
     }
 
     /// The focused choice.
     #[must_use]
-    pub fn focused(&self) -> Choice {
+    pub fn focused(&self) -> ApprovalChoice {
         let choices = self.choices();
         choices[self.focus.min(choices.len() - 1)]
     }
@@ -279,13 +279,13 @@ impl Prompt {
     /// here, [`Transcript::answered`]), and a deny settles the call's step as
     /// denied now, because the stop that follows usually ends the turn before
     /// the call's own end arrives. Nothing else settles anything.
-    pub fn settle(&self, choice: Choice, transcript: &mut Transcript) {
+    pub fn settle(&self, choice: ApprovalChoice, transcript: &mut Transcript) {
         self.settle_at(choice, transcript, Instant::now());
     }
 
     /// [`Self::settle`], answered at `at` on the frontend's own clock (a
     /// held one, in a scripted window).
-    pub fn settle_at(&self, choice: Choice, transcript: &mut Transcript, at: Instant) {
+    pub fn settle_at(&self, choice: ApprovalChoice, transcript: &mut Transcript, at: Instant) {
         if let Some(call_id) = &self.call_id {
             transcript.answer_question(
                 call_id,
@@ -304,7 +304,7 @@ impl Prompt {
     /// ops to send, the answer and, after a deny, the stop
     /// ([`AgentOp::answer_approval`]).
     #[must_use]
-    pub fn answer(&self, choice: Choice, transcript: &mut Transcript) -> Vec<AgentOp> {
+    pub fn answer(&self, choice: ApprovalChoice, transcript: &mut Transcript) -> Vec<AgentOp> {
         self.answer_at(choice, transcript, Instant::now())
     }
 
@@ -312,7 +312,7 @@ impl Prompt {
     #[must_use]
     pub fn answer_at(
         &self,
-        choice: Choice,
+        choice: ApprovalChoice,
         transcript: &mut Transcript,
         at: Instant,
     ) -> Vec<AgentOp> {

@@ -403,7 +403,7 @@ even with no setting of its own.
 ## §9.10 Problem states
 
 Each problem is one `agent_message_chunk` in the TUI's shape
-(`present::Problem::text`): glyph and title, the cause as a sentence, then
+(`present::TurnProblem::text`): glyph and title, the cause as a sentence, then
 the way forward. The way forward names commands, never keys: the TUI's
 `enter resume` reads `send a message to resume`, its `enter try again`
 reads `/retry try again`.
@@ -503,7 +503,7 @@ setting refuses and returns the words to send (the setting's label and why it re
 to the default. The TUI and the app use that rule today
 ([tui.md](tui.md) §9.12).
 
-The words a setting's notice says come from `agent::present` (`Setting`,
+The words a setting's notice says come from `agent::present` (`SessionSetting`,
 `saved_as_default`), and so does the error for a value
 `/mode`, `/effort`, `/thinking` or `/profile` does not know (`present::unknown_setting`,
 the TUI's). Every destructive action asks:

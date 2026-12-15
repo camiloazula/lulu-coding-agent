@@ -318,14 +318,14 @@ impl SessionView {
     /// `keys keyring|env`, which saves where provider keys are kept (it applies
     /// at the next start) without opening it.
     fn security_command(&mut self, arg: &str, cx: &mut Context<Self>) {
-        use agent::commands::security::{self, Ask};
+        use agent::commands::security::{self, SecurityAsk};
         match security::parse(arg) {
-            Ask::Open => self.open_security(cx),
-            Ask::SetKeyStore { store, said } => {
+            SecurityAsk::Open => self.open_security(cx),
+            SecurityAsk::SetKeyStore { store, said } => {
                 self.save_default(move |cfg| security::apply_key_store(cfg, store), cx);
                 self.notice(said, cx);
             }
-            Ask::Error(words) => self.notice(words, cx),
+            SecurityAsk::Error(words) => self.notice(words, cx),
         }
     }
 
@@ -352,14 +352,14 @@ impl SessionView {
     /// sandbox's switch, or a switch set at once and saved as the default
     /// every session's next command runs under.
     fn sandbox_command(&mut self, arg: &str, cx: &mut Context<Self>) {
-        use agent::commands::sandbox::{self, Ask};
+        use agent::commands::sandbox::{self, SandboxAsk};
         match sandbox::parse(arg, self.facts.config()) {
-            Ask::Open => self.open_security(cx),
-            Ask::Set { key, on, said } => {
+            SandboxAsk::Open => self.open_security(cx),
+            SandboxAsk::Set { key, on, said } => {
                 self.save_default(move |cfg| sandbox::apply(cfg, key, on), cx);
                 self.notice(said, cx);
             }
-            Ask::Say(words) | Ask::Error(words) => self.notice(words, cx),
+            SandboxAsk::Say(words) | SandboxAsk::Error(words) => self.notice(words, cx),
         }
     }
 
@@ -462,7 +462,7 @@ impl SessionView {
                 return;
             };
             let _ = this.update(cx, |ws, cx| match outcome {
-                agent::sessions::Outcome::Archived(said) => {
+                agent::sessions::SessionChange::Archived(said) => {
                     ws.clear_now(cx);
                     ws.say(said, cx);
                 }

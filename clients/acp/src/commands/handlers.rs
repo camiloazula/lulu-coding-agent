@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use agent::commands::plan;
 use agent::commands::Builtin;
-use agent::present::{self, Setting};
+use agent::present::{self, SessionSetting};
 
 use super::super::{
     format_command_help, format_profiles_markdown, markdown_table, merge_command_lists, oneshot,
@@ -296,7 +296,7 @@ impl AcpState {
                 command_failure(format!(
                     "{}\n\n{}",
                     present::unknown_setting(
-                        Setting::Profile,
+                        SessionSetting::Profile,
                         &words.join(" "),
                         None,
                         &agent::config::Profile::ALL
@@ -315,7 +315,7 @@ impl AcpState {
                 false,
             );
         }
-        let notice = present::saved_as_default(Setting::Profile, profile.as_str(), None);
+        let notice = present::saved_as_default(SessionSetting::Profile, profile.as_str(), None);
         // What the profile reads, as the TUI's notice says it.
         (
             format!("{notice}; {}", present::profile_reads(profile)),
@@ -418,7 +418,7 @@ impl AcpState {
         let mut rows = vec![
             vec!["Model".to_string(), self.current_model_label()],
             vec![
-                Setting::Mode.label().to_string(),
+                SessionSetting::Mode.label().to_string(),
                 self.session_mode(conversation).as_str().to_string(),
             ],
         ];
@@ -427,7 +427,7 @@ impl AcpState {
             rows.push(vec!["Reasoning".to_string(), words]);
         }
         rows.push(vec![
-            Setting::Profile.label().to_string(),
+            SessionSetting::Profile.label().to_string(),
             self.session_profile(conversation).as_str().to_string(),
         ]);
         markdown_table(&["Setting", "Value"], &rows)
@@ -511,7 +511,7 @@ impl AcpState {
             return (
                 command_failure({
                     let names: Vec<&str> = Mode::ALL.iter().map(|mode| mode.as_str()).collect();
-                    present::unknown_setting(Setting::Mode, &words.join(" "), None, &names)
+                    present::unknown_setting(SessionSetting::Mode, &words.join(" "), None, &names)
                 }),
                 false,
             );
@@ -523,7 +523,7 @@ impl AcpState {
             );
         }
         (
-            present::saved_as_default(Setting::Mode, mode.as_str(), None),
+            present::saved_as_default(SessionSetting::Mode, mode.as_str(), None),
             true,
         )
     }
@@ -606,10 +606,10 @@ impl AcpState {
         let archived =
             agent::sessions::archive_current(self.memory.as_ref(), Some(conversation), false).await;
         match archived {
-            agent::sessions::Outcome::Archived(said) => {
+            agent::sessions::SessionChange::Archived(said) => {
                 self.move_thread_on(conversation, &said).await
             }
-            agent::sessions::Outcome::Failed(said) => (command_failure(said), false),
+            agent::sessions::SessionChange::Failed(said) => (command_failure(said), false),
             other => (other.words().to_string(), false),
         }
     }
@@ -723,10 +723,10 @@ impl AcpState {
     /// keys are kept in the user's own config (it applies at the next start, so
     /// nothing is rebuilt).
     async fn security_command(&self, sid: &SessionId, conversation: &str, arg: &str) -> String {
-        use agent::commands::security::{self, Ask};
+        use agent::commands::security::{self, SecurityAsk};
         match security::parse(arg) {
-            Ask::Open => self.security_report(sid, conversation),
-            Ask::SetKeyStore { store, said } => {
+            SecurityAsk::Open => self.security_report(sid, conversation),
+            SecurityAsk::SetKeyStore { store, said } => {
                 match self.save_key_store(conversation, store).await {
                     Ok(()) => said,
                     Err(error) => command_failure(format!(
@@ -734,25 +734,25 @@ impl AcpState {
                 )),
                 }
             }
-            Ask::Error(words) => command_failure(words),
+            SecurityAsk::Error(words) => command_failure(words),
         }
     }
 
     async fn sandbox_command(&self, sid: &SessionId, conversation: &str, arg: &str) -> String {
-        use agent::commands::sandbox::{self, Ask};
+        use agent::commands::sandbox::{self, SandboxAsk};
         match sandbox::parse(arg, &self.current_config()) {
-            Ask::Open => format!(
+            SandboxAsk::Open => format!(
                 "{}\n{}",
                 self.security_report(sid, conversation),
                 sandbox::USAGE
             ),
-            Ask::Set { key, on, said } => {
+            SandboxAsk::Set { key, on, said } => {
                 self.save_default(conversation, |cfg| sandbox::apply(cfg, key, on))
                     .await;
                 said
             }
-            Ask::Say(words) => words,
-            Ask::Error(words) => command_failure(words),
+            SandboxAsk::Say(words) => words,
+            SandboxAsk::Error(words) => command_failure(words),
         }
     }
 
@@ -1010,7 +1010,7 @@ impl AcpState {
         id: &str,
         ran_in: &std::path::Path,
     ) -> Option<String> {
-        use agent::worktree::{discard, leaving, Leaving, Outcome, Plan, Refusal};
+        use agent::worktree::{discard, leaving, LeaveOutcome, Leaving, Plan, WorktreeRefusal};
         let Leaving {
             workspace,
             name,
@@ -1040,13 +1040,14 @@ impl AcpState {
                 }
                 tokio::task::spawn_blocking(move || discard(&workspace, &name, true, true)).await
             }
-            Plan::InUse => Ok(Outcome::InUse),
-            Plan::Failed(refusal) => Ok(Outcome::Failed(refusal)),
+            Plan::InUse => Ok(LeaveOutcome::InUse),
+            Plan::Failed(refusal) => Ok(LeaveOutcome::Failed(refusal)),
         };
-        let done =
-            outcome.unwrap_or_else(|failed| Outcome::Failed(Refusal::Failed(failed.to_string())));
+        let done = outcome.unwrap_or_else(|failed| {
+            LeaveOutcome::Failed(WorktreeRefusal::Failed(failed.to_string()))
+        });
         match done {
-            Outcome::Failed(_) => done.words().map(command_failure),
+            LeaveOutcome::Failed(_) => done.words().map(command_failure),
             _ => done.words(),
         }
     }
@@ -1129,7 +1130,11 @@ impl AcpState {
         };
         match self.apply_thinking(conversation, &requested).await {
             Ok((provider, state)) => (
-                present::saved_as_default(Setting::Thinking, &state, Some(provider.as_str())),
+                present::saved_as_default(
+                    SessionSetting::Thinking,
+                    &state,
+                    Some(provider.as_str()),
+                ),
                 true,
             ),
             Err(ThinkingRefusal::NoModel) => (
@@ -1143,7 +1148,7 @@ impl AcpState {
             }
             Err(ThinkingRefusal::Unknown) => (
                 command_failure(present::unknown_setting(
-                    Setting::Thinking,
+                    SessionSetting::Thinking,
                     &requested,
                     None,
                     &["on", "off"],
@@ -1205,8 +1210,11 @@ impl AcpState {
             // The provider the agent filed the level under: a model switch in
             // flight may have changed it since `current_model` above.
             Ok((provider, level)) => {
-                let text =
-                    present::saved_as_default(Setting::Effort, &level, Some(provider.as_str()));
+                let text = present::saved_as_default(
+                    SessionSetting::Effort,
+                    &level,
+                    Some(provider.as_str()),
+                );
                 // Stored while thinking is off, and used again when it is on.
                 let text =
                     if self.session_thinking(conversation, &provider).as_deref() == Some("off") {
@@ -1223,7 +1231,7 @@ impl AcpState {
             Err(EffortRefusal::Unavailable(reason)) => (command_failure(reason.notice()), false),
             Err(EffortRefusal::Unknown { provider, levels }) => (
                 command_failure(present::unknown_setting(
-                    Setting::Effort,
+                    SessionSetting::Effort,
                     &requested,
                     Some(provider.as_str()),
                     &levels,

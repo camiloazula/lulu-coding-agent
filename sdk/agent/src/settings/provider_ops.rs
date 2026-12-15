@@ -42,8 +42,8 @@ use key_job::{
     commit_creation, commit_deletion, commit_rename, deleted_words, failed_words, renamed_words,
     timed_out_words,
 };
-pub use key_job::{Edit, Finished, KeyAnswer, KeyJob, KeyWrite, Next, Settled};
-pub use problem::Problem;
+pub use key_job::{ConfigEdit, Finished, KeyAnswer, KeyJob, KeyJobEnd, KeyWrite, Next};
+pub use problem::ProviderProblem;
 
 /// What the frontend does after an operation.
 #[derive(Debug)]
@@ -354,7 +354,7 @@ pub fn rename_provider(
 /// old address, and the next start says the key is to be entered again.
 pub fn repoint(
     provider: &ProviderName,
-    edit: Edit,
+    edit: ConfigEdit,
     cfg: &mut Arc<Config>,
     global_cfg: &mut Arc<Config>,
     writer: &ConfigWriter,
@@ -417,7 +417,7 @@ pub fn set_protocol(
     let name = provider.clone();
     repoint(
         provider,
-        Edit::new(move |config| {
+        ConfigEdit::new(move |config| {
             // Only a real change claims the mark: confirming what is
             // there says nothing about where the key goes.
             if config.protocol_of(&name) != Some(protocol) {
@@ -459,7 +459,7 @@ pub fn set_engine(
     let name = provider.clone();
     repoint(
         provider,
-        Edit::new(move |config| {
+        ConfigEdit::new(move |config| {
             // Claimed before the address moves, and only if it does.
             if preset.is_some_and(|url| config.provider_base_url(&name).as_deref() != Some(url)) {
                 config.claim_key_mark(&name);
@@ -538,7 +538,7 @@ pub fn set_base_url(
     let name = provider.clone();
     repoint(
         provider,
-        Edit::new(move |config| {
+        ConfigEdit::new(move |config| {
             // Only a real change claims the mark: the editor opens
             // filled, so confirming it unchanged is not a re-pointing.
             if config.provider_base_url(&name) != value {

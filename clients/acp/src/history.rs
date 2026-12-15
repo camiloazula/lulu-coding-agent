@@ -201,7 +201,7 @@ fn recorded_turn(mut blocks: Vec<Block>, prefix: &str, cwd: Option<&Path>) -> Ve
             // The problem a live turn's terminal event said.
             Block::Failed { failure, message } => {
                 out.push(SessionUpdate::AgentMessageChunk(text_chunk(
-                    present::Problem::of_failure(failure).text(&message, true),
+                    present::TurnProblem::of_failure(failure).text(&message, true),
                 )));
             }
             Block::AgentGone => out.push(agent_gone_problem()),

@@ -133,7 +133,7 @@ async fn an_effort_change_waits_for_a_model_switch_in_flight() {
         format!(
             "✗ {}",
             present::unknown_setting(
-                present::Setting::Effort,
+                present::SessionSetting::Effort,
                 "none",
                 Some("anthropic"),
                 &agent::providers::effort_level_names(agent::BackendProtocol::Anthropic)

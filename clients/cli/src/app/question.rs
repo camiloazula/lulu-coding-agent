@@ -20,26 +20,30 @@ use serde_json::Value;
 use crate::keymap::Action;
 use crate::turn::diff_render::{self, Diff};
 
-pub(crate) use agent::question::{Choice, Preview, COMMAND_ROWS};
+pub(crate) use agent::question::{ApprovalChoice, Preview, COMMAND_ROWS};
 
 /// The card's diff folds after this many rows, so the card, the input and
 /// the status row fit an 80 × 24 terminal together.
 pub(crate) const DIFF_ROWS: usize = 6;
 
 /// The key action a choice's letter is bound to.
-pub(crate) const fn action_of(choice: Choice) -> Action {
+pub(crate) const fn action_of(choice: ApprovalChoice) -> Action {
     match choice {
-        Choice::AllowOnce => Action::Allow,
-        Choice::AllowForSession => Action::AllowForSession,
-        Choice::Deny => Action::Deny,
+        ApprovalChoice::AllowOnce => Action::Allow,
+        ApprovalChoice::AllowForSession => Action::AllowForSession,
+        ApprovalChoice::Deny => Action::Deny,
     }
 }
 
 /// The choice a key action picks, if it is one.
-pub(crate) fn choice_of(action: Action) -> Option<Choice> {
-    [Choice::AllowOnce, Choice::AllowForSession, Choice::Deny]
-        .into_iter()
-        .find(|choice| action_of(*choice) == action)
+pub(crate) fn choice_of(action: Action) -> Option<ApprovalChoice> {
+    [
+        ApprovalChoice::AllowOnce,
+        ApprovalChoice::AllowForSession,
+        ApprovalChoice::Deny,
+    ]
+    .into_iter()
+    .find(|choice| action_of(*choice) == action)
 }
 
 /// The permission mode, as a question words its reason.

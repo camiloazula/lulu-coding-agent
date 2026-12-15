@@ -8,7 +8,7 @@ use crate::credentials::{CredentialError, SecretString};
 use config::schema::ProviderConfig;
 use config::{Config, ProviderName};
 
-use super::{copy, Edit, Finished, KeyJob, Next, Op, Settled, Then};
+use super::{copy, ConfigEdit, Finished, KeyJob, KeyJobEnd, Next, Op, Then};
 use crate::settings::config_writer::apply_config_change;
 use crate::settings::config_writer::{ConfigWriter, FlushError};
 
@@ -28,7 +28,7 @@ pub(super) fn finish(
         Op::Write(Some(bound)) => Some(copy(bound.key())),
         _ => None,
     };
-    let settled = |saved: bool, created: bool| Settled::new(provider.clone(), saved, created);
+    let settled = |saved: bool, created: bool| KeyJobEnd::new(provider.clone(), saved, created);
     let refused = |words: String| Finished {
         settled: settled(false, false),
         next: Next::Refused(words),
@@ -179,7 +179,7 @@ pub(crate) fn commit_creation(
 /// write a re-pointing waits for, as a creation does: the configs only change
 /// when the file did. The error is the writer's.
 fn commit_repoint(
-    edit: &Edit,
+    edit: &ConfigEdit,
     cfg: &mut Arc<Config>,
     global_cfg: &mut Arc<Config>,
     writer: &ConfigWriter,

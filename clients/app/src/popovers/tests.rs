@@ -133,7 +133,7 @@ fn a_provider_that_lists_no_model_says_why_and_links_to_settings() {
     assert_eq!(browse("empty")[0].describe, "no models");
     // What the config says wins over a list that answered.
     let openai = ProviderName::new("openai").unwrap();
-    let remembered = Problem::plain("It cannot be used: no protocol.");
+    let remembered = ProviderProblem::plain("It cannot be used: no protocol.");
     let sheet = model(
         &cfg,
         cfg.model.as_ref(),
@@ -157,7 +157,7 @@ fn the_provider_menu_marks_the_one_in_use_and_the_ones_that_fail() {
     }
     let openai = ProviderName::new("openai").unwrap();
     let sheet = provider(&cfg, Some(&openai), |name| {
-        (name.as_str() == "groq").then(|| Problem::plain("connection refused"))
+        (name.as_str() == "groq").then(|| ProviderProblem::plain("connection refused"))
     });
     let rows = sheet.rows();
     let chosen: Vec<_> = rows

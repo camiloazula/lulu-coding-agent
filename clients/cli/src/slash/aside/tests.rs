@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use tokio::sync::mpsc;
 
-use agent::aside::Status as AsideStatus;
+use agent::aside::AsideStatus;
 
 use super::*;
 

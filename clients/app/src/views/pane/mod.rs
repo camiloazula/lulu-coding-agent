@@ -475,7 +475,7 @@ impl Pane {
         let Some(find) = self.find.as_mut() else {
             return;
         };
-        find.search.query = agent::field::Field::new(query);
+        find.search.query = agent::field::TextField::new(query);
         let found =
             detail::occurrences(rows.iter().map(|row| row.text.as_str()), &find.search.query);
         self.reveal = find.search.seek(&found, 0);

@@ -19,7 +19,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use agent::worktree::{Standing, Status};
+use agent::worktree::{WorktreeStanding, WorktreeStatus};
 use chrono::{DateTime, Utc};
 
 use crate::clock::Zone;
@@ -190,7 +190,7 @@ pub struct Entry {
     /// its worktree's, else its workspace's, as last read; `None` until read,
     /// and for a folder that is not a repository. The icon of the row's slot,
     /// and the counts of its tooltip.
-    pub git: Option<Status>,
+    pub git: Option<WorktreeStatus>,
     /// Which open session it is, when it is open.
     pub slot: Option<usize>,
     pub title: String,
@@ -216,11 +216,11 @@ pub struct Entry {
 
 /// Where each folder stands with git, by the folder as the sidebar lists it: a
 /// workspace's own path, or a worktree's folder.
-pub type GitMap = HashMap<PathBuf, Status>;
+pub type GitMap = HashMap<PathBuf, WorktreeStatus>;
 
 /// Where the folder a session works in stands with git: its worktree's, else
 /// its workspace's `workspace`.
-fn git_of(git: &GitMap, workspace: &Path, tree: Option<&Tree>) -> Option<Status> {
+fn git_of(git: &GitMap, workspace: &Path, tree: Option<&Tree>) -> Option<WorktreeStatus> {
     git.get(tree.map_or(workspace, |tree| tree.folder.as_path()))
         .cloned()
 }
@@ -230,7 +230,7 @@ fn git_of(git: &GitMap, workspace: &Path, tree: Option<&Tree>) -> Option<Status>
 /// read from it, else the folder's own), then `3 files changed` while
 /// something is changed and not committed, or `2 commits ahead` once it is
 /// clean with commits not pushed.
-fn tooltip_words(words: String, tree: Option<&Tree>, git: Option<&Status>) -> String {
+fn tooltip_words(words: String, tree: Option<&Tree>, git: Option<&WorktreeStatus>) -> String {
     let branch = tree
         .and_then(|tree| tree.branch.as_deref())
         .or_else(|| git.and_then(|git| git.branch.as_deref()));
@@ -241,9 +241,9 @@ fn tooltip_words(words: String, tree: Option<&Tree>, git: Option<&Status>) -> St
     }
     if let Some(git) = git {
         let (count, what) = match git.standing() {
-            Standing::Clean => return out,
-            Standing::Dirty => (git.changed, ("file changed", "files changed")),
-            Standing::Ahead => (git.ahead, ("commit ahead", "commits ahead")),
+            WorktreeStanding::Clean => return out,
+            WorktreeStanding::Dirty => (git.changed, ("file changed", "files changed")),
+            WorktreeStanding::Ahead => (git.ahead, ("commit ahead", "commits ahead")),
         };
         let noun = if count == 1 { what.0 } else { what.1 };
         out = format!("{out} · {count} {noun}");

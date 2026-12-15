@@ -32,7 +32,7 @@ pub const USAGE: &str = "Usage: /security [keys keyring|env]";
 
 /// What `/security <arg>` asks of a frontend.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Ask {
+pub enum SecurityAsk {
     /// Show the page: the Security tab, or [`Page::to_markdown`] where there
     /// is none.
     Open,
@@ -46,19 +46,19 @@ pub enum Ask {
 
 /// `/security` with whatever followed it.
 #[must_use]
-pub fn parse(arg: &str) -> Ask {
+pub fn parse(arg: &str) -> SecurityAsk {
     let words: Vec<String> = arg.split_whitespace().map(str::to_lowercase).collect();
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
     match words.as_slice() {
-        [] => Ask::Open,
+        [] => SecurityAsk::Open,
         ["keys", name] => KeyStore::parse(name).map_or_else(
-            || Ask::Error(USAGE.to_string()),
-            |store| Ask::SetKeyStore {
+            || SecurityAsk::Error(USAGE.to_string()),
+            |store| SecurityAsk::SetKeyStore {
                 store,
                 said: key_store_saved(store),
             },
         ),
-        _ => Ask::Error(USAGE.to_string()),
+        _ => SecurityAsk::Error(USAGE.to_string()),
     }
 }
 
@@ -126,7 +126,7 @@ pub const KEYS_NOTE: &str = "Where provider keys are kept; saved to your own con
 
 /// What the sandbox group says under its rows while `sandbox` is off: the four
 /// settings below the switch are saved and kept, and change nothing until it
-/// is on ([`Row::dormant`]).
+/// is on ([`SecurityRow::dormant`]).
 pub const DORMANT_NOTE: &str = "Applies when Sandbox is on.";
 
 /// What a row that is [dormant](Row::dormant) says after its value where there
@@ -217,15 +217,15 @@ pub struct Place<'a> {
 /// The page: groups of rows, in the order they are shown.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Page {
-    pub groups: Vec<Group>,
+    pub groups: Vec<SecurityGroup>,
 }
 
 /// A titled run of rows, with a sentence under the title where it helps.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Group {
+pub struct SecurityGroup {
     pub title: &'static str,
     pub note: Option<String>,
-    pub rows: Vec<Row>,
+    pub rows: Vec<SecurityRow>,
     /// A sentence after the rows, where some of them are
     /// [dormant](Row::dormant) ([`DORMANT_NOTE`]).
     pub footnote: Option<&'static str>,
@@ -234,11 +234,11 @@ pub struct Group {
 /// One row. `id` is what a frontend saves through: a setting's is the
 /// capability row id (`set:io-local/sandbox`), a mode's is `mode:<mode>`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Row {
+pub struct SecurityRow {
     pub id: String,
     pub label: String,
     pub description: String,
-    pub kind: Kind,
+    pub kind: SecurityRowKind,
     /// The row's value is saved and kept, and has no effect now: the sandbox's
     /// network, credentials, signals and writable settings while `sandbox`
     /// is off, on a platform that has a sandbox. A frontend draws it dimmed and
@@ -250,7 +250,7 @@ pub struct Row {
 
 /// What a row is.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Kind {
+pub enum SecurityRowKind {
     /// A sandbox setting: a switch, or the list of more writable folders.
     Setting(SettingFieldKind),
     /// One mode among the permission modes, or one place keys can be kept;
@@ -260,13 +260,13 @@ pub enum Kind {
     Fact(String),
 }
 
-impl Row {
+impl SecurityRow {
     fn fact(id: String, label: &str, value: &str, description: &str) -> Self {
         Self {
             id,
             label: mark_hostile(label).into_owned(),
             description: description.to_string(),
-            kind: Kind::Fact(mark_hostile(value).into_owned()),
+            kind: SecurityRowKind::Fact(mark_hostile(value).into_owned()),
             dormant: false,
         }
     }
@@ -285,7 +285,7 @@ pub fn page(place: &Place<'_>) -> Page {
 /// config and the registry in `place`) already built: a frontend that keeps
 /// them to save a setting by builds them once for both.
 #[must_use]
-pub fn page_with(place: &Place<'_>, nodes: Option<&[capability_rows::Row]>) -> Page {
+pub fn page_with(place: &Place<'_>, nodes: Option<&[capability_rows::CapabilityRow]>) -> Page {
     Page {
         groups: vec![
             sandbox_group(place, nodes),
@@ -300,7 +300,10 @@ pub fn page_with(place: &Place<'_>, nodes: Option<&[capability_rows::Row]>) -> P
 /// The id of the fact that says why commands cannot run.
 pub const BLOCKED_ROW: &str = "fact:sandbox-blocked";
 
-fn sandbox_group(place: &Place<'_>, nodes: Option<&[capability_rows::Row]>) -> Group {
+fn sandbox_group(
+    place: &Place<'_>,
+    nodes: Option<&[capability_rows::CapabilityRow]>,
+) -> SecurityGroup {
     // Only where there is a sandbox and an agent to ask: with none, the note
     // says so, and a refusal would be a second word on it.
     let refusal = (PLATFORM_HAS_SANDBOX && place.registry.is_some())
@@ -313,9 +316,9 @@ fn sandbox_group(place: &Place<'_>, nodes: Option<&[capability_rows::Row]>) -> G
 /// the seam [`sandbox_group`] asks the io capability through.
 fn sandbox_group_with(
     place: &Place<'_>,
-    nodes: Option<&[capability_rows::Row]>,
+    nodes: Option<&[capability_rows::CapabilityRow]>,
     refusal: Option<&Refusal>,
-) -> Group {
+) -> SecurityGroup {
     let settings = Settings::from_config(place.cfg);
     let (support, signals_scoped) = keys::kernel();
     let note = if !PLATFORM_HAS_SANDBOX {
@@ -336,18 +339,18 @@ fn sandbox_group_with(
     // With the switch off no sandbox is applied, so the other four settings
     // change nothing; their saved values are kept for when it is on again.
     let off = PLATFORM_HAS_SANDBOX && !settings.enabled;
-    let mut rows: Vec<Row> = nodes
+    let mut rows: Vec<SecurityRow> = nodes
         .and_then(|nodes| capability_rows::find_capability(nodes, keys::CAPABILITY))
         .map(capability_rows::setting_fields)
         .unwrap_or_default()
         .into_iter()
         .filter(|field| SANDBOX_KEYS.contains(&field.key))
-        .map(|field| Row {
+        .map(|field| SecurityRow {
             description: keys::description(field.key).to_string(),
             dormant: off && field.key != keys::SANDBOX,
             id: field.id,
             label: field.label,
-            kind: Kind::Setting(field.kind),
+            kind: SecurityRowKind::Setting(field.kind),
         })
         .collect();
     let footnote = rows.iter().any(|row| row.dormant).then_some(DORMANT_NOTE);
@@ -355,7 +358,7 @@ fn sandbox_group_with(
     if let Some(refusal) = refusal.filter(|_| PLATFORM_HAS_SANDBOX) {
         rows.insert(
             0,
-            Row::fact(
+            SecurityRow::fact(
                 BLOCKED_ROW.to_string(),
                 "Commands cannot run",
                 &refusal.why,
@@ -366,7 +369,7 @@ fn sandbox_group_with(
     if PLATFORM_HAS_SANDBOX {
         let skipped = settings.skipped_writable();
         if !skipped.is_empty() {
-            rows.push(Row::fact(
+            rows.push(SecurityRow::fact(
                 "fact:sandbox-skips".to_string(),
                 "Sandbox skips",
                 &skipped.join("; "),
@@ -374,7 +377,7 @@ fn sandbox_group_with(
             ));
         }
     }
-    Group {
+    SecurityGroup {
         title: SANDBOX_GROUP,
         note: Some(note),
         rows,
@@ -382,19 +385,19 @@ fn sandbox_group_with(
     }
 }
 
-fn mode_group(permission: &PermissionFacts) -> Group {
-    Group {
+fn mode_group(permission: &PermissionFacts) -> SecurityGroup {
+    SecurityGroup {
         title: MODE_GROUP,
         note: None,
         footnote: None,
         rows: permission
             .modes
             .iter()
-            .map(|mode| Row {
+            .map(|mode| SecurityRow {
                 id: format!("{MODE_ROW}{}", mode.id),
                 label: mode.title.to_string(),
                 description: mode.blurb.to_string(),
-                kind: Kind::Choice {
+                kind: SecurityRowKind::Choice {
                     chosen: mode.id == permission.mode,
                 },
                 dormant: false,
@@ -403,12 +406,12 @@ fn mode_group(permission: &PermissionFacts) -> Group {
     }
 }
 
-fn guards_group(permission: &PermissionFacts) -> Group {
-    let mut rows: Vec<Row> = permission
+fn guards_group(permission: &PermissionFacts) -> SecurityGroup {
+    let mut rows: Vec<SecurityRow> = permission
         .guards
         .iter()
         .map(|guard| {
-            Row::fact(
+            SecurityRow::fact(
                 format!("guard:{}", guard.name),
                 guard.name,
                 &guard.on_finding,
@@ -417,7 +420,7 @@ fn guards_group(permission: &PermissionFacts) -> Group {
         })
         .collect();
     if !permission.denied_in_bypass.is_empty() {
-        rows.push(Row::fact(
+        rows.push(SecurityRow::fact(
             "guard:denied".to_string(),
             "Denied even in Bypass",
             &permission.denied_in_bypass.join(", "),
@@ -427,7 +430,7 @@ fn guards_group(permission: &PermissionFacts) -> Group {
             ),
         ));
     }
-    Group {
+    SecurityGroup {
         title: GUARDS_GROUP,
         note: Some(GUARDS_NOTE.to_string()),
         rows,
@@ -435,7 +438,7 @@ fn guards_group(permission: &PermissionFacts) -> Group {
     }
 }
 
-fn protected_group(place: &Place<'_>) -> Group {
+fn protected_group(place: &Place<'_>) -> SecurityGroup {
     let home = std::env::home_dir();
     let mut seen: Vec<PathBuf> = Vec::new();
     let mut rows = Vec::new();
@@ -452,14 +455,14 @@ fn protected_group(place: &Place<'_>) -> Group {
             continue;
         }
         seen.push(place_on_disk);
-        rows.push(Row::fact(
+        rows.push(SecurityRow::fact(
             format!("protected:{}", rows.len()),
             &crate::present::folder(&protected.path, home.as_deref()),
             protected.words,
             "",
         ));
     }
-    Group {
+    SecurityGroup {
         title: PROTECTED_GROUP,
         note: Some(protected_note(place.permission)),
         rows,
@@ -467,15 +470,15 @@ fn protected_group(place: &Place<'_>) -> Group {
     }
 }
 
-fn keys_group(cfg: &Config) -> Group {
+fn keys_group(cfg: &Config) -> SecurityGroup {
     let saved = cfg.key_store();
-    let mut rows: Vec<Row> = KeyStore::ALL
+    let mut rows: Vec<SecurityRow> = KeyStore::ALL
         .into_iter()
-        .map(|store| Row {
+        .map(|store| SecurityRow {
             id: format!("{KEYS_ROW}{}", store.as_str()),
             label: store.title().to_string(),
             description: store.blurb().to_string(),
-            kind: Kind::Choice {
+            kind: SecurityRowKind::Choice {
                 chosen: store == saved,
             },
             dormant: false,
@@ -487,7 +490,7 @@ fn keys_group(cfg: &Config) -> Group {
         .keys_in_force()
         .filter(|in_force| in_force.saved_value() != Some(saved))
     {
-        rows.push(Row::fact(
+        rows.push(SecurityRow::fact(
             "fact:keys-in-force".to_string(),
             "In force now",
             in_force_words(in_force),
@@ -496,20 +499,20 @@ fn keys_group(cfg: &Config) -> Group {
         ));
     }
     rows.extend([
-        Row::fact(
+        SecurityRow::fact(
             "fact:keyring".to_string(),
             "Keyring",
             &keyring_label(cfg),
             "Whether provider keys can be kept in the OS keyring.",
         ),
-        Row::fact(
+        SecurityRow::fact(
             "fact:keyring-service".to_string(),
             "Keyring service",
             &keyring_service_label(cfg),
             "Where provider keys are kept: every Lulu home has a service of its own.",
         ),
     ]);
-    Group {
+    SecurityGroup {
         title: KEYS_GROUP,
         note: Some(KEYS_NOTE.to_string()),
         rows,
@@ -538,12 +541,12 @@ impl Page {
             ]);
             for row in &group.rows {
                 let (label, value) = match &row.kind {
-                    Kind::Setting(field) if row.dormant => (
+                    SecurityRowKind::Setting(field) if row.dormant => (
                         row.label.clone(),
                         format!("{} {DORMANT_SUFFIX}", setting_words(field)),
                     ),
-                    Kind::Setting(field) => (row.label.clone(), setting_words(field)),
-                    Kind::Choice { chosen } => (
+                    SecurityRowKind::Setting(field) => (row.label.clone(), setting_words(field)),
+                    SecurityRowKind::Choice { chosen } => (
                         match (*chosen, row.id.starts_with(KEYS_ROW)) {
                             (true, true) => format!("{} (saved)", row.label),
                             (true, false) => format!("{} (in force)", row.label),
@@ -553,10 +556,12 @@ impl Page {
                     ),
                     // The fix is this row's description, which a table has no
                     // column for.
-                    Kind::Fact(value) if row.id == BLOCKED_ROW && !row.description.is_empty() => {
+                    SecurityRowKind::Fact(value)
+                        if row.id == BLOCKED_ROW && !row.description.is_empty() =>
+                    {
                         (row.label.clone(), format!("{value}. {}", row.description))
                     }
-                    Kind::Fact(value) => (row.label.clone(), value.clone()),
+                    SecurityRowKind::Fact(value) => (row.label.clone(), value.clone()),
                 };
                 lines.push(format!(
                     "| {} | {} |",
@@ -587,13 +592,13 @@ fn setting_words(field: &SettingFieldKind) -> String {
 impl Page {
     /// The group titled `title`.
     #[must_use]
-    pub fn group(&self, title: &str) -> Option<&Group> {
+    pub fn group(&self, title: &str) -> Option<&SecurityGroup> {
         self.groups.iter().find(|group| group.title == title)
     }
 
     /// The row with `id`, in whichever group.
     #[must_use]
-    pub fn row(&self, id: &str) -> Option<&Row> {
+    pub fn row(&self, id: &str) -> Option<&SecurityRow> {
         self.groups
             .iter()
             .flat_map(|group| &group.rows)

@@ -8,7 +8,7 @@
 //! 1. close what is open over the conversation (the detail view first, then
 //!    a sheet, a picker, a popover or a list: one level at a time);
 //! 2. answer an open question with its safe choice
-//!    ([`crate::input::question::Choice::SAFE`]);
+//!    ([`crate::input::question::ApprovalChoice::SAFE`]);
 //! 3. leave the shell card's runs out of the conversation, then close the
 //!    aside card (the turn goes on);
 //! 4. stop the `!cmd` runs going (the turn goes on: a command is smaller than
@@ -182,7 +182,7 @@ pub struct Enter {
 
 /// The one thing `enter` does on an empty input.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Step {
+pub enum EnterAction {
     /// Save the shell card's runs into the conversation.
     SaveRun,
     /// Keep the aside's answer in the conversation.
@@ -196,15 +196,15 @@ pub enum Step {
 /// The first thing on screen `enter` answers: the shell card, then the
 /// aside's answer, then a problem's way forward (never while a turn runs).
 #[must_use]
-pub const fn enter(on: Enter) -> Step {
+pub const fn enter(on: Enter) -> EnterAction {
     if on.shell {
-        Step::SaveRun
+        EnterAction::SaveRun
     } else if on.answered {
-        Step::KeepAnswer
+        EnterAction::KeepAnswer
     } else if let (Some(redo), false) = (on.redo, on.running) {
-        Step::Redo(redo)
+        EnterAction::Redo(redo)
     } else {
-        Step::Nothing
+        EnterAction::Nothing
     }
 }
 

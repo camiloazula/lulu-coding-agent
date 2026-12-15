@@ -16,7 +16,7 @@ pub(crate) fn a_limit_is_saved_for_the_sessions_model(mut cx: HeadlessAppContext
     until(&mut cx, &rig, "the save", |cx| {
         status(cx, &settings)
             == agent::present::limit_saved(
-                agent::model_ops::settings::Field::MaxTokens,
+                agent::model_ops::settings::SamplingField::MaxTokens,
                 MODEL,
                 "4096",
             )
@@ -37,8 +37,8 @@ pub(crate) fn a_limit_is_saved_for_the_sessions_model(mut cx: HeadlessAppContext
     until(&mut cx, &rig, "the refusal", |cx| {
         status(cx, &settings)
             == agent::present::setting_refused(
-                agent::model_ops::settings::Field::MaxTokens,
-                agent::model_ops::settings::Refusal::NotANumber,
+                agent::model_ops::settings::SamplingField::MaxTokens,
+                agent::model_ops::settings::SamplingRefusal::NotANumber,
             )
     });
     assert_eq!(stored(&rig).max_tokens, Some(4096), "nothing was saved");
@@ -176,7 +176,7 @@ pub(crate) fn the_index_and_the_context_page_agree_with_a_session(mut cx: Headle
 pub(crate) fn a_blank_box_says_what_is_in_force_and_ignored_values_are_refused(
     mut cx: HeadlessAppContext,
 ) {
-    use agent::model_ops::settings::{Field, Refusal};
+    use agent::model_ops::settings::{SamplingField, SamplingRefusal};
     let (rig, backend) = rig(&mut cx, &Setup::REFERENCE);
     let settings = open(&mut cx, backend);
     until_reported(&mut cx, &rig);
@@ -201,18 +201,23 @@ pub(crate) fn a_blank_box_says_what_is_in_force_and_ignored_values_are_refused(
 
     let stored = |rig: &Rig| rig.saver.config().model_settings(&rig.model);
     for (key, text, field, refusal) in [
-        ("m.context-reply", "0", Field::MaxTokens, Refusal::Zero),
+        (
+            "m.context-reply",
+            "0",
+            SamplingField::MaxTokens,
+            SamplingRefusal::Zero,
+        ),
         (
             "m.context-thinking",
             "0",
-            Field::ReasoningBudget,
-            Refusal::Zero,
+            SamplingField::ReasoningBudget,
+            SamplingRefusal::Zero,
         ),
         (
             "m.context-window",
             "100000001",
-            Field::ContextWindow,
-            Refusal::ImplausibleWindow,
+            SamplingField::ContextWindow,
+            SamplingRefusal::ImplausibleWindow,
         ),
     ] {
         type_into(&mut cx, rig.handle, &settings, key, text);
@@ -253,7 +258,7 @@ pub(crate) fn a_project_cannot_override_a_limit(mut cx: HeadlessAppContext) {
     until(&mut cx, &rig, "the save", |cx| {
         status(cx, &settings)
             == agent::present::limit_saved(
-                agent::model_ops::settings::Field::ContextWindow,
+                agent::model_ops::settings::SamplingField::ContextWindow,
                 MODEL,
                 "65536",
             )

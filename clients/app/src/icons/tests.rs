@@ -47,9 +47,9 @@ fn each_glyph_is_the_icon_and_role_section_5_names() {
 #[test]
 fn the_git_icon_is_painted_by_where_the_folder_stands() {
     for (standing, role) in [
-        (Standing::Clean, Role::Hint),
-        (Standing::Dirty, Role::Warn),
-        (Standing::Ahead, Role::Ahead),
+        (WorktreeStanding::Clean, Role::Hint),
+        (WorktreeStanding::Dirty, Role::Warn),
+        (WorktreeStanding::Ahead, Role::Ahead),
     ] {
         assert_eq!(git_role(standing), role, "{standing:?}");
     }
@@ -150,7 +150,7 @@ fn each_kind_is_the_icon_and_role_section_5_names() {
 #[test]
 fn a_calls_kind_is_its_tools_identity() {
     use agent::capabilities_core::ToolIdentity as Id;
-    use agent::present::Step;
+    use agent::present::StepSource;
     let call = |family| {
         NodeKind::Tool(agent::turn::trace::ToolFacts {
             call: agent::turn::trace::CallRef::new(0, "c"),
@@ -167,18 +167,18 @@ fn a_calls_kind_is_its_tools_identity() {
         })
     };
     for (family, kind) in [
-        (Step::Call(Some(Id::Read)), Kind::Read),
-        (Step::Call(Some(Id::TextSearch)), Kind::Search),
-        (Step::Call(Some(Id::AstSearch)), Kind::Search),
-        (Step::Call(Some(Id::Edit)), Kind::Write),
-        (Step::Call(Some(Id::Write)), Kind::Write),
-        (Step::Call(Some(Id::Bash)), Kind::Run),
-        (Step::Shell, Kind::Run),
-        (Step::Call(Some(Id::WebSearch)), Kind::Web),
-        (Step::Call(Some(Id::WebFetch)), Kind::Web),
-        (Step::Call(Some(Id::UseSkill)), Kind::Skill),
-        (Step::Call(Some(Id::RepoMap)), Kind::Tool),
-        (Step::Call(None), Kind::Mcp),
+        (StepSource::Call(Some(Id::Read)), Kind::Read),
+        (StepSource::Call(Some(Id::TextSearch)), Kind::Search),
+        (StepSource::Call(Some(Id::AstSearch)), Kind::Search),
+        (StepSource::Call(Some(Id::Edit)), Kind::Write),
+        (StepSource::Call(Some(Id::Write)), Kind::Write),
+        (StepSource::Call(Some(Id::Bash)), Kind::Run),
+        (StepSource::Shell, Kind::Run),
+        (StepSource::Call(Some(Id::WebSearch)), Kind::Web),
+        (StepSource::Call(Some(Id::WebFetch)), Kind::Web),
+        (StepSource::Call(Some(Id::UseSkill)), Kind::Skill),
+        (StepSource::Call(Some(Id::RepoMap)), Kind::Tool),
+        (StepSource::Call(None), Kind::Mcp),
     ] {
         assert_eq!(Kind::of(&call(family)), kind, "{family:?}");
     }

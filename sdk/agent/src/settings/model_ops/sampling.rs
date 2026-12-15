@@ -15,7 +15,7 @@ use crate::settings::config_writer::{apply_config_change, ConfigWriter};
 
 /// One sampling setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Field {
+pub enum SamplingField {
     ContextWindow,
     ReasoningBudget,
     Temperature,
@@ -28,7 +28,7 @@ pub enum Field {
     StopSequences,
 }
 
-impl Field {
+impl SamplingField {
     pub const ALL: [Self; 10] = [
         Self::ContextWindow,
         Self::ReasoningBudget,
@@ -140,23 +140,27 @@ impl Field {
     /// clears the field and is always accepted.
     ///
     /// # Errors
-    /// The [`Refusal`] that says why.
-    pub fn check(self, text: &str) -> Result<(), Refusal> {
+    /// The [`SamplingRefusal`] that says why.
+    pub fn check(self, text: &str) -> Result<(), SamplingRefusal> {
         let text = text.trim();
         if text.is_empty() || self == Self::StopSequences {
             return Ok(());
         }
         match self {
             Self::ContextWindow => {
-                let window = text.parse::<usize>().map_err(|_| Refusal::NotANumber)?;
+                let window = text
+                    .parse::<usize>()
+                    .map_err(|_| SamplingRefusal::NotANumber)?;
                 providers::plausible_context_window(window)
                     .map(|_| ())
-                    .ok_or(Refusal::ImplausibleWindow)
+                    .ok_or(SamplingRefusal::ImplausibleWindow)
             }
             Self::MaxTokens | Self::ReasoningBudget => {
-                let tokens = text.parse::<u32>().map_err(|_| Refusal::NotANumber)?;
+                let tokens = text
+                    .parse::<u32>()
+                    .map_err(|_| SamplingRefusal::NotANumber)?;
                 if tokens == 0 {
-                    Err(Refusal::Zero)
+                    Err(SamplingRefusal::Zero)
                 } else {
                     Ok(())
                 }
@@ -169,7 +173,7 @@ impl Field {
 
 /// Why a value was not saved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Refusal {
+pub enum SamplingRefusal {
     /// Not a number the field takes.
     NotANumber,
     /// `0` for a reply room or a thinking budget, which the resolver ignores.
@@ -181,11 +185,11 @@ pub enum Refusal {
 
 /// What [`save`] did.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Saved {
+pub enum SavedSampling {
     /// Nothing: no such field.
     Nothing,
     /// The value was refused and nothing changed.
-    Refused(Refusal),
+    Refused(SamplingRefusal),
     /// Written to the user's own file.
     Written,
     /// Written to the user's own file, but the project's config sets the field
@@ -193,7 +197,7 @@ pub enum Saved {
     Overridden(String),
 }
 
-impl Saved {
+impl SavedSampling {
     /// Whether the user's file changed, so the frontend rebuilds the bundle.
     #[must_use]
     pub const fn changed(&self) -> bool {
@@ -214,13 +218,13 @@ pub fn project_settings(folder: &std::path::Path, model: &ModelRef) -> ModelSett
         .unwrap_or_default()
 }
 
-/// Enter in the field named `label` (a [`Field::label`]): save `text` as
+/// Enter in the field named `label` (a [`SamplingField::label`]): save `text` as
 /// `model`'s setting in the user's own file. The field alone is changed, on
 /// the model's settings as that file holds them, so what a project's config
 /// sets is not copied into it. `project` is what the project config of the
 /// session's folder sets for the model ([`project_settings`]): when it sets
 /// this field to something other than what is now saved, it still wins in the
-/// session's config, and on the next start ([`Saved::Overridden`]).
+/// session's config, and on the next start ([`SavedSampling::Overridden`]).
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn save(
@@ -231,16 +235,16 @@ pub fn save(
     cfg: &mut Arc<Config>,
     global_cfg: &mut Arc<Config>,
     writer: &ConfigWriter,
-) -> Saved {
-    let Some(field) = Field::of(label) else {
-        return Saved::Nothing;
+) -> SavedSampling {
+    let Some(field) = SamplingField::of(label) else {
+        return SavedSampling::Nothing;
     };
     if let Err(refusal) = field.check(text) {
-        return Saved::Refused(refusal);
+        return SavedSampling::Refused(refusal);
     }
     // A text the field does not take leaves it as it was.
     if !field.commit(&mut global_cfg.model_settings(model), text) {
-        return Saved::Refused(Refusal::NotANumber);
+        return SavedSampling::Refused(SamplingRefusal::NotANumber);
     }
     // Each document changes the field on its own settings; the accessor drops
     // an empty entry, keeping the file clean.
@@ -251,17 +255,17 @@ pub fn save(
     });
     // What the project sets stays in force in the config the session runs on.
     let Some(project) = field.stored(project) else {
-        return Saved::Written;
+        return SavedSampling::Written;
     };
     if field.stored(&global_cfg.model_settings(model)).as_deref() == Some(project.as_str()) {
-        return Saved::Written;
+        return SavedSampling::Written;
     }
     let mut kept = (**cfg).clone();
     let mut settings = kept.model_settings(model);
     field.commit(&mut settings, &project);
     kept.set_model_settings(model, settings);
     *cfg = Arc::new(kept);
-    Saved::Overridden(project)
+    SavedSampling::Overridden(project)
 }
 
 /// What is known of `model` with `field` (the window, the reply room or the
@@ -273,7 +277,7 @@ pub fn save(
 pub fn automatic(
     model: &ModelRef,
     cfg: &Config,
-    field: Field,
+    field: SamplingField,
 ) -> crate::bundle::model_facts::ModelFacts {
     let mut blank = cfg.clone();
     let mut settings = blank.model_settings(model);

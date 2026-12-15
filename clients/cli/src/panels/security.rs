@@ -11,7 +11,7 @@
 use std::sync::Arc;
 
 use agent::capability_rows::{self, build_rows, SettingFieldKind, SETTING};
-use agent::commands::security::{self, Kind, Place, KEYS_ROW, MODE_ROW, TURN_ON_FIRST};
+use agent::commands::security::{self, Place, SecurityRowKind, KEYS_ROW, MODE_ROW, TURN_ON_FIRST};
 use agent::config::KeyStore;
 use agent::config_writer::{apply_config_change, ConfigWriter};
 use agent::{Config, Registry};
@@ -29,7 +29,7 @@ pub(crate) struct SecuritySheet {
     registry: Arc<Registry>,
     workspace_dirs: Arc<[std::path::PathBuf]>,
     mode: Mode,
-    nodes: Vec<capability_rows::Row>,
+    nodes: Vec<capability_rows::CapabilityRow>,
 }
 
 impl SecuritySheet {
@@ -65,7 +65,7 @@ impl SecuritySheet {
         registry: &Registry,
         workspace_dirs: &[std::path::PathBuf],
         mode: Mode,
-        nodes: &[capability_rows::Row],
+        nodes: &[capability_rows::CapabilityRow],
     ) -> Vec<Row> {
         let permission = facts(mode);
         let page = security::page_with(
@@ -89,26 +89,28 @@ impl SecuritySheet {
             }
             rows.extend(group.rows.iter().filter_map(|row| {
                 let drawn = match &row.kind {
-                    Kind::Setting(SettingFieldKind::Boolean { on }) => {
+                    SecurityRowKind::Setting(SettingFieldKind::Boolean { on }) => {
                         Row::toggle(&row.id, &row.label, *on).detail(&row.description)
                     }
-                    Kind::Setting(SettingFieldKind::Text { stored, default }) => Row::value(
-                        &row.id,
-                        &row.label,
-                        stored.as_deref(),
-                        Unset::Default(Some(default)),
-                    )
-                    .detail(&row.description),
+                    SecurityRowKind::Setting(SettingFieldKind::Text { stored, default }) => {
+                        Row::value(
+                            &row.id,
+                            &row.label,
+                            stored.as_deref(),
+                            Unset::Default(Some(default)),
+                        )
+                        .detail(&row.description)
+                    }
                     // No sandbox setting is a secret.
-                    Kind::Setting(SettingFieldKind::Secret { .. }) => return None,
-                    Kind::Choice { chosen } => {
+                    SecurityRowKind::Setting(SettingFieldKind::Secret { .. }) => return None,
+                    SecurityRowKind::Choice { chosen } => {
                         Row::choice(&row.id, &row.label, *chosen).describe(&row.description)
                     }
                     // The cursor stops on a fact, as it does on `/skills`'
                     // folders: the list follows the cursor, so a fact the
                     // cursor skipped would leave every row after it (the
                     // Keys' choices) off the screen. `enter` does nothing.
-                    Kind::Fact(value) => Row::fact(&row.id, &row.label, Some(value))
+                    SecurityRowKind::Fact(value) => Row::fact(&row.id, &row.label, Some(value))
                         .describe(&row.description)
                         .fixed(),
                 };

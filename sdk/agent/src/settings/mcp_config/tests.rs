@@ -21,7 +21,7 @@ fn with_server() -> (Arc<Config>, Arc<Config>, ConfigWriter) {
     let mut global = Arc::clone(&cfg);
     let id = add_server(&mut cfg, &mut global, &writer, STDIO);
     assert_eq!(id, "stdio-server");
-    save_field(&id, Field::Name, "fs", &mut cfg, &mut global, &writer).unwrap();
+    save_field(&id, ServerField::Name, "fs", &mut cfg, &mut global, &writer).unwrap();
     (cfg, global, writer)
 }
 
@@ -218,16 +218,22 @@ fn a_field_is_saved_under_its_transports_key() {
             .unwrap()
             .message
     };
-    assert_eq!(save(Field::Primary, " npx "), "Saved MCP `command`.");
-    assert_eq!(save(Field::Secondary, "-y  server fs"), "Saved MCP `args`.");
-    assert_eq!(save(Field::Map, "A=1, TOKEN=x"), "Saved MCP `env`.");
-    assert_eq!(save(Field::MapFrom, "B=HOME"), "Saved MCP `env_from`.");
+    assert_eq!(save(ServerField::Primary, " npx "), "Saved MCP `command`.");
     assert_eq!(
-        save(Field::StartupTimeout, "0"),
+        save(ServerField::Secondary, "-y  server fs"),
+        "Saved MCP `args`."
+    );
+    assert_eq!(save(ServerField::Map, "A=1, TOKEN=x"), "Saved MCP `env`.");
+    assert_eq!(
+        save(ServerField::MapFrom, "B=HOME"),
+        "Saved MCP `env_from`."
+    );
+    assert_eq!(
+        save(ServerField::StartupTimeout, "0"),
         "Saved MCP `startup_timeout_secs`."
     );
     assert_eq!(
-        save(Field::ToolTimeout, "45"),
+        save(ServerField::ToolTimeout, "45"),
         "Saved MCP `tool_timeout_secs`."
     );
     let server = server_object(&global, "fs").unwrap();
@@ -245,14 +251,23 @@ fn a_field_is_saved_under_its_transports_key() {
             .unwrap()
             .message
     };
-    assert_eq!(save(Field::Primary, "https://x.test"), "Saved MCP `url`.");
     assert_eq!(
-        save(Field::Secondary, "TOKEN_VAR"),
+        save(ServerField::Primary, "https://x.test"),
+        "Saved MCP `url`."
+    );
+    assert_eq!(
+        save(ServerField::Secondary, "TOKEN_VAR"),
         "Saved MCP `bearer_token_env`."
     );
-    assert_eq!(save(Field::Map, "X=1"), "Saved MCP `headers`.");
-    assert_eq!(save(Field::MapFrom, "Y=Z"), "Saved MCP `headers_from`.");
-    assert_eq!(save(Field::Secondary, ""), "Saved MCP `bearer_token_env`.");
+    assert_eq!(save(ServerField::Map, "X=1"), "Saved MCP `headers`.");
+    assert_eq!(
+        save(ServerField::MapFrom, "Y=Z"),
+        "Saved MCP `headers_from`."
+    );
+    assert_eq!(
+        save(ServerField::Secondary, ""),
+        "Saved MCP `bearer_token_env`."
+    );
     assert!(!server_object(&global, "fs")
         .unwrap()
         .contains_key("bearer_token_env"));
@@ -264,7 +279,7 @@ fn a_secret_saved_as_its_mask_is_kept() {
     let (mut cfg, mut global, writer) = with_server();
     save_field(
         "fs",
-        Field::Map,
+        ServerField::Map,
         "API_KEY=real",
         &mut cfg,
         &mut global,
@@ -273,7 +288,7 @@ fn a_secret_saved_as_its_mask_is_kept() {
     .unwrap();
     save_field(
         "fs",
-        Field::Map,
+        ServerField::Map,
         &format!("API_KEY={REDACTED_VALUE}, B=2"),
         &mut cfg,
         &mut global,
@@ -293,7 +308,7 @@ fn a_rename_follows_the_server_or_is_refused() {
 
     let saved = save_field(
         "fs",
-        Field::Name,
+        ServerField::Name,
         " File Server ",
         &mut cfg,
         &mut global,
@@ -309,7 +324,7 @@ fn a_rename_follows_the_server_or_is_refused() {
     assert_eq!(
         save_field(
             "File-Server",
-            Field::Name,
+            ServerField::Name,
             "File-Server",
             &mut cfg,
             &mut global,
@@ -320,7 +335,7 @@ fn a_rename_follows_the_server_or_is_refused() {
     assert_eq!(
         save_field(
             "File-Server",
-            Field::Name,
+            ServerField::Name,
             "///",
             &mut cfg,
             &mut global,
@@ -331,7 +346,7 @@ fn a_rename_follows_the_server_or_is_refused() {
     assert_eq!(
         save_field(
             "File-Server",
-            Field::Name,
+            ServerField::Name,
             "http-server",
             &mut cfg,
             &mut global,
@@ -459,7 +474,7 @@ fn the_form_lists_every_field_of_the_transport() {
     assert_eq!(
         form.fields[8].kind,
         ServerFormKind::Seconds {
-            field: Field::StartupTimeout,
+            field: ServerField::StartupTimeout,
             default: 10,
             default_words: "10 seconds".to_string()
         }
@@ -500,7 +515,7 @@ fn the_form_lists_every_field_of_the_transport() {
     assert_eq!(
         form.fields[4].kind,
         ServerFormKind::Text {
-            field: Field::BearerToken,
+            field: ServerField::BearerToken,
             secret: true
         }
     );
@@ -557,7 +572,7 @@ fn a_bearer_token_is_masked_and_kept_as_saved() {
 
     let saved = save_field(
         "fs",
-        Field::BearerToken,
+        ServerField::BearerToken,
         " coco_secret ",
         &mut cfg,
         &mut global,
@@ -576,7 +591,7 @@ fn a_bearer_token_is_masked_and_kept_as_saved() {
         ($raw:expr) => {
             save_field(
                 "fs",
-                Field::BearerToken,
+                ServerField::BearerToken,
                 $raw,
                 &mut cfg,
                 &mut global,
@@ -611,7 +626,7 @@ fn a_bearer_token_with_a_space_is_refused_without_repeating_it() {
     set_transport("fs", HTTP, &mut cfg, &mut global, &writer);
     let refusal = save_field(
         "fs",
-        Field::BearerToken,
+        ServerField::BearerToken,
         "Bearer coco_secret",
         &mut cfg,
         &mut global,
@@ -632,7 +647,7 @@ fn a_stdio_server_takes_no_bearer_token() {
     assert_eq!(
         save_field(
             "fs",
-            Field::BearerToken,
+            ServerField::BearerToken,
             "x",
             &mut cfg,
             &mut global,
@@ -658,13 +673,28 @@ fn the_env_field_refuses_what_is_not_a_variable_name() {
     set_transport("fs", HTTP, &mut cfg, &mut global, &writer);
     for good in ["TOKEN", "_token_2", "coco_abc123"] {
         assert!(
-            save_field("fs", Field::Secondary, good, &mut cfg, &mut global, &writer).is_ok(),
+            save_field(
+                "fs",
+                ServerField::Secondary,
+                good,
+                &mut cfg,
+                &mut global,
+                &writer
+            )
+            .is_ok(),
             "{good}"
         );
     }
     for bad in ["2TOKEN", "coco-abc", "to ken", "a.b", "tökén", "Bearer x"] {
-        let refusal =
-            save_field("fs", Field::Secondary, bad, &mut cfg, &mut global, &writer).unwrap_err();
+        let refusal = save_field(
+            "fs",
+            ServerField::Secondary,
+            bad,
+            &mut cfg,
+            &mut global,
+            &writer,
+        )
+        .unwrap_err();
         assert_eq!(refusal, NOT_A_VARIABLE, "{bad}");
         assert!(refusal.contains("Bearer token"));
         assert!(!refusal.contains(bad));
@@ -674,7 +704,15 @@ fn the_env_field_refuses_what_is_not_a_variable_name() {
         json!("coco_abc123"),
         "a refusal leaves the saved name"
     );
-    save_field("fs", Field::Secondary, "", &mut cfg, &mut global, &writer).unwrap();
+    save_field(
+        "fs",
+        ServerField::Secondary,
+        "",
+        &mut cfg,
+        &mut global,
+        &writer,
+    )
+    .unwrap();
     assert!(!server_object(&global, "fs")
         .unwrap()
         .contains_key("bearer_token_env"));
@@ -687,7 +725,7 @@ fn the_configs_debug_masks_the_bearer_token() {
     set_transport("fs", HTTP, &mut cfg, &mut global, &writer);
     save_field(
         "fs",
-        Field::BearerToken,
+        ServerField::BearerToken,
         "coco_do_not_print",
         &mut cfg,
         &mut global,

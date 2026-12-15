@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use agent::worktree::{Refusal, Status};
+use agent::worktree::{WorktreeRefusal, WorktreeStatus};
 use gpui_kit::Context;
 
 use super::{Env, Shell};
@@ -43,7 +43,7 @@ pub(super) type Folder = (PathBuf, Option<PathBuf>);
 
 /// What a read of a folder came to: its state, or none when it is not a
 /// repository; an error when the read did not answer.
-type Read = Result<Result<Option<Status>, Refusal>, crate::bridge::Failed>;
+type Read = Result<Result<Option<WorktreeStatus>, WorktreeRefusal>, crate::bridge::Failed>;
 
 /// Where each folder the sidebar lists stands with git, as last read, and the
 /// reads under way.
@@ -141,7 +141,7 @@ impl GitReads {
             let _turn = gate.acquire().await;
             tokio::task::spawn_blocking(move || agent::worktree::status(&wanted, base.as_deref()))
                 .await
-                .unwrap_or_else(|_| Err(Refusal::Failed("the read stopped".into())))
+                .unwrap_or_else(|_| Err(WorktreeRefusal::Failed("the read stopped".into())))
         });
         cx.spawn(async move |this, cx| {
             let read = read.await;
@@ -177,7 +177,7 @@ impl GitReads {
 
     /// `folder` stands as `status` says (none: it is not a repository, or is
     /// gone). Whether that changed what the sidebar shows.
-    pub(super) fn set(&mut self, folder: &Path, status: Option<Status>) -> bool {
+    pub(super) fn set(&mut self, folder: &Path, status: Option<WorktreeStatus>) -> bool {
         match status {
             Some(status) => {
                 self.states.insert(folder.to_path_buf(), status.clone()) != Some(status)
@@ -315,7 +315,7 @@ impl Shell {
     /// gone). Whether that changed what the sidebar shows; for a scripted
     /// window, which reads nothing, this is how a test gives a folder its
     /// state.
-    pub fn set_git(&mut self, folder: &Path, status: Option<Status>) -> bool {
+    pub fn set_git(&mut self, folder: &Path, status: Option<WorktreeStatus>) -> bool {
         self.git.set(folder, status)
     }
 }
@@ -324,8 +324,8 @@ impl Shell {
 mod tests {
     use super::*;
 
-    fn clean(branch: &str) -> Status {
-        Status {
+    fn clean(branch: &str) -> WorktreeStatus {
+        WorktreeStatus {
             branch: Some(branch.to_string()),
             changed: 0,
             ahead: 0,
@@ -355,7 +355,7 @@ mod tests {
             (false, false)
         );
         assert!(!git.states().contains_key(&two), "not listed");
-        let failed = Ok(Err(Refusal::Failed("slow".into())));
+        let failed = Ok(Err(WorktreeRefusal::Failed("slow".into())));
         assert_eq!(git.landed(&one, failed, &listed), (false, false));
         assert_eq!(git.states().get(&one), Some(&clean("main")));
         assert_eq!(git.landed(&one, Ok(Ok(None)), &[]), (true, false));

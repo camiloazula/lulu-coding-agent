@@ -1000,7 +1000,7 @@ impl Shell {
             let outcome = agent::sessions::delete(memory.as_ref(), &wanted, false).await;
             // The worktree goes with the session; the branch stays.
             let freed = match (&outcome, removal) {
-                (agent::sessions::Outcome::Deleted(_), Some(removal)) => {
+                (agent::sessions::SessionChange::Deleted(_), Some(removal)) => {
                     trees::discard(removal).await
                 }
                 _ => None,
@@ -1393,7 +1393,7 @@ impl Shell {
             }
             let all = outcomes
                 .iter()
-                .all(|outcome| matches!(outcome, agent::sessions::Outcome::Deleted(_)));
+                .all(|outcome| matches!(outcome, agent::sessions::SessionChange::Deleted(_)));
             let trouble = if all {
                 trees::leave_all(Arc::clone(&memory), trees, open).await
             } else {

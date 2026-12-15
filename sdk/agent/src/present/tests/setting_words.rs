@@ -3,17 +3,17 @@
 /// A setting's notices read as the TUI's (§9.9).
 #[test]
 fn a_settings_notices_say_where_the_change_goes() {
-    use super::{for_this_session_only, saved_as_default, Setting};
+    use super::{for_this_session_only, saved_as_default, SessionSetting};
     assert_eq!(
-        for_this_session_only(Setting::Mode, "bypass", "model change"),
+        for_this_session_only(SessionSetting::Mode, "bypass", "model change"),
         "Permission mode is bypass for this session; not saved while waiting for model change"
     );
     assert_eq!(
-        saved_as_default(Setting::Effort, "high", Some("openai")),
+        saved_as_default(SessionSetting::Effort, "high", Some("openai")),
         "Saved as default: effort high for openai"
     );
     assert_eq!(
-        saved_as_default(Setting::Mode, "auto", None),
+        saved_as_default(SessionSetting::Mode, "auto", None),
         "Saved as default: permission mode auto"
     );
     assert_eq!(super::delete_session("3fa2c1"), "Delete session 3fa2c1");

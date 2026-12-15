@@ -32,7 +32,7 @@ pub const REASONING_NOTE: &str = "Thinking turns reasoning on or off; effort is 
 
 /// One row of a choice sheet.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Choice {
+pub struct ChoiceRow {
     /// What choosing it sends: an effort level, or `thinking:on`.
     pub id: String,
     pub label: String,
@@ -43,7 +43,7 @@ pub struct Choice {
     pub locked: Option<&'static str>,
 }
 
-impl Choice {
+impl ChoiceRow {
     fn pick(id: &str, label: &str, chosen: bool, group: &'static str) -> Self {
         Self {
             id: id.to_string(),
@@ -73,28 +73,28 @@ impl Choice {
 
 /// The effort rows: one per `levels`, `current` chosen.
 #[must_use]
-pub fn effort_levels(levels: &[&'static str], current: &str) -> Vec<Choice> {
+pub fn effort_levels(levels: &[&'static str], current: &str) -> Vec<ChoiceRow> {
     levels
         .iter()
-        .map(|level| Choice::pick(level, level, *level == current, EFFORT_GROUP))
+        .map(|level| ChoiceRow::pick(level, level, *level == current, EFFORT_GROUP))
         .collect()
 }
 
 /// The locked effort row, saying why the model has no level to offer.
 #[must_use]
-pub fn effort_locked(reason: EffortUnavailable) -> Choice {
-    Choice::locked("effort", "effort", reason.row(), EFFORT_GROUP)
+pub fn effort_locked(reason: EffortUnavailable) -> ChoiceRow {
+    ChoiceRow::locked("effort", "effort", reason.row(), EFFORT_GROUP)
 }
 
 /// The thinking rows: `on` and `off` where the engine has an independent
 /// switch (`state`, the session's), a locked row saying so where it has none.
 #[must_use]
-pub fn thinking(state: Option<&str>) -> Vec<Choice> {
+pub fn thinking(state: Option<&str>) -> Vec<ChoiceRow> {
     match state {
         Some(state) => ["on", "off"]
             .into_iter()
             .map(|value| {
-                Choice::pick(
+                ChoiceRow::pick(
                     &format!("{THINKING_ID}{value}"),
                     value,
                     value == state,
@@ -102,7 +102,7 @@ pub fn thinking(state: Option<&str>) -> Vec<Choice> {
                 )
             })
             .collect(),
-        None => vec![Choice::locked(
+        None => vec![ChoiceRow::locked(
             "thinking",
             "thinking",
             NO_THINKING_SWITCH,
@@ -119,7 +119,7 @@ pub fn reasoning(
     current: &str,
     unavailable: Option<EffortUnavailable>,
     thinking_state: Option<&str>,
-) -> Vec<Choice> {
+) -> Vec<ChoiceRow> {
     let effort = match unavailable {
         Some(reason) => vec![effort_locked(reason)],
         None => effort_levels(levels, current),

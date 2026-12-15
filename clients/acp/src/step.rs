@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use agent::capabilities_core::ToolIdentity;
-use agent::present::{self, Step};
+use agent::present::{self, StepSource};
 use agent::turn::steps;
 use agent::{Held, ToolLabel};
 use agent_client_protocol::schema::v1::Diff;
@@ -102,8 +102,8 @@ pub(super) fn unstarted(result: &str, held: Option<Held>) -> ToolCallUpdateField
 /// What a step with no diff shows: a failure's rows, else the result's
 /// summary; the user's own `!cmd` shows the rows of what it printed, as the
 /// TUI does.
-fn text_content(step: Step, failed: bool, result: &str) -> ToolCallContent {
-    let rows = if failed || step == Step::Shell {
+fn text_content(step: StepSource, failed: bool, result: &str) -> ToolCallContent {
+    let rows = if failed || step == StepSource::Shell {
         present::output(step, failed, result)
     } else {
         Vec::new()

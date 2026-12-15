@@ -47,9 +47,9 @@ pub(crate) use write::commit_creation;
 /// A change to the config that a re-pointing makes: it runs on the runtime and
 /// the global documents once the keyring has moved the key.
 #[derive(Clone)]
-pub struct Edit(Arc<dyn Fn(&mut Config) + Send + Sync>);
+pub struct ConfigEdit(Arc<dyn Fn(&mut Config) + Send + Sync>);
 
-impl Edit {
+impl ConfigEdit {
     pub fn new(change: impl Fn(&mut Config) + Send + Sync + 'static) -> Self {
         Self(Arc::new(change))
     }
@@ -60,7 +60,7 @@ impl Edit {
     }
 }
 
-impl std::fmt::Debug for Edit {
+impl std::fmt::Debug for ConfigEdit {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("Edit(..)")
     }
@@ -77,7 +77,7 @@ enum Then {
     /// key from `from` to `to`; the edit is saved now, and `from` goes back
     /// when it cannot be.
     Repoint {
-        edit: Edit,
+        edit: ConfigEdit,
         from: KeyAddress,
         to: KeyAddress,
     },
@@ -202,7 +202,7 @@ fn rebind(
 
 /// How a job ended, for the form that started it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Settled {
+pub struct KeyJobEnd {
     pub provider: ProviderName,
     /// The key is saved (and a new provider exists).
     pub saved: bool,
@@ -217,7 +217,7 @@ pub struct Settled {
     pub step_left: bool,
 }
 
-impl Settled {
+impl KeyJobEnd {
     /// A job that ended with `saved` and `created`, and changed no name.
     pub fn new(provider: ProviderName, saved: bool, created: bool) -> Self {
         Self {
@@ -252,7 +252,7 @@ pub enum Next {
 
 #[derive(Debug)]
 pub struct Finished {
-    pub settled: Settled,
+    pub settled: KeyJobEnd,
     pub next: Next,
 }
 
@@ -278,7 +278,12 @@ impl KeyJob {
 
     /// Re-point `provider`, which has a saved key: move the key's recorded
     /// address from `from` to `to`, then make `edit` (the change of address).
-    pub fn repoint(provider: ProviderName, from: KeyAddress, to: KeyAddress, edit: Edit) -> Self {
+    pub fn repoint(
+        provider: ProviderName,
+        from: KeyAddress,
+        to: KeyAddress,
+        edit: ConfigEdit,
+    ) -> Self {
         Self {
             provider,
             op: Op::Rebind {
@@ -356,7 +361,7 @@ impl KeyJob {
                 // Taken back, or not: the words say which.
                 let undone = !matches!(result, Err(_) | Ok(KeyAnswer::Dropped(Dropped::KeyLost)));
                 Finished {
-                    settled: Settled::new(provider, false, false),
+                    settled: KeyJobEnd::new(provider, false, false),
                     next: Next::Refused(if undone { done } else { failed }),
                 }
             }
@@ -388,7 +393,7 @@ impl KeyJob {
         cfg: &mut Arc<Config>,
         global_cfg: &mut Arc<Config>,
         writer: &ConfigWriter,
-    ) -> (Settled, Next) {
+    ) -> (KeyJobEnd, Next) {
         let mut job = self;
         loop {
             let result = job.write().run(store);

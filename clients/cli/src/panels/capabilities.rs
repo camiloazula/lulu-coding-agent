@@ -16,8 +16,8 @@ use std::sync::Arc;
 
 use agent::capability_rows::{
     self, build_rows, cap_id, capability_page_fields, find_capability, slot_id, slot_on,
-    CapabilityNode, GroupState, Row as Node, SettingChange, SettingField, SettingFieldKind,
-    CAPABILITY, SETTING, SLOT, SLOT_DESCRIPTION,
+    CapabilityNode, CapabilityRow as Node, GroupState, SettingChange, SettingField,
+    SettingFieldKind, CAPABILITY, SETTING, SLOT, SLOT_DESCRIPTION,
 };
 use agent::config_writer::ConfigWriter;
 use agent::Config;

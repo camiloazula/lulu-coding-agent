@@ -934,7 +934,7 @@ impl AcpState {
         match event {
             AgentEvent::TurnIdle => Ok(StopReason::EndTurn),
             AgentEvent::Error { source, message } => {
-                Ok(match present::Problem::of_error(*source) {
+                Ok(match present::TurnProblem::of_error(*source) {
                     None => StopReason::Cancelled,
                     // No ACP "failed" stop reason: the TUI's problem block
                     // (§9.10) as visible agent text, then the turn ends with
@@ -1088,7 +1088,7 @@ const AGENT_GONE_CAUSE: &str = "Restart the agent from your editor.";
 /// and no commands: nothing in this process can run a turn again.
 pub(super) fn agent_gone_problem() -> SessionUpdate {
     SessionUpdate::AgentMessageChunk(text_chunk(
-        present::Problem::AgentGone.text(AGENT_GONE_CAUSE, false),
+        present::TurnProblem::AgentGone.text(AGENT_GONE_CAUSE, false),
     ))
 }
 
@@ -1267,7 +1267,7 @@ impl Wire {
                 // The TUI's problem block (§9.10): glyph and title, the
                 // cause, the way forward; no resume on a second strike.
                 Block::Incomplete { ending } => {
-                    let problem = present::Problem::incomplete(&ending);
+                    let problem = present::TurnProblem::incomplete(&ending);
                     last.push(SessionUpdate::AgentMessageChunk(text_chunk(
                         problem.text(&ending.detail(), true),
                     )));

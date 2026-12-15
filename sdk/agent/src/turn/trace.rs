@@ -66,10 +66,10 @@ mod changes;
 mod facts;
 mod lanes;
 mod layout;
-mod log;
 mod nodes;
 mod record;
 mod record_body;
+mod record_parts;
 mod saved;
 mod sent_ledger;
 mod sent_page;
@@ -272,7 +272,7 @@ pub struct ToolFacts {
     /// What ran it: the tool's identity, or your own `!cmd`
     /// ([`steps::present_step`]). An icon is picked from this, never from
     /// the tool's name.
-    pub family: present::Step,
+    pub family: present::StepSource,
     /// The verb and target its tool declares (the node's label).
     pub label: ToolLabel,
     /// The size its result reports (`112 lines`), once it has ended.

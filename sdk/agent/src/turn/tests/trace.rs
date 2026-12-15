@@ -9,7 +9,7 @@ use super::support::{
     ask_bash, done, end_ok, request_end, request_start, start_bash, start_read, stopped,
     text_delta, thinking, wall, Held,
 };
-use crate::input::question::{Choice, Prompt};
+use crate::input::question::{ApprovalChoice, Prompt};
 use crate::turn::trace::{
     CallRef, EdgeKind, Lane, NodeCell, NodeId, NodeKind, NodeStatus, StepRef, TraceEdge, TraceNode,
     TraceTurn, TurnOutcome,
