@@ -117,7 +117,7 @@ pub(super) fn fan_sized(
     cx.update(|cx| {
         let ws = ws.read(cx);
         assert!(ws.conversation.question.is_none(), "answered from the card");
-        assert_eq!(ws.view(), View::Trace, "and still on the trace");
+        assert_eq!(ws.view(), CentreColumn::Trace, "and still on the trace");
     });
     play(cx, handle, &ws, fan_turn_after());
     render(cx, handle);
@@ -359,7 +359,7 @@ pub(super) fn sessions_sized(
         cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn(prompt, cx)));
         play(cx, handle, &ws, beats);
     }
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Trace, cx)));
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(CentreColumn::Trace, cx)));
     render(cx, handle);
     (handle, ws)
 }

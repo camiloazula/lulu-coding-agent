@@ -77,13 +77,13 @@ use crate::theme::{tokens, TextSize};
 
 /// What the centre column shows: the conversation, or its trace.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum View {
+pub enum CentreColumn {
     #[default]
     Chat,
     Trace,
 }
 
-impl View {
+impl CentreColumn {
     /// Its name, in the strip's switch and its tooltip.
     #[must_use]
     pub const fn name(self) -> &'static str {
@@ -142,7 +142,7 @@ struct LaidOutTrace {
 /// The session's Trace view: which view is on, where the plane is, the node
 /// chosen. Everything here goes with the session ([`Self::reset`]).
 pub struct TraceState {
-    view: View,
+    view: CentreColumn,
     zoom: Zoom,
     /// Where the plane is; `None` until it is first drawn, when it opens on
     /// the last turn ([`geometry::opening`]).
@@ -187,7 +187,7 @@ impl TraceState {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            view: View::Chat,
+            view: CentreColumn::Chat,
             zoom: Zoom::Near,
             pan: None,
             following: true,
@@ -207,15 +207,15 @@ impl TraceState {
 
     /// The view that is on.
     #[must_use]
-    pub const fn view(&self) -> View {
+    pub const fn view(&self) -> CentreColumn {
         self.view
     }
 
     /// Put `view` on. Coming to the trace, the plane opens again on the last
     /// turn and follows it, or, with a stop chosen (a step opened from the
     /// conversation), brings that stop into view.
-    pub fn set_view(&mut self, view: View) {
-        if view == View::Trace && self.view != View::Trace {
+    pub fn set_view(&mut self, view: CentreColumn) {
+        if view == CentreColumn::Trace && self.view != CentreColumn::Trace {
             self.pan = None;
             self.following = true;
             self.gestures.let_go();
@@ -230,8 +230,8 @@ impl TraceState {
     /// The other view.
     pub fn toggle(&mut self) {
         self.set_view(match self.view {
-            View::Chat => View::Trace,
-            View::Trace => View::Chat,
+            CentreColumn::Chat => CentreColumn::Trace,
+            CentreColumn::Trace => CentreColumn::Chat,
         });
     }
 
@@ -760,7 +760,7 @@ impl TraceState {
 impl SessionView {
     /// The view the centre column shows.
     #[must_use]
-    pub fn view(&self) -> View {
+    pub fn view(&self) -> CentreColumn {
         self.trace.view()
     }
 
@@ -771,7 +771,7 @@ impl SessionView {
     }
 
     /// Put `view` on in the centre column.
-    pub fn set_view(&mut self, view: View, cx: &mut Context<Self>) {
+    pub fn set_view(&mut self, view: CentreColumn, cx: &mut Context<Self>) {
         if self.trace.view() != view {
             self.trace.set_view(view);
             cx.notify();
@@ -1148,7 +1148,7 @@ impl SessionView {
                 self.escape(window, cx);
             }
             CanvasRung::Leave => {
-                self.set_view(View::Chat, cx);
+                self.set_view(CentreColumn::Chat, cx);
                 self.composer_takes_keyboard(window, cx);
             }
         }

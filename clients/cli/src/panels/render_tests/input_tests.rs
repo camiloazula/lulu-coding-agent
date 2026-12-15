@@ -56,7 +56,7 @@ fn a_new_sessions_chrome_is_the_box_and_a_short_terminal_drops_its_rule_first() 
 fn each_mode_draws_in_its_own_token_and_a_full_context_shows_warn() {
     for theme in [
         Theme::default(),
-        Theme::new(Mode::Light, Depth::TrueColor, DiffPalette::Standard),
+        Theme::new(Background::Light, Depth::TrueColor, DiffPalette::Standard),
     ] {
         with_theme(theme, || {
             let mut app = status_app();
@@ -91,7 +91,7 @@ fn each_mode_draws_in_its_own_token_and_a_full_context_shows_warn() {
 /// apart by their glyphs alone, at every width.
 #[test]
 fn without_colour_each_mode_keeps_its_own_glyph() {
-    let theme = Theme::new(Mode::Dark, Depth::None, DiffPalette::Standard);
+    let theme = Theme::new(Background::Dark, Depth::None, DiffPalette::Standard);
     with_theme(theme, || {
         let mut app = status_app();
         app.session_id = Some("s-1".to_string());
@@ -279,7 +279,7 @@ fn a_multi_line_input_indents_its_continuation_rows() {
 fn a_question_disables_the_input() {
     for theme in [
         Theme::default(),
-        Theme::new(Mode::Light, Depth::TrueColor, DiffPalette::Standard),
+        Theme::new(Background::Light, Depth::TrueColor, DiffPalette::Standard),
     ] {
         with_theme(theme, || {
             let mut app = status_app();
@@ -544,7 +544,7 @@ fn typing_shows_a_shell_command_in_red_and_a_held_chip_in_its_colour() {
 fn the_empty_input_is_a_rounded_box_with_its_placeholder() {
     for theme in [
         Theme::default(),
-        Theme::new(Mode::Light, Depth::TrueColor, DiffPalette::Standard),
+        Theme::new(Background::Light, Depth::TrueColor, DiffPalette::Standard),
     ] {
         with_theme(theme, || {
             let mut app = status_app();

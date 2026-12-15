@@ -31,7 +31,7 @@ fn a_light_reply_picks_the_light_tokens() {
     let theme = detect(&auto(), WITH_COLOUR, |_| Some(LIGHT_REPLY.into()));
     assert_eq!(
         theme,
-        Theme::new(Mode::Light, Depth::TrueColor, DiffPalette::Standard)
+        Theme::new(Background::Light, Depth::TrueColor, DiffPalette::Standard)
     );
     assert_eq!(theme.accent, Color::Rgb(0xB6, 0x3C, 0x0A));
 }
@@ -41,7 +41,7 @@ fn a_dark_reply_picks_the_dark_tokens() {
     let theme = detect(&auto(), WITH_COLOUR, |_| Some(DARK_REPLY.into()));
     assert_eq!(
         theme,
-        Theme::new(Mode::Dark, Depth::TrueColor, DiffPalette::Standard)
+        Theme::new(Background::Dark, Depth::TrueColor, DiffPalette::Standard)
     );
     assert_eq!(theme.accent, Color::Rgb(0xFF, 0x70, 0x33));
 }
@@ -90,8 +90,8 @@ fn without_truecolor_the_256_colour_values_are_used() {
 #[test]
 fn a_set_theme_or_a_pipe_never_queries() {
     for (choice, mode) in [
-        (ThemeChoice::Dark, Mode::Dark),
-        (ThemeChoice::Light, Mode::Light),
+        (ThemeChoice::Dark, Background::Dark),
+        (ThemeChoice::Light, Background::Light),
     ] {
         let ui = UiSettings {
             theme: Some(choice),

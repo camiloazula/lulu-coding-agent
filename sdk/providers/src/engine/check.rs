@@ -105,7 +105,7 @@ pub struct Recorded {
 
 /// The step an exchange belongs to, which decides its fixture name.
 #[derive(Clone, Copy)]
-enum Step {
+enum CheckStage {
     Read,
     Count,
     Overflow,
@@ -149,7 +149,7 @@ pub async fn check_engine(
     let names = Names::new(engine, provider);
     let version = version(engine, &server, local).await;
     let adapter_limits = adapter::limits(engine, &server, model, local).await;
-    names.take(&server, &mut taken, Step::Read, &mut recorded);
+    names.take(&server, &mut taken, CheckStage::Read, &mut recorded);
     let limits = adapter_limits.or_else(|| listed_limits(&recorded, model));
 
     let count = match adapter::count_endpoint(engine, provider) {
@@ -175,7 +175,7 @@ pub async fn check_engine(
             }
         }
     };
-    names.take(&server, &mut taken, Step::Count, &mut recorded);
+    names.take(&server, &mut taken, CheckStage::Count, &mut recorded);
 
     let window = limits.and_then(|limits| limits.window);
     let forwards = gateway::lists_advertised_windows(engine);
@@ -183,7 +183,7 @@ pub async fn check_engine(
         Ok(window) => overflow(&server, provider, model, window).await,
         Err(reason) => OverflowCheck::Skipped(reason),
     };
-    names.take(&server, &mut taken, Step::Overflow, &mut recorded);
+    names.take(&server, &mut taken, CheckStage::Overflow, &mut recorded);
 
     EngineReport {
         endpoint: base_url.to_string(),
@@ -328,10 +328,10 @@ impl Names {
     }
 
     /// The suffix for an exchange of `step`.
-    fn suffix(&self, step: Step) -> &'static str {
+    fn suffix(&self, step: CheckStage) -> &'static str {
         match step {
-            Step::Read => "",
-            Step::Count | Step::Overflow => self.answers,
+            CheckStage::Read => "",
+            CheckStage::Count | CheckStage::Overflow => self.answers,
         }
     }
 
@@ -343,7 +343,7 @@ impl Names {
         &self,
         server: &Server<'_>,
         taken: &mut usize,
-        step: Step,
+        step: CheckStage,
         recorded: &mut Vec<Recorded>,
     ) {
         let exchanges = server.exchanges();
@@ -362,9 +362,9 @@ impl Names {
 /// The fixture file an exchange is saved as, in the names the adapters'
 /// tests use, with `suffix` before the extension; `None` for one not worth
 /// saving.
-fn fixture_name(step: Step, exchange: &Exchange, suffix: &str) -> Option<String> {
+fn fixture_name(step: CheckStage, exchange: &Exchange, suffix: &str) -> Option<String> {
     let stem = match step {
-        Step::Read if exchange.status == 200 => {
+        CheckStage::Read if exchange.status == 200 => {
             let path = exchange.path.split('?').next().unwrap_or_default();
             match path {
                 // Ollama's `/api/show` carries the chat template and the
@@ -379,13 +379,13 @@ fn fixture_name(step: Step, exchange: &Exchange, suffix: &str) -> Option<String>
             }
         }
         // vLLM's and SGLang's chat-form `/tokenize` keeps its own name.
-        Step::Count if exchange.status == 200 && exchange.path == "tokenize" => {
+        CheckStage::Count if exchange.status == 200 && exchange.path == "tokenize" => {
             "tokenize".to_string()
         }
-        Step::Count if exchange.status == 200 => "count".to_string(),
-        Step::Overflow if exchange.status >= 400 => "error-overflow".to_string(),
-        Step::Overflow => "overflow-accepted".to_string(),
-        Step::Read | Step::Count => return None,
+        CheckStage::Count if exchange.status == 200 => "count".to_string(),
+        CheckStage::Overflow if exchange.status >= 400 => "error-overflow".to_string(),
+        CheckStage::Overflow => "overflow-accepted".to_string(),
+        CheckStage::Read | CheckStage::Count => return None,
     };
     let extension = if serde_json::from_str::<Value>(&exchange.body).is_ok() {
         "json"

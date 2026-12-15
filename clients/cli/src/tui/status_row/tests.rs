@@ -283,7 +283,7 @@ fn the_meter_is_a_ring_and_a_figure() {
 /// threshold, 80% of the window, both turn `warn`, in dark and light.
 #[test]
 fn the_meter_is_accent_and_turns_warn_at_80_percent() {
-    use crate::theme::{with_theme, Depth, Mode as ThemeMode, Theme};
+    use crate::theme::{with_theme, Background, Depth, Theme};
     use agent::config::DiffPalette;
     let mut app = test_app(Some("openai:gpt".parse().unwrap()));
     // A realistic window: a tiny one holds back a quarter for the reply,
@@ -291,7 +291,7 @@ fn the_meter_is_accent_and_turns_warn_at_80_percent() {
     app.turn.context_window_tokens = 100_000;
     for theme in [
         Theme::default(),
-        Theme::new(ThemeMode::Light, Depth::TrueColor, DiffPalette::Standard),
+        Theme::new(Background::Light, Depth::TrueColor, DiffPalette::Standard),
     ] {
         with_theme(theme, || {
             app.turn.context_used_tokens = 79_999;

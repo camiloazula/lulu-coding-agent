@@ -49,7 +49,7 @@ async fn wait_after_a_stop_says_the_stop_ended_the_job_and_gives_no_older_result
         &env.inner,
         &first,
         until("go1", "stale-result"),
-        Mode::Model { background: true },
+        BashCaller::Model { background: true },
     )
     .await;
     assert_eq!(data(&old).job, Some(1), "{old:?}");
@@ -64,7 +64,7 @@ async fn wait_after_a_stop_says_the_stop_ended_the_job_and_gives_no_older_result
         &env.inner,
         &second,
         "sleep 300".to_string(),
-        Mode::Model { background: true },
+        BashCaller::Model { background: true },
     )
     .await;
     assert_eq!(data(&live).job, Some(2), "{live:?}");
@@ -324,7 +324,7 @@ async fn the_user_shell_says_it_has_no_jobs_for_what_it_left_running() {
         &env.inner,
         &env.ctx,
         "(sleep 300) > /dev/null 2>&1 & echo $! > bg.pid; echo started".to_string(),
-        Mode::Shell { timeout_secs: 30 },
+        BashCaller::Shell { timeout_secs: 30 },
     )
     .await;
     assert_eq!(data(&out).job, None, "{out:?}");
@@ -350,7 +350,7 @@ async fn the_user_shell_keeps_its_synchronous_kill_with_partial_output() {
         &env.inner,
         &env.ctx,
         "echo before; sleep 30".to_string(),
-        Mode::Shell { timeout_secs: 1 },
+        BashCaller::Shell { timeout_secs: 1 },
     )
     .await;
     assert!(began.elapsed() < Duration::from_secs(10));

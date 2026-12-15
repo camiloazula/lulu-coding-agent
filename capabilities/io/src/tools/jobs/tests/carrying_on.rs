@@ -428,7 +428,7 @@ async fn a_later_run_that_asks_after_the_job_is_interested_in_it() {
         &env.inner,
         &first,
         "sleep 30; echo one".to_string(),
-        Mode::Model { background: false },
+        BashCaller::Model { background: false },
     )
     .await;
     assert_eq!(data(&started).job, Some(1), "{started:?}");
@@ -440,7 +440,7 @@ async fn a_later_run_that_asks_after_the_job_is_interested_in_it() {
         &env.inner,
         &again,
         "sleep 30; echo one".to_string(),
-        Mode::Model { background: false },
+        BashCaller::Model { background: false },
     )
     .await;
     assert!(data(&repeat).again, "{repeat:?}");

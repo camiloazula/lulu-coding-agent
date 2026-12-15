@@ -517,11 +517,12 @@ impl SessionView {
                     },
                 );
                 match step {
-                    plugins::ops::Step::Save(saved) => Ok(Box::new(move |cfg| {
+                    plugins::ops::PluginFormNext::Save(saved) => Ok(Box::new(move |cfg| {
                         saved.changes.iter().for_each(|change| change.apply(cfg));
                     })),
-                    plugins::ops::Step::Refuse(words) => Err(words),
-                    plugins::ops::Step::Open(_) | plugins::ops::Step::Ask(_) => Err(String::new()),
+                    plugins::ops::PluginFormNext::Refuse(words) => Err(words),
+                    plugins::ops::PluginFormNext::Open(_)
+                    | plugins::ops::PluginFormNext::Ask(_) => Err(String::new()),
                 }
             }
             Submenu::Skills => {
@@ -536,12 +537,14 @@ impl SessionView {
                     },
                 );
                 match step {
-                    capability_skills::ops::Step::Save(saved) => Ok(Box::new(move |cfg| {
-                        saved.changes.iter().for_each(|change| change.apply(cfg));
-                    })),
-                    capability_skills::ops::Step::Refuse(words) => Err(words),
-                    capability_skills::ops::Step::Open(_)
-                    | capability_skills::ops::Step::Ask(_) => Err(String::new()),
+                    capability_skills::ops::SkillFormNext::Save(saved) => {
+                        Ok(Box::new(move |cfg| {
+                            saved.changes.iter().for_each(|change| change.apply(cfg));
+                        }))
+                    }
+                    capability_skills::ops::SkillFormNext::Refuse(words) => Err(words),
+                    capability_skills::ops::SkillFormNext::Open(_)
+                    | capability_skills::ops::SkillFormNext::Ask(_) => Err(String::new()),
                 }
             }
         };

@@ -54,7 +54,7 @@ use gpui_kit::{
     Window,
 };
 use lulu_sdk::capabilities::plugins::install::{self, AddReport};
-use lulu_sdk::capabilities::plugins::ops::{self, Command, Place, Removal, Step};
+use lulu_sdk::capabilities::plugins::ops::{self, Command, Place, PluginFormNext, Removal};
 use lulu_sdk::capabilities::plugins::registry::{self, Index};
 use lulu_sdk::capabilities::plugins::sheet::{
     self, AvailableRow, Entry, PillTone, GLOBAL_GROUP, PROJECT_GROUP, REGISTRY_GROUP,
@@ -369,7 +369,7 @@ impl SettingsSheet {
             },
         );
         match step {
-            Step::Ask(removal) => {
+            PluginFormNext::Ask(removal) => {
                 self.plugins.removing = Some(removal);
                 self.confirm_plugin_removal(cx);
             }
@@ -398,10 +398,10 @@ impl SettingsSheet {
     /// Do what the plugins capability says comes next: write and reload, ask
     /// on the plugin's row (opened and brought into view), or say why nothing
     /// was done.
-    fn plugins_follow(&mut self, step: Step, cx: &mut Context<Self>) {
+    fn plugins_follow(&mut self, step: PluginFormNext, cx: &mut Context<Self>) {
         match step {
-            Step::Open(_) => {}
-            Step::Save(saved) => {
+            PluginFormNext::Open(_) => {}
+            PluginFormNext::Save(saved) => {
                 self.backend.saver.with_docs(|cfg, global, writer| {
                     agent::config_writer::apply_config_change(cfg, global, writer, |doc| {
                         for change in &saved.changes {
@@ -414,7 +414,7 @@ impl SettingsSheet {
                 self.status = None;
                 self.saved(Some(saved.words), Vec::new(), cx);
             }
-            Step::Ask(removal) => {
+            PluginFormNext::Ask(removal) => {
                 let found = self.plugins_found(cx);
                 if let Some(row) = found
                     .entries
@@ -427,7 +427,7 @@ impl SettingsSheet {
                 self.plugins.removing = Some(removal);
                 cx.notify();
             }
-            Step::Refuse(words) => self.say(Tone::Err, words, cx),
+            PluginFormNext::Refuse(words) => self.say(Tone::Err, words, cx),
         }
     }
 

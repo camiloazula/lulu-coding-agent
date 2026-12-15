@@ -68,8 +68,8 @@ fn place_with<'a>(
     }
 }
 
-fn saved(step: Step, cfg: &mut Config) -> Saved {
-    let Step::Save(saved) = step else {
+fn saved(step: SkillFormNext, cfg: &mut Config) -> Saved {
+    let SkillFormNext::Save(saved) = step else {
         panic!("expected a save, got {step:?}");
     };
     for change in &saved.changes {
@@ -78,8 +78,8 @@ fn saved(step: Step, cfg: &mut Config) -> Saved {
     saved
 }
 
-fn refused(step: Step) -> String {
-    let Step::Refuse(words) = step else {
+fn refused(step: SkillFormNext) -> String {
+    let SkillFormNext::Refuse(words) = step else {
         panic!("expected a refusal, got {step:?}");
     };
     words
@@ -138,7 +138,7 @@ fn a_project_skill_is_created_pinned_listed_and_removed_with_its_config() {
     assert_eq!(cfg.skills_off(), [switch_key(&entry.skill)].into());
 
     let remove = Command::Remove("review".to_string());
-    let Step::Ask(removal) = run(remove.clone(), &place(&cfg, Profile::Off, &dirs)) else {
+    let SkillFormNext::Ask(removal) = run(remove.clone(), &place(&cfg, Profile::Off, &dirs)) else {
         panic!("a removal asks first");
     };
     assert_eq!(removal.question, remove_question("review"));
@@ -237,7 +237,7 @@ fn a_removal_removes_only_the_skill_it_asked_about() {
         run(new("shadowed"), &place(&cfg, Profile::Off, &dirs)),
         &mut cfg,
     );
-    let Step::Ask(removal) = run(
+    let SkillFormNext::Ask(removal) = run(
         Command::Remove("shadowed".to_string()),
         &place(&cfg, Profile::Off, &dirs),
     ) else {

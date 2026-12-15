@@ -637,8 +637,8 @@ impl SessionView {
     /// the Trace view's plane while the Trace view is shown and the plane has
     /// read the conversation as it is now, the revision and the tick.
     fn page_reads(&mut self) -> (&mut page::PageReads, page::PageSource<'_>) {
-        let plane =
-            (self.view() == super::View::Trace && self.trace.is_current()).then_some(&self.trace);
+        let plane = (self.view() == super::CentreColumn::Trace && self.trace.is_current())
+            .then_some(&self.trace);
         let source = page::PageSource::new(
             &self.conversation,
             plane,
@@ -760,7 +760,7 @@ impl SessionView {
     /// the keys).
     pub fn close_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.close_pane_keeping_focus(cx);
-        if self.view() == super::View::Trace && self.trace_has_keys_to_take() {
+        if self.view() == super::CentreColumn::Trace && self.trace_has_keys_to_take() {
             self.trace_takes_keys(window, cx);
             return;
         }

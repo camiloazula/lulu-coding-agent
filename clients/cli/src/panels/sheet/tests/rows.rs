@@ -210,7 +210,7 @@ fn secret_sheet() -> Sheet {
 }
 
 fn revealed(sheet: &Sheet) -> bool {
-    matches!(&sheet.step, Step::Editing { revealed: true, .. })
+    matches!(&sheet.step, SheetActivity::Editing { revealed: true, .. })
 }
 
 /// `ctrl+r` shows what was typed in a secret field and masks it again on the
@@ -235,7 +235,7 @@ fn ctrl_r_shows_a_secret_field_and_hides_it_again() {
     assert_eq!(hint_words(&sheet).last(), Some(&"hide"));
     // Typing goes on while shown, and the text is the same text.
     type_text(&mut sheet, "2");
-    assert!(matches!(&sheet.step, Step::Editing { field, .. } if field == "sk-12"));
+    assert!(matches!(&sheet.step, SheetActivity::Editing { field, .. } if field == "sk-12"));
     ctrl(&mut sheet, 'r');
     assert!(!revealed(&sheet));
     assert_eq!(hint_words(&sheet).last(), Some(&"show"));
@@ -255,11 +255,11 @@ fn a_reveal_ends_with_its_edit() {
 
     // Cancelled while shown.
     press(&mut sheet, KeyCode::Esc);
-    assert_eq!(sheet.step, Step::List);
+    assert_eq!(sheet.step, SheetActivity::List);
     sheet.set_focus("key");
     press(&mut sheet, KeyCode::Enter);
     assert!(!revealed(&sheet), "after a cancel");
-    assert!(matches!(&sheet.step, Step::Editing { field, .. } if field.is_empty()));
+    assert!(matches!(&sheet.step, SheetActivity::Editing { field, .. } if field.is_empty()));
 
     // Saved while shown.
     type_text(&mut sheet, "hunter2");
@@ -272,9 +272,9 @@ fn a_reveal_ends_with_its_edit() {
     press(&mut sheet, KeyCode::Enter);
     assert!(!revealed(&sheet), "after a save");
     // A stored secret is never read back into the field: nothing to show.
-    assert!(matches!(&sheet.step, Step::Editing { field, .. } if field.is_empty()));
+    assert!(matches!(&sheet.step, SheetActivity::Editing { field, .. } if field.is_empty()));
     ctrl(&mut sheet, 'r');
-    assert!(matches!(&sheet.step, Step::Editing { field, .. } if field.is_empty()));
+    assert!(matches!(&sheet.step, SheetActivity::Editing { field, .. } if field.is_empty()));
 }
 
 /// Only a secret field has the toggle: another field neither shows the key
@@ -290,10 +290,10 @@ fn only_a_secret_field_has_the_reveal_key() {
     );
     ctrl(&mut sheet, 'r');
     assert!(!revealed(&sheet));
-    assert!(matches!(&sheet.step, Step::Editing { field, .. } if field == "plain"));
+    assert!(matches!(&sheet.step, SheetActivity::Editing { field, .. } if field == "plain"));
     press(&mut sheet, KeyCode::Esc);
     ctrl(&mut sheet, 'r');
-    assert_eq!(sheet.step, Step::List);
+    assert_eq!(sheet.step, SheetActivity::List);
     assert!(!hint_words(&sheet).contains(&"show"));
 }
 
@@ -307,9 +307,9 @@ fn a_secret_edit_starts_empty_whatever_the_row_holds() {
         vec![Row::value("key", "Key", Some("stored-secret"), Unset::Secret).secret()],
     );
     press(&mut sheet, KeyCode::Enter);
-    assert!(matches!(&sheet.step, Step::Editing { field, .. } if field.is_empty()));
+    assert!(matches!(&sheet.step, SheetActivity::Editing { field, .. } if field.is_empty()));
     ctrl(&mut sheet, 'r');
-    assert!(matches!(&sheet.step, Step::Editing { field, .. } if field.is_empty()));
+    assert!(matches!(&sheet.step, SheetActivity::Editing { field, .. } if field.is_empty()));
 }
 
 /// The filter is edited around its caret like every field (§6.1): `←` `→`

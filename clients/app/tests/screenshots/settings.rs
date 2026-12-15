@@ -25,7 +25,7 @@ use gpui_kit::{px, size, AppContext as _, Entity, HeadlessAppContext, WindowHand
 use lulu_app::bridge::Bridge;
 use lulu_app::nav_sections::NavSection;
 use lulu_app::settings::Saver;
-use lulu_app::views::settings::{self, Backend, SettingsSheet, Show};
+use lulu_app::views::settings::{self, SettingsBackend, SettingsSheet, Show};
 
 #[path = "settings/esc_and_search.rs"]
 mod esc_and_search;
@@ -96,7 +96,7 @@ pub(crate) fn board_config() -> Config {
 
 /// A window over a saver on `cfg`, writing to a file of `dir`, with no agent
 /// behind it.
-pub(crate) fn backend(cfg: &Config, dir: &Path) -> (Backend, Arc<Saver>) {
+pub(crate) fn backend(cfg: &Config, dir: &Path) -> (SettingsBackend, Arc<Saver>) {
     backend_keeping(cfg, dir, Arc::new(MemoryStore::new()))
 }
 
@@ -105,11 +105,11 @@ pub(crate) fn backend_keeping(
     cfg: &Config,
     dir: &Path,
     store: Arc<dyn agent::credentials::CredentialStore>,
-) -> (Backend, Arc<Saver>) {
+) -> (SettingsBackend, Arc<Saver>) {
     let mut writer = ConfigWriter::new(dir.join("config.yaml"));
     writer.set_credentials(store);
     let saver = Arc::new(Saver::new(cfg.clone(), cfg.clone(), writer));
-    let backend = Backend {
+    let backend = SettingsBackend {
         saver: saver.clone(),
         bridge: Bridge::new().unwrap(),
         op_tx: None,
@@ -124,7 +124,7 @@ pub(crate) fn backend_keeping(
 /// sheet: the window's handle and the sheet.
 pub(crate) fn open_settings(
     cx: &mut HeadlessAppContext,
-    backend: Backend,
+    backend: SettingsBackend,
     show: Show,
 ) -> (WindowHandle<Root>, Entity<SettingsSheet>) {
     cx.update(lulu_app::keymap::bind);
@@ -382,7 +382,7 @@ fn placeholder_of(
 
 /// [`backend`] with the agent's registry behind it, the way the app starts it,
 /// so the capabilities, MCP and Web search pages have what they list.
-pub(crate) fn with_registry(cfg: &Config, dir: &Path) -> (Backend, Arc<Saver>) {
+pub(crate) fn with_registry(cfg: &Config, dir: &Path) -> (SettingsBackend, Arc<Saver>) {
     use agent::capabilities_core::Capability;
     let storage = agent::StorageDirs::at(dir);
     let memory = Arc::new(capability_memory::MemoryCapability::in_storage(&storage));
@@ -413,7 +413,7 @@ impl agent::capabilities_core::Capability for Sample {
 }
 
 /// [`with_registry`] with [`Sample`] among the capabilities.
-fn with_sample_registry(cfg: &Config, dir: &Path) -> (Backend, Arc<Saver>) {
+fn with_sample_registry(cfg: &Config, dir: &Path) -> (SettingsBackend, Arc<Saver>) {
     use agent::capabilities_core::Capability;
     let storage = agent::StorageDirs::at(dir);
     let memory = Arc::new(capability_memory::MemoryCapability::in_storage(&storage));
@@ -429,7 +429,7 @@ fn registry_backend(
     dir: &Path,
     registry: agent::capabilities_core::Registry,
     mcp: Arc<capability_mcp::McpCapability>,
-) -> (Backend, Arc<Saver>) {
+) -> (SettingsBackend, Arc<Saver>) {
     let registry = Arc::new(registry);
     let (mut backend, saver) = backend(cfg, dir);
     backend.integrations = Some(settings::Integrations { registry, mcp });

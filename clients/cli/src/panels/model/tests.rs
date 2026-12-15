@@ -12,7 +12,7 @@ use agent::config::BackendProtocol;
 use agent::credentials::ExposeSecret;
 use agent::model::{Engine, EngineChoice};
 use agent::model_ops::{spawn_models_fetch, spawn_models_fetch_within};
-use agent::present::Frontend;
+use agent::present::ActionWords;
 use std::sync::Mutex;
 
 fn sheet(cfg: &Config) -> ModelSheet {

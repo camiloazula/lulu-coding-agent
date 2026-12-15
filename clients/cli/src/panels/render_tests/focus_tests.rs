@@ -19,7 +19,7 @@ const WIDTH: u16 = 100;
 fn themes() -> [Theme; 2] {
     [
         Theme::default(),
-        Theme::new(Mode::Light, Depth::TrueColor, DiffPalette::Standard),
+        Theme::new(Background::Light, Depth::TrueColor, DiffPalette::Standard),
     ]
 }
 

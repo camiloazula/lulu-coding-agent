@@ -389,7 +389,7 @@ window, that each icon is 14 px wide and high.
   `Detect`, `Describe`, `Recall` and `List` a magnifier; `Fetch` and `Get` a
   globe. A call that declares no verb (an MCP tool, whose label needs its
   arguments) or one this table does not know takes the wrench: a tool is a tool
-  (`scene::Tool::for_verb`; a test pins that every verb of `ToolIdentity`
+  (`scene::Prop::for_verb`; a test pins that every verb of `ToolIdentity`
   has an entry). The Hook scene is the same whatever word the plugin gives
   (`Formatting`). A reply that began and has delivered nothing for 10 s
   (`Phase::Quiet`, from `StreamQuiet`; never from Reading) is the word

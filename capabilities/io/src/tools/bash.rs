@@ -24,7 +24,7 @@ use crate::tools::worktrees;
 
 /// How a `bash` call is run: by the model, or for the user's own `!` shell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Mode {
+pub(crate) enum BashCaller {
     /// The model's call. A command still running after the foreground budget
     /// carries on as the session's job; with `background` the budget is the
     /// short grace, so a fast command or a failure to start still comes back
@@ -47,19 +47,19 @@ pub(crate) async fn run_bash(
     inner: &Arc<Inner>,
     ctx: &CapabilityContext,
     command: String,
-    mode: Mode,
+    mode: BashCaller,
 ) -> ToolResponse<BashData> {
     let timing = inner.timing();
     let limits = match mode {
-        Mode::Model { background: true } => Limits {
+        BashCaller::Model { background: true } => Limits {
             job_after: Some((timing.grace, JobOrigin::Explicit)),
             hard: timing.hard,
         },
-        Mode::Model { background: false } => Limits {
+        BashCaller::Model { background: false } => Limits {
             job_after: Some((timing.soft, JobOrigin::SoftLimit)),
             hard: timing.hard,
         },
-        Mode::Shell { timeout_secs } => Limits {
+        BashCaller::Shell { timeout_secs } => Limits {
             job_after: None,
             hard: shell_limit(timeout_secs),
         },
@@ -68,7 +68,7 @@ pub(crate) async fn run_bash(
     // read the model cannot range or count. The model's call runs as the
     // `find` alone and says so: it lists the paths, and `read` takes the one
     // it needs. The user's own shell runs the line as written.
-    let (command, exec_cat_cut) = match matches!(mode, Mode::Model { .. })
+    let (command, exec_cat_cut) = match matches!(mode, BashCaller::Model { .. })
         .then(|| capabilities_core::shell_read::find_exec_cat(&command))
         .flatten()
     {
@@ -79,12 +79,12 @@ pub(crate) async fn run_bash(
     // not a second run. The user's own shell is never redirected. A command
     // asked to run in the background while a job runs is not started: there
     // is one job, and the model is told which.
-    if matches!(mode, Mode::Model { .. }) {
+    if matches!(mode, BashCaller::Model { .. }) {
         if let Some(job) = JobBoard::of(&ctx.session.state).running() {
             if bash_guard::is_the_jobs(&job.command, &command) {
                 return cut_note(jobs::status_again(ctx, &job), exec_cat_cut);
             }
-            if matches!(mode, Mode::Model { background: true }) {
+            if matches!(mode, BashCaller::Model { background: true }) {
                 return cut_note(background_refused(&job), exec_cat_cut);
             }
         }
@@ -102,14 +102,14 @@ pub(crate) async fn run_bash(
             partial,
             beside,
         }) => {
-            let own_shell = matches!(mode, Mode::Shell { .. });
+            let own_shell = matches!(mode, BashCaller::Shell { .. });
             return cut_note(
                 timed_out(&command, limit, &partial, beside.as_ref(), own_shell),
                 exec_cat_cut,
             );
         }
         Err(SandboxError::SandboxUnavailable(refusal)) => {
-            return sandbox_unavailable(&refusal, matches!(mode, Mode::Shell { .. }))
+            return sandbox_unavailable(&refusal, matches!(mode, BashCaller::Shell { .. }))
         }
         Err(e) => return ToolResponse::error("shell error", e.to_string()),
     };

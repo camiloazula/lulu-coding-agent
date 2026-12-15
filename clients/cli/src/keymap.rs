@@ -444,9 +444,9 @@ impl Keymap {
     ///
     /// Under typed text it shows `ctrl+o expand` with a step to open,
     /// `esc stop` while a `!cmd` runs between turns, and else nothing.
-    pub(crate) fn slot(&self, armed: Option<Armed>, running: bool) -> Option<Slot> {
+    pub(crate) fn slot(&self, armed: Option<Armed>, running: bool) -> Option<StatusHint> {
         if let Some(armed) = armed {
-            return Some(Slot::Armed(armed));
+            return Some(StatusHint::Armed(armed));
         }
         // The command list is the input's keymap with its moves bound.
         if self.context != Context::Input || self.binding(Action::Move).is_some() {
@@ -465,7 +465,7 @@ impl Keymap {
                     .filter_map(|action| self.binding(action)),
             )
             .next()
-            .map(Slot::Key)
+            .map(StatusHint::Key)
     }
 }
 
@@ -481,7 +481,7 @@ pub(crate) enum Armed {
 
 /// What the status row's hint slot shows ([`Keymap::slot`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Slot {
+pub(crate) enum StatusHint {
     /// An armed second press, in bold `accent`, in the SDK's words
     /// (`press esc again to clear`).
     Armed(Armed),
@@ -489,7 +489,7 @@ pub(crate) enum Slot {
     Key(Binding),
 }
 
-impl Slot {
+impl StatusHint {
     /// The slot as the status row draws it.
     pub(crate) fn spans(self) -> Vec<Span<'static>> {
         match self {

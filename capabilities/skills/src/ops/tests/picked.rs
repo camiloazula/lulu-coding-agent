@@ -3,8 +3,8 @@
 use super::*;
 
 /// The folder `change` is the one change of.
-fn folder_change(step: Step) -> (Change, String) {
-    let Step::Save(Saved {
+fn folder_change(step: SkillFormNext) -> (Change, String) {
+    let SkillFormNext::Save(Saved {
         mut changes, words, ..
     }) = step
     else {
@@ -204,7 +204,7 @@ fn a_picked_folder_whose_spelling_names_another_folder_is_refused() {
         let chosen = workspace.path().join(relative);
         let step = pick(&chosen, &place(&cfg, Profile::Agents, &dirs));
         assert!(
-            matches!(step, Step::Refuse(_)),
+            matches!(step, SkillFormNext::Refuse(_)),
             "{relative:?} is no project folder it can be kept as: {step:?}"
         );
     }

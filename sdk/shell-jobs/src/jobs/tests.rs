@@ -6,7 +6,7 @@ use crate::process::{group_alive, own_process_group, process_group_id};
 mod sinks;
 
 /// `script` run by `sh`, as a run.
-fn start(script: &str) -> Run {
+fn start(script: &str) -> ShellProcess {
     let mut command = tokio::process::Command::new("sh");
     command
         .arg("-c")
@@ -18,7 +18,7 @@ fn start(script: &str) -> Run {
     own_process_group(&mut command);
     let child = command.spawn().expect("sh starts");
     let group = process_group_id(&child);
-    Run::spawn(child, group, None)
+    ShellProcess::spawn(child, group, None)
 }
 
 fn text(bytes: &[u8]) -> String {
@@ -349,7 +349,7 @@ async fn a_released_run_stops_watching_its_group_and_finishes_its_sink() {
     own_process_group(&mut command);
     let child = command.spawn().expect("sh starts");
     let group = process_group_id(&child).expect("a group");
-    let run = Run::spawn(
+    let run = ShellProcess::spawn(
         child,
         Some(group),
         Some(Box::new(Finishing(finished.clone()))),

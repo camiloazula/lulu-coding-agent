@@ -602,10 +602,10 @@ fn bg_in(lines: &[Line<'static>], row: &str, text: &str) -> Option<Color> {
 #[test]
 fn the_transcript_matches_the_diffs_mockup() {
     for (mode, diffs) in [
-        (Mode::Dark, DiffPalette::Standard),
-        (Mode::Light, DiffPalette::Standard),
-        (Mode::Dark, DiffPalette::ColourBlindSafe),
-        (Mode::Light, DiffPalette::ColourBlindSafe),
+        (Background::Dark, DiffPalette::Standard),
+        (Background::Light, DiffPalette::Standard),
+        (Background::Dark, DiffPalette::ColourBlindSafe),
+        (Background::Light, DiffPalette::ColourBlindSafe),
     ] {
         let theme = Theme::new(mode, Depth::TrueColor, diffs);
         let case = format!("{mode:?} {diffs:?}");
@@ -680,7 +680,7 @@ fn the_transcript_matches_the_diffs_mockup() {
 /// In 256-colour dark mode diff rows are not tinted; the changed words are.
 #[test]
 fn in_256_colour_dark_only_the_changed_words_are_tinted() {
-    let theme = Theme::new(Mode::Dark, Depth::Ansi256, DiffPalette::Standard);
+    let theme = Theme::new(Background::Dark, Depth::Ansi256, DiffPalette::Standard);
     let (_, lines) = with_theme(theme, diffs_mockup);
     assert_eq!(bg_in(&lines, "39 −", "let"), None);
     assert_eq!(bg_in(&lines, "39 +", "let"), None);

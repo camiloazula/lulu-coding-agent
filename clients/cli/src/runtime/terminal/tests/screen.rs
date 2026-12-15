@@ -70,9 +70,9 @@ fn the_alternate_screen_keeps_the_inline_viewport() {
 }
 
 fn dark_cursor() -> String {
-    use crate::theme::{Depth, Mode, Theme};
+    use crate::theme::{Background, Depth, Theme};
     cursor::set_sequence(&Theme::new(
-        Mode::Dark,
+        Background::Dark,
         Depth::TrueColor,
         agent::config::DiffPalette::Standard,
     ))

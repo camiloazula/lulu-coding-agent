@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
-use capabilities_core::jobs::{JobBoard, JobOrigin, JobReport, Output, Phase, Run, Sink};
+use capabilities_core::jobs::{JobBoard, JobOrigin, JobReport, Output, Phase, ShellProcess, Sink};
 use capabilities_core::process::{own_process_group, process_group_id};
 use capabilities_core::sandbox::Refusal;
 use capabilities_core::RecoverPoisonedLock;
@@ -423,7 +423,7 @@ impl Inner {
     }
 
     /// Start `command` in the session's shell, in the sandbox where there is
-    /// one, and hold it as a [`Run`]: the pipes are read as it goes, and a
+    /// one, and hold it as a [`ShellProcess`]: the pipes are read as it goes, and a
     /// call that lets go of the run kills what it started.
     fn spawn_command(&self, ctx: &CapabilityContext, command: &str) -> SandboxResult<Spawned> {
         let shell = capabilities_core::shell_program();
@@ -516,7 +516,7 @@ impl Inner {
             .clone()
             .map(|progress| Box::new(progress::ProgressSink::new(progress)) as Box<dyn Sink>);
         Ok(Spawned {
-            run: Run::spawn(child, group, sink),
+            run: ShellProcess::spawn(child, group, sink),
             nonce,
             grant_notes,
             sandbox: sandboxed.then(|| crate::sandbox::allowed_words(&settings)),
@@ -739,7 +739,7 @@ fn shell_code(phase: Phase) -> Option<i32> {
 
 /// A started command and what its end needs.
 struct Spawned {
-    run: Run,
+    run: ShellProcess,
     nonce: Option<String>,
     grant_notes: Vec<String>,
     /// What the sandbox the command runs in allows; `None` outside one.

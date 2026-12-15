@@ -54,7 +54,7 @@ pub use shell::{
     ProjectDialog, RowMenus, Rows, Selection, SessionLists, Shell, TopRow,
 };
 pub use ticker::Ticker;
-pub use trace::{TraceState, View};
+pub use trace::{CentreColumn, TraceState};
 pub use transcript::{ScrollerState, TranscriptState};
 
 use std::path::PathBuf;
@@ -725,7 +725,7 @@ impl Render for SessionView {
             centre
                 .child(if replaces {
                     pane::render(self, window, cx, false).into_any_element()
-                } else if self.trace.view() == View::Trace {
+                } else if self.trace.view() == CentreColumn::Trace {
                     trace::render(self, window, cx).into_any_element()
                 } else {
                     transcript::render(self, window, cx).into_any_element()

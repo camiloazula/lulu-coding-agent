@@ -16,7 +16,7 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{px, Entity, HeadlessAppContext, WindowHandle};
 use lulu_app::views::trace::geometry::Zoom;
 use lulu_app::views::trace::CaptionTarget;
-use lulu_app::views::{SessionView, StepKey, View};
+use lulu_app::views::{CentreColumn, SessionView, StepKey};
 use serde_json::json;
 
 use super::boards::{
@@ -355,7 +355,7 @@ fn trace_sized(
     let ws = ws.unwrap();
     cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn(prompt, cx)));
     play(cx, handle, &ws, beats);
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Trace, cx)));
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(CentreColumn::Trace, cx)));
     render(cx, handle);
     (handle, ws)
 }

@@ -99,7 +99,7 @@ struct CellMark {
 }
 
 /// One thing to paint, in order.
-enum Op {
+enum PaintOp {
     /// The ground.
     Ground(Bounds<Pixels>, Hsla),
     /// A shape.
@@ -164,7 +164,7 @@ impl Resting {
     /// by its drift. The cells are built for the size rounded up to [`STEP`],
     /// from the same field the light runs on.
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn scene(&mut self, bounds: Bounds<Pixels>, look: NeuronColours) -> Vec<Op> {
+    fn scene(&mut self, bounds: Bounds<Pixels>, look: NeuronColours) -> Vec<PaintOp> {
         let built = (
             stepped(bounds.size.width.as_f32()),
             stepped(bounds.size.height.as_f32()),
@@ -179,7 +179,7 @@ impl Resting {
             self.layers = Some((look, built, layers));
             self.builds += 1;
         }
-        let mut ops = vec![Op::Ground(bounds, look.ground())];
+        let mut ops = vec![PaintOp::Ground(bounds, look.ground())];
         if let Some((_, _, layers)) = self.layers.as_ref() {
             for (depth, layer) in layers.iter().enumerate() {
                 let [x, y] = self.drift[depth];
@@ -414,7 +414,7 @@ impl Neurons {
     /// for the size rounded up to [`STEP`] and clipped to `bounds`, so a
     /// window being resized builds it again only now and then, and goes on
     /// from the old one's time.
-    fn scene(&mut self, bounds: Bounds<Pixels>, look: NeuronColours) -> Vec<Op> {
+    fn scene(&mut self, bounds: Bounds<Pixels>, look: NeuronColours) -> Vec<PaintOp> {
         let (width, height) = (bounds.size.width.as_f32(), bounds.size.height.as_f32());
         self.shown = (width, height);
         let built = (stepped(width), stepped(height));
@@ -450,7 +450,7 @@ impl Neurons {
             bounds.origin + point(px((middle_x - reach).max(0.)), px(middle_y - up)),
             size(px((2. * reach).min(width)), px(up + FOG_DOWN)),
         );
-        ops.push(Op::Fog(fog, FOG_SOFT, look.fog()));
+        ops.push(PaintOp::Fog(fog, FOG_SOFT, look.fog()));
         ops
     }
 }
@@ -610,19 +610,19 @@ fn at(p: At, by: Point<Pixels>) -> Point<Pixels> {
 }
 
 /// One depth's resting cells, moved by `by`.
-fn paint_layer(ops: &mut Vec<Op>, layer: &CellLayer, by: Point<Pixels>) {
+fn paint_layer(ops: &mut Vec<PaintOp>, layer: &CellLayer, by: Point<Pixels>) {
     for rim in &layer.rim {
-        ops.push(Op::Shape(moved(rim, by), layer.rim_colour));
+        ops.push(PaintOp::Shape(moved(rim, by), layer.rim_colour));
     }
     for body in &layer.body {
-        ops.push(Op::Shape(moved(body, by), layer.body_colour));
+        ops.push(PaintOp::Shape(moved(body, by), layer.body_colour));
     }
     for mark in &layer.marks {
         let centre = at(mark.at, by);
         ops.push(if mark.soft {
-            Op::Glow(centre, mark.radius, mark.colour)
+            PaintOp::Glow(centre, mark.radius, mark.colour)
         } else {
-            Op::Dot(centre, mark.radius, mark.colour)
+            PaintOp::Dot(centre, mark.radius, mark.colour)
         });
     }
 }
@@ -632,7 +632,7 @@ fn paint_layer(ops: &mut Vec<Op>, layer: &CellLayer, by: Point<Pixels>) {
 /// bodies that fired.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn paint_light(
-    ops: &mut Vec<Op>,
+    ops: &mut Vec<PaintOp>,
     field: &NeuronField,
     depth: usize,
     by: Point<Pixels>,
@@ -656,7 +656,7 @@ fn paint_light(
             line.line_to(at(*p, by));
         }
         if let Ok(line) = line.build() {
-            ops.push(Op::Shape(line, look.halo(fibre.heat * hot * glow)));
+            ops.push(PaintOp::Shape(line, look.halo(fibre.heat * hot * glow)));
         }
     }
     let (trail, head) = if look.dark { (0.8, 0.6) } else { (1.2, 0.75) };
@@ -673,26 +673,26 @@ fn paint_light(
                 break;
             }
             let fade = 1. - step as f32 / 9.;
-            ops.push(Op::Dot(
+            ops.push(PaintOp::Dot(
                 at(fibre.point_at(back), by),
                 f32::midpoint(d.bead * 1.7 * fade, 0.4),
                 look.halo(fade * fade * s * glow * trail),
             ));
         }
         let centre = at(fibre.point_at(pulse.at), by);
-        ops.push(Op::Glow(centre, d.halo, look.halo(head * s * glow)));
-        ops.push(Op::Dot(centre, d.bead, look.core(s * 1.2 * glow)));
+        ops.push(PaintOp::Glow(centre, d.halo, look.halo(head * s * glow)));
+        ops.push(PaintOp::Dot(centre, d.bead, look.core(s * 1.2 * glow)));
     }
     let flash = if look.dark { 0.7 } else { 0.85 };
     for spark in field.sparks.iter().filter(|s| s.depth == depth) {
         let centre = at(spark.at, by);
         let s = spark.strength;
-        ops.push(Op::Glow(
+        ops.push(PaintOp::Glow(
             centre,
             d.halo * (0.7 + s),
             look.halo(flash * s * glow),
         ));
-        ops.push(Op::Dot(centre, d.bead * 0.9, look.core(s * glow)));
+        ops.push(PaintOp::Dot(centre, d.bead * 0.9, look.core(s * glow)));
     }
     let (halo, core) = if look.dark { (0.55, 0.85) } else { (0.7, 0.7) };
     for n in field
@@ -701,12 +701,12 @@ fn paint_light(
         .filter(|n| n.depth == depth && n.lit > 0.03)
     {
         let centre = at(n.at, by);
-        ops.push(Op::Glow(
+        ops.push(PaintOp::Glow(
             centre,
             n.radius * 2.4 + d.halo * n.lit,
             look.halo(n.lit * halo * glow),
         ));
-        ops.push(Op::Glow(
+        ops.push(PaintOp::Glow(
             centre,
             n.radius * 0.95,
             look.core(n.lit * core * glow),
@@ -737,19 +737,19 @@ fn soft(window: &mut Window, bounds: Bounds<Pixels>, corner: f32, blur: f32, col
     );
 }
 
-fn paint(op: Op, window: &mut Window) {
+fn paint(op: PaintOp, window: &mut Window) {
     match op {
-        Op::Ground(bounds, colour) => window.paint_quad(gpui_kit::fill(bounds, colour)),
-        Op::Shape(path, colour) => window.paint_path(path, colour),
-        Op::Dot(centre, radius, colour) => {
+        PaintOp::Ground(bounds, colour) => window.paint_quad(gpui_kit::fill(bounds, colour)),
+        PaintOp::Shape(path, colour) => window.paint_path(path, colour),
+        PaintOp::Dot(centre, radius, colour) => {
             window
                 .paint_quad(gpui_kit::fill(round(centre, radius), colour).corner_radii(px(radius)));
         }
-        Op::Glow(centre, radius, colour) => {
+        PaintOp::Glow(centre, radius, colour) => {
             let core = radius * 0.3;
             soft(window, round(centre, core), core, radius * 0.7, colour);
         }
-        Op::Fog(bounds, blur, colour) => {
+        PaintOp::Fog(bounds, blur, colour) => {
             let corner = bounds.size.height.as_f32() / 2.;
             soft(window, bounds, corner, blur, colour);
         }

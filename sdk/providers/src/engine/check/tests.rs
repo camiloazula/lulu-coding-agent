@@ -17,14 +17,14 @@ fn answers_are_named_like_the_fixtures() {
     let name = |step, method, path, status, body| {
         fixture_name(step, &exchange(method, path, status, body), "")
     };
-    let read = |path| name(Step::Read, "GET", path, 200, "{}");
+    let read = |path| name(CheckStage::Read, "GET", path, 200, "{}");
     assert_eq!(read("v1/models").as_deref(), Some("models.json"));
     assert_eq!(read("v1/models?limit=1000").as_deref(), Some("models.json"));
     assert_eq!(read("api/ps").as_deref(), Some("api-ps.json"));
     // `/api/show` is read on every Ollama check but never recorded: its
     // live body holds the template and local paths.
     assert_eq!(
-        name(Step::Read, "POST", "api/show", 200, "{}"),
+        name(CheckStage::Read, "POST", "api/show", 200, "{}"),
         None,
         "a recording must not overwrite the trimmed api-show.json"
     );
@@ -40,21 +40,28 @@ fn answers_are_named_like_the_fixtures() {
         Some("endpoints.json")
     );
     assert_eq!(
-        name(Step::Read, "GET", "", 200, "Ollama is running").as_deref(),
+        name(CheckStage::Read, "GET", "", 200, "Ollama is running").as_deref(),
         Some("root.txt")
     );
-    assert_eq!(name(Step::Read, "GET", "info", 404, ""), None);
+    assert_eq!(name(CheckStage::Read, "GET", "info", 404, ""), None);
     assert_eq!(
-        name(Step::Count, "POST", "tokenize", 200, "{}").as_deref(),
+        name(CheckStage::Count, "POST", "tokenize", 200, "{}").as_deref(),
         Some("tokenize.json")
     );
-    assert_eq!(name(Step::Count, "POST", "tokenize", 500, "{}"), None);
+    assert_eq!(name(CheckStage::Count, "POST", "tokenize", 500, "{}"), None);
     assert_eq!(
-        name(Step::Overflow, "POST", "v1/messages", 400, "{}").as_deref(),
+        name(CheckStage::Overflow, "POST", "v1/messages", 400, "{}").as_deref(),
         Some("error-overflow.json")
     );
     assert_eq!(
-        name(Step::Overflow, "POST", "v1/chat/completions", 200, "{}").as_deref(),
+        name(
+            CheckStage::Overflow,
+            "POST",
+            "v1/chat/completions",
+            200,
+            "{}"
+        )
+        .as_deref(),
         Some("overflow-accepted.json")
     );
 }
@@ -206,32 +213,38 @@ fn anthropic_answers_of_an_openai_shaped_engine_are_named_apart() {
     let suffix = |engine, provider, step| Names::new(engine, provider).suffix(step);
     for engine in [Engine::Vllm, Engine::LlamaCpp] {
         assert_eq!(
-            suffix(engine, BackendProtocol::Anthropic, Step::Count),
+            suffix(engine, BackendProtocol::Anthropic, CheckStage::Count),
             "-anthropic"
         );
-        assert_eq!(suffix(engine, BackendProtocol::OpenAi, Step::Count), "");
+        assert_eq!(
+            suffix(engine, BackendProtocol::OpenAi, CheckStage::Count),
+            ""
+        );
     }
     for engine in [Engine::Omlx, Engine::Anthropic] {
-        assert_eq!(suffix(engine, BackendProtocol::Anthropic, Step::Count), "");
+        assert_eq!(
+            suffix(engine, BackendProtocol::Anthropic, CheckStage::Count),
+            ""
+        );
     }
     for engine in [Engine::LlamaCpp, Engine::Vllm, Engine::OpenRouter] {
         assert_eq!(
-            suffix(engine, BackendProtocol::Anthropic, Step::Read),
+            suffix(engine, BackendProtocol::Anthropic, CheckStage::Read),
             "",
             "{engine:?}"
         );
     }
     assert_eq!(
-        fixture_name(Step::Read, &list, "").as_deref(),
+        fixture_name(CheckStage::Read, &list, "").as_deref(),
         Some("models.json")
     );
     assert_eq!(
-        fixture_name(Step::Count, &count, "-anthropic").as_deref(),
+        fixture_name(CheckStage::Count, &count, "-anthropic").as_deref(),
         Some("count-anthropic.json")
     );
     let refusal = exchange("POST", "v1/messages", 400, "{}");
     assert_eq!(
-        fixture_name(Step::Overflow, &refusal, "-anthropic").as_deref(),
+        fixture_name(CheckStage::Overflow, &refusal, "-anthropic").as_deref(),
         Some("error-overflow-anthropic.json")
     );
 }

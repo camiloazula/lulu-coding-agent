@@ -23,7 +23,7 @@ pub(crate) fn three_hundred_nodes(mut cx: HeadlessAppContext) {
     events.push(answered(150, 2_000, 30, 0, 100));
     events.extend(done(160_000, 3_000));
     cx.update(|cx| ws.update(cx, |ws, cx| ws.apply_events(events, cx)));
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Trace, cx)));
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(CentreColumn::Trace, cx)));
     let nodes = cx.update(|cx| {
         ws.read(cx)
             .conversation
@@ -163,7 +163,7 @@ fn forty_turns(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Entity<Sessi
 /// stderr.
 pub(crate) fn forty_turns_idle(mut cx: HeadlessAppContext) {
     let (handle, ws) = forty_turns(&mut cx);
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Trace, cx)));
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(CentreColumn::Trace, cx)));
     let frame = |cx: &mut HeadlessAppContext| {
         let began = Instant::now();
         cx.update_window(handle.into(), |_, window, cx| window.render_frame(cx))
@@ -209,7 +209,7 @@ pub(crate) fn a_running_turn_after_forty(mut cx: HeadlessAppContext) {
     events.push(request(2));
     cx.update(|cx| ws.update(cx, |ws, cx| ws.apply_events(events, cx)));
     eprintln!("41 turns applied in {:?}", build.elapsed());
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Trace, cx)));
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(CentreColumn::Trace, cx)));
     let nodes = cx.update(|cx| {
         ws.read(cx)
             .conversation
@@ -294,7 +294,7 @@ fn typed_session(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Entity<Ses
         "half a mess",
         "the composer has the keyboard"
     );
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Trace, cx)));
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(CentreColumn::Trace, cx)));
     render(cx, handle);
     (handle, ws)
 }

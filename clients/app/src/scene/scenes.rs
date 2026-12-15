@@ -10,7 +10,7 @@ use super::motion::{
 };
 use super::rig::{put, rig, Body, LayerPaint, Limb, Move, Reach, RigLayer, Rigged, Whole};
 use super::shape::{Seg, Shape};
-use super::{Scene, Tool};
+use super::{Prop, Scene};
 
 const UL: Limb = Limb::UpperLeft;
 const UR: Limb = Limb::UpperRight;
@@ -487,19 +487,19 @@ static FETCH: [Shape; 3] = [
     rect(-52., -99., 104., 14., 0.),
 ];
 
-fn tool_shapes(tool: Tool) -> &'static [Shape] {
+fn tool_shapes(tool: Prop) -> &'static [Shape] {
     match tool {
-        Tool::Search => &SEARCH,
-        Tool::Edit => &EDIT,
-        Tool::Read => &READ,
-        Tool::Run => &RUN,
-        Tool::Fetch => &FETCH,
+        Prop::Search => &SEARCH,
+        Prop::Edit => &EDIT,
+        Prop::Read => &READ,
+        Prop::Run => &RUN,
+        Prop::Fetch => &FETCH,
     }
 }
 
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn calling(p: f32, tool: Tool) -> Vec<RigLayer> {
+fn calling(p: f32, tool: Prop) -> Vec<RigLayer> {
     let lean = kf(
         p,
         &[

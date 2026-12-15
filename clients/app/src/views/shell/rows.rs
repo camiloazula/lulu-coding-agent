@@ -31,7 +31,7 @@ use gpui_kit::{
 
 use super::archiving::{delete_body, deleted_words};
 use super::closing::{in_use_stay, sessions, Ask, Closing};
-use super::row_menu::{Chip, Item, MenuTarget, RowMenu, Step, SWITCH_AFTER_FIRST};
+use super::row_menu::{Chip, Item, MenuKey, MenuTarget, RowMenu, SWITCH_AFTER_FIRST};
 use super::selecting::{Pickable, Picked, Selection};
 use super::trees::{self, Departure, Removal};
 use super::{Shell, Sidebar};
@@ -584,10 +584,10 @@ impl Shell {
                 return;
             }
             let step = match key.key.as_str() {
-                "escape" => Step::Leave,
-                "up" => Step::Up,
-                "down" => Step::Down,
-                "enter" => Step::Choose,
+                "escape" => MenuKey::Leave,
+                "up" => MenuKey::Up,
+                "down" => MenuKey::Down,
+                "enter" => MenuKey::Choose,
                 _ => return,
             };
             let _ = this.update(cx, |shell, cx| shell.menu_key(step, window, cx));
@@ -620,19 +620,19 @@ impl Shell {
         }
     }
 
-    fn menu_key(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {
+    fn menu_key(&mut self, step: MenuKey, window: &mut Window, cx: &mut Context<Self>) {
         match step {
-            Step::Up | Step::Down => {
+            MenuKey::Up | MenuKey::Down => {
                 if self.menus.step(step) {
                     cx.notify();
                 }
             }
-            Step::Choose => {
+            MenuKey::Choose => {
                 if let Some(item) = self.menus.current() {
                     self.choose(item, window, cx);
                 }
             }
-            Step::Leave => self.close_menu(cx),
+            MenuKey::Leave => self.close_menu(cx),
         }
     }
 

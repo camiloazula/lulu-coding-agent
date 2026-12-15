@@ -18,7 +18,7 @@ use std::time::Duration;
 use capabilities_core::RecoverPoisonedLock;
 use config::{BackendProtocol, Config, ProviderName};
 
-use crate::present::{Frontend, Unset, FACT_SEPARATOR};
+use crate::present::{ActionWords, Unset, FACT_SEPARATOR};
 use crate::settings::provider_ops::{strict_tools, ProviderProblem};
 
 pub mod sampling;
@@ -65,7 +65,7 @@ impl ModelListState {
 pub fn provider_problem(
     provider: &ProviderName,
     cfg: &Config,
-    words: Frontend,
+    words: ActionWords,
 ) -> Option<ProviderProblem> {
     if let Err(why) = providers::resolver::protocol_for(provider, cfg) {
         return Some(ProviderProblem::plain(format!("It cannot be used: {why}.")));
@@ -90,7 +90,7 @@ pub fn provider_problem(
 pub fn problem_of(
     provider: &ProviderName,
     cfg: &Config,
-    words: Frontend,
+    words: ActionWords,
     list: Option<&ModelListState>,
 ) -> Option<ProviderProblem> {
     provider_problem(provider, cfg, words)
@@ -103,7 +103,7 @@ pub fn problem_in(
     lists: &[ModelList],
     provider: &ProviderName,
     cfg: &Config,
-    words: Frontend,
+    words: ActionWords,
 ) -> Option<ProviderProblem> {
     let list = lists.iter().find(|list| &list.provider == provider);
     let state = list.map(|list| list.state.lock().recover_poisoned());
@@ -118,7 +118,7 @@ pub struct ModelList {
     pub state: Arc<Mutex<ModelListState>>,
     pub fetch: Option<tokio::task::JoinHandle<()>>,
     /// Whose words the failure of the fetch is written in.
-    pub words: Frontend,
+    pub words: ActionWords,
 }
 
 impl Drop for ModelList {
@@ -132,7 +132,7 @@ impl Drop for ModelList {
 impl ModelList {
     /// Start `provider`'s fetch (it needs a running tokio runtime); a failure
     /// is worded for `words`.
-    pub fn start(provider: ProviderName, cfg: &Config, words: Frontend) -> Self {
+    pub fn start(provider: ProviderName, cfg: &Config, words: ActionWords) -> Self {
         let state = Arc::new(Mutex::new(ModelListState::Loading));
         let fetch = spawn_models_fetch(Arc::clone(&state), &provider, cfg, words);
         Self {
@@ -159,7 +159,7 @@ impl ModelList {
 /// `words` is the frontend's, for the lists it starts; one already there keeps
 /// the words it began with.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn sync_lists(lists: &mut Vec<ModelList>, cfg: &Config, words: Frontend) {
+pub fn sync_lists(lists: &mut Vec<ModelList>, cfg: &Config, words: ActionWords) {
     let names = cfg.provider_names();
     lists.retain(|list| names.contains(&list.provider));
     for name in names {
@@ -198,7 +198,7 @@ pub fn spawn_models_fetch(
     state: Arc<Mutex<ModelListState>>,
     provider: &ProviderName,
     cfg: &Config,
-    words: Frontend,
+    words: ActionWords,
 ) -> Option<tokio::task::JoinHandle<()>> {
     spawn_models_fetch_within(state, provider, cfg, words, MODEL_LIST_TIMEOUT)
 }
@@ -209,7 +209,7 @@ pub fn spawn_models_fetch_within(
     state: Arc<Mutex<ModelListState>>,
     provider: &ProviderName,
     cfg: &Config,
-    words: Frontend,
+    words: ActionWords,
     timeout: Duration,
 ) -> Option<tokio::task::JoinHandle<()>> {
     if providers::resolver::api_key_missing(provider, cfg) {

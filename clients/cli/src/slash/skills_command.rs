@@ -7,7 +7,7 @@
 //! sheet's own flips do.
 
 use agent::AgentOp;
-use capability_skills::ops::{self, Place, Removal, Step};
+use capability_skills::ops::{self, Place, Removal, SkillFormNext};
 use capability_skills::sheet::Change;
 use capability_skills::PluginSkillRoot;
 use tokio::sync::mpsc;
@@ -80,21 +80,21 @@ async fn follow(
     app: &mut App,
     op_tx: &mpsc::Sender<AgentOp>,
     pending_tx: &PendingReplySender,
-    step: Step,
+    step: SkillFormNext,
 ) {
     match step {
-        Step::Open(text) => open(app, &text),
-        Step::Save(saved) => {
+        SkillFormNext::Open(text) => open(app, &text),
+        SkillFormNext::Save(saved) => {
             apply_and_reload(app, op_tx, pending_tx, &saved.changes, saved.words).await;
         }
-        Step::Ask(removal) => {
+        SkillFormNext::Ask(removal) => {
             app.confirmation = Some(crate::app::Confirmation {
                 question: removal.question.clone(),
                 detail: removal.detail.clone(),
                 action: crate::app::question::Confirmed::RemoveSkill(removal),
             });
         }
-        Step::Refuse(words) => error_msg(app, words),
+        SkillFormNext::Refuse(words) => error_msg(app, words),
     }
 }
 

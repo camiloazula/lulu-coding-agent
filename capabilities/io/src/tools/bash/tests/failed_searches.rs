@@ -106,7 +106,7 @@ async fn the_probe_is_no_job_and_moves_nothing() {
                 &inner,
                 &ctx,
                 command.to_string(),
-                Mode::Model { background: false },
+                BashCaller::Model { background: false },
             )
             .await
         }

@@ -286,7 +286,7 @@ async fn an_off_skill_is_in_no_index_command_or_tool() {
 /// skill out of the index and the commands; `on` brings it back.
 #[tokio::test]
 async fn a_switch_written_to_the_config_reaches_the_agent() {
-    use crate::ops::{run, Command, Place, Step};
+    use crate::ops::{run, Command, Place, SkillFormNext};
 
     scratch_home();
     let workspace = tempfile::tempdir().unwrap();
@@ -304,7 +304,7 @@ async fn a_switch_written_to_the_config_reaches_the_agent() {
             workspace_dirs: &dirs,
             plugin_roots: &[],
         };
-        let Step::Save(saved) = run(command, &place) else {
+        let SkillFormNext::Save(saved) = run(command, &place) else {
             panic!("the form saves");
         };
         for change in &saved.changes {
@@ -410,7 +410,7 @@ fn the_folders_setting_round_trips_in_the_config() {
 /// removing take them out again.
 #[tokio::test]
 async fn a_folder_form_written_to_the_config_reaches_the_agent() {
-    use crate::ops::{run, Command, Place, Step};
+    use crate::ops::{run, Command, Place, SkillFormNext};
 
     scratch_home();
     let workspace = tempfile::tempdir().unwrap();
@@ -444,7 +444,7 @@ async fn a_folder_form_written_to_the_config_reaches_the_agent() {
             workspace_dirs: &dirs,
             plugin_roots: &[],
         };
-        let Step::Save(saved) = run(command, &place) else {
+        let SkillFormNext::Save(saved) = run(command, &place) else {
             panic!("the form saves");
         };
         for change in &saved.changes {

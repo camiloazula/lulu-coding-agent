@@ -4,7 +4,7 @@ use super::*;
 
 fn no_color() -> Theme {
     Theme::new(
-        crate::theme::Mode::Dark,
+        crate::theme::Background::Dark,
         crate::theme::Depth::None,
         agent::config::DiffPalette::Standard,
     )

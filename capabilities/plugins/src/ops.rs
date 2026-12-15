@@ -10,7 +10,7 @@
 //! one step.
 //!
 //! [`run`] is the one flow every client goes through: it reads the form
-//! against the session's [`Place`] and says what to do next ([`Step`]): save
+//! against the session's [`Place`] and says what to do next ([`PluginFormNext`]): save
 //! changes and reload, ask before a removal, or say why nothing was done. A
 //! client only draws the question and writes the config its own way.
 
@@ -153,7 +153,7 @@ impl Place<'_> {
 
 /// What a client does next for a `/plugins` form.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Step {
+pub enum PluginFormNext {
     /// Show the list, its filter holding the text.
     Open(String),
     /// Write the changes to the config, reload the agent, then say the words.
@@ -212,24 +212,24 @@ impl Removal {
     /// The question was answered yes: remove the plugin it asked about, if
     /// `place` still lists it by that name in that folder.
     #[must_use]
-    pub fn confirm(&self, place: &Place<'_>) -> Step {
+    pub fn confirm(&self, place: &Place<'_>) -> PluginFormNext {
         let found = place.found();
         let Some(entry) = found
             .iter()
             .find(|entry| entry.name == self.name && entry.dir == self.dir)
         else {
-            return Step::Refuse(format!(
+            return PluginFormNext::Refuse(format!(
                 "Plugin {} changed before it was removed; nothing was removed.",
                 self.name
             ));
         };
         let roots = place.roots();
         if let Err(words) = Self::of(entry, &roots) {
-            return Step::Refuse(words);
+            return PluginFormNext::Refuse(words);
         }
         let skills_before = place.skill_names(place.config);
         if let Err(error) = std::fs::remove_dir_all(&self.dir) {
-            return Step::Refuse(format!("Not removed: {error}."));
+            return PluginFormNext::Refuse(format!("Not removed: {error}."));
         }
         // What a check found was of the folder that is gone.
         crate::check::CheckRecord::forget(&roots.checks_root, &entry.switch_key());
@@ -246,7 +246,7 @@ impl Removal {
             String::new()
         };
         let skills = skills_words(place, skills_before, &changes);
-        Step::Save(Saved {
+        PluginFormNext::Save(Saved {
             words: format!("Removed plugin {}.{kept}{skills}", self.name),
             changes,
         })
@@ -268,16 +268,16 @@ pub fn unknown(name: &str) -> String {
 /// Carry out `command` against `place`: what each form does and says, the same
 /// in every client.
 #[must_use]
-pub fn run(command: Command, place: &Place<'_>) -> Step {
+pub fn run(command: Command, place: &Place<'_>) -> PluginFormNext {
     match command {
-        Command::Open(text) => Step::Open(text),
-        Command::Usage => Step::Refuse(USAGE.to_string()),
-        Command::Reload => Step::Save(reload(place)),
+        Command::Open(text) => PluginFormNext::Open(text),
+        Command::Usage => PluginFormNext::Refuse(USAGE.to_string()),
+        Command::Reload => PluginFormNext::Save(reload(place)),
         Command::Remove(name) => match find(&place.found(), &name) {
-            None => Step::Refuse(unknown(&name)),
+            None => PluginFormNext::Refuse(unknown(&name)),
             Some(found) => match Removal::of(found, &place.roots()) {
-                Ok(removal) => Step::Ask(removal),
-                Err(words) => Step::Refuse(words),
+                Ok(removal) => PluginFormNext::Ask(removal),
+                Err(words) => PluginFormNext::Refuse(words),
             },
         },
         Command::Trust { name, trust: on } => saved(trust(&name, on, place)),
@@ -285,10 +285,10 @@ pub fn run(command: Command, place: &Place<'_>) -> Step {
     }
 }
 
-fn saved(result: Result<Saved, String>) -> Step {
+fn saved(result: Result<Saved, String>) -> PluginFormNext {
     match result {
-        Ok(saved) => Step::Save(saved),
-        Err(words) => Step::Refuse(words),
+        Ok(saved) => PluginFormNext::Save(saved),
+        Err(words) => PluginFormNext::Refuse(words),
     }
 }
 

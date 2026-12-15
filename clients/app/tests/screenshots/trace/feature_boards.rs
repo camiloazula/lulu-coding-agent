@@ -31,7 +31,7 @@ fn settings_session(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Entity<
     );
     cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("and the trace?", cx)));
     play(cx, handle, &ws, updated_turn());
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Trace, cx)));
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(CentreColumn::Trace, cx)));
     render(cx, handle);
     (handle, ws)
 }
@@ -145,7 +145,7 @@ pub(crate) fn tools_added_board(mut cx: HeadlessAppContext, out: &Path, dark: bo
             wait(2_000),
         ],
     );
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Trace, cx)));
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(CentreColumn::Trace, cx)));
     render(&mut cx, handle);
     let added = node_of(
         &mut cx,
@@ -342,7 +342,7 @@ pub(crate) fn a_call_is_one_call_across_turns(mut cx: HeadlessAppContext) {
         render(&mut cx, handle);
         play(&mut cx, handle, &ws, same_ids_after());
     }
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Trace, cx)));
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(CentreColumn::Trace, cx)));
     render(&mut cx, handle);
     let call_in = |cx: &mut HeadlessAppContext, turn: usize, id: &str| {
         cx.update(|cx| {
@@ -376,7 +376,7 @@ pub(crate) fn a_call_is_one_call_across_turns(mut cx: HeadlessAppContext) {
         assert_eq!(one_selection(&mut cx, &ws).node, read);
     }
     // A step opened from the conversation: the first turn's run.
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Chat, cx)));
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(CentreColumn::Chat, cx)));
     render(&mut cx, handle);
     cx.update_window(handle.into(), |_, window, cx| {
         ws.update(cx, |ws, cx| {
@@ -468,7 +468,7 @@ pub(crate) fn recorded_trace_board(mut cx: HeadlessAppContext, out: &Path, dark:
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
     let (handle, ws) = recorded_session(&mut cx, 1440., 1560.);
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Trace, cx)));
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(CentreColumn::Trace, cx)));
     render(&mut cx, handle);
     assert!(
         has(&mut cx, handle, "trace-saved"),

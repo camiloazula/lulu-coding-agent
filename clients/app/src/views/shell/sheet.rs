@@ -31,7 +31,7 @@ use crate::keymap::{self, Act, Do, TextStep};
 use crate::theme::{self, tokens, TextRole, Tokens, Type as _};
 use crate::views::help::HelpSheet;
 use crate::views::popover::{drop_shadow, overlay, PanelAnchor};
-use crate::views::settings::{self, Backend, SettingsSheet, Show};
+use crate::views::settings::{self, SettingsBackend, SettingsSheet, Show};
 use crate::views::sidebar::corner_button;
 
 /// The sheet's widest.
@@ -159,7 +159,7 @@ pub(in crate::views) fn in_main_window(cx: &mut App, then: impl FnOnce(&mut Wind
 /// Open the Settings sheet on `show` over the main window, at once. `None`
 /// when there is no main window.
 pub(in crate::views) fn open_settings(
-    backend: Backend,
+    backend: SettingsBackend,
     show: Show,
     cx: &mut App,
 ) -> Option<Entity<SettingsSheet>> {
@@ -247,7 +247,7 @@ impl Shell {
     /// else the sheet that is up (Help) gives way to a new one.
     pub(in crate::views) fn show_settings(
         &mut self,
-        backend: Backend,
+        backend: SettingsBackend,
         show: &Show,
         window: &mut Window,
         cx: &mut Context<Self>,

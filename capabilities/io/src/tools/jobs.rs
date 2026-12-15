@@ -11,7 +11,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use capabilities_core::jobs::{Finished, JobBoard, JobReport, Output, Phase, Run};
+use capabilities_core::jobs::{Finished, JobBoard, JobReport, Output, Phase, ShellProcess};
 use capabilities_core::{CapabilityContext, MAX_SUMMARY_BYTES};
 
 use crate::response::{BashData, ToolResponse};
@@ -28,10 +28,10 @@ use crate::tools::bash;
 /// large output to a head and a tail, and a line it cuts was shown here all
 /// the same. Dropped with the call, whether it returned or was cancelled, it
 /// lets go, and the run keeps writing to its own record.
-struct Attached<'a>(&'a Run);
+struct Attached<'a>(&'a ShellProcess);
 
 impl<'a> Attached<'a> {
-    fn new(run: &'a Run, board: &JobBoard, ctx: &CapabilityContext) -> Option<Self> {
+    fn new(run: &'a ShellProcess, board: &JobBoard, ctx: &CapabilityContext) -> Option<Self> {
         let progress = ctx.call.progress.clone()?;
         run.attach(Box::new(ProgressSink::new(progress)), board.unseen_cursor());
         Some(Self(run))

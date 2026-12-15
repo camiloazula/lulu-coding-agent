@@ -108,7 +108,7 @@ fn an_approval_is_a_card_with_its_preview_and_three_choices() {
 fn the_approval_card_draws_from_its_tokens() {
     for theme in [
         Theme::default(),
-        Theme::new(Mode::Light, Depth::TrueColor, DiffPalette::Standard),
+        Theme::new(Background::Light, Depth::TrueColor, DiffPalette::Standard),
     ] {
         with_theme(theme, || {
             let mut app = asking(run_tests());

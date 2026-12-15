@@ -222,7 +222,7 @@ fn prompt_session(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Entity<Se
         cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn(prompt, cx)));
         play(cx, handle, &ws, beats);
     }
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Trace, cx)));
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(CentreColumn::Trace, cx)));
     render(cx, handle);
     (handle, ws)
 }

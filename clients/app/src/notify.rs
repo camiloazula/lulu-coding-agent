@@ -1,7 +1,7 @@
 //! Notifications (`app.md` §6, §13): a question waiting, or a turn finished,
 //! in a session that is not in front.
 //!
-//! What is said ([`Notice`]) is separate from where it is shown. With the
+//! What is said ([`Notification`]) is separate from where it is shown. With the
 //! window in front it is a card in the window (the Approval board); with the
 //! window behind, the system's notification centre; either way the same three
 //! answers come back ([`Action`]), and the window decides what they do:
@@ -75,7 +75,7 @@ pub enum NoticeReason {
 
 /// One notification.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Notice {
+pub struct Notification {
     /// Which open session it is about (`views::Shell` numbers them; the
     /// number stays with a session as the others come and go).
     pub session: u64,
@@ -86,7 +86,7 @@ pub struct Notice {
     pub body: String,
 }
 
-impl Notice {
+impl Notification {
     /// Its identity: a newer one with the same tag replaces it.
     #[must_use]
     pub fn tag(&self) -> String {
@@ -175,7 +175,7 @@ pub fn asks(prompt: &Prompt) -> String {
 /// Where a notification is shown.
 pub trait Poster {
     /// Show `notice`.
-    fn post(&mut self, notice: &Notice, cx: &mut App);
+    fn post(&mut self, notice: &Notification, cx: &mut App);
     /// Take back the one tagged `tag`, if it is still up.
     fn dismiss(&mut self, tag: &str, cx: &mut App);
     /// The dock icon's badge: how many sessions wait on you (none: no badge).
@@ -192,7 +192,7 @@ pub trait Poster {
 pub struct System;
 
 impl Poster for System {
-    fn post(&mut self, notice: &Notice, cx: &mut App) {
+    fn post(&mut self, notice: &Notification, cx: &mut App) {
         cx.show_system_notification(gpui_kit::SystemNotification {
             tag: SharedString::from(notice.tag()),
             title: SharedString::from(notice.title.clone()),
@@ -249,9 +249,9 @@ fn set_dock_badge(_count: usize) {}
 #[derive(Debug, Default)]
 pub struct Record {
     /// Every notification posted and not taken back, in order.
-    pub up: Vec<Notice>,
+    pub up: Vec<Notification>,
     /// Every notification ever posted.
-    pub posted: Vec<Notice>,
+    pub posted: Vec<Notification>,
     /// The badge as last set.
     pub badge: usize,
     /// How many times the sound was asked for.
@@ -263,7 +263,7 @@ pub struct Record {
 pub struct Recorder(pub Rc<RefCell<Record>>);
 
 impl Poster for Recorder {
-    fn post(&mut self, notice: &Notice, _cx: &mut App) {
+    fn post(&mut self, notice: &Notification, _cx: &mut App) {
         let mut record = self.0.borrow_mut();
         record.up.retain(|up| up.tag() != notice.tag());
         record.up.push(notice.clone());
@@ -329,7 +329,7 @@ mod tests {
 
     #[test]
     fn a_question_offers_the_answers_and_a_finished_turn_only_the_way_there() {
-        let question = Notice {
+        let question = Notification {
             session: 1,
             kind: NoticeReason::Question { approval_id: 3 },
             title: "coco · Refactor".to_string(),
@@ -339,7 +339,7 @@ mod tests {
             question.actions(),
             [Action::AllowOnce, Action::Deny, Action::Open]
         );
-        let done = Notice {
+        let done = Notification {
             kind: NoticeReason::Finished,
             ..question
         };

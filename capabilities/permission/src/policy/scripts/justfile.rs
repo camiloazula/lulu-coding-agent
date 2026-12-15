@@ -21,7 +21,7 @@ use milo_guards::shell::{Shell, UnitExplanation};
 use milo_guards::Paths;
 
 use super::{
-    find_up, known, place, program_key, quote, read, unknown_value, Run, Script, Text,
+    find_up, known, place, program_key, quote, read, unknown_value, RunnerTarget, ScriptLine, Text,
     UNKNOWN_VALUE,
 };
 
@@ -152,7 +152,11 @@ struct Line {
 }
 
 /// What `unit` runs from a justfile: `None` when it is not `just`.
-pub(super) fn runs(unit: &UnitExplanation, folder: &Path, paths: &Paths) -> Option<Vec<Run>> {
+pub(super) fn runs(
+    unit: &UnitExplanation,
+    folder: &Path,
+    paths: &Paths,
+) -> Option<Vec<RunnerTarget>> {
     if unit.key.as_deref().map(program_key).as_deref() != Some("just") {
         return None;
     }
@@ -225,7 +229,7 @@ struct Context<'a> {
     overrides: HashMap<String, Value>,
 }
 
-fn recipes_run(line: &Line, folder: &Path, paths: &Paths) -> Option<Vec<Run>> {
+fn recipes_run(line: &Line, folder: &Path, paths: &Paths) -> Option<Vec<RunnerTarget>> {
     let path = match &line.file {
         Some(file) => place(file, folder, paths)?,
         None => find_up(folder, &NAMES)?,
@@ -280,7 +284,7 @@ fn recipes_run(line: &Line, folder: &Path, paths: &Paths) -> Option<Vec<Run>> {
     };
     let mut out = Vec::new();
     if let Some(command) = &line.command {
-        out.push(Run::Script(Script {
+        out.push(RunnerTarget::Script(ScriptLine {
             label: "the command".to_string(),
             line: command.clone(),
             shell,
@@ -383,7 +387,7 @@ fn visit(
     recipe: &Recipe,
     values: &HashMap<String, Value>,
     seen: &mut HashSet<String>,
-    out: &mut Vec<Run>,
+    out: &mut Vec<RunnerTarget>,
 ) {
     if !seen.insert(recipe.name.clone()) {
         return;
@@ -399,7 +403,11 @@ fn visit(
 }
 
 /// The scripts `recipe`'s body runs.
-fn lines_of(context: &Context<'_>, recipe: &Recipe, values: &HashMap<String, Value>) -> Vec<Run> {
+fn lines_of(
+    context: &Context<'_>,
+    recipe: &Recipe,
+    values: &HashMap<String, Value>,
+) -> Vec<RunnerTarget> {
     let value = |name: &str| -> Value {
         values
             .get(name)
@@ -449,7 +457,7 @@ fn lines_of(context: &Context<'_>, recipe: &Recipe, values: &HashMap<String, Val
     if let Some((program, script)) = interpreter {
         let text = script.join("\n");
         let script = if let Some(shell) = Shell::for_program(&program) {
-            Script {
+            ScriptLine {
                 label,
                 line: interpolate(&text, &value, shell),
                 shell,
@@ -467,14 +475,14 @@ fn lines_of(context: &Context<'_>, recipe: &Recipe, values: &HashMap<String, Val
                 return Vec::new();
             };
             let code = interpolate(&text, &value, Shell::Cmd);
-            Script {
+            ScriptLine {
                 label,
                 line: format!("{key} {flag} {}", quote(&code, Shell::Posix)),
                 shell: Shell::Posix,
                 cwd,
             }
         };
-        return vec![Run::Script(script)];
+        return vec![RunnerTarget::Script(script)];
     }
     let mut out = Vec::new();
     let mut joined = String::new();
@@ -493,7 +501,7 @@ fn lines_of(context: &Context<'_>, recipe: &Recipe, values: &HashMap<String, Val
                 .unwrap_or(text);
         }
         if !text.trim().is_empty() {
-            out.push(Run::Script(Script {
+            out.push(RunnerTarget::Script(ScriptLine {
                 label: label.clone(),
                 line: interpolate(text, &value, context.shell),
                 shell: context.shell,
@@ -631,7 +639,7 @@ fn first_string(text: &str) -> Option<String> {
 
 /// The justfile at `path` and its imports. `Ok(None)` when it is not there
 /// or not text; `Err` with a finding when one is too large to read.
-fn load(path: &Path, paths: &Paths) -> Result<Option<Justfile>, Run> {
+fn load(path: &Path, paths: &Paths) -> Result<Option<Justfile>, RunnerTarget> {
     let mut main = match read(path) {
         Text::Read(text) => parse(&text),
         Text::TooLarge => return Err(too_large(path)),
@@ -683,8 +691,8 @@ fn canonical(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-fn too_large(path: &Path) -> Run {
-    Run::Unknown {
+fn too_large(path: &Path) -> RunnerTarget {
+    RunnerTarget::Unknown {
         reason: "runs a recipe from a justfile too large to read".to_string(),
         target: Some(path.display().to_string()),
     }

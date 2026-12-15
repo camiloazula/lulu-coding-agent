@@ -15,7 +15,7 @@ use agent::capabilities_core::SecretEnv;
 use agent::config_writer::ConfigWriter;
 use agent::server_keys::{KeyBook, KeyRow};
 use agent::Config;
-use lulu_sdk::capabilities::plugins::ops::{self, Command, Place, Step};
+use lulu_sdk::capabilities::plugins::ops::{self, Command, Place, PluginFormNext};
 use lulu_sdk::capabilities::plugins::sheet::{self, Entry};
 
 use super::sheet::{Row, Scope, Sheet, SheetEvent, SheetOwner};
@@ -121,13 +121,13 @@ impl PluginsSheet {
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn follow(
         &mut self,
-        step: Step,
+        step: PluginFormNext,
         cfg: &mut Arc<Config>,
         global_cfg: &mut Arc<Config>,
         writer: &ConfigWriter,
     ) -> PanelAction {
         match step {
-            Step::Save(saved) => {
+            PluginFormNext::Save(saved) => {
                 agent::config_writer::apply_config_change(cfg, global_cfg, writer, |c| {
                     for change in &saved.changes {
                         change.apply(c);
@@ -137,12 +137,12 @@ impl PluginsSheet {
                 PanelAction::PluginsRefresh(saved.words)
             }
             // The sheet asked before it got here (`ctrl+d`'s question).
-            Step::Ask(removal) => {
+            PluginFormNext::Ask(removal) => {
                 let step = removal.confirm(&self.place(cfg));
                 self.follow(step, cfg, global_cfg, writer)
             }
-            Step::Refuse(words) => PanelAction::Message(words),
-            Step::Open(_) => PanelAction::None,
+            PluginFormNext::Refuse(words) => PanelAction::Message(words),
+            PluginFormNext::Open(_) => PanelAction::None,
         }
     }
 

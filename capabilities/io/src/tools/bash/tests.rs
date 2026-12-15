@@ -107,7 +107,7 @@ async fn hint_of(inner: &Arc<Inner>, ctx: &CapabilityContext, command: &str) -> 
         inner,
         ctx,
         command.to_string(),
-        Mode::Model { background: false },
+        BashCaller::Model { background: false },
     )
     .await;
     out.data
@@ -169,7 +169,7 @@ async fn a_search_through_other_checkouts_says_so_each_time() {
                 &inner,
                 &ctx,
                 command.to_string(),
-                Mode::Model { background: false },
+                BashCaller::Model { background: false },
             )
             .await;
             out.data
@@ -203,7 +203,7 @@ async fn ran(command: &str) -> ToolResponse<BashData> {
         &inner,
         &ctx,
         command.to_string(),
-        Mode::Model { background: false },
+        BashCaller::Model { background: false },
     )
     .await
 }
@@ -317,7 +317,7 @@ async fn a_search_that_lists_the_ignored_target_folder_is_said() {
         &inner,
         &ctx,
         "find . -name '*.rs'".to_string(),
-        Mode::Model { background: false },
+        BashCaller::Model { background: false },
     )
     .await;
     let data = out.data.expect("ran");
@@ -340,7 +340,7 @@ async fn find_exec_cat_lists_the_paths_and_says_so() {
         &inner,
         &ctx,
         r"find . -name 'guard.rs' -exec cat {} \;".to_string(),
-        Mode::Model { background: false },
+        BashCaller::Model { background: false },
     )
     .await;
     let data = out.data.expect("ran");
@@ -410,7 +410,7 @@ async fn the_users_shell_runs_find_exec_cat_as_written() {
         &inner,
         &ctx,
         r"find . -name 'guard.rs' -exec cat {} \;".to_string(),
-        Mode::Shell { timeout_secs: 30 },
+        BashCaller::Shell { timeout_secs: 30 },
     )
     .await;
     let data = out.data.expect("ran");

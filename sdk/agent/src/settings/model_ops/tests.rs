@@ -7,20 +7,20 @@ fn the_config_alone_says_when_a_provider_cannot_work() {
     let mut cfg = Config::default();
     let anthropic = ProviderName::anthropic();
     assert_eq!(
-        provider_problem(&anthropic, &cfg, Frontend::App),
-        Some(ProviderProblem::plain(Frontend::App.no_api_key())),
+        provider_problem(&anthropic, &cfg, ActionWords::App),
+        Some(ProviderProblem::plain(ActionWords::App.no_api_key())),
         "the official cloud with no key"
     );
     cfg.providers.entry(anthropic.clone()).or_default().base_url =
         Some("http://127.0.0.1:9".to_string());
     assert_eq!(
-        provider_problem(&anthropic, &cfg, Frontend::App),
+        provider_problem(&anthropic, &cfg, ActionWords::App),
         None,
         "an address of its own may be keyless: its server says"
     );
     let ghost = ProviderName::new("ghost").unwrap();
     assert!(
-        provider_problem(&ghost, &cfg, Frontend::App)
+        provider_problem(&ghost, &cfg, ActionWords::App)
             .is_some_and(|why| why.summary.starts_with("It cannot be used: ")),
         "no protocol to speak"
     );
@@ -34,26 +34,29 @@ fn a_provider_does_not_work_by_its_config_or_by_its_list() {
         provider: name.clone(),
         state: Arc::new(Mutex::new(down)),
         fetch: None,
-        words: Frontend::App,
+        words: ActionWords::App,
     }];
     assert_eq!(
-        problem_in(&lists, &name, &cfg, Frontend::App),
+        problem_in(&lists, &name, &cfg, ActionWords::App),
         Some(ProviderProblem::plain("Not reachable at 127.0.0.1:9")),
         "the list says"
     );
     assert_eq!(
-        problem_in(&[], &name, &cfg, Frontend::App),
+        problem_in(&[], &name, &cfg, ActionWords::App),
         None,
         "never asked"
     );
     let loaded = ModelListState::Loaded(Vec::new());
-    assert_eq!(problem_of(&name, &cfg, Frontend::App, Some(&loaded)), None);
+    assert_eq!(
+        problem_of(&name, &cfg, ActionWords::App, Some(&loaded)),
+        None
+    );
     // The config's reason comes before the list's.
     let ghost = ProviderName::new("ghost").unwrap();
     let said = problem_of(
         &ghost,
         &cfg,
-        Frontend::App,
+        ActionWords::App,
         Some(&ModelListState::Error(ProviderProblem::plain("late"))),
     )
     .expect("a ghost cannot be used");
@@ -100,7 +103,7 @@ async fn a_server_that_is_down_is_a_short_line_with_the_raw_words_behind_it() {
         Arc::clone(&state),
         &name,
         &cfg,
-        Frontend::App,
+        ActionWords::App,
         Duration::from_secs(10),
     )
     .expect("a key is configured, so the fetch starts")
@@ -130,7 +133,7 @@ async fn the_password_of_an_address_shows_in_neither_the_summary_nor_the_details
         Arc::clone(&state),
         &name,
         &cfg,
-        Frontend::App,
+        ActionWords::App,
         Duration::from_secs(10),
     )
     .unwrap()
@@ -166,7 +169,7 @@ async fn a_server_that_never_answers_is_a_timeout_with_nothing_behind_it() {
         Arc::clone(&state),
         &name,
         &cfg,
-        Frontend::App,
+        ActionWords::App,
         Duration::from_millis(120),
     )
     .unwrap()
@@ -191,12 +194,12 @@ fn a_provider_with_no_key_never_starts_its_fetch_and_says_why() {
         Arc::clone(&state),
         &ProviderName::anthropic(),
         &cfg,
-        Frontend::App,
+        ActionWords::App,
         Duration::from_secs(1),
     )
     .is_none());
     assert_eq!(
         *state.lock().unwrap(),
-        ModelListState::Error(ProviderProblem::plain(Frontend::App.no_api_key()))
+        ModelListState::Error(ProviderProblem::plain(ActionWords::App.no_api_key()))
     );
 }

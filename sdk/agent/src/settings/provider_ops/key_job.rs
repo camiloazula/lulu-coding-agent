@@ -32,7 +32,7 @@ use crate::credentials::{
 use config::schema::ProviderConfig;
 use config::{Config, ProviderName};
 
-use crate::present::Frontend;
+use crate::present::ActionWords;
 use crate::settings::config_writer::ConfigWriter;
 
 mod removal;
@@ -89,7 +89,7 @@ enum Then {
     Renamed { from: ProviderName },
     /// A provider with a saved key is deleted: the keyring has removed the
     /// entry; the section is written out now.
-    Delete(Frontend),
+    Delete(ActionWords),
     /// A step that must be taken back: the keyring is put as it was, then the
     /// first words are said, or the second when that fails too.
     Undo(String, String),
@@ -97,7 +97,7 @@ enum Then {
 
 /// What the keyring half does.
 #[derive(Debug, Clone)]
-enum Op {
+enum KeyringAction {
     /// Write the key with its address, or (`None`) take the entry out.
     Write(Option<BoundKey>),
     /// Rewrite the entry for another address: the saved key moves with the
@@ -145,14 +145,14 @@ pub enum KeyAnswer {
 #[derive(Debug)]
 pub struct KeyJob {
     provider: ProviderName,
-    op: Op,
+    op: KeyringAction,
     then: Then,
 }
 
 /// The keyring half of a [`KeyJob`]: owned, so a thread can take it.
 pub struct KeyWrite {
     provider: ProviderName,
-    op: Op,
+    op: KeyringAction,
 }
 
 impl KeyWrite {
@@ -160,23 +160,25 @@ impl KeyWrite {
     /// whatever else the job is. Blocking: never on the event loop.
     pub fn run(&self, store: &dyn CredentialStore) -> Result<KeyAnswer, CredentialError> {
         match &self.op {
-            Op::Write(key) => {
+            KeyringAction::Write(key) => {
                 write_provider_key(store, &self.provider, key.as_ref()).map(|()| KeyAnswer::Done)
             }
-            Op::Rebind { from, to } => {
+            KeyringAction::Rebind { from, to } => {
                 rebind(store, &self.provider, from, to).map(|()| KeyAnswer::Done)
             }
-            Op::Copy { new, held } => Ok(rename::copy_entry(
+            KeyringAction::Copy { new, held } => Ok(rename::copy_entry(
                 store,
                 &self.provider,
                 new,
                 held.as_ref(),
             )),
-            Op::Drop { drop, keep, key } => Ok(KeyAnswer::Dropped(rename::drop_entry_guarded(
-                store, drop, keep, key,
-            ))),
-            Op::Remove => removal::remove_entry(store, &self.provider),
-            Op::Put(raw) => removal::put_back(store, &self.provider, raw).map(|()| KeyAnswer::Done),
+            KeyringAction::Drop { drop, keep, key } => Ok(KeyAnswer::Dropped(
+                rename::drop_entry_guarded(store, drop, keep, key),
+            )),
+            KeyringAction::Remove => removal::remove_entry(store, &self.provider),
+            KeyringAction::Put(raw) => {
+                removal::put_back(store, &self.provider, raw).map(|()| KeyAnswer::Done)
+            }
         }
     }
 }
@@ -262,7 +264,7 @@ impl KeyJob {
     pub fn record(provider: ProviderName, key: BoundKey) -> Self {
         Self {
             provider,
-            op: Op::Write(Some(key)),
+            op: KeyringAction::Write(Some(key)),
             then: Then::Record,
         }
     }
@@ -271,7 +273,7 @@ impl KeyJob {
     pub fn create(provider: ProviderName, section: ProviderConfig, key: BoundKey) -> Self {
         Self {
             provider,
-            op: Op::Write(Some(key)),
+            op: KeyringAction::Write(Some(key)),
             then: Then::Create(Box::new(section)),
         }
     }
@@ -286,7 +288,7 @@ impl KeyJob {
     ) -> Self {
         Self {
             provider,
-            op: Op::Rebind {
+            op: KeyringAction::Rebind {
                 from: from.clone(),
                 to: to.clone(),
             },
@@ -301,7 +303,7 @@ impl KeyJob {
     pub fn rename(old: ProviderName, new: ProviderName, held: Option<SecretString>) -> Self {
         Self {
             provider: old,
-            op: Op::Copy {
+            op: KeyringAction::Copy {
                 new: new.clone(),
                 held,
             },
@@ -311,10 +313,10 @@ impl KeyJob {
 
     /// Delete `provider`, which has a saved key: remove its entry, then its
     /// section.
-    pub fn remove(provider: ProviderName, words: Frontend) -> Self {
+    pub fn remove(provider: ProviderName, words: ActionWords) -> Self {
         Self {
             provider,
-            op: Op::Remove,
+            op: KeyringAction::Remove,
             then: Then::Delete(words),
         }
     }

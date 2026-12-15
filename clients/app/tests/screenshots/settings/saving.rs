@@ -227,7 +227,7 @@ pub(crate) fn the_other_sections(mut cx: HeadlessAppContext, out: &Path, dark: b
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
     use agent::model_ops::{ModelList, ModelListState};
-    use agent::present::Frontend;
+    use agent::present::ActionWords;
     let dir = tempfile::tempdir().unwrap();
     let (backend, saver) = with_registry(&whole_config(), dir.path());
     saver.with_docs(|cfg, global, writer| {
@@ -250,7 +250,7 @@ pub(crate) fn the_other_sections(mut cx: HeadlessAppContext, out: &Path, dark: b
                         ])
                     })),
                     fetch: None,
-                    words: Frontend::App,
+                    words: ActionWords::App,
                 })
                 .collect();
             settings.set_model_lists(lists, cx);

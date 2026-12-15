@@ -326,19 +326,24 @@ fn output_within(
 /// A link or another kind of entry is inside, the folder is too large, or a
 /// copy failed; in words to show.
 pub fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
-    let mut budget = Budget {
+    let mut budget = CopyLimits {
         entries: MAX_HASHED_ENTRIES,
         bytes: MAX_HASHED_BYTES,
     };
     copy_dir(from, to, Path::new(""), &mut budget)
 }
 
-struct Budget {
+struct CopyLimits {
     entries: usize,
     bytes: u64,
 }
 
-fn copy_dir(from: &Path, to: &Path, relative: &Path, budget: &mut Budget) -> Result<(), String> {
+fn copy_dir(
+    from: &Path,
+    to: &Path,
+    relative: &Path,
+    budget: &mut CopyLimits,
+) -> Result<(), String> {
     std::fs::create_dir(to).map_err(|error| format!("cannot create {}: {error}", to.display()))?;
     let mut names: Vec<_> = std::fs::read_dir(from)
         .map_err(|error| format!("cannot read {}: {error}", from.display()))?

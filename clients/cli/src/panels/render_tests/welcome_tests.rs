@@ -30,13 +30,13 @@ fn every_row(buffer: &Buffer) -> Vec<String> {
 }
 
 fn no_color_theme() -> Theme {
-    Theme::new(Mode::Dark, Depth::None, DiffPalette::Standard)
+    Theme::new(Background::Dark, Depth::None, DiffPalette::Standard)
 }
 
 fn dark_and_light() -> [Theme; 2] {
     [
         Theme::default(),
-        Theme::new(Mode::Light, Depth::TrueColor, DiffPalette::Standard),
+        Theme::new(Background::Light, Depth::TrueColor, DiffPalette::Standard),
     ]
 }
 

@@ -604,7 +604,7 @@ pub enum AsyncStart {
     Failed(Reason),
 }
 
-struct Slot {
+struct RunningHook {
     kill: oneshot::Sender<()>,
     handle: JoinHandle<()>,
 }
@@ -612,7 +612,7 @@ struct Slot {
 /// One plugin's running `async` processes.
 #[derive(Default)]
 pub struct AsyncProcesses {
-    slots: Mutex<Vec<Slot>>,
+    slots: Mutex<Vec<RunningHook>>,
 }
 
 impl AsyncProcesses {
@@ -701,7 +701,7 @@ impl AsyncProcesses {
         let handle = tokio::spawn(async move {
             supervise(child, guard, line, &plugin, &hook, lifetime, killed).await;
         });
-        slots.push(Slot { kill, handle });
+        slots.push(RunningHook { kill, handle });
         AsyncStart::Started
     }
 
@@ -709,7 +709,7 @@ impl AsyncProcesses {
     /// `session_end`, and when the plugin is turned off.
     pub async fn kill_all(&self) {
         let slots = std::mem::take(&mut *self.slots.lock().recover_poisoned());
-        for Slot { kill, handle } in slots {
+        for RunningHook { kill, handle } in slots {
             let _ = kill.send(());
             let _ = handle.await;
         }
@@ -721,7 +721,7 @@ impl AsyncProcesses {
     /// kills it at once: nothing is left running.
     pub async fn wait_all(&self) {
         let slots = std::mem::take(&mut *self.slots.lock().recover_poisoned());
-        for Slot { kill, handle } in slots {
+        for RunningHook { kill, handle } in slots {
             let _ = handle.await;
             drop(kill);
         }

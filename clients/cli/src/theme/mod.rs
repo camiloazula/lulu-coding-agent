@@ -105,7 +105,7 @@ tokens! {
 
 /// The terminal's background, which picks the dark or the light token set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Mode {
+pub(crate) enum Background {
     Dark,
     Light,
 }
@@ -122,7 +122,7 @@ pub(crate) enum Depth {
 }
 
 impl Theme {
-    pub(crate) fn new(mode: Mode, depth: Depth, diffs: DiffPalette) -> Self {
+    pub(crate) fn new(mode: Background, depth: Depth, diffs: DiffPalette) -> Self {
         let accent_rgb =
             (depth != Depth::None).then(|| colours::swatch(mode, diffs, Token::Accent).rgb);
         Self::from_fn(
@@ -163,7 +163,7 @@ impl Default for Theme {
     /// Dark, 24-bit, standard diffs: what a render draws before (or without)
     /// detection, and what the tests draw unless they pick another theme.
     fn default() -> Self {
-        Self::new(Mode::Dark, Depth::TrueColor, DiffPalette::Standard)
+        Self::new(Background::Dark, Depth::TrueColor, DiffPalette::Standard)
     }
 }
 

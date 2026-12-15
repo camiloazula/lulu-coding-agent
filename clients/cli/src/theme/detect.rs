@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use agent::config::{ThemeChoice, UiSettings};
 
-use super::{Depth, Mode, Theme};
+use super::{Background, Depth, Theme};
 
 /// How long `auto` waits for the terminal to say what its background is.
 pub(crate) const BACKGROUND_TIMEOUT: Duration = Duration::from_millis(100);
@@ -62,17 +62,17 @@ pub(crate) fn detect(
 ) -> Theme {
     let depth = terminal.depth();
     let mode = match ui.theme() {
-        ThemeChoice::Dark => Mode::Dark,
-        ThemeChoice::Light => Mode::Light,
-        ThemeChoice::Auto if depth == Depth::None || !terminal.is_terminal => Mode::Dark,
+        ThemeChoice::Dark => Background::Dark,
+        ThemeChoice::Light => Background::Light,
+        ThemeChoice::Auto if depth == Depth::None || !terminal.is_terminal => Background::Dark,
         ThemeChoice::Auto => ask_background(BACKGROUND_TIMEOUT)
             .as_deref()
             .and_then(background_luminance)
-            .map_or(Mode::Dark, |luminance| {
+            .map_or(Background::Dark, |luminance| {
                 if luminance > 0.5 {
-                    Mode::Light
+                    Background::Light
                 } else {
-                    Mode::Dark
+                    Background::Dark
                 }
             }),
     };

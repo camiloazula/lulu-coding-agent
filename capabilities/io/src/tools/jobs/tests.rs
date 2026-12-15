@@ -11,7 +11,7 @@ use capabilities_core::ToolCode;
 
 use super::*;
 use crate::state::Timing;
-use crate::tools::bash::{run_bash, Mode};
+use crate::tools::bash::{run_bash, BashCaller};
 
 mod carrying_on;
 mod left_behind;
@@ -47,7 +47,7 @@ impl Env {
             &self.inner,
             &self.ctx,
             command.to_string(),
-            Mode::Model { background: false },
+            BashCaller::Model { background: false },
         )
         .await
     }
@@ -57,7 +57,7 @@ impl Env {
             &self.inner,
             &self.ctx,
             command.to_string(),
-            Mode::Model { background: true },
+            BashCaller::Model { background: true },
         )
         .await
     }

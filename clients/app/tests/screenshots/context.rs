@@ -148,7 +148,7 @@ struct Rig {
 
 /// A window with the reference's count in its meter and a link whose agent
 /// end answers as the module says. Settings is not open.
-fn rig(cx: &mut HeadlessAppContext, setup: &Setup) -> (Rig, settings::Backend) {
+fn rig(cx: &mut HeadlessAppContext, setup: &Setup) -> (Rig, settings::SettingsBackend) {
     cx.update(lulu_app::keymap::bind);
     let dir = tempfile::tempdir().unwrap();
     let window = (setup.window > 0).then_some(setup.window);
@@ -250,7 +250,7 @@ fn rig(cx: &mut HeadlessAppContext, setup: &Setup) -> (Rig, settings::Backend) {
 }
 
 /// Open Settings on the Context page over `rig`'s window.
-fn open(cx: &mut HeadlessAppContext, backend: settings::Backend) -> Entity<SettingsSheet> {
+fn open(cx: &mut HeadlessAppContext, backend: settings::SettingsBackend) -> Entity<SettingsSheet> {
     cx.update(|cx| settings::open_with(backend, Show::section(NavSection::Context), cx))
         .expect("Settings opens on the window")
 }

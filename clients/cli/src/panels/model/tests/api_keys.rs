@@ -169,7 +169,7 @@ fn the_note_for_a_custom_provider_says_it_has_no_key_source() {
 /// The words of the list for `provider` when the fetch does not start.
 fn not_asked(provider: &ProviderName, cfg: &Config) -> String {
     let state = Arc::new(Mutex::new(ModelListState::Loading));
-    assert!(spawn_models_fetch(Arc::clone(&state), provider, cfg, Frontend::Tui).is_none());
+    assert!(spawn_models_fetch(Arc::clone(&state), provider, cfg, ActionWords::Tui).is_none());
     let words = match &*state.lock().unwrap() {
         ModelListState::Error(problem) => problem.summary.clone(),
         other => panic!("not an error: {other:?}"),

@@ -311,7 +311,7 @@ async fn named_providers_are_groups_and_choosing_one_swaps_the_model() {
         Arc::clone(&state),
         &ProviderName::new("Local Ollama").unwrap(),
         &cfg,
-        Frontend::Tui,
+        ActionWords::Tui,
     );
     assert!(fetch.is_some(), "a keyless local provider is asked");
     if let Some(fetch) = fetch {

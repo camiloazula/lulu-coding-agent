@@ -18,7 +18,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use agent::Config;
-use capability_skills::ops::{self, Command, Place, Removal, Step};
+use capability_skills::ops::{self, Command, Place, Removal, SkillFormNext};
 use capability_skills::sheet::{self, Entry, FolderRow};
 use lulu_sdk::capabilities::plugins::session_skill_roots;
 
@@ -125,7 +125,7 @@ impl SkillsSheet {
         let step = if let Some(entry) = self.found.iter().find(|found| found.id() == id) {
             match Removal::of(entry) {
                 Ok(removal) => removal.confirm(&place),
-                Err(words) => Step::Refuse(words),
+                Err(words) => SkillFormNext::Refuse(words),
             }
         } else if let Some(folder) = self.folders.iter().find(|folder| folder.id() == id) {
             // The folder's own words, as `/skills folder remove` says them.
@@ -137,7 +137,7 @@ impl SkillsSheet {
             return PanelAction::None;
         };
         match step {
-            Step::Save(saved) => {
+            SkillFormNext::Save(saved) => {
                 agent::config_writer::apply_config_change(cfg, global_cfg, writer, |c| {
                     for change in &saved.changes {
                         change.apply(c);
@@ -146,8 +146,8 @@ impl SkillsSheet {
                 self.rebuild(cfg);
                 PanelAction::SkillsRefreshWith(saved.words)
             }
-            Step::Refuse(words) => PanelAction::Message(words),
-            Step::Open(_) | Step::Ask(_) => PanelAction::None,
+            SkillFormNext::Refuse(words) => PanelAction::Message(words),
+            SkillFormNext::Open(_) | SkillFormNext::Ask(_) => PanelAction::None,
         }
     }
 }

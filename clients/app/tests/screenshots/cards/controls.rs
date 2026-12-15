@@ -475,9 +475,12 @@ pub(super) fn the_composers_stop_ends_a_running_turn_in_both_views(mut cx: Headl
     let dir = tempfile::tempdir().unwrap();
     let agent = linked(&mut cx, dir.path().to_path_buf());
     agent.begin(&mut cx, "work");
-    for (n, view) in [lulu_app::views::View::Chat, lulu_app::views::View::Trace]
-        .into_iter()
-        .enumerate()
+    for (n, view) in [
+        lulu_app::views::CentreColumn::Chat,
+        lulu_app::views::CentreColumn::Trace,
+    ]
+    .into_iter()
+    .enumerate()
     {
         cx.update(|cx| agent.ws.update(cx, |ws, cx| ws.set_view(view, cx)));
         render(&mut cx, agent.handle);
@@ -616,9 +619,9 @@ pub(crate) fn the_trace_plane_hears_esc_and_leaves_the_question_its_keys(
         ],
     );
     cx.update(|cx| {
-        agent
-            .ws
-            .update(cx, |ws, cx| ws.set_view(lulu_app::views::View::Trace, cx));
+        agent.ws.update(cx, |ws, cx| {
+            ws.set_view(lulu_app::views::CentreColumn::Trace, cx);
+        });
     });
     render(&mut cx, agent.handle);
     let ground = |cx: &mut HeadlessAppContext| {

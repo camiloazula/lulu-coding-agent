@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::{App, Context, Entity, Subscription, Window};
 
-use super::super::{settings, SessionView, Tab, View};
+use super::super::{settings, CentreColumn, SessionView, Tab};
 use super::lists::SessionLists;
 use super::starting::Carry;
 use super::Shell;
@@ -27,7 +27,7 @@ pub(super) struct Glance {
     pub(super) pane_open: bool,
     pub(super) pane_tab: Tab,
     /// The view its centre column shows: the strip's switch says it.
-    view: View,
+    view: CentreColumn,
     /// How many times it was saved.
     pub(super) saves: u32,
 }

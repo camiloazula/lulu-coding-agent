@@ -10,7 +10,7 @@ use agent::capabilities_core::RecoverPoisonedLock;
 use agent::choices::{self, EFFORT_GROUP, THINKING_GROUP, THINKING_ID};
 use agent::config::Profile;
 use agent::model_ops::{problem_in, ModelList, ModelListState};
-use agent::present::{saved_as_default, Frontend, SessionSetting};
+use agent::present::{saved_as_default, ActionWords, SessionSetting};
 use agent::provider_ops::ProviderProblem;
 use agent::{ModelRef, ProviderName};
 use capability_permission::{Mode, PermissionConfigExt as _};
@@ -164,7 +164,7 @@ impl SettingsSheet {
             config
                 .provider_names()
                 .into_iter()
-                .map(|provider| ModelList::start(provider, &config, Frontend::App))
+                .map(|provider| ModelList::start(provider, &config, ActionWords::App))
                 .collect::<Vec<_>>()
         });
         cx.spawn(async move |this, cx| {
@@ -241,7 +241,7 @@ impl SettingsSheet {
         let Some(provider) = provider else {
             return (ModelListing::Empty, None);
         };
-        if let Some(problem) = problem_in(&self.models.lists, provider, config, Frontend::App) {
+        if let Some(problem) = problem_in(&self.models.lists, provider, config, ActionWords::App) {
             return (ModelListing::Failed, Some(problem));
         }
         let list = self
@@ -316,7 +316,7 @@ impl SettingsSheet {
         let failing: Vec<bool> = names
             .iter()
             .map(|provider| {
-                problem_in(&self.models.lists, provider, &config, Frontend::App).is_some()
+                problem_in(&self.models.lists, provider, &config, ActionWords::App).is_some()
             })
             .collect();
         let provider_state =

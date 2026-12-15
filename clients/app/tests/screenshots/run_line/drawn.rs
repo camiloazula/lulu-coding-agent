@@ -189,7 +189,7 @@ pub(crate) fn failed_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         AgentEvent::TurnIdle,
     ]));
     play(&mut cx, handle, &ws, beats);
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Trace, cx)));
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(CentreColumn::Trace, cx)));
     render(&mut cx, handle);
     let (look, bounds) = line(&mut cx, handle, &shell);
     assert_eq!(look, RunLineLook::Failed, "under Trace as under Chat");

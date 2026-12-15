@@ -342,16 +342,16 @@ pub(crate) fn the_live_mark_is_the_critter_and_each_phase_plays_its_scene(
     );
     assert_eq!(
         run(calling(Some("Search"))),
-        Scene::Calling(Tool::Search),
+        Scene::Calling(Prop::Search),
         "a call for a search"
     );
-    assert_eq!(run(calling(Some("Fetch"))), Scene::Calling(Tool::Fetch));
-    assert_eq!(run(calling(Some("Create"))), Scene::Calling(Tool::Edit));
-    assert_eq!(run(calling(Some("Read"))), Scene::Calling(Tool::Read));
-    assert_eq!(run(calling(Some("Run"))), Scene::Calling(Tool::Run));
+    assert_eq!(run(calling(Some("Fetch"))), Scene::Calling(Prop::Fetch));
+    assert_eq!(run(calling(Some("Create"))), Scene::Calling(Prop::Edit));
+    assert_eq!(run(calling(Some("Read"))), Scene::Calling(Prop::Read));
+    assert_eq!(run(calling(Some("Run"))), Scene::Calling(Prop::Run));
     assert_eq!(
         run(calling(None)),
-        Scene::Calling(Tool::Run),
+        Scene::Calling(Prop::Run),
         "a call that says no verb takes the wrench"
     );
     assert_eq!(run(vec![read("c1", "a.rs")]), Scene::Running);
@@ -380,7 +380,7 @@ pub(crate) fn the_live_mark_is_the_critter_and_each_phase_plays_its_scene(
     assert!(page.at > 0.1, "the page's scene is {} of the way", page.at);
     cx.update(|cx| ws.update(cx, |ws, cx| ws.apply_events(calling(Some("Edit")), cx)));
     let pencil = mark(&mut cx, handle, &shell).unwrap().pose;
-    assert_eq!(pencil.scene, Scene::Calling(Tool::Edit));
+    assert_eq!(pencil.scene, Scene::Calling(Prop::Edit));
     assert!(
         pencil.at < 0.05,
         "the pencil's scene begins at its start: {}",

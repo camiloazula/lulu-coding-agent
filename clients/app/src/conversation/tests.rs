@@ -35,8 +35,8 @@ fn calling(verb: &str) -> AgentEvent {
 /// on; a new word begins its scene with the word.
 #[test]
 fn a_call_with_another_verb_starts_the_critters_scene_again() {
-    use crate::scene::{Scene, Tool};
-    let (read, edit) = (Scene::Calling(Tool::Read), Scene::Calling(Tool::Edit));
+    use crate::scene::{Prop, Scene};
+    let (read, edit) = (Scene::Calling(Prop::Read), Scene::Calling(Prop::Edit));
     let mut conversation = Conversation::default();
     conversation.set_clock(Clock::Still);
     conversation.begin("q".to_string());

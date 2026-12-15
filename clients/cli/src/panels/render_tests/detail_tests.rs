@@ -139,7 +139,7 @@ fn cells(buffer: &Buffer, y: u16, text: &str) -> Vec<ratatui::buffer::Cell> {
 #[test]
 fn the_detail_view_matches_the_detail_mockup() {
     let rule = format!("  {}", "─".repeat(usize::from(WIDTH) - 4));
-    for mode in [Mode::Dark, Mode::Light] {
+    for mode in [Background::Dark, Background::Light] {
         let theme = Theme::new(mode, Depth::TrueColor, DiffPalette::Standard);
         let (buffer, cursor) = with_theme(theme, || drawn(&mut detail_app(), WIDTH, HEIGHT));
         let rows = screen(&buffer);

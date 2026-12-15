@@ -156,7 +156,7 @@ fn the_slot_offers_only_keys_the_input_accepts() {
         let keymap = Keymap::input(state);
         for armed in [None, Some(Armed::Clear), Some(Armed::Quit)] {
             for running in [false, true] {
-                if let Some(Slot::Key(binding)) = keymap.slot(armed, running) {
+                if let Some(StatusHint::Key(binding)) = keymap.slot(armed, running) {
                     for key in binding.keys {
                         assert_eq!(
                             keymap.resolve(press(*key)),
@@ -178,8 +178,10 @@ fn the_slot_offers_only_keys_the_input_accepts() {
 #[test]
 fn the_slot_is_the_first_key_that_applies() {
     let slot = |state: InputState, armed, running| Keymap::input(state).slot(armed, running);
-    let words = |slot: Option<Slot>| match slot {
-        Some(Slot::Key(binding)) => Some(format!("{} {}", binding.label(), binding.action.words())),
+    let words = |slot: Option<StatusHint>| match slot {
+        Some(StatusHint::Key(binding)) => {
+            Some(format!("{} {}", binding.label(), binding.action.words()))
+        }
         _ => None,
     };
     let empty = InputState {
@@ -262,7 +264,7 @@ fn the_slot_is_the_first_key_that_applies() {
     for state in [step, commands, command] {
         assert_eq!(
             slot(state, Some(Armed::Clear), false),
-            Some(Slot::Armed(Armed::Clear))
+            Some(StatusHint::Armed(Armed::Clear))
         );
     }
     // Nothing for a context that is not the input's.
@@ -288,15 +290,15 @@ fn an_empty_input_offers_the_keys_sheet_in_the_slot() {
         ..InputState::default()
     };
     let keymap = Keymap::input(empty);
-    assert_eq!(keymap.slot(None, false), Some(Slot::Key(KEYS_SHEET)));
+    assert_eq!(keymap.slot(None, false), Some(StatusHint::Key(KEYS_SHEET)));
     let with_step = Keymap::input(InputState {
         step: true,
         ..empty
     });
-    assert_eq!(with_step.slot(None, false), Some(Slot::Key(DETAIL)));
+    assert_eq!(with_step.slot(None, false), Some(StatusHint::Key(DETAIL)));
     assert_eq!(
         keymap.slot(Some(Armed::Quit), false),
-        Some(Slot::Armed(Armed::Quit))
+        Some(StatusHint::Armed(Armed::Quit))
     );
 }
 
@@ -304,7 +306,7 @@ fn an_empty_input_offers_the_keys_sheet_in_the_slot() {
 /// row does; an armed press is bold `accent` text, key included.
 #[test]
 fn the_slot_is_drawn_like_a_hint() {
-    let key = Slot::Key(DETAIL).spans();
+    let key = StatusHint::Key(DETAIL).spans();
     assert_eq!(text(&Line::from(key.clone())), "ctrl+o expand");
     assert_eq!(key[0].style.fg, Some(theme().text));
     assert!(key[0].style.add_modifier.contains(Modifier::BOLD));
@@ -313,7 +315,7 @@ fn the_slot_is_drawn_like_a_hint() {
         (Armed::Clear, "press esc again to clear"),
         (Armed::Quit, "press ctrl+c again to exit"),
     ] {
-        let spans = Slot::Armed(armed).spans();
+        let spans = StatusHint::Armed(armed).spans();
         assert_eq!(text(&Line::from(spans.clone())), words);
         assert_eq!(spans[0].style.fg, Some(theme().accent));
         assert!(spans[0].style.add_modifier.contains(Modifier::BOLD));

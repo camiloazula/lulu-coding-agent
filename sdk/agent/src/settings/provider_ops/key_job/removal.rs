@@ -14,8 +14,8 @@ use crate::credentials::{
 };
 use config::{Config, ProviderName, Removal};
 
-use super::{Finished, KeyAnswer, KeyJob, KeyJobEnd, Next, Op, Then};
-use crate::present::Frontend;
+use super::{Finished, KeyAnswer, KeyJob, KeyJobEnd, KeyringAction, Next, Then};
+use crate::present::ActionWords;
 use crate::settings::config_writer::{ConfigWriter, FlushError};
 
 /// Said when the keyring could not be reached for a removal. `off` is why it
@@ -102,7 +102,7 @@ pub(super) fn put_back(
 /// The keyring answered the removal for the deletion of `provider`.
 pub(super) fn after_removal(
     provider: ProviderName,
-    words: Frontend,
+    words: ActionWords,
     answer: Result<KeyAnswer, CredentialError>,
     cfg: &mut Arc<Config>,
     global_cfg: &mut Arc<Config>,
@@ -166,7 +166,7 @@ pub(super) fn after_removal(
                 None
             } else {
                 match entry {
-                    Ok(Some(raw)) => Some(Op::Put(raw)),
+                    Ok(Some(raw)) => Some(KeyringAction::Put(raw)),
                     // There was nothing to lose.
                     Ok(None) => None,
                     Err(_) => global_cfg
@@ -180,7 +180,7 @@ pub(super) fn after_removal(
                             )
                             .ok()
                         })
-                        .map(|bound| Op::Write(Some(bound))),
+                        .map(|bound| KeyringAction::Write(Some(bound))),
                 }
             };
             let done =
@@ -260,7 +260,7 @@ pub(crate) fn deleted_words(
     provider: &ProviderName,
     cleared_model: bool,
     remains: Option<&str>,
-    words: Frontend,
+    words: ActionWords,
 ) -> String {
     let mut message = format!("Deleted provider {provider}.");
     if cleared_model {

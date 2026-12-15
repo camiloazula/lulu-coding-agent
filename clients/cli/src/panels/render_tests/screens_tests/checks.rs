@@ -60,11 +60,11 @@ fn every_screen_matches_its_golden_in_every_theme() {
             .unwrap_or_else(|e| panic!("{}: {e}; bless the goldens", screen.as_str()));
         let (colour, cursor) = with_theme(Theme::default(), || screen.draw());
         for (mode, depth) in [
-            (Mode::Dark, Depth::TrueColor),
-            (Mode::Light, Depth::TrueColor),
-            (Mode::Dark, Depth::Ansi256),
-            (Mode::Light, Depth::Ansi256),
-            (Mode::Dark, Depth::None),
+            (Background::Dark, Depth::TrueColor),
+            (Background::Light, Depth::TrueColor),
+            (Background::Dark, Depth::Ansi256),
+            (Background::Light, Depth::Ansi256),
+            (Background::Dark, Depth::None),
         ] {
             let case = format!("{} {mode:?} {depth:?}", screen.as_str());
             let theme = Theme::new(mode, depth, DiffPalette::Standard);
@@ -96,7 +96,7 @@ fn every_screen_matches_its_golden_in_every_theme() {
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn every_screen_draws_the_same_roles_in_dark_and_light() {
     let dark = Theme::default();
-    let light = Theme::new(Mode::Light, Depth::TrueColor, DiffPalette::Standard);
+    let light = Theme::new(Background::Light, Depth::TrueColor, DiffPalette::Standard);
     let mut wrong = Vec::new();
     for screen in Screen::ALL {
         let (dark_buffer, _) = with_theme(dark, || screen.draw());

@@ -7,7 +7,7 @@
 //! follow in the same step.
 
 use agent::AgentOp;
-use lulu_sdk::capabilities::plugins::ops::{self, Change, Place, Removal, Step};
+use lulu_sdk::capabilities::plugins::ops::{self, Change, Place, PluginFormNext, Removal};
 use tokio::sync::mpsc;
 
 use crate::app::App;
@@ -69,21 +69,21 @@ async fn follow(
     app: &mut App,
     op_tx: &mpsc::Sender<AgentOp>,
     pending_tx: &PendingReplySender,
-    step: Step,
+    step: PluginFormNext,
 ) {
     match step {
-        Step::Open(text) => open(app, &text),
-        Step::Save(saved) => {
+        PluginFormNext::Open(text) => open(app, &text),
+        PluginFormNext::Save(saved) => {
             apply_and_reload(app, op_tx, pending_tx, &saved.changes, saved.words).await;
         }
-        Step::Ask(removal) => {
+        PluginFormNext::Ask(removal) => {
             app.confirmation = Some(crate::app::Confirmation {
                 question: removal.question.clone(),
                 detail: removal.detail.clone(),
                 action: crate::app::question::Confirmed::RemovePlugin(removal),
             });
         }
-        Step::Refuse(words) => error_msg(app, words),
+        PluginFormNext::Refuse(words) => error_msg(app, words),
     }
 }
 

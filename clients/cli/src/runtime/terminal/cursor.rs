@@ -35,11 +35,11 @@ mod tests {
     use agent::config::DiffPalette;
 
     use super::{restore_sequence, set_sequence};
-    use crate::theme::{Depth, Mode, Theme};
+    use crate::theme::{Background, Depth, Theme};
 
     const BLINKING_BLOCK: &str = "\x1b[1 q";
 
-    fn set(mode: Mode, depth: Depth) -> String {
+    fn set(mode: Background, depth: Depth) -> String {
         set_sequence(&Theme::new(mode, depth, DiffPalette::Standard))
     }
 
@@ -47,24 +47,28 @@ mod tests {
     fn the_cursor_is_a_blinking_block_in_the_accent() {
         for depth in [Depth::TrueColor, Depth::Ansi256] {
             assert_eq!(
-                set(Mode::Dark, depth),
+                set(Background::Dark, depth),
                 format!("{BLINKING_BLOCK}\x1b]12;#FF7033\x07"),
                 "{depth:?}"
             );
             assert_eq!(
-                set(Mode::Light, depth),
+                set(Background::Light, depth),
                 format!("{BLINKING_BLOCK}\x1b]12;#B63C0A\x07"),
                 "{depth:?}"
             );
         }
         // The colour-blind-safe diffs leave the accent alone.
-        let theme = Theme::new(Mode::Dark, Depth::TrueColor, DiffPalette::ColourBlindSafe);
+        let theme = Theme::new(
+            Background::Dark,
+            Depth::TrueColor,
+            DiffPalette::ColourBlindSafe,
+        );
         assert!(set_sequence(&theme).contains("\x1b]12;#FF7033\x07"));
     }
 
     #[test]
     fn no_color_keeps_the_blinking_shape_and_sends_no_colour() {
-        for mode in [Mode::Dark, Mode::Light] {
+        for mode in [Background::Dark, Background::Light] {
             let sequence = set(mode, Depth::None);
             assert_eq!(sequence, BLINKING_BLOCK);
             assert!(!sequence.contains("\x1b]12;"));

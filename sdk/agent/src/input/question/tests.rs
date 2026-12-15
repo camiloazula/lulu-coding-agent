@@ -94,22 +94,22 @@ fn a_title_and_a_reason_per_kind_of_call() {
     }
     let run = prompt("bash", json!({"command": "ls"}), w);
     assert_eq!(
-        run.reason(Gate::Manual).as_deref(),
+        run.reason(PermissionMode::Manual).as_deref(),
         Some("manual mode asks before commands")
     );
     assert_eq!(
-        run.reason(Gate::Auto).as_deref(),
+        run.reason(PermissionMode::Auto).as_deref(),
         Some("auto mode did not clear this")
     );
-    assert_eq!(run.reason(Gate::Bypass), None);
+    assert_eq!(run.reason(PermissionMode::Bypass), None);
     let edit = prompt("edit", json!({"path": "x.rs"}), w);
     assert_eq!(
-        edit.reason(Gate::Manual).as_deref(),
+        edit.reason(PermissionMode::Manual).as_deref(),
         Some("manual mode asks before edits")
     );
     let skill = prompt("use_skill", json!({}), w);
     assert_eq!(
-        skill.reason(Gate::Bypass).as_deref(),
+        skill.reason(PermissionMode::Bypass).as_deref(),
         Some("project skills ask before they run"),
         "a skill asks in any mode"
     );

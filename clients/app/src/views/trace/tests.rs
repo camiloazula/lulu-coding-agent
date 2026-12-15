@@ -10,9 +10,9 @@ use agent::turn::trace::TurnStatus;
 #[test]
 fn the_view_switches_and_the_plane_follows_until_it_is_moved() {
     let mut state = TraceState::new();
-    assert_eq!(state.view(), View::Chat);
+    assert_eq!(state.view(), CentreColumn::Chat);
     state.toggle();
-    assert_eq!(state.view(), View::Trace);
+    assert_eq!(state.view(), CentreColumn::Trace);
     assert!(state.is_following());
     assert_eq!(state.pan(), None, "it opens where the last turn is");
     state.pan_by(0., -120.);
@@ -21,10 +21,10 @@ fn the_view_switches_and_the_plane_follows_until_it_is_moved() {
     state.follow_again();
     assert!(state.is_following(), "a message sent follows again");
     state.toggle();
-    assert_eq!(state.view(), View::Chat);
+    assert_eq!(state.view(), CentreColumn::Chat);
     // Back to the trace: it opens again, following.
     state.pan_by(10., 10.);
-    state.set_view(View::Trace);
+    state.set_view(CentreColumn::Trace);
     assert!(state.is_following());
     assert_eq!(state.pan(), None);
 }
@@ -34,7 +34,7 @@ fn the_view_switches_and_the_plane_follows_until_it_is_moved() {
 #[test]
 fn a_press_on_the_ground_pans_or_clears_the_choice() {
     let mut state = TraceState::new();
-    state.set_view(View::Trace);
+    state.set_view(CentreColumn::Trace);
     state.choose(Some(NodeId(7)));
     state.press((100., 100.), false);
     assert!(!state.drag((102., 101.)), "within the slop");
@@ -55,7 +55,7 @@ fn a_press_on_the_ground_pans_or_clears_the_choice() {
 #[test]
 fn a_press_on_a_node_pans_when_it_moves() {
     let mut state = TraceState::new();
-    state.set_view(View::Trace);
+    state.set_view(CentreColumn::Trace);
     state.press((10., 10.), true);
     assert!(!state.is_panning());
     assert!(state.drag((10., 60.)));
@@ -124,7 +124,7 @@ fn show(state: &mut TraceState, plane: Plane) {
 fn the_plane_moves_by_itself_only_for_a_node_out_of_view() {
     let metrics = TraceMetrics::at(Zoom::Near, TextSize::DEFAULT);
     let mut state = TraceState::new();
-    state.set_view(View::Trace);
+    state.set_view(CentreColumn::Trace);
     show(&mut state, plane_to(300.));
     let size = view(800., 600.);
     let opened = state.settle(size);
@@ -157,7 +157,7 @@ fn the_plane_moves_by_itself_only_for_a_node_out_of_view() {
 fn a_new_size_places_the_plane_again() {
     let metrics = TraceMetrics::at(Zoom::Near, TextSize::DEFAULT);
     let mut state = TraceState::new();
-    state.set_view(View::Trace);
+    state.set_view(CentreColumn::Trace);
     show(&mut state, plane_to(300.));
     state.settle(view(800., 600.));
     let small = view(800., 200.);
@@ -194,7 +194,7 @@ fn a_new_size_places_the_plane_again() {
 #[test]
 fn a_turn_asked_for_comes_into_view() {
     let mut state = TraceState::new();
-    state.set_view(View::Trace);
+    state.set_view(CentreColumn::Trace);
     let mut plane = plane_to(300.);
     plane.frames.push(geometry::FramePlace::bare(
         1,
@@ -244,7 +244,7 @@ fn a_choice_goes_with_its_node() {
         conversation.apply(&read(id));
     }
     let mut state = TraceState::new();
-    state.set_view(View::Trace);
+    state.set_view(CentreColumn::Trace);
     state.sync(&conversation, true, TextSize::DEFAULT);
     let call = state.turns()[0]
         .nodes
@@ -287,7 +287,7 @@ fn a_turn_that_ended_is_kept() {
     conversation.apply(&AgentEvent::TurnIdle);
     conversation.begin("second".to_string());
     let mut state = TraceState::new();
-    state.set_view(View::Trace);
+    state.set_view(CentreColumn::Trace);
     state.sync(&conversation, true, TextSize::DEFAULT);
     assert_eq!(state.cache.kept().len(), 1, "the first turn ended");
     let first = state.turns()[0].clone();
@@ -345,7 +345,7 @@ fn session(turns: usize, reads: usize, running: bool) -> Conversation {
 /// The state on the trace of `conversation`, drawn once in `size`.
 fn drawn(conversation: &Conversation, size: geometry::Viewport) -> TraceState {
     let mut state = TraceState::new();
-    state.set_view(View::Trace);
+    state.set_view(CentreColumn::Trace);
     state.placing.seen_cell().set(Some(size));
     state.sync(conversation, conversation.running(), TextSize::DEFAULT);
     state.settle(size);
@@ -569,10 +569,10 @@ fn the_timeline_window_is_the_part_of_the_plane_in_view() {
 #[test]
 fn a_reset_goes_back_to_the_chat() {
     let mut state = TraceState::new();
-    state.set_view(View::Trace);
+    state.set_view(CentreColumn::Trace);
     state.choose(Some(NodeId(1)));
     state.reset();
-    assert_eq!(state.view(), View::Chat);
+    assert_eq!(state.view(), CentreColumn::Chat);
     assert_eq!(state.chosen(), None);
     assert!(state.is_following());
 }
@@ -587,11 +587,11 @@ fn a_caption_goes_on_a_press_a_pan_or_a_zoom() {
         |state| {
             state.step_zoom(Toward::Farther, None);
         },
-        |state| state.set_view(View::Chat),
+        |state| state.set_view(CentreColumn::Chat),
     ];
     for act in acts {
         let mut state = TraceState::new();
-        state.set_view(View::Trace);
+        state.set_view(CentreColumn::Trace);
         state.hover.put(CaptionTarget::Node(NodeId(1)), false);
         act(&mut state);
         assert_eq!(state.caption(), None);

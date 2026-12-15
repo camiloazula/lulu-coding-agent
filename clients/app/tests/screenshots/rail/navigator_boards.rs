@@ -10,7 +10,7 @@ pub(crate) fn timeline_board(mut cx: HeadlessAppContext, out: &Path, dark: bool)
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
     let (handle, ws) = session(&mut cx, 1440.);
-    view(&mut cx, handle, &ws, View::Trace);
+    view(&mut cx, handle, &ws, CentreColumn::Trace);
     assert!(
         !has(&mut cx, handle, "turn-rail"),
         "the timeline has its place"
@@ -50,7 +50,7 @@ pub(crate) fn span_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
     let (handle, ws) = session(&mut cx, 1440.);
-    view(&mut cx, handle, &ws, View::Trace);
+    view(&mut cx, handle, &ws, CentreColumn::Trace);
     let track = bounds_of(&mut cx, handle, "timeline-track");
     let ends = cx.update(|cx| {
         let state = ws.read(cx).trace_state();

@@ -84,7 +84,7 @@ pub enum Preview {
 /// itself belongs to the permission capability, which the SDK may not use:
 /// a frontend maps its mode to this.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Gate {
+pub enum PermissionMode {
     /// Asks before edits and before a command that changes the machine or
     /// reads beyond the workspace; a command that only reads inside it runs.
     Manual,
@@ -258,7 +258,7 @@ impl Prompt {
 
     /// Why Lulu asks: the mode that asks. `None` when no mode does (bypass).
     #[must_use]
-    pub fn reason(&self, gate: Gate) -> Option<String> {
+    pub fn reason(&self, gate: PermissionMode) -> Option<String> {
         if self.is_skill() {
             return Some("project skills ask before they run".to_string());
         }
@@ -268,9 +268,9 @@ impl Prompt {
             _ => "this tool",
         };
         match gate {
-            Gate::Manual => Some(format!("manual mode asks before {what}")),
-            Gate::Auto => Some("auto mode did not clear this".to_string()),
-            Gate::Bypass => None,
+            PermissionMode::Manual => Some(format!("manual mode asks before {what}")),
+            PermissionMode::Auto => Some("auto mode did not clear this".to_string()),
+            PermissionMode::Bypass => None,
         }
     }
 

@@ -357,7 +357,7 @@ pub(crate) fn finished_in_the_background(mut cx: HeadlessAppContext) {
     assert_eq!(cards[0].kind, NoticeReason::Finished);
     assert_eq!(cards[0].body, "The bridge is refactored.");
     assert_eq!(
-        lulu_app::notify::Notice::actions(&cards[0]),
+        lulu_app::notify::Notification::actions(&cards[0]),
         [lulu_app::notify::Action::Open]
     );
     click(&mut cx, rig.handle, "announce-2-open");

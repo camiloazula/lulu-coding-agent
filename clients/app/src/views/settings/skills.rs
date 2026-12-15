@@ -28,7 +28,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use agent::config::Profile;
-use capability_skills::ops::{self, Place, Removal, Step};
+use capability_skills::ops::{self, Place, Removal, SkillFormNext};
 use capability_skills::sheet::{self, Change, Entry, FolderRow, FOLDERS_GROUP};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
@@ -196,7 +196,11 @@ impl SettingsSheet {
 
     /// What the capability says `command` comes to here; `None` for the
     /// sheet's own `Open`, and while a key is being saved.
-    fn skills_step(&mut self, command: ops::Command, cx: &mut Context<Self>) -> Option<Step> {
+    fn skills_step(
+        &mut self,
+        command: ops::Command,
+        cx: &mut Context<Self>,
+    ) -> Option<SkillFormNext> {
         if matches!(command, ops::Command::Open(_)) || self.refuse_while_busy(cx) {
             return None;
         }
@@ -230,17 +234,17 @@ impl SettingsSheet {
     /// Do what the skills capability says comes next: write and reload (and
     /// open a skill just written), ask on the skill's row (brought into
     /// view), or say why nothing was done.
-    fn skills_follow(&mut self, step: Step, cx: &mut Context<Self>) {
+    fn skills_follow(&mut self, step: SkillFormNext, cx: &mut Context<Self>) {
         match step {
-            Step::Open(_) => {}
-            Step::Save(saved) => {
+            SkillFormNext::Open(_) => {}
+            SkillFormNext::Save(saved) => {
                 if let Some(skill_md) = &saved.created {
                     self.open_in_editor(skill_md, cx);
                     self.clear_name_of(skill_md, cx);
                 }
                 self.skills_change(&saved.changes, saved.words, cx);
             }
-            Step::Ask(removal) => {
+            SkillFormNext::Ask(removal) => {
                 let found = self.skills_found(cx);
                 if let Some(row) = found
                     .skills
@@ -252,7 +256,7 @@ impl SettingsSheet {
                 self.skills.removing = Some(removal);
                 cx.notify();
             }
-            Step::Refuse(words) => self.say(Tone::Err, words, cx),
+            SkillFormNext::Refuse(words) => self.say(Tone::Err, words, cx),
         }
     }
 

@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use agent::present::{provider_summaries, Frontend, ProviderKey};
+use agent::present::{provider_summaries, ActionWords, ProviderKey};
 use agent::provider_form::{
     self, engine_field, engine_options, engine_words, protocol_detail, protocol_words,
     variable_field, Form, FormEnd, NAME_DETAIL_NEW, STRICT_DETAIL,
@@ -258,8 +258,8 @@ impl SettingsSheet {
         let Some(form) = self.providers.form.as_mut() else {
             return;
         };
-        let (effect, outcome) =
-            saver.with_docs(|cfg, global, writer| form.delete(cfg, global, writer, Frontend::App));
+        let (effect, outcome) = saver
+            .with_docs(|cfg, global, writer| form.delete(cfg, global, writer, ActionWords::App));
         if outcome == FormEnd::Deleted {
             self.providers.form = None;
             self.enter_providers(cx);

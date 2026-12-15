@@ -62,7 +62,8 @@ the compaction capability also does (`sdk/context-store/src/budget.rs`,
 its module doc).
 
 **conversation**: a session's messages, kept in memory's store between turns;
-`sdk/agent/src/conversation.rs` loads and saves it.
+`sdk/agent/src/conversation.rs` loads and saves it, and the app holds the
+current session's as `Conversation` (`clients/app/src/conversation.rs`).
 Also used for: a session id, `ActiveSession::conversation`
 (`clients/acp/src/lib.rs`).
 
@@ -95,14 +96,11 @@ of flows, as `clients/app/src/views/shell/closing.rs` (the same section).
 **frontend**: a way a person or editor uses lulu: the TUI, ACP, one-shot and
 the app (`docs/design/frontends.md` "Every frontend shows a turn the same
 way"), all four reading one reducer, `agent::turn::Transcript`.
-Also used for: the enum `Frontend`, `Tui` or `App`, which leaves out ACP and
-one-shot (`sdk/agent/src/present/provider.rs`).
 
 **gate**: the check a tool call passes before it runs: a `ToolGates` hook
 (`sdk/capabilities-core/src/hook_traits.rs`), which answers a `ToolGate`
 (`sdk/capabilities-core/src/hook_values.rs`).
-Also used for: the permission mode, `input::question::Gate`
-(`sdk/agent/src/input/question.rs`); grounding as a draft gate on answer text
+Also used for: grounding as a draft gate on answer text
 (`docs/design/acp.md`, its opening section); `just verify` (`CONTRIBUTING.md`
 "The gates").
 
@@ -145,13 +143,12 @@ tools and approval included.
 **notice**: a line lulu says in its own voice: the `→` row
 (`NOTICE`, `sdk/agent/src/present.rs`) and `<lulu_notice>`
 (`sdk/agent/src/present/text.rs`, `user_message`).
-Also used for: a macOS notification, `Notice` (`clients/app/src/notify.rs`);
-the third-party notices files (`THIRD-PARTY-NOTICES-lulu.md`).
+Also used for: the third-party notices files (`THIRD-PARTY-NOTICES-lulu.md`).
 
 **op**: an operation a frontend sends the agent: `AgentOp`
 (`sdk/agent/src/op_loop/ops.rs`).
 Also used for: the `ops` modules that manage skills and plugins and answer with
-a `Step` (`capabilities/skills/src/ops.rs`); `model_ops`
+a `SkillFormNext` (`capabilities/skills/src/ops.rs`); `model_ops`
 (`sdk/agent/src/settings/model_ops.rs`) and `provider_ops`
 (`sdk/agent/src/settings/provider_ops.rs`).
 
@@ -192,8 +189,7 @@ Also used for: the crate `sdk/providers`, the protocol backends;
 
 **run**: one pass of the run loop, to an output, a deferral or an incomplete
 end: `Runner` and `RunEnd` (`sdk/agent/src/run.rs`).
-Also used for: a process, `jobs::Run`
-(`sdk/shell-jobs/src/jobs.rs`); a finished `!cmd`, `commands::shell::ShellRun`
+Also used for: a finished `!cmd`, `commands::shell::ShellRun`
 (`sdk/agent/src/commands/shell.rs`); a run of settled reads, `steps::fold_runs`.
 
 **sandbox**: the OS sandbox a `bash` child runs in: `capability_io::sandbox`,
@@ -214,7 +210,8 @@ saved conversation (`clients/acp/src/lib.rs`); the `sessions` crate,
 memory's file backend.
 
 **sheet**: a panel drawn over the screen; in the TUI every open panel is one
-(`ActivePanel`, `clients/cli/src/panels/active.rs`).
+(`ActivePanel`, `clients/cli/src/panels/active.rs`), each drawn as a `Sheet`
+(`clients/cli/src/panels/sheet.rs`).
 Also used for: the app's popover, `PopoverSheet`
 (`clients/app/src/popover_rows.rs`); the app's Settings or Help page, `ShownSheet`
 (`clients/app/src/views/shell/sheet.rs`).
@@ -226,12 +223,10 @@ Also used for: the app's popover, `PopoverSheet`
 
 **slot**: a mutually exclusive place in the capability set:
 `CapabilityKind::Slot` (`sdk/capabilities-core/src/capability.rs`).
-Also used for: the TUI's hint (`Slot`, `clients/cli/src/keymap.rs`).
 
 **step**: one tool call as a turn shows it, `Block::ToolCall`, or several
 folded, `Block::Steps` (`sdk/agent/src/turn/block.rs`).
-Also used for: a form's next action, `Step`
-(`capabilities/skills/src/ops.rs`); `EffortStep`, a level of effort.
+Also used for: `EffortStep`, a level of effort.
 
 **suite**: a named list of the screenshot test's boards and flows that one
 selector runs: `Suite` (`clients/app/tests/screenshots/suites.rs`).
@@ -241,8 +236,6 @@ Also used for: the bad-model suite, the tests that pin the weak-model guards
 **tool**: a function the model can call: `ToolDef` declares it
 and `Tool<D>` adds a handler, a `ToolFn` (`sdk/model/src/tool.rs`);
 `ToolIdentity` names the canonical ones.
-Also used for: a picture in the app's scene, `Tool`
-(`clients/app/src/scene.rs`).
 
 **trace**: a conversation's turns as a graph of typed nodes:
 `agent::turn::trace::Trace` (`sdk/agent/src/turn/trace.rs`), saved as
@@ -265,8 +258,6 @@ Also used for: one `POST /turn` to a stateless host
 **view**: what draws part of the app's window (`clients/app/src/views`): the
 window's root, `Shell` (`clients/app/src/views/shell.rs`), and one open
 session's, `SessionView` (`clients/app/src/views/mod.rs`).
-Also used for: chat or trace, `View`
-(`clients/app/src/views/trace/mod.rs`).
 
 **window**: the model's context window: `WindowPlan::window`
 (`sdk/context-store/src/budget.rs`).

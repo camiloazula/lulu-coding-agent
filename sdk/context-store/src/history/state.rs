@@ -841,7 +841,7 @@ fn changes_directory(command: &str) -> bool {
 /// A command with the directory epoch it ran in: the count of `bash` calls
 /// before it that could change the shell's directory ([`changes_directory`]).
 #[derive(Debug, Clone)]
-struct Run {
+struct RanCommand {
     command: String,
     epoch: usize,
     /// For a failed run: how many commands that did something (not a read)
@@ -918,8 +918,8 @@ fn run_of(command: &str) -> Option<String> {
 /// - [`STALE_AFTER_PASSES`] passes of commands that did something other than
 ///   read since it.
 fn record_command(
-    passed: &mut Vec<Run>,
-    failed: &mut Vec<Run>,
+    passed: &mut Vec<RanCommand>,
+    failed: &mut Vec<RanCommand>,
     command: &str,
     epoch: usize,
     did_fail: bool,
@@ -927,7 +927,7 @@ fn record_command(
     if did_fail {
         passed.retain(|run| run.command != command || run.epoch != epoch);
         failed.retain(|run| run.command != command);
-        failed.push(Run {
+        failed.push(RanCommand {
             command: command.to_string(),
             epoch,
             passes_since: 0,
@@ -956,7 +956,7 @@ fn record_command(
         run.passes_since < STALE_AFTER_PASSES
     });
     passed.retain(|run| run.command != command);
-    passed.push(Run {
+    passed.push(RanCommand {
         command: command.to_string(),
         epoch,
         passes_since: 0,

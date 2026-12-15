@@ -7,7 +7,7 @@ use super::{
     check_base_url, check_key_variable, check_name, cloud_guard, create_provider, delete_provider,
     engine_without_address, Effect, NameCheck, NewProvider,
 };
-use crate::present::Frontend;
+use crate::present::ActionWords;
 use crate::settings::config_writer::ConfigWriter;
 
 fn name(who: &str) -> ProviderName {
@@ -131,7 +131,7 @@ fn a_provider_only_the_project_declares_is_not_the_users_to_delete() {
         &mut runtime,
         &mut global,
         &ConfigWriter::test_sink(),
-        Frontend::Tui,
+        ActionWords::Tui,
     );
     assert!(!deleted);
     assert!(matches!(effect, Effect::Say(words) if words.contains("this project's config")));
@@ -143,8 +143,8 @@ fn a_provider_only_the_project_declares_is_not_the_users_to_delete() {
 fn a_deleted_provider_says_where_to_pick_another_model_for_each_frontend() {
     use super::deleted_words;
     for (frontend, place) in [
-        (Frontend::Tui, "the Model tab"),
-        (Frontend::App, "the Model popover"),
+        (ActionWords::Tui, "the Model tab"),
+        (ActionWords::App, "the Model popover"),
     ] {
         let words = deleted_words(&name("Groq"), true, None, frontend);
         assert_eq!(

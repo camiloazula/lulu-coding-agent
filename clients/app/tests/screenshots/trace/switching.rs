@@ -169,7 +169,7 @@ pub(crate) fn the_switch_and_its_key_change_the_view(mut cx: HeadlessAppContext)
     render(&mut cx, handle);
     assert_eq!(
         cx.update(|cx| ws.read(cx).view()),
-        View::Chat,
+        CentreColumn::Chat,
         "it starts on the chat"
     );
     let wide = bounds_of(&mut cx, handle, "view-trace").size.width.as_f32();
@@ -178,7 +178,7 @@ pub(crate) fn the_switch_and_its_key_change_the_view(mut cx: HeadlessAppContext)
     })
     .unwrap();
     render(&mut cx, handle);
-    assert_eq!(cx.update(|cx| ws.read(cx).view()), View::Trace);
+    assert_eq!(cx.update(|cx| ws.read(cx).view()), CentreColumn::Trace);
     assert!(has(&mut cx, handle, "trace-plane"));
     cx.update_window(handle.into(), |_, window, cx| {
         window.press("cmd-shift-t", cx);
@@ -187,7 +187,7 @@ pub(crate) fn the_switch_and_its_key_change_the_view(mut cx: HeadlessAppContext)
     render(&mut cx, handle);
     assert_eq!(
         cx.update(|cx| ws.read(cx).view()),
-        View::Chat,
+        CentreColumn::Chat,
         "the key toggles"
     );
     assert!(has(&mut cx, handle, "transcript"));
@@ -196,14 +196,14 @@ pub(crate) fn the_switch_and_its_key_change_the_view(mut cx: HeadlessAppContext)
     })
     .unwrap();
     render(&mut cx, handle);
-    assert_eq!(cx.update(|cx| ws.read(cx).view()), View::Trace);
+    assert_eq!(cx.update(|cx| ws.read(cx).view()), CentreColumn::Trace);
     // A cleared conversation is back on the chat.
     cx.update(|cx| {
         ws.update(cx, |ws, cx| {
             ws.apply_events(vec![AgentEvent::SessionCleared], cx);
         });
     });
-    assert_eq!(cx.update(|cx| ws.read(cx).view()), View::Chat);
+    assert_eq!(cx.update(|cx| ws.read(cx).view()), CentreColumn::Chat);
 
     // A narrow window: the same icon buttons, as wide as at full width.
     let mut narrow = None;
@@ -236,7 +236,7 @@ pub(crate) fn a_click_chooses_and_opens_and_the_ground_pans(mut cx: HeadlessAppC
         assert_eq!(ws.trace_state().chosen(), Some(run));
         assert!(ws.pane_open(), "the pane opens on its step");
         assert_eq!(ws.pane_step(), Some(call_key(0, "c")));
-        assert_eq!(ws.view(), View::Trace, "beside the plane");
+        assert_eq!(ws.view(), CentreColumn::Trace, "beside the plane");
     });
     // The second click of a double click at full width is nothing: the
     // plane narrowed under it, and the run chosen stayed where it was.

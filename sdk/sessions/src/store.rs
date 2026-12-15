@@ -556,7 +556,7 @@ fn write_conversation(
         // Not even the first message matches what the log holds: the whole
         // conversation; else what follows the messages both share.
         let from = (common > 0 || tip.digests.is_empty()).then_some(common);
-        text.push_str(&log::conversation_line(&log::Conversation {
+        text.push_str(&log::conversation_line(&log::ConversationWrite {
             at: &at,
             model,
             cwd,
@@ -634,7 +634,7 @@ fn compact_log(
             .line()?,
         );
     }
-    out.push_str(&log::conversation_line(&log::Conversation {
+    out.push_str(&log::conversation_line(&log::ConversationWrite {
         at,
         model,
         cwd,

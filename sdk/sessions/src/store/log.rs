@@ -128,7 +128,7 @@ enum ConversationHead<'a> {
 
 /// What a save writes: the messages from `from` on (`Some`), or the whole
 /// conversation as a `history` record (`None`).
-pub(super) struct Conversation<'a> {
+pub(super) struct ConversationWrite<'a> {
     pub(super) at: &'a str,
     pub(super) model: &'a str,
     pub(super) cwd: &'a str,
@@ -139,7 +139,9 @@ pub(super) struct Conversation<'a> {
 
 /// A `messages` or `history` record as one line of the log, newline
 /// included, from messages each already serialized to a JSON object.
-pub(super) fn conversation_line(record: &Conversation<'_>) -> Result<String, serde_json::Error> {
+pub(super) fn conversation_line(
+    record: &ConversationWrite<'_>,
+) -> Result<String, serde_json::Error> {
     let head = match record.from {
         Some(from) => ConversationHead::Messages {
             at: record.at,

@@ -18,7 +18,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use capabilities_core::RecoverPoisonedLock;
 use capability_plugins::check::{CheckRecord, CheckState, HookCheck};
-use capability_plugins::ops::{self, Place, Step};
+use capability_plugins::ops::{self, Place, PluginFormNext};
 use capability_plugins::sheet::{self, Entry, Pill, PillTone, ServerRow};
 use capability_plugins::{PluginState, Scope};
 use config::{Config, Profile, StorageDirs};
@@ -101,7 +101,7 @@ impl Fx {
     /// Carry out `command` as a client does: write what it changes.
     fn run(&self, command: ops::Command, cfg: &mut Config) -> String {
         match ops::run(command, &self.place(cfg)) {
-            Step::Save(saved) => {
+            PluginFormNext::Save(saved) => {
                 for change in &saved.changes {
                     change.apply(cfg);
                 }
@@ -483,7 +483,7 @@ fn remove_is_offered_and_asks_first() {
     let beta = fx.entry(&cfg, "beta");
     let command = beta.remove_command().expect("a plugin folder is removable");
     match ops::run(command, &fx.place(&cfg)) {
-        Step::Ask(removal) => {
+        PluginFormNext::Ask(removal) => {
             assert_eq!(removal.question, ops::remove_question("beta"));
             assert!(beta.dir.exists(), "asking removes nothing");
         }
@@ -649,11 +649,12 @@ fn removing_a_plugin_forgets_its_check() {
     passing(key.clone(), &dir).write(&checks_root()).unwrap();
     let mut cfg = Fx::config();
     let beta = fx.entry(&cfg, "beta");
-    let Step::Ask(removal) = ops::run(beta.remove_command().unwrap(), &fx.place(&cfg)) else {
+    let PluginFormNext::Ask(removal) = ops::run(beta.remove_command().unwrap(), &fx.place(&cfg))
+    else {
         panic!("a removal asks first");
     };
     match removal.confirm(&fx.place(&cfg)) {
-        Step::Save(saved) => {
+        PluginFormNext::Save(saved) => {
             for change in &saved.changes {
                 change.apply(&mut cfg);
             }

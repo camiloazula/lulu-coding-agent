@@ -387,7 +387,7 @@ type Opener = Box<dyn Fn() -> Result<Arc<PlatformStore>, CredentialError> + Send
 
 /// The open store, or when and why opening last failed.
 #[derive(Default)]
-struct Backend {
+struct OpenedStore {
     store: Option<Arc<PlatformStore>>,
     failure: Option<(Instant, CredentialError)>,
 }
@@ -399,7 +399,7 @@ struct Backend {
 pub struct KeyringStore {
     service: String,
     opener: Opener,
-    backend: Mutex<Backend>,
+    backend: Mutex<OpenedStore>,
 }
 
 impl KeyringStore {
@@ -414,7 +414,7 @@ impl KeyringStore {
         Self {
             service: service.into(),
             opener,
-            backend: Mutex::new(Backend::default()),
+            backend: Mutex::new(OpenedStore::default()),
         }
     }
 

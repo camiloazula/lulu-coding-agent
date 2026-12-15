@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use agent::capabilities_core::RecoverPoisonedLock;
 use agent::config::Profile;
 use agent::model_ops::ModelList;
-use agent::present::Frontend;
+use agent::present::ActionWords;
 use agent::typed::{Look, QUEUE_CAP};
 use agent::AgentOp;
 use capability_permission::{Mode, PermissionConfigExt as _};
@@ -1046,7 +1046,7 @@ impl SessionView {
             config
                 .provider_names()
                 .into_iter()
-                .map(|provider| ModelList::start(provider, &config, Frontend::App))
+                .map(|provider| ModelList::start(provider, &config, ActionWords::App))
                 .collect::<Vec<_>>()
         });
         cx.spawn(async move |this, cx| {
@@ -1150,7 +1150,7 @@ impl SessionView {
         let config = self.facts.config().clone();
         let started = link
             .bridge
-            .run(async move { ModelList::start(provider, &config, Frontend::App) });
+            .run(async move { ModelList::start(provider, &config, ActionWords::App) });
         cx.spawn(async move |this, cx| {
             let Ok(list) = started.await else {
                 return;

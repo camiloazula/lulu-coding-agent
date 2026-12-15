@@ -17,7 +17,7 @@ pub(crate) fn it_comes_with_a_second_turn_and_stays_put(mut cx: HeadlessAppConte
     play(&mut cx, handle, &ws, short_turn());
     render(&mut cx, handle);
     assert!(!has(&mut cx, handle, "turn-rail"), "one turn, on the chat");
-    view(&mut cx, handle, &ws, View::Trace);
+    view(&mut cx, handle, &ws, CentreColumn::Trace);
     assert!(!has(&mut cx, handle, "turn-rail"), "one turn, on the plane");
     assert!(has(&mut cx, handle, "timeline"), "one turn: a ghost");
     assert_eq!(value_of(&mut cx, handle, "timeline"), "ghost");
@@ -25,7 +25,7 @@ pub(crate) fn it_comes_with_a_second_turn_and_stays_put(mut cx: HeadlessAppConte
         !has(&mut cx, handle, "timeline-window"),
         "a ghost has no window"
     );
-    view(&mut cx, handle, &ws, View::Chat);
+    view(&mut cx, handle, &ws, CentreColumn::Chat);
     cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn(PROMPTS[1], cx)));
     play(&mut cx, handle, &ws, short_turn());
     render(&mut cx, handle);
@@ -34,7 +34,7 @@ pub(crate) fn it_comes_with_a_second_turn_and_stays_put(mut cx: HeadlessAppConte
         !has(&mut cx, handle, "timeline"),
         "the timeline is the plane's"
     );
-    view(&mut cx, handle, &ws, View::Trace);
+    view(&mut cx, handle, &ws, CentreColumn::Trace);
     assert!(has(&mut cx, handle, "timeline"), "two turns, on the plane");
     assert_eq!(value_of(&mut cx, handle, "timeline"), "", "whole now");
     assert!(has(&mut cx, handle, "timeline-window"));
@@ -133,7 +133,7 @@ pub(crate) fn it_keeps_clear_of_the_edges_and_the_controls(mut cx: HeadlessAppCo
     .unwrap();
     render(&mut cx, handle);
     // Trace: no rail; the timeline over the plane, the controls under it.
-    view(&mut cx, handle, &ws, View::Trace);
+    view(&mut cx, handle, &ws, CentreColumn::Trace);
     assert!(!has(&mut cx, handle, "turn-rail"));
     let (strip, zoom) = (
         bounds_of(&mut cx, handle, "timeline"),
@@ -244,7 +244,7 @@ pub(crate) fn the_timeline_moves_the_plane(mut cx: HeadlessAppContext) {
         window.input("half a mess", cx);
     })
     .unwrap();
-    view(&mut cx, handle, &ws, View::Trace);
+    view(&mut cx, handle, &ws, CentreColumn::Trace);
     cx.update(|cx| assert!(ws.read(cx).trace_state().is_following()));
 
     // A press on the first turn's name: its frame comes into view.
@@ -337,7 +337,7 @@ pub(crate) fn the_timeline_moves_the_plane(mut cx: HeadlessAppContext) {
 pub(crate) fn the_timeline_marks_a_span(mut cx: HeadlessAppContext) {
     cx.update(lulu_app::keymap::bind);
     let (handle, ws) = session(&mut cx, 1440.);
-    view(&mut cx, handle, &ws, View::Trace);
+    view(&mut cx, handle, &ws, CentreColumn::Trace);
     let marked = |cx: &mut HeadlessAppContext| cx.update(|cx| ws.read(cx).trace_state().marked());
     let pan_y =
         |cx: &mut HeadlessAppContext| cx.update(|cx| ws.read(cx).trace_state().pan().unwrap().y);

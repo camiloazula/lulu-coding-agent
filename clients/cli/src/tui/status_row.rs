@@ -17,7 +17,7 @@ use super::input_box::BOX_SIDE;
 use super::WidthTier;
 use crate::app::App;
 use crate::glyph::Glyph;
-use crate::keymap::{Armed, Slot};
+use crate::keymap::{Armed, StatusHint};
 use crate::theme::theme;
 
 /// Between the facts: three spaces, as the app's tray draws them apart.
@@ -218,7 +218,10 @@ fn status_content(app: &App, width: usize) -> (Line<'static>, Line<'static>) {
         spans.extend(meter.clone());
         Line::from(spans)
     };
-    let steps = KeptStatus::steps(WidthTier::of(width), matches!(slot, Some(Slot::Armed(_))));
+    let steps = KeptStatus::steps(
+        WidthTier::of(width),
+        matches!(slot, Some(StatusHint::Armed(_))),
+    );
     let gap = crate::ui_text::display_width(FACT_GAP);
     for kept in &steps {
         let (left, right) = (facts_line(app, *kept), right_of(*kept));

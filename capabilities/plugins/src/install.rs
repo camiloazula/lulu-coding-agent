@@ -18,7 +18,7 @@ use config::Config;
 use crate::config_access::PluginsConfigExt as _;
 use crate::discovery::{discover, RootSpec, Roots, DATA_FOLDER};
 use crate::manifest::{valid_name, MCP_SCHEMA_ID, SCHEMA_ID};
-use crate::ops::{self, Change, Place, Removal, Step};
+use crate::ops::{self, Change, Place, PluginFormNext, Removal};
 use crate::plugin::{Discovered, Found, Scope};
 use crate::probe::{self, Report};
 use crate::semver::is_greater;
@@ -655,9 +655,9 @@ impl Pending {
     /// in words to show.
     pub fn of(name: &str, place: &Place<'_>) -> Result<Self, String> {
         match ops::run(ops::Command::Remove(name.to_owned()), place) {
-            Step::Ask(removal) => Ok(Self { removal }),
-            Step::Refuse(words) => Err(words),
-            Step::Open(_) | Step::Save(_) => Err(ops::unknown(name)),
+            PluginFormNext::Ask(removal) => Ok(Self { removal }),
+            PluginFormNext::Refuse(words) => Err(words),
+            PluginFormNext::Open(_) | PluginFormNext::Save(_) => Err(ops::unknown(name)),
         }
     }
 
@@ -686,9 +686,9 @@ impl Pending {
     /// nothing was removed then.
     pub fn confirm(&self, place: &Place<'_>, roots: &Roots, data: bool) -> Result<Removed, String> {
         let saved = match self.removal.confirm(place) {
-            Step::Save(saved) => saved,
-            Step::Refuse(words) => return Err(words),
-            Step::Ask(_) | Step::Open(_) => {
+            PluginFormNext::Save(saved) => saved,
+            PluginFormNext::Refuse(words) => return Err(words),
+            PluginFormNext::Ask(_) | PluginFormNext::Open(_) => {
                 return Err(
                     "nothing was removed: the plugin changed since it was asked about".to_owned(),
                 );

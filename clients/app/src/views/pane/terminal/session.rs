@@ -32,14 +32,14 @@ impl EventListener for Events {
 
 /// One shell: the emulator, the way to write to it and the thread that runs
 /// it. Dropping it ends the shell.
-pub(super) struct Session {
+pub(super) struct TerminalShell {
     pub(super) term: Arc<FairMutex<Term<Events>>>,
     /// The shell's side. None for a session that is only fed bytes
-    /// ([`Session::fed`]), which has no shell to end or to write to.
+    /// ([`TerminalShell::fed`]), which has no shell to end or to write to.
     process: Option<Process>,
 }
 
-/// The pty's side of a [`Session`].
+/// The pty's side of a [`TerminalShell`].
 struct Process {
     writer: EventLoopSender,
     /// The thread that moves bytes. It is kept (and never joined) to tell
@@ -67,7 +67,7 @@ fn window_size(size: GridSize, cell: (u16, u16)) -> WindowSize {
     }
 }
 
-impl Session {
+impl TerminalShell {
     /// Start the person's shell in `start.folder` (`$SHELL`, else the login
     /// shell of the account; on Windows, the `powershell` Alacritty starts
     /// when it is given none), and the receiver of what its thread tells the
@@ -168,7 +168,7 @@ impl Session {
     }
 }
 
-impl Drop for Session {
+impl Drop for TerminalShell {
     fn drop(&mut self) {
         // The thread hangs the shell up as it ends.
         if let Some(process) = &self.process {
@@ -206,7 +206,7 @@ mod tests {
             columns: 20,
             rows: 3,
         };
-        let session = Session::fed(size, b"$ ls\r\n\x1b[31mred\x1b[0m");
+        let session = TerminalShell::fed(size, b"$ ls\r\n\x1b[31mred\x1b[0m");
         let ansi = Ansi::of(&Tokens::dark());
         let drawn = frame(&session.term.lock(), &ansi, true);
         assert_eq!(drawn.rows.len(), 3);

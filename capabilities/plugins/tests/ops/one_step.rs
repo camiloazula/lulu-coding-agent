@@ -33,7 +33,7 @@ fn a_changed_hook_file_flips_a_trusted_project_plugin_to_untrusted_on_reload() {
     );
 
     // The reload form says which plugin changed...
-    let Step::Save(reloaded) = fx.run(Command::Reload, &cfg) else {
+    let PluginFormNext::Save(reloaded) = fx.run(Command::Reload, &cfg) else {
         panic!("a reload saves");
     };
     assert!(
@@ -157,7 +157,7 @@ async fn remove_takes_the_three_parts_with_the_folder() {
     fx.settled();
     assert_eq!(fx.server_tools().len(), 4);
 
-    let Step::Ask(removal) = fx.run(remove("bundle"), &cfg) else {
+    let PluginFormNext::Ask(removal) = fx.run(remove("bundle"), &cfg) else {
         panic!("a removal asks first");
     };
     let gone = saved(removal.confirm(&fx.place(&cfg)), &mut cfg);

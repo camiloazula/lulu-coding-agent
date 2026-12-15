@@ -334,7 +334,7 @@ fn a_list_that_is_loading_or_failed_says_so() {
         Arc::clone(&state),
         &ProviderName::openai(),
         &cfg,
-        Frontend::Tui
+        ActionWords::Tui
     )
     .is_none());
     assert!(matches!(
@@ -376,7 +376,7 @@ async fn a_stalled_endpoint_becomes_a_timeout_error_not_a_permanent_loading_row(
         Arc::clone(&state),
         &ProviderName::openai(),
         &cfg,
-        Frontend::Tui,
+        ActionWords::Tui,
         std::time::Duration::from_millis(120),
     )
     .expect("an api key is configured, so the fetch starts");
@@ -469,7 +469,7 @@ async fn a_keyless_custom_endpoint_is_asked_for_its_models() {
         assert!(cfg.api_key(&provider).is_none());
 
         let state = Arc::new(Mutex::new(ModelListState::Loading));
-        let handle = spawn_models_fetch(Arc::clone(&state), &provider, &cfg, Frontend::Tui)
+        let handle = spawn_models_fetch(Arc::clone(&state), &provider, &cfg, ActionWords::Tui)
             .expect("a keyless custom endpoint starts the fetch");
         handle.await.expect("fetch task completes");
 

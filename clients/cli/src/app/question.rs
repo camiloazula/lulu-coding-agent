@@ -12,7 +12,7 @@ use std::cell::RefCell;
 use std::ops::{Deref, DerefMut};
 use std::path::Path;
 
-use agent::question::{Gate, Prompt};
+use agent::question::{PermissionMode, Prompt};
 use agent::ToolLabel;
 use capability_permission::Mode;
 use serde_json::Value;
@@ -47,11 +47,11 @@ pub(crate) fn choice_of(action: Action) -> Option<ApprovalChoice> {
 }
 
 /// The permission mode, as a question words its reason.
-const fn gate(mode: Mode) -> Gate {
+const fn gate(mode: Mode) -> PermissionMode {
     match mode {
-        Mode::Manual => Gate::Manual,
-        Mode::Auto => Gate::Auto,
-        Mode::Bypass => Gate::Bypass,
+        Mode::Manual => PermissionMode::Manual,
+        Mode::Auto => PermissionMode::Auto,
+        Mode::Bypass => PermissionMode::Bypass,
     }
 }
 

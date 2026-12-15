@@ -50,7 +50,7 @@ fn registry() -> Arc<agent::Registry> {
 #[test]
 fn the_settings_mockup_is_the_capabilities_tab() {
     const WIDE: u16 = 120;
-    for mode in [Mode::Dark, Mode::Light] {
+    for mode in [Background::Dark, Background::Light] {
         let theme = Theme::new(mode, Depth::TrueColor, DiffPalette::Standard);
         with_theme(theme, || {
             let cfg = Config::default();
@@ -164,7 +164,7 @@ fn the_settings_mockup_is_the_capabilities_tab() {
 /// then its own title in bold; `esc back`.
 #[test]
 fn the_form_mockup_states_its_trail() {
-    for mode in [Mode::Dark, Mode::Light] {
+    for mode in [Background::Dark, Background::Light] {
         let theme = Theme::new(mode, Depth::TrueColor, DiffPalette::Standard);
         with_theme(theme, || {
             let cfg = Arc::new(model_cfg());
@@ -207,7 +207,7 @@ fn the_form_mockup_states_its_trail() {
 /// that adds one. Lulu ships no provider of its own. Dark and light alike.
 #[test]
 fn the_web_search_section_says_when_no_plugin_is_installed() {
-    for mode in [Mode::Dark, Mode::Light] {
+    for mode in [Background::Dark, Background::Light] {
         let theme = Theme::new(mode, Depth::TrueColor, DiffPalette::Standard);
         with_theme(theme, || {
             let cfg = Config::default();

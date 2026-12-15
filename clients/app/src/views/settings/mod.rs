@@ -82,7 +82,7 @@ pub(super) fn register(link: &Link, workspace: WeakEntity<SessionView>, cx: &mut
 
 /// Everything the sheet saves and reloads through.
 #[derive(Clone)]
-pub struct Backend {
+pub struct SettingsBackend {
     pub saver: Arc<Saver>,
     pub bridge: Bridge,
     /// The agent, to rebuild from the saved config. Absent in a sheet with no
@@ -95,7 +95,7 @@ pub struct Backend {
     pub home: String,
 }
 
-impl Backend {
+impl SettingsBackend {
     fn of(hub: &Hub, integrations: Option<Integrations>) -> Self {
         Self {
             saver: hub.link.saver.clone(),
@@ -168,7 +168,7 @@ fn outcome_words(reloaded: &jobs::Reloaded, message: Option<String>) -> Option<(
 /// that started it is still up, the sheet.
 fn land_key(
     outcome: Result<jobs::KeyRun, crate::bridge::Failed>,
-    backend: &Backend,
+    backend: &SettingsBackend,
     window: &WeakEntity<SettingsSheet>,
     cx: &mut App,
 ) {
@@ -263,7 +263,7 @@ pub fn open(show: Show, cx: &mut App) {
             return;
         };
         let integrations = cx.try_global::<Integrations>().cloned();
-        let backend = Backend::of(hub, integrations);
+        let backend = SettingsBackend::of(hub, integrations);
         let _ = open_with(backend, show, cx);
     });
 }
@@ -279,7 +279,7 @@ pub fn open_skills(arg: &str, cx: &mut App) {
             return;
         };
         let integrations = cx.try_global::<Integrations>().cloned();
-        let backend = Backend::of(hub, integrations);
+        let backend = SettingsBackend::of(hub, integrations);
         let Some(sheet) = open_with(backend, Show::section(NavSection::Skills), cx) else {
             return;
         };
@@ -304,7 +304,7 @@ pub fn open_plugins(arg: &str, cx: &mut App) {
             return;
         };
         let integrations = cx.try_global::<Integrations>().cloned();
-        let backend = Backend::of(hub, integrations);
+        let backend = SettingsBackend::of(hub, integrations);
         let Some(sheet) = open_with(backend, Show::section(NavSection::Plugins), cx) else {
             return;
         };
@@ -321,7 +321,11 @@ pub fn open_plugins(arg: &str, cx: &mut App) {
 }
 
 /// [`open`] over `backend`, at once: a test's sheet has none of the app's.
-pub fn open_with(backend: Backend, show: Show, cx: &mut App) -> Option<Entity<SettingsSheet>> {
+pub fn open_with(
+    backend: SettingsBackend,
+    show: Show,
+    cx: &mut App,
+) -> Option<Entity<SettingsSheet>> {
     shell::open_settings(backend, show, cx)
 }
 
@@ -334,7 +338,7 @@ pub fn current(cx: &App) -> Option<Entity<SettingsSheet>> {
 /// The Settings page, drawn inside the sheet.
 pub struct SettingsSheet {
     section: NavSection,
-    backend: Backend,
+    backend: SettingsBackend,
     fields: HashMap<String, SettingInput>,
     /// The fields the last draw put on the page: one that has the keyboard
     /// and is not among them is gone, and the keyboard goes back to the sheet.
@@ -374,7 +378,12 @@ pub struct SettingsSheet {
 
 impl SettingsSheet {
     /// The sheet on `show`: the section it names, else the one last shown.
-    pub fn new(backend: Backend, show: &Show, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        backend: SettingsBackend,
+        show: &Show,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let mut this = Self {
             section: remembered(cx).section,
             backend,

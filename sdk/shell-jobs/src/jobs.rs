@@ -1,6 +1,6 @@
 //! A shell command that outlives the call that started it: the session's job.
 //!
-//! Every command the `bash` tool runs is a [`Run`]: a spawned process whose
+//! Every command the `bash` tool runs is a [`ShellProcess`]: a spawned process whose
 //! output is kept as it comes, in memory the call does not own. The call waits
 //! on it for its foreground budget and, when the command is still going, hands
 //! it to the session's [`JobBoard`], which keeps it as the session's one job.
@@ -159,7 +159,7 @@ pub enum Phase {
     /// process group. `pipes_open` says that it holds the output pipes.
     Left { code: Option<i32>, pipes_open: bool },
     /// Nothing of the run is left. `code` is the shell's exit code (`None`
-    /// for a shell a signal ended); `killed` that [`Run::kill`] ended it.
+    /// for a shell a signal ended); `killed` that [`ShellProcess::kill`] ended it.
     Done { code: Option<i32>, killed: bool },
 }
 
@@ -169,13 +169,13 @@ struct Shared {
     phase: watch::Sender<Phase>,
     kill: Notify,
     killed: AtomicBool,
-    /// [`Run::release`]: the process is let go, and nothing watches it.
+    /// [`ShellProcess::release`]: the process is let go, and nothing watches it.
     released: AtomicBool,
     release: Notify,
     sink: Mutex<Option<Box<dyn Sink>>>,
     /// The run's own last word to its sink was said ([`Self::close_sink`]): no
     /// sink is shown anything after it. Written and read with `sink` locked,
-    /// so a sink [`Run::attach`] installs is either finished by the close or
+    /// so a sink [`ShellProcess::attach`] installs is either finished by the close or
     /// told of it, and never left holding on to a run that has ended.
     closed: AtomicBool,
     group: Option<i32>,
@@ -184,7 +184,7 @@ struct Shared {
 impl Shared {
     /// Keep `bytes`, and show them to the sink that is attached. The sink's
     /// lock is taken first and held across the capture, the order
-    /// [`Run::attach`] takes them in: a byte is either in what `attach`
+    /// [`ShellProcess::attach`] takes them in: a byte is either in what `attach`
     /// replays or sent to the sink after it, never both and never neither.
     fn push(&self, stream: Stream, bytes: &[u8]) {
         let capture = match stream {
@@ -236,7 +236,7 @@ struct Inner {
 
 impl Drop for Inner {
     /// Dropping the last handle kills the process group, unless the run was
-    /// let go ([`Run::release`]) or is over.
+    /// let go ([`ShellProcess::release`]) or is over.
     fn drop(&mut self) {
         if !self.shared.released.load(Ordering::Relaxed) {
             self.shared.kill();
@@ -249,9 +249,9 @@ impl Drop for Inner {
 /// the last handle is dropped before the run is over ([`Self::release`]
 /// leaves it running instead).
 #[derive(Clone)]
-pub struct Run(Arc<Inner>);
+pub struct ShellProcess(Arc<Inner>);
 
-impl Run {
+impl ShellProcess {
     /// Keep `child` as a run. Its pipes are read as it runs, and `sink`, when
     /// there is one, sees the bytes as they come. `group` is the process group
     /// the child leads ([`crate::process::process_group_id`]), which a kill
@@ -586,7 +586,7 @@ impl JobOrigin {
 
 struct Job {
     info: JobReport,
-    run: Run,
+    run: ShellProcess,
     started: Instant,
     /// How much of its output the model has been shown.
     cursor: Cursor,
@@ -607,7 +607,7 @@ pub struct EndedWithRun {
     pub command: String,
     /// How long it had run.
     pub elapsed: Duration,
-    run: Run,
+    run: ShellProcess,
 }
 
 impl EndedWithRun {
@@ -638,7 +638,7 @@ pub struct Finished {
     pub run_id: String,
     /// The runs that took an interest in it ([`JobReport::interested`]).
     pub interested: Vec<String>,
-    run: Run,
+    run: ShellProcess,
     /// Its result has been given to the model, whole.
     taken: bool,
     /// The next request has said that it ended.
@@ -771,7 +771,7 @@ impl JobBoard {
     /// The running job, when there is one.
     pub fn register(
         &self,
-        run: &Run,
+        run: &ShellProcess,
         command: &str,
         origin: JobOrigin,
         run_id: &str,
@@ -819,7 +819,7 @@ impl JobBoard {
 
     /// The running job and its run, for a call that waits on it or stops it.
     #[must_use]
-    pub fn current(&self) -> Option<(JobReport, Run)> {
+    pub fn current(&self) -> Option<(JobReport, ShellProcess)> {
         let mut state = self.lock();
         Self::retire(&mut state);
         state
@@ -1060,7 +1060,7 @@ impl JobBoard {
     ///   (there is no Job Object; see `process.rs`).
     /// - A process that left the process group (`setsid`, `setpgid`, GNU
     ///   `timeout`) is not in the signal's reach.
-    /// - A run let go ([`Run::release`]: a build daemon a shell left, or an `&`
+    /// - A run let go ([`ShellProcess::release`]: a build daemon a shell left, or an `&`
     ///   line refused as a second job) is on no board and is not ended.
     /// - A job a run outside the stopped run's turn started (an earlier,
     ///   completed turn's), that this run only waited on, belongs to that

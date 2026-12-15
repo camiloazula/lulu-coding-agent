@@ -289,7 +289,7 @@ impl Rig {
 }
 
 impl Rig {
-    fn shell_announced(&self, cx: &mut HeadlessAppContext) -> Vec<lulu_app::notify::Notice> {
+    fn shell_announced(&self, cx: &mut HeadlessAppContext) -> Vec<lulu_app::notify::Notification> {
         cx.update(|cx| {
             self.shell
                 .read(cx)

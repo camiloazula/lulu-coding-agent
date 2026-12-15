@@ -12,7 +12,7 @@ use agent::AgentEvent;
 use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{px, Bounds, Entity, HeadlessAppContext, Pixels, WindowHandle};
-use lulu_app::views::{SessionView, Tab, View};
+use lulu_app::views::{CentreColumn, SessionView, Tab};
 
 use super::boards::{capture, done, open, play, repo, run, text, wait, Beat};
 use super::trace::{
@@ -79,7 +79,7 @@ fn view(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
     ws: &Entity<SessionView>,
-    on: View,
+    on: CentreColumn,
 ) {
     cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(on, cx)));
     render(cx, handle);

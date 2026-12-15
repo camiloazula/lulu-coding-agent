@@ -19,7 +19,7 @@ use model::EngineChoice;
 
 use crate::credentials::{KeyRefusal, SecretString};
 use crate::present::text::path_text;
-use crate::present::{Frontend, Unset};
+use crate::present::{ActionWords, Unset};
 use crate::settings::config_writer::ConfigWriter;
 use crate::settings::provider_ops::connection_test::{Test, TestRequest};
 use crate::settings::provider_ops::{self, Created, Effect, KeyJobEnd, NameCheck, NewProvider};
@@ -528,7 +528,7 @@ impl Form {
         cfg: &mut Arc<Config>,
         global_cfg: &mut Arc<Config>,
         writer: &ConfigWriter,
-        words: Frontend,
+        words: ActionWords,
     ) -> (Effect, FormEnd) {
         let FormSubject::Edit(provider) = &self.mode else {
             return (Effect::Nothing, FormEnd::Stay);

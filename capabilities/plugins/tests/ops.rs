@@ -24,7 +24,7 @@ use capabilities_core::{
 };
 use capability_io::LocalIo;
 use capability_mcp::McpCapability;
-use capability_plugins::ops::{self, Change, Command, Place, Removal, Saved, Step};
+use capability_plugins::ops::{self, Change, Command, Place, PluginFormNext, Removal, Saved};
 use capability_plugins::{
     content_hash, state_of, Discovered, Found, PluginState, PluginsCapability,
     PluginsConfigExt as _, Scope,
@@ -214,7 +214,7 @@ impl Fx {
         }
     }
 
-    fn run(&self, command: Command, cfg: &Config) -> Step {
+    fn run(&self, command: Command, cfg: &Config) -> PluginFormNext {
         ops::run(command, &self.place(cfg))
     }
 
@@ -294,8 +294,8 @@ fn write(dir: &Path, relative: &str, value: &Value) {
     std::fs::write(dir.join(relative), value.to_string()).unwrap();
 }
 
-fn saved(step: Step, cfg: &mut Config) -> Saved {
-    let Step::Save(saved) = step else {
+fn saved(step: PluginFormNext, cfg: &mut Config) -> Saved {
+    let PluginFormNext::Save(saved) = step else {
         panic!("expected a save, got {step:?}");
     };
     for change in &saved.changes {

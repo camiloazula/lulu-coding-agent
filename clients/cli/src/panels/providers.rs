@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use agent::config::ProviderName;
 use agent::model_ops::provider_note;
-use agent::present::{provider_summaries, Frontend, ProviderKey};
+use agent::present::{provider_summaries, ActionWords, ProviderKey};
 use agent::provider_ops::{delete_consequence, delete_provider, not_yours_words};
 use agent::Config;
 
@@ -222,7 +222,7 @@ impl SheetOwner for ProvidersSheet {
             }
             SheetEvent::Delete(row) => match row.strip_prefix(PROVIDER).map(ProviderName::new) {
                 Some(Ok(provider)) => PanelAction::from(
-                    delete_provider(&provider, cfg, global_cfg, writer, Frontend::Tui).0,
+                    delete_provider(&provider, cfg, global_cfg, writer, ActionWords::Tui).0,
                 ),
                 _ => PanelAction::None,
             },

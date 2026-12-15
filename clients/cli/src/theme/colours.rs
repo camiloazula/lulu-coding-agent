@@ -7,7 +7,7 @@
 use agent::config::DiffPalette;
 use ratatui::style::Color;
 
-use super::{Depth, Mode, Token};
+use super::{Background, Depth, Token};
 
 /// One token's value: its 24-bit colour and its xterm 256-colour index.
 /// `ansi256: None` means "leave the background unpainted in 256 colours".
@@ -49,16 +49,16 @@ impl Swatch {
 }
 
 /// `token`'s value for this background and diff palette.
-pub(super) const fn swatch(mode: Mode, diffs: DiffPalette, token: Token) -> Swatch {
+pub(super) const fn swatch(mode: Background, diffs: DiffPalette, token: Token) -> Swatch {
     let colour_blind = match (diffs, mode) {
         (DiffPalette::Standard, _) => None,
-        (DiffPalette::ColourBlindSafe, Mode::Dark) => colour_blind_dark(token),
-        (DiffPalette::ColourBlindSafe, Mode::Light) => colour_blind_light(token),
+        (DiffPalette::ColourBlindSafe, Background::Dark) => colour_blind_dark(token),
+        (DiffPalette::ColourBlindSafe, Background::Light) => colour_blind_light(token),
     };
     match (colour_blind, mode) {
         (Some(swatch), _) => swatch,
-        (None, Mode::Dark) => dark(token),
-        (None, Mode::Light) => light(token),
+        (None, Background::Dark) => dark(token),
+        (None, Background::Light) => light(token),
     }
 }
 

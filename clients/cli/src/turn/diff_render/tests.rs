@@ -1,6 +1,6 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
-use crate::theme::{with_theme, Depth, Mode, Theme, Token};
+use crate::theme::{with_theme, Background, Depth, Theme, Token};
 use crate::turn::render::block_to_lines;
 use crate::turn::TurnBlock;
 use agent::config::DiffPalette;
@@ -491,13 +491,25 @@ fn word_pair() -> String {
 #[test]
 fn diff_rows_take_their_colours_from_the_theme() {
     for (mode, depth, diffs) in [
-        (Mode::Dark, Depth::TrueColor, DiffPalette::Standard),
-        (Mode::Light, Depth::TrueColor, DiffPalette::Standard),
-        (Mode::Dark, Depth::TrueColor, DiffPalette::ColourBlindSafe),
-        (Mode::Light, Depth::TrueColor, DiffPalette::ColourBlindSafe),
-        (Mode::Dark, Depth::Ansi256, DiffPalette::Standard),
-        (Mode::Light, Depth::Ansi256, DiffPalette::Standard),
-        (Mode::Dark, Depth::Ansi256, DiffPalette::ColourBlindSafe),
+        (Background::Dark, Depth::TrueColor, DiffPalette::Standard),
+        (Background::Light, Depth::TrueColor, DiffPalette::Standard),
+        (
+            Background::Dark,
+            Depth::TrueColor,
+            DiffPalette::ColourBlindSafe,
+        ),
+        (
+            Background::Light,
+            Depth::TrueColor,
+            DiffPalette::ColourBlindSafe,
+        ),
+        (Background::Dark, Depth::Ansi256, DiffPalette::Standard),
+        (Background::Light, Depth::Ansi256, DiffPalette::Standard),
+        (
+            Background::Dark,
+            Depth::Ansi256,
+            DiffPalette::ColourBlindSafe,
+        ),
     ] {
         let theme = Theme::new(mode, depth, diffs);
         let lines = with_theme(theme, || step("edit", &word_pair(), 80));
@@ -520,7 +532,7 @@ fn diff_rows_take_their_colours_from_the_theme() {
         }
     }
     // 256-colour dark: no row tint at all, only the words.
-    let theme = Theme::new(Mode::Dark, Depth::Ansi256, DiffPalette::Standard);
+    let theme = Theme::new(Background::Dark, Depth::Ansi256, DiffPalette::Standard);
     let lines = with_theme(theme, || step("edit", &word_pair(), 80));
     for line in &lines[2..4] {
         let painted: Vec<Color> = line.spans.iter().filter_map(|span| span.style.bg).collect();
@@ -537,7 +549,7 @@ fn diff_rows_take_their_colours_from_the_theme() {
 /// With `NO_COLOR` nothing is painted; the signs still say what changed.
 #[test]
 fn with_no_color_the_signs_carry_the_change() {
-    let theme = Theme::new(Mode::Dark, Depth::None, DiffPalette::Standard);
+    let theme = Theme::new(Background::Dark, Depth::None, DiffPalette::Standard);
     let lines = with_theme(theme, || step("edit", &word_pair(), 80));
     for span in lines.iter().flat_map(|line| &line.spans) {
         assert!(span.style.bg.is_none_or(|bg| bg == Color::Reset));

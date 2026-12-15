@@ -45,7 +45,7 @@ fn a_sheet_keeps_what_it_needs_to_be_used() {
     assert_eq!(every_kind().without_filter().least_height(), 2 + 1 + 1);
     sheet.set_focus("delete");
     press(&mut sheet, KeyCode::Enter);
-    assert!(matches!(sheet.step, Step::Confirming { .. }));
+    assert!(matches!(sheet.step, SheetActivity::Confirming { .. }));
     assert_eq!(sheet.least_height(), 2 + 1 + 1 + 1 + 1);
 }
 
@@ -137,13 +137,13 @@ fn ctrl_d_asks_before_it_deletes() {
     assert_eq!(ctrl(&mut sheet, 'd'), SheetEvent::None, "it only asks");
     assert_eq!(
         sheet.step,
-        Step::Confirming {
+        SheetActivity::Confirming {
             row: "timeout".into(),
             delete: true
         }
     );
     assert_eq!(press(&mut sheet, KeyCode::Esc), SheetEvent::None, "kept");
-    assert_eq!(sheet.step, Step::List);
+    assert_eq!(sheet.step, SheetActivity::List);
     ctrl(&mut sheet, 'd');
     assert_eq!(
         press(&mut sheet, KeyCode::Enter),
@@ -169,7 +169,7 @@ fn ctrl_d_asks_before_it_deletes() {
     let mut sheet = every_kind();
     sheet.set_focus("timeout");
     assert_eq!(ctrl(&mut sheet, 'd'), SheetEvent::None);
-    assert_eq!(sheet.step, Step::List);
+    assert_eq!(sheet.step, SheetActivity::List);
 }
 
 /// A sub-screen's `esc` goes back one level (§6.2), not out.
@@ -186,7 +186,7 @@ fn a_sub_screen_goes_back_on_esc() {
     sheet.set_focus("timeout");
     press(&mut sheet, KeyCode::Enter);
     assert_eq!(press(&mut sheet, KeyCode::Esc), SheetEvent::None);
-    assert_eq!(sheet.step, Step::List);
+    assert_eq!(sheet.step, SheetActivity::List);
 }
 
 /// In a read-only sheet a value is a fact: `enter` does nothing on it,
@@ -197,7 +197,7 @@ fn a_read_only_sheet_never_edits_a_value() {
     sheet.set_focus("timeout");
     assert_eq!(sheet.keymap().binding(Action::Edit), None);
     assert_eq!(press(&mut sheet, KeyCode::Enter), SheetEvent::None);
-    assert_eq!(sheet.step, Step::List);
+    assert_eq!(sheet.step, SheetActivity::List);
     sheet.set_focus("reload");
     assert_eq!(
         press(&mut sheet, KeyCode::Enter),
@@ -233,7 +233,7 @@ fn a_secret_field_is_redacted_from_debug() {
         ],
     );
     press(&mut sheet, KeyCode::Enter);
-    assert!(matches!(&sheet.step, Step::Editing { field, .. } if field.is_empty()));
+    assert!(matches!(&sheet.step, SheetActivity::Editing { field, .. } if field.is_empty()));
     type_text(&mut sheet, "hunter2");
     let debug = format!("{sheet:?}");
     assert!(!debug.contains("hunter2"), "{debug}");

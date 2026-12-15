@@ -17,7 +17,7 @@ const SCENES: [Scene; 8] = [
     Scene::Reading,
     Scene::Thinking,
     Scene::Writing,
-    Scene::Calling(Tool::Search),
+    Scene::Calling(Prop::Search),
     Scene::Running,
     Scene::Compacting,
     Scene::Hook,
@@ -50,7 +50,7 @@ fn each_phase_picks_its_scene() {
     );
     assert_eq!(
         Scene::of(&calling(Some("Search"))),
-        Scene::Calling(Tool::Search)
+        Scene::Calling(Prop::Search)
     );
 }
 
@@ -63,7 +63,7 @@ fn a_quiet_stream_rummages_for_the_wrench() {
             since: Instant::now(),
             resume: Box::new(resume),
         };
-        assert_eq!(Scene::of(&quiet), Scene::Calling(Tool::Run));
+        assert_eq!(Scene::of(&quiet), Scene::Calling(Prop::Run));
     }
 }
 
@@ -227,11 +227,11 @@ fn the_stage_is_the_marks_box_with_room_round_it_and_44_px_wide() {
 #[test]
 fn calling_lifts_the_tool_for_the_verb_and_only_that_one() {
     let tools = [
-        (Tool::Search, "tool:Search"),
-        (Tool::Edit, "tool:Edit"),
-        (Tool::Read, "tool:Read"),
-        (Tool::Run, "tool:Run"),
-        (Tool::Fetch, "tool:Fetch"),
+        (Prop::Search, "tool:Search"),
+        (Prop::Edit, "tool:Edit"),
+        (Prop::Read, "tool:Read"),
+        (Prop::Run, "tool:Run"),
+        (Prop::Fetch, "tool:Fetch"),
     ];
     for (tool, name) in tools {
         let pose = pose(Scene::Calling(tool), None);
@@ -250,7 +250,7 @@ fn calling_lifts_the_tool_for_the_verb_and_only_that_one() {
 
 #[test]
 fn the_tool_follows_the_right_hand_out_of_the_box() {
-    let pose = at_position(Scene::Calling(Tool::Search), 0.75);
+    let pose = at_position(Scene::Calling(Prop::Search), 0.75);
     let hand = layer(&pose, "hand:r").unwrap().at.apply([0., 0.]);
     let tool = layer(&pose, "tool:Search").unwrap().at.apply([0., 0.]);
     assert!(near(hand, tool), "{hand:?} and {tool:?}: held in the hand");
@@ -268,30 +268,30 @@ fn the_verbs_lulus_tools_declare_each_pick_a_tool() {
     for identity in ToolIdentity::ALL {
         let verb = identity.display().verb.into_owned();
         assert!(
-            Tool::known(&verb).is_some(),
+            Prop::known(&verb).is_some(),
             "{} says {verb}, which picks no tool",
             identity.as_str()
         );
     }
     let picks = [
-        ("Read", Tool::Read),
-        ("Use", Tool::Read),
-        ("Create", Tool::Edit),
-        ("Edit", Tool::Edit),
-        ("Run", Tool::Run),
-        ("Load", Tool::Run),
-        ("Call", Tool::Run),
-        ("Search", Tool::Search),
-        ("Map", Tool::Search),
-        ("Detect", Tool::Search),
-        ("Describe", Tool::Search),
-        ("Recall", Tool::Search),
-        ("List", Tool::Search),
-        ("Fetch", Tool::Fetch),
-        ("Get", Tool::Fetch),
+        ("Read", Prop::Read),
+        ("Use", Prop::Read),
+        ("Create", Prop::Edit),
+        ("Edit", Prop::Edit),
+        ("Run", Prop::Run),
+        ("Load", Prop::Run),
+        ("Call", Prop::Run),
+        ("Search", Prop::Search),
+        ("Map", Prop::Search),
+        ("Detect", Prop::Search),
+        ("Describe", Prop::Search),
+        ("Recall", Prop::Search),
+        ("List", Prop::Search),
+        ("Fetch", Prop::Fetch),
+        ("Get", Prop::Fetch),
     ];
     for (verb, tool) in picks {
-        assert_eq!(Tool::for_verb(Some(verb)), tool, "{verb}");
+        assert_eq!(Prop::for_verb(Some(verb)), tool, "{verb}");
     }
     // Read, Edit, Run, Search and Fetch are the five tools of the design.
     let used: std::collections::HashSet<_> = picks.iter().map(|(_, tool)| *tool).collect();
@@ -300,13 +300,13 @@ fn the_verbs_lulus_tools_declare_each_pick_a_tool() {
 
 #[test]
 fn an_unknown_or_missing_verb_takes_the_wrench() {
-    assert_eq!(Tool::for_verb(None), Tool::Run);
-    assert_eq!(Tool::for_verb(Some("Shout")), Tool::Run);
-    assert_eq!(Tool::for_verb(Some("")), Tool::Run);
-    assert_eq!(Tool::known("Shout"), None);
+    assert_eq!(Prop::for_verb(None), Prop::Run);
+    assert_eq!(Prop::for_verb(Some("Shout")), Prop::Run);
+    assert_eq!(Prop::for_verb(Some("")), Prop::Run);
+    assert_eq!(Prop::known("Shout"), None);
     assert_eq!(
         Scene::of(&calling(None)),
-        Scene::Calling(Tool::Run),
+        Scene::Calling(Prop::Run),
         "a plugin's call that declares no verb"
     );
 }
@@ -450,7 +450,7 @@ fn working_has_no_props() {
 
 #[test]
 fn a_layers_polygons_are_worked_out_once_and_are_its_shapes() {
-    let pose = pose(Scene::Calling(Tool::Search), None);
+    let pose = pose(Scene::Calling(Prop::Search), None);
     for layer in &pose.layers {
         let (first, again) = (polygons(layer), polygons(layer));
         assert!(Arc::ptr_eq(&first, &again), "{}: shared", layer.name);

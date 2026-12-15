@@ -6,7 +6,7 @@ pub(crate) mod fixtures {
 
     use agent::Config;
     use lulu_sdk::capabilities::plugins::check::{CheckRecord, HookCheck};
-    use lulu_sdk::capabilities::plugins::ops::{self, Command, Place, Step};
+    use lulu_sdk::capabilities::plugins::ops::{self, Command, Place, PluginFormNext};
 
     /// A Lulu home that is a scratch folder, not the developer's: the first
     /// call in the process picks it, and every global plugin and check record
@@ -123,7 +123,7 @@ pub(crate) mod fixtures {
                 workspace_dirs: &dirs,
                 skill_names: None,
             };
-            let Step::Save(saved) = ops::run(command, &place) else {
+            let PluginFormNext::Save(saved) = ops::run(command, &place) else {
                 panic!("the fixture's change is saved");
             };
             for change in &saved.changes {

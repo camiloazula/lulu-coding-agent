@@ -14,7 +14,7 @@ use ratatui::{
     widgets::{Block, BorderType, Paragraph},
 };
 
-use super::{Item, Row, RowKind, Sheet, Step};
+use super::{Item, Row, RowKind, Sheet, SheetActivity};
 use crate::glyph::Glyph;
 use crate::keymap::{hint_line, hint_spans, Action, Binding, Keymap};
 use crate::runtime::terminal::Frame;
@@ -217,7 +217,7 @@ impl Sheet {
             }
             parts.retain(|part| *part != spacing);
         }
-        let shed_order = if matches!(self.step, Step::Confirming { .. }) {
+        let shed_order = if matches!(self.step, SheetActivity::Confirming { .. }) {
             Part::SHED_ASKING
         } else {
             Part::SHED
@@ -394,7 +394,7 @@ impl Sheet {
             spans.push(Span::styled(shown, Style::default().fg(t.text)));
         }
         let line = crate::ui_text::fit_line_to_width(Line::from(spans), rect.width as usize);
-        if self.step == Step::List {
+        if self.step == SheetActivity::List {
             let x = rect.x as usize + caret;
             frame.set_cursor_position((
                 u16::try_from(x).unwrap_or(u16::MAX).min(rect.right() - 1),
@@ -515,14 +515,14 @@ impl Sheet {
             // `ctrl+r` shows what was typed in this edit and the sheet still
             // has the keyboard (a question over it hides the text again).
             // The mask is one char per char, so the caret counts the same.
-            Step::Editing {
+            SheetActivity::Editing {
                 row: id,
                 field,
                 revealed,
             } if *id == row.id && row.secret && !(*revealed && has_keyboard) => {
                 Some((MASK.repeat(field.chars().count()), field.caret()))
             }
-            Step::Editing { row: id, field, .. } if *id == row.id => {
+            SheetActivity::Editing { row: id, field, .. } if *id == row.id => {
                 Some((field.text().to_string(), field.caret()))
             }
             _ => None,
@@ -602,7 +602,7 @@ impl Sheet {
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn detail_line(&self) -> Line<'static> {
         let t = theme();
-        if let Step::Confirming { row, .. } = &self.step {
+        if let SheetActivity::Confirming { row, .. } = &self.step {
             let Some(row) = self
                 .list
                 .rows()

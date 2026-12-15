@@ -26,7 +26,7 @@ use gpui_kit::{
 
 use super::shell::{Shell, TopRow, STRIP_PROJECT, STRIP_TITLE};
 use super::sidebar::{corner_button, corner_choice, panel_toggle, title_buttons};
-use super::View;
+use super::CentreColumn;
 use crate::icons::{Chrome, Glyph};
 use crate::keymap::{Act, Do};
 use crate::theme::{mono, space, tokens, TextRole, Tokens, Type as _};
@@ -285,10 +285,10 @@ fn expand_button(
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn view_switch(
     session_view: &gpui_kit::Entity<super::SessionView>,
-    current: View,
+    current: CentreColumn,
     t: &Tokens,
 ) -> AnyElement {
-    let part = |view: View, chrome: Chrome, id: &'static str| {
+    let part = |view: CentreColumn, chrome: Chrome, id: &'static str| {
         let on = view == current;
         let session_view = session_view.clone();
         corner_choice(
@@ -313,8 +313,8 @@ fn view_switch(
         .flex_none()
         .items_center()
         .gap(px(4.))
-        .child(part(View::Chat, Chrome::ViewChat, "view-chat"))
-        .child(part(View::Trace, Chrome::ViewTrace, "view-trace"))
+        .child(part(CentreColumn::Chat, Chrome::ViewChat, "view-chat"))
+        .child(part(CentreColumn::Trace, Chrome::ViewTrace, "view-trace"))
         .into_any_element()
 }
 

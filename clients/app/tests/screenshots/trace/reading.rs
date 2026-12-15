@@ -142,10 +142,10 @@ pub(crate) fn reading_a_node(mut cx: HeadlessAppContext) {
     assert_eq!(chosen(&mut cx, &ws), Some(second), "the choice stays");
     press_key(&mut cx, handle, "escape");
     assert_eq!(chosen(&mut cx, &ws), None, "the choice cleared");
-    cx.update(|cx| assert_eq!(ws.read(cx).view(), View::Trace));
+    cx.update(|cx| assert_eq!(ws.read(cx).view(), CentreColumn::Trace));
     press_key(&mut cx, handle, "escape");
-    cx.update(|cx| assert_eq!(ws.read(cx).view(), View::Chat, "back to the chat"));
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Trace, cx)));
+    cx.update(|cx| assert_eq!(ws.read(cx).view(), CentreColumn::Chat, "back to the chat"));
+    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(CentreColumn::Trace, cx)));
     render(&mut cx, handle);
 
     // The search: hits by title and type, one after the other.
@@ -593,7 +593,7 @@ pub(crate) fn one_walk_one_selection(mut cx: HeadlessAppContext) {
 
     // A step opened from the conversation, then the Trace view: the stop
     // chosen and in view; back on the chat, the step is kept.
-    cx2.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Chat, cx)));
+    cx2.update(|cx| ws.update(cx, |ws, cx| ws.set_view(CentreColumn::Chat, cx)));
     render(&mut cx2, handle);
     cx2.update_window(handle.into(), |_, window, cx| {
         ws.update(cx, |ws, cx| {
@@ -603,14 +603,14 @@ pub(crate) fn one_walk_one_selection(mut cx: HeadlessAppContext) {
     .unwrap();
     render(&mut cx2, handle);
     let read = one_selection(&mut cx2, &ws);
-    cx2.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Trace, cx)));
+    cx2.update(|cx| ws.update(cx, |ws, cx| ws.set_view(CentreColumn::Trace, cx)));
     render(&mut cx2, handle);
     assert_eq!(one_selection(&mut cx2, &ws), read);
     assert!(
         in_view(&mut cx2, handle, read.drawn_as),
         "brought into view"
     );
-    cx2.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Chat, cx)));
+    cx2.update(|cx| ws.update(cx, |ws, cx| ws.set_view(CentreColumn::Chat, cx)));
     render(&mut cx2, handle);
     assert_eq!(pane_step(&mut cx2, &ws), Some(call_key(2, "a")));
 }

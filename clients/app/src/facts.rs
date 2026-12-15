@@ -11,7 +11,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use agent::config::Config;
-use agent::present::Frontend;
+use agent::present::ActionWords;
 use agent::{ModelRef, ProviderName};
 use capability_permission::{Mode, PermissionConfigExt as _};
 
@@ -377,7 +377,7 @@ impl Facts {
         &self,
         provider: &ProviderName,
     ) -> Option<agent::provider_ops::ProviderProblem> {
-        agent::model_ops::provider_problem(provider, &self.config, Frontend::App)
+        agent::model_ops::provider_problem(provider, &self.config, ActionWords::App)
             .or_else(|| self.heard.get(provider).cloned().flatten())
     }
 

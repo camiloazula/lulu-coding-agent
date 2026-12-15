@@ -2,8 +2,8 @@
 
 use super::*;
 
-fn refused(step: Step) -> String {
-    let Step::Refuse(words) = step else {
+fn refused(step: PluginFormNext) -> String {
+    let PluginFormNext::Refuse(words) = step else {
         panic!("expected a refusal, got {step:?}");
     };
     words
@@ -37,7 +37,7 @@ fn open_and_usage_change_nothing() {
     let cfg = config();
     assert_eq!(
         fx.run(Command::Open("note".to_owned()), &cfg),
-        Step::Open("note".to_owned())
+        PluginFormNext::Open("note".to_owned())
     );
     assert_eq!(refused(fx.run(Command::Usage, &cfg)), ops::USAGE);
 }
@@ -127,7 +127,10 @@ fn a_rejected_plugin_cannot_be_switched_or_trusted() {
     );
     assert_eq!(fx.state(&cfg, "broken"), PluginState::Unsupported);
     // Its folder can still be removed: it is a plugin folder in a plugin root.
-    assert!(matches!(fx.run(remove("broken"), &cfg), Step::Ask(_)));
+    assert!(matches!(
+        fx.run(remove("broken"), &cfg),
+        PluginFormNext::Ask(_)
+    ));
 }
 
 #[test]
@@ -220,7 +223,7 @@ fn without_a_skills_count_the_words_leave_the_skills_out() {
         skill_names: None,
         ..fx.place(&cfg)
     };
-    let Step::Save(off) = ops::run(switch("notes", false), &place) else {
+    let PluginFormNext::Save(off) = ops::run(switch("notes", false), &place) else {
         panic!("a switch saves");
     };
     assert_eq!(
@@ -260,7 +263,7 @@ fn reload_says_what_it_found() {
     fx.skill_plugin(false, "notes");
     fx.skill_plugin(true, "proj");
     let cfg = config();
-    let Step::Save(saved) = fx.run(Command::Reload, &cfg) else {
+    let PluginFormNext::Save(saved) = fx.run(Command::Reload, &cfg) else {
         panic!("a reload saves");
     };
     assert!(saved.changes.is_empty(), "a reload writes nothing");
@@ -280,7 +283,7 @@ fn remove_asks_first_deletes_the_folder_and_keeps_the_data() {
     std::fs::create_dir_all(fx.data("proj")).unwrap();
     std::fs::write(fx.data("proj").join("state"), "kept").unwrap();
 
-    let Step::Ask(removal) = fx.run(remove("proj"), &cfg) else {
+    let PluginFormNext::Ask(removal) = fx.run(remove("proj"), &cfg) else {
         panic!("a removal asks first");
     };
     assert_eq!(removal.question, ops::remove_question("proj"));

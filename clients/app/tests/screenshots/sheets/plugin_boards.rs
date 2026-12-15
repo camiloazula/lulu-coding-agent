@@ -11,7 +11,7 @@ use super::*;
     reason = "a board's setup step that fails should fail loudly"
 )]
 pub(crate) fn plugins_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
-    use lulu_sdk::capabilities::plugins::ops::{self, Command, Place, Step};
+    use lulu_sdk::capabilities::plugins::ops::{self, Command, Place, PluginFormNext};
 
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
@@ -47,7 +47,7 @@ pub(crate) fn plugins_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
             workspace_dirs: std::slice::from_ref(&folder),
             skill_names: None,
         };
-        let Step::Save(saved) = ops::run(command, &place) else {
+        let PluginFormNext::Save(saved) = ops::run(command, &place) else {
             panic!("the board's change is saved");
         };
         rig.saver.with_docs(|cfg, global, writer| {

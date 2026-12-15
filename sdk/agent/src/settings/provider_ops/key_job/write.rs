@@ -8,7 +8,7 @@ use crate::credentials::{CredentialError, SecretString};
 use config::schema::ProviderConfig;
 use config::{Config, ProviderName};
 
-use super::{copy, ConfigEdit, Finished, KeyJob, KeyJobEnd, Next, Op, Then};
+use super::{copy, ConfigEdit, Finished, KeyJob, KeyJobEnd, KeyringAction, Next, Then};
 use crate::settings::config_writer::apply_config_change;
 use crate::settings::config_writer::{ConfigWriter, FlushError};
 
@@ -17,7 +17,7 @@ use crate::settings::config_writer::{ConfigWriter, FlushError};
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 pub(super) fn finish(
     provider: ProviderName,
-    op: &Op,
+    op: &KeyringAction,
     then: Then,
     result: Result<(), CredentialError>,
     cfg: &mut Arc<Config>,
@@ -25,7 +25,7 @@ pub(super) fn finish(
     writer: &ConfigWriter,
 ) -> Finished {
     let key = match op {
-        Op::Write(Some(bound)) => Some(copy(bound.key())),
+        KeyringAction::Write(Some(bound)) => Some(copy(bound.key())),
         _ => None,
     };
     let settled = |saved: bool, created: bool| KeyJobEnd::new(provider.clone(), saved, created);
@@ -100,7 +100,7 @@ pub(super) fn finish(
                     Finished {
                         settled: settled(false, false),
                         next: Next::Step(KeyJob {
-                            op: Op::Rebind { from: to, to: from },
+                            op: KeyringAction::Rebind { from: to, to: from },
                             then: Then::Undo(
                                 done.clone(),
                                 format!(
@@ -127,7 +127,7 @@ pub(super) fn finish(
                     Finished {
                         settled: settled(false, false),
                         next: Next::Step(KeyJob {
-                            op: Op::Write(None),
+                            op: KeyringAction::Write(None),
                             then: Then::Undo(
                                 done.clone(),
                                 format!("{done} Its key could not be removed from the OS keyring."),

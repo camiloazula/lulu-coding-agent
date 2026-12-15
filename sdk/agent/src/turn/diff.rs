@@ -142,8 +142,8 @@ pub fn plan(before: Option<&str>, after: &str, extent: Extent) -> DiffPlan {
     }
 }
 
-/// One slot of the plan before it is filled in.
-enum Slot {
+/// One row of the plan before it is filled in.
+enum PendingRow {
     Header(Range<usize>),
     Code(usize),
 }
@@ -156,16 +156,16 @@ fn edit(before: &str, after: &str, extent: Extent) -> DiffPlan {
     let mut slots = Vec::new();
     for hunk in &hunks {
         if hunk_lines(&rows, hunk.clone()).0 != 1 {
-            slots.push(Slot::Header(hunk.clone()));
+            slots.push(PendingRow::Header(hunk.clone()));
         }
-        slots.extend(hunk.clone().map(Slot::Code));
+        slots.extend(hunk.clone().map(PendingRow::Code));
     }
     let hidden = hidden_lines(&mut slots, extent.fold_after());
     let drawn: HashSet<usize> = slots
         .iter()
         .filter_map(|slot| match slot {
-            Slot::Code(at) => Some(*at),
-            Slot::Header(_) => None,
+            PendingRow::Code(at) => Some(*at),
+            PendingRow::Header(_) => None,
         })
         .collect();
 
@@ -185,8 +185,8 @@ fn edit(before: &str, after: &str, extent: Extent) -> DiffPlan {
     let items = slots
         .iter()
         .map(|slot| match slot {
-            Slot::Header(hunk) => Item::Header(header(&rows, hunk.clone(), &after_lines)),
-            Slot::Code(at) => {
+            PendingRow::Header(hunk) => Item::Header(header(&rows, hunk.clone(), &after_lines)),
+            PendingRow::Code(at) => {
                 let row = &rows[*at];
                 Item::Line(DiffLine {
                     sign: match row.tag {
@@ -224,16 +224,16 @@ fn edit(before: &str, after: &str, extent: Extent) -> DiffPlan {
 
 /// Cut `slots` to `fold_after` rows, never ending on a header with none of
 /// its rows under it; the code rows cut off.
-fn hidden_lines(slots: &mut Vec<Slot>, fold_after: usize) -> usize {
+fn hidden_lines(slots: &mut Vec<PendingRow>, fold_after: usize) -> usize {
     if slots.len() <= fold_after {
         return 0;
     }
     let cut = slots.split_off(fold_after);
-    while matches!(slots.last(), Some(Slot::Header(_))) {
+    while matches!(slots.last(), Some(PendingRow::Header(_))) {
         slots.pop();
     }
     cut.iter()
-        .filter(|slot| matches!(slot, Slot::Code(_)))
+        .filter(|slot| matches!(slot, PendingRow::Code(_)))
         .count()
 }
 

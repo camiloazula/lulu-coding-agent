@@ -42,7 +42,7 @@ use gpui_kit::{
 };
 
 use super::trace::geometry::{self, Pt, Rect, Viewport, CAPTION_GAP};
-use super::trace::View as Shown;
+use super::trace::CentreColumn as Shown;
 use super::SessionView;
 use crate::conversation::Conversation;
 use crate::theme::{space, tokens, Colour, TextRole, TextSize, Tokens, Type as _};

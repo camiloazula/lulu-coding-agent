@@ -11,7 +11,7 @@
 //! own config path, then the client reloads the agent, as a sheet's flip does.
 //!
 //! [`run`] is the one flow every client goes through: it reads the form
-//! against the session's [`Place`] and says what to do next ([`Step`]): open
+//! against the session's [`Place`] and says what to do next ([`SkillFormNext`]): open
 //! the client's sheet, save changes and reload, ask before a removal, or say
 //! why nothing was done. A client only draws the question and writes the
 //! config its own way. [`pick`] is the form for a folder chosen in a client's own
@@ -165,7 +165,7 @@ impl Place<'_> {
 
 /// What a client does next for a `/skills` form.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Step {
+pub enum SkillFormNext {
     /// Open the client's Skills sheet, its search holding the text.
     Open(String),
     /// Write the changes to the config, reload the agent, then say the words.
@@ -229,24 +229,24 @@ impl Removal {
     /// The question was answered yes: remove the skill it asked about, if
     /// `place` still lists it by that name in that folder.
     #[must_use]
-    pub fn confirm(&self, place: &Place<'_>) -> Step {
+    pub fn confirm(&self, place: &Place<'_>) -> SkillFormNext {
         let found = place.entries();
         let Some(entry) = found
             .iter()
             .find(|entry| entry.skill.name == self.name && entry.skill.dir == self.dir)
         else {
-            return Step::Refuse(format!(
+            return SkillFormNext::Refuse(format!(
                 "Skill {} changed before it was removed; nothing was removed.",
                 self.name
             ));
         };
         match remove_entry(entry) {
-            Ok(removed) => Step::Save(Saved {
+            Ok(removed) => SkillFormNext::Save(Saved {
                 words: removed.words(),
                 changes: removed.changes,
                 created: None,
             }),
-            Err(words) => Step::Refuse(words),
+            Err(words) => SkillFormNext::Refuse(words),
         }
     }
 }
@@ -254,32 +254,32 @@ impl Removal {
 /// Carry out `command` against `place`: what each form does and says, the
 /// same in every client.
 #[must_use]
-pub fn run(command: Command, place: &Place<'_>) -> Step {
+pub fn run(command: Command, place: &Place<'_>) -> SkillFormNext {
     let found = || place.entries();
     let saved = |result: Result<(Change, String), String>| match result {
-        Ok((change, words)) => Step::Save(Saved {
+        Ok((change, words)) => SkillFormNext::Save(Saved {
             changes: vec![change],
             words,
             created: None,
         }),
-        Err(words) => Step::Refuse(words),
+        Err(words) => SkillFormNext::Refuse(words),
     };
     match command {
-        Command::Open(text) => Step::Open(text),
-        Command::Usage => Step::Refuse(USAGE.to_string()),
+        Command::Open(text) => SkillFormNext::Open(text),
+        Command::Usage => SkillFormNext::Refuse(USAGE.to_string()),
         Command::New { name, project } => match create(&name, project, place) {
-            Ok(created) => Step::Save(Saved {
+            Ok(created) => SkillFormNext::Save(Saved {
                 words: created.words(),
                 created: Some(created.skill_md),
                 changes: created.changes,
             }),
-            Err(words) => Step::Refuse(words),
+            Err(words) => SkillFormNext::Refuse(words),
         },
         Command::Remove(name) => match find(&found(), &name) {
-            None => Step::Refuse(unknown(&name)),
+            None => SkillFormNext::Refuse(unknown(&name)),
             Some(entry) => match Removal::of(entry) {
-                Ok(removal) => Step::Ask(removal),
-                Err(words) => Step::Refuse(words),
+                Ok(removal) => SkillFormNext::Ask(removal),
+                Err(words) => SkillFormNext::Refuse(words),
             },
         },
         Command::Trust { name, trust: on } => saved(trust(&name, on, &found())),
@@ -303,16 +303,16 @@ pub fn run(command: Command, place: &Place<'_>) -> Step {
 /// own or a plugin's is refused in words that name its row. Everything else is
 /// [`Command::FolderAdd`] and says its words.
 #[must_use]
-pub fn pick(path: &Path, place: &Place<'_>) -> Step {
+pub fn pick(path: &Path, place: &Place<'_>) -> SkillFormNext {
     let spelled = match picked_spelling(path, place) {
         Ok(spelled) => spelled,
-        Err(words) => return Step::Refuse(words),
+        Err(words) => return SkillFormNext::Refuse(words),
     };
     let rows = place.folder_rows();
     let listed = listed_folder(&spelled, &rows)
         .map(|(folder, listed)| listed.or_else(|| located_row(&folder, place, &rows)));
     match listed {
-        Err(words) => Step::Refuse(words),
+        Err(words) => SkillFormNext::Refuse(words),
         Ok(None) => run(Command::FolderAdd(spelled), place),
         Ok(Some(row)) => match (&row.folder, row.on) {
             (Folder::Convention | Folder::Added, false) => run(
@@ -323,13 +323,13 @@ pub fn pick(path: &Path, place: &Place<'_>) -> Step {
                 place,
             ),
             (Folder::Convention | Folder::Added, true) => {
-                Step::Refuse(format!("{} is listed already.", row.label))
+                SkillFormNext::Refuse(format!("{} is listed already.", row.label))
             }
-            (Folder::Lulu, _) => Step::Refuse(format!(
+            (Folder::Lulu, _) => SkillFormNext::Refuse(format!(
                 "{} is lulu's own folder; lulu always reads it.",
                 row.label
             )),
-            (Folder::Plugin(_), _) => Step::Refuse(format!(
+            (Folder::Plugin(_), _) => SkillFormNext::Refuse(format!(
                 "{} is a plugin's folder; its skills follow the plugin.",
                 row.label
             )),

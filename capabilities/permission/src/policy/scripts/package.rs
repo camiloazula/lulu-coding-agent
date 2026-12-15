@@ -17,7 +17,7 @@ use milo_guards::shell::{ArgExplanation, Shell, UnitExplanation};
 use milo_guards::Paths;
 use serde_json::Value;
 
-use super::{find_up, known, passed_on, place, program_key, read, Run, Script, Text};
+use super::{find_up, known, passed_on, place, program_key, read, RunnerTarget, ScriptLine, Text};
 
 /// The scripts an install runs, in the order it runs them.
 const INSTALL: [&str; 7] = [
@@ -51,7 +51,11 @@ struct Invocation<'a> {
 }
 
 /// What `unit` runs from `package.json`: `None` when it is no package runner.
-pub(super) fn runs(unit: &UnitExplanation, folder: &Path, paths: &Paths) -> Option<Vec<Run>> {
+pub(super) fn runs(
+    unit: &UnitExplanation,
+    folder: &Path,
+    paths: &Paths,
+) -> Option<Vec<RunnerTarget>> {
     let key = unit.key.as_deref().map(program_key);
     let invocation = if let Some(tool @ ("npm" | "pnpm" | "yarn" | "bun")) = key.as_deref() {
         read_line(tool, &unit.args, folder, paths)?
@@ -247,14 +251,14 @@ fn named_after(after: &[ArgExplanation]) -> Option<(Wanted, &[ArgExplanation])> 
 }
 
 /// The scripts `invocation` runs, from the nearest `package.json`.
-fn scripts(invocation: &Invocation<'_>) -> Vec<Run> {
+fn scripts(invocation: &Invocation<'_>) -> Vec<RunnerTarget> {
     let Some(file) = find_up(&invocation.folder, &["package.json"]) else {
         return Vec::new();
     };
     let text = match read(&file) {
         Text::Read(text) => text,
         Text::TooLarge => {
-            return vec![Run::Unknown {
+            return vec![RunnerTarget::Unknown {
                 reason: "runs a script from a package.json too large to read".to_string(),
                 target: Some(file.display().to_string()),
             }]
@@ -309,7 +313,7 @@ fn scripts(invocation: &Invocation<'_>) -> Vec<Run> {
                     line.push_str(&passed_on(arg, shell));
                 }
             }
-            Some(Run::Script(Script {
+            Some(RunnerTarget::Script(ScriptLine {
                 label: format!("the script \"{name}\""),
                 line,
                 shell,

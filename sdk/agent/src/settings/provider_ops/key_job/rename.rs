@@ -14,7 +14,7 @@ use std::sync::Arc;
 use crate::credentials::{provider_account, CredentialStore, ExposeSecret, SecretString};
 use config::{Config, ProviderName, Removal};
 
-use super::{copy, Finished, KeyAnswer, KeyJob, KeyJobEnd, Next, Op, Then};
+use super::{copy, Finished, KeyAnswer, KeyJob, KeyJobEnd, KeyringAction, Next, Then};
 use crate::settings::config_writer::{ConfigWriter, FlushError};
 
 /// Said when a keyring that holds one entry for two spellings of a name lost
@@ -198,7 +198,7 @@ pub(super) fn after_copy(
                 settled: KeyJobEnd::new(old.clone(), false, false),
                 next: Next::Step(KeyJob {
                     provider: old.clone(),
-                    op: Op::Drop {
+                    op: KeyringAction::Drop {
                         drop: provider_account(new.as_str()),
                         keep: provider_account(old.as_str()),
                         key,
@@ -218,7 +218,7 @@ pub(super) fn after_copy(
             },
             next: Next::Step(KeyJob {
                 provider: new.clone(),
-                op: Op::Drop {
+                op: KeyringAction::Drop {
                     drop: provider_account(old.as_str()),
                     keep: provider_account(new.as_str()),
                     key,

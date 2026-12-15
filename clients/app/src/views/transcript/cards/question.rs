@@ -8,7 +8,7 @@
 use std::rc::Rc;
 
 use agent::present::{self, FileChange};
-use agent::question::{ApprovalChoice, Gate, Preview, Prompt, COMMAND_ROWS};
+use agent::question::{ApprovalChoice, PermissionMode, Preview, Prompt, COMMAND_ROWS};
 use capability_permission::Mode;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -41,11 +41,11 @@ pub(super) fn choice_for(prompt: &Prompt, key: &str) -> Option<ApprovalChoice> {
 }
 
 /// The permission mode, as a question words its reason.
-fn gate(mode: Mode) -> Gate {
+fn gate(mode: Mode) -> PermissionMode {
     match mode {
-        Mode::Manual => Gate::Manual,
-        Mode::Auto => Gate::Auto,
-        Mode::Bypass => Gate::Bypass,
+        Mode::Manual => PermissionMode::Manual,
+        Mode::Auto => PermissionMode::Auto,
+        Mode::Bypass => PermissionMode::Bypass,
     }
 }
 

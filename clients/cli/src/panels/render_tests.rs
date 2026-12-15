@@ -12,7 +12,7 @@ use ratatui::style::Color;
 use super::sheet::SheetOwner;
 use super::{CapabilitiesSheet, LogsSheet, McpSheet};
 use crate::runtime::terminal::Frame;
-use crate::theme::{with_theme, Depth, Mode, Theme, Token};
+use crate::theme::{with_theme, Background, Depth, Theme, Token};
 
 /// Every row of `buffer` as trimmed text, empty rows dropped.
 fn rows(buffer: &Buffer) -> Vec<String> {

@@ -249,7 +249,7 @@ pub(super) struct RowMenu {
 
 /// A key of the open menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Step {
+pub(super) enum MenuKey {
     Up,
     Down,
     Choose,
@@ -442,15 +442,15 @@ impl RowMenus {
 
     /// `↑` or `↓` on the open menu: the keyboard moves to the item before or
     /// after, round the ends. Whether a menu was open to move in.
-    pub(super) fn step(&mut self, step: Step) -> bool {
+    pub(super) fn step(&mut self, step: MenuKey) -> bool {
         let Some(menu) = self.menu.as_mut() else {
             return false;
         };
         let count = items(&menu.target).len().max(1);
         match step {
-            Step::Up => menu.cur = (menu.cur + count - 1) % count,
-            Step::Down => menu.cur = (menu.cur + 1) % count,
-            Step::Choose | Step::Leave => {}
+            MenuKey::Up => menu.cur = (menu.cur + count - 1) % count,
+            MenuKey::Down => menu.cur = (menu.cur + 1) % count,
+            MenuKey::Choose | MenuKey::Leave => {}
         }
         true
     }

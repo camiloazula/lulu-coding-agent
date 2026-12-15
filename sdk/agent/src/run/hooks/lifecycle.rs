@@ -132,7 +132,7 @@ pub(in crate::run) fn truncate_for_history(text: &str, max: usize) -> String {
 mod tests {
     use std::sync::Arc;
 
-    use capabilities_core::jobs::{JobBoard, JobOrigin, Run};
+    use capabilities_core::jobs::{JobBoard, JobOrigin, ShellProcess};
     use capabilities_core::process::{own_process_group, process_group_id};
     use capabilities_core::Capability;
 
@@ -147,7 +147,7 @@ mod tests {
     }
 
     /// A context whose run started a job that runs until it is killed.
-    fn with_job(run_id: &str) -> (CapabilityContext, Run) {
+    fn with_job(run_id: &str) -> (CapabilityContext, ShellProcess) {
         let mut command = tokio::process::Command::new("sh");
         command
             .arg("-c")
@@ -159,7 +159,7 @@ mod tests {
         own_process_group(&mut command);
         let child = command.spawn().expect("sh starts");
         let group = process_group_id(&child);
-        let run = Run::spawn(child, group, None);
+        let run = ShellProcess::spawn(child, group, None);
         let mut ctx = CapabilityContext::detached();
         ctx.run.id = Arc::from(run_id);
         JobBoard::of(&ctx.session.state)

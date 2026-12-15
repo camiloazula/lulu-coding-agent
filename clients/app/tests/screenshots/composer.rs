@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use agent::model_ops::{ModelList, ModelListState};
-use agent::present::Frontend;
+use agent::present::ActionWords;
 use agent::ProviderName;
 use capability_permission::Mode;
 use gpui_kit::component::Root;
@@ -87,7 +87,7 @@ pub(crate) fn list(provider: &str, state: ModelListState) -> ModelList {
         provider: ProviderName::new(provider).unwrap(),
         state: Arc::new(Mutex::new(state)),
         fetch: None,
-        words: Frontend::App,
+        words: ActionWords::App,
     }
 }
 
@@ -209,7 +209,7 @@ fn board_lists(openai: ModelListState) -> Vec<ModelList> {
             "groq",
             ModelListState::Error(
                 agent::present::KeyNotUsed::OtherAddress
-                    .line(Frontend::App)
+                    .line(ActionWords::App)
                     .into(),
             ),
         ),

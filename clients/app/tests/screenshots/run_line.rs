@@ -13,9 +13,9 @@ use gpui_kit::component::{Root, TITLE_BAR_HEIGHT};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{px, size, AppContext as _, Entity, HeadlessAppContext, WindowHandle};
 use lulu_app::facts::Facts;
-use lulu_app::scene::{self, Scene, Tool};
+use lulu_app::scene::{self, Prop, Scene};
 use lulu_app::views::run_line::{RunLineLook, HEIGHT};
-use lulu_app::views::{SessionView, Shell, Tab, View};
+use lulu_app::views::{CentreColumn, SessionView, Shell, Tab};
 
 use super::boards::{capture, play, read, read_end, repo, text, thought, wait, Beat};
 use super::cards::{approval, SHELL_RS};

@@ -79,9 +79,9 @@ pub(super) fn a_held_call_is_a_notice_not_a_failure(mut cx: HeadlessAppContext) 
     // where it has no edge (`views/trace/node.rs`) and its bar in the lanes
     // is `muted` (`views/trace/lanes.rs`; both pinned beside their code).
     cx.update(|cx| {
-        agent
-            .ws
-            .update(cx, |ws, cx| ws.set_view(lulu_app::views::View::Trace, cx));
+        agent.ws.update(cx, |ws, cx| {
+            ws.set_view(lulu_app::views::CentreColumn::Trace, cx);
+        });
     });
     render(&mut cx, agent.handle);
     let held_nodes: Vec<usize> = rows_of(&mut cx, agent.handle, "trace-node", 64)

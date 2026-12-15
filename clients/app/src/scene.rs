@@ -62,7 +62,7 @@ pub fn stage_px() -> (f32, f32) {
 
 /// The tool Calling lifts out of the toolbox, one for each kind of verb.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Tool {
+pub enum Prop {
     /// A magnifier.
     Search,
     /// A pencil.
@@ -75,7 +75,7 @@ pub enum Tool {
     Fetch,
 }
 
-impl Tool {
+impl Prop {
     /// The tool for the verb a call declares (`ToolDisplay::verb`, the
     /// `Phase::Calling` verb): lulu's own tools say `Read`, `Create`, `Edit`,
     /// `Run`, `Search`, `Map`, `Detect`, `Fetch` and `Use`; the memory,
@@ -100,6 +100,8 @@ impl Tool {
         })
     }
 
+    /// The layer's name in the rig. It keeps the `tool:` the scene's layers
+    /// were named with before the type was `Prop`: a test reads the names.
     const fn name(self) -> &'static str {
         match self {
             Self::Search => "tool:Search",
@@ -118,7 +120,7 @@ pub enum Scene {
     Thinking,
     Writing,
     /// Rummaging for the tool a call is about.
-    Calling(Tool),
+    Calling(Prop),
     Running,
     Compacting,
     Hook,
@@ -133,10 +135,10 @@ impl Scene {
             Phase::Reading => Self::Reading,
             Phase::Thinking => Self::Thinking,
             Phase::Writing => Self::Writing,
-            Phase::Calling { verb, .. } => Self::Calling(Tool::for_verb(verb.as_deref())),
+            Phase::Calling { verb, .. } => Self::Calling(Prop::for_verb(verb.as_deref())),
             // The stream is quiet and a call may be being written whole: no
-            // tool is known, and a tool is a tool (`Tool::for_verb`).
-            Phase::Quiet { .. } => Self::Calling(Tool::Run),
+            // tool is known, and a tool is a tool (`Prop::for_verb`).
+            Phase::Quiet { .. } => Self::Calling(Prop::Run),
             Phase::Running => Self::Running,
             Phase::Compacting => Self::Compacting,
             Phase::Hook { .. } => Self::Hook,

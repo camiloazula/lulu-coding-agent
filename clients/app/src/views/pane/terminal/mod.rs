@@ -40,7 +40,7 @@ use gpui_kit::{
 };
 
 use self::grid::{GridSize, TerminalFrame};
-use self::session::{Session, Start};
+use self::session::{Start, TerminalShell};
 use super::widgets;
 use crate::bridge::{drain_ready, Receiver};
 use crate::keymap;
@@ -75,7 +75,7 @@ pub(super) struct Terminal {
     focus: FocusHandle,
     /// Where the shell starts: the session's folder.
     folder: PathBuf,
-    session: Option<Session>,
+    session: Option<TerminalShell>,
     phase: Phase,
     /// The grid and the cell, in pixels, the shell was last told it has.
     fitted: Option<(GridSize, (u16, u16))>,
@@ -203,7 +203,7 @@ impl Terminal {
     /// Start the shell with a grid of `size`, or say why it did not start.
     fn start(&mut self, size: GridSize, cell: (u16, u16), cx: &mut Context<Self>) {
         if let Some(bytes) = &self.fed {
-            self.session = Some(Session::fed(size, bytes));
+            self.session = Some(TerminalShell::fed(size, bytes));
             self.phase = Phase::Running;
             self.fitted = Some((size, cell));
             return;
@@ -213,7 +213,7 @@ impl Terminal {
             size,
             cell,
         };
-        match Session::start(&start) {
+        match TerminalShell::start(&start) {
             Ok((session, events)) => {
                 self.session = Some(session);
                 self.phase = Phase::Running;
@@ -267,7 +267,7 @@ impl Terminal {
                 }
                 Event::TextAreaSizeRequest(answer) => {
                     if let Some((size, cell)) = self.fitted {
-                        self.write(answer(Session::window(size, cell)).into_bytes());
+                        self.write(answer(TerminalShell::window(size, cell)).into_bytes());
                     }
                 }
                 Event::ClipboardStore(_, text) => {
@@ -285,7 +285,10 @@ impl Terminal {
     /// A thread that ended without saying the shell is gone (an error in the
     /// event loop) is the shell ending.
     fn check_alive(&mut self) {
-        let finished = self.session.as_ref().is_some_and(Session::is_finished);
+        let finished = self
+            .session
+            .as_ref()
+            .is_some_and(TerminalShell::is_finished);
         if finished && matches!(self.phase, Phase::Running) {
             self.phase = Phase::Exited;
         }

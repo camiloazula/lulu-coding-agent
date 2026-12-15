@@ -252,7 +252,7 @@ impl App {
         agent::model_ops::provider_problem(
             &model.provider,
             &self.settings.config,
-            agent::present::Frontend::Tui,
+            agent::present::ActionWords::Tui,
         )
     }
 

@@ -18,7 +18,7 @@ use agent::question::ApprovalChoice;
 use super::{Glance, Shell};
 use crate::directory::{self, SessionActivity};
 use crate::glint;
-use crate::notify::{self, Action, Notice, NoticeReason, Poster};
+use crate::notify::{self, Action, NoticeReason, Notification, Poster};
 
 /// How long a finished turn's card stays up.
 const FINISHED_FOR: Duration = Duration::from_secs(8);
@@ -30,7 +30,7 @@ const GLINT_REST: usize = 40;
 
 /// A card in the window announcing a session that is not in front.
 pub(in crate::views) struct Toast {
-    pub notice: Notice,
+    pub notice: Notification,
 }
 
 /// What the window has announced of the sessions not in front: the cards in
@@ -39,7 +39,7 @@ pub(in crate::views) struct Toast {
 pub struct Announcements {
     poster: Box<dyn Poster>,
     /// System notifications up, by tag.
-    posted: HashMap<String, Notice>,
+    posted: HashMap<String, Notification>,
     toasts: Vec<Toast>,
     /// The window is in front.
     active: bool,
@@ -58,7 +58,7 @@ impl Announcements {
 
     /// The cards announcing sessions that are not in front.
     #[must_use]
-    pub fn announced(&self) -> Vec<&Notice> {
+    pub fn announced(&self) -> Vec<&Notification> {
         self.toasts.iter().map(|toast| &toast.notice).collect()
     }
 
@@ -93,7 +93,12 @@ impl Announcements {
 
     /// Show a notice where it can be seen: a card in the window while the
     /// window is in front, else the system's; with a chime when `sounding`.
-    pub(super) fn announce(&mut self, notice: Notice, sounding: bool, cx: &mut Context<Shell>) {
+    pub(super) fn announce(
+        &mut self,
+        notice: Notification,
+        sounding: bool,
+        cx: &mut Context<Shell>,
+    ) {
         if sounding {
             self.poster.chime();
         }
@@ -106,7 +111,7 @@ impl Announcements {
     }
 
     /// A card in the window for `notice`; a finished turn's goes by itself.
-    pub(super) fn show_card(&mut self, notice: Notice, cx: &mut Context<Shell>) {
+    pub(super) fn show_card(&mut self, notice: Notification, cx: &mut Context<Shell>) {
         let tag = notice.tag();
         self.toasts.retain(|toast| toast.notice.tag() != tag);
         if notice.kind == NoticeReason::Finished {
@@ -126,7 +131,7 @@ impl Announcements {
         self.toasts.push(Toast { notice });
     }
 
-    fn post(&mut self, notice: &Notice, cx: &mut App) {
+    fn post(&mut self, notice: &Notification, cx: &mut App) {
         self.poster.post(notice, cx);
         self.posted.insert(notice.tag(), notice.clone());
     }
@@ -176,8 +181,8 @@ impl Announcements {
     /// The window came to the front: what was posted to the system while it
     /// was behind is taken back, and those of it `unseen` says are cards in
     /// the window now.
-    fn bring_in(&mut self, cx: &mut Context<Shell>, unseen: impl Fn(&Notice, &App) -> bool) {
-        let up: Vec<(String, Notice)> = self.posted.drain().collect();
+    fn bring_in(&mut self, cx: &mut Context<Shell>, unseen: impl Fn(&Notification, &App) -> bool) {
+        let up: Vec<(String, Notification)> = self.posted.drain().collect();
         for (tag, notice) in up {
             self.poster.dismiss(&tag, cx);
             if unseen(&notice, cx) {
@@ -189,7 +194,7 @@ impl Announcements {
     /// The window went behind: a card in a window nobody sees is posted to
     /// the system.
     fn post_cards(&mut self, cx: &mut App) {
-        let cards: Vec<Notice> = self
+        let cards: Vec<Notification> = self
             .toasts
             .iter()
             .filter(|toast| matches!(toast.notice.kind, NoticeReason::Question { .. }))
@@ -354,7 +359,7 @@ impl Shell {
         else {
             return;
         };
-        let notice = Notice {
+        let notice = Notification {
             session: self.sessions.open[at].key,
             kind: NoticeReason::Question { approval_id },
             title: self.name_of(at, cx),
@@ -384,7 +389,7 @@ impl Shell {
                     "The turn finished.".to_string()
                 }
             });
-        let notice = Notice {
+        let notice = Notification {
             session: self.sessions.open[at].key,
             kind: NoticeReason::Finished,
             title: self.name_of(at, cx),

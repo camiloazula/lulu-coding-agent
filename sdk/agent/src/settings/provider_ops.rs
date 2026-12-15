@@ -30,7 +30,7 @@ use model::{Engine, EngineChoice};
 
 use crate::credentials::{bound_key, key_address, same_key_address, ExposeSecret, SecretString};
 use crate::present::text::path_text;
-use crate::present::Frontend;
+use crate::present::ActionWords;
 use crate::settings::config_writer::{apply_config_change, ConfigWriter, FlushError};
 
 pub mod connection_test;
@@ -236,7 +236,7 @@ pub fn delete_provider(
     cfg: &mut Arc<Config>,
     global_cfg: &mut Arc<Config>,
     writer: &ConfigWriter,
-    words: Frontend,
+    words: ActionWords,
 ) -> (Effect, bool) {
     let Some(section) = global_cfg.providers.get(provider) else {
         return (Effect::Say(not_yours_words(provider)), false);

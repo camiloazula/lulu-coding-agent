@@ -14,7 +14,7 @@ use gpui_kit::{
 use super::shell::Shell;
 use super::transcript::pill;
 use crate::icons::Glyph;
-use crate::notify::{Action, Notice, NoticeReason};
+use crate::notify::{Action, NoticeReason, Notification};
 use crate::theme::{tokens, TextRole, Tokens, Type as _};
 
 /// The card's width.
@@ -24,7 +24,7 @@ const WIDTH: f32 = 380.;
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<impl IntoElement> {
     let t = *tokens(cx);
-    let notices: Vec<Notice> = shell
+    let notices: Vec<Notification> = shell
         .announcements()
         .toasts()
         .iter()
@@ -47,7 +47,7 @@ pub(super) fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<impl Into
 }
 
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn card(notice: Notice, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
+fn card(notice: Notification, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
     let asks = matches!(notice.kind, NoticeReason::Question { .. });
     let glyph = if asks { Glyph::Waiting } else { Glyph::Done };
     let paint = glyph.paint(t);

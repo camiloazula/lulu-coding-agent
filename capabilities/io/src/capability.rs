@@ -381,7 +381,7 @@ impl LocalIo {
         ctx: CapabilityContext,
         args: BashArgs,
     ) -> Result<ToolResponse<BashData>, String> {
-        let mode = tools::bash::Mode::Model {
+        let mode = tools::bash::BashCaller::Model {
             background: args.background.unwrap_or(false),
         };
         Ok(tools::bash::run_bash(&self.inner, &ctx, args.command, mode).await)

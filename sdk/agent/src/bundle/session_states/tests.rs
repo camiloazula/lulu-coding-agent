@@ -34,7 +34,7 @@ fn remove_drops_one_session_and_keeps_the_others() {
 /// started, with it; another session's job runs on.
 #[tokio::test]
 async fn ending_a_sessions_jobs_kills_its_whole_process_group() {
-    use capabilities_core::jobs::{JobBoard, JobOrigin, Run};
+    use capabilities_core::jobs::{JobBoard, JobOrigin, ShellProcess};
     use capabilities_core::process::{own_process_group, process_group_id};
 
     let start = |states: &SessionStates, id: &str| {
@@ -49,7 +49,7 @@ async fn ending_a_sessions_jobs_kills_its_whole_process_group() {
         own_process_group(&mut command);
         let child = command.spawn().expect("sh starts");
         let group = process_group_id(&child);
-        let run = Run::spawn(child, group, None);
+        let run = ShellProcess::spawn(child, group, None);
         JobBoard::of(&states.get(id))
             .register(&run, "sleep 300 & sleep 300", JobOrigin::Explicit, "run-1")
             .expect("no job yet");

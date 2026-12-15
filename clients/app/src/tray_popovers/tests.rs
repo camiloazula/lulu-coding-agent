@@ -1,6 +1,6 @@
 //! The tray's popovers from the facts: mode, profile, model, provider and effort menus.
 
-use agent::present::Frontend;
+use agent::present::ActionWords;
 use std::sync::{Arc, Mutex};
 
 use super::*;
@@ -13,7 +13,7 @@ fn loaded(provider: &str, models: &[&str]) -> ModelList {
             models.iter().map(ToString::to_string).collect(),
         ))),
         fetch: None,
-        words: Frontend::App,
+        words: ActionWords::App,
     }
 }
 
@@ -22,7 +22,7 @@ fn with_state(provider: &str, state: ModelListState) -> ModelList {
         provider: ProviderName::new(provider).unwrap(),
         state: Arc::new(Mutex::new(state)),
         fetch: None,
-        words: Frontend::App,
+        words: ActionWords::App,
     }
 }
 
@@ -110,7 +110,7 @@ fn a_provider_that_lists_no_model_says_why_and_links_to_settings() {
         loaded("openai", &["nemotron"]),
         with_state(
             "groq",
-            ModelListState::Error(Frontend::App.no_api_key().into()),
+            ModelListState::Error(ActionWords::App.no_api_key().into()),
         ),
         with_state("lab", ModelListState::Loading),
         with_state("empty", ModelListState::Loaded(Vec::new())),
@@ -308,7 +308,7 @@ fn a_key_that_is_not_used_says_its_reason_without_the_tuis_keys() {
     let reason = agent::present::KeyNotUsed::OtherAddress;
     let lists = [with_state(
         "groq",
-        ModelListState::Error(reason.line(Frontend::App).into()),
+        ModelListState::Error(reason.line(ActionWords::App).into()),
     )];
     let sheet = model(
         &cfg,

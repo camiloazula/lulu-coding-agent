@@ -23,7 +23,7 @@ fn target(id: Option<&str>, key: Option<u64>) -> MenuTarget {
 #[test]
 fn the_keyboard_steps_round_the_open_menu_and_a_close_ends_it() {
     let mut menus = RowMenus::default();
-    assert!(!menus.is_open() && !menus.step(Step::Down) && menus.current().is_none());
+    assert!(!menus.is_open() && !menus.step(MenuKey::Down) && menus.current().is_none());
     assert!(menus.words().is_empty() && !menus.close());
     let mut header = target(None, None);
     header.workspace = true;
@@ -42,9 +42,9 @@ fn the_keyboard_steps_round_the_open_menu_and_a_close_ends_it() {
     assert!(!menus.is_for_view() && !menus.is_for_project());
     assert_eq!(menus.words()[0], "New session");
     assert_eq!(menus.current(), Some(Item::NewSession));
-    assert!(menus.step(Step::Up));
+    assert!(menus.step(MenuKey::Up));
     assert_eq!(menus.current(), Some(Item::CloseWorkspace), "round the top");
-    assert!(menus.step(Step::Down) && menus.step(Step::Down));
+    assert!(menus.step(MenuKey::Down) && menus.step(MenuKey::Down));
     assert_eq!(menus.current(), Some(Item::NewWorktree));
     assert!(menus.disabled().is_empty());
     assert!(menus.close());

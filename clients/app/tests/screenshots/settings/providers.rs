@@ -8,7 +8,7 @@ fn list_of(provider: &str, state: agent::model_ops::ModelListState) -> agent::mo
         provider: name(provider),
         state: Arc::new(std::sync::Mutex::new(state)),
         fetch: None,
-        words: agent::present::Frontend::App,
+        words: agent::present::ActionWords::App,
     }
 }
 

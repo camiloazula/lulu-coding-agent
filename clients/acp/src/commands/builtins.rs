@@ -763,7 +763,7 @@ impl AcpState {
         conversation: &str,
         arg: &str,
     ) -> Result<String> {
-        use capability_skills::ops::{self, Command, Place, Step};
+        use capability_skills::ops::{self, Command, Place, SkillFormNext};
 
         let workspace_dirs = self.skills_folders(sid);
         let config = self.current_config();
@@ -777,11 +777,11 @@ impl AcpState {
         };
         let step = match ops::parse(arg) {
             // The sheet is the TUI's and the app's; an editor has none.
-            Command::Open(_) => Step::Refuse(ops::USAGE.to_string()),
+            Command::Open(_) => SkillFormNext::Refuse(ops::USAGE.to_string()),
             command => ops::run(command, &place),
         };
         let step = match step {
-            Step::Ask(removal) => {
+            SkillFormNext::Ask(removal) => {
                 if !self
                     .ask_to_delete(cx, sid, removal.question.clone(), None, "Remove")
                     .await?
@@ -801,7 +801,7 @@ impl AcpState {
             step => step,
         };
         Ok(match step {
-            Step::Save(saved) => {
+            SkillFormNext::Save(saved) => {
                 self.save_default(conversation, |cfg| {
                     for change in &saved.changes {
                         change.apply(cfg);
@@ -810,8 +810,10 @@ impl AcpState {
                 .await;
                 saved.words
             }
-            Step::Refuse(words) => command_failure(words),
-            Step::Open(_) | Step::Ask(_) => command_failure(ops::USAGE.to_string()),
+            SkillFormNext::Refuse(words) => command_failure(words),
+            SkillFormNext::Open(_) | SkillFormNext::Ask(_) => {
+                command_failure(ops::USAGE.to_string())
+            }
         })
     }
 
@@ -829,7 +831,7 @@ impl AcpState {
         conversation: &str,
         arg: &str,
     ) -> Result<String> {
-        use capability_plugins::ops::{self, Command, Place, Step};
+        use capability_plugins::ops::{self, Command, Place, PluginFormNext};
 
         let workspace_dirs = self.skills_folders(sid);
         let profile = self.session_profile(conversation);
@@ -854,7 +856,7 @@ impl AcpState {
             ),
         };
         let step = match step {
-            Step::Ask(removal) => {
+            PluginFormNext::Ask(removal) => {
                 if !self
                     .ask_to_delete(cx, sid, removal.question.clone(), None, "Remove")
                     .await?
@@ -872,7 +874,7 @@ impl AcpState {
             step => step,
         };
         Ok(match step {
-            Step::Save(saved) => {
+            PluginFormNext::Save(saved) => {
                 self.save_default(conversation, |cfg| {
                     for change in &saved.changes {
                         change.apply(cfg);
@@ -881,8 +883,10 @@ impl AcpState {
                 .await;
                 saved.words
             }
-            Step::Refuse(words) => command_failure(words),
-            Step::Open(_) | Step::Ask(_) => command_failure(ops::USAGE.to_string()),
+            PluginFormNext::Refuse(words) => command_failure(words),
+            PluginFormNext::Open(_) | PluginFormNext::Ask(_) => {
+                command_failure(ops::USAGE.to_string())
+            }
         })
     }
 
