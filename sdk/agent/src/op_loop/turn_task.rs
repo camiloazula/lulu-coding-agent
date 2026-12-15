@@ -21,7 +21,7 @@ use super::events::AgentEvent;
 /// One turn of the runner, built by the session layer from the live bundle and
 /// the op, then `run` on a task so the agent's op loop can keep multiplexing
 /// control ops (Cancel, Shutdown, `ApprovalResponse`) while it streams.
-pub(crate) struct AgentTurn {
+pub(crate) struct TurnTask {
     /// The live bundle: its runner runs the turn and its conversation layer
     /// loads the session's history.
     pub bundle: Arc<AgentBundle>,
@@ -35,7 +35,7 @@ pub(crate) struct AgentTurn {
     pub questions: Option<WaitingQuestions>,
 }
 
-impl AgentTurn {
+impl TurnTask {
     pub(crate) async fn run(
         self,
         event_tx: impl Into<EventSink>,

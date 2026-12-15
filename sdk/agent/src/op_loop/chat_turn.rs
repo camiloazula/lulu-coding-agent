@@ -1,3 +1,6 @@
+//! Serving `Chat` and `Retry`: a turn from its op to its record, the task
+//! that runs it, and how a turn that made no answer is recorded.
+
 use super::record::EventOut;
 use std::ops::ControlFlow;
 
@@ -11,7 +14,7 @@ use super::{
     approval::approval_channel,
     events::{AgentErrorSource, AgentEvent},
     ops::AgentOp,
-    turn::AgentTurn,
+    turn_task::TurnTask,
 };
 
 use super::{
@@ -171,7 +174,7 @@ impl Agent {
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     async fn drive_turn(
         &mut self,
-        turn: AgentTurn,
+        turn: TurnTask,
         op_rx: &mut mpsc::Receiver<AgentOp>,
         event_tx: &impl EventOut,
         turn_span: &tracing::Span,
@@ -539,7 +542,7 @@ impl Agent {
     }
 
     /// Open a turn: choose its run id, start recording it, and build the
-    /// `AgentTurn` that runs it, with the approval channel. It returns the
+    /// `TurnTask` that runs it, with the approval channel. It returns the
     /// running turn, which an end that records the turn reads, and the agent
     /// turn for `drive_turn` to drive.
     fn open_turn<'a>(
@@ -548,7 +551,7 @@ impl Agent {
         input: TurnInput,
         turn_span: &'a tracing::Span,
         event_tx: &impl EventOut,
-    ) -> (RunningTurn<'a>, AgentTurn) {
+    ) -> (RunningTurn<'a>, TurnTask) {
         // The run tree, history/spill artifacts, and trailing save all key off
         // the id the op named. An empty id runs a turn that is neither loaded
         // nor saved.
@@ -569,7 +572,7 @@ impl Agent {
         // The interactive approval channel, rebuilt per turn from the
         // agent's stable event channel + pending map.
         let (approval, questions) = approval_channel(self, event_tx);
-        let agent_turn = AgentTurn {
+        let agent_turn = TurnTask {
             bundle: self.bundle.clone(),
             request: TurnRequest {
                 session_id: session_id.to_string(),

@@ -71,7 +71,7 @@ char-boundary	capabilities/tool-search/src/tools/tool_search.rs	1
 char-boundary	clients/app/src/views/composer.rs	1
 char-boundary	clients/app/src/views/transcript/frame.rs	1
 char-boundary	clients/cli/src/turn/render.rs	1
-char-boundary	sdk/agent/src/op_loop/turn.rs	1
+char-boundary	sdk/agent/src/op_loop/turn_task.rs	1
 char-boundary	sdk/agent/src/present/notices.rs	1
 char-boundary	sdk/agent/src/run/reply/quoted_call.rs	1
 char-boundary	sdk/agent/src/run/request/sent.rs	2
@@ -121,7 +121,6 @@ duplicate-file-name	sdk/agent::record.rs	2
 duplicate-file-name	sdk/agent::saved.rs	2
 duplicate-file-name	sdk/agent::sent.rs	3
 duplicate-file-name	sdk/agent::shell.rs	2
-duplicate-file-name	sdk/agent::turn.rs	2
 duplicate-file-name	sdk/providers::model_impl.rs	2
 duplicate-file-name	sdk/providers::stream_decoder.rs	2
 duplicate-type-name	capabilities/mcp::Named	2
@@ -585,13 +584,13 @@ expect-min_ident_chars	sdk/agent/src/model_ops.rs	1
 expect-min_ident_chars	sdk/agent/src/model_ops/settings.rs	3
 expect-min_ident_chars	sdk/agent/src/model_ops/settings/tests.rs	1
 expect-min_ident_chars	sdk/agent/src/op_loop.rs	1
+expect-min_ident_chars	sdk/agent/src/op_loop/chat_turn.rs	1
 expect-min_ident_chars	sdk/agent/src/op_loop/record.rs	3
 expect-min_ident_chars	sdk/agent/src/op_loop/tests.rs	1
 expect-min_ident_chars	sdk/agent/src/op_loop/tests/denials.rs	1
 expect-min_ident_chars	sdk/agent/src/op_loop/tests/registries.rs	1
 expect-min_ident_chars	sdk/agent/src/op_loop/tests/turns.rs	1
-expect-min_ident_chars	sdk/agent/src/op_loop/turn/tests.rs	1
-expect-min_ident_chars	sdk/agent/src/op_loop/turn_flow.rs	1
+expect-min_ident_chars	sdk/agent/src/op_loop/turn_task/tests.rs	1
 expect-min_ident_chars	sdk/agent/src/present/notices.rs	2
 expect-min_ident_chars	sdk/agent/src/present/project_words.rs	1
 expect-min_ident_chars	sdk/agent/src/present/trace_words.rs	1
@@ -1224,9 +1223,9 @@ param-name	sdk/agent/src/op_loop/tests/record.rs	1
 param-name	sdk/agent/src/op_loop/tests/turns/failed_turns.rs	2
 param-name	sdk/agent/src/op_loop/tests/turns/turn_ends.rs	2
 param-name	sdk/agent/src/op_loop/tests/working_set.rs	2
-param-name	sdk/agent/src/op_loop/turn.rs	6
-param-name	sdk/agent/src/op_loop/turn/tests.rs	6
-param-name	sdk/agent/src/op_loop/turn/tests/questions.rs	2
+param-name	sdk/agent/src/op_loop/turn_task.rs	6
+param-name	sdk/agent/src/op_loop/turn_task/tests.rs	6
+param-name	sdk/agent/src/op_loop/turn_task/tests/questions.rs	2
 param-name	sdk/agent/src/project.rs	7
 param-name	sdk/agent/src/project/command.rs	1
 param-name	sdk/agent/src/project/command/tests.rs	1
@@ -1968,7 +1967,7 @@ ticket-number	sdk/agent/src/effort/tests.rs	3
 ticket-number	sdk/agent/src/model_facts.rs	1
 ticket-number	sdk/agent/src/model_facts/tests.rs	2
 ticket-number	sdk/agent/src/op_loop/tests/rename_effort.rs	2
-ticket-number	sdk/agent/src/op_loop/turn/tests/forwarder.rs	1
+ticket-number	sdk/agent/src/op_loop/turn_task/tests/forwarder.rs	1
 ticket-number	sdk/agent/src/present/setting_words.rs	1
 ticket-number	sdk/agent/src/present/tests/provider.rs	1
 ticket-number	sdk/agent/src/run/stream/args_repeat.rs	1

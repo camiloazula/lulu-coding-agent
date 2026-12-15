@@ -130,7 +130,7 @@ async fn what_the_frontend_saw(wakes: usize) -> Vec<String> {
         Arc::new(model::tool_display::ToolLabel::fallback),
     )
     .in_turn(queue);
-    let turn = AgentTurn {
+    let turn = TurnTask {
         bundle: bundle(
             Runner::<CapabilityContext, String>::builder()
                 .model_arc(Arc::new(CallsOnceModel {
