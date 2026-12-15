@@ -24,7 +24,7 @@ impl ContextSeen {
              decision={:?} guarded={guarded:?} owner={:?} home={:?} progress={}",
             ctx.session.id,
             ctx.run.id,
-            ctx.run.step,
+            ctx.run.iteration,
             ctx.run.usage.input_tokens,
             ctx.run.usage.output_tokens,
             ctx.model.name,

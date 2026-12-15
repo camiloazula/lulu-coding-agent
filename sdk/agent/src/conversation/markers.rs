@@ -74,7 +74,7 @@ pub(super) fn incomplete_turn_marker(incomplete: &TurnIncomplete) -> String {
 }
 
 /// The assistant half of the durable pair a turn leaves behind when it ended
-/// incomplete with a report (the step limit, a loop of refused calls): the
+/// incomplete with a report (the iteration limit, a loop of refused calls): the
 /// report, as the model wrote it, then the marker that says the request is
 /// still open.
 pub(super) fn incomplete_turn_with_report(report: &str, incomplete: &TurnIncomplete) -> String {

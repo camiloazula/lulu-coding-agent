@@ -2,10 +2,10 @@
 //! the calls a weak model wrote as text recovered, and what the run remembers
 //! of the calls it made.
 
-pub(super) mod call_memory;
 pub(super) mod job_news;
 mod print_only;
 mod progress_scrub;
+pub(super) mod seen_calls;
 mod shell_read;
 pub(super) mod tool_batch;
 pub(super) mod tool_calls;

@@ -11,7 +11,7 @@ use super::incomplete::{promised_action, IncompleteReason, TurnIncomplete};
 use super::Reply;
 use crate::run::api::context::{run_after_finish, run_before_finish, run_finish_notes};
 use crate::run::api::output_spec::output_parse;
-use crate::run::close::{AnsweredBy, Ending, FailedAt, LoopStep};
+use crate::run::close::{AnsweredBy, Ending, FailedAt, LoopNext};
 use crate::run::finish::{
     log_incomplete, note, nudge, record_finish_veto, record_stall, warn_finish_budget_spent,
     EMPTY_REPLY_NUDGE, MAX_TOKENS_ANSWER_NUDGE, MAX_TOKENS_CONTINUE_NUDGE,
@@ -32,24 +32,24 @@ use crate::run::{
 /// rewrite, `before_finish` veto, then the final decode. Each spends its own
 /// counter in `state.budgets`. A retry path pushes its nudge (after a
 /// placeholder where the reply may be empty) and goes round
-/// [`LoopStep::Again`]; the accept and error paths end the run on its output
+/// [`LoopNext::Again`]; the accept and error paths end the run on its output
 /// or its error, and a cut-off reply or a stall whose one retry is spent
 /// ends it incomplete.
 pub(in crate::run) async fn finish_text<D: Deps>(
     run: &mut OpenRun<'_, D>,
     reply: Reply,
-) -> LoopStep {
+) -> LoopNext {
     // `Continue` carries `Infallible`, which has no value: this always matches.
-    let ControlFlow::Break(step) = text_policies(run, reply.last_stop).await;
-    step
+    let ControlFlow::Break(next) = text_policies(run, reply.last_stop).await;
+    next
 }
 
 /// The policies of [`finish_text`] in order; the first that ends the
-/// iteration gives its step, and the last always does (so it cannot continue).
+/// iteration says what comes next, and the last always does (so it cannot continue).
 async fn text_policies<D: Deps>(
     run: &mut OpenRun<'_, D>,
     last_stop: Option<StopReason>,
-) -> ControlFlow<LoopStep, Infallible> {
+) -> ControlFlow<LoopNext, Infallible> {
     require_finish_call(run).await?;
     // O = String: wrap accumulated text as a JSON string value. After a
     // length-limit continuation, the answer is the cut-off text followed
@@ -78,7 +78,7 @@ async fn text_policies<D: Deps>(
 /// A structured run wants its output by the finish call, not as text:
 /// with repair budget left the model is nudged to call it, else the run
 /// fails.
-async fn require_finish_call<D: Deps>(run: &mut OpenRun<'_, D>) -> ControlFlow<LoopStep> {
+async fn require_finish_call<D: Deps>(run: &mut OpenRun<'_, D>) -> ControlFlow<LoopNext> {
     let finish_tool = run.runner.finish_tool_name;
     if run.tools.output.finish.is_some() {
         let budgets = &mut run.state.budgets;
@@ -101,9 +101,9 @@ async fn require_finish_call<D: Deps>(run: &mut OpenRun<'_, D>) -> ControlFlow<L
                 ),
             )
             .await;
-            return ControlFlow::Break(LoopStep::Again);
+            return ControlFlow::Break(LoopNext::Again);
         }
-        return ControlFlow::Break(LoopStep::End(Ending::failed(
+        return ControlFlow::Break(LoopNext::End(Ending::failed(
             RunError::OutputParse(format!("model did not call {finish_tool}")),
             FailedAt::TextReply,
         )));
@@ -117,7 +117,7 @@ async fn continue_after_max_tokens<D: Deps>(
     run: &mut OpenRun<'_, D>,
     last_stop: Option<StopReason>,
     reply_text: &str,
-) -> ControlFlow<LoopStep> {
+) -> ControlFlow<LoopNext> {
     let iteration_n = run.state.iteration;
     let run_id = run.state.run_id.clone();
     let run_id = run_id.as_str();
@@ -131,7 +131,7 @@ async fn continue_after_max_tokens<D: Deps>(
                 promised: String::new(),
                 recovery_spent: run.state.recovering,
             };
-            return ControlFlow::Break(LoopStep::End(Ending::Incomplete(log_incomplete(
+            return ControlFlow::Break(LoopNext::End(Ending::Incomplete(log_incomplete(
                 run, ending,
             ))));
         }
@@ -158,7 +158,7 @@ async fn continue_after_max_tokens<D: Deps>(
             (crate::NudgeKind::LengthContinue, MAX_TOKENS_CONTINUE_NUDGE)
         };
         nudge(run, kind, text.to_string()).await;
-        return ControlFlow::Break(LoopStep::Again);
+        return ControlFlow::Break(LoopNext::Again);
     }
     ControlFlow::Continue(())
 }
@@ -168,7 +168,7 @@ async fn continue_after_max_tokens<D: Deps>(
 async fn retry_malformed_call<D: Deps>(
     run: &mut OpenRun<'_, D>,
     text: &str,
-) -> ControlFlow<LoopStep> {
+) -> ControlFlow<LoopNext> {
     // The text LOOKS like a tool call but recovery couldn't turn it
     // into one (a dialect we don't parse, or an unknown/typo'd tool
     // name): tell the model its call was malformed and have it
@@ -200,7 +200,7 @@ async fn retry_malformed_call<D: Deps>(
             ),
         )
         .await;
-        return ControlFlow::Break(LoopStep::Again);
+        return ControlFlow::Break(LoopNext::Again);
     }
     ControlFlow::Continue(())
 }
@@ -211,7 +211,7 @@ async fn nudge_stall<D: Deps>(
     run: &mut OpenRun<'_, D>,
     last_stop: Option<StopReason>,
     text: &str,
-) -> ControlFlow<LoopStep> {
+) -> ControlFlow<LoopNext> {
     // The reply announced an action ("Let me read …:") but made no tool
     // call, or the server said it stopped to call a tool and none
     // arrived: keep the text, nudge, and require a call on the retry. A
@@ -235,7 +235,7 @@ async fn nudge_stall<D: Deps>(
                 promised: promised_action(text),
                 recovery_spent: run.state.recovering,
             };
-            return ControlFlow::Break(LoopStep::End(Ending::Incomplete(log_incomplete(
+            return ControlFlow::Break(LoopNext::End(Ending::Incomplete(log_incomplete(
                 run, ending,
             ))));
         }
@@ -246,13 +246,13 @@ async fn nudge_stall<D: Deps>(
         // A `ToolUse` stop can carry no text at all.
         backfill_placeholder(&mut run.history);
         nudge(run, signal.nudge_kind(), signal.nudge().to_string()).await;
-        return ControlFlow::Break(LoopStep::Again);
+        return ControlFlow::Break(LoopNext::Again);
     }
     ControlFlow::Continue(())
 }
 
 /// An empty reply is nudged once.
-async fn nudge_empty_reply<D: Deps>(run: &mut OpenRun<'_, D>, text: &str) -> ControlFlow<LoopStep> {
+async fn nudge_empty_reply<D: Deps>(run: &mut OpenRun<'_, D>, text: &str) -> ControlFlow<LoopNext> {
     // Terminal turn with nothing in it: nudge once for a tool call or a
     // real answer rather than accepting an empty output that would abort
     // the workflow node downstream. The retry is not forced to call a
@@ -270,14 +270,14 @@ async fn nudge_empty_reply<D: Deps>(run: &mut OpenRun<'_, D>, text: &str) -> Con
             EMPTY_REPLY_NUDGE.to_string(),
         )
         .await;
-        return ControlFlow::Break(LoopStep::Again);
+        return ControlFlow::Break(LoopNext::Again);
     }
     ControlFlow::Continue(())
 }
 
 /// An answer given while a job of the run's ended or runs unheeded goes
 /// back once, with the news.
-async fn hold_for_job<D: Deps>(run: &mut OpenRun<'_, D>) -> ControlFlow<LoopStep> {
+async fn hold_for_job<D: Deps>(run: &mut OpenRun<'_, D>) -> ControlFlow<LoopNext> {
     // A job ended whose end no `wait` gave the model, or still runs and
     // it never waited on it: the answer goes back once, with what it needs
     // to know. The news is said once; the running job is held for once.
@@ -302,7 +302,7 @@ async fn hold_for_job<D: Deps>(run: &mut OpenRun<'_, D>) -> ControlFlow<LoopStep
                 crate::run::tools::job_news::ended_text(&news.own),
             )
             .await;
-            return ControlFlow::Break(LoopStep::Again);
+            return ControlFlow::Break(LoopNext::Again);
         }
         if !run.state.job_answer_held {
             if let Some(job) = board
@@ -317,7 +317,7 @@ async fn hold_for_job<D: Deps>(run: &mut OpenRun<'_, D>) -> ControlFlow<LoopStep
                     crate::run::tools::job_news::running_text(&job),
                 )
                 .await;
-                return ControlFlow::Break(LoopStep::Again);
+                return ControlFlow::Break(LoopNext::Again);
             }
         }
     }
@@ -330,7 +330,7 @@ async fn hold_for_job<D: Deps>(run: &mut OpenRun<'_, D>) -> ControlFlow<LoopStep
 async fn bounce_sent_back<D: Deps>(
     run: &mut OpenRun<'_, D>,
     text: &str,
-) -> ControlFlow<LoopStep, bool> {
+) -> ControlFlow<LoopNext, bool> {
     // The rewrite of an answer a check sent back: one that answers the
     // note, or straight after it leaves most of the answer out, goes
     // back once more (`bounce`). Once a run, and none of the finish
@@ -348,7 +348,7 @@ async fn bounce_sent_back<D: Deps>(
             record_finish_veto(run, &veto, None, "text").await;
             backfill_placeholder(&mut run.history);
             veto.send_back(&mut run.history, bounce::Rewrite::Text);
-            return ControlFlow::Break(LoopStep::Again);
+            return ControlFlow::Break(LoopNext::Again);
         }
     }
     let left_out = matches!(shortfall, Some(bounce::Shortfall::RepliesToNote { .. }));
@@ -361,7 +361,7 @@ async fn ask_before_finish<D: Deps>(
     run: &mut OpenRun<'_, D>,
     last_stop: Option<StopReason>,
     text: &str,
-) -> ControlFlow<LoopStep> {
+) -> ControlFlow<LoopNext> {
     let iteration_n = run.state.iteration;
     let run_id = run.state.run_id.clone();
     let run_id = run_id.as_str();
@@ -383,7 +383,7 @@ async fn ask_before_finish<D: Deps>(
             // no-op there.)
             backfill_placeholder(&mut run.history);
             veto.send_back(&mut run.history, bounce::Rewrite::Text);
-            return ControlFlow::Break(LoopStep::Again);
+            return ControlFlow::Break(LoopNext::Again);
         }
     } else {
         warn_finish_budget_spent(run_id, iteration_n, "text");
@@ -393,7 +393,7 @@ async fn ask_before_finish<D: Deps>(
 
 /// The answer is accepted: tidied, its notes added, and checked as the
 /// run's output.
-async fn accept_text<D: Deps>(run: &mut OpenRun<'_, D>, text: String, left_out: bool) -> LoopStep {
+async fn accept_text<D: Deps>(run: &mut OpenRun<'_, D>, text: String, left_out: bool) -> LoopNext {
     // Accepted. Only now may a capability tidy it: every check above
     // judged the raw reply, which the run's messages (and the provider's
     // raw capture) keep as the model wrote it.
@@ -417,10 +417,10 @@ async fn accept_text<D: Deps>(run: &mut OpenRun<'_, D>, text: String, left_out: 
 
     let output = serde_json::Value::String(text);
     match run.tools.output.check(&output) {
-        Ok(()) => LoopStep::End(Ending::Answered {
+        Ok(()) => LoopNext::End(Ending::Answered {
             output,
             by: AnsweredBy::Text,
         }),
-        Err(error) => LoopStep::End(Ending::failed(output_parse(&error), FailedAt::TextReply)),
+        Err(error) => LoopNext::End(Ending::failed(output_parse(&error), FailedAt::TextReply)),
     }
 }

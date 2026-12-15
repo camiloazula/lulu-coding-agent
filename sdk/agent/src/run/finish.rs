@@ -6,7 +6,7 @@ use capabilities_core::history;
 
 use super::api::context::run_before_finish;
 use super::api::output_spec::output_parse;
-use super::close::{AnsweredBy, Ending, FailedAt, LoopStep};
+use super::close::{AnsweredBy, Ending, FailedAt, LoopNext};
 use super::hooks::lifecycle::{append_history_event, truncate_for_history};
 use super::hooks::FinishVeto;
 use super::open::open_run::OpenRun;
@@ -83,14 +83,14 @@ pub(super) async fn note<D: Deps>(
 /// invalid output (or a veto) with repair budget left, it pairs EVERY
 /// just-pushed `ToolCall` (the finish call carries the reason; siblings are
 /// superseded) so the transcript stays valid, pushes the retry nudge, and
-/// goes round [`LoopStep::Again`]. `ret` is where the
+/// goes round [`LoopNext::Again`]. `ret` is where the
 /// `_return_output` call the caller located is in the reply's calls.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) async fn finish_structured<D: Deps>(
     run: &mut OpenRun<'_, D>,
     reply: Reply,
     ret: usize,
-) -> LoopStep {
+) -> LoopNext {
     let last_stop = reply.last_stop;
     let calls = reply.calls.as_slice();
     let finish_tool = run.runner.finish_tool_name;
@@ -148,14 +148,14 @@ pub(super) async fn finish_structured<D: Deps>(
                         finish_tool,
                     ));
                     veto.send_back(&mut run.history, bounce::Rewrite::Call(finish_tool));
-                    return LoopStep::Again;
+                    return LoopNext::Again;
                 }
             } else {
                 warn_finish_budget_spent(&run.state.run_id, run.state.iteration, "structured");
             }
             // SUCCESS is terminal — we return and end the run, so
             // sibling tool_use parts left unpaired are harmless.
-            LoopStep::End(Ending::Answered {
+            LoopNext::End(Ending::Answered {
                 output: value,
                 by: AnsweredBy::FinishCall,
             })
@@ -188,11 +188,11 @@ pub(super) async fn finish_structured<D: Deps>(
                     ),
                 )
                 .await;
-                return LoopStep::Again;
+                return LoopNext::Again;
             }
             // No budget → legacy behavior: surface the parse error
             // and abort with OutputParse, no retry.
-            LoopStep::End(Ending::failed(output_parse(&e), FailedAt::FinishCall))
+            LoopNext::End(Ending::failed(output_parse(&e), FailedAt::FinishCall))
         }
     }
 }
@@ -244,7 +244,7 @@ pub(super) async fn record_finish_veto<D: Deps>(
         let mut event = history::HistoryEvent::new(
             &ctx.session.id,
             &ctx.run.id,
-            ctx.run.step,
+            ctx.run.iteration,
             history::HistoryKind::FinishRejected,
         );
         event.summary = Some(truncate_for_history(
@@ -287,7 +287,7 @@ pub(super) async fn record_stall<D: Deps>(run: &OpenRun<'_, D>, signal: StallSig
         let mut event = history::HistoryEvent::new(
             &ctx.session.id,
             &ctx.run.id,
-            ctx.run.step,
+            ctx.run.iteration,
             history::HistoryKind::StallNudged,
         );
         let summary = if opening.is_empty() {

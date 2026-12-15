@@ -3,7 +3,7 @@
 
 use std::ops::ControlFlow;
 
-use crate::run::close::{Ending, FailedAt, LoopStep};
+use crate::run::close::{Ending, FailedAt, LoopNext};
 use crate::run::finish::log_incomplete;
 use crate::run::open::open_run::OpenRun;
 use crate::run::reply::incomplete::{IncompleteReason, TurnIncomplete};
@@ -33,7 +33,7 @@ fn is_truncated(result: &Result<(), RunError>) -> bool {
 pub(in crate::run) async fn settle_truncated<D: Deps>(
     run: &mut OpenRun<'_, D>,
     reply: Reply,
-) -> ControlFlow<LoopStep, Reply> {
+) -> ControlFlow<LoopNext, Reply> {
     if is_truncated(&reply.result) {
         let calling = reply
             .calls
@@ -74,7 +74,7 @@ pub(in crate::run) async fn settle_truncated<D: Deps>(
                     calls: reply.calls.iter().map(|call| call.name.clone()).collect(),
                 })
                 .await;
-            return ControlFlow::Break(LoopStep::Again);
+            return ControlFlow::Break(LoopNext::Again);
         }
         // Keep what it wrote, without the broken call, so the history
         // it returns stays valid.
@@ -86,7 +86,7 @@ pub(in crate::run) async fn settle_truncated<D: Deps>(
             promised: calling,
             recovery_spent: run.state.recovering,
         };
-        return ControlFlow::Break(LoopStep::End(Ending::Incomplete(log_incomplete(
+        return ControlFlow::Break(LoopNext::End(Ending::Incomplete(log_incomplete(
             run, ending,
         ))));
     }
@@ -101,7 +101,7 @@ pub(in crate::run) async fn settle_truncated<D: Deps>(
 pub(in crate::run) fn settle_error<D: Deps>(
     run: &OpenRun<'_, D>,
     reply: Reply,
-) -> ControlFlow<LoopStep, Reply> {
+) -> ControlFlow<LoopNext, Reply> {
     if let Err(error) = reply.result {
         // An overflow that ends the turn after a pass ran says what
         // became of the pass, as a refusal before sending does.
@@ -113,7 +113,7 @@ pub(in crate::run) fn settle_error<D: Deps>(
             }
             _ => error,
         };
-        return ControlFlow::Break(LoopStep::End(Ending::failed(error, FailedAt::Stream)));
+        return ControlFlow::Break(LoopNext::End(Ending::failed(error, FailedAt::Stream)));
     }
     ControlFlow::Continue(reply)
 }

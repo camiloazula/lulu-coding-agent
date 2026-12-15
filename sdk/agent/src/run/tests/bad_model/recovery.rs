@@ -41,7 +41,7 @@ impl Session {
         Self::capped(model, id, mode, 60)
     }
 
-    /// [`Self::in_mode`] with the turn's step limit set to `cap`.
+    /// [`Self::in_mode`] with the turn's iteration limit set to `cap`.
     fn capped(model: ScriptedModel, id: &str, mode: Option<&str>, cap: u32) -> Self {
         Self::built(model, id, mode, cap, None)
     }

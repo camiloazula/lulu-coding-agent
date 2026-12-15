@@ -121,7 +121,7 @@ pub(in crate::run) fn bind_tool<D>(
 }
 
 /// Build a per-fire [`CapabilityContext`] for a lifecycle hook from the
-/// run's deps, refreshing the live `step` + `usage`. Returns `None` when no
+/// run's deps, refreshing the live `iteration` + `usage`. Returns `None` when no
 /// typed capability adapter was installed (generic/test agents), so
 /// lifecycle hooks fire only for a capability-enabled production agent and
 /// every writable tool without a capability context falls to the fail-safe
@@ -141,14 +141,14 @@ pub(in crate::run) fn bind_tool<D>(
 pub(in crate::run) fn hook_ctx<D: Deps>(
     runner: &RunnerCore<D>,
     deps: &D,
-    step: u32,
+    iteration: u32,
     usage: &Usage,
     run_id: &str,
 ) -> Option<CapabilityContext> {
     let adapter = runner.capability_adapter.as_ref()?;
     let mut ctx = (adapter.hook_context)(deps);
     ctx.run.id = Arc::from(run_id);
-    ctx.run.step = step;
+    ctx.run.iteration = iteration;
     ctx.run.usage = usage.clone();
     ctx.model.name = Arc::from(runner.model.name().to_string());
     ctx.model.provider = runner.model.provider().cloned();

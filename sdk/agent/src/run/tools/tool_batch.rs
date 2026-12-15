@@ -8,7 +8,7 @@ use capabilities_core::ToolIdentity;
 use model::{DeferredCall, Message, Part, Role};
 
 use super::tool_dispatch::{resolve_tool_name, tool_label};
-use crate::run::close::{Ending, LoopStep};
+use crate::run::close::{Ending, LoopNext};
 use crate::run::finish::final_report::{begin_report, ReportFor};
 use crate::run::guards::call_guards::{no_progress_notice, READS_SHED_NOTICE};
 use crate::run::open::open_run::OpenRun;
@@ -108,7 +108,7 @@ impl CallRefusal {
 pub(in crate::run) async fn settle_batch<D: Deps>(
     run: &mut OpenRun<'_, D>,
     batch: ToolBatch,
-) -> ControlFlow<LoopStep> {
+) -> ControlFlow<LoopNext> {
     let batch_ran = batch.ran;
     // A whole iteration of refused repeats, several times over, is a
     // greedy model stuck in the guard's feedback loop; end the turn
@@ -142,7 +142,7 @@ pub(in crate::run) async fn settle_batch<D: Deps>(
     }
 
     if !batch.deferred.is_empty() {
-        return ControlFlow::Break(LoopStep::End(Ending::Deferred(batch.deferred)));
+        return ControlFlow::Break(LoopNext::End(Ending::Deferred(batch.deferred)));
     }
 
     if refused_out {
@@ -183,7 +183,7 @@ pub(in crate::run) async fn settle_batch<D: Deps>(
     // No limit on how much is read, so what ends a review of new files
     // is the window: the model is told once, when shedding starts to
     // drop what it read this turn, to answer with what it has.
-    if run.state.memory.take_reads_shed() {
+    if run.state.seen_calls.take_reads_shed() {
         crate::run::finish::nudge(
             run,
             crate::NudgeKind::ReadsShed,

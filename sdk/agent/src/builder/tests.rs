@@ -171,7 +171,7 @@ fn an_empty_builder_reads_no_config_and_keeps_no_storage() {
     assert!(options.config.providers.is_empty());
 }
 
-/// The step limit of a turn comes from the config (`agent.max_iterations`)
+/// The iteration limit of a turn comes from the config (`agent.max_iterations`)
 /// the clients pass in, and is the runner's default where it is unset.
 #[test]
 fn the_configs_step_limit_reaches_the_runner() {

@@ -101,7 +101,7 @@ impl WorkLedger {
 /// `value` as JSON text with the keys of every object in sorted order: the one
 /// spelling of a call's arguments. `{"path":"a","start_line":1}` and
 /// `{"start_line":1,"path":"a"}` are the same call, so they are one signature
-/// for the repeat guard, one key for the call memory's counts and the work
+/// for the repeat guard, one key for the counts of `SeenCalls` and the work
 /// ledger, with one count and one free re-run between them (`serde_json` keeps
 /// the order a model wrote the keys in).
 pub(in crate::run) fn canonical_json(value: &serde_json::Value) -> String {

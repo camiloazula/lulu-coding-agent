@@ -1,4 +1,4 @@
-//! Run-limit tests of the written report at the step limit, and of a report cut short.
+//! Run-limit tests of the written report at the iteration limit, and of a report cut short.
 
 use super::*;
 
@@ -66,7 +66,7 @@ async fn the_written_report_keeps_the_gates_when_many_polls_follow() {
     assert!(report.contains("tail -n 30"), "the newest poll: {report}");
 }
 
-/// At the step limit the model is asked for a report with a message at the
+/// At the iteration limit the model is asked for a report with a message at the
 /// end of the request and keeps its tools. A call it makes anyway is held
 /// (answered, not run), it is asked again, and what it then writes is the
 /// turn's last message.

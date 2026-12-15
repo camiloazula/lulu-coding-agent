@@ -20,7 +20,7 @@ use std::ops::ControlFlow;
 
 use model::{CallDecision, Decision, Message, Part, Role};
 
-use crate::run::close::LoopStep;
+use crate::run::close::LoopNext;
 use crate::run::open::open_run::OpenRun;
 use crate::run::stream::StreamedCall;
 use crate::run::tools::tool_batch::settle_batch;
@@ -120,7 +120,7 @@ pub(in crate::run) fn plan_resume(
 pub(in crate::run) async fn run_resumed_calls<D: Deps>(
     run: &mut OpenRun<'_, D>,
     plan: &ResumePlan,
-) -> LoopStep {
+) -> LoopNext {
     let iteration_n = run.state.begin_iteration();
     let span = tracing::info_span!(
         "agent.resume",
@@ -145,8 +145,8 @@ pub(in crate::run) async fn run_resumed_calls<D: Deps>(
         .collect();
     let batch = run_tool_calls(run, &calls, &plan.decisions, &span).await;
     match settle_batch(run, batch).await {
-        ControlFlow::Break(step) => step,
-        ControlFlow::Continue(()) => LoopStep::Again,
+        ControlFlow::Break(next) => next,
+        ControlFlow::Continue(()) => LoopNext::Again,
     }
 }
 

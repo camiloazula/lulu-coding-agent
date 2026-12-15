@@ -87,7 +87,7 @@ The seam to understand first is **agent -> capabilities**.
     a thinking stop, an overflow, the final report, a reply cut at the
     length limit, a truncated stream, a stream error, a call written as
     text, then a text answer, a finish call or a tool batch), each going on
-    to the next or leaving the loop with a `LoopStep`; and `close` turns the
+    to the next or leaving the loop with a `LoopNext`; and `close` turns the
     run's `Ending` into its terminal events, its journal line and its
     result: a `RunOutcome` (how the run ended, its messages and what it
     spent), or the error of a run that failed, wherever it failed.
@@ -322,7 +322,7 @@ The seam to understand first is **agent -> capabilities**.
   call both.
 - `config` - the config schema, `StorageDirs`, and the loader merging the
   home's `config.yaml` with a project's `.lulu/config.yaml`.
-  `agent.max_iterations` (user config only) sets the turn's step limit.
+  `agent.max_iterations` (user config only) sets the turn's iteration limit.
 - `secure-storage` - owner-only private files (atomic writes and appends).
 - `credential-store` - OS keyring secrets, never a file.
 - `keyed-http` - same-host redirects for keyed clients (the model providers).

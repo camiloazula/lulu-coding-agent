@@ -554,7 +554,7 @@ fn bind_and_configure(
 }
 
 /// The runner: the composed system prompt, `model`, the capabilities, the
-/// live reasoning settings of `reference`'s provider, the step limit and the
+/// live reasoning settings of `reference`'s provider, the iteration limit and the
 /// tools.
 fn assemble_runner(
     cfg: &Config,
@@ -601,7 +601,7 @@ fn assemble_runner(
     {
         builder = builder.thinking(setting);
     }
-    // The turn's step limit is the user's (`agent.max_iterations`); unset is
+    // The turn's iteration limit is the user's (`agent.max_iterations`); unset is
     // the runner's own default.
     if let Some(steps) = cfg.agent.max_iterations() {
         builder = builder.max_iterations(steps);

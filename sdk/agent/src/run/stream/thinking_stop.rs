@@ -7,7 +7,7 @@ use std::ops::ControlFlow;
 use crate::effort::Ceiling;
 
 use super::StreamStop;
-use crate::run::close::{Ending, LoopStep};
+use crate::run::close::{Ending, LoopNext};
 use crate::run::finish::log_incomplete;
 use crate::run::open::open_run::OpenRun;
 use crate::run::reply::Reply;
@@ -19,7 +19,7 @@ use crate::run::{Deps, RunEvent, RUN_LOOP_NAME};
 pub(in crate::run) async fn recover_thinking<D: Deps>(
     run: &mut OpenRun<'_, D>,
     reply: Reply,
-) -> ControlFlow<LoopStep, Reply> {
+) -> ControlFlow<LoopNext, Reply> {
     let iteration_n = run.state.iteration;
     // The model thought past its limit, or its thinking began to
     // repeat itself, and the stream was stopped: drop the half-reply
@@ -257,7 +257,7 @@ async fn recover_thinking_stop<D: Deps>(
     step: u32,
     stop: ThinkingStop,
     drafted: &str,
-) -> LoopStep {
+) -> LoopNext {
     let recovery = run.state.request.last_thinking_recovery;
     let lowered = match recovery {
         ThinkingRecovery::SteppedDown { to } => Ceiling::Level(to),
@@ -269,7 +269,7 @@ async fn recover_thinking_stop<D: Deps>(
         if run.state.budgets.thinking_stops >= crate::run::THINKING_STOP_LIMIT {
             // Not a cut counted with the others: calls cut before it
             // would turn the reason into the mixed `CutOff`.
-            return LoopStep::End(
+            return LoopNext::End(
                 end_on_thinking_stop(
                     run,
                     step,
@@ -298,7 +298,7 @@ async fn recover_thinking_stop<D: Deps>(
     }
     run.state.request.tool_choice = run.state.request.last_tool_choice;
     name_thinking_stop(run, step, stop, recovery, drafted).await;
-    LoopStep::Again
+    LoopNext::Again
 }
 
 /// A stream was stopped while the model was thinking on a request that
@@ -317,20 +317,20 @@ async fn tell_thinking_stopped<D: Deps>(
     step: u32,
     stop: ThinkingStop,
     drafted: &str,
-) -> LoopStep {
+) -> LoopNext {
     // The request that was stopped goes again as it was.
     run.state.request.tool_choice = run.state.request.last_tool_choice;
     run.state.request.once_ceiling = run.state.request.last_once_ceiling;
     if run.state.report.reporting.is_some() {
         name_thinking_stop(run, step, stop, ThinkingRecovery::Again, drafted).await;
-        return LoopStep::Again;
+        return LoopNext::Again;
     }
     let reason = run
         .state
         .budgets
         .count_cut(crate::run::reply::incomplete::IncompleteReason::ThinkingStopped);
     if run.state.budgets.cuts_in_a_row >= crate::run::CUT_REPLY_LIMIT {
-        return LoopStep::End(end_on_thinking_stop(run, step, stop, drafted, reason).await);
+        return LoopNext::End(end_on_thinking_stop(run, step, stop, drafted, reason).await);
     }
     name_thinking_stop(run, step, stop, ThinkingRecovery::Told, drafted).await;
     run.history
@@ -341,7 +341,7 @@ async fn tell_thinking_stopped<D: Deps>(
         stop.note(!run.state.carried.continued_text.is_empty()),
     )
     .await;
-    LoopStep::Again
+    LoopNext::Again
 }
 
 /// The thinking was stopped once too often: name the stop and end the

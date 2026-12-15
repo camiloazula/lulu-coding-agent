@@ -2133,7 +2133,7 @@ word-collision	script	1
 word-collision	session	2
 word-collision	sheet	2
 word-collision	slot	4
-word-collision	step	4
+word-collision	step	2
 word-collision	suite	1
 word-collision	tool	1
 word-collision	trace	1

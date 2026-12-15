@@ -75,7 +75,7 @@ impl Drop for AfterTurnGuard {
             let mut event = history::HistoryEvent::new(
                 &ctx.session.id,
                 &ctx.run.id,
-                ctx.run.step,
+                ctx.run.iteration,
                 history::HistoryKind::TurnCancelled,
             );
             event.summary = Some("turn cancelled before completion".to_string());

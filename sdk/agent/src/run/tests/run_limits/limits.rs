@@ -235,7 +235,7 @@ async fn unknown_window_does_not_trigger_a_guessed_local_limit() {
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
 
-/// A turn at its step limit does not end in an error: a model that gives no
+/// A turn at its iteration limit does not end in an error: a model that gives no
 /// report (this one keeps calling a tool) gets one written from what ran, and
 /// the turn is incomplete with the reason `iteration_cap`.
 #[tokio::test]

@@ -112,7 +112,7 @@ async fn continue_with_an_image_does_not_require_a_call() {
     assert_eq!(opening.tool_choice, ToolChoice::Auto, "an image is new");
 }
 
-/// A turn that ended at the step limit with a report is not resumed with a
+/// A turn that ended at the iteration limit with a report is not resumed with a
 /// forced call, and the model that answers the next message reads the report
 /// the user read: the turn's own messages are out of its view, so the note
 /// carries it.

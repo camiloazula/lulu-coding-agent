@@ -640,7 +640,7 @@ impl AgentBundle {
         history: &[Message],
     ) -> (Vec<Message>, Vec<ToolDef>, String) {
         let mut ctx: CapabilityContext = self.detached_context(session_id, "context-preview");
-        ctx.run.step = 1;
+        ctx.run.iteration = 1;
         ctx.run.dry_run = true;
         self.runner.preview_request_parts(&ctx, history).await
     }

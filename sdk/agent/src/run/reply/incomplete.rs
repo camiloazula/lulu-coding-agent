@@ -69,7 +69,7 @@ impl IncompleteReason {
     }
 
     /// Whether the turn's last message is a report the model wrote when its
-    /// tools were withdrawn (the step limit, a loop of refused calls): the
+    /// tools were withdrawn (the iteration limit, a loop of refused calls): the
     /// conversation keeps it with the marker, where another reason keeps the
     /// marker alone.
     #[must_use]

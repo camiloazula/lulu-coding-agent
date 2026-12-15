@@ -24,7 +24,7 @@ use capabilities_core::{
 };
 use model::Model;
 
-use crate::run::close::LoopStep;
+use crate::run::close::LoopNext;
 use crate::run::open::open_run::OpenRun;
 use crate::run::reply::Reply;
 use crate::run::run_history::{without_runs, RunHistory};
@@ -163,7 +163,7 @@ pub(in crate::run) async fn compact_in_turn<D: Deps>(run: &mut OpenRun<'_, D>) -
 pub(in crate::run) async fn recover_overflow<D: Deps>(
     run: &mut OpenRun<'_, D>,
     reply: Reply,
-) -> ControlFlow<LoopStep, Reply> {
+) -> ControlFlow<LoopNext, Reply> {
     // Reactive overflow recovery: the server rejected the request for
     // length (our window estimate was too high, or proactive shedding
     // didn't fire). Shed every stale tool-result body and retry this
@@ -192,12 +192,12 @@ pub(in crate::run) async fn recover_overflow<D: Deps>(
         // the first time its result is shed.
         let shed = run
             .history
-            .shed_tail_tool_results(0, &mut |shed| run.state.memory.on_shed(shed));
+            .shed_tail_tool_results(0, &mut |shed| run.state.seen_calls.on_shed(shed));
         if !shed.is_empty() {
             tracing::warn!(
                 "subagent context overflow; shed stale tool results and retrying iteration"
             );
-            return ControlFlow::Break(LoopStep::Again);
+            return ControlFlow::Break(LoopNext::Again);
         }
         if run.state.in_turn_pass.is_open()
             && run.history.carried_is_larger_unshed()
@@ -206,7 +206,7 @@ pub(in crate::run) async fn recover_overflow<D: Deps>(
             tracing::warn!(
                 "context overflow with nothing to shed; compacted the saved conversation and retrying iteration"
             );
-            return ControlFlow::Break(LoopStep::Again);
+            return ControlFlow::Break(LoopNext::Again);
         }
     }
     ControlFlow::Continue(reply)
