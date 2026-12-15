@@ -11,9 +11,9 @@ use crate::claims::{claims_code_change, claims_success, discloses_unverified};
 use crate::claims_pass::{self, PassInput};
 use crate::feedback::{self, one_bounce};
 use crate::ledger::SearchHits;
-use crate::r11::{r11_feedback, TurnEvidence};
-use crate::r12::r12_feedback;
-use crate::read_claims::{r13_feedback, r13_stands};
+use crate::read_claims::{partial_read_feedback, partial_read_stands};
+use crate::rules::missing_file::missing_file_feedback;
+use crate::rules::unread_spill::{unread_spill_feedback, TurnEvidence};
 
 use super::GroundingCapability;
 
@@ -106,7 +106,7 @@ impl FinishHooks for GroundingCapability {
 
         // R6 — claims success without a check to back it: one of R6c, R6a
         // and R6b, the first that applies.
-        problems.extend(feedback::r6_feedback(
+        problems.extend(feedback::unverified_change_feedback(
             claims_success(&lower),
             discloses,
             unchecked,
@@ -129,7 +129,7 @@ impl FinishHooks for GroundingCapability {
                 .map(|(p, h, shell)| (p.to_ascii_lowercase(), h, shell))
                 .collect()
         };
-        problems.extend(feedback::r10_feedback(&lower, &searches));
+        problems.extend(feedback::contradicted_count_feedback(&lower, &searches));
 
         // R11 — the answer leans on spilled output it never read: it names a
         // spill file from this turn without a `read`, or quotes content that
@@ -154,9 +154,7 @@ impl FinishHooks for GroundingCapability {
                 read_excerpts: &read_excerpts,
                 shell_views: &shell_views,
             };
-            if let Some(feedback) = r11_feedback(output, &evidence, layout, &run_id, ws).await {
-                problems.push(feedback);
-            }
+            problems.extend(unread_spill_feedback(output, &evidence, layout, &run_id, ws).await);
         }
 
         // R12 — the answer leans on a file a `read` this turn did not find.
@@ -165,7 +163,7 @@ impl FinishHooks for GroundingCapability {
             (l.misses().to_vec(), l.workspace.clone())
         };
         if !misses.is_empty() {
-            if let Some(bounce) = r12_feedback(output, &misses, &workspace).await {
+            if let Some(bounce) = missing_file_feedback(output, &misses, &workspace).await {
                 let (path, part) = &bounce.bounced;
                 self.lock().mark_bounced(path, *part);
                 problems.push(bounce.feedback);
@@ -181,7 +179,7 @@ impl FinishHooks for GroundingCapability {
             let l = self.lock();
             (!l.coverage_bounced).then(|| l.read_spans(&ctx.session.state))
         };
-        if let Some(feedback) = spans.and_then(|spans| r13_feedback(output, &spans)) {
+        if let Some(feedback) = spans.and_then(|spans| partial_read_feedback(output, &spans)) {
             self.lock().coverage_bounced = true;
             problems.push(feedback);
         }
@@ -218,7 +216,7 @@ impl FinishHooks for GroundingCapability {
         let input = self.pass_input(ctx, answer);
         let spans = input.spans.clone();
         let cut_searches = input.cut.len();
-        let stands = r13_stands(answer, &spans);
+        let stands = partial_read_stands(answer, &spans);
         let last = self
             .lock()
             .last_pass

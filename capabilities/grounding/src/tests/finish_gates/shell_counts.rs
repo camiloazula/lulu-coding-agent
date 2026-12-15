@@ -5,7 +5,7 @@ use super::*;
 /// A count claimed from a `grep -c` or a `grep -rn | wc -l` is held to what
 /// that line printed, as a claim from a `text_search` is.
 #[tokio::test]
-async fn r10_holds_a_count_to_what_a_shell_search_printed() {
+async fn contradicted_count_holds_a_count_to_what_a_shell_search_printed() {
     let cap = GroundingCapability::new();
     printed(&cap, "grep -c TODO src/a.rs", "3", false).await;
     match verdict(&cap, "There are 12 todo matches in `src/a.rs`.").await {
@@ -41,7 +41,7 @@ async fn r10_holds_a_count_to_what_a_shell_search_printed() {
 /// failed (exit 2): the count is of a search that did not run through, so it
 /// proves nothing.
 #[tokio::test]
-async fn r10_takes_no_count_from_a_search_that_failed_behind_its_pipe() {
+async fn contradicted_count_takes_no_count_from_a_search_that_failed_behind_its_pipe() {
     let command = "grep -rn TODO src nothere 2>/dev/null | wc -l";
     let cap = GroundingCapability::new();
     printed(&cap, command, "0", false).await;
@@ -60,7 +60,7 @@ async fn r10_takes_no_count_from_a_search_that_failed_behind_its_pipe() {
 /// claim and never a larger one, and a zero for a word it does not show is not
 /// proven by it.
 #[tokio::test]
-async fn r10_takes_a_shell_search_cut_by_head_as_a_floor() {
+async fn contradicted_count_takes_a_shell_search_cut_by_head_as_a_floor() {
     let lines = "src/a.rs:1:// TODO a\nsrc/a.rs:2:// TODO b\nsrc/a.rs:3:// TODO c";
     let cap = GroundingCapability::new();
     printed(&cap, "grep -rn TODO src | head -3", lines, false).await;
@@ -105,7 +105,7 @@ async fn r10_takes_a_shell_search_cut_by_head_as_a_floor() {
 /// passed" after `grep -rn test src | head -20` is not a count of that grep's
 /// hits. A sentence that quotes the pattern as code is held to it still.
 #[tokio::test]
-async fn r10_does_not_hold_a_test_run_to_a_shell_grep_for_test() {
+async fn contradicted_count_does_not_hold_a_test_run_to_a_shell_grep_for_test() {
     let lines = "src/a.rs:1:fn test_a\nsrc/a.rs:2:fn test_b\nsrc/a.rs:3:fn test_c";
     let cap = GroundingCapability::new();
     printed(&cap, "grep -rn test src | head -20", lines, false).await;
@@ -132,7 +132,7 @@ async fn r10_does_not_hold_a_test_run_to_a_shell_grep_for_test() {
 /// A line this does not read (a second search, a filter, a regex pattern) is
 /// never a contradicted one.
 #[tokio::test]
-async fn r10_leaves_a_shell_line_it_cannot_read_alone() {
+async fn contradicted_count_leaves_a_shell_line_it_cannot_read_alone() {
     for command in [
         "grep -rn TODO src | sort | uniq -c",
         "grep -rn 'TODO.*x' src",

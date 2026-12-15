@@ -103,7 +103,7 @@ pub(super) fn one_bounce(problems: Vec<String>) -> OutputVerdict {
 /// problem at most: R6c, else R6a, else R6b, the first that applies.
 /// `failure` is the outstanding failed check and whether the code changed
 /// after it; `unchecked`, whether the code changed and nothing ran since.
-pub(super) fn r6_feedback(
+pub(super) fn unverified_change_feedback(
     claims: bool,
     discloses: bool,
     unchecked: bool,
@@ -170,7 +170,10 @@ pub(super) fn r6_feedback(
 /// R10 over the lowercase answer `lower`: for each pattern of `searches`
 /// (`(pattern, hits, from_shell)`), the first sentence whose count the
 /// searches for it contradict, or whose zero rests on a cut output.
-pub(super) fn r10_feedback(lower: &str, searches: &[(String, SearchHits, bool)]) -> Vec<String> {
+pub(super) fn contradicted_count_feedback(
+    lower: &str,
+    searches: &[(String, SearchHits, bool)],
+) -> Vec<String> {
     let mut problems = Vec::new();
     let mut patterns: Vec<&String> = searches.iter().map(|(searched, _, _)| searched).collect();
     patterns.sort();

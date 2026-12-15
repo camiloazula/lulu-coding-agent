@@ -6,7 +6,7 @@ use capabilities_core::{CapabilityContext, RequestEdit, RequestHooks, TurnAbort,
 use crate::feedback::render_reads;
 use crate::ledger::ReadCandidate;
 use crate::limits::MAX_LISTED_READS;
-use crate::r11::manifest_entry_keys;
+use crate::rules::unread_spill::manifest_entry_keys;
 use crate::shown::rebuild as rebuild_shown;
 
 use super::GroundingCapability;

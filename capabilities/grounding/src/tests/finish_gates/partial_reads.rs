@@ -40,7 +40,7 @@ async fn read_in(cap: &GroundingCapability, path: &str, total: usize, ranges: &[
 
 /// The answer of the audited session: "in full" after head-and-tail reads.
 #[tokio::test]
-async fn r13_bounces_a_whole_read_claimed_after_a_partial_one() {
+async fn partial_read_bounces_a_whole_read_claimed_after_a_partial_one() {
     let cap = GroundingCapability::new();
     read_in(&cap, "AGENTS.md", 40, &[(1, 40)]).await;
     read_in(&cap, "Cargo.toml", 263, &[(1, 100), (214, 263)]).await;
@@ -76,7 +76,7 @@ async fn r13_bounces_a_whole_read_claimed_after_a_partial_one() {
 }
 
 #[tokio::test]
-async fn r13_accepts_a_whole_read_a_disclosure_and_a_denial() {
+async fn partial_read_accepts_a_whole_read_a_disclosure_and_a_denial() {
     let cap = GroundingCapability::new();
     read_in(&cap, "AGENTS.md", 40, &[(1, 40)]).await;
     read_in(&cap, "Cargo.toml", 263, &[(1, 100), (214, 263)]).await;
@@ -111,7 +111,7 @@ async fn note_for(cap: &GroundingCapability, answer: &str) -> Option<String> {
 
 /// The bounce names the lines of each file that were not read, and what to do.
 #[tokio::test]
-async fn r13_names_the_lines_that_were_not_read() {
+async fn partial_read_names_the_lines_that_were_not_read() {
     let cap = GroundingCapability::new();
     read_in(
         &cap,
@@ -144,7 +144,7 @@ async fn r13_names_the_lines_that_were_not_read() {
 /// An answer that keeps the claim after the bounce is accepted, and says under
 /// it which files were read in part.
 #[tokio::test]
-async fn r13_notes_an_answer_that_keeps_the_claim() {
+async fn partial_read_notes_an_answer_that_keeps_the_claim() {
     let cap = GroundingCapability::new();
     read_in(&cap, "policy.rs", 1641, &[(1, 291), (1592, 1641)]).await;
     read_in(&cap, "lib.rs", 40, &[(1, 40)]).await;
@@ -170,7 +170,7 @@ async fn r13_notes_an_answer_that_keeps_the_claim() {
 }
 
 #[tokio::test]
-async fn r13_adds_no_note_once_the_claim_is_gone_or_the_file_is_whole() {
+async fn partial_read_adds_no_note_once_the_claim_is_gone_or_the_file_is_whole() {
     let cap = GroundingCapability::new();
     read_in(&cap, "policy.rs", 1641, &[(1, 291), (1592, 1641)]).await;
     for answer in [
@@ -198,7 +198,7 @@ async fn r13_adds_no_note_once_the_claim_is_gone_or_the_file_is_whole() {
 /// The note does not wait for a bounce: an answer the bounce was never put
 /// to (the finish budget went to other checks) still gets it.
 #[tokio::test]
-async fn r13_notes_without_a_bounce_when_the_claim_was_never_put_to_the_model() {
+async fn partial_read_notes_without_a_bounce_when_the_claim_was_never_put_to_the_model() {
     let cap = GroundingCapability::new();
     read_in(&cap, "policy.rs", 1641, &[(1, 291)]).await;
     assert!(!cap.lock().coverage_bounced);
@@ -213,7 +213,7 @@ async fn r13_notes_without_a_bounce_when_the_claim_was_never_put_to_the_model() 
 /// The ledger resets each turn, and "but did you look file by file?" makes no
 /// call: it is held to what the last turn that read anything returned.
 #[tokio::test]
-async fn r13_holds_a_turn_with_no_tool_call_to_the_last_turns_reads() {
+async fn partial_read_holds_a_turn_with_no_tool_call_to_the_last_turns_reads() {
     let cap = GroundingCapability::new();
     let ctx = CapabilityContext::detached();
     cap.before_turn(&ctx).await.unwrap();
@@ -252,7 +252,7 @@ async fn r13_holds_a_turn_with_no_tool_call_to_the_last_turns_reads() {
 /// A turn of another session is not held to this session's reads: the
 /// ledger is one for the process, the carried reads are the session's.
 #[tokio::test]
-async fn r13_does_not_carry_one_sessions_reads_into_another() {
+async fn partial_read_does_not_carry_one_sessions_reads_into_another() {
     let cap = GroundingCapability::new();
     let a = CapabilityContext::detached();
     let b = CapabilityContext::detached();

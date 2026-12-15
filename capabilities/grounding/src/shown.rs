@@ -27,7 +27,7 @@ use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{CapabilityContext, SessionState, ShellLine, ToolIdentity};
 
 use super::feedback::{program_of, written_by_shell};
-use super::r11::norm_at;
+use super::rules::unread_spill::norm_at;
 use super::shell_looked::{shell_looked, Looked};
 use super::shell_search::parse_search;
 

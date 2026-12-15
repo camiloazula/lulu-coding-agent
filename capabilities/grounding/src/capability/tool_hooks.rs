@@ -15,12 +15,12 @@ use crate::feedback::{extract_target, shell_effect, shell_kind, writes_own_text}
 use crate::ledger::{Fingerprint, Observation, SearchHits, ShellEffect, ShellView};
 use crate::limits::{truncate, MAX_TARGET_LEN};
 use crate::prose::is_prose;
-use crate::r11::norm_at;
-use crate::r12::{listed_folders, parse_not_found, read_path, NotFound};
 use crate::result_parse::{
     a_stage_failed, envelope_ok, is_running_job, job_end_command, parse_bash, parse_bash_output,
     parse_read_coverage, parse_search_files, parse_search_hits,
 };
+use crate::rules::missing_file::{listed_folders, parse_not_found, read_path, NotFound};
+use crate::rules::unread_spill::norm_at;
 use crate::shell_search::shell_search_counts;
 use crate::spill_evidence::{read_excerpt_evidence, shell_output_evidence};
 

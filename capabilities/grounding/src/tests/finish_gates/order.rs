@@ -11,22 +11,17 @@ async fn turn_with_a_spill() -> (
     GroundingCapability,
     String,
 ) {
-    let (dir, spill) = r11::spill_workspace(&"x".repeat(500), 100, 50);
+    let (dir, spill) = unread_spill::spill_workspace(&"x".repeat(500), 100, 50);
     let mut ctx = CapabilityContext::detached();
     ctx.session.workspace_dirs = Arc::from([dir.path().to_path_buf()]);
     let grounding = GroundingCapability::new();
     grounding.before_turn(&ctx).await.unwrap();
     {
         let mut ledger = grounding.lock();
-        ledger.session_layout = Some(spill_layout());
+        ledger.session_layout = Some(unread_spill::spill_layout());
         ledger.run_id = "run-r11".to_string();
     }
     (dir, ctx, grounding, spill)
-}
-
-/// Where the session of [`r11::spill_workspace`] keeps its saved outputs.
-fn spill_layout() -> capabilities_core::SessionLayout {
-    capabilities_core::SessionLayout::under(Path::new(".lulu/sessions"), "session-r11").unwrap()
 }
 
 /// One call of `tool` with `args` that returned `result`, in the turn of `ctx`.
@@ -254,14 +249,14 @@ async fn the_words_of_a_count_the_searches_do_not_back() {
 async fn the_words_of_a_quote_from_an_unseen_part_of_a_spill() {
     let secret = "MIDDLE_ONLY_marker_line_the_model_never_saw_0123456789";
     let content = format!("{}\n{}\n{}", "h".repeat(100), secret, "t".repeat(50));
-    let (dir, _spill) = r11::spill_workspace(&content, 100, 50);
+    let (dir, _spill) = unread_spill::spill_workspace(&content, 100, 50);
     let mut ctx = CapabilityContext::detached();
     ctx.session.workspace_dirs = Arc::from([dir.path().to_path_buf()]);
     let grounding = GroundingCapability::new();
     grounding.before_turn(&ctx).await.unwrap();
     {
         let mut ledger = grounding.lock();
-        ledger.session_layout = Some(spill_layout());
+        ledger.session_layout = Some(unread_spill::spill_layout());
         ledger.run_id = "run-r11".to_string();
     }
     let answer = format!("The output includes `{secret}` so we are fine.");

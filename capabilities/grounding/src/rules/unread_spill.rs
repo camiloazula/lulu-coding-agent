@@ -2,24 +2,24 @@ use std::path::{Component, Path, PathBuf};
 
 use capabilities_core::{spill, SessionLayout};
 
-use super::ledger::ShellView;
-use super::spill_evidence::verbatim_spans;
+use crate::ledger::ShellView;
+use crate::spill_evidence::verbatim_spans;
 
 /// R11: shortest verbatim span worth checking against spill files. Below this,
 /// quotes are too generic (a keyword, a short identifier) to be evidence of
 /// citing unseen content.
-pub(super) const R11_MIN_SPAN_CHARS: usize = 40;
+pub(crate) const MIN_QUOTED_SPAN_CHARS: usize = 40;
 /// R11: most spans checked per answer (bounds the string-search work).
-pub(super) const R11_MAX_SPANS: usize = 5;
+pub(crate) const MAX_QUOTED_SPANS: usize = 5;
 /// R11: most chars of a matched span quoted back in the bounce feedback.
-const R11_PREVIEW_CHARS: usize = 80;
+const QUOTE_PREVIEW_CHARS: usize = 80;
 /// R11: most spill files inspected per answer.
-const R11_MAX_FILES: usize = 5;
+const MAX_SPILL_FILES: usize = 5;
 /// R11: largest spill file inspected. Bigger files are skipped (abstain) —
 /// the check must stay cheap enough to run on every finish.
-const R11_MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_SPILL_FILE_BYTES: u64 = 2 * 1024 * 1024;
 
-pub(super) async fn manifest_entry_keys(
+pub(crate) async fn manifest_entry_keys(
     workspace: &Path,
     layout: &SessionLayout,
 ) -> std::collections::HashSet<String> {
@@ -51,15 +51,15 @@ fn manifest_entry_key(entry: &spill::SpillEntry) -> String {
 }
 
 /// What this turn saw, as R11 weighs it.
-pub(super) struct TurnEvidence<'a> {
+pub(crate) struct TurnEvidence<'a> {
     /// Manifest identities present at turn start.
-    pub(super) baseline: &'a std::collections::HashSet<String>,
+    pub(crate) baseline: &'a std::collections::HashSet<String>,
     /// Normalized paths successfully read this turn.
-    pub(super) read_norm: &'a std::collections::HashSet<String>,
+    pub(crate) read_norm: &'a std::collections::HashSet<String>,
     /// Text `read` returned, by normalized path.
-    pub(super) read_excerpts: &'a std::collections::HashMap<String, Vec<String>>,
+    pub(crate) read_excerpts: &'a std::collections::HashMap<String, Vec<String>>,
     /// Text `bash` showed whole, with the command that showed it.
-    pub(super) shell_views: &'a [ShellView],
+    pub(crate) shell_views: &'a [ShellView],
 }
 
 /// The R11 check over this turn's `evidence`. Returns bounce feedback, or
@@ -71,7 +71,7 @@ pub(super) struct TurnEvidence<'a> {
 /// cannot have seen). A span that matches nothing abstains: we can't
 /// enumerate every legitimate source the model may be quoting.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) async fn r11_feedback(
+pub(crate) async fn unread_spill_feedback(
     output: &str,
     evidence: &TurnEvidence<'_>,
     layout: &SessionLayout,
@@ -124,7 +124,7 @@ pub(super) async fn r11_feedback(
     // The manifest is append-ordered, so inspect the newest spills first.
     // Final answers overwhelmingly rely on the most recent observations; taking
     // from the front silently skipped them once a run produced more than the cap.
-    for e in current.iter().rev().take(R11_MAX_FILES) {
+    for e in current.iter().rev().take(MAX_SPILL_FILES) {
         let spill_workspace = workspace.to_path_buf();
         let spill_layout = layout.clone();
         let spill_path = e.path.clone();
@@ -135,7 +135,7 @@ pub(super) async fn r11_feedback(
         else {
             continue; // spill cleaned up → nothing to check against
         };
-        if len > R11_MAX_FILE_BYTES {
+        if len > MAX_SPILL_FILE_BYTES {
             continue; // too big to scan cheaply → abstain for this file
         }
         let spill_workspace = workspace.to_path_buf();
@@ -183,7 +183,7 @@ pub(super) async fn r11_feedback(
         if let Some((path, line)) = scanned.iter().find_map(|(path, content, _, _, _)| {
             content.find(span).map(|at| (path, line_of(content, at)))
         }) {
-            let preview = preview(span, R11_PREVIEW_CHARS);
+            let preview = preview(span, QUOTE_PREVIEW_CHARS);
             return Some(format!(
                 "Your answer quotes `{preview}`, which is in a part of `{path}` (line {line}) \
                  that you were not shown. `read` that file around line {line} and correct the \
@@ -214,7 +214,7 @@ fn line_of(content: &str, at: usize) -> usize {
 
 /// `span` cut to its first `max` chars, with `…` when cut. A multi-line span
 /// (a fenced block) keeps only its first line, marked the same way.
-pub(super) fn preview(span: &str, max: usize) -> String {
+pub(crate) fn preview(span: &str, max: usize) -> String {
     let first = span.lines().next().unwrap_or_default();
     let cut: String = first.chars().take(max).collect();
     if cut.len() < span.len() {
@@ -251,7 +251,7 @@ async fn names_workspace_path(
 
 /// `path:12` and `path:12:5` → `path`; anything else is returned unchanged.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn strip_line_suffix(span: &str) -> &str {
+pub(crate) fn strip_line_suffix(span: &str) -> &str {
     let mut rest = span;
     for _ in 0..2 {
         match rest.rsplit_once(':') {
@@ -269,7 +269,7 @@ pub(super) fn strip_line_suffix(span: &str) -> &str {
 /// Lexically resolve `path` to an absolute, `.`/`..`-folded string against the
 /// workspace root (no filesystem access, so it works for not-yet-created files).
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn norm_at(path: &str, workspace: &Path) -> String {
+pub(crate) fn norm_at(path: &str, workspace: &Path) -> String {
     let p = Path::new(path);
     let joined = if p.is_absolute() {
         p.to_path_buf()

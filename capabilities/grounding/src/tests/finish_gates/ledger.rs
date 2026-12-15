@@ -138,7 +138,7 @@ async fn it_works_is_bounced_when_nothing_ran_after_the_last_change() {
         let cap = GroundingCapability::new();
         heard(&cap, "write", json!({"path": "check.py"}), OK).await;
         match verdict(&cap, answer).await {
-            OutputVerdict::Retry(text) => assert_eq!(text, R6A, "{answer}"),
+            OutputVerdict::Retry(text) => assert_eq!(text, UNVERIFIED_CHANGE, "{answer}"),
             OutputVerdict::Accept => panic!("accepted: {answer}"),
         }
     }
@@ -148,7 +148,7 @@ async fn it_works_is_bounced_when_nothing_ran_after_the_last_change() {
     ran(&cap, "python3 check.py", 0).await;
     heard(&cap, "edit", json!({"path": "check.py"}), OK).await;
     match verdict(&cap, "It works now.").await {
-        OutputVerdict::Retry(text) => assert_eq!(text, R6A),
+        OutputVerdict::Retry(text) => assert_eq!(text, UNVERIFIED_CHANGE),
         OutputVerdict::Accept => panic!("a change after the run is unchecked"),
     }
     // Run again: accepted.
