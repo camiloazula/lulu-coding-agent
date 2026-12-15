@@ -23,6 +23,8 @@ use hook_guard::{
 pub(super) mod hook_guard;
 pub(super) mod lifecycle;
 
+use lifecycle::shutdown_all;
+
 /// Deadline each capability gets for [`Lifecycle::reset_session`] and
 /// [`Lifecycle::shutdown`]. A hook that overruns it is cancelled and logged,
 /// so one broken capability cannot wedge a session boundary or process exit.
@@ -751,38 +753,4 @@ impl CapabilitySet {
             })
         })
     }
-}
-
-/// Concurrent, bounded, panic-isolated
-/// [`Lifecycle::shutdown`](capabilities_core::Lifecycle::shutdown) over `caps`.
-/// The one implementation of the shutdown policy; every shutdown entry point
-/// on [`CapabilitySet`] funnels here.
-async fn shutdown_all(
-    caps: impl Iterator<Item = Arc<dyn Capability>>,
-    boundary: ShutdownBoundary,
-    timeout: Duration,
-) {
-    let reason = boundary.reason();
-    let boundary = boundary.as_str();
-    futures::future::join_all(caps.map(|capability| async move {
-        let name = capability.name();
-        let shutdown =
-            crate::panics::catch_async(hook_guard::shutdown(capability.as_ref(), reason));
-        match tokio::time::timeout(timeout, shutdown).await {
-            Err(_) => tracing::warn!(
-                capability = name,
-                lifecycle.boundary = boundary,
-                timeout_seconds = timeout.as_secs(),
-                "capability shutdown timed out"
-            ),
-            Ok(Err(payload)) => tracing::warn!(
-                capability = name,
-                lifecycle.boundary = boundary,
-                panic = %panic_message(payload.as_ref()),
-                "capability shutdown panicked"
-            ),
-            Ok(Ok(())) => {}
-        }
-    }))
-    .await;
 }
