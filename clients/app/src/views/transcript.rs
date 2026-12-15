@@ -430,9 +430,13 @@ fn seen_in(list: &ScrollerState, rows: &[PlanRow]) -> (Option<rail::Seen>, rail:
 /// Bring the transcript's frame up to the conversation without drawing the
 /// list: the pane reads the steps from it, and it is drawn in the transcript's
 /// place when the window is narrow.
-pub(super) fn keep_current(ws: &mut SessionView, cx: &mut Context<SessionView>) {
-    ws.transcript
-        .sync(&ws.conversation, ws.folders.folder(), ws.notices.len(), cx);
+pub(super) fn keep_current(session_view: &mut SessionView, cx: &mut Context<SessionView>) {
+    session_view.transcript.sync(
+        &session_view.conversation,
+        session_view.folders.folder(),
+        session_view.notices.len(),
+        cx,
+    );
 }
 
 /// What a row needs to be drawn, taken once per frame.
@@ -485,10 +489,13 @@ impl RowPaint {
     ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
         let view = self.view.clone();
         move |_, _, cx| {
-            let _ = view.update(cx, |ws, cx| {
-                ws.transcript.list.update(cx, |list, _| list.hold());
-                change(&mut ws.transcript);
-                ws.transcript.stale = true;
+            let _ = view.update(cx, |session_view, cx| {
+                session_view
+                    .transcript
+                    .list
+                    .update(cx, |list, _| list.hold());
+                change(&mut session_view.transcript);
+                session_view.transcript.stale = true;
                 cx.notify();
             });
         }
@@ -507,7 +514,9 @@ impl RowPaint {
     fn open_step(&self, key: StepKey) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
         let view = self.view.clone();
         move |_, window, cx| {
-            let _ = view.update(cx, |ws, cx| ws.open_step(key.clone(), window, cx));
+            let _ = view.update(cx, |session_view, cx| {
+                session_view.open_step(key.clone(), window, cx);
+            });
         }
     }
 
@@ -518,7 +527,9 @@ impl RowPaint {
     ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
         let view = self.view.clone();
         move |_, window, cx| {
-            let _ = view.update(cx, |ws, cx| ws.open_picture(picture.clone(), window, cx));
+            let _ = view.update(cx, |session_view, cx| {
+                session_view.open_picture(picture.clone(), window, cx);
+            });
         }
     }
 
@@ -526,7 +537,7 @@ impl RowPaint {
     fn open_changes(&self) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
         let view = self.view.clone();
         move |_, window, cx| {
-            let _ = view.update(cx, |ws, cx| ws.open_changes(window, cx));
+            let _ = view.update(cx, |session_view, cx| session_view.open_changes(window, cx));
         }
     }
 
@@ -548,60 +559,70 @@ impl RowPaint {
 
 /// Before a frame: the question's preview, and who has the keyboard. Drawn
 /// whether the transcript is or the pane has taken its place.
-pub(super) fn sync_cards(ws: &mut SessionView, window: &mut Window, cx: &mut Context<SessionView>) {
-    cards::sync(ws, window, cx);
+pub(super) fn sync_cards(
+    session_view: &mut SessionView,
+    window: &mut Window,
+    cx: &mut Context<SessionView>,
+) {
+    cards::sync(session_view, window, cx);
 }
 
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
-    ws: &mut SessionView,
+    session_view: &mut SessionView,
     window: &Window,
     cx: &mut Context<SessionView>,
 ) -> impl IntoElement {
-    keep_current(ws, cx);
+    keep_current(session_view, cx);
     let t = *tokens(cx);
     // The reading column: the composer's side, held to the measure and
     // centred; at the right the rows end at the composer's too, or at the
     // rail's gutter where that is further in.
-    let column = ws.column_width(window.viewport_size().width.as_f32());
+    let column = session_view.column_width(window.viewport_size().width.as_f32());
     let side = super::column::column_side(column);
     let right = side.max(rail::RailMetrics::at(t.size).gutter());
     let measure = (column - side - right).max(0.);
-    ws.transcript.measured_at(t.size, theme::sans(cx), cx);
+    session_view
+        .transcript
+        .measured_at(t.size, theme::sans(cx), cx);
     let mono = theme::mono(cx);
-    let running = ws.conversation.running_calls().into_iter().collect();
+    let running = session_view
+        .conversation
+        .running_calls()
+        .into_iter()
+        .collect();
     let paint = RowPaint {
         t,
         mono: mono.clone(),
         sans: theme::sans(cx),
-        workspace: ws.folder().to_path_buf(),
+        workspace: session_view.folder().to_path_buf(),
         view: cx.weak_entity(),
-        frame: ws.transcript.frame.clone(),
-        opened: ws.transcript.opened.clone(),
-        notices: Rc::new(ws.notices.clone()),
-        waiting: ws
+        frame: session_view.transcript.frame.clone(),
+        opened: session_view.transcript.opened.clone(),
+        notices: Rc::new(session_view.notices.clone()),
+        waiting: session_view
             .conversation
             .question
             .as_ref()
             .and_then(|asked| asked.call_id.clone()),
-        latest_problem: (!ws.conversation.running())
-            .then(|| cards::problem::latest(&ws.transcript.frame))
+        latest_problem: (!session_view.conversation.running())
+            .then(|| cards::problem::latest(&session_view.transcript.frame))
             .flatten(),
         running,
-        tick: ws.ticker().tick(),
-        linked: ws.transcript.linked.clone(),
-        edits: ws.transcript.edits.clone(),
+        tick: session_view.ticker().tick(),
+        linked: session_view.transcript.linked.clone(),
+        edits: session_view.transcript.edits.clone(),
         highlight: theme::highlight_theme(cx),
         text_style: theme::text_view_style(cx),
-        files_changed: ws.files_changed,
-        pane_shown: ws.pane.shown_key(),
+        files_changed: session_view.files_changed,
+        pane_shown: session_view.pane.shown_key(),
         measure,
-        turn_pictures: ws.conversation.pictures(),
-        pictures: ws.transcript.pictures.clone(),
-        copied: ws.transcript.copied.clone(),
+        turn_pictures: session_view.conversation.pictures(),
+        pictures: session_view.transcript.pictures.clone(),
+        copied: session_view.transcript.copied.clone(),
     };
-    let rows = ws.transcript.rows.clone();
-    let list = ws.transcript.list.clone();
+    let rows = session_view.transcript.rows.clone();
+    let list = session_view.transcript.list.clone();
     let scroller = Scroller::new("transcript-list", list, &t, move |ix, _, cx| {
         row_view(&paint, ix, &rows[ix], cx)
     })
@@ -611,10 +632,10 @@ pub(super) fn render(
     .sides(side, right)
     .ends(24., 16.);
     // The turn rail at the list's right edge, where the plane has it.
-    let (seen, spot) = ws.transcript.rail_seen(cx);
-    let recheck = ws.transcript.rail_recheck();
-    let rail = rail::render(ws, seen, spot, Some(recheck), cx);
-    let live = live::area(ws, &t, &mono, cx);
+    let (seen, spot) = session_view.transcript.rail_seen(cx);
+    let recheck = session_view.transcript.rail_recheck();
+    let rail = rail::render(session_view, seen, spot, Some(recheck), cx);
+    let live = live::area(session_view, &t, &mono, cx);
     v_flex()
         .id("transcript")
         .test_support()
@@ -635,10 +656,13 @@ pub(super) fn render(
 /// messages): what the Trace view keeps under its plane, as the transcript
 /// keeps it under its list.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn live_area(ws: &SessionView, cx: &mut Context<SessionView>) -> Option<AnyElement> {
+pub(super) fn live_area(
+    session_view: &SessionView,
+    cx: &mut Context<SessionView>,
+) -> Option<AnyElement> {
     let t = *tokens(cx);
     let mono = theme::mono(cx);
-    live::area(ws, &t, &mono, cx)
+    live::area(session_view, &t, &mono, cx)
 }
 
 /// One row of the list, with the space above it.

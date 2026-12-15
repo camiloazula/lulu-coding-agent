@@ -79,7 +79,9 @@ pub(super) fn answer(
                 .on_link_click(move |url, _, window, cx| {
                     if let Some(spelled) = url.strip_prefix(FILE) {
                         if let Some((path, line)) = file_link(spelled, &paths) {
-                            let _ = view.update(cx, |ws, cx| ws.open_file(path, line, window, cx));
+                            let _ = view.update(cx, |session_view, cx| {
+                                session_view.open_file(path, line, window, cx);
+                            });
                         }
                     } else {
                         open_url(url);

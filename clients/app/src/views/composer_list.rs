@@ -45,7 +45,7 @@ pub(super) struct Scroll {
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn over_composer(
-    ws: &SessionView,
+    session_view: &SessionView,
     id: &'static str,
     scroll: &Scroll,
     focus: usize,
@@ -53,7 +53,7 @@ pub(super) fn over_composer(
     window: &Window,
     t: &Tokens,
 ) -> Option<AnyElement> {
-    let composer = ws
+    let composer = session_view
         .composer
         .fact_bounds
         .borrow()

@@ -62,9 +62,9 @@ impl PlaneLook {
         move |event, window, cx| {
             cx.stop_propagation();
             let at = (event.position.x.as_f32(), event.position.y.as_f32());
-            let _ = view.update(cx, |ws, cx| {
-                ws.press_on_node(at);
-                ws.trace_takes_keys(window, cx);
+            let _ = view.update(cx, |session_view, cx| {
+                session_view.press_on_node(at);
+                session_view.trace_takes_keys(window, cx);
             });
         }
     }
@@ -76,8 +76,8 @@ impl PlaneLook {
     ) -> impl Fn(&ClickEvent, &mut gpui_kit::Window, &mut gpui_kit::App) {
         let (view, id) = (self.view.clone(), node.id);
         move |event, window, cx| {
-            let _ = view.update(cx, |ws, cx| {
-                ws.press_node(id, event.click_count(), window, cx);
+            let _ = view.update(cx, |session_view, cx| {
+                session_view.press_node(id, event.click_count(), window, cx);
             });
         }
     }
@@ -90,7 +90,9 @@ impl PlaneLook {
     ) -> impl Fn(&bool, &mut gpui_kit::Window, &mut gpui_kit::App) {
         let view = self.view.clone();
         move |on, _, cx| {
-            let _ = view.update(cx, |ws, cx| ws.trace_hover(target, *on, cx));
+            let _ = view.update(cx, |session_view, cx| {
+                session_view.trace_hover(target, *on, cx);
+            });
         }
     }
 }

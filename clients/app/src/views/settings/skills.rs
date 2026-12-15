@@ -155,7 +155,7 @@ impl SettingsSheet {
                     profile: self.backend.saver.config().profile(),
                     folders: Vec::new(),
                 },
-                |ws| ws.read(cx).skills_at(),
+                |session_view| session_view.read(cx).skills_at(),
             )
     }
 

@@ -838,7 +838,7 @@ impl SessionView {
 /// [`LEAST`] turns.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
-    ws: &mut SessionView,
+    session_view: &mut SessionView,
     seen: Option<Seen>,
     spot: ReadingSpot,
     recheck: Option<Recheck>,
@@ -846,36 +846,38 @@ pub(super) fn render(
 ) -> Option<AnyElement> {
     // Not drawn at the frame before: no pointer is on it, whatever it
     // last heard.
-    if ws.rail.drawn.is_none() {
-        ws.rail.hovered = false;
-        ws.rail.pointer = None;
+    if session_view.rail.drawn.is_none() {
+        session_view.rail.hovered = false;
+        session_view.rail.pointer = None;
     }
-    let revision = ws.transcript.revision();
-    ws.rail.refresh(&ws.conversation, revision);
-    let summaries = ws.rail.summaries.clone();
+    let revision = session_view.transcript.revision();
+    session_view
+        .rail
+        .refresh(&session_view.conversation, revision);
+    let summaries = session_view.rail.summaries.clone();
     let count = summaries.len();
     if count < LEAST {
-        ws.rail.drawn = None;
-        ws.rail.hovered = false;
-        ws.rail.pointer = None;
+        session_view.rail.drawn = None;
+        session_view.rail.hovered = false;
+        session_view.rail.pointer = None;
         return None;
     }
     let t = *tokens(cx);
     let m = RailMetrics::at(t.size);
     let raw = seen.unwrap_or_else(|| Seen::last_of(count));
     let seen = Seen {
-        current: ws.rail.current(&raw, spot).min(count - 1),
+        current: session_view.rail.current(&raw, spot).min(count - 1),
         on_screen: raw.on_screen.start.min(count)..raw.on_screen.end.min(count),
     };
     // The dots hold still under a pointer on the rail.
-    let held = ws.rail.hovered || ws.rail.scrubbing;
-    let keep = ws
+    let held = session_view.rail.hovered || session_view.rail.scrubbing;
+    let keep = session_view
         .rail
         .drawn
         .as_ref()
         .filter(|_| held)
         .map(|drawn| drawn.layout.shown.start);
-    let area = ws.rail.area.get();
+    let area = session_view.rail.area.get();
     let layout = area.and_then(|area| {
         Layout::of(
             count,
@@ -888,17 +890,20 @@ pub(super) fn render(
             &m,
         )
     });
-    ws.rail.drawn = layout.clone().map(|layout| DrawnRail {
+    session_view.rail.drawn = layout.clone().map(|layout| DrawnRail {
         layout,
         seen: seen.clone(),
     });
     if layout.is_none() {
-        ws.rail.hovered = false;
-        ws.rail.pointer = None;
+        session_view.rail.hovered = false;
+        session_view.rail.pointer = None;
     }
-    let measure = measure(ws, raw, spot, recheck);
+    let measure = measure(session_view, raw, spot, recheck);
     let rail = layout.map(|layout| {
-        let pointer = ws.rail.pointer.filter(|turn| layout.shown.contains(turn));
+        let pointer = session_view
+            .rail
+            .pointer
+            .filter(|turn| layout.shown.contains(turn));
         let caption = pointer.zip(area).and_then(|(turn, area)| {
             let summary = summaries.get(turn)?;
             let y = layout.y_of(turn)?;
@@ -910,7 +915,7 @@ pub(super) fn render(
                 &layout,
                 &seen,
                 pointer,
-                ws.rail.hovered,
+                session_view.rail.hovered,
                 &m,
                 &t,
                 cx,
@@ -938,12 +943,15 @@ pub(super) fn render(
 /// either draws the rail once more. A turn the rail just went to takes the
 /// place the view came to as its own (`spot`, or what `recheck` says).
 fn measure(
-    ws: &SessionView,
+    session_view: &SessionView,
     drawn: Seen,
     spot: ReadingSpot,
     recheck: Option<Recheck>,
 ) -> AnyElement {
-    let (area, aim) = (ws.rail.area.clone(), ws.rail.aim.clone());
+    let (area, aim) = (
+        session_view.rail.area.clone(),
+        session_view.rail.aim.clone(),
+    );
     canvas(
         move |bounds, window, cx| {
             let now = Rect {
@@ -1034,18 +1042,20 @@ fn dots(
         // What is under it neither hovers nor takes a press; the wheel still
         // reaches the plane or the list.
         .block_mouse_except_scroll()
-        .on_hover(cx.listener(|ws, on: &bool, _, cx| ws.rail_hover(*on, cx)))
-        .on_mouse_move(cx.listener(|ws, event: &MouseMoveEvent, window, cx| {
-            ws.rail_pointer(event, window, cx);
-        }))
+        .on_hover(cx.listener(|session_view, on: &bool, _, cx| session_view.rail_hover(*on, cx)))
+        .on_mouse_move(
+            cx.listener(|session_view, event: &MouseMoveEvent, window, cx| {
+                session_view.rail_pointer(event, window, cx);
+            }),
+        )
         .on_mouse_down(
             MouseButton::Left,
-            cx.listener(|ws, event: &MouseDownEvent, window, cx| {
+            cx.listener(|session_view, event: &MouseDownEvent, window, cx| {
                 // Not the plane's or the list's: no pan, no choice, and
                 // nothing under it takes the keyboard.
                 cx.stop_propagation();
                 window.prevent_default();
-                ws.rail_press(event, cx);
+                session_view.rail_press(event, cx);
             }),
         )
         // A release over it ends whatever was held: the scrub, the pane's
@@ -1053,15 +1063,15 @@ fn dots(
         // here); a release anywhere else ends the scrub.
         .on_mouse_up(
             MouseButton::Left,
-            cx.listener(|ws, _, _, cx| {
-                ws.rail.release();
-                ws.drop_pane_edge(cx);
-                ws.trace_mouse_up(cx);
+            cx.listener(|session_view, _, _, cx| {
+                session_view.rail.release();
+                session_view.drop_pane_edge(cx);
+                session_view.trace_mouse_up(cx);
             }),
         )
         .on_mouse_up_out(
             MouseButton::Left,
-            cx.listener(|ws, _, _, _| ws.rail.release()),
+            cx.listener(|session_view, _, _, _| session_view.rail.release()),
         )
         .children(dots)
         .into_any_element()

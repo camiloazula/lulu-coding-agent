@@ -119,7 +119,9 @@ fn press_control(
     let view = view.clone();
     move |_, window, cx| {
         cx.stop_propagation();
-        let _ = view.update(cx, |ws, cx| ws.trace_takes_keys(window, cx));
+        let _ = view.update(cx, |session_view, cx| {
+            session_view.trace_takes_keys(window, cx);
+        });
     }
 }
 
@@ -152,7 +154,9 @@ fn step_button(
                 .cursor_pointer()
                 .hover(move |button| button.bg(raised).text_color(text))
                 .on_click(move |_: &ClickEvent, _, cx| {
-                    let _ = view.update(cx, |ws, cx| ws.zoom_trace(toward, None, cx));
+                    let _ = view.update(cx, |session_view, cx| {
+                        session_view.zoom_trace(toward, None, cx);
+                    });
                 })
         })
         .tooltip(move |window, cx| {
@@ -229,7 +233,7 @@ pub(super) fn control(
         .cursor_pointer()
         .hover(move |button| button.bg(raised).text_color(text))
         .on_click(move |_: &ClickEvent, _, cx| {
-            let _ = fit_view.update(cx, |ws, cx| ws.fit_trace(None, cx));
+            let _ = fit_view.update(cx, |session_view, cx| session_view.fit_trace(None, cx));
         })
         .test_support()
         .child("Fit turn");

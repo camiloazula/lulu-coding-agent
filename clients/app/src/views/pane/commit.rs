@@ -37,11 +37,11 @@ pub(super) struct Commit {
 /// The dialog over a scrim, while it is open.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(in crate::views) fn render(
-    ws: &SessionView,
+    session_view: &SessionView,
     window: &Window,
     cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
-    let commit = ws.pane.changes.commit()?;
+    let commit = session_view.pane.changes.commit()?;
     let t = *tokens(cx);
     let chosen = commit.files.iter().filter(|(_, checked)| *checked).count();
     let title = format!("Commit {chosen} file{}", if chosen == 1 { "" } else { "s" });
@@ -64,7 +64,9 @@ pub(in crate::views) fn render(
                 .cursor_pointer()
                 .code(TextRole::Ui, &t, mono(cx))
                 .hover(move |row| row.bg(t.raised))
-                .on_click(cx.listener(move |ws, _, _, cx| ws.toggle_commit_file(ix, cx)))
+                .on_click(cx.listener(move |session_view, _, _, cx| {
+                    session_view.toggle_commit_file(ix, cx);
+                }))
                 .child(
                     div()
                         .size(px(14.))
@@ -91,7 +93,9 @@ pub(in crate::views) fn render(
         .test_support()
         // Where `⌘⏎` commits, not the message box's own (`keymap::bind`).
         .key_context(keymap::COMMIT)
-        .on_action(cx.listener(|ws, _: &Escape, window, cx| ws.close_pane_top(window, cx)))
+        .on_action(cx.listener(|session_view, _: &Escape, window, cx| {
+            session_view.close_pane_top(window, cx);
+        }))
         .child(
             div()
                 .px(px(16.))
@@ -136,7 +140,9 @@ pub(in crate::views) fn render(
                     ButtonLook::Plain,
                     true,
                     &t,
-                    cx.listener(|ws, _, window, cx| ws.close_pane_top(window, cx)),
+                    cx.listener(|session_view, _, window, cx| {
+                        session_view.close_pane_top(window, cx);
+                    }),
                 ))
                 .child(button(
                     "commit-go",
@@ -144,7 +150,7 @@ pub(in crate::views) fn render(
                     ButtonLook::Primary,
                     chosen > 0,
                     &t,
-                    cx.listener(|ws, _, _, cx| ws.submit_commit(cx)),
+                    cx.listener(|session_view, _, _, cx| session_view.submit_commit(cx)),
                 )),
         );
     Some(overlay(
@@ -153,6 +159,6 @@ pub(in crate::views) fn render(
         card,
         &t,
         window,
-        cx.listener(|ws, _, window, cx| ws.close_pane_top(window, cx)),
+        cx.listener(|session_view, _, window, cx| session_view.close_pane_top(window, cx)),
     ))
 }

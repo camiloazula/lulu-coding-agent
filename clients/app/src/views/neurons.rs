@@ -61,10 +61,10 @@ const FOG_SOFT: f32 = 80.;
 /// How soon after waking a cell the pointer may wake another.
 const POKE_EVERY: Duration = Duration::from_millis(160);
 
-/// Whether the field lies under `ws`: it is drawn as the empty session.
+/// Whether the field lies under `session_view`: it is drawn as the empty session.
 #[must_use]
-pub fn shows(ws: &SessionView) -> bool {
-    empty::applies(ws) && !ws.pane_expanded()
+pub fn shows(session_view: &SessionView) -> bool {
+    empty::applies(session_view) && !session_view.pane_expanded()
 }
 
 /// How strong the light of depth `depth` is in `look`.
@@ -260,13 +260,20 @@ impl Neurons {
     /// Follow `front`, the session now in front: what it does decides
     /// whether the field moves, and a key typed in its composer lights it.
     pub fn follow(&mut self, front: Option<Entity<SessionView>>, cx: &mut Context<Self>) {
-        if self.front.as_ref().map(|ws| ws.entity_id()) == front.as_ref().map(Entity::entity_id) {
+        if self
+            .front
+            .as_ref()
+            .map(|session_view| session_view.entity_id())
+            == front.as_ref().map(Entity::entity_id)
+        {
             return;
         }
-        self.edits = front.as_ref().map_or(0, |ws| ws.read(cx).welcome().edits());
-        self.watch = front.as_ref().map(|ws| {
-            cx.observe(ws, |neurons, ws, cx| {
-                let edits = ws.read(cx).welcome().edits();
+        self.edits = front
+            .as_ref()
+            .map_or(0, |session_view| session_view.read(cx).welcome().edits());
+        self.watch = front.as_ref().map(|session_view| {
+            cx.observe(session_view, |neurons, session_view, cx| {
+                let edits = session_view.read(cx).welcome().edits();
                 if edits != neurons.edits {
                     neurons.edits = edits;
                     if neurons.moving {
@@ -324,9 +331,11 @@ impl Neurons {
                 .front
                 .as_ref()
                 .and_then(WeakEntity::upgrade)
-                .is_some_and(|ws| {
-                    let ws = ws.read(cx);
-                    shows(ws) && ws.attention().is_looking() && !ws.ticker().is_still()
+                .is_some_and(|session_view| {
+                    let session_view = session_view.read(cx);
+                    shows(session_view)
+                        && session_view.attention().is_looking()
+                        && !session_view.ticker().is_still()
                 })
     }
 

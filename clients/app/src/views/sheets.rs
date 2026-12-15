@@ -62,9 +62,9 @@ impl SessionView {
             let outcome = asked
                 .await
                 .unwrap_or(Err(agent::status_report::AGENT_STOPPED));
-            let _ = this.update(cx, |ws, cx| match outcome {
-                Ok(report) => ws.show_status_report(&report, cx),
-                Err(why) => ws.fill_status(tray_popovers::status_unavailable(why), cx),
+            let _ = this.update(cx, |session_view, cx| match outcome {
+                Ok(report) => session_view.show_status_report(&report, cx),
+                Err(why) => session_view.fill_status(tray_popovers::status_unavailable(why), cx),
             });
         })
         .detach();
@@ -139,10 +139,10 @@ impl SessionView {
                     let sent = link.bridge.run(async move { op_tx.send(op).await.is_ok() });
                     cx.spawn(async move |this, cx| {
                         if !matches!(sent.await, Ok(true)) {
-                            let _ = this.update(cx, |ws, cx| {
-                                ws.composer.outbox.cleared();
-                                ws.say(agent::present::CLEARED_AGENT_GONE, cx);
-                                ws.send_next_queued(cx);
+                            let _ = this.update(cx, |session_view, cx| {
+                                session_view.composer.outbox.cleared();
+                                session_view.say(agent::present::CLEARED_AGENT_GONE, cx);
+                                session_view.send_next_queued(cx);
                             });
                         }
                     })

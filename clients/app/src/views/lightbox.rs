@@ -91,15 +91,19 @@ impl SessionView {
 /// The lightbox over the session, if it is open.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
-    ws: &SessionView,
+    session_view: &SessionView,
     window: &mut Window,
     cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
-    let open = ws.lightbox.as_ref()?;
+    let open = session_view.lightbox.as_ref()?;
     let t = *tokens(cx);
-    let slot = ws.transcript.pictures().clone().update(cx, |pictures, cx| {
-        pictures.show(&open.picture, PictureSize::Full, cx)
-    });
+    let slot = session_view
+        .transcript
+        .pictures()
+        .clone()
+        .update(cx, |pictures, cx| {
+            pictures.show(&open.picture, PictureSize::Full, cx)
+        });
     let mut facts = vec![open.name.clone(), open.picture.format()];
     if let CachedPicture::Ready(decoded) = &slot {
         facts.push(format!("{}×{}", decoded.width, decoded.height));
@@ -175,12 +179,14 @@ pub(super) fn render(
         .min_w(px(MIN_WIDTH))
         .max_w_full()
         .track_focus(&open.focus)
-        .on_key_down(cx.listener(|ws, event: &KeyDownEvent, window, cx| {
-            if event.keystroke.key == "escape" {
-                ws.close_lightbox(window, cx);
-                cx.stop_propagation();
-            }
-        }))
+        .on_key_down(
+            cx.listener(|session_view, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape" {
+                    session_view.close_lightbox(window, cx);
+                    cx.stop_propagation();
+                }
+            }),
+        )
         .child(title)
         .child(picture);
     Some(overlay(
@@ -189,7 +195,7 @@ pub(super) fn render(
         panel,
         &t,
         window,
-        cx.listener(|ws, _, window, cx| ws.close_lightbox(window, cx)),
+        cx.listener(|session_view, _, window, cx| session_view.close_lightbox(window, cx)),
     ))
 }
 

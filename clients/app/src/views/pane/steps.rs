@@ -46,21 +46,21 @@ const TAB: usize = 4;
 /// the lower rule; a page of the Trace view in place of a step.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn tab(
-    ws: &mut SessionView,
+    session_view: &mut SessionView,
     running: &[(String, u64)],
     tick: u32,
     t: &Tokens,
     window: &Window,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
-    if let Some(key) = ws.pane.shown.clone().filter(StepKey::is_page) {
-        return super::page::tab(ws, &key, t, window, cx);
+    if let Some(key) = session_view.pane.shown.clone().filter(StepKey::is_page) {
+        return super::page::tab(session_view, &key, t, window, cx);
     }
     // The facts of the step shown (the last when none is), from its turn's
     // trace, whichever way it was opened.
     let shown = {
-        let steps = ws.transcript.steps_by_turn();
-        let wanted = ws.pane.shown.as_ref();
+        let steps = session_view.transcript.steps_by_turn();
+        let wanted = session_view.pane.shown.as_ref();
         steps
             .iter()
             .find(|(_, step, _)| Some(step) == wanted)
@@ -68,19 +68,29 @@ pub(super) fn tab(
             .map(|(turn, key, _)| (*turn, key.clone()))
     };
     let facts = shown.clone().and_then(|(turn, key)| {
-        let (pages, source) = ws.page_reads();
+        let (pages, source) = session_view.page_reads();
         pages.step_facts(turn, &key, &source)
     });
-    let place = shown.map_or_else(String::new, |(turn, key)| ws.place_of(&key, Some(turn)));
-    let width = ws.pane_room(window);
+    let place = shown.map_or_else(String::new, |(turn, key)| {
+        session_view.place_of(&key, Some(turn))
+    });
+    let width = session_view.pane_room(window);
     let upper = facts.map(|facts| {
-        super::page::fact_sections(ws, &facts.word, &facts.facts, width, t, window, cx)
+        super::page::fact_sections(
+            session_view,
+            &facts.word,
+            &facts.facts,
+            width,
+            t,
+            window,
+            cx,
+        )
     });
     let upper = upper.and_then(|parts| {
         super::sections::upper(
             parts,
             super::page::upper_most(window),
-            &ws.pane.upper_scroll,
+            &session_view.pane.upper_scroll,
         )
     });
     let SessionView {
@@ -88,7 +98,7 @@ pub(super) fn tab(
         pane,
         conversation,
         ..
-    } = ws;
+    } = session_view;
     let steps = transcript.steps();
     let count = steps.len();
     let at = pane
@@ -312,7 +322,9 @@ pub(super) fn content(pane: &mut Pane, t: &Tokens, cx: &mut Context<SessionView>
                                 gpui_kit::component::tooltip::Tooltip::new("Copy the content")
                                     .build(window, cx)
                             })
-                            .on_click(cx.listener(|ws, _, _, cx| ws.copy_step(cx)))
+                            .on_click(
+                                cx.listener(|session_view, _, _, cx| session_view.copy_step(cx)),
+                            )
                             .child(
                                 gpui_kit::component::Icon::new(icons::Chrome::Copy.shape())
                                     .with_size(px(13.)),
@@ -361,9 +373,9 @@ fn fold_head(
         .rounded(px(4.))
         .cursor_pointer()
         .hover(move |row| row.bg(raised))
-        .on_click(cx.listener(move |ws, _, _, cx| {
-            if !ws.pane.sections.tools.remove(&name) {
-                ws.pane.sections.tools.insert(name.clone());
+        .on_click(cx.listener(move |session_view, _, _, cx| {
+            if !session_view.pane.sections.tools.remove(&name) {
+                session_view.pane.sections.tools.insert(name.clone());
             }
             cx.notify();
         }))
@@ -432,12 +444,12 @@ fn group_head(
                 .cursor_pointer()
                 .text_color(t.accent)
                 .hover(move |button| button.bg(raised))
-                .on_click(cx.listener(move |ws, _, _, cx| {
+                .on_click(cx.listener(move |session_view, _, _, cx| {
                     for name in &names {
                         if all_open {
-                            ws.pane.sections.tools.remove(name);
+                            session_view.pane.sections.tools.remove(name);
                         } else {
-                            ws.pane.sections.tools.insert(name.clone());
+                            session_view.pane.sections.tools.insert(name.clone());
                         }
                     }
                     cx.notify();

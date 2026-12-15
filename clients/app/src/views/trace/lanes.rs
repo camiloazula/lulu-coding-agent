@@ -142,7 +142,9 @@ pub(super) fn frame(
         .on_mouse_down(MouseButton::Left, look.hold())
         .on_click(move |event: &ClickEvent, _, cx| {
             let clicks = event.click_count();
-            let _ = view.update(cx, |ws, cx| ws.press_frame(at, clicks, cx));
+            let _ = view.update(cx, |session_view, cx| {
+                session_view.press_frame(at, clicks, cx);
+            });
         })
         .child(
             div()

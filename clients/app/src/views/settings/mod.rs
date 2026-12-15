@@ -113,7 +113,7 @@ impl Backend {
             .as_ref()
             .and_then(|workspace| {
                 workspace
-                    .read_with(cx, |ws, _| ws.current.clone())
+                    .read_with(cx, |session_view, _| session_view.current.clone())
                     .ok()
                     .flatten()
             })
@@ -125,8 +125,8 @@ impl Backend {
         crate::settings::Editor::remember(config, cx);
         if let Some(workspace) = &self.workspace {
             let config = config.clone();
-            let _ = workspace.update(cx, |ws, cx| {
-                ws.facts.set_config(config);
+            let _ = workspace.update(cx, |session_view, cx| {
+                session_view.facts.set_config(config);
                 cx.notify();
             });
         }
@@ -145,9 +145,9 @@ impl Backend {
             reloaded.renames.clone(),
             model.clone(),
         );
-        let _ = workspace.update(cx, |ws, cx| {
-            ws.facts.reloaded(config, &renames, model);
-            ws.check_provider(cx);
+        let _ = workspace.update(cx, |session_view, cx| {
+            session_view.facts.reloaded(config, &renames, model);
+            session_view.check_provider(cx);
             cx.notify();
         });
     }

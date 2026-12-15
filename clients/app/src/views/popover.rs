@@ -131,27 +131,29 @@ pub(super) fn drop_shadow(t: &Tokens) -> Vec<BoxShadow> {
 /// The popover over the session, if one is open.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
-    ws: &SessionView,
+    session_view: &SessionView,
     window: &Window,
     cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
-    let open = ws.composer.open.as_ref()?;
+    let open = session_view.composer.open.as_ref()?;
     let t = *tokens(cx);
     if let Some(facts) = menu_fact(open.which) {
         // The first of its facts the tray drew.
-        let drawn = ws.composer.fact_bounds.borrow();
+        let drawn = session_view.composer.fact_bounds.borrow();
         let fact = facts.iter().find(|id| drawn.contains_key(*id)).copied();
         drop(drawn);
-        return Some(menu(ws, open, fact, window, &t, cx));
+        return Some(menu(session_view, open, fact, window, &t, cx));
     }
     let sheet = &open.sheet;
     let panel = shell("popover", WIDTH, &t)
         .test_support()
         .key_context("Popover")
         .track_focus(&open.focus)
-        .on_key_down(cx.listener(|ws, event: &KeyDownEvent, window, cx| {
-            ws.popover_key(event, window, cx);
-        }))
+        .on_key_down(
+            cx.listener(|session_view, event: &KeyDownEvent, window, cx| {
+                session_view.popover_key(event, window, cx);
+            }),
+        )
         .child(title_row(sheet, &t, cx))
         .child(list(open, &t, cx))
         .child(foot(sheet, &t));
@@ -161,7 +163,7 @@ pub(super) fn render(
         panel,
         &t,
         window,
-        cx.listener(|ws, _, window, cx| ws.close_popover(window, cx)),
+        cx.listener(|session_view, _, window, cx| session_view.close_popover(window, cx)),
     ))
 }
 
@@ -192,8 +194,8 @@ fn title_row(sheet: &PopoverSheet, t: &Tokens, cx: &mut Context<SessionView>) ->
                     .text_color(t.hint)
                     .cursor_pointer()
                     .hover(|style| style.text_color(t.text))
-                    .on_click(cx.listener(move |ws, _, window, cx| {
-                        ws.answer_popover(Answer::Follow(id.clone()), window, cx);
+                    .on_click(cx.listener(move |session_view, _, window, cx| {
+                        session_view.answer_popover(Answer::Follow(id.clone()), window, cx);
                     }))
                     .child(label),
             )
@@ -294,9 +296,9 @@ fn item(row: &PopoverRow, focused: bool, t: &Tokens, cx: &mut Context<SessionVie
         .when(actionable, |el| {
             el.cursor_pointer()
                 .hover(|style| style.bg(t.raised))
-                .on_click(
-                    cx.listener(move |ws, _, window, cx| ws.click_popover_row(&id, window, cx)),
-                )
+                .on_click(cx.listener(move |session_view, _, window, cx| {
+                    session_view.click_popover_row(&id, window, cx);
+                }))
         })
         .child(
             div()
@@ -462,7 +464,7 @@ impl List {
 /// The Add menu's Plugins submenu is drawn beside its row.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn menu(
-    ws: &SessionView,
+    session_view: &SessionView,
     open: &OpenPopover,
     fact: Option<&'static str>,
     window: &Window,
@@ -477,27 +479,29 @@ fn menu(
         sheet,
         &open.scroll,
         open.sub.as_ref().map(|sub| sub.kind),
-        &ws.composer.fact_bounds,
+        &session_view.composer.fact_bounds,
         &t,
         cx,
     );
-    let hang = hang(ws, open, fact, window, &t);
+    let hang = hang(session_view, open, fact, window, &t);
     let (at, side, room) = (hang.at, hang.side, hang.room);
     let sheet_el = panel("popover", menu_width(which), &t)
         .test_support()
         .track_focus(&open.focus)
-        .on_key_down(cx.listener(|ws, event: &KeyDownEvent, window, cx| {
-            ws.popover_key(event, window, cx);
-        }))
+        .on_key_down(
+            cx.listener(|session_view, event: &KeyDownEvent, window, cx| {
+                session_view.popover_key(event, window, cx);
+            }),
+        )
         .when(sheet.filterable(), |el| el.child(search_field(sheet, &t)))
         // The pointer over the Add menu moves its one highlight and opens or
         // keeps its submenu.
         .when(which == TrayFact::Add, |el| {
-            el.on_mouse_move(
-                cx.listener(|ws, event: &gpui_kit::MouseMoveEvent, window, cx| {
-                    ws.add_pointer(event.position, window, cx);
-                }),
-            )
+            el.on_mouse_move(cx.listener(
+                |session_view, event: &gpui_kit::MouseMoveEvent, window, cx| {
+                    session_view.add_pointer(event.position, window, cx);
+                },
+            ))
         })
         .child(
             v_flex()
@@ -512,26 +516,28 @@ fn menu(
         // A press outside closes it; when that press is on its own fact, the
         // fact's click does not open it again. A press on its submenu is
         // the submenu's.
-        .on_mouse_down_out(cx.listener(move |ws, event: &MouseDownEvent, window, cx| {
-            let drawn = ws.composer.fact_bounds.borrow();
-            let on_fact = drawn
-                .get(fact.unwrap_or_default())
-                .is_some_and(|bounds| bounds.contains(&event.position));
-            let on_submenu = ws
-                .composer
-                .open
-                .as_ref()
-                .is_some_and(|open| open.sub.is_some())
-                && drawn
-                    .get(add_menu::SUBMENU)
+        .on_mouse_down_out(
+            cx.listener(move |session_view, event: &MouseDownEvent, window, cx| {
+                let drawn = session_view.composer.fact_bounds.borrow();
+                let on_fact = drawn
+                    .get(fact.unwrap_or_default())
                     .is_some_and(|bounds| bounds.contains(&event.position));
-            drop(drawn);
-            if on_submenu {
-                return;
-            }
-            ws.composer.shut_by_press = on_fact.then_some(which);
-            ws.close_popover(window, cx);
-        }));
+                let on_submenu = session_view
+                    .composer
+                    .open
+                    .as_ref()
+                    .is_some_and(|open| open.sub.is_some())
+                    && drawn
+                        .get(add_menu::SUBMENU)
+                        .is_some_and(|bounds| bounds.contains(&event.position));
+                drop(drawn);
+                if on_submenu {
+                    return;
+                }
+                session_view.composer.shut_by_press = on_fact.then_some(which);
+                session_view.close_popover(window, cx);
+            }),
+        );
     let menu = deferred(
         anchored()
             .position(at)
@@ -541,7 +547,7 @@ fn menu(
     .with_priority(1);
     let submenu = open.sub.as_ref().and_then(|sub| {
         submenu(
-            ws,
+            session_view,
             sub,
             side,
             window.viewport_size().height.as_f32(),
@@ -634,13 +640,13 @@ fn natural_height(sheet: &PopoverSheet, t: &Tokens) -> f32 {
 /// window (`app.md` §9.16).
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn hang(
-    ws: &SessionView,
+    session_view: &SessionView,
     open: &OpenPopover,
     fact: Option<&'static str>,
     window: &Window,
     t: &Tokens,
 ) -> Hang {
-    let drawn = ws.composer.fact_bounds.borrow();
+    let drawn = session_view.composer.fact_bounds.borrow();
     let over = match open.which {
         TrayFact::Add => drawn.get(add_menu::COMPOSER_BOX).copied(),
         _ => None,
@@ -784,14 +790,14 @@ fn rows(
 /// when the pointer did.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn submenu(
-    ws: &SessionView,
+    session_view: &SessionView,
     sub: &add_menu::Sub,
     side: Side,
     window_height: f32,
     t: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
-    let row = ws
+    let row = session_view
         .composer
         .fact_bounds
         .borrow()
@@ -816,18 +822,20 @@ fn submenu(
         &sub.sheet,
         &sub.scroll,
         None,
-        &ws.composer.fact_bounds,
+        &session_view.composer.fact_bounds,
         t,
         cx,
     );
-    let bounds = ws.composer.fact_bounds.clone();
+    let bounds = session_view.composer.fact_bounds.clone();
     let el = panel(sub.kind.element(), SUBMENU_WIDTH, t)
         .test_support()
         .relative()
         .track_focus(&sub.focus)
-        .on_key_down(cx.listener(|ws, event: &KeyDownEvent, window, cx| {
-            ws.submenu_key(event, window, cx);
-        }))
+        .on_key_down(
+            cx.listener(|session_view, event: &KeyDownEvent, window, cx| {
+                session_view.submenu_key(event, window, cx);
+            }),
+        )
         .child(
             gpui_kit::canvas(
                 move |drawn, _, _| {
@@ -1044,16 +1052,16 @@ fn menu_item(
                 .when(!follows_pointer, |el| {
                     el.hover(move |style| style.bg(raised))
                 })
-                .on_click(cx.listener(move |ws, _, window, cx| match list {
-                    List::Menu(_) => ws.click_popover_row(&id, window, cx),
-                    List::Sub(_) => ws.click_submenu_row(&id, window, cx),
+                .on_click(cx.listener(move |session_view, _, window, cx| match list {
+                    List::Menu(_) => session_view.click_popover_row(&id, window, cx),
+                    List::Sub(_) => session_view.click_submenu_row(&id, window, cx),
                 }))
         })
         // The pointer on a submenu row moves its focus.
         .when(matches!(list, List::Sub(_)) && actionable, |el| {
-            el.on_hover(cx.listener(move |ws, hovered: &bool, _, cx| {
+            el.on_hover(cx.listener(move |session_view, hovered: &bool, _, cx| {
                 if *hovered {
-                    ws.submenu_pointer(&hover_id, cx);
+                    session_view.submenu_pointer(&hover_id, cx);
                 }
             }))
         })

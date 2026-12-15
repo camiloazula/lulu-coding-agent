@@ -94,21 +94,21 @@ impl Cards {
 /// shell card, the aside. Empty when none is up.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn live(
-    ws: &SessionView,
+    session_view: &SessionView,
     t: &Tokens,
     mono: &SharedString,
     cx: &mut Context<SessionView>,
 ) -> Vec<AnyElement> {
-    let cards = &ws.transcript.cards;
+    let cards = &session_view.transcript.cards;
     let mut out = Vec::new();
-    if let Some(prompt) = &ws.conversation.question {
+    if let Some(prompt) = &session_view.conversation.question {
         out.push(question::card(
             prompt,
             &cards.focus,
             cards.why,
             cards.preview.clone(),
             cards.whole,
-            ws.facts.mode(),
+            session_view.facts.mode(),
             t,
             mono,
             cx,
@@ -118,16 +118,16 @@ pub(super) fn live(
         out.push(run::card(&cards.runs, t, mono, cx));
     }
     if let Some(card) = cards.asides.card() {
-        out.push(aside::card(card, t, ws.ticker().is_still(), cx));
+        out.push(aside::card(card, t, session_view.ticker().is_still(), cx));
     }
     out
 }
 
 /// Whether the live area has a card to draw.
-pub(super) fn any(ws: &SessionView) -> bool {
-    ws.conversation.question.is_some()
-        || ws.transcript.cards.runs.is_asking()
-        || ws.transcript.cards.asides.is_open()
+pub(super) fn any(session_view: &SessionView) -> bool {
+    session_view.conversation.question.is_some()
+        || session_view.transcript.cards.runs.is_asking()
+        || session_view.transcript.cards.asides.is_open()
 }
 
 /// Make the question's diff, and keep the keyboard where it belongs: with the
@@ -136,30 +136,34 @@ pub(super) fn any(ws: &SessionView) -> bool {
 /// text once it is gone. Whoever closes a surface hands the keyboard to the
 /// text; the next frame gives it to the card, so a question is never left
 /// with keys that do nothing. Before a frame is drawn.
-pub(super) fn sync(ws: &mut SessionView, window: &mut Window, cx: &mut Context<SessionView>) {
+pub(super) fn sync(
+    session_view: &mut SessionView,
+    window: &mut Window,
+    cx: &mut Context<SessionView>,
+) {
     // A question is answered in the conversation, as the TUI's closes its
     // detail view for one: the pane gives way when a new one arrives. Under
     // the window's sheet it gives way without taking the keyboard.
-    let arrived = ws
+    let arrived = session_view
         .conversation
         .question
         .as_ref()
         .map(|asked| asked.approval_id);
     if arrived.is_some()
-        && ws.pane_open()
-        && !ws.pane_run_waits()
-        && ws.transcript.cards.met != arrived
+        && session_view.pane_open()
+        && !session_view.pane_run_waits()
+        && session_view.transcript.cards.met != arrived
     {
-        if ws.sheet_open(cx) {
-            ws.close_pane_keeping_focus(cx);
+        if session_view.sheet_open(cx) {
+            session_view.close_pane_keeping_focus(cx);
         } else {
-            ws.close_pane(window, cx);
+            session_view.close_pane(window, cx);
         }
     }
-    let editor = ws.composer_editor();
-    let surface = ws.surface_open(cx);
-    let asked = ws.conversation.question.as_ref();
-    let cards = &mut ws.transcript.cards;
+    let editor = session_view.composer_editor();
+    let surface = session_view.surface_open(cx);
+    let asked = session_view.conversation.question.as_ref();
+    let cards = &mut session_view.transcript.cards;
     if let Some(prompt) = asked {
         if cards.met != Some(prompt.approval_id) {
             cards.met = Some(prompt.approval_id);
@@ -318,10 +322,12 @@ impl SessionView {
                 Ok(Err(why)) => why,
                 Err(failed) => failed.to_string(),
             };
-            let _ = this.update(cx, |ws, cx| {
-                ws.conversation.push_blocks([Block::Error { text: failed }]);
-                ws.transcript.touch();
-                ws.trace.touch();
+            let _ = this.update(cx, |session_view, cx| {
+                session_view
+                    .conversation
+                    .push_blocks([Block::Error { text: failed }]);
+                session_view.transcript.touch();
+                session_view.trace.touch();
                 cx.notify();
             });
         })
@@ -350,7 +356,7 @@ impl SessionView {
         let ran = link.bridge.run(run);
         cx.spawn(async move |this, cx| {
             if let Ok(Some(ended)) = ran.await {
-                let _ = this.update(cx, |ws, cx| ws.shell_ended(ended, cx));
+                let _ = this.update(cx, |session_view, cx| session_view.shell_ended(ended, cx));
             }
         })
         .detach();
@@ -486,7 +492,9 @@ impl SessionView {
                 Ok(result) => result,
                 Err(failed) => Err(failed.to_string()),
             };
-            let _ = this.update(cx, |ws, cx| ws.aside_replied(id, result, cx));
+            let _ = this.update(cx, |session_view, cx| {
+                session_view.aside_replied(id, result, cx);
+            });
         })
         .detach();
     }
@@ -612,8 +620,8 @@ impl SessionView {
             .run(async move { op_tx.send(AgentOp::Retry { session_id }).await.is_ok() });
         cx.spawn(async move |this, cx| {
             if !matches!(sent.await, Ok(true)) {
-                let _ = this.update(cx, |ws, cx| {
-                    ws.not_sent(
+                let _ = this.update(cx, |session_view, cx| {
+                    session_view.not_sent(
                         "Retry could not start a turn because the agent is unavailable."
                             .to_string(),
                         cx,

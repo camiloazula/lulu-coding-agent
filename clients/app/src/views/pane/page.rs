@@ -563,7 +563,7 @@ impl FactsLayout {
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn fact_sections(
-    ws: &SessionView,
+    session_view: &SessionView,
     word: &str,
     facts: &[Fact],
     width: f32,
@@ -579,7 +579,7 @@ pub(super) fn fact_sections(
         let copy = sections::facts_text(&short);
         let block = facts_block(word, &short, width, t, window, cx);
         out.push(sections::section(
-            ws,
+            session_view,
             sections::Head {
                 section: PaneSection::Details,
                 title: present::DETAILS,
@@ -592,9 +592,9 @@ pub(super) fn fact_sections(
         ));
     }
     for fact in lists {
-        let body = sections::list(ws, fact, t, cx);
+        let body = sections::list(session_view, fact, t, cx);
         out.push(sections::section(
-            ws,
+            session_view,
             sections::Head {
                 section: PaneSection::List(fact.name),
                 title: fact.name,
@@ -834,8 +834,8 @@ pub(super) fn call_row(
         .rounded(px(6.))
         .cursor_pointer()
         .hover(move |row| row.bg(raised))
-        .on_click(cx.listener(move |ws, _, window, cx| {
-            ws.open_step(key.clone(), window, cx);
+        .on_click(cx.listener(move |session_view, _, window, cx| {
+            session_view.open_step(key.clone(), window, cx);
         }))
         .child(kind_word(row.kind, &row.word, t))
         .child(
@@ -914,9 +914,9 @@ fn views_bar(
                 .border_color(if on { t.chip_paste } else { t.sunk })
                 .text_color(if on { t.text } else { t.muted })
                 .emphasis(on)
-                .on_click(cx.listener(move |ws, _, _, cx| {
-                    ws.pane.pages.show_tab(tab);
-                    ws.pane.scroll = gpui_kit::ScrollHandle::new();
+                .on_click(cx.listener(move |session_view, _, _, cx| {
+                    session_view.pane.pages.show_tab(tab);
+                    session_view.pane.scroll = gpui_kit::ScrollHandle::new();
                     cx.notify();
                 }))
                 .child(tab.words())
@@ -972,8 +972,8 @@ fn sent_part(sent: &SentWith, t: &Tokens, cx: &mut Context<SessionView>) -> AnyE
                 Some((id, turn)) => row
                     .cursor_pointer()
                     .hover(move |row| row.bg(raised))
-                    .on_click(cx.listener(move |ws, _, window, cx| {
-                        ws.open_step(StepKey::Node { turn, id }, window, cx);
+                    .on_click(cx.listener(move |session_view, _, window, cx| {
+                        session_view.open_step(StepKey::Node { turn, id }, window, cx);
                     }))
                     .into_any_element(),
                 None => row.into_any_element(),
@@ -1037,16 +1037,16 @@ fn rows_of(text: &str) -> Vec<DetailRow> {
 /// copied as a step's content), its calls or where its time went.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn tab(
-    ws: &mut SessionView,
+    session_view: &mut SessionView,
     key: &StepKey,
     t: &Tokens,
     window: &Window,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
-    let (pages, source) = ws.page_reads();
+    let (pages, source) = session_view.page_reads();
     let Some(page) = pages.page_view(key, &source) else {
         // Nothing of the step shown before stays to be searched or copied.
-        ws.pane.drawn = None;
+        session_view.pane.drawn = None;
         return super::empty(present::NODE_GONE, t);
     };
     // The text, or the view shown, drawn again only when it changed: the
@@ -1056,7 +1056,7 @@ pub(super) fn tab(
         .read
         .as_ref()
         .map_or(text.len(), |read| read.rows.len());
-    let same = ws.pane.drawn.as_ref().is_some_and(|drawn| {
+    let same = session_view.pane.drawn.as_ref().is_some_and(|drawn| {
         drawn.key == *key && drawn.block == size && drawn.tab == page.tab && drawn.dark == t.dark
     });
     if !same {
@@ -1068,7 +1068,7 @@ pub(super) fn tab(
             None if text.is_empty() => (Vec::new(), None),
             None => (rows_of(&text), None),
         };
-        ws.pane.drawn = Some(DrawnStep {
+        session_view.pane.drawn = Some(DrawnStep {
             key: key.clone(),
             block: size,
             progress: None,
@@ -1080,10 +1080,10 @@ pub(super) fn tab(
             folds: page.read.clone().filter(|read| !read.folds.is_empty()),
         });
     }
-    let place = ws.place_of(key, Some(page.turn));
+    let place = session_view.place_of(key, Some(page.turn));
     let head = head(&page, &place, t);
-    let width = ws.pane_room(window);
-    let mut parts = fact_sections(ws, &page.word, &page.facts, width, t, window, cx);
+    let width = session_view.pane_room(window);
+    let mut parts = fact_sections(session_view, &page.word, &page.facts, width, t, window, cx);
     if !page.shares.is_empty() {
         let copy = page
             .shares
@@ -1093,7 +1093,7 @@ pub(super) fn tab(
             .join("\n");
         let body = shares(&page.shares, t);
         parts.push(sections::section(
-            ws,
+            session_view,
             sections::Head {
                 section: PaneSection::Shares,
                 title: present::TIME_WENT,
@@ -1115,7 +1115,7 @@ pub(super) fn tab(
             .join("\n");
         let body = sent_part(sent, t, cx);
         parts.push(sections::section(
-            ws,
+            session_view,
             sections::Head {
                 section: PaneSection::Sent,
                 title: present::SENT_WITH,
@@ -1127,16 +1127,16 @@ pub(super) fn tab(
             cx,
         ));
     }
-    let upper = sections::upper(parts, upper_most(window), &ws.pane.upper_scroll);
+    let upper = sections::upper(parts, upper_most(window), &session_view.pane.upper_scroll);
     let views = page.tab.map(|shown| views_bar(page.tabs, shown, t, cx));
     let held = if page.text.is_some() || page.read.is_some() {
-        Some(super::steps::content(&mut ws.pane, t, cx))
+        Some(super::steps::content(&mut session_view.pane, t, cx))
     } else if !page.calls.is_empty() {
         Some(calls(page.calls_title, page.calls, t, cx))
     } else {
         None
     };
-    let lower = super::steps::notice(&ws.pane, t);
+    let lower = super::steps::notice(&session_view.pane, t);
     v_flex()
         .id("pane-page")
         .test_support()

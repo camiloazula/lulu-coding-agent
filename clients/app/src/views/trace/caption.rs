@@ -71,21 +71,21 @@ fn estimate(caption: &Caption, m: &TraceMetrics, t: &Tokens) -> f32 {
 /// height changed, as the plane does with its own size).
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn caption(
-    ws: &SessionView,
+    session_view: &SessionView,
     drawn: &LaidOutTrace,
     pan: Pan,
     view: geometry::Viewport,
     m: &TraceMetrics,
     t: &Tokens,
 ) -> Option<AnyElement> {
-    let target = ws.trace.caption()?;
+    let target = session_view.trace.caption()?;
     let plane = &drawn.plane;
-    let offset = ws.conversation.clock().offset();
+    let offset = session_view.conversation.clock().offset();
     let (rect, said, kind) = match target {
         // A stop with no card of its own (a thought, a folded call) is
         // captioned beside the card it rides in.
         CaptionTarget::Node(id) => {
-            let anchor = ws.trace.choice.anchor(plane, id)?;
+            let anchor = session_view.trace.choice.anchor(plane, id)?;
             let rect = plane.rect_of(anchor)?;
             let turn = drawn.turns.get(plane.turn_of(anchor)?)?;
             let node = turn.node(id)?;
@@ -120,7 +120,7 @@ pub(super) fn caption(
     }) {
         return None;
     }
-    let measured = ws.trace.hover.measured();
+    let measured = session_view.trace.hover.measured();
     let h = match measured {
         Some((seen, h)) if seen == target => h,
         _ => estimate(&said, m, t),
@@ -128,7 +128,7 @@ pub(super) fn caption(
     // Clear of the controls at the top.
     let safe = geometry::Safe::of(m, false);
     let at = geometry::caption_at(on_screen, m.caption_w, h, view, safe);
-    let measure = ws.trace.hover.measure();
+    let measure = session_view.trace.hover.measure();
     let card = card_look(v_flex(), t)
         .id("trace-caption")
         .test_support()
@@ -184,13 +184,13 @@ pub(super) fn caption(
 /// press on it is never a press on the plane.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn find_field(
-    ws: &SessionView,
+    session_view: &SessionView,
     place: Option<String>,
     m: &TraceMetrics,
     t: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
-    let find = ws.trace.find.as_ref()?;
+    let find = session_view.trace.find.as_ref()?;
     let field = crate::views::pane::search_box(
         crate::views::pane::Named {
             id: "trace-find",
@@ -201,9 +201,11 @@ pub(super) fn find_field(
         find.search.query.to_string(),
         place,
         t,
-        cx.listener(|ws, _: &gpui_kit::component::input::Escape, window, cx| {
-            ws.close_trace_find(window, cx);
-        }),
+        cx.listener(
+            |session_view, _: &gpui_kit::component::input::Escape, window, cx| {
+                session_view.close_trace_find(window, cx);
+            },
+        ),
     );
     Some(
         h_flex()

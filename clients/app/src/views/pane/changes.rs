@@ -33,21 +33,21 @@ const MENU_WIDTH: f32 = 180.;
 /// The tab's body: the question of a revert, then the files.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn tab(
-    ws: &mut SessionView,
+    session_view: &mut SessionView,
     _window: &mut Window,
     t: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
-    let rows = ws.pane.changes.rows().to_vec();
+    let rows = session_view.pane.changes.rows().to_vec();
     if rows.is_empty() {
         return super::empty(
             "No files changed. The files this session's tools write or edit are listed here.",
             t,
         );
     }
-    let chosen = ws.pane.changes.chosen().map(str::to_string);
+    let chosen = session_view.pane.changes.chosen().map(str::to_string);
     let mono = mono(cx);
-    let words = ws.pane.filter_words().map(str::to_string);
+    let words = session_view.pane.filter_words().map(str::to_string);
     let mut list = v_flex().id("changes").test_support().gap(px(2.));
     let mut shown = 0;
     // A row keeps its place in the whole list as its id, so a filter never
@@ -60,11 +60,11 @@ pub(super) fn tab(
             continue;
         }
         shown += 1;
-        let open = ws.pane.changes.is_expanded(&row.path);
+        let open = session_view.pane.changes.is_expanded(&row.path);
         let current = chosen.as_deref() == Some(row.path.as_str());
         list = list.child(file_row(ix, row, open, current, t, cx));
         if open {
-            let diff: AnyElement = match ws.pane.changes.diff(&row.path) {
+            let diff: AnyElement = match session_view.pane.changes.diff(&row.path) {
                 Some(compared) => {
                     let block = drawn(compared, t, cx);
                     div()
@@ -115,10 +115,10 @@ pub(super) fn tab(
                 .overflow_y_scroll()
                 .px(px(space::L))
                 .py(px(space::S))
-                .children(question(ws, t, cx))
+                .children(question(session_view, t, cx))
                 .child(list),
         )
-        .children(menu(ws, t, cx))
+        .children(menu(session_view, t, cx))
         .into_any_element()
 }
 
@@ -137,15 +137,15 @@ fn matches(path: &str, words: &str) -> bool {
 /// end of the turn. Those two act on every file, the filter or not.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn toolbar_buttons(
-    ws: &SessionView,
+    session_view: &SessionView,
     t: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> Vec<AnyElement> {
-    let count = ws.pane.changes.rows().len();
+    let count = session_view.pane.changes.rows().len();
     if count == 0 {
         return Vec::new();
     }
-    let field = ws
+    let field = session_view
         .pane
         .filter
         .as_ref()
@@ -153,8 +153,8 @@ pub(super) fn toolbar_buttons(
         .map_or_else(
             || div().flex_1().into_any_element(),
             |(input, query)| {
-                let place = ws.pane.filter_words().map(|words| {
-                    let shown = ws
+                let place = session_view.pane.filter_words().map(|words| {
+                    let shown = session_view
                         .pane
                         .changes
                         .rows()
@@ -173,14 +173,16 @@ pub(super) fn toolbar_buttons(
                     query.to_string(),
                     place,
                     t,
-                    cx.listener(|ws, _: &gpui_kit::component::input::Escape, window, cx| {
-                        ws.pane.clear_filter(window, cx);
-                    }),
+                    cx.listener(
+                        |session_view, _: &gpui_kit::component::input::Escape, window, cx| {
+                            session_view.pane.clear_filter(window, cx);
+                        },
+                    ),
                 )
             },
         );
-    let busy = ws.pane_run_blocked();
-    let queued = ws.pane.changes.queued();
+    let busy = session_view.pane_run_blocked();
+    let queued = session_view.pane.changes.queued();
     let revert_label = if queued.is_some_and(Queued::is_revert) {
         "Revert queued"
     } else {
@@ -205,7 +207,7 @@ pub(super) fn toolbar_buttons(
             !busy,
             revert_held,
             t,
-            cx.listener(|ws, _, _, cx| ws.ask_revert_all(cx)),
+            cx.listener(|session_view, _, _, cx| session_view.ask_revert_all(cx)),
         ),
         tool(
             "commit",
@@ -214,7 +216,7 @@ pub(super) fn toolbar_buttons(
             !busy,
             commit_held,
             t,
-            cx.listener(|ws, _, window, cx| ws.open_commit(window, cx)),
+            cx.listener(|session_view, _, window, cx| session_view.open_commit(window, cx)),
         ),
     ]
 }
@@ -253,7 +255,7 @@ fn file_row(
         .code(TextRole::Ui, &t, mono(cx))
         .hover(move |row| row.bg(t.raised))
         .when(current, |row| row.bg(t.raised))
-        .on_click(cx.listener(move |ws, _, _, cx| ws.toggle_file(&path, cx)))
+        .on_click(cx.listener(move |session_view, _, _, cx| session_view.toggle_file(&path, cx)))
         .child(if open {
             Glyph::Unfolded.icon(&t)
         } else {
@@ -298,11 +300,13 @@ fn file_row(
                 // the button's.
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(move |ws, event: &gpui_kit::MouseDownEvent, _, cx| {
-                        cx.stop_propagation();
-                        let at = point(event.position.x + px(12.), event.position.y + px(14.));
-                        ws.open_file_menu(&menu_path, Some(at), cx);
-                    }),
+                    cx.listener(
+                        move |session_view, event: &gpui_kit::MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            let at = point(event.position.x + px(12.), event.position.y + px(14.));
+                            session_view.open_file_menu(&menu_path, Some(at), cx);
+                        },
+                    ),
                 )
                 .on_click(|_, _, cx| cx.stop_propagation())
                 .child(Chrome::More.icon()),
@@ -331,11 +335,16 @@ fn drawn(compared: &Compared, t: &Tokens, cx: &Context<SessionView>) -> Rc<DiffB
 /// The question of a revert, over the list: what it puts back, what it would
 /// also discard, and its two buttons.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn question(ws: &SessionView, t: &Tokens, cx: &mut Context<SessionView>) -> Option<AnyElement> {
-    let asking = ws.pane.changes.asking()?;
+fn question(
+    session_view: &SessionView,
+    t: &Tokens,
+    cx: &mut Context<SessionView>,
+) -> Option<AnyElement> {
+    let asking = session_view.pane.changes.asking()?;
     let t = *t;
     let kind_of = |path: &str| {
-        ws.pane
+        session_view
+            .pane
             .changes
             .rows()
             .iter()
@@ -343,7 +352,8 @@ fn question(ws: &SessionView, t: &Tokens, cx: &mut Context<SessionView>) -> Opti
             .map(|row| row.kind)
     };
     let discards = |path: &str| {
-        ws.pane
+        session_view
+            .pane
             .changes
             .diff(path)
             .and_then(|compared| crate::review::discards(compared.outside))
@@ -368,12 +378,12 @@ fn question(ws: &SessionView, t: &Tokens, cx: &mut Context<SessionView>) -> Opti
             )
         }
         Asking::All => {
-            let count = ws.pane.changes.rows().len();
+            let count = session_view.pane.changes.rows().len();
             let words = format!(
                 "Put {count} file{} back to what the session first saw? The files it created are removed.",
                 if count == 1 { "" } else { "s" }
             );
-            let warnings = ws
+            let warnings = session_view
                 .pane
                 .changes
                 .rows()
@@ -412,7 +422,7 @@ fn question(ws: &SessionView, t: &Tokens, cx: &mut Context<SessionView>) -> Opti
                         ButtonLook::Danger,
                         true,
                         &t,
-                        cx.listener(|ws, _, _, cx| ws.revert_asked(cx)),
+                        cx.listener(|session_view, _, _, cx| session_view.revert_asked(cx)),
                     ))
                     .child(button(
                         "revert-cancel",
@@ -420,8 +430,8 @@ fn question(ws: &SessionView, t: &Tokens, cx: &mut Context<SessionView>) -> Opti
                         ButtonLook::Plain,
                         true,
                         &t,
-                        cx.listener(|ws, _, _, cx| {
-                            ws.pane.changes.close_asking();
+                        cx.listener(|session_view, _, _, cx| {
+                            session_view.pane.changes.close_asking();
                             cx.notify();
                         }),
                     )),
@@ -433,18 +443,27 @@ fn question(ws: &SessionView, t: &Tokens, cx: &mut Context<SessionView>) -> Opti
 /// The `…` menu of a file, over the window: Open in editor (not for a file
 /// the session deleted), Revert file… (or `Revert queued`) and Copy path.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn menu(ws: &SessionView, t: &Tokens, cx: &mut Context<SessionView>) -> Option<AnyElement> {
-    let (path, at) = ws.pane.changes.menu().cloned()?;
+fn menu(
+    session_view: &SessionView,
+    t: &Tokens,
+    cx: &mut Context<SessionView>,
+) -> Option<AnyElement> {
+    let (path, at) = session_view.pane.changes.menu().cloned()?;
     let t = *t;
-    let kind = ws
+    let kind = session_view
         .pane
         .changes
         .rows()
         .iter()
         .find(|row| row.path == path)
         .map(|row| row.kind)?;
-    let busy = ws.pane_run_blocked();
-    let revert_label = if ws.pane.changes.queued().is_some_and(Queued::is_revert) {
+    let busy = session_view.pane_run_blocked();
+    let revert_label = if session_view
+        .pane
+        .changes
+        .queued()
+        .is_some_and(Queued::is_revert)
+    {
         "Revert queued"
     } else if kind == ChangeKind::Added {
         "Remove file…"
@@ -479,10 +498,10 @@ fn menu(ws: &SessionView, t: &Tokens, cx: &mut Context<SessionView>) -> Option<A
             .when(enabled, |row| {
                 row.cursor_pointer()
                     .hover(move |row| row.bg(t.raised))
-                    .on_click(cx.listener(move |ws, _, window, cx| {
+                    .on_click(cx.listener(move |session_view, _, window, cx| {
                         cx.stop_propagation();
-                        ws.pane.changes.close_menu();
-                        on(ws, window, cx);
+                        session_view.pane.changes.close_menu();
+                        on(session_view, window, cx);
                     }))
             })
     };
@@ -510,7 +529,7 @@ fn menu(ws: &SessionView, t: &Tokens, cx: &mut Context<SessionView>) -> Option<A
             "Open in editor",
             kind != ChangeKind::Deleted,
             false,
-            |ws, _, cx| ws.open_chosen(cx),
+            |session_view, _, cx| session_view.open_chosen(cx),
         ))
         .child(item(
             "revert-file",
@@ -518,7 +537,7 @@ fn menu(ws: &SessionView, t: &Tokens, cx: &mut Context<SessionView>) -> Option<A
             revert_label,
             !busy,
             true,
-            |ws, _, cx| ws.ask_revert(cx),
+            |session_view, _, cx| session_view.ask_revert(cx),
         ))
         .child(item(
             "copy-path",
@@ -526,9 +545,9 @@ fn menu(ws: &SessionView, t: &Tokens, cx: &mut Context<SessionView>) -> Option<A
             "Copy path",
             true,
             false,
-            |ws, _, cx| ws.copy_chosen_path(cx),
+            |session_view, _, cx| session_view.copy_chosen_path(cx),
         ))
-        .on_mouse_down_out(cx.listener(|ws, _, _, cx| ws.close_file_menu(cx)));
+        .on_mouse_down_out(cx.listener(|session_view, _, _, cx| session_view.close_file_menu(cx)));
     Some(
         deferred(
             anchored()

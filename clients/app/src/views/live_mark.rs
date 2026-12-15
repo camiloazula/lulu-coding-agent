@@ -122,15 +122,20 @@ impl LiveMark {
     /// Follow `front`, the session now in front: the view is drawn again each
     /// time it changes.
     pub fn follow(&mut self, front: Option<Entity<SessionView>>, cx: &mut Context<Self>) {
-        if self.front.as_ref().map(|ws| ws.entity_id()) == front.as_ref().map(Entity::entity_id) {
+        if self
+            .front
+            .as_ref()
+            .map(|session_view| session_view.entity_id())
+            == front.as_ref().map(Entity::entity_id)
+        {
             return;
         }
-        if let Some(ws) = &front {
-            ws.read(cx).live_slot().owned_by(cx.entity_id());
+        if let Some(session_view) = &front {
+            session_view.read(cx).live_slot().owned_by(cx.entity_id());
         }
         self.watch = front
             .as_ref()
-            .map(|ws| cx.observe(ws, |_, _, cx| cx.notify()));
+            .map(|session_view| cx.observe(session_view, |_, _, cx| cx.notify()));
         self.front = front.as_ref().map(Entity::downgrade);
         self.shown = None;
         cx.notify();
@@ -164,19 +169,20 @@ impl Render for LiveMark {
             return layer;
         };
         let (scene, ms, slot, moving) = {
-            let ws = front.read(cx);
-            let running = ws.conversation.running() && ws.conversation.question.is_none();
-            let scene = running.then(|| Scene::of(&ws.conversation.live().phase));
+            let session_view = front.read(cx);
+            let running =
+                session_view.conversation.running() && session_view.conversation.question.is_none();
+            let scene = running.then(|| Scene::of(&session_view.conversation.live().phase));
             (
                 scene,
                 // How long the scene has played: from its phase's start, and
                 // again from its start when another verb's call replaces it.
-                scene.map_or(0, |scene| ws.conversation.scene_ms(scene)),
-                ws.live_slot(),
+                scene.map_or(0, |scene| session_view.conversation.scene_ms(scene)),
+                session_view.live_slot(),
                 moves(
-                    ws.signal(),
-                    ws.attention().is_looking(),
-                    ws.ticker().is_still(),
+                    session_view.signal(),
+                    session_view.attention().is_looking(),
+                    session_view.ticker().is_still(),
                     cx.reduce_motion(),
                 ),
             )

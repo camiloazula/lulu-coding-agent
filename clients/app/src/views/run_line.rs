@@ -121,12 +121,17 @@ impl RunLine {
     /// Follow `front`, the session now in front: the line is drawn again each
     /// time it changes.
     pub fn follow(&mut self, front: Option<Entity<SessionView>>, cx: &mut Context<Self>) {
-        if self.front.as_ref().map(|ws| ws.entity_id()) == front.as_ref().map(Entity::entity_id) {
+        if self
+            .front
+            .as_ref()
+            .map(|session_view| session_view.entity_id())
+            == front.as_ref().map(Entity::entity_id)
+        {
             return;
         }
         self.watch = front
             .as_ref()
-            .map(|ws| cx.observe(ws, |_, _, cx| cx.notify()));
+            .map(|session_view| cx.observe(session_view, |_, _, cx| cx.notify()));
         self.front = front.as_ref().map(Entity::downgrade);
         self.out = None;
         self.waking = None;
@@ -148,7 +153,9 @@ impl RunLine {
     /// Whether the line follows a session (one is in front and still open).
     #[must_use]
     pub fn follows(&self) -> bool {
-        self.front.as_ref().is_some_and(|ws| ws.upgrade().is_some())
+        self.front
+            .as_ref()
+            .is_some_and(|session_view| session_view.upgrade().is_some())
     }
 
     /// What the line drew last.
@@ -192,20 +199,20 @@ impl Render for RunLine {
             return line(RunLineLook::Nothing, 0, &t);
         };
         let (signal, moving, elapsed, still, goes_out) = {
-            let ws = front.read(cx);
-            let signal = ws.signal();
-            let still = ws.ticker().is_still();
+            let session_view = front.read(cx);
+            let signal = session_view.signal();
+            let still = session_view.ticker().is_still();
             (
                 signal,
                 moves(
                     signal,
-                    ws.attention().is_looking(),
+                    session_view.attention().is_looking(),
                     still,
                     cx.reduce_motion(),
                 ),
-                ws.conversation.turn_elapsed_ms().unwrap_or(0),
+                session_view.conversation.turn_elapsed_ms().unwrap_or(0),
                 still,
-                ws.ticker().goes_out_at(),
+                session_view.ticker().goes_out_at(),
             )
         };
         // A failure shows until its 5 s are up: nothing else may draw the

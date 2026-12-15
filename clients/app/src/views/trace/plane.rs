@@ -34,30 +34,32 @@ struct PlaneDraw<'a> {
 /// The Trace view in the centre column: the plane, and under it the live
 /// area the transcript has, so a question is answered from here too.
 pub(in crate::views) fn render(
-    ws: &mut SessionView,
+    session_view: &mut SessionView,
     window: &mut Window,
     cx: &mut Context<SessionView>,
 ) -> impl IntoElement {
     // The pane, beside, reads the steps from the transcript's frame.
-    crate::views::transcript::keep_current(ws, cx);
+    crate::views::transcript::keep_current(session_view, cx);
     let theme = *tokens(cx);
-    let running = ws.conversation.running();
-    ws.trace.sync(&ws.conversation, running, theme.size);
-    let view = ws
+    let running = session_view.conversation.running();
+    session_view
+        .trace
+        .sync(&session_view.conversation, running, theme.size);
+    let view = session_view
         .trace
         .placing
         .seen()
-        .unwrap_or_else(|| ws.plane_guess(window));
-    let pan = ws.trace.settle(view);
-    let keys = ws
+        .unwrap_or_else(|| session_view.plane_guess(window));
+    let pan = session_view.trace.settle(view);
+    let keys = session_view
         .trace
         .keys
         .get_or_insert_with(|| cx.focus_handle())
         .clone();
-    ws.ensure_trace_find(window, cx);
-    let place = ws.trace_find_place();
-    let live = crate::views::transcript::live_area(ws, cx);
-    let plane = match ws.trace.placing.drawn() {
+    session_view.ensure_trace_find(window, cx);
+    let place = session_view.trace_find_place();
+    let live = crate::views::transcript::live_area(session_view, cx);
+    let plane = match session_view.trace.placing.drawn() {
         Some(drawn) => {
             let draw = PlaneDraw {
                 drawn,
@@ -67,13 +69,13 @@ pub(in crate::views) fn render(
                 keys,
                 place,
             };
-            plane(ws, draw, cx).into_any_element()
+            plane(session_view, draw, cx).into_any_element()
         }
         None => div().flex_1().into_any_element(),
     };
     // The timeline over the plane, in the place the conversation's turn
     // rail has.
-    let strip = timeline::render(ws, cx);
+    let strip = timeline::render(session_view, cx);
     v_flex()
         .id("trace")
         .test_support()
@@ -81,21 +83,21 @@ pub(in crate::views) fn render(
         .min_h_0()
         // A drag on the timeline (its window, or a span being marked) goes
         // on over the plane.
-        .on_mouse_move(
-            cx.listener(|ws, event: &gpui_kit::MouseMoveEvent, window, cx| {
-                if !ws.trace.strip.is_held() {
+        .on_mouse_move(cx.listener(
+            |session_view, event: &gpui_kit::MouseMoveEvent, window, cx| {
+                if !session_view.trace.strip.is_held() {
                     return;
                 }
                 if event.pressed_button == Some(MouseButton::Left) {
-                    ws.drag_strip(event.position.x.as_f32(), cx);
+                    session_view.drag_strip(event.position.x.as_f32(), cx);
                 } else {
-                    ws.release_strip(window, cx);
+                    session_view.release_strip(window, cx);
                 }
-            }),
-        )
+            },
+        ))
         .on_mouse_up(
             MouseButton::Left,
-            cx.listener(|ws, _, window, cx| ws.release_strip(window, cx)),
+            cx.listener(|session_view, _, window, cx| session_view.release_strip(window, cx)),
         )
         .children(strip)
         .child(plane)
@@ -107,7 +109,7 @@ pub(in crate::views) fn render(
 /// chip; a drag on the ground or the wheel moves it, a pinch or
 /// `⌘` with the wheel zooms it. Only what meets the view is built.
 fn plane(
-    ws: &SessionView,
+    session_view: &SessionView,
     draw: PlaneDraw<'_>,
     cx: &mut Context<SessionView>,
 ) -> impl IntoElement + gpui_kit::ParentElement {
@@ -121,15 +123,15 @@ fn plane(
     } = draw;
     let theme = *tokens(cx);
     let metrics = drawn.metrics;
-    let marked = ws.trace.marked_turn();
+    let marked = session_view.trace.marked_turn();
     let look = node::PlaneLook {
         t: theme,
         m: metrics,
         pan,
-        tick: ws.ticker().tick(),
-        chosen: ws.trace.chosen(),
+        tick: session_view.ticker().tick(),
+        chosen: session_view.trace.chosen(),
         view: cx.weak_entity(),
-        workspace: ws.folder().to_path_buf(),
+        workspace: session_view.folder().to_path_buf(),
     };
     let plane = &drawn.plane;
     let shown = Rc::new(plane.shown(geometry::visible(pan, view), BUILT_PAST));
@@ -140,19 +142,19 @@ fn plane(
         t: theme,
         m: metrics,
         pan,
-        tick: ws.ticker().tick(),
-        chosen: ws.trace.chosen(),
+        tick: session_view.ticker().tick(),
+        chosen: session_view.trace.chosen(),
     };
     let weak = cx.weak_entity();
-    let follow = ws
+    let follow = session_view
         .trace
         .wants_follow(running, pan, view)
         .then(|| zoom::follow_chip(&metrics, &theme, &weak));
     listening(&keys, &theme, cx)
         .child(ground::paint(
             ground,
-            ws.trace.placing.seen_cell(),
-            ws.trace.placing.origin_cell(),
+            session_view.trace.placing.seen_cell(),
+            session_view.trace.placing.origin_cell(),
         ))
         .child(anchor)
         .child(ground::ports(
@@ -162,12 +164,30 @@ fn plane(
             &theme,
             metrics,
             pan,
-            ws.trace.chosen(),
+            session_view.trace.chosen(),
         ))
-        .child(zoom::control(ws.trace.zoom, &metrics, &theme, &weak))
+        .child(zoom::control(
+            session_view.trace.zoom,
+            &metrics,
+            &theme,
+            &weak,
+        ))
         .children(follow)
-        .children(caption::find_field(ws, place, &metrics, &theme, cx))
-        .children(caption::caption(ws, drawn, pan, view, &metrics, &theme))
+        .children(caption::find_field(
+            session_view,
+            place,
+            &metrics,
+            &theme,
+            cx,
+        ))
+        .children(caption::caption(
+            session_view,
+            drawn,
+            pan,
+            view,
+            &metrics,
+            &theme,
+        ))
 }
 
 /// The frames and the nodes on screen, over the ground: placed from the
@@ -234,15 +254,19 @@ fn listening(
         .test_support()
         .key_context(keymap::TRACE)
         .track_focus(keys)
-        .on_key_down(cx.listener(|ws, event: &KeyDownEvent, window, cx| {
-            ws.trace_key(event, window, cx);
-        }))
+        .on_key_down(
+            cx.listener(|session_view, event: &KeyDownEvent, window, cx| {
+                session_view.trace_key(event, window, cx);
+            }),
+        )
         // `⌘` let go: a throw of the wheel with it held is over.
-        .on_modifiers_changed(cx.listener(|ws, event: &ModifiersChangedEvent, _, _| {
-            if !event.modifiers.platform {
-                ws.trace.gestures.reset_wheel();
-            }
-        }))
+        .on_modifiers_changed(
+            cx.listener(|session_view, event: &ModifiersChangedEvent, _, _| {
+                if !event.modifiers.platform {
+                    session_view.trace.gestures.reset_wheel();
+                }
+            }),
+        )
         .relative()
         .flex_1()
         .min_h_0()
@@ -251,32 +275,38 @@ fn listening(
         .bg(theme.bg)
         .on_mouse_down(
             MouseButton::Left,
-            cx.listener(move |ws, event: &gpui_kit::MouseDownEvent, window, cx| {
-                ws.trace_takes_keys(window, cx);
-                ws.trace.press(
-                    (event.position.x.as_f32(), event.position.y.as_f32()),
-                    false,
-                );
-                cx.notify();
+            cx.listener(
+                move |session_view, event: &gpui_kit::MouseDownEvent, window, cx| {
+                    session_view.trace_takes_keys(window, cx);
+                    session_view.trace.press(
+                        (event.position.x.as_f32(), event.position.y.as_f32()),
+                        false,
+                    );
+                    cx.notify();
+                },
+            ),
+        )
+        .on_mouse_move(
+            cx.listener(|session_view, event: &gpui_kit::MouseMoveEvent, _, cx| {
+                session_view.trace_mouse_move(event, cx);
             }),
         )
-        .on_mouse_move(cx.listener(|ws, event: &gpui_kit::MouseMoveEvent, _, cx| {
-            ws.trace_mouse_move(event, cx);
-        }))
         .on_mouse_up(
             MouseButton::Left,
-            cx.listener(|ws, _, _, cx| ws.trace_mouse_up(cx)),
+            cx.listener(|session_view, _, _, cx| session_view.trace_mouse_up(cx)),
         )
         .on_mouse_up_out(
             MouseButton::Left,
-            cx.listener(|ws, _, _, _| {
-                ws.trace.gestures.let_go();
+            cx.listener(|session_view, _, _, _| {
+                session_view.trace.gestures.let_go();
             }),
         )
-        .on_scroll_wheel(cx.listener(|ws, event: &ScrollWheelEvent, _, cx| {
-            ws.trace_wheel(event, cx);
-        }))
-        .on_pinch(cx.listener(|ws, event: &PinchEvent, _, cx| {
-            ws.trace_pinch(event, cx);
+        .on_scroll_wheel(
+            cx.listener(|session_view, event: &ScrollWheelEvent, _, cx| {
+                session_view.trace_wheel(event, cx);
+            }),
+        )
+        .on_pinch(cx.listener(|session_view, event: &PinchEvent, _, cx| {
+            session_view.trace_pinch(event, cx);
         }))
 }

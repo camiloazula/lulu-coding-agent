@@ -168,17 +168,17 @@ impl SessionView {
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
-    ws: &SessionView,
+    session_view: &SessionView,
     t: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
-    let setup = ws.welcome().setup();
+    let setup = session_view.welcome().setup();
     let folder = setup.folder()?;
     let t = *t;
-    let open = ws.composer.open_kind() == Some(TrayFact::Workspace);
+    let open = session_view.composer.open_kind() == Some(TrayFact::Workspace);
     let busy = setup.pending;
     let raised = t.raised;
-    let bounds = ws.composer.fact_bounds.clone();
+    let bounds = session_view.composer.fact_bounds.clone();
     let workspace = h_flex()
         .id("setup-workspace")
         .test_support()
@@ -197,11 +197,11 @@ pub(super) fn render(
                 .cursor_pointer()
                 .hover(move |button| button.bg(raised))
                 // A press that closed the menu does not open it again.
-                .on_click(cx.listener(|ws, _, window, cx| {
-                    if ws.composer.shut_by_press.take() == Some(TrayFact::Workspace) {
+                .on_click(cx.listener(|session_view, _, window, cx| {
+                    if session_view.composer.shut_by_press.take() == Some(TrayFact::Workspace) {
                         return;
                     }
-                    ws.open_popover(TrayFact::Workspace, window, cx);
+                    session_view.open_popover(TrayFact::Workspace, window, cx);
                 }))
         })
         .when(open, |button| button.bg(raised))
@@ -268,7 +268,9 @@ pub(super) fn render(
         .when(enabled, |row| {
             row.cursor_pointer()
                 .hover(move |row| row.bg(raised))
-                .on_click(cx.listener(|ws, _, window, cx| ws.toggle_worktree(window, cx)))
+                .on_click(cx.listener(|session_view, _, window, cx| {
+                    session_view.toggle_worktree(window, cx);
+                }))
         })
         .when(!can, |row| {
             row.tooltip(|window, cx| {

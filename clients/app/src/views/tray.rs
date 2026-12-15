@@ -58,17 +58,17 @@ fn least(marks: u8) -> f32 {
 
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
-    ws: &SessionView,
+    session_view: &SessionView,
     window: &Window,
     cx: &mut Context<SessionView>,
 ) -> impl IntoElement {
     let t = *tokens(cx);
-    let facts = &ws.facts;
+    let facts = &session_view.facts;
     // The centre column: the window less the sidebar and a pane beside it.
-    let centre = ws.column_width(window.viewport_size().width.as_f32());
-    let open = ws.composer.open_kind();
+    let centre = session_view.column_width(window.viewport_size().width.as_f32());
+    let open = session_view.composer.open_kind();
 
-    let left: AnyElement = match ws.composer.transient(ws, cx) {
+    let left: AnyElement = match session_view.composer.transient(session_view, cx) {
         Some(words) => div()
             .id("transient")
             .test_support()
@@ -76,13 +76,13 @@ pub(super) fn render(
             .text_color(t.muted)
             .child(words)
             .into_any_element(),
-        None => facts_row(ws, &t, centre, open, cx),
+        None => facts_row(session_view, &t, centre, open, cx),
     };
 
     let near_full = facts.near_full();
     // The pill: the ring and the percent. A press opens its card
     // (`views::meter`), which hangs from where it was drawn.
-    let bounds = ws.composer.fact_bounds.clone();
+    let bounds = session_view.composer.fact_bounds.clone();
     let meter = h_flex()
         .id("meter")
         .test_support()
@@ -94,8 +94,10 @@ pub(super) fn render(
         .rounded(px(6.))
         .cursor_pointer()
         .hover(|style| style.bg(t.raised))
-        .when(ws.meter_card_open(), |meter| meter.bg(t.raised))
-        .on_click(cx.listener(|ws, _, window, cx| ws.toggle_meter_card(window, cx)))
+        .when(session_view.meter_card_open(), |meter| meter.bg(t.raised))
+        .on_click(
+            cx.listener(|session_view, _, window, cx| session_view.toggle_meter_card(window, cx)),
+        )
         .child(
             gpui_kit::canvas(
                 move |drawn, _, _| {
@@ -136,13 +138,13 @@ pub(super) fn render(
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn facts_row(
-    ws: &SessionView,
+    session_view: &SessionView,
     t: &Tokens,
     centre: f32,
     open: Option<TrayFact>,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
-    let facts = &ws.facts;
+    let facts = &session_view.facts;
     let mode = facts.mode();
     let mode_glyph = Glyph::Mode(mode);
     let mode_colour = mode_glyph.paint(t);
@@ -153,7 +155,7 @@ fn facts_row(
         whole_model.clone()
     };
     let reasoning = facts.reasoning_brief();
-    let bounds = ws.composer.fact_bounds.clone();
+    let bounds = session_view.composer.fact_bounds.clone();
     let chevron = || Glyph::Unfolded.icon(t).into_any_element();
 
     let mut items: Vec<AnyElement> = vec![fact("fact-mode", TrayFact::Mode, open, &bounds, t, cx)
@@ -307,11 +309,11 @@ fn fact(
         .cursor_pointer()
         .hover(move |style| style.bg(raised))
         .when(pressed, |el| el.bg(t.raised))
-        .on_click(cx.listener(move |ws, _, window, cx| {
-            if ws.composer.shut_by_press.take() == Some(which) {
+        .on_click(cx.listener(move |session_view, _, window, cx| {
+            if session_view.composer.shut_by_press.take() == Some(which) {
                 return;
             }
-            ws.open_popover(which, window, cx);
+            session_view.open_popover(which, window, cx);
         }))
         .child(
             gpui_kit::canvas(

@@ -182,7 +182,9 @@ fn target(p: &RowPaint, ix: usize, block: &Block) -> AnyElement {
                 .hover(move |link| link.text_color(t.text))
                 .on_click(move |_, window, cx| {
                     cx.stop_propagation();
-                    let _ = view.update(cx, |ws, cx| ws.open_file(&path, None, window, cx));
+                    let _ = view.update(cx, |session_view, cx| {
+                        session_view.open_file(&path, None, window, cx);
+                    });
                 })
                 .child(words)
                 .into_any_element()

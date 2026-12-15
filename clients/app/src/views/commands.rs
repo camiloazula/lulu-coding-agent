@@ -71,7 +71,9 @@ impl SessionView {
             .run(async move { memory.list_sessions(SEARCH_SCOPE).await });
         cx.spawn(async move |this, cx| match listed.await {
             Ok(sessions) => {
-                let _ = this.update(cx, |ws, cx| ws.set_all_sessions(sessions, cx));
+                let _ = this.update(cx, |session_view, cx| {
+                    session_view.set_all_sessions(sessions, cx);
+                });
             }
             Err(failed) => tracing::warn!(%failed, "the sessions were not listed"),
         })
@@ -198,8 +200,8 @@ impl SessionView {
                 let Ok(hits) = found else {
                     return;
                 };
-                let _ = this.update(cx, |ws, cx| {
-                    if let Some(palette) = ws.palette.shown().cloned() {
+                let _ = this.update(cx, |session_view, cx| {
+                    if let Some(palette) = session_view.palette.shown().cloned() {
                         let quotes = hits
                             .into_iter()
                             .map(|hit| (hit.meta.id, hit.quote))
@@ -431,12 +433,12 @@ impl SessionView {
             let Ok(said) = named.await else {
                 return;
             };
-            let _ = this.update(cx, |ws, cx| {
+            let _ = this.update(cx, |session_view, cx| {
                 let named = said.is_ok();
-                ws.notice(said.unwrap_or_else(|why| why), cx);
+                session_view.notice(said.unwrap_or_else(|why| why), cx);
                 if named {
                     // The sidebar lists the session again, under its name.
-                    ws.listed.saved_again();
+                    session_view.listed.saved_again();
                     cx.notify();
                 }
             });
@@ -463,12 +465,12 @@ impl SessionView {
             let Ok(outcome) = archived.await else {
                 return;
             };
-            let _ = this.update(cx, |ws, cx| match outcome {
+            let _ = this.update(cx, |session_view, cx| match outcome {
                 agent::sessions::SessionChange::Archived(said) => {
-                    ws.clear_now(cx);
-                    ws.say(said, cx);
+                    session_view.clear_now(cx);
+                    session_view.say(said, cx);
                 }
-                other => ws.notice(other.words().to_string(), cx),
+                other => session_view.notice(other.words().to_string(), cx),
             });
         })
         .detach();
@@ -515,14 +517,14 @@ impl SessionView {
         });
         cx.spawn(async move |this, cx| {
             let outcome = outcome.await;
-            let _ = this.update(cx, |ws, cx| match outcome {
-                Ok(Ok(SlashOutcome::Chat(prompt))) => ws.start_turn(prompt, cx),
-                Ok(Ok(SlashOutcome::SysMsg(message))) => ws.notice(message, cx),
+            let _ = this.update(cx, |session_view, cx| match outcome {
+                Ok(Ok(SlashOutcome::Chat(prompt))) => session_view.start_turn(prompt, cx),
+                Ok(Ok(SlashOutcome::SysMsg(message))) => session_view.notice(message, cx),
                 Ok(Ok(SlashOutcome::Unhandled)) => {
-                    ws.notice(format!("unknown command /{asked}"), cx);
+                    session_view.notice(format!("unknown command /{asked}"), cx);
                 }
-                Ok(Err(why)) => ws.notice(why, cx),
-                Err(failed) => ws.notice(failed.to_string(), cx),
+                Ok(Err(why)) => session_view.notice(why, cx),
+                Err(failed) => session_view.notice(failed.to_string(), cx),
             });
         })
         .detach();

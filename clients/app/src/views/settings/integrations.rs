@@ -94,7 +94,7 @@ impl SettingsSheet {
             .as_ref()
             .and_then(|workspace| {
                 workspace
-                    .read_with(cx, |ws, _| ws.conversation.running())
+                    .read_with(cx, |session_view, _| session_view.conversation.running())
                     .ok()
             })
             .unwrap_or(false)
