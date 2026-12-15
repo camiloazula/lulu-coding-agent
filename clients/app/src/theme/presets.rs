@@ -2,7 +2,7 @@
 //! the nineteen colours of a dark set and of a light set, the accents it
 //! offers, its name, and the swatch that stands for it in a list.
 //!
-//! A preset is a [`ThemePreset`] variant (the config's enum) and one [`Entry`]
+//! A preset is a [`ThemePreset`] variant (the config's enum) and one [`PresetEntry`]
 //! here; adding one is a variant, an entry and its row in [`entry`], and
 //! nothing else: every list and every test goes over [`ThemePreset::ALL`].
 #![expect(
@@ -15,7 +15,7 @@ use agent::config::ThemePreset;
 use super::{brand, Colour, Hex, Palette, Tokens};
 
 /// What one preset is: its name, its two sets and the accents it offers.
-struct Entry {
+struct PresetEntry {
     /// What the page calls it.
     name: &'static str,
     /// The dark set's colours.
@@ -56,7 +56,7 @@ const fn h(value: u32) -> Hex {
 }
 
 /// Lulu's own colours: `app.md` §4's table, the Dark and Light columns.
-const LULU: Entry = Entry {
+const LULU: PresetEntry = PresetEntry {
     name: "Lulu",
     dark: Palette {
         bg: h(brand::INK),
@@ -126,7 +126,7 @@ const LULU: Entry = Entry {
 
 /// Tokyo Night's colours (`app.md` §4): the Tokyo Night and Tokyo Night Light
 /// themes, the mapping of §1.3.
-const TOKYO_NIGHT: Entry = Entry {
+const TOKYO_NIGHT: PresetEntry = PresetEntry {
     name: "Tokyo Night",
     dark: Palette {
         bg: h(0x1a1b26),
@@ -207,7 +207,7 @@ const TOKYO_NIGHT: Entry = Entry {
 /// Catppuccin's colours (`app.md` §4): Mocha and Latte, the mapping of §1.3.
 /// Latte's green, yellow and peach are stepped to 3:1 on `base`, as the plan
 /// marks them.
-const CATPPUCCIN: Entry = Entry {
+const CATPPUCCIN: PresetEntry = PresetEntry {
     name: "Catppuccin",
     dark: Palette {
         bg: h(0x1e1e2e),
@@ -287,7 +287,7 @@ const CATPPUCCIN: Entry = Entry {
 
 /// Flexoki's colours (`app.md` §4): Dark and Light, the mapping of §1.3.
 /// Magenta is the accent because no role uses it.
-const FLEXOKI: Entry = Entry {
+const FLEXOKI: PresetEntry = PresetEntry {
     name: "Flexoki",
     dark: Palette {
         bg: h(0x100f0f),
@@ -361,7 +361,7 @@ const FLEXOKI: Entry = Entry {
 };
 
 /// The entry of `preset`: the one match a new preset adds an arm to.
-fn entry(preset: ThemePreset) -> &'static Entry {
+fn entry(preset: ThemePreset) -> &'static PresetEntry {
     match preset {
         ThemePreset::Lulu => &LULU,
         ThemePreset::TokyoNight => &TOKYO_NIGHT,

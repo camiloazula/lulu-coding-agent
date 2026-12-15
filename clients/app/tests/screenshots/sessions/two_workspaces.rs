@@ -147,7 +147,7 @@ impl<'w, 'a> TwoWorkspaces<'w, 'a> {
         assert!(
             cards
                 .iter()
-                .any(|notice| notice.kind == Kind::Finished && notice.session == 2),
+                .any(|notice| notice.kind == NoticeReason::Finished && notice.session == 2),
             "the finished turn is announced: {cards:?}"
         );
 
@@ -182,7 +182,7 @@ impl<'w, 'a> TwoWorkspaces<'w, 'a> {
                     .announcements()
                     .announced()
                     .iter()
-                    .any(|notice| matches!(notice.kind, Kind::Question { .. }))
+                    .any(|notice| matches!(notice.kind, NoticeReason::Question { .. }))
             })
         });
         let asked = cx.update(|cx| {
@@ -191,7 +191,7 @@ impl<'w, 'a> TwoWorkspaces<'w, 'a> {
                 .announcements()
                 .announced()
                 .into_iter()
-                .find(|notice| matches!(notice.kind, Kind::Question { .. }))
+                .find(|notice| matches!(notice.kind, NoticeReason::Question { .. }))
                 .cloned()
                 .unwrap()
         });
@@ -280,7 +280,7 @@ impl<'w, 'a> TwoWorkspaces<'w, 'a> {
                 .announcements()
                 .announced()
                 .iter()
-                .all(|notice| !matches!(notice.kind, Kind::Question { .. }))),
+                .all(|notice| !matches!(notice.kind, NoticeReason::Question { .. }))),
             "notifications are off"
         );
         assert!(self.record.borrow().up.is_empty());

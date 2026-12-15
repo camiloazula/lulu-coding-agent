@@ -12,7 +12,7 @@ use super::Tokens;
 
 /// The colours the field is painted in.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Look {
+pub struct NeuronColours {
     bg: Hsla,
     tint: Hsla,
     shine: Hsla,
@@ -22,7 +22,7 @@ pub struct Look {
     pub dark: bool,
 }
 
-impl Look {
+impl NeuronColours {
     /// The field's colours in `t`.
     #[must_use]
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
@@ -90,7 +90,7 @@ mod tests {
     #[test]
     fn the_cells_are_solid_and_the_light_is_the_accent_in_a_dark_set() {
         let t = Tokens::dark();
-        let look = Look::of(&t);
+        let look = NeuronColours::of(&t);
         assert!((look.cells(0.1).a - 1.).abs() < 1e-6, "solid");
         assert_eq!(look.cells(0.), t.sunk, "the sidebar's colour");
         assert_eq!(look.ground(), t.sunk);

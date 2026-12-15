@@ -33,7 +33,7 @@ const HIGHLIGHT_LIMIT: usize = 400_000;
 
 /// One line of code in the block.
 #[derive(Debug, Clone)]
-pub(in crate::views) struct Line {
+pub(in crate::views) struct CodeLine {
     /// Its number in the new file, or in the old one for a removed line.
     pub number: usize,
     pub sign: Sign,
@@ -47,7 +47,7 @@ pub(in crate::views) struct Line {
 pub(in crate::views) enum DiffRow {
     /// `⋯ fn client · lines 38–43`.
     Hunk(String),
-    Line(Line),
+    Line(CodeLine),
 }
 
 /// The rows of a diff, and what its fold left out.
@@ -272,7 +272,7 @@ fn make_line(
     syntax: Option<&Vec<(Range<usize>, HighlightStyle)>>,
     words: &[Range<usize>],
     tokens: &Tokens,
-) -> Line {
+) -> CodeLine {
     let tint = HighlightStyle {
         background_color: Some(match sign {
             Sign::Removed => tokens.sign_remove,
@@ -288,7 +288,7 @@ fn make_line(
     } else {
         text.to_string()
     };
-    Line {
+    CodeLine {
         number,
         sign,
         text: text.into(),

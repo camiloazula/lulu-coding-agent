@@ -83,7 +83,7 @@ pub enum Scope {
 
 /// One thing the palette can list, before a query narrows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Entry {
+pub struct PaletteEntry {
     pub group: PaletteGroup,
     pub target: Target,
     /// The row's name, as listed: `/model`, `Permissions › Mode`, a title.
@@ -126,7 +126,7 @@ pub struct Row {
     pub completes: Option<String>,
 }
 
-impl Entry {
+impl PaletteEntry {
     /// A command's row.
     #[must_use]
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
@@ -264,7 +264,7 @@ pub struct SettingValues {
 /// with text in it, it finds the rest of the index as well, by a query of
 /// three characters or more that starts a word of a row's own name.
 #[must_use]
-pub fn setting_entries(values: &SettingValues, settings: &[Setting]) -> Vec<Entry> {
+pub fn setting_entries(values: &SettingValues, settings: &[Setting]) -> Vec<PaletteEntry> {
     settings
         .iter()
         .map(|setting| {
@@ -278,8 +278,8 @@ pub fn setting_entries(values: &SettingValues, settings: &[Setting]) -> Vec<Entr
         .collect()
 }
 
-fn setting_entry(setting: &Setting) -> Entry {
-    Entry {
+fn setting_entry(setting: &Setting) -> PaletteEntry {
+    PaletteEntry {
         group: PaletteGroup::Settings,
         target: Target::Setting(Box::new(setting.show.clone())),
         label: format!("{}{JOINT}{}", setting.section.name(), setting.name),
@@ -329,9 +329,9 @@ pub fn find_settings(settings: &[Setting], query: &str) -> Vec<SettingHit> {
     if query.trim().is_empty() {
         return Vec::new();
     }
-    let entries: Vec<Entry> = settings
+    let entries: Vec<PaletteEntry> = settings
         .iter()
-        .map(|setting| Entry {
+        .map(|setting| PaletteEntry {
             words: setting.description.clone(),
             ..setting_entry(setting)
         })
@@ -380,14 +380,14 @@ pub fn find_settings(settings: &[Setting], query: &str) -> Vec<SettingHit> {
 }
 
 /// The sidebar's views as the Settings group lists them, `Sidebar › Archived`.
-fn view_entries() -> Vec<Entry> {
+fn view_entries() -> Vec<PaletteEntry> {
     [
         (SidebarList::Workspaces, "List each project's sessions"),
         (SidebarList::Time, "List every project's sessions by time"),
         (SidebarList::Archived, "List the archived sessions, by time"),
     ]
     .into_iter()
-    .map(|(view, description)| Entry {
+    .map(|(view, description)| PaletteEntry {
         group: PaletteGroup::Settings,
         target: Target::View(view),
         label: format!("Sidebar › {}", view.words()),
@@ -406,7 +406,7 @@ fn view_entries() -> Vec<Entry> {
 /// New session in a worktree`, with the key the menu bar shows, and for the
 /// session in front once it is saved (`front_pinned` says whether it is
 /// pinned) `Sessions › Pin session` or `Sessions › Unpin session`.
-fn act_entries(front_pinned: Option<bool>) -> Vec<Entry> {
+fn act_entries(front_pinned: Option<bool>) -> Vec<PaletteEntry> {
     let pin = front_pinned.map(|pinned| {
         if pinned {
             (
@@ -446,7 +446,7 @@ fn act_entries(front_pinned: Option<bool>) -> Vec<Entry> {
     ]
     .into_iter()
     .chain(pin)
-    .map(|(act, description, words)| Entry {
+    .map(|(act, description, words)| PaletteEntry {
         group: PaletteGroup::Settings,
         target: Target::Act(act),
         label: format!("Sessions › {}", act.name()),
@@ -474,12 +474,12 @@ pub fn entries(
     settings: &[Setting],
     sessions: &[SessionMeta],
     front_pinned: Option<bool>,
-) -> Vec<Entry> {
-    let mut entries: Vec<Entry> = menus::commands().map(Entry::command).collect();
+) -> Vec<PaletteEntry> {
+    let mut entries: Vec<PaletteEntry> = menus::commands().map(PaletteEntry::command).collect();
     entries.extend(setting_entries(values, settings));
     entries.extend(view_entries());
     entries.extend(act_entries(front_pinned));
-    entries.extend(catalog.skills.iter().map(|skill| Entry {
+    entries.extend(catalog.skills.iter().map(|skill| PaletteEntry {
         group: PaletteGroup::Skills,
         target: Target::Skill(skill.name.clone()),
         label: format!("/{}", skill.name),
@@ -506,7 +506,7 @@ pub fn entries(
             1 => "1 turn".to_string(),
             n => format!("{n} turns"),
         };
-        Entry {
+        PaletteEntry {
             group: PaletteGroup::Sessions,
             target: Target::Session(meta.id.clone()),
             label: title.to_string(),
@@ -534,7 +534,7 @@ pub fn entries(
     reason = "the app's own maps, built with the default hasher"
 )]
 pub fn matching(
-    entries: &[Entry],
+    entries: &[PaletteEntry],
     query: &str,
     scope: Scope,
     when: impl Fn(&str) -> String,

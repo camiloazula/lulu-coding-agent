@@ -20,7 +20,7 @@
 //! the terminal's and the editor's too; a change is written to the user's
 //! config and the agent rebuilt from it, as every page's is.
 //!
-//! The skills are read once ([`Found`]) and kept until the page changes them,
+//! The skills are read once ([`FoundSkills`]) and kept until the page changes them,
 //! the session in front changes, or the page is opened again: discovery reads
 //! every `SKILL.md`, too much for each draw.
 
@@ -37,7 +37,7 @@ use gpui_kit::{
 };
 use lulu_sdk::capabilities::plugins::session_skill_roots;
 
-use super::kit::{self, Kind, Tone};
+use super::kit::{self, ButtonPurpose, Tone};
 use super::SettingsSheet;
 use crate::platform::{run, Platform};
 use crate::theme::Tokens;
@@ -93,13 +93,13 @@ pub struct SkillsAt {
 /// What the page lists, read at once: the skills `at` finds under a config,
 /// project ones first, and the folders it reads them from.
 #[derive(Debug, Clone, Default)]
-pub struct Found {
+pub struct FoundSkills {
     pub at: SkillsAt,
     pub skills: Vec<Entry>,
     pub folders: Vec<FolderRow>,
 }
 
-impl Found {
+impl FoundSkills {
     /// Read the skills and folders `at` finds under `config`.
     #[must_use]
     pub fn read(config: &agent::Config, at: SkillsAt) -> Self {
@@ -122,7 +122,7 @@ pub struct SkillsPageState {
     /// A new skill goes in the workspace's folder, not lulu's global one.
     project: bool,
     /// What the page lists, as last read.
-    found: Rc<Found>,
+    found: Rc<FoundSkills>,
     /// What the page lists was read since anything changed it; until then
     /// the next draw reads it again.
     fresh: bool,
@@ -137,7 +137,7 @@ impl SkillsPageState {
     }
 
     /// What the page lists, as last read: what the sheet's search finds.
-    pub(super) fn found(&self) -> &Found {
+    pub(super) fn found(&self) -> &FoundSkills {
         &self.found
     }
 }
@@ -161,10 +161,10 @@ impl SettingsSheet {
 
     /// What the page lists: read again when it went stale or the session in
     /// front reads skills elsewhere, else as last read.
-    pub(super) fn skills_found(&mut self, cx: &gpui_kit::App) -> Rc<Found> {
+    pub(super) fn skills_found(&mut self, cx: &gpui_kit::App) -> Rc<FoundSkills> {
         let at = self.skills_at(cx);
         if !self.skills.fresh || self.skills.found.at != at {
-            self.skills.found = Rc::new(Found::read(&self.backend.saver.config(), at));
+            self.skills.found = Rc::new(FoundSkills::read(&self.backend.saver.config(), at));
             self.skills.fresh = true;
         }
         Rc::clone(&self.skills.found)
@@ -247,7 +247,7 @@ impl SettingsSheet {
                     .iter()
                     .position(|entry| entry.skill.dir == removal.dir)
                 {
-                    self.aim = Some(kit::Aim::new((SKILL_ID, row).into()));
+                    self.aim = Some(kit::SearchAim::new((SKILL_ID, row).into()));
                 }
                 self.skills.removing = Some(removal);
                 cx.notify();
@@ -406,7 +406,7 @@ impl SettingsSheet {
             kit::button(
                 ADD_FOLDER_BUTTON_ID,
                 ADD_FOLDER_BUTTON,
-                Kind::Plain,
+                ButtonPurpose::Plain,
                 t,
                 cx.listener(|settings, _, window, cx| settings.choose_skills_folder(window, cx)),
             ),
@@ -419,7 +419,7 @@ impl SettingsSheet {
             kit::button(
                 "skills-reload",
                 sheet::RELOAD_LABEL,
-                Kind::Plain,
+                ButtonPurpose::Plain,
                 t,
                 cx.listener(|settings, _, _, cx| {
                     if !settings.refuse_while_busy(cx) {
@@ -460,7 +460,7 @@ impl SettingsSheet {
                 .child(kit::button(
                     "skill-create",
                     "Create skill",
-                    Kind::Primary,
+                    ButtonPurpose::Primary,
                     t,
                     cx.listener(|settings, _, _, cx| settings.create_named(cx)),
                 ))
@@ -520,7 +520,7 @@ impl SettingsSheet {
             control = control.child(kit::button(
                 (FOLDER_REMOVE_ID, row),
                 "Remove",
-                Kind::Plain,
+                ButtonPurpose::Plain,
                 t,
                 cx.listener(move |settings, _, _, cx| {
                     settings.skills_command(ops::Command::FolderRemove(key.clone()), cx);
@@ -589,7 +589,7 @@ impl SettingsSheet {
             actions = actions.child(kit::button(
                 ("skill-trust", at),
                 label,
-                Kind::Plain,
+                ButtonPurpose::Plain,
                 t,
                 cx.listener(move |settings, _, _, cx| {
                     settings.skills_command(
@@ -606,7 +606,7 @@ impl SettingsSheet {
         actions = actions.child(kit::button(
             ("skill-open", at),
             "Open in editor",
-            Kind::Plain,
+            ButtonPurpose::Plain,
             t,
             cx.listener(move |settings, _, _, cx| settings.open_in_editor(&skill_md, cx)),
         ));
@@ -614,7 +614,7 @@ impl SettingsSheet {
         actions = actions.child(kit::button(
             ("skill-reveal", at),
             "Reveal",
-            Kind::Plain,
+            ButtonPurpose::Plain,
             t,
             cx.listener(move |settings, _, _, cx| {
                 let shown = run(
@@ -634,7 +634,7 @@ impl SettingsSheet {
             actions = actions.child(kit::button(
                 ("skill-remove", at),
                 "Remove…",
-                Kind::Danger,
+                ButtonPurpose::Danger,
                 t,
                 cx.listener(move |settings, _, _, cx| {
                     settings.skills.removing = Some(removal.clone());
@@ -661,14 +661,14 @@ impl SettingsSheet {
                 .child(kit::button(
                     ("skill-remove-yes", at),
                     "Remove",
-                    Kind::Danger,
+                    ButtonPurpose::Danger,
                     t,
                     cx.listener(|settings, _, _, cx| settings.confirm_removal(cx)),
                 ))
                 .child(kit::button(
                     ("skill-remove-keep", at),
                     "Keep",
-                    Kind::Plain,
+                    ButtonPurpose::Plain,
                     t,
                     cx.listener(move |settings, _, _, cx| {
                         if settings

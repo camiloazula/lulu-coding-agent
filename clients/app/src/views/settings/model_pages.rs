@@ -23,7 +23,7 @@ use gpui_kit::{
     IntoElement, ParentElement as _, SharedString, Styled as _, Subscription, Window,
 };
 
-use super::kit::{self, Kind, Tone};
+use super::kit::{self, ButtonPurpose, Tone};
 use super::SettingsSheet;
 use crate::facts::Facts;
 use crate::icons::Glyph;
@@ -134,7 +134,7 @@ struct ModelSelect {
 }
 
 /// Where the browsed provider's list stands, for the page.
-enum Listing {
+enum ModelListing {
     /// Asked, not answered.
     Loading,
     /// Answered with these models.
@@ -237,12 +237,12 @@ impl SettingsSheet {
         &self,
         provider: Option<&ProviderName>,
         config: &agent::Config,
-    ) -> (Listing, Option<ProviderProblem>) {
+    ) -> (ModelListing, Option<ProviderProblem>) {
         let Some(provider) = provider else {
-            return (Listing::Empty, None);
+            return (ModelListing::Empty, None);
         };
         if let Some(problem) = problem_in(&self.models.lists, provider, config, Frontend::App) {
-            return (Listing::Failed, Some(problem));
+            return (ModelListing::Failed, Some(problem));
         }
         let list = self
             .models
@@ -250,15 +250,15 @@ impl SettingsSheet {
             .iter()
             .find(|list| &list.provider == provider);
         let Some(list) = list else {
-            return (Listing::Loading, None);
+            return (ModelListing::Loading, None);
         };
         let state = list.state.lock().recover_poisoned();
         match &*state {
-            ModelListState::Loading => (Listing::Loading, None),
-            ModelListState::Loaded(models) if models.is_empty() => (Listing::Empty, None),
-            ModelListState::Loaded(models) => (Listing::Models(models.clone()), None),
+            ModelListState::Loading => (ModelListing::Loading, None),
+            ModelListState::Loaded(models) if models.is_empty() => (ModelListing::Empty, None),
+            ModelListState::Loaded(models) => (ModelListing::Models(models.clone()), None),
             // A failed list is the problem above.
-            ModelListState::Error(_) => (Listing::Failed, None),
+            ModelListState::Error(_) => (ModelListing::Failed, None),
         }
     }
 
@@ -296,20 +296,21 @@ impl SettingsSheet {
             .filter(|model| Some(&model.provider) == browsing.as_ref())
             .map(|model| model.id.clone());
         let mut ids = match &listing {
-            Listing::Models(models) => models.clone(),
-            Listing::Loading | Listing::Empty | Listing::Failed => Vec::new(),
+            ModelListing::Models(models) => models.clone(),
+            ModelListing::Loading | ModelListing::Empty | ModelListing::Failed => Vec::new(),
         };
         if let Some(id) = &default_id {
             if !ids.contains(id) {
                 ids.insert(0, id.clone());
             }
         }
-        let listed = matches!(listing, Listing::Models(_));
-        let needs_fix = browsing.is_some() && matches!(listing, Listing::Empty | Listing::Failed);
+        let listed = matches!(listing, ModelListing::Models(_));
+        let needs_fix =
+            browsing.is_some() && matches!(listing, ModelListing::Empty | ModelListing::Failed);
         let placeholder = match listing {
-            Listing::Loading => "loading models…",
-            Listing::Models(_) => "Choose a model",
-            Listing::Empty | Listing::Failed => "no models",
+            ModelListing::Loading => "loading models…",
+            ModelListing::Models(_) => "Choose a model",
+            ModelListing::Empty | ModelListing::Failed => "no models",
         };
 
         let failing: Vec<bool> = names
@@ -396,7 +397,7 @@ impl SettingsSheet {
                 .child(kit::button(
                     "default-fix",
                     "Fix in Providers",
-                    Kind::Plain,
+                    ButtonPurpose::Plain,
                     t,
                     cx.listener(move |settings, _, window, cx| {
                         settings.open_section(crate::sections::Section::Providers, window, cx);

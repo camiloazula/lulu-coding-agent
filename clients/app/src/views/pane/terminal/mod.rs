@@ -39,12 +39,12 @@ use gpui_kit::{
     TestSupportExt as _, TextAlign, TextRun, UTF16Selection, UnderlineStyle, Window,
 };
 
-use self::frame::{Frame, Size};
+use self::frame::{Size, TerminalFrame};
 use self::session::{Session, Start};
 use super::widgets;
 use crate::bridge::{drain_ready, Receiver};
 use crate::keymap;
-use crate::theme::terminal::{face, Ansi, Metrics};
+use crate::theme::terminal::{face, Ansi, TerminalMetrics};
 use crate::theme::{space, tokens, TextRole, Type as _};
 
 /// How far the text is from the edge of the pane's body, in pixels.
@@ -352,7 +352,7 @@ impl Terminal {
         ansi: &Ansi,
         (focused, lit): (bool, bool),
         cx: &mut Context<Self>,
-    ) -> Frame {
+    ) -> TerminalFrame {
         self.cell = cell;
         let size = Size::fit(
             bounds.size.width.as_f32(),
@@ -372,7 +372,7 @@ impl Terminal {
             self.marked = None;
         }
         let Some(session) = &self.session else {
-            return Frame::default();
+            return TerminalFrame::default();
         };
         if room && self.fitted != Some((size, pixels)) {
             session.resize(size, pixels);
@@ -587,7 +587,7 @@ fn is_copy(keystroke: &gpui_kit::Keystroke) -> bool {
 
 /// What the grid's canvas hands from measuring to painting.
 struct Painted {
-    frame: Frame,
+    frame: TerminalFrame,
     lines: Vec<Option<gpui_kit::ShapedLine>>,
     cell: (f32, f32),
     ansi: Ansi,
@@ -670,7 +670,7 @@ fn ended(words: String, t: &crate::theme::Tokens, cx: &mut Context<Terminal>) ->
         .child(widgets::button(
             "pane-terminal-restart",
             "Restart",
-            widgets::Look::Plain,
+            widgets::ButtonLook::Plain,
             true,
             &t,
             cx.listener(|terminal, _, window, cx| terminal.restart(window, cx)),
@@ -693,7 +693,7 @@ fn grid(
         move |bounds, window, cx| {
             let t = *tokens(cx);
             let ansi = Ansi::of(&t);
-            let metrics = Metrics::at(t.size);
+            let metrics = TerminalMetrics::at(t.size);
             let regular = face(false, false, cx);
             let text = window.text_system();
             let advance = text

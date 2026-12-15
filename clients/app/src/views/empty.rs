@@ -20,7 +20,7 @@ use super::{brand, composer, setup, SessionView, Setup};
 use crate::icons::{Chrome, Glyph};
 use crate::neurons::At;
 use crate::starters::Starters;
-use crate::theme::brand::Mark;
+use crate::theme::brand::BrandColours;
 use crate::theme::{tokens, TextRole, Tokens, Type as _};
 
 /// How wide the block's composer gets.
@@ -277,7 +277,7 @@ pub(super) fn welcome(
                         .child(brand::mark(
                             "welcome-mark",
                             MARK_WIDTH,
-                            Mark::outlined(t.sunk, &t),
+                            BrandColours::outlined(t.sunk, &t),
                         )),
                 )
                 .children(setup)

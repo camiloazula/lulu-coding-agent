@@ -33,7 +33,7 @@ fn distance(a: [u8; 3], b: [u8; 3]) -> u32 {
 fn assert_drawn_over_the_rule(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
-    look: Look,
+    look: RunLineLook,
     left: f32,
     width: f32,
     beyond: bool,
@@ -64,10 +64,10 @@ fn assert_drawn_over_the_rule(
         for &y in &rows {
             let p = pixel(x, y);
             let wanted = match look {
-                Look::Waiting => bytes(t.of(Role::Warn)),
-                Look::Failed => bytes(t.of(Role::Err)),
-                Look::Still => bytes(t.still_line()),
-                Look::Nothing | Look::Band => unreachable!("boards hold the clock"),
+                RunLineLook::Waiting => bytes(t.of(Role::Warn)),
+                RunLineLook::Failed => bytes(t.of(Role::Err)),
+                RunLineLook::Still => bytes(t.still_line()),
+                RunLineLook::Nothing | RunLineLook::Band => unreachable!("boards hold the clock"),
             };
             assert!(
                 distance(p, wanted) <= 12,
@@ -104,7 +104,11 @@ pub(crate) fn running_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
     play(&mut cx, handle, &ws, reading());
     render(&mut cx, handle);
     let (look, bounds) = line(&mut cx, handle, &shell);
-    assert_eq!(look, Look::Still, "a held clock holds the band still");
+    assert_eq!(
+        look,
+        RunLineLook::Still,
+        "a held clock holds the band still"
+    );
     let sidebar = cx.update(|cx| ws.read(cx).sidebar_width());
     assert_over_the_rule(bounds, sidebar, 1100. - sidebar);
     assert_drawn_over_the_rule(&mut cx, handle, look, sidebar, 1100. - sidebar, false);
@@ -149,7 +153,7 @@ pub(crate) fn waiting_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
     render(&mut cx, handle);
     let sidebar = cx.update(|cx| ws.read(cx).sidebar_width());
     let (look, bounds) = line(&mut cx, handle, &shell);
-    assert_eq!(look, Look::Waiting);
+    assert_eq!(look, RunLineLook::Waiting);
     assert_over_the_rule(bounds, sidebar, 1440. - sidebar);
     cx.update_window(handle.into(), |_, window, cx| {
         ws.update(cx, |ws, cx| ws.open_pane(Tab::Steps, window, cx));
@@ -158,7 +162,7 @@ pub(crate) fn waiting_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
     render(&mut cx, handle);
     let pane = cx.update(|cx| ws.read(cx).pane_shown_width(1440.));
     let (look, bounds) = line(&mut cx, handle, &shell);
-    assert_eq!(look, Look::Waiting);
+    assert_eq!(look, RunLineLook::Waiting);
     assert_over_the_rule(bounds, sidebar, 1440. - sidebar - pane);
     assert_drawn_over_the_rule(&mut cx, handle, look, sidebar, 1440. - sidebar - pane, true);
     capture(
@@ -188,7 +192,7 @@ pub(crate) fn failed_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(View::Trace, cx)));
     render(&mut cx, handle);
     let (look, bounds) = line(&mut cx, handle, &shell);
-    assert_eq!(look, Look::Failed, "under Trace as under Chat");
+    assert_eq!(look, RunLineLook::Failed, "under Trace as under Chat");
     let sidebar = cx.update(|cx| ws.read(cx).sidebar_width());
     assert_over_the_rule(bounds, sidebar, 1100. - sidebar);
     assert_drawn_over_the_rule(&mut cx, handle, look, sidebar, 1100. - sidebar, false);
@@ -212,7 +216,11 @@ pub(crate) fn failed_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 pub(crate) fn the_line_spans_the_column(mut cx: HeadlessAppContext) {
     let (handle, ws, shell) = window(&mut cx, 1100., true, crate::boards::sessions());
     render(&mut cx, handle);
-    assert_eq!(line(&mut cx, handle, &shell).0, Look::Nothing, "idle");
+    assert_eq!(
+        line(&mut cx, handle, &shell).0,
+        RunLineLook::Nothing,
+        "idle"
+    );
     cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("a turn", cx)));
     cx.update_window(handle.into(), |_, window, cx| {
         ws.update(cx, |ws, cx| {
@@ -224,7 +232,7 @@ pub(crate) fn the_line_spans_the_column(mut cx: HeadlessAppContext) {
     render(&mut cx, handle);
     let sidebar = cx.update(|cx| ws.read(cx).sidebar_width());
     let (look, bounds) = line(&mut cx, handle, &shell);
-    assert_eq!(look, Look::Still);
+    assert_eq!(look, RunLineLook::Still);
     assert_over_the_rule(bounds, sidebar, 1100. - sidebar);
     assert_drawn_over_the_rule(&mut cx, handle, look, sidebar, 1100. - sidebar, false);
 
@@ -287,7 +295,11 @@ pub(crate) fn the_toggles_answer_while_a_turn_runs(mut cx: HeadlessAppContext) {
     cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("a turn", cx)));
     play(&mut cx, handle, &ws, reading());
     render(&mut cx, handle);
-    assert_eq!(line(&mut cx, handle, &shell).0, Look::Band, "running");
+    assert_eq!(
+        line(&mut cx, handle, &shell).0,
+        RunLineLook::Band,
+        "running"
+    );
     assert!(
         cx.update_window(handle.into(), |_, window, _| window
             .try_find("turn-rail")
@@ -398,7 +410,11 @@ pub(crate) fn the_toggles_answer_while_a_turn_runs(mut cx: HeadlessAppContext) {
     // A question waits on the same turn.
     cx.update(|cx| ws.update(cx, |ws, cx| ws.apply_events(vec![approval(9, "c2")], cx)));
     render(&mut cx, handle);
-    assert_eq!(line(&mut cx, handle, &shell).0, Look::Waiting, "waiting");
+    assert_eq!(
+        line(&mut cx, handle, &shell).0,
+        RunLineLook::Waiting,
+        "waiting"
+    );
     click(&mut cx, "pane-toggle");
     assert!(
         cx.update(|cx| ws.read(cx).pane_open()),
@@ -463,7 +479,11 @@ pub(crate) fn the_red_goes_out_and_the_line_follows_the_front(mut cx: HeadlessAp
         });
     }
     render(&mut cx, handle);
-    assert_eq!(line(&mut cx, handle, &shell).0, Look::Failed, "a's red");
+    assert_eq!(
+        line(&mut cx, handle, &shell).0,
+        RunLineLook::Failed,
+        "a's red"
+    );
     let goes_out = cx.update(|cx| a.read(cx).ticker().goes_out_at());
     assert!(goes_out.is_some());
     assert_eq!(
@@ -478,7 +498,7 @@ pub(crate) fn the_red_goes_out_and_the_line_follows_the_front(mut cx: HeadlessAp
     cx.settle();
     assert_eq!(
         cx.update(|cx| shell.read(cx).views().run_line().read(cx).shown()),
-        Look::Nothing,
+        RunLineLook::Nothing,
         "the wake drew the line without its red"
     );
     assert_eq!(
@@ -496,14 +516,14 @@ pub(crate) fn the_red_goes_out_and_the_line_follows_the_front(mut cx: HeadlessAp
     render(&mut cx, handle);
     assert_eq!(
         line(&mut cx, handle, &shell).0,
-        Look::Nothing,
+        RunLineLook::Nothing,
         "b's old failure"
     );
     cx.update(|cx| b.update(cx, |ws, cx| ws.begin_turn("again", cx)));
     render(&mut cx, handle);
     assert_eq!(
         line(&mut cx, handle, &shell).0,
-        Look::Still,
+        RunLineLook::Still,
         "the line follows b (still: the window is behind another)"
     );
 

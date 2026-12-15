@@ -8,7 +8,7 @@
 //! `enter` sends, or queues while a turn runs; `⇧enter` is a new line; `↑`
 //! and `↓` walk what was sent; an image or a file dropped or pasted is
 //! attached, and a long paste becomes an attachment with its size, both
-//! reaching the model as the TUI's chips do ([`crate::composer::Held`]).
+//! reaching the model as the TUI's chips do ([`crate::composer::ComposerHeld`]).
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -40,7 +40,7 @@ use super::add_menu::Submenu;
 use super::column::{self, COLUMN_MARGIN};
 use super::outbox::Outbox;
 use super::{popover, settings, tray, Link, SessionView};
-use crate::composer::{self, Attached, Carried, Held, HeldPaste, Submission};
+use crate::composer::{self, Attached, Carried, ComposerHeld, HeldPaste, Submission};
 use crate::icons::{self, Chrome};
 use crate::keymap::COMPOSER;
 use crate::pictures::Picture;
@@ -197,7 +197,7 @@ impl TrayWords {
 pub(super) struct Composer {
     pub(super) editor: Entity<EditorState>,
     decorations: TextDecorationCollection,
-    held: Held,
+    held: ComposerHeld,
     pub(super) open: Option<Open>,
     /// Where each tray fact was drawn, by its id: a fixed-choice popover
     /// (mode, effort, profile) hangs from its fact as a menu.
@@ -216,7 +216,7 @@ pub(super) struct Composer {
     pub(super) files_scroll: super::composer_list::Scroll,
     /// The `/` list, while the text is a command word being typed
     /// ([`super::slash_menu`]).
-    pub(super) slash: Option<super::slash_menu::Menu>,
+    pub(super) slash: Option<super::slash_menu::SlashMenu>,
     /// The text as of the last change, to tell what an edit changed.
     pub(super) before: String,
     /// Words the tray shows for a moment.
@@ -268,7 +268,7 @@ impl Composer {
         Self {
             editor,
             decorations,
-            held: Held::default(),
+            held: ComposerHeld::default(),
             open: None,
             fact_bounds: FactBounds::default(),
             shut_by_press: None,

@@ -11,7 +11,7 @@ fn long(lines: usize) -> String {
 
 #[test]
 fn an_attached_image_has_a_chip_and_reaches_the_model_as_an_image_part() {
-    let mut held = Held::default();
+    let mut held = ComposerHeld::default();
     let chip = held.attach_image("shot.png", PNG.to_vec()).unwrap();
     assert_eq!(chip, "[Image #1]");
     let sent = held.submit(&format!("what is this {chip}?")).unwrap();
@@ -32,7 +32,7 @@ fn an_attached_image_has_a_chip_and_reaches_the_model_as_an_image_part() {
 
 #[test]
 fn an_image_whose_chip_was_edited_out_is_not_sent() {
-    let mut held = Held::default();
+    let mut held = ComposerHeld::default();
     let chip = held.attach_image("a.png", PNG.to_vec()).unwrap();
     assert_eq!(held.images_in(&format!("x {chip}")).len(), 1);
     let sent = held.submit("no chip here").unwrap();
@@ -41,7 +41,7 @@ fn an_image_whose_chip_was_edited_out_is_not_sent() {
 
 #[test]
 fn chip_numbers_are_shared_by_images_and_pastes_and_never_repeat() {
-    let mut held = Held::default();
+    let mut held = ComposerHeld::default();
     assert_eq!(
         held.hold_paste(&long(5)).unwrap(),
         "[Pasted text #1 · 5 lines]"
@@ -58,7 +58,7 @@ fn chip_numbers_are_shared_by_images_and_pastes_and_never_repeat() {
 
 #[test]
 fn a_short_paste_goes_in_as_it_is() {
-    let mut held = Held::default();
+    let mut held = ComposerHeld::default();
     assert_eq!(held.hold_paste("one line"), None);
     assert_eq!(held.hold_paste(&long(3)), None);
     assert!(held.hold_paste(&"x".repeat(801)).is_some());
@@ -66,7 +66,7 @@ fn a_short_paste_goes_in_as_it_is() {
 
 #[test]
 fn a_long_paste_is_swapped_for_its_text_when_sent_and_kept_in_the_words() {
-    let mut held = Held::default();
+    let mut held = ComposerHeld::default();
     let body = long(5);
     let chip = held.hold_paste(&body).unwrap();
     let sent = held.submit(&format!("why does {chip} fail")).unwrap();
@@ -81,7 +81,7 @@ fn a_long_paste_is_swapped_for_its_text_when_sent_and_kept_in_the_words() {
 
 #[test]
 fn the_paste_cards_say_the_size_and_the_first_line() {
-    let mut held = Held::default();
+    let mut held = ComposerHeld::default();
     let chip = held
         .hold_paste(&format!("fn main() {{\n{}", long(40)))
         .unwrap();
@@ -96,7 +96,7 @@ fn the_paste_cards_say_the_size_and_the_first_line() {
 
 #[test]
 fn removing_a_chip_touches_only_its_place_and_one_blank() {
-    let mut held = Held::default();
+    let mut held = ComposerHeld::default();
     let chip = held.attach_image("a.png", PNG.to_vec()).unwrap();
     // Indented code elsewhere in the message keeps every blank.
     let text = format!("fn f() {{\n    let x  = 1;\n}}\nsee {chip} now");
@@ -112,7 +112,7 @@ fn removing_a_chip_touches_only_its_place_and_one_blank() {
 
 #[test]
 fn a_queued_messages_images_can_be_put_back_under_their_chips() {
-    let mut held = Held::default();
+    let mut held = ComposerHeld::default();
     let chip = held.attach_image("a.png", PNG.to_vec()).unwrap();
     let sent = held.submit(&format!("look {chip}")).unwrap();
     assert_eq!(sent.attached.len(), 1);
@@ -125,7 +125,7 @@ fn a_queued_messages_images_can_be_put_back_under_their_chips() {
 
 #[test]
 fn what_the_chips_stand_for_can_be_carried_to_another_composer() {
-    let mut left = Held::default();
+    let mut left = ComposerHeld::default();
     let image = left.attach_image("a.png", PNG.to_vec()).unwrap();
     let body = long(5);
     let paste = left.hold_paste(&body).unwrap();
@@ -136,7 +136,7 @@ fn what_the_chips_stand_for_can_be_carried_to_another_composer() {
 
     // The other composer already holds a paste of its own: the numbers
     // it gives out next start above the carried ones.
-    let mut right = Held::default();
+    let mut right = ComposerHeld::default();
     right.restore_carried(carried);
     assert!(right.holds(Chip::Image(1), &image), "the image is held");
     assert!(right.holds(Chip::Paste(2), &paste), "so is the paste");
@@ -163,7 +163,7 @@ fn what_the_chips_stand_for_can_be_carried_to_another_composer() {
 
 #[test]
 fn removing_a_chip_removes_its_attachment_and_its_words() {
-    let mut held = Held::default();
+    let mut held = ComposerHeld::default();
     let chip = held.attach_image("a.png", PNG.to_vec()).unwrap();
     let text = held.remove_chip(&format!("see {chip} now"), &chip);
     assert_eq!(text, "see now");
@@ -172,7 +172,7 @@ fn removing_a_chip_removes_its_attachment_and_its_words() {
 
 #[test]
 fn only_a_held_chip_is_coloured() {
-    let mut held = Held::default();
+    let mut held = ComposerHeld::default();
     let chip = held.attach_image("a.png", PNG.to_vec()).unwrap();
     let text = format!("{chip} [Image #9]");
     let looks = held.looks(&text);
@@ -186,7 +186,7 @@ fn only_a_held_chip_is_coloured() {
 
 #[test]
 fn history_walks_back_and_forth_and_ends_on_an_empty_composer() {
-    let mut held = Held::default();
+    let mut held = ComposerHeld::default();
     assert_eq!(held.older(), None, "nothing sent yet");
     assert_eq!(held.newer(), None, "not browsing");
     held.submit("first").unwrap();
@@ -202,7 +202,7 @@ fn history_walks_back_and_forth_and_ends_on_an_empty_composer() {
 
 #[test]
 fn a_message_sent_twice_in_a_row_is_kept_once() {
-    let mut held = Held::default();
+    let mut held = ComposerHeld::default();
     held.submit("first").unwrap();
     held.submit("again").unwrap();
     held.submit("again").unwrap();
@@ -216,7 +216,7 @@ fn a_message_sent_twice_in_a_row_is_kept_once() {
 
 #[test]
 fn keep_sent_records_once() {
-    let mut held = Held::default();
+    let mut held = ComposerHeld::default();
     let typed = held.submit("typed").unwrap();
     held.submit("after").unwrap();
     held.keep_sent(&typed);
@@ -235,7 +235,7 @@ fn keep_sent_records_once() {
 
 #[test]
 fn the_history_keeps_the_last_2000() {
-    let mut held = Held::default();
+    let mut held = ComposerHeld::default();
     for sent in 0..2_001 {
         held.submit(&format!("message {sent}")).unwrap();
     }
@@ -255,7 +255,7 @@ fn the_history_keeps_the_last_2000() {
 
 #[test]
 fn history_brings_the_images_back_under_their_chips() {
-    let mut held = Held::default();
+    let mut held = ComposerHeld::default();
     let chip = held.attach_image("a.png", PNG.to_vec()).unwrap();
     let sent = held.submit(&format!("look {chip}")).unwrap();
     assert!(held.images_in(&sent.shown).is_empty());
@@ -270,7 +270,7 @@ fn history_brings_the_images_back_under_their_chips() {
 /// send with the same words had.
 #[test]
 fn an_entry_brings_back_the_images_sent_under_its_exact_text() {
-    let mut held = Held::default();
+    let mut held = ComposerHeld::default();
     let chip = held.attach_image("a.png", PNG.to_vec()).unwrap();
     let first = held.submit(&format!("look {chip}")).unwrap();
     held.submit("between").unwrap();
@@ -283,7 +283,7 @@ fn an_entry_brings_back_the_images_sent_under_its_exact_text() {
 
 #[test]
 fn nothing_blank_is_sent() {
-    let mut held = Held::default();
+    let mut held = ComposerHeld::default();
     assert!(held.submit("  \n ").is_none());
 }
 
@@ -297,7 +297,7 @@ fn a_known_command_is_the_verb_and_a_path_is_not() {
 
 #[test]
 fn something_that_is_not_an_image_is_refused_in_words() {
-    let mut held = Held::default();
+    let mut held = ComposerHeld::default();
     let error = held
         .attach_image("x.png", b"plain text".to_vec())
         .unwrap_err();
@@ -316,7 +316,7 @@ fn a_file_is_read_when_its_name_and_size_say_image() {
     let dir = tempfile::tempdir().unwrap();
     let png = dir.path().join("shot.png");
     std::fs::write(&png, PNG).unwrap();
-    let mut held = Held::default();
+    let mut held = ComposerHeld::default();
     assert_eq!(held.attach_image_file(&png).unwrap(), "[Image #1]");
     assert_eq!(held.images_in("[Image #1]")[0].name, "shot.png");
     let text = dir.path().join("notes.txt");

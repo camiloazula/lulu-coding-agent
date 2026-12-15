@@ -8,7 +8,7 @@ use std::f32::consts::TAU;
 use super::motion::{
     bump, c01, cos_d, k, kb, kf, ki, kl, ko, lerp, seg, sin_d, ss, wave, wave1, Ease,
 };
-use super::rig::{put, rig, Body, Layer, Limb, Move, Paint, Reach, Rigged, Whole};
+use super::rig::{put, rig, Body, Limb, Move, Paint, Reach, RigLayer, Rigged, Whole};
 use super::shape::{Seg, Shape};
 use super::{Scene, Tool};
 
@@ -52,7 +52,7 @@ const fn whole(x: f32, y: f32, r: f32) -> Whole {
 
 /// The layers of `scene` at `p`.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn draw(scene: Scene, p: f32) -> Vec<Layer> {
+pub(super) fn draw(scene: Scene, p: f32) -> Vec<RigLayer> {
     match scene {
         Scene::Reading => reading(p),
         Scene::Thinking => thinking(p),
@@ -66,11 +66,11 @@ pub(super) fn draw(scene: Scene, p: f32) -> Vec<Layer> {
 }
 
 /// A prop with no pivot, moved by `by`.
-fn prop(name: &'static str, shapes: &'static [Shape], paint: Paint, by: Move) -> Option<Layer> {
+fn prop(name: &'static str, shapes: &'static [Shape], paint: Paint, by: Move) -> Option<RigLayer> {
     put(name, shapes, paint, [0., 0.], by, None)
 }
 
-fn start(body: &Body) -> (Rigged, Vec<Layer>) {
+fn start(body: &Body) -> (Rigged, Vec<RigLayer>) {
     let rigged = rig(body);
     let layers = rigged.layers.clone();
     (rigged, layers)
@@ -93,7 +93,7 @@ static RULES: [Shape; 6] = [
 ];
 
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn reading(p: f32) -> Vec<Layer> {
+fn reading(p: f32) -> Vec<RigLayer> {
     let lx = kf(
         p,
         &[
@@ -198,7 +198,7 @@ static RAYS: [Shape; 1] = [Shape::Stroke(
 )];
 
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn thinking(p: f32) -> Vec<Layer> {
+fn thinking(p: f32) -> Vec<RigLayer> {
     let pop = |a: f32| {
         kf(
             p,
@@ -305,7 +305,7 @@ static PENCIL: [Shape; 1] = [Shape::Blob(&[
 const INK_NAMES: [&str; 3] = ["ink:1", "ink:2", "ink:3"];
 
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn writing(p: f32) -> Vec<Layer> {
+fn writing(p: f32) -> Vec<RigLayer> {
     let lines = [(0.02, 0.24), (0.30, 0.52), (0.58, 0.80)];
     let tx = kf(
         p,
@@ -494,7 +494,7 @@ fn tool_shapes(tool: Tool) -> &'static [Shape] {
 
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn calling(p: f32, tool: Tool) -> Vec<Layer> {
+fn calling(p: f32, tool: Tool) -> Vec<RigLayer> {
     let lean = kf(
         p,
         &[
@@ -671,7 +671,7 @@ const SPARK_NAMES: [&str; 3] = ["spark:1", "spark:2", "spark:3"];
 )]
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn running(p: f32) -> Vec<Layer> {
+fn running(p: f32) -> Vec<RigLayer> {
     // Two hits a loop.
     let n = usize::from(p >= 0.5);
     let u = (p * 2.) % 1.;
@@ -814,7 +814,7 @@ static PUFF_RIGHT: [Shape; 3] = [disc(0., 0., 18.), disc(22., 6., 13.), disc(8.,
 
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn compacting(p: f32) -> Vec<Layer> {
+fn compacting(p: f32) -> Vec<RigLayer> {
     let drop = kf(p, &[k(0., -520.), ki(0.14, 0.), k(1., 0.)]);
     let land = if p < 0.3 { bump(p, 0.14, 0.26) } else { 0. };
     let press = kf(
@@ -963,7 +963,7 @@ static BOBBER: [Shape; 3] = [
 ];
 
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn hook(p: f32) -> Vec<Layer> {
+fn hook(p: f32) -> Vec<RigLayer> {
     let nib = bump(p, 0.60, 0.66) + 0.7 * bump(p, 0.68, 0.74);
     let perk = bump(p, 0.6, 0.86);
     let th = 28. + 1.2 * wave1(p) + 5. * nib;
@@ -1010,7 +1010,7 @@ fn hook(p: f32) -> Vec<Layer> {
 // --- Working -------------------------------------------------------------
 
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn working(p: f32) -> Vec<Layer> {
+fn working(p: f32) -> Vec<RigLayer> {
     let s = wave1(p);
     let b = s.abs();
     let follow = 6. * wave(p, 2., -0.12);

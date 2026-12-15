@@ -428,7 +428,7 @@ places and draws them (`views/trace/`).
   It goes once the plane follows, and is never there while no turn runs.
 - **Zoom in three steps.** Zoom snaps between Near, Mid and Far, with no glide
   and nothing drawn on a frame of its own; each step is a set of sizes
-  (`geometry::Metrics::at`, every one from the type and space scales, so each
+  (`geometry::TraceMetrics::at`, every one from the type and space scales, so each
   step grows with the text) and a design of the node. **Near** is the card
   above. At **Mid** a node is a chip one control high (28 px at the default
   text size), nine of the chrome's letters wide: its kind's tile and its type's

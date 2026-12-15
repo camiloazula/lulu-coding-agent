@@ -31,7 +31,7 @@ use gpui_kit::{
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
-use super::kit::{self, Kind, Tone};
+use super::kit::{self, ButtonPurpose, Tone};
 use super::SettingsSheet;
 use crate::theme::{TextRole, Type as _};
 
@@ -211,7 +211,7 @@ impl SettingsSheet {
             kit::button(
                 (ElementId::from("server-key-forget"), id.clone()),
                 "Forget",
-                Kind::Plain,
+                ButtonPurpose::Plain,
                 t,
                 cx.listener(move |settings, _, _, cx| settings.forget_server_key(&forget, cx)),
             )
@@ -294,7 +294,7 @@ impl SettingsSheet {
                 kit::button(
                     (ElementId::from("server-key-use"), id.clone()),
                     &label,
-                    Kind::Plain,
+                    ButtonPurpose::Plain,
                     t,
                     cx.listener(move |settings, _, _, cx| {
                         settings.use_server_key(&row_id, allow, cx);

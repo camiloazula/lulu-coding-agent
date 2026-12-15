@@ -1,8 +1,8 @@
 //! The Appearance page's boards: the theme menu, a preset, the largest size, the picker.
 
 use super::{
-    centre_of, click, frame, golden, open, picked, save, set_size, theme, HeadlessAppContext, Hex,
-    Look, Path, ThemePreset,
+    centre_of, click, frame, golden, open, picked, save, set_size, theme, AppearanceLook,
+    HeadlessAppContext, Hex, Path, ThemePreset,
 };
 
 /// The page on Lulu, with the Theme menu open: the four presets, each with
@@ -37,7 +37,7 @@ pub(crate) fn preset_board(
     if !dark {
         cx.update(|cx| theme::set_dark(false, None, cx));
     }
-    let mut look = Look::of(preset);
+    let mut look = AppearanceLook::of(preset);
     if preset == ThemePreset::TokyoNight {
         let typed = Hex::read("#3D59A1").unwrap();
         look = look
@@ -81,7 +81,7 @@ pub(crate) fn picker_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         cx.update(|cx| theme::set_dark(false, None, cx));
     }
     let typed = Hex::read("#3D59A1").unwrap();
-    let look = Look::of(ThemePreset::TokyoNight)
+    let look = AppearanceLook::of(ThemePreset::TokyoNight)
         .with_accent(true, Some(typed))
         .with_accent(false, Some(typed));
     cx.update(|cx| theme::apply(look, None, cx));

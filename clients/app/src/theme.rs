@@ -5,7 +5,7 @@
 //! This is the one place a colour is named (this file and the `theme/`
 //! folder): every view takes its colours from [`tokens`], and a test fails
 //! when another module makes one. [`presets`] holds the colour sets,
-//! [`derive`] the measures of contrast they are held to, and [`Look`] is
+//! [`derive`] the measures of contrast they are held to, and [`AppearanceLook`] is
 //! what Settings › Appearance chooses among them.
 
 pub mod brand;
@@ -359,7 +359,7 @@ impl Tokens {
     }
 
     /// The set a preset's `palette` gives in one mode, at the default text
-    /// size ([`Look`] sets the size it holds), with the tints every
+    /// size ([`AppearanceLook`] sets the size it holds), with the tints every
     /// preset has by the same rule (§4): `raised` is white 8% (dark) or black
     /// 6%, `accent_soft` the accent at 16% or 12%, the diff and sign tints
     /// `ok` and `err` at 12% and 32% or 10% and 28%, the scrim black 35% or
@@ -1140,7 +1140,7 @@ impl Font {
 /// adjustments to its colours in each mode, the window's face and how large
 /// its text is. It is only ever built valid, and kept as a global; [`apply`] puts a new one in force.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Look {
+pub struct AppearanceLook {
     preset: ThemePreset,
     font: Font,
     /// A family the config names that was not installed at start: Inter is
@@ -1154,7 +1154,7 @@ pub struct Look {
     light: Adjust,
 }
 
-impl Global for Look {}
+impl Global for AppearanceLook {}
 
 /// A colour of a look as the page shows it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1168,7 +1168,7 @@ pub struct Shown {
 
 /// The three colours a person adjusts, as the mode on show draws them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Drawn {
+pub struct DrawnColours {
     /// The accent.
     pub accent: Shown,
     /// The background; used as given, never stepped.
@@ -1177,7 +1177,7 @@ pub struct Drawn {
     pub foreground: Shown,
 }
 
-impl Look {
+impl AppearanceLook {
     /// `preset`'s own colours in Inter at the default text size: a start
     /// over, nothing adjusted.
     #[must_use]
@@ -1330,14 +1330,14 @@ impl Look {
     /// The three adjustable colours as one mode draws them, and whether each
     /// was stepped from what the person gave.
     #[must_use]
-    pub fn drawn(&self, dark: bool) -> Drawn {
+    pub fn drawn(&self, dark: bool) -> DrawnColours {
         let palette = self.palette(dark);
         let adjust = self.adjustment(dark);
         let shown = |given: Option<Hex>, drawn: Hex| Shown {
             colour: drawn,
             stepped: given.is_some_and(|given| given != drawn),
         };
-        Drawn {
+        DrawnColours {
             accent: shown(adjust.accent, palette.accent),
             background: shown(None, palette.bg),
             foreground: shown(adjust.foreground, palette.text),
@@ -1444,8 +1444,8 @@ impl Look {
 }
 
 /// The look in force.
-pub fn look(cx: &App) -> &Look {
-    cx.global::<Look>()
+pub fn look(cx: &App) -> &AppearanceLook {
+    cx.global::<AppearanceLook>()
 }
 
 /// Whether the family `name` is installed, or embedded, on this machine.
@@ -1492,12 +1492,12 @@ pub fn install(cx: &mut App) {
     {
         tracing::warn!("the embedded fonts were not registered: {e}");
     }
-    cx.set_global(Look::default());
+    cx.set_global(AppearanceLook::default());
     set_dark(true, None, cx);
 }
 
 /// Put `look` in force, in the mode on show, in every window.
-pub fn apply(look: Look, window: Option<&mut Window>, cx: &mut App) {
+pub fn apply(look: AppearanceLook, window: Option<&mut Window>, cx: &mut App) {
     cx.set_global(look);
     set_dark(tokens(cx).dark, window, cx);
 }
@@ -1505,9 +1505,9 @@ pub fn apply(look: Look, window: Option<&mut Window>, cx: &mut App) {
 /// The theme the person chose (`ui.theme`), kept so that a change of the
 /// system's appearance knows whether to follow it.
 #[derive(Debug, Clone, Copy)]
-struct Chosen(ThemeChoice);
+struct ChosenTheme(ThemeChoice);
 
-impl Global for Chosen {}
+impl Global for ChosenTheme {}
 
 /// Whether the system is in its dark appearance.
 #[must_use]
@@ -1533,7 +1533,7 @@ pub fn dark_for(choice: ThemeChoice, system_dark: bool) -> bool {
 /// is made.
 #[must_use]
 pub fn chosen(cx: &App) -> ThemeChoice {
-    cx.try_global::<Chosen>()
+    cx.try_global::<ChosenTheme>()
         .map_or(ThemeChoice::Auto, |chosen| chosen.0)
 }
 
@@ -1545,7 +1545,7 @@ pub fn choose(
     window: Option<&mut Window>,
     cx: &mut App,
 ) {
-    cx.set_global(Chosen(choice));
+    cx.set_global(ChosenTheme(choice));
     set_dark(dark_for(choice, system_is_dark(appearance)), window, cx);
 }
 
@@ -1577,7 +1577,7 @@ pub fn watch_system(window: &mut Window) {
 }
 
 /// gpui-kit's theme for the look in one mode, named for the preset.
-fn config_of(look: &Look, dark: bool) -> Result<Rc<ThemeConfig>, serde_json::Error> {
+fn config_of(look: &AppearanceLook, dark: bool) -> Result<Rc<ThemeConfig>, serde_json::Error> {
     let name = format!(
         "{} {}",
         presets::name(look.preset),

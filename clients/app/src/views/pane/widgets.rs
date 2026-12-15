@@ -22,7 +22,7 @@ const TOOL_ICON: f32 = 16.;
 /// How a button reads: the primary one is `accent`, the dangerous one
 /// colours its words `err`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Look {
+pub(super) enum ButtonLook {
     Plain,
     Primary,
     Danger,
@@ -33,7 +33,7 @@ pub(super) enum Look {
 pub(super) fn button(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
-    look: Look,
+    look: ButtonLook,
     enabled: bool,
     t: &Tokens,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -41,9 +41,9 @@ pub(super) fn button(
     let label: SharedString = label.into();
     let t = *t;
     let (fill, border, words) = match look {
-        Look::Primary => (t.accent, t.accent, t.bg),
-        Look::Danger => (t.surface, t.line, t.err),
-        Look::Plain => (t.surface, t.line, t.text),
+        ButtonLook::Primary => (t.accent, t.accent, t.bg),
+        ButtonLook::Danger => (t.surface, t.line, t.err),
+        ButtonLook::Plain => (t.surface, t.line, t.text),
     };
     h_flex()
         .id(id)
@@ -65,7 +65,7 @@ pub(super) fn button(
                 .cursor_pointer()
                 // The primary button keeps its fill: `raised` is a tint of
                 // white or black and would grey it.
-                .when(look != Look::Primary, |button| {
+                .when(look != ButtonLook::Primary, |button| {
                     button.hover(move |button| button.bg(t.raised))
                 })
                 .on_click(on_click)

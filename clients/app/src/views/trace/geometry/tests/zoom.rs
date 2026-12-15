@@ -20,13 +20,13 @@ fn column(n: u64, rows: usize) -> TraceTurn {
 /// card and holds its four lanes.
 #[test]
 fn each_step_follows_the_text_size() {
-    let default = Metrics::at(Zoom::Mid, TextSize::DEFAULT);
+    let default = TraceMetrics::at(Zoom::Mid, TextSize::DEFAULT);
     assert_eq!(default.node_h, 28.);
     for size in [TextSize::MIN, TextSize::DEFAULT, TextSize::MAX] {
         let (near, mid, far) = (
-            Metrics::at(Zoom::Near, size),
-            Metrics::at(Zoom::Mid, size),
-            Metrics::at(Zoom::Far, size),
+            TraceMetrics::at(Zoom::Near, size),
+            TraceMetrics::at(Zoom::Mid, size),
+            TraceMetrics::at(Zoom::Far, size),
         );
         assert_eq!(
             (near.zoom, mid.zoom, far.zoom),
@@ -41,14 +41,14 @@ fn each_step_follows_the_text_size() {
         assert!(far.frame_top + 4. * far.lane_h + 3. * far.lane_gap < far.far_h);
     }
     let (small, large) = (
-        Metrics::at(Zoom::Far, TextSize::MIN),
-        Metrics::at(Zoom::Far, TextSize::MAX),
+        TraceMetrics::at(Zoom::Far, TextSize::MIN),
+        TraceMetrics::at(Zoom::Far, TextSize::MAX),
     );
     assert!(small.far_w < large.far_w && small.far_h < large.far_h);
     assert!(small.rail_w < large.rail_w);
     let (small, large) = (
-        Metrics::at(Zoom::Mid, TextSize::MIN),
-        Metrics::at(Zoom::Mid, TextSize::MAX),
+        TraceMetrics::at(Zoom::Mid, TextSize::MIN),
+        TraceMetrics::at(Zoom::Mid, TextSize::MAX),
     );
     assert!(small.node_w < large.node_w && small.node_h < large.node_h);
 }
@@ -59,9 +59,9 @@ fn each_step_follows_the_text_size() {
 fn a_turn_at_far_is_one_block_and_at_mid_a_short_one() {
     let trace = of(vec![column(1, 12), column(2, 3)]);
     let size = TextSize::DEFAULT;
-    let near = lay_out(&trace, &Metrics::at(Zoom::Near, size));
-    let mid = lay_out(&trace, &Metrics::at(Zoom::Mid, size));
-    let far_m = Metrics::at(Zoom::Far, size);
+    let near = lay_out(&trace, &TraceMetrics::at(Zoom::Near, size));
+    let mid = lay_out(&trace, &TraceMetrics::at(Zoom::Mid, size));
+    let far_m = TraceMetrics::at(Zoom::Far, size);
     let far = lay_out(&trace, &far_m);
     assert!(mid.frames[0].rect.h < near.frames[0].rect.h / 2.);
     assert_eq!(mid.nodes.len(), near.nodes.len(), "every node a chip");
@@ -141,7 +141,7 @@ fn a_step_of_zoom_keeps_the_turn_at_the_middle() {
     let trace = of((1..=6).map(|n| column(n, 5)).collect());
     let size = TextSize::DEFAULT;
     let view = Viewport { w: 1_000., h: 700. };
-    let near = lay_out(&trace, &Metrics::at(Zoom::Near, size));
+    let near = lay_out(&trace, &TraceMetrics::at(Zoom::Near, size));
     let third = near.frames[2].rect;
     // The view's middle 40 % of the way down the third turn.
     let pan = Pan {
@@ -152,7 +152,7 @@ fn a_step_of_zoom_keeps_the_turn_at_the_middle() {
     assert_eq!(anchor.turn, 2);
     assert!((anchor.share - 0.4).abs() < 0.01);
     for zoom in [Zoom::Mid, Zoom::Far] {
-        let other = lay_out(&trace, &Metrics::at(zoom, size));
+        let other = lay_out(&trace, &TraceMetrics::at(zoom, size));
         let kept = anchored(&other, anchor).unwrap();
         let frame = other.frames[2].rect;
         let at = frame.y + 0.4 * frame.h + kept.y;
@@ -163,7 +163,7 @@ fn a_step_of_zoom_keeps_the_turn_at_the_middle() {
     // About a point near the top: that point's turn stays under it.
     let at_y = 80.;
     let anchor = anchor_at(&near, pan, at_y).unwrap();
-    let mid = lay_out(&trace, &Metrics::at(Zoom::Mid, size));
+    let mid = lay_out(&trace, &TraceMetrics::at(Zoom::Mid, size));
     let kept = anchored(&mid, anchor).unwrap();
     assert_eq!(anchor_at(&mid, kept, at_y).unwrap().turn, anchor.turn);
 }
@@ -193,7 +193,7 @@ fn a_rect_is_kept_in_view_each_way() {
 #[test]
 fn fit_takes_near_when_the_turn_fits_else_mid() {
     let size = TextSize::DEFAULT;
-    let near_m = Metrics::at(Zoom::Near, size);
+    let near_m = TraceMetrics::at(Zoom::Near, size);
     let view = Viewport { w: 1_200., h: 800. };
     let room = fit_room(view, &near_m);
     assert!(room.w <= view.w - 2. * near_m.rail_w && room.h < view.h);

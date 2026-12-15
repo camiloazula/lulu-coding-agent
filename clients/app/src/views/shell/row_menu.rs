@@ -231,7 +231,7 @@ pub(in crate::views) struct Chip {
 pub(in crate::views) const SWITCH_AFTER_FIRST: &str = "only before the first message";
 
 /// The menu while it is open.
-pub(super) struct Menu {
+pub(super) struct RowMenu {
     pub(super) target: Target,
     /// The row key it hangs from (see [`row_key`]): which of a session's rows
     /// the menu is for, when it is drawn more than once (Needs you, Pinned).
@@ -343,7 +343,7 @@ pub(super) fn menu_height(target: &Target, size: TextSize) -> f32 {
 /// while it is.
 #[derive(Default)]
 pub struct RowMenus {
-    menu: Option<Menu>,
+    menu: Option<RowMenu>,
     keys: Option<Subscription>,
 }
 
@@ -355,7 +355,7 @@ impl RowMenus {
     }
 
     /// The menu that is open.
-    pub(super) fn menu(&self) -> Option<&Menu> {
+    pub(super) fn menu(&self) -> Option<&RowMenu> {
         self.menu.as_ref()
     }
 
@@ -426,7 +426,7 @@ impl RowMenus {
     }
 
     /// `menu` is open, its keys heard by `keys`.
-    pub(super) fn put_up(&mut self, menu: Menu, keys: Subscription) {
+    pub(super) fn put_up(&mut self, menu: RowMenu, keys: Subscription) {
         self.keys = Some(keys);
         self.menu = Some(menu);
     }

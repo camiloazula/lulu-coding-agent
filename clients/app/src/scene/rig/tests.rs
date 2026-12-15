@@ -7,7 +7,7 @@ fn close(a: [f32; 2], b: [f32; 2]) -> bool {
     (a[0] - b[0]).abs() < 0.01 && (a[1] - b[1]).abs() < 0.01
 }
 
-fn layer<'a>(rigged: &'a Rigged, name: &str) -> Option<&'a Layer> {
+fn layer<'a>(rigged: &'a Rigged, name: &str) -> Option<&'a RigLayer> {
     rigged.layers.iter().find(|layer| layer.name == name)
 }
 

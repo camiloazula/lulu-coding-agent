@@ -17,7 +17,7 @@ use gpui_kit::{
 };
 
 use super::actions::Queued;
-use super::widgets::{button, tool, Look};
+use super::widgets::{button, tool, ButtonLook};
 use super::{Asking, Compared};
 use crate::icons::{Chrome, Glyph};
 use crate::review::ChangeRow;
@@ -409,7 +409,7 @@ fn question(ws: &SessionView, t: &Tokens, cx: &mut Context<SessionView>) -> Opti
                     .child(button(
                         "revert-confirm",
                         confirm,
-                        Look::Danger,
+                        ButtonLook::Danger,
                         true,
                         &t,
                         cx.listener(|ws, _, _, cx| ws.revert_asked(cx)),
@@ -417,7 +417,7 @@ fn question(ws: &SessionView, t: &Tokens, cx: &mut Context<SessionView>) -> Opti
                     .child(button(
                         "revert-cancel",
                         "Cancel",
-                        Look::Plain,
+                        ButtonLook::Plain,
                         true,
                         &t,
                         cx.listener(|ws, _, _, cx| {

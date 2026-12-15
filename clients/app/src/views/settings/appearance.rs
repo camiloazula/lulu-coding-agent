@@ -3,7 +3,7 @@
 //! and foreground as `#rrggbb` boxes for the mode on show, and the window's
 //! font and text size. The mode is `ui.theme`, which the terminal reads too; the rest is
 //! `app.appearance`, the user's own (a project's config cannot set it). Every
-//! change is one [`Look`] put in force (`theme::apply`) and saved, through
+//! change is one [`AppearanceLook`] put in force (`theme::apply`) and saved, through
 //! [`SettingsSheet::set_look`].
 
 use std::cell::Cell;
@@ -28,7 +28,7 @@ use crate::keymap::TextStep;
 use crate::sections::Section;
 use crate::settings::Saver;
 use crate::theme::presets::{self, Swatch};
-use crate::theme::{self, Colour, Font, Hex, Look, Refusal, TextSize, Tokens, Type as _};
+use crate::theme::{self, AppearanceLook, Colour, Font, Hex, Refusal, TextSize, Tokens, Type as _};
 
 /// The page's group heading.
 pub(super) const VISUAL_STYLE: &str = "Visual style";
@@ -121,7 +121,7 @@ impl Which {
 
     /// The text this colour's box shows in one mode: what the person gave, or
     /// the preset's own colour.
-    pub(super) fn shown(self, look: &Look, dark: bool) -> String {
+    pub(super) fn shown(self, look: &AppearanceLook, dark: bool) -> String {
         let own = presets::palette(look.preset(), dark);
         let adjust = look.adjustment(dark);
         match self {
@@ -134,7 +134,12 @@ impl Which {
 
     /// `look` with `taken` (`None` clears it) as this colour in `dark`'s mode:
     /// a background that mode cannot serve is refused.
-    pub(super) fn put(self, look: Look, dark: bool, taken: Option<Hex>) -> Result<Look, Refusal> {
+    pub(super) fn put(
+        self,
+        look: AppearanceLook,
+        dark: bool,
+        taken: Option<Hex>,
+    ) -> Result<AppearanceLook, Refusal> {
         match self {
             Self::Accent => Ok(look.with_accent(dark, taken)),
             Self::Foreground => Ok(look.with_foreground(dark, taken)),
@@ -501,7 +506,7 @@ impl SettingsSheet {
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn preset_select(
         &mut self,
-        look: &Look,
+        look: &AppearanceLook,
         t: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -549,7 +554,7 @@ impl SettingsSheet {
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn accent_select(
         &mut self,
-        look: &Look,
+        look: &AppearanceLook,
         t: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -625,7 +630,7 @@ impl SettingsSheet {
     /// read the first time.
     fn font_select(
         &mut self,
-        look: &Look,
+        look: &AppearanceLook,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<SelectState<Fonts>> {
@@ -679,7 +684,7 @@ impl SettingsSheet {
     /// the selected item follows the look at every draw.
     fn size_select(
         &mut self,
-        look: &Look,
+        look: &AppearanceLook,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<SelectState<Sizes>> {
@@ -979,7 +984,7 @@ impl SettingsSheet {
     /// look holds.
     fn set_look(
         &mut self,
-        look: Look,
+        look: AppearanceLook,
         message: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -992,7 +997,7 @@ impl SettingsSheet {
     /// size): a `Custom` accent being edited stays what the select shows.
     fn keep_look(
         &mut self,
-        look: Look,
+        look: AppearanceLook,
         message: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -1150,7 +1155,8 @@ impl SettingsSheet {
             return self.say(Tone::Err, "The clipboard holds no text.", cx);
         };
         let current = theme::look(cx).clone();
-        let taken = Look::from_share(&text, &current, |name| theme::font_installed(name, cx));
+        let taken =
+            AppearanceLook::from_share(&text, &current, |name| theme::font_installed(name, cx));
         match taken {
             Ok((look, missing)) => {
                 let mut message = format!("Theme imported: {}.", presets::name(look.preset()));
@@ -1177,7 +1183,12 @@ impl SettingsSheet {
 /// Put `look` in force and hand it to `saver` as `app.appearance`, to be
 /// written by [`Saver::flush`]: what a choice on this page and a text-size key
 /// pressed anywhere in the window both do.
-pub(in crate::views) fn put_in_force(look: Look, saver: &Saver, window: &mut Window, cx: &mut App) {
+pub(in crate::views) fn put_in_force(
+    look: AppearanceLook,
+    saver: &Saver,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let settings = look.settings();
     saver.change(move |cfg| cfg.app.appearance.clone_from(&settings));
     theme::apply(look, Some(window), cx);
@@ -1187,19 +1198,19 @@ pub(in crate::views) fn put_in_force(look: Look, saver: &Saver, window: &mut Win
 /// Put `look` in force in every window without saving it: what a colour being
 /// picked shows while the pointer is still down. The pick is saved when it is
 /// let go ([`SettingsSheet::commit_pick`]).
-pub(in crate::views) fn preview_look(look: Look, window: &mut Window, cx: &mut App) {
+pub(in crate::views) fn preview_look(look: AppearanceLook, window: &mut Window, cx: &mut App) {
     theme::apply(look, Some(window), cx);
     cx.refresh_windows();
 }
 
 /// The look in force after `step`, or `None` when the step goes nowhere (an
 /// end of the range, Reset at the default).
-pub(in crate::views) fn stepped(look: &Look, step: TextStep) -> Option<Look> {
+pub(in crate::views) fn stepped(look: &AppearanceLook, step: TextStep) -> Option<AppearanceLook> {
     Some(look.clone().with_size(step.from(look.size())?))
 }
 
 /// The named accent of the preset the look draws in both modes, or `Custom`.
-fn named_accent(look: &Look) -> Accented {
+fn named_accent(look: &AppearanceLook) -> Accented {
     let own = |dark: bool| presets::palette(look.preset(), dark).accent;
     let held = |dark: bool| look.adjustment(dark).accent.unwrap_or_else(|| own(dark));
     presets::accents(look.preset())
@@ -1215,7 +1226,7 @@ mod tests {
     #[test]
     fn the_preset_accent_is_the_named_one_and_a_typed_one_is_custom() {
         for preset in ThemePreset::ALL {
-            let look = Look::of(preset);
+            let look = AppearanceLook::of(preset);
             assert_eq!(named_accent(&look), Accented::Named(0), "{preset:?}");
             for (at, accent) in presets::accents(preset).iter().enumerate() {
                 assert_eq!(
@@ -1232,7 +1243,7 @@ mod tests {
 
     #[test]
     fn a_box_shows_what_was_given_or_the_presets_own_colour() {
-        let look = Look::of(ThemePreset::TokyoNight);
+        let look = AppearanceLook::of(ThemePreset::TokyoNight);
         assert_eq!(Which::Accent.shown(&look, true), "#7aa2f7");
         assert_eq!(Which::Background.shown(&look, true), "#1a1b26");
         assert_eq!(Which::Foreground.shown(&look, false), "#343b58");

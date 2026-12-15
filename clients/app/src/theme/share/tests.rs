@@ -10,13 +10,14 @@ fn installed(name: &str) -> bool {
 }
 
 /// `look` copied and imported again.
-fn round(look: &Look) -> (Look, Option<String>) {
-    Look::from_share(&look.share(), &Look::default(), installed).expect("the line imports")
+fn round(look: &AppearanceLook) -> (AppearanceLook, Option<String>) {
+    AppearanceLook::from_share(&look.share(), &AppearanceLook::default(), installed)
+        .expect("the line imports")
 }
 
-fn adjusted(preset: ThemePreset) -> Look {
+fn adjusted(preset: ThemePreset) -> AppearanceLook {
     let hex = |text: &str| Hex::read(text).expect("a colour");
-    Look::of(preset)
+    AppearanceLook::of(preset)
         .with_font(Font::Family("Avenir Next".into()))
         .with_accent(true, Some(hex("#3d59a1")))
         .with_background(true, Some(hex("#0b0c10")))
@@ -26,7 +27,8 @@ fn adjusted(preset: ThemePreset) -> Look {
 
 /// A good line's JSON, which a test breaks one part of.
 fn good() -> Value {
-    serde_json::from_str(&Look::of(ThemePreset::TokyoNight).share()[PREFIX.len()..]).expect("JSON")
+    serde_json::from_str(&AppearanceLook::of(ThemePreset::TokyoNight).share()[PREFIX.len()..])
+        .expect("JSON")
 }
 
 fn line(json: &Value) -> String {
@@ -35,8 +37,11 @@ fn line(json: &Value) -> String {
 
 #[test]
 fn a_theme_survives_copy_and_import() {
-    let mut looks = vec![Look::default(), Look::default().with_font(Font::System)];
-    looks.extend(ThemePreset::ALL.map(Look::of));
+    let mut looks = vec![
+        AppearanceLook::default(),
+        AppearanceLook::default().with_font(Font::System),
+    ];
+    looks.extend(ThemePreset::ALL.map(AppearanceLook::of));
     looks.extend(ThemePreset::ALL.map(adjusted));
     for look in looks {
         assert_eq!(round(&look), (look.clone(), None), "{}", look.share());
@@ -47,7 +52,7 @@ fn a_theme_survives_copy_and_import() {
 /// font only when it is not Inter, in this order.
 #[test]
 fn the_line_is_the_one_the_design_writes() {
-    let look = Look::of(ThemePreset::TokyoNight)
+    let look = AppearanceLook::of(ThemePreset::TokyoNight)
         .with_font(Font::System)
         .with_accent(true, Hex::read("#3d59a1").ok());
     assert_eq!(
@@ -56,8 +61,8 @@ fn the_line_is_the_one_the_design_writes() {
          \"dark\":{\"accent\":\"#3d59a1\",\"background\":\"#1a1b26\",\"foreground\":\"#c0caf5\"},\
          \"light\":{\"accent\":\"#2959aa\",\"background\":\"#e6e7ed\",\"foreground\":\"#343b58\"}}"
     );
-    assert!(!Look::default().share().contains("font"));
-    assert!(Look::default().share().len() < MAX_BYTES / 4);
+    assert!(!AppearanceLook::default().share().contains("font"));
+    assert!(AppearanceLook::default().share().len() < MAX_BYTES / 4);
 }
 
 /// The text size is the window's, not the theme's: a line never carries
@@ -65,18 +70,19 @@ fn the_line_is_the_one_the_design_writes() {
 #[test]
 fn a_line_never_carries_the_size_and_an_import_keeps_the_one_in_force() {
     let large = TextSize::new(17).expect("in range");
-    for look in [Look::default(), adjusted(ThemePreset::Flexoki)] {
+    for look in [AppearanceLook::default(), adjusted(ThemePreset::Flexoki)] {
         let share = look.clone().with_size(large).share();
         assert_eq!(share, look.share(), "the size is not in the line");
         assert!(!share.contains("size"), "{share}");
     }
     let share = adjusted(ThemePreset::Flexoki).share();
-    let current = Look::default().with_size(large);
-    let (look, missing) = Look::from_share(&share, &current, installed).expect("imports");
+    let current = AppearanceLook::default().with_size(large);
+    let (look, missing) = AppearanceLook::from_share(&share, &current, installed).expect("imports");
     assert_eq!((look.size(), missing), (large, None), "the size stays");
     assert_eq!(look.preset(), ThemePreset::Flexoki, "the colours are taken");
     // An import over a default size leaves it default.
-    let (look, _) = Look::from_share(&share, &Look::default(), installed).expect("imports");
+    let (look, _) =
+        AppearanceLook::from_share(&share, &AppearanceLook::default(), installed).expect("imports");
     assert_eq!(look.size(), TextSize::DEFAULT);
 }
 
@@ -85,7 +91,8 @@ fn whitespace_round_a_line_is_fine() {
     let share = adjusted(ThemePreset::Flexoki).share();
     for padded in [format!("  {share}\n"), format!("\n\t{share}  \r\n")] {
         assert_eq!(
-            Look::from_share(&padded, &Look::default(), installed).map(|(look, _)| look),
+            AppearanceLook::from_share(&padded, &AppearanceLook::default(), installed)
+                .map(|(look, _)| look),
             Ok(adjusted(ThemePreset::Flexoki))
         );
     }
@@ -261,7 +268,7 @@ fn a_bad_line_changes_nothing() {
     ]);
     for (what, text, refusal) in cases {
         assert_eq!(
-            Look::from_share(&text, &Look::default(), installed),
+            AppearanceLook::from_share(&text, &AppearanceLook::default(), installed),
             Err(refusal),
             "{what}"
         );
@@ -276,9 +283,11 @@ fn a_bad_line_changes_nothing() {
         )
     };
     assert_eq!(pad(MAX_BYTES).len(), MAX_BYTES);
-    assert!(Look::from_share(&pad(MAX_BYTES), &Look::default(), installed).is_ok());
+    assert!(
+        AppearanceLook::from_share(&pad(MAX_BYTES), &AppearanceLook::default(), installed).is_ok()
+    );
     assert_eq!(
-        Look::from_share(&pad(MAX_BYTES + 1), &Look::default(), installed),
+        AppearanceLook::from_share(&pad(MAX_BYTES + 1), &AppearanceLook::default(), installed),
         Err(Refusal::TooLong)
     );
 }
@@ -290,8 +299,8 @@ fn a_font_that_is_not_installed_keeps_the_colours() {
     let share = adjusted(ThemePreset::Catppuccin)
         .with_font(Font::Family("Comic Sans".into()))
         .share();
-    let current = Look::default().with_font(Font::Family("Avenir Next".into()));
-    let (look, missing) = Look::from_share(&share, &current, installed).expect("imports");
+    let current = AppearanceLook::default().with_font(Font::Family("Avenir Next".into()));
+    let (look, missing) = AppearanceLook::from_share(&share, &current, installed).expect("imports");
     assert_eq!(missing.as_deref(), Some("Comic Sans"));
     assert_eq!(look.font(), current.font(), "the font in use stays");
     assert_eq!(
@@ -300,14 +309,15 @@ fn a_font_that_is_not_installed_keeps_the_colours() {
         "the colours are taken"
     );
     // A line with no font is Inter, whatever was in use.
-    let share = Look::of(ThemePreset::Flexoki).share();
-    let (look, missing) = Look::from_share(&share, &current, installed).expect("imports");
+    let share = AppearanceLook::of(ThemePreset::Flexoki).share();
+    let (look, missing) = AppearanceLook::from_share(&share, &current, installed).expect("imports");
     assert_eq!((look.font(), missing), (&Font::Inter, None));
     // Naming Inter or the system's is never missing.
     for (name, font) in [("Inter", Font::Inter), ("system", Font::System)] {
         let mut json = good();
         json["font"] = json!(name);
-        let (look, missing) = Look::from_share(&line(&json), &current, |_| false).expect("imports");
+        let (look, missing) =
+            AppearanceLook::from_share(&line(&json), &current, |_| false).expect("imports");
         assert_eq!((look.font(), missing), (&font, None), "{name}");
     }
 }
@@ -317,8 +327,8 @@ fn a_font_that_is_not_installed_keeps_the_colours() {
 #[test]
 fn an_untouched_preset_imports_untouched() {
     for preset in ThemePreset::ALL {
-        let (look, _) = round(&Look::of(preset));
+        let (look, _) = round(&AppearanceLook::of(preset));
         assert!(!look.is_adjusted(), "{preset:?}");
-        assert_eq!(look.settings(), Look::of(preset).settings());
+        assert_eq!(look.settings(), AppearanceLook::of(preset).settings());
     }
 }

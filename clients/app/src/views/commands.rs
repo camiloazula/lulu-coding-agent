@@ -93,7 +93,7 @@ impl SessionView {
         &self,
         cx: &App,
     ) -> (
-        Vec<listing::Entry>,
+        Vec<listing::PaletteEntry>,
         std::collections::HashMap<String, String>,
     ) {
         let catalog = cx.try_global::<Catalog>().cloned().unwrap_or_default();
@@ -116,8 +116,8 @@ impl SessionView {
             config,
             &global,
             registry.as_deref(),
-            &settings::skills::Found::read(config, self.skills_at()),
-            &settings::plugins::Found::read(config, self.skills_at()),
+            &settings::skills::FoundSkills::read(config, self.skills_at()),
+            &settings::plugins::FoundPlugins::read(config, self.skills_at()),
             &crate::settings::home_label(),
             self.settings_front(),
         );

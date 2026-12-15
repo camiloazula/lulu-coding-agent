@@ -92,9 +92,9 @@ impl SessionView {
     /// What the Settings sheet and the palette know of the session in front,
     /// for the rows drawn only for one: its model counts only with a session.
     #[must_use]
-    pub fn settings_front(&self) -> settings::index::Front {
+    pub fn settings_front(&self) -> settings::index::FrontSession {
         let session = self.current.is_some();
-        settings::index::Front {
+        settings::index::FrontSession {
             session,
             model: session && self.facts.model_ref().is_some(),
         }

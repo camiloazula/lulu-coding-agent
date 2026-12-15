@@ -107,10 +107,10 @@ pub struct Env {
 /// workspace's list, or in the By time view every workspace's rows under the
 /// day groups.
 pub(super) struct Sidebar {
-    pub needs: Vec<(usize, directory::Entry)>,
+    pub needs: Vec<(usize, directory::DirectoryEntry)>,
     /// The Pinned section's rows, in pin order, whether it is collapsed or not.
-    pub pinned: Vec<(usize, directory::Entry)>,
-    pub groups: Vec<(usize, directory::Listing)>,
+    pub pinned: Vec<(usize, directory::DirectoryEntry)>,
+    pub groups: Vec<(usize, directory::WorkspaceListing)>,
     /// The By time view's day groups; empty unless that view is the one drawn.
     pub days: Vec<directory::Day>,
 }
@@ -465,7 +465,7 @@ impl Shell {
     /// Every workspace's sessions in one list each, newest activity first
     /// (`app.md` §7): open or saved, nothing sorted by whether an agent is
     /// loaded.
-    pub(super) fn all_entries(&self, cx: &App) -> Vec<(usize, Vec<directory::Entry>)> {
+    pub(super) fn all_entries(&self, cx: &App) -> Vec<(usize, Vec<directory::DirectoryEntry>)> {
         let opens = self.sessions.opens(&self.lists, cx);
         self.lists
             .groups
@@ -538,8 +538,8 @@ impl Shell {
     pub(super) fn find_entry(
         &self,
         cx: &App,
-        wanted: impl Fn(&directory::Entry) -> bool,
-    ) -> Option<(usize, directory::Entry)> {
+        wanted: impl Fn(&directory::DirectoryEntry) -> bool,
+    ) -> Option<(usize, directory::DirectoryEntry)> {
         self.all_entries(cx).into_iter().find_map(|(at, entries)| {
             entries
                 .into_iter()
@@ -552,7 +552,7 @@ impl Shell {
     /// screen (each workspace's, or each day group's, in the order drawn),
     /// never a mirror (Needs you's, Pinned's). A collapsed workspace draws
     /// no rows, so it has no numbers.
-    pub(super) fn numbered_rows(&self, cx: &App) -> Vec<directory::Entry> {
+    pub(super) fn numbered_rows(&self, cx: &App) -> Vec<directory::DirectoryEntry> {
         self.drawn_rows(&self.sidebar(cx))
             .into_iter()
             .filter(|row| row.mirror.is_none())

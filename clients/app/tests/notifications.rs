@@ -19,7 +19,7 @@ use agent::{AgentEvent, AgentOp, ApprovalAnswer};
 use gpui::{AppContext as _, SystemNotificationResponse, TestAppContext};
 use lulu_app::bridge::Bridge;
 use lulu_app::facts::Facts;
-use lulu_app::notify::{self, Action, Kind};
+use lulu_app::notify::{self, Action, NoticeReason};
 use lulu_app::settings::Saver;
 use lulu_app::views::{Link, SessionView, Shell};
 use lulu_app::window_state::WindowState;
@@ -136,7 +136,10 @@ fn a_notification_button_answers_the_question_it_names_and_no_other(cx: &mut Tes
     let shown = cx.shown_system_notifications();
     assert_eq!(shown.len(), 1, "{shown:?}");
     let tag = shown[0].tag.to_string();
-    assert_eq!(tag, notify::tag(2, Kind::Question { approval_id: 5 }));
+    assert_eq!(
+        tag,
+        notify::tag(2, NoticeReason::Question { approval_id: 5 })
+    );
     assert!(shown[0].body.contains("echo bundle-check"), "{shown:?}");
     let buttons: Vec<_> = shown[0].actions.iter().map(|a| a.id.to_string()).collect();
     assert_eq!(buttons, [Action::AllowOnce.id(), Action::Deny.id()]);

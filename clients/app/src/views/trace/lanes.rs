@@ -14,7 +14,7 @@ use gpui_kit::{
 };
 
 use super::geometry::FramePlace;
-use super::node::{Look, FRAME_RADIUS};
+use super::node::{PlaneLook, FRAME_RADIUS};
 use crate::theme::{space, Colour, TextRole, Tokens, Type as _};
 
 /// A bar is never thinner than this, however short its node.
@@ -69,7 +69,7 @@ pub fn painting_order(bars: &[Bar], track: Track) -> Vec<&Bar> {
 
 /// One lane: its name, then its track with its bars.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn lane(track: Track, lanes: &Lanes, look: &Look) -> AnyElement {
+fn lane(track: Track, lanes: &Lanes, look: &PlaneLook) -> AnyElement {
     let (t, m) = (&look.t, &look.m);
     let track_w = m.track_w();
     let bars = painting_order(&lanes.bars, track).into_iter().map(|bar| {
@@ -114,7 +114,7 @@ fn lane(track: Track, lanes: &Lanes, look: &Look) -> AnyElement {
 /// lanes under it. A click chooses the turn; a double click fits it.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn frame(
-    look: &Look,
+    look: &PlaneLook,
     turn: &TraceTurn,
     placed: &FramePlace,
     marked: bool,
@@ -172,7 +172,7 @@ mod tests {
     use super::*;
 
     use crate::theme::TextSize;
-    use crate::views::trace::geometry::{Metrics, Zoom};
+    use crate::views::trace::geometry::{TraceMetrics, Zoom};
 
     /// A bar lies at its share of the track; one too short to see is the
     /// floor's width; one at the clock's end stays inside the track.
@@ -230,7 +230,7 @@ mod tests {
     #[test]
     fn the_lanes_fit_their_block() {
         for size in [TextSize::MIN, TextSize::DEFAULT, TextSize::MAX] {
-            let m = Metrics::at(Zoom::Far, size);
+            let m = TraceMetrics::at(Zoom::Far, size);
             let rows = m.frame_top + 4. * m.lane_h + 3. * m.lane_gap;
             assert!(rows < m.far_h, "{size:?}: {rows} in {}", m.far_h);
             let across = space::M + m.lane_label_w + space::S + m.track_w() + space::M;

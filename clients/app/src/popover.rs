@@ -43,7 +43,7 @@ impl Scope {
 
 /// What a row is and does.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Kind {
+pub enum PopoverRowKind {
     /// One of the group: `enter` chooses it; `chosen` marks the one in use.
     Choice { chosen: bool },
     /// Opens elsewhere (Settings): `enter` follows it.
@@ -71,13 +71,13 @@ pub struct Row {
     pub group: Option<String>,
     /// The line under the list while the row has the focus.
     pub detail: Option<String>,
-    pub kind: Kind,
+    pub kind: PopoverRowKind,
     /// Its words are an error and drawn in `err`.
     pub failing: bool,
 }
 
 impl Row {
-    fn new(id: &str, label: &str, kind: Kind) -> Self {
+    fn new(id: &str, label: &str, kind: PopoverRowKind) -> Self {
         Self {
             id: id.to_string(),
             label: label.to_string(),
@@ -92,7 +92,7 @@ impl Row {
 
     /// A row to choose; `chosen` marks the one in use.
     pub fn choice(id: &str, label: &str, chosen: bool) -> Self {
-        let row = Self::new(id, label, Kind::Choice { chosen });
+        let row = Self::new(id, label, PopoverRowKind::Choice { chosen });
         if chosen {
             row.value("in use")
         } else {
@@ -102,22 +102,22 @@ impl Row {
 
     /// A row that opens elsewhere.
     pub fn link(id: &str, label: &str) -> Self {
-        Self::new(id, label, Kind::Link)
+        Self::new(id, label, PopoverRowKind::Link)
     }
 
     /// A fact to read: its words are the value, after the label.
     pub fn fact(id: &str, label: &str, value: &str) -> Self {
-        Self::new(id, label, Kind::Fact).describe(value)
+        Self::new(id, label, PopoverRowKind::Fact).describe(value)
     }
 
     /// A switch, `on` or off.
     pub fn toggle(id: &str, label: &str, on: bool) -> Self {
-        Self::new(id, label, Kind::Toggle { on }).value(if on { "on" } else { "off" })
+        Self::new(id, label, PopoverRowKind::Toggle { on }).value(if on { "on" } else { "off" })
     }
 
     /// A row that cannot be chosen.
     pub fn locked(id: &str, label: &str) -> Self {
-        Self::new(id, label, Kind::Locked)
+        Self::new(id, label, PopoverRowKind::Locked)
     }
 
     pub fn describe(mut self, words: &str) -> Self {
@@ -147,7 +147,7 @@ impl Row {
 
     /// Whether `enter` does something on it.
     pub fn actionable(&self) -> bool {
-        !matches!(self.kind, Kind::Locked)
+        !matches!(self.kind, PopoverRowKind::Locked)
     }
 }
 
@@ -180,7 +180,7 @@ impl ListRow for Row {
     }
 
     fn is_chosen(&self) -> bool {
-        matches!(self.kind, Kind::Choice { chosen: true })
+        matches!(self.kind, PopoverRowKind::Choice { chosen: true })
     }
 }
 
@@ -387,9 +387,11 @@ impl PopoverSheet {
             return Answer::None;
         };
         match &row.kind {
-            Kind::Choice { .. } | Kind::Toggle { .. } => Answer::Choose { id: row.id.clone() },
-            Kind::Link => Answer::Follow(row.id.clone()),
-            Kind::Locked | Kind::Fact => Answer::None,
+            PopoverRowKind::Choice { .. } | PopoverRowKind::Toggle { .. } => {
+                Answer::Choose { id: row.id.clone() }
+            }
+            PopoverRowKind::Link => Answer::Follow(row.id.clone()),
+            PopoverRowKind::Locked | PopoverRowKind::Fact => Answer::None,
         }
     }
 

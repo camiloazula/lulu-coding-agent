@@ -44,7 +44,7 @@ Part of [the app design](../app.md).
   room, then 4 px before the rail's 26 px reach) and the 8 px a
   row's hover tint reaches past its words, 66 px at the default
   text size and more with the text, derived from the rail's own sizes
-  (`rail::Metrics::gutter`) so the two cannot drift and the rail at rest
+  (`rail::RailMetrics::gutter`) so the two cannot drift and the rail at rest
   takes no row's pointer. In a wider column the centred measure ends further
   in than that and the gutter is empty room ("The column", below). It is
   there in every session, with one turn or

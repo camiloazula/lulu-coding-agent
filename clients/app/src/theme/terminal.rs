@@ -174,14 +174,14 @@ impl Ansi {
 /// The terminal's text at a text size: the code size of the interface's
 /// slot, on a line of its own.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Metrics {
+pub struct TerminalMetrics {
     /// The size of the text, in pixels.
     pub font: f32,
     /// The height of a row, in pixels: a whole number, so rows meet.
     pub line: f32,
 }
 
-impl Metrics {
+impl TerminalMetrics {
     /// The metrics at `size`.
     #[must_use]
     pub fn at(size: TextSize) -> Self {

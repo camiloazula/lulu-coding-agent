@@ -68,7 +68,7 @@ pub const ROW_REACH: f32 = space::S;
 /// The rail's sizes at one text size: each from the chrome's letter (13 px
 /// at the default size) or the space scale, so the rail grows with the text.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Metrics {
+pub struct RailMetrics {
     /// A dot's row, the height a dot is centred in.
     pub thick: f32,
     /// A dot's diameter, every dot's: always even.
@@ -95,7 +95,7 @@ pub struct Metrics {
     pub caption_w: f32,
 }
 
-impl Metrics {
+impl RailMetrics {
     /// The sizes for text of `size`.
     #[must_use]
     pub fn at(size: TextSize) -> Self {
@@ -114,7 +114,7 @@ impl Metrics {
             pad: space::S,
             reserve: space::M + space::control(size) + space::S,
             right: Scrollbar::width().as_f32() + space::XS,
-            caption_w: geometry::Metrics::letters(21., size),
+            caption_w: geometry::TraceMetrics::letters(21., size),
         }
     }
 
@@ -256,7 +256,7 @@ pub struct Layout {
     /// The turn at the middle of the view: its dot never fades.
     pub current: usize,
     /// The zone that hears the pointer at rest, inside the transcript's
-    /// gutter ([`Metrics::rest_zone_w`]).
+    /// gutter ([`RailMetrics::rest_zone_w`]).
     pub zone: Rect,
     /// The zone that hears the pointer while it is on the rail, wider than
     /// the one at rest. It is never painted.
@@ -265,7 +265,7 @@ pub struct Layout {
 
 impl Layout {
     /// The dots of `count` turns in `area`, round `current`: as far apart
-    /// as fits in the area and in [`Metrics::tallest`], at most the pitch and
+    /// as fits in the area and in [`RailMetrics::tallest`], at most the pitch and
     /// at least the floor; past the floor a window of at most [`WINDOW`]
     /// round `current`, or held where it starts at `keep` (while the pointer
     /// is on the rail, so the dots do not move under it). `None` for fewer
@@ -277,7 +277,7 @@ impl Layout {
         current: usize,
         keep: Option<usize>,
         area: Viewport,
-        m: &Metrics,
+        m: &RailMetrics,
     ) -> Option<Self> {
         if count < LEAST {
             return None;
@@ -443,10 +443,10 @@ pub fn caption_h(message: bool, size: TextSize) -> f32 {
 /// How wide a caption is, in a rail whose ground is `ground`: as wide as it
 /// is, or as the room left of the ground less a gap each side, so it never
 /// covers the rail or leaves the column. `None` when that room is under
-/// [`Metrics::caption_least`].
+/// [`RailMetrics::caption_least`].
 #[must_use]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn caption_across(ground: Rect, m: &Metrics) -> Option<f32> {
+pub fn caption_across(ground: Rect, m: &RailMetrics) -> Option<f32> {
     let across = m.caption_w.min(ground.x - 2. * CAPTION_GAP);
     (across >= m.caption_least()).then_some(across)
 }
@@ -455,7 +455,7 @@ pub fn caption_across(ground: Rect, m: &Metrics) -> Option<f32> {
 /// the tallest it can be ([`caption_h`]): the box's top when the box was held
 /// at the area's top, its foot when held at the foot, else level with the dot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Hold {
+pub enum CaptionEdge {
     Top,
     Middle,
     Foot,
@@ -466,15 +466,15 @@ pub enum Hold {
 /// rows kept free at the area's top and foot (never over the controls there),
 /// and which edge that held it to.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn caption_top(y: f32, high: f32, area: Viewport, m: &Metrics) -> (f32, Hold) {
+fn caption_top(y: f32, high: f32, area: Viewport, m: &RailMetrics) -> (f32, CaptionEdge) {
     let foot = (area.h - m.reserve - high).max(m.reserve);
     let top = y + m.thick / 2. - high / 2.;
     if top < m.reserve {
-        (m.reserve, Hold::Top)
+        (m.reserve, CaptionEdge::Top)
     } else if top > foot {
-        (foot, Hold::Foot)
+        (foot, CaptionEdge::Foot)
     } else {
-        (top, Hold::Middle)
+        (top, CaptionEdge::Middle)
     }
 }
 
@@ -490,7 +490,7 @@ pub fn caption_at(
     ground: Rect,
     high: f32,
     area: Viewport,
-    m: &Metrics,
+    m: &RailMetrics,
 ) -> Option<(Pt, f32)> {
     let across = caption_across(ground, m)?;
     let left = ground.x - CAPTION_GAP - across;
@@ -504,23 +504,23 @@ pub fn caption_at(
     ))
 }
 
-/// How a card shorter than its box holds in it: see [`Hold`].
+/// How a card shorter than its box holds in it: see [`CaptionEdge`].
 #[must_use]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn caption_hold(y: f32, high: f32, area: Viewport, m: &Metrics) -> Hold {
+pub fn caption_hold(y: f32, high: f32, area: Viewport, m: &RailMetrics) -> CaptionEdge {
     caption_top(y, high, area, m).1
 }
 
 /// A turn gone to by the rail, and where the view was once it got there.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Aim {
+struct RailAim {
     turn: usize,
     at: Option<Spot>,
 }
 
 /// The rail as last drawn: what a pointer on it is read against.
 #[derive(Debug, Clone, PartialEq)]
-struct Drawn {
+struct DrawnRail {
     layout: Layout,
     seen: Seen,
 }
@@ -540,10 +540,10 @@ pub struct RailState {
     /// A press on the rail is held: the pointer scrubs.
     scrubbing: bool,
     /// A turn the rail went to: the current one while the view stays.
-    aim: Rc<Cell<Option<Aim>>>,
+    aim: Rc<Cell<Option<RailAim>>>,
     /// Where the content area is in the window, as last laid out.
     area: Rc<Cell<Option<Rect>>>,
-    drawn: Option<Drawn>,
+    drawn: Option<DrawnRail>,
 }
 
 impl Default for RailState {
@@ -653,7 +653,7 @@ impl RailState {
     /// and the view has not moved since: it was gone to, or a stop of it was
     /// walked to.
     pub(super) fn mark(&self, turn: usize) {
-        self.aim.set(Some(Aim { turn, at: None }));
+        self.aim.set(Some(RailAim { turn, at: None }));
     }
 
     /// The turn under the pointer at `y` down the window, on the rail as it
@@ -861,7 +861,7 @@ pub(super) fn render(
         return None;
     }
     let t = *tokens(cx);
-    let m = Metrics::at(t.size);
+    let m = RailMetrics::at(t.size);
     let raw = seen.unwrap_or_else(|| Seen::last_of(count));
     let seen = Seen {
         current: ws.rail.current(&raw, spot).min(count - 1),
@@ -888,7 +888,7 @@ pub(super) fn render(
             &m,
         )
     });
-    ws.rail.drawn = layout.clone().map(|layout| Drawn {
+    ws.rail.drawn = layout.clone().map(|layout| DrawnRail {
         layout,
         seen: seen.clone(),
     });
@@ -981,7 +981,7 @@ fn dots(
     seen: &Seen,
     under: Option<usize>,
     hovered: bool,
-    m: &Metrics,
+    m: &RailMetrics,
     t: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
@@ -1078,7 +1078,7 @@ fn caption(
     y: f32,
     layout: &Layout,
     area: Rect,
-    m: &Metrics,
+    m: &RailMetrics,
     t: &Tokens,
 ) -> Option<AnyElement> {
     let message = !summary.message.is_empty();
@@ -1154,9 +1154,9 @@ fn caption(
         },
         m,
     ) {
-        Hold::Top => held,
-        Hold::Middle => held.justify_center(),
-        Hold::Foot => held.justify_end(),
+        CaptionEdge::Top => held,
+        CaptionEdge::Middle => held.justify_center(),
+        CaptionEdge::Foot => held.justify_end(),
     }
     .child(card);
     Some(

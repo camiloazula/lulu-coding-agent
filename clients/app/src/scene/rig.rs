@@ -25,7 +25,7 @@ pub enum Paint {
 /// One drawing of one colour, placed. Its shapes are in the stage's units and
 /// `at` takes them to where they are now.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Layer {
+pub struct RigLayer {
     /// What it is, for a test and a reader: `soma`, `limb:ul`, `hand:r`,
     /// `tool:Search`.
     pub name: &'static str,
@@ -107,7 +107,7 @@ pub(super) fn put(
     pivot: [f32; 2],
     by: Move,
     whole: Option<Whole>,
-) -> Option<Layer> {
+) -> Option<RigLayer> {
     if by.o <= 0.004 {
         return None;
     }
@@ -115,7 +115,7 @@ pub(super) fn put(
         .after(Affine::rotate(by.r))
         .after(Affine::scale(by.sx, by.sy))
         .after(Affine::translate(-pivot[0], -pivot[1]));
-    Some(Layer {
+    Some(RigLayer {
         name,
         shapes,
         paint,
@@ -303,7 +303,7 @@ const HAND: &[Shape] = &[Shape::Disc {
 /// each limb's end is.
 #[derive(Debug, Clone)]
 pub(super) struct Rigged {
-    pub layers: Vec<Layer>,
+    pub layers: Vec<RigLayer>,
     pub hands: [[f32; 2]; 6],
 }
 
@@ -316,7 +316,7 @@ impl Rigged {
 
     /// The hand disc over the end of `limb`.
     #[must_use]
-    pub(super) fn disc(&self, name: &'static str, limb: Limb) -> Option<Layer> {
+    pub(super) fn disc(&self, name: &'static str, limb: Limb) -> Option<RigLayer> {
         let at = self.hand(limb);
         put(
             name,

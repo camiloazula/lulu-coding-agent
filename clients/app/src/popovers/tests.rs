@@ -4,7 +4,7 @@ use agent::present::Frontend;
 use std::sync::{Arc, Mutex};
 
 use super::*;
-use crate::popover::Kind;
+use crate::popover::PopoverRowKind;
 
 fn loaded(provider: &str, models: &[&str]) -> ModelList {
     ModelList {
@@ -74,7 +74,10 @@ fn the_model_popover_lists_one_providers_models_and_marks_the_one_in_use() {
     assert!(sheet.rows().iter().all(|row| row.group.is_none()));
     let current = sheet.focused().unwrap();
     assert_eq!(current.id, "model:openai:nemotron");
-    assert!(matches!(current.kind, Kind::Choice { chosen: true }));
+    assert!(matches!(
+        current.kind,
+        PopoverRowKind::Choice { chosen: true }
+    ));
     assert!(
         current
             .detail
@@ -93,7 +96,7 @@ fn the_model_popover_lists_one_providers_models_and_marks_the_one_in_use() {
     assert!(sheet
         .rows()
         .iter()
-        .all(|row| matches!(row.kind, Kind::Choice { chosen: false })));
+        .all(|row| matches!(row.kind, PopoverRowKind::Choice { chosen: false })));
     // No provider at all.
     let sheet = model(&cfg, None, None, &[], None);
     assert!(sheet.rows().is_empty());
@@ -123,7 +126,7 @@ fn a_provider_that_lists_no_model_says_why_and_links_to_settings() {
     assert_eq!(groq.describe, "No API key.");
     assert!(groq.failing);
     assert_eq!(groq.value, "fix in Providers");
-    assert!(matches!(groq.kind, Kind::Link));
+    assert!(matches!(groq.kind, PopoverRowKind::Link));
     assert_eq!(
         provider_of(&groq.id),
         Some(ProviderName::new("groq").unwrap())
@@ -162,7 +165,7 @@ fn the_provider_menu_marks_the_one_in_use_and_the_ones_that_fail() {
     let rows = sheet.rows();
     let chosen: Vec<_> = rows
         .iter()
-        .filter(|row| matches!(row.kind, Kind::Choice { chosen: true }))
+        .filter(|row| matches!(row.kind, PopoverRowKind::Choice { chosen: true }))
         .map(|row| row.id.as_str())
         .collect();
     assert_eq!(chosen, ["provider:openai"]);
@@ -174,7 +177,7 @@ fn the_provider_menu_marks_the_one_in_use_and_the_ones_that_fail() {
     assert_eq!(ollama.describe, "ollama · 127.0.0.1:9");
     let last = rows.last().unwrap();
     assert_eq!(last.id, PROVIDERS_LINK);
-    assert!(matches!(last.kind, Kind::Link));
+    assert!(matches!(last.kind, PopoverRowKind::Link));
     assert!(!sheet.filterable(), "a few providers: letters jump");
 }
 
@@ -384,8 +387,8 @@ fn the_workspace_menu_lists_each_workspace_with_its_branch_and_a_way_to_open_one
     assert_eq!(all.len(), 3);
     assert_eq!(all[0].value, "main", "the branch is on the right");
     assert_eq!(all[1].value, "", "none outside a repository, not `in use`");
-    assert_eq!(all[1].kind, Kind::Choice { chosen: true });
-    assert_eq!(all[0].kind, Kind::Choice { chosen: false });
+    assert_eq!(all[1].kind, PopoverRowKind::Choice { chosen: true });
+    assert_eq!(all[0].kind, PopoverRowKind::Choice { chosen: false });
     assert_eq!(all[2].id, OPEN_FOLDER);
     assert_eq!(all[2].label, "Open project…");
     assert_eq!(all[2].value, "⌘O");

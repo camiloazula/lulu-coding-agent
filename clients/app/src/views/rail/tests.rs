@@ -18,8 +18,8 @@ fn the_pointer_on_the_rail_changes_it_once() {
     assert!(!rail.is_scrubbing());
 }
 
-fn m() -> Metrics {
-    Metrics::at(TextSize::DEFAULT)
+fn m() -> RailMetrics {
+    RailMetrics::at(TextSize::DEFAULT)
 }
 
 const AREA: Viewport = Viewport { w: 900., h: 600. };
@@ -36,8 +36,11 @@ fn the_sizes_follow_the_text() {
     assert_eq!(m.room(), 76., "the plane's room");
     assert_eq!(m.ground_w(), 48.);
     assert_eq!(m.caption_w, 274.);
-    assert!(Metrics::at(TextSize::MAX).gutter() > m.gutter());
-    let (small, large) = (Metrics::at(TextSize::MIN), Metrics::at(TextSize::MAX));
+    assert!(RailMetrics::at(TextSize::MAX).gutter() > m.gutter());
+    let (small, large) = (
+        RailMetrics::at(TextSize::MIN),
+        RailMetrics::at(TextSize::MAX),
+    );
     assert!(small.dot <= m.dot && m.dot <= large.dot);
     assert!(small.pitch <= m.pitch && m.pitch < large.pitch);
     assert!(small.caption_w < m.caption_w && m.caption_w < large.caption_w);
@@ -57,7 +60,7 @@ fn the_sizes_follow_the_text() {
 fn the_gutter_and_the_room_are_what_they_were() {
     for px in TextSize::RANGE {
         let size = TextSize::new(px).expect("in range");
-        let m = Metrics::at(size);
+        let m = RailMetrics::at(size);
         let letter = TextRole::Ui.size_at(size) / TextRole::Ui.size_at(TextSize::DEFAULT);
         let right = Scrollbar::width().as_f32() + space::XS;
         let reach = (26. * letter).round();
@@ -80,7 +83,7 @@ fn the_gutter_and_the_room_are_what_they_were() {
 #[test]
 fn the_diameter_is_even_at_every_size() {
     for px in TextSize::RANGE {
-        let m = Metrics::at(TextSize::new(px).expect("in range"));
+        let m = RailMetrics::at(TextSize::new(px).expect("in range"));
         assert!(m.dot > 0. && m.dot % 2. == 0., "{px} px text: {}", m.dot);
         assert!(m.caption_w % 2. == 0., "{px} px text: {}", m.caption_w);
         assert!(m.dot < m.floor, "{px} px text: dots clear each other");
@@ -93,7 +96,7 @@ fn the_diameter_is_even_at_every_size() {
 #[test]
 fn the_rail_at_rest_lies_inside_the_gutter() {
     for size in [TextSize::MIN, TextSize::DEFAULT, TextSize::MAX] {
-        let m = Metrics::at(size);
+        let m = RailMetrics::at(size);
         let layout = Layout::of(5, 2, None, AREA, &m).unwrap();
         let rows_reach = AREA.w - m.gutter() + ROW_REACH;
         assert!(
@@ -300,7 +303,7 @@ fn the_caption_sits_left_of_the_rail_and_inside() {
 /// room than half its width it is not shown.
 #[test]
 fn a_narrow_column_narrows_the_caption_or_drops_it() {
-    let m = Metrics::at(TextSize::MAX);
+    let m = RailMetrics::at(TextSize::MAX);
     let least = Viewport { w: 360., h: 600. };
     let layout = Layout::of(5, 0, None, least, &m).unwrap();
     let h = caption_h(true, TextSize::MAX);
@@ -344,10 +347,10 @@ fn a_short_card_holds_to_the_edge_its_box_was_held_at() {
     let layout = Layout::of(5, 0, None, AREA, &m).unwrap();
     let hold = |y: f32, area: Viewport| caption_hold(y, h, area, &m);
     let mid = layout.y_of(2).unwrap();
-    assert_eq!(hold(mid, AREA), Hold::Middle);
+    assert_eq!(hold(mid, AREA), CaptionEdge::Middle);
     // A dot whose level box would reach into the rows kept free at the top.
     let near = m.reserve + 2.;
-    assert_eq!(hold(near, AREA), Hold::Top);
+    assert_eq!(hold(near, AREA), CaptionEdge::Top);
     let (top, _) = caption_at(near, layout.ground, h, AREA, &m).unwrap();
     assert_eq!(top.y, m.reserve, "the box is held at the top");
     // A one-line card is a line shorter than its box: centred it would
@@ -357,8 +360,8 @@ fn a_short_card_holds_to_the_edge_its_box_was_held_at() {
     assert!(top.y + line / 2. > near, "a centred card starts too low");
     assert!(top.y <= near, "held to the top it does not");
     let tall = Viewport { w: 900., h: 400. };
-    assert_eq!(hold(500., tall), Hold::Foot);
-    assert_eq!(hold(200., tall), Hold::Middle);
+    assert_eq!(hold(500., tall), CaptionEdge::Foot);
+    assert_eq!(hold(200., tall), CaptionEdge::Middle);
 }
 
 /// A caption's footer says a turn failed or waits on you, in the SDK's
@@ -433,9 +436,9 @@ fn a_turn_gone_to_stays_current_until_the_view_moves() {
     };
     let here = Spot::List(10, 0.);
     assert_eq!(state.current(&seen, here), 5);
-    state.aim.set(Some(Aim { turn: 3, at: None }));
+    state.aim.set(Some(RailAim { turn: 3, at: None }));
     assert_eq!(state.current(&seen, here), 3, "on its way");
-    state.aim.set(Some(Aim {
+    state.aim.set(Some(RailAim {
         turn: 3,
         at: Some(here),
     }));

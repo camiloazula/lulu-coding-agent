@@ -33,8 +33,8 @@ use gpui_kit::{
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
-use super::index::Front as Known;
-use super::kit::{self, Kind, Tone};
+use super::index::FrontSession as Known;
+use super::kit::{self, ButtonPurpose, Tone};
 use super::SettingsSheet;
 use crate::meter::Card;
 use crate::theme::{TextRole, Tokens, Type as _};
@@ -113,7 +113,7 @@ impl ContextPageState {
 }
 
 /// What the page reads of the session in front.
-struct Front {
+struct FrontContext {
     session: String,
     card: Card,
     model: Option<ModelRef>,
@@ -123,11 +123,11 @@ struct Front {
 
 impl SettingsSheet {
     /// The session in front and what its tray says, `None` with none.
-    fn front(&self, cx: &App) -> Option<Front> {
+    fn front(&self, cx: &App) -> Option<FrontContext> {
         let workspace = self.backend.workspace.as_ref()?;
         workspace
             .read_with(cx, |ws, _| {
-                Some(Front {
+                Some(FrontContext {
                     session: ws.current.clone()?,
                     card: Card::of(&ws.facts),
                     model: ws.facts.model_ref().cloned(),
@@ -190,7 +190,7 @@ impl SettingsSheet {
     /// under changed; the last one stands meanwhile, if it is this session's.
     fn context_report(
         &mut self,
-        front: &Front,
+        front: &FrontContext,
         cx: &mut Context<Self>,
     ) -> Option<ContextBreakdown> {
         if !self.context.scripted {
@@ -354,7 +354,7 @@ impl SettingsSheet {
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn this_session(
         &mut self,
-        front: &Front,
+        front: &FrontContext,
         report: Option<&ContextBreakdown>,
         config: &Config,
         t: &Tokens,
@@ -425,7 +425,7 @@ impl SettingsSheet {
                 kit::button(
                     "context-compact-button",
                     agent::present::COMPACT_NOW,
-                    Kind::Plain,
+                    ButtonPurpose::Plain,
                     t,
                     cx.listener(|settings, _, _, cx| settings.compact(cx)),
                 ),

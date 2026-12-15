@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use agent::turn::trace::{TraceTurn, TurnStatus};
 
-use super::geometry::{self, Metrics, Plane, TurnLayout};
+use super::geometry::{self, Plane, TraceMetrics, TurnLayout};
 use crate::conversation::Conversation;
 
 /// How many steps' layouts of the turns that ended are kept: every step,
@@ -18,10 +18,10 @@ pub(super) struct PlaneCache {
     /// The turns that ended, from the first: read once.
     kept: Vec<Rc<TraceTurn>>,
     /// Their layouts at each of the last few sizes, the latest first.
-    layouts: Vec<(Metrics, Vec<Rc<TurnLayout>>)>,
+    layouts: Vec<(TraceMetrics, Vec<Rc<TurnLayout>>)>,
     /// The turns that ended stacked down the plane, at a size and for how
     /// many turns: the plane is these and the turns that run under them.
-    prefix: Option<(Metrics, usize, Rc<Plane>)>,
+    prefix: Option<(TraceMetrics, usize, Rc<Plane>)>,
     /// The conversation moved on: read the trace again.
     stale: bool,
 }
@@ -64,7 +64,7 @@ impl PlaneCache {
     }
 
     /// The layouts kept at `metrics`, made the latest.
-    pub(super) fn layouts_at(&mut self, metrics: Metrics) -> &mut Vec<Rc<TurnLayout>> {
+    pub(super) fn layouts_at(&mut self, metrics: TraceMetrics) -> &mut Vec<Rc<TurnLayout>> {
         match self.layouts.iter().position(|(at, _)| *at == metrics) {
             Some(0) => {}
             Some(found) => {
@@ -85,7 +85,7 @@ impl PlaneCache {
     pub(super) fn lay_out(
         &mut self,
         conversation: &Conversation,
-        metrics: Metrics,
+        metrics: TraceMetrics,
     ) -> (Vec<Rc<TraceTurn>>, Rc<Plane>) {
         let count = conversation.turn_count();
         if self.kept.len() > count {

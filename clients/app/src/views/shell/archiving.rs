@@ -349,7 +349,12 @@ impl Shell {
 
     /// The sessions of the workspace at `group` as the sidebar would list them
     /// if it listed every one: `rows` with what is open in it.
-    fn every_entry(&self, group: usize, rows: &[SessionRow], cx: &App) -> Vec<directory::Entry> {
+    fn every_entry(
+        &self,
+        group: usize,
+        rows: &[SessionRow],
+        cx: &App,
+    ) -> Vec<directory::DirectoryEntry> {
         let opens = self.sessions.opens(&self.lists, cx);
         let folder = self
             .lists

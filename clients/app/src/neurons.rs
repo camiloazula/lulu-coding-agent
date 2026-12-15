@@ -196,7 +196,7 @@ pub struct Neuron {
     /// The numbers its fibres are grown from: its own cell of the grid's,
     /// so the same cell grows the same fibres in a field of any size.
     pub seed: u64,
-    /// Its dendrites, as indexes of [`Field::fibres`]: those that leave the
+    /// Its dendrites, as indexes of [`NeuronField::fibres`]: those that leave the
     /// body.
     pub roots: Vec<usize>,
     /// Its dendrites and their branches.
@@ -380,7 +380,7 @@ fn cap(outline: &mut Vec<At>, point: At, normal: At, half: f32, points: usize) {
 /// A signal on its way along a fibre.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pulse {
-    /// The fibre, an index of [`Field::fibres`].
+    /// The fibre, an index of [`NeuronField::fibres`].
     pub fibre: usize,
     /// How far along it the signal is.
     pub at: f32,
@@ -403,7 +403,7 @@ pub struct Spark {
 
 /// The whole field.
 #[derive(Debug, Clone)]
-pub struct Field {
+pub struct NeuronField {
     /// How wide it is, in px.
     pub width: f32,
     /// How tall it is, in px.
@@ -426,7 +426,7 @@ pub struct Field {
     rng: Rng,
 }
 
-impl Field {
+impl NeuronField {
     /// The field for an area `width` by `height` px.
     #[must_use]
     pub fn new(width: f32, height: f32) -> Self {

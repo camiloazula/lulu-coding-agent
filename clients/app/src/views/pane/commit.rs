@@ -15,7 +15,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
-use super::widgets::{button, Look};
+use super::widgets::{button, ButtonLook};
 use crate::icons;
 use crate::keymap;
 use crate::theme::{mono, tokens, TextRole, Type as _};
@@ -133,7 +133,7 @@ pub(in crate::views) fn render(
                 .child(button(
                     "commit-cancel",
                     "Cancel",
-                    Look::Plain,
+                    ButtonLook::Plain,
                     true,
                     &t,
                     cx.listener(|ws, _, window, cx| ws.close_pane_top(window, cx)),
@@ -141,7 +141,7 @@ pub(in crate::views) fn render(
                 .child(button(
                     "commit-go",
                     "Commit",
-                    Look::Primary,
+                    ButtonLook::Primary,
                     chosen > 0,
                     &t,
                     cx.listener(|ws, _, _, cx| ws.submit_commit(cx)),

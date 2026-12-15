@@ -18,7 +18,7 @@ use super::add_menu::{self, Submenu};
 use super::composer::{FactBounds, Open, Which};
 use super::SessionView;
 use crate::keymap::{Context as KeyContext, BINDINGS, POPOVER_LETTERS};
-use crate::popover::{Answer, Kind, PopoverSheet, Row};
+use crate::popover::{Answer, PopoverRowKind, PopoverSheet, Row};
 use crate::popovers;
 use crate::theme::{mono, space, tokens, TextRole, Tokens, Type as _};
 
@@ -258,10 +258,10 @@ fn item(row: &Row, focused: bool, t: &Tokens, cx: &mut Context<SessionView>) -> 
     let actionable = row.actionable();
     let chosen = matches!(
         row.kind,
-        Kind::Choice { chosen: true } | Kind::Toggle { on: true }
+        PopoverRowKind::Choice { chosen: true } | PopoverRowKind::Toggle { on: true }
     );
-    let locked = matches!(row.kind, Kind::Locked);
-    let fact = matches!(row.kind, Kind::Fact);
+    let locked = matches!(row.kind, PopoverRowKind::Locked);
+    let fact = matches!(row.kind, PopoverRowKind::Fact);
     let value = if locked && row.value.is_empty() {
         "locked".to_string()
     } else {
@@ -962,13 +962,13 @@ fn menu_item(
     // pointer moves; the other menus also light the row under the pointer.
     let follows_pointer = add || matches!(list, List::Sub(_));
     let actionable = row.actionable();
-    let toggle = matches!(row.kind, Kind::Toggle { .. });
+    let toggle = matches!(row.kind, PopoverRowKind::Toggle { .. });
     let chosen = matches!(
         row.kind,
-        Kind::Choice { chosen: true } | Kind::Toggle { on: true }
+        PopoverRowKind::Choice { chosen: true } | PopoverRowKind::Toggle { on: true }
     );
-    let locked = matches!(row.kind, Kind::Locked);
-    let link = matches!(row.kind, Kind::Link);
+    let locked = matches!(row.kind, PopoverRowKind::Locked);
+    let link = matches!(row.kind, PopoverRowKind::Link);
     let paint = if row.failing {
         t.err
     } else if locked || link {

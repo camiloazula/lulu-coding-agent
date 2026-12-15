@@ -29,7 +29,7 @@ use super::composer::{FactBounds, Which};
 use super::{popover, settings, SessionView};
 use crate::icons::Chrome;
 use crate::platform::{Choose, Choosers};
-use crate::popover::{Answer, Kind, PopoverSheet};
+use crate::popover::{Answer, PopoverRowKind, PopoverSheet};
 use crate::popovers;
 use crate::theme::Tokens;
 
@@ -456,7 +456,7 @@ impl SessionView {
                         .iter()
                         .find(|row| row.id == id)
                         .map(|row| &row.kind),
-                    Some(Kind::Toggle { on: true })
+                    Some(PopoverRowKind::Toggle { on: true })
                 );
                 self.switch(kind, name, on, cx);
             }

@@ -89,7 +89,7 @@ pub(in crate::views) fn layer(
             );
         }
         let checked = item.view() == Some(shell.lists.view());
-        let line = Line {
+        let line = MenuLine {
             item,
             label: item.label(&menu.target),
             current: at == cur,
@@ -109,7 +109,7 @@ pub(in crate::views) fn layer(
 }
 
 /// One line of the menu: its item, its words, and how it is drawn.
-struct Line {
+struct MenuLine {
     item: Item,
     label: String,
     /// The keyboard is on it.
@@ -120,8 +120,13 @@ struct Line {
     why_not: Option<&'static str>,
 }
 
-fn menu_item(at: usize, line: Line, look: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
-    let Line {
+fn menu_item(
+    at: usize,
+    line: MenuLine,
+    look: &Tokens,
+    cx: &mut Context<Shell>,
+) -> impl IntoElement {
+    let MenuLine {
         item,
         label,
         current,

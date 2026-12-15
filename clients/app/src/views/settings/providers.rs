@@ -23,7 +23,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
-use super::kit::{self, Kind, Tone};
+use super::kit::{self, ButtonPurpose, Tone};
 use super::SettingsSheet;
 use crate::theme::{mono, space, TextRole, Tokens, Type as _};
 
@@ -32,7 +32,7 @@ const POLL: Duration = Duration::from_millis(150);
 
 /// The dropdown open under a field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Menu {
+pub(super) enum FieldMenu {
     Protocol,
     Engine,
 }
@@ -44,7 +44,7 @@ pub(super) struct ProvidersPageState {
     pub form: Option<Form>,
     /// Delete was pressed and is waiting to be confirmed.
     pub asking_delete: bool,
-    pub menu: Option<Menu>,
+    pub menu: Option<FieldMenu>,
     /// The details of a failed test are showing under its pill.
     pub test_details_open: bool,
 }
@@ -386,7 +386,7 @@ impl SettingsSheet {
             .child(div().mt(px(8.)).px(px(6.)).child(kit::button(
                 "providers-add",
                 "+ Add provider",
-                Kind::Plain,
+                ButtonPurpose::Plain,
                 t,
                 cx.listener(|settings, _, _, cx| settings.add_provider(cx)),
             )))
@@ -472,7 +472,7 @@ impl SettingsSheet {
         let key_input = self.field("p.key", "", &key.value.render(), true, window, cx);
         let env_input = self.field("p.env", &env_value, "not set", false, window, cx);
 
-        let select = |id: &'static str, words: String, open: Menu, cx: &mut Context<Self>| {
+        let select = |id: &'static str, words: String, open: FieldMenu, cx: &mut Context<Self>| {
             h_flex()
                 .id(id)
                 .test_support()
@@ -503,10 +503,10 @@ impl SettingsSheet {
             .child(select(
                 "provider-protocol",
                 protocol_words(protocol).to_string(),
-                Menu::Protocol,
+                FieldMenu::Protocol,
                 cx,
             ))
-            .when(menu == Some(Menu::Protocol), |column| {
+            .when(menu == Some(FieldMenu::Protocol), |column| {
                 column.children(BackendProtocol::ALL.into_iter().map(|option| {
                     kit::choice(
                         ("protocol-choice", option as usize),
@@ -522,10 +522,10 @@ impl SettingsSheet {
             .child(select(
                 "provider-engine",
                 engine_words(engine),
-                Menu::Engine,
+                FieldMenu::Engine,
                 cx,
             ))
-            .when(menu == Some(Menu::Engine), |column| {
+            .when(menu == Some(FieldMenu::Engine), |column| {
                 column.children(
                     engine_options(protocol, engine)
                         .into_iter()
@@ -666,14 +666,14 @@ impl SettingsSheet {
                 .child(kit::button(
                     "provider-delete-confirm",
                     "Delete",
-                    Kind::Danger,
+                    ButtonPurpose::Danger,
                     t,
                     cx.listener(|settings, _, _, cx| settings.delete_provider(cx)),
                 ))
                 .child(kit::button(
                     "provider-delete-keep",
                     "Keep",
-                    Kind::Plain,
+                    ButtonPurpose::Plain,
                     t,
                     cx.listener(|settings, _, _, cx| {
                         settings.providers.asking_delete = false;
@@ -689,7 +689,7 @@ impl SettingsSheet {
                 .child(kit::button(
                     "provider-test",
                     "Test connection",
-                    Kind::Plain,
+                    ButtonPurpose::Plain,
                     t,
                     cx.listener(|settings, _, _, cx| settings.test_connection(cx)),
                 ))
@@ -706,7 +706,7 @@ impl SettingsSheet {
                     kit::button(
                         "provider-create",
                         "Create provider",
-                        Kind::Primary,
+                        ButtonPurpose::Primary,
                         t,
                         cx.listener(|settings, _, _, cx| settings.create_provider(cx)),
                     )
@@ -714,7 +714,7 @@ impl SettingsSheet {
                     kit::button(
                         "provider-delete",
                         "Delete provider…",
-                        Kind::Danger,
+                        ButtonPurpose::Danger,
                         t,
                         cx.listener(|settings, _, _, cx| settings.ask_delete(cx)),
                     )

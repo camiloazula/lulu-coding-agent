@@ -35,7 +35,7 @@ pub fn tile() -> Colour {
 
 /// The three colours the mark is drawn in.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Mark {
+pub struct BrandColours {
     /// The soma and limbs, drawn wide, so that this shows round the body.
     pub outline: Colour,
     /// The soma and limbs, narrower, over the outline.
@@ -44,7 +44,7 @@ pub struct Mark {
     pub eyes: Colour,
 }
 
-impl Mark {
+impl BrandColours {
     /// The outlined mark on `ground` in the set `t`: in a dark set an orange
     /// outline and eyes round a body of the orange mixed 85 % towards the
     /// ground (the icon's brown on its tile); in a light set orange all
@@ -137,7 +137,7 @@ mod tests {
 
     #[test]
     fn a_dark_set_draws_the_icon_an_orange_outline_round_a_brown_body() {
-        let mark = Mark::outlined(tile(), &Tokens::dark());
+        let mark = BrandColours::outlined(tile(), &Tokens::dark());
         assert_eq!(hex(mark.outline), ORANGE);
         assert_eq!(mark.eyes, mark.outline);
         // The icon's fill is #3a2218; the mix comes within a few steps of it.
@@ -146,13 +146,13 @@ mod tests {
             let (got, want) = (body >> shift & 0xff, 0x3a_2218_u32 >> shift & 0xff);
             assert!(got.abs_diff(want) <= 6, "{body:06x}");
         }
-        assert_eq!(Mark::icon(), mark);
+        assert_eq!(BrandColours::icon(), mark);
     }
 
     #[test]
     fn a_light_set_draws_orange_through_with_ink_eyes() {
         let t = Tokens::light();
-        let mark = Mark::outlined(t.sunk, &t);
+        let mark = BrandColours::outlined(t.sunk, &t);
         assert_eq!(hex(mark.outline), ORANGE);
         assert_eq!(hex(mark.body), ORANGE);
         assert_eq!(hex(mark.eyes), INK);
@@ -182,7 +182,7 @@ mod tests {
     fn the_orange_is_the_brands_whatever_the_accent() {
         let mut t = Tokens::dark();
         t.accent = Hex::new(0x00_ff00).colour();
-        assert_eq!(hex(Mark::outlined(t.sunk, &t).eyes), ORANGE);
+        assert_eq!(hex(BrandColours::outlined(t.sunk, &t).eyes), ORANGE);
         assert_eq!(hex(Cast::on(&t).orange), ORANGE);
     }
 }

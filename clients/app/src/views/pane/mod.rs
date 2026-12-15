@@ -97,7 +97,7 @@ pub enum Tab {
 }
 
 /// The step shown, drawn: its lines, and its diff when it is one.
-struct Drawn {
+struct DrawnStep {
     key: StepKey,
     /// Which block it was drawn from (a step that settles is another block).
     block: usize,
@@ -220,7 +220,7 @@ pub struct Pane {
     filter: Option<Filter>,
     /// What the last key did, when it says so (a copy). `true` for a failure.
     notice: Option<(String, bool)>,
-    drawn: Option<Drawn>,
+    drawn: Option<DrawnStep>,
     /// The Changes tab: its rows, the file chosen, the diffs open, its menu,
     /// question and commit dialog, and the revert or commit with the agent
     /// (see [`actions`]).

@@ -191,7 +191,7 @@ fn skills_folders(
     rig: &Rig,
 ) -> Vec<capability_skills::sheet::FolderRow> {
     let at = cx.update(|cx| rig.ws.read(cx).skills_at());
-    settings::skills::Found::read(&rig.saver.config(), at).folders
+    settings::skills::FoundSkills::read(&rig.saver.config(), at).folders
 }
 
 /// The row of the folder `label` among the page's Folders rows.
@@ -474,7 +474,7 @@ fn skill_folders_are_managed_in_settings(mut cx: HeadlessAppContext) {
     };
     let listed = |cx: &mut HeadlessAppContext, name: &str| {
         let at = cx.update(|cx| rig.ws.read(cx).skills_at());
-        settings::skills::Found::read(&rig.saver.config(), at)
+        settings::skills::FoundSkills::read(&rig.saver.config(), at)
             .skills
             .iter()
             .any(|entry| entry.skill.name == name)

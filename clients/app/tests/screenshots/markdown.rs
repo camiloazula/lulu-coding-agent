@@ -139,7 +139,7 @@ pub(crate) fn the_column_and_the_composer_share_a_measure(mut cx: HeadlessAppCon
         // the live area ends where the composer does. The centre column is
         // the window less the sidebar (260 px, at both widths).
         let gutter =
-            lulu_app::views::rail::Metrics::at(lulu_app::theme::TextSize::DEFAULT).gutter();
+            lulu_app::views::rail::RailMetrics::at(lulu_app::theme::TextSize::DEFAULT).gutter();
         let side = 16f32.max((width - 260. - 760.) / 2.);
         let rows_end = width - side.max(gutter);
         assert!(

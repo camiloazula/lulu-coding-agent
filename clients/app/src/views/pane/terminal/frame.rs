@@ -112,7 +112,7 @@ pub(super) struct Cursor {
 
 /// What the terminal shows: its rows, top to bottom, and its cursor.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub(super) struct Frame {
+pub(super) struct TerminalFrame {
     pub(super) rows: Vec<Row>,
     pub(super) cursor: Option<Cursor>,
 }
@@ -121,7 +121,7 @@ pub(super) struct Frame {
 /// terminal that has the keyboard (`focused`) is part of the frame: its cell
 /// is drawn in the cursor's colours; any other is the view's to draw.
 #[must_use]
-pub(super) fn frame<T: EventListener>(term: &Term<T>, ansi: &Ansi, focused: bool) -> Frame {
+pub(super) fn frame<T: EventListener>(term: &Term<T>, ansi: &Ansi, focused: bool) -> TerminalFrame {
     let content = term.renderable_content();
     let rows = term.screen_lines();
     let cursor = point_to_viewport(content.display_offset, content.cursor.point)
@@ -139,7 +139,7 @@ pub(super) fn frame<T: EventListener>(term: &Term<T>, ansi: &Ansi, focused: bool
         .filter(|_| focused)
         .filter(|cursor| cursor.shape == CursorShape::Block);
 
-    let mut frame = Frame {
+    let mut frame = TerminalFrame {
         rows: vec![Row::default(); rows],
         cursor,
     };

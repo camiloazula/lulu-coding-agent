@@ -29,8 +29,8 @@ use gpui_kit::{
 };
 
 use super::{empty, SessionView};
-use crate::neurons::{fan, At, Field, DEPTHS, GLOW, PRESENCE, SPEED};
-use crate::theme::neurons::Look;
+use crate::neurons::{fan, At, NeuronField, DEPTHS, GLOW, PRESENCE, SPEED};
+use crate::theme::neurons::NeuronColours;
 use crate::theme::tokens;
 
 /// How long a frame of the field is: thirty a second, enough for light
@@ -68,7 +68,7 @@ pub fn shows(ws: &SessionView) -> bool {
 }
 
 /// How strong the light of depth `depth` is in `look`.
-fn glow(look: Look, depth: usize) -> f32 {
+fn glow(look: NeuronColours, depth: usize) -> f32 {
     let lift = if look.dark {
         0.
     } else {
@@ -78,7 +78,7 @@ fn glow(look: Look, depth: usize) -> f32 {
 }
 
 /// One depth's resting cells, built once for a field and a look.
-struct Layer {
+struct CellLayer {
     /// The membranes, the dendrites and the axons, as a few large shapes.
     rim: Vec<Path<Pixels>>,
     rim_colour: Hsla,
@@ -86,12 +86,12 @@ struct Layer {
     body: Vec<Path<Pixels>>,
     body_colour: Hsla,
     /// The nuclei and the light on the membranes.
-    marks: Vec<Mark>,
+    marks: Vec<CellMark>,
 }
 
 /// A round mark on a cell: a nucleus or the light on its membrane.
 #[derive(Debug, Clone, Copy)]
-struct Mark {
+struct CellMark {
     at: At,
     radius: f32,
     colour: Hsla,
@@ -117,7 +117,7 @@ type Drift = [At; 3];
 
 /// Each depth's drift from `field`, to the nearest [`DRIFT_STEP`].
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn drift_of(field: &Field) -> Drift {
+fn drift_of(field: &NeuronField) -> Drift {
     let near = |v: f32| (v / DRIFT_STEP).round() * DRIFT_STEP;
     std::array::from_fn(|depth| {
         let [x, y] = field.drift(depth);
@@ -131,7 +131,7 @@ fn drift_of(field: &Field) -> Drift {
 /// light.
 pub struct Resting {
     /// Each depth's cells, and the look and the size they were built for.
-    layers: Option<(Look, (f32, f32), Vec<Layer>)>,
+    layers: Option<(NeuronColours, (f32, f32), Vec<CellLayer>)>,
     drift: Drift,
     renders: u64,
     builds: u64,
@@ -164,7 +164,7 @@ impl Resting {
     /// by its drift. The cells are built for the size rounded up to [`STEP`],
     /// from the same field the light runs on.
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn scene(&mut self, bounds: Bounds<Pixels>, look: Look) -> Vec<Op> {
+    fn scene(&mut self, bounds: Bounds<Pixels>, look: NeuronColours) -> Vec<Op> {
         let built = (
             stepped(bounds.size.width.as_f32()),
             stepped(bounds.size.height.as_f32()),
@@ -174,7 +174,7 @@ impl Resting {
             .as_ref()
             .is_none_or(|(was, size, _)| *was != look || *size != built)
         {
-            let field = Field::new(built.0, built.1);
+            let field = NeuronField::new(built.0, built.1);
             let layers = (0..DEPTHS.len()).map(|d| layer(&field, d, look)).collect();
             self.layers = Some((look, built, layers));
             self.builds += 1;
@@ -193,7 +193,7 @@ impl Resting {
 impl Render for Resting {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.renders += 1;
-        let look = Look::of(tokens(cx));
+        let look = NeuronColours::of(tokens(cx));
         let this = cx.entity().downgrade();
         canvas(
             move |bounds, _, cx| {
@@ -214,7 +214,7 @@ impl Render for Resting {
 
 /// The field, its paint, and what drives it.
 pub struct Neurons {
-    field: Option<Field>,
+    field: Option<NeuronField>,
     /// The resting cells, under the light.
     resting: Entity<Resting>,
     /// The drift the resting cells were last given.
@@ -312,7 +312,7 @@ impl Neurons {
 
     /// The field as last drawn, once it has been.
     #[must_use]
-    pub const fn field(&self) -> Option<&Field> {
+    pub const fn field(&self) -> Option<&NeuronField> {
         self.field.as_ref()
     }
 
@@ -405,7 +405,7 @@ impl Neurons {
     /// for the size rounded up to [`STEP`] and clipped to `bounds`, so a
     /// window being resized builds it again only now and then, and goes on
     /// from the old one's time.
-    fn scene(&mut self, bounds: Bounds<Pixels>, look: Look) -> Vec<Op> {
+    fn scene(&mut self, bounds: Bounds<Pixels>, look: NeuronColours) -> Vec<Op> {
         let (width, height) = (bounds.size.width.as_f32(), bounds.size.height.as_f32());
         self.shown = (width, height);
         let built = (stepped(width), stepped(height));
@@ -414,7 +414,7 @@ impl Neurons {
             .as_ref()
             .is_none_or(|field| (field.width, field.height) != built);
         if stale {
-            let mut field = Field::new(built.0, built.1);
+            let mut field = NeuronField::new(built.0, built.1);
             match self.field.as_ref() {
                 Some(old) => field.carry(old),
                 None if !self.moving => field.still(),
@@ -449,7 +449,7 @@ impl Neurons {
 impl Render for Neurons {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.renders += 1;
-        let look = Look::of(tokens(cx));
+        let look = NeuronColours::of(tokens(cx));
         self.moving = self.should_move(cx);
         self.keep_moving(cx);
         self.sync_drift(cx);
@@ -483,7 +483,7 @@ impl Render for Neurons {
 
 /// Depth `depth`'s resting cells in `look`.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn layer(field: &Field, depth: usize, look: Look) -> Layer {
+fn layer(field: &NeuronField, depth: usize, look: NeuronColours) -> CellLayer {
     let d = DEPTHS[depth];
     let strength = d.alpha * PRESENCE;
     let neurons = field.neurons.iter().filter(|n| n.depth == depth);
@@ -512,13 +512,13 @@ fn layer(field: &Field, depth: usize, look: Look) -> Layer {
         let shine = look.shine((if look.dark { 0.28 } else { 0.6 }) * strength);
         for n in neurons {
             let inner = n.radius - d.edge;
-            marks.push(Mark {
+            marks.push(CellMark {
                 at: [n.at[0] - inner * 0.3, n.at[1] - inner * 0.35],
                 radius: inner * 1.1,
                 colour: shine,
                 soft: true,
             });
-            marks.push(Mark {
+            marks.push(CellMark {
                 at: [
                     n.at[0] + n.nucleus[0] * inner * 0.4,
                     n.at[1] + n.nucleus[1] * inner * 0.4,
@@ -529,7 +529,7 @@ fn layer(field: &Field, depth: usize, look: Look) -> Layer {
             });
         }
     }
-    Layer {
+    CellLayer {
         rim,
         rim_colour: look.cells(d.rim * strength),
         body: body_shape,
@@ -601,7 +601,7 @@ fn at(p: At, by: Point<Pixels>) -> Point<Pixels> {
 }
 
 /// One depth's resting cells, moved by `by`.
-fn paint_layer(ops: &mut Vec<Op>, layer: &Layer, by: Point<Pixels>) {
+fn paint_layer(ops: &mut Vec<Op>, layer: &CellLayer, by: Point<Pixels>) {
     for rim in &layer.rim {
         ops.push(Op::Shape(moved(rim, by), layer.rim_colour));
     }
@@ -622,7 +622,13 @@ fn paint_layer(ops: &mut Vec<Op>, layer: &Layer, by: Point<Pixels>) {
 /// signals with their streaks, the flashes at dendrites' ends, and the
 /// bodies that fired.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn paint_light(ops: &mut Vec<Op>, field: &Field, depth: usize, by: Point<Pixels>, look: Look) {
+fn paint_light(
+    ops: &mut Vec<Op>,
+    field: &NeuronField,
+    depth: usize,
+    by: Point<Pixels>,
+    look: NeuronColours,
+) {
     let d = DEPTHS[depth];
     let glow = glow(look, depth);
     let hot = if look.dark { 0.4 } else { 0.75 };
@@ -760,8 +766,8 @@ mod tests {
     fn every_depth_is_drawn_on_a_large_screen() {
         // A 4K column: every depth is one shape of its triangles as they are,
         // three points each.
-        let field = Field::new(3840., 2160.);
-        let look = Look::of(&Tokens::dark());
+        let field = NeuronField::new(3840., 2160.);
+        let look = NeuronColours::of(&Tokens::dark());
         for depth in 0..DEPTHS.len() {
             let built = layer(&field, depth, look);
             assert_eq!(built.rim.len(), 1, "depth {depth}");

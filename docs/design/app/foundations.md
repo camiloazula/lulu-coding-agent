@@ -102,7 +102,7 @@ mark's colours are named). It is drawn as three stacked
 one-colour layers in one box (`views/brand.rs`; the drawings are
 `assets/brand/mark-outline.svg`, `mark-body.svg` and `mark-eyes.svg`; they
 share one tight view box and so one aspect, 560 × 440), each tinted by a
-colour of `theme::brand::Mark`, so it follows the set. Two looks, by where it
+colour of `theme::brand::BrandColours`, so it follows the set. Two looks, by where it
 is:
 
 | Look | Outline | Body | Eyes | Where |
@@ -286,7 +286,7 @@ cyan, a keyword and a string would be one colour in fenced code.
   on rows and inputs; 3 px on keys and thumbnails. The colour pill of Settings ›
   Appearance (§10) is round-ended, its ends half its height. Shadow only under a
   popover, the palette and a notification. Buttons are 28 px tall at the default text size (`space::control(size)`).
-- **Theme**: the window's look is one value, `theme::Look`: a colour preset, the person's adjustments to its colours in each colour mode, the font, and the text size (Text size, above; not a colour, so a preset, a reset and an import never change it). It is saved as `app.appearance` in the config (`sdk/config/src/schema/app.rs`, beside `app.editor`; a project's config cannot set it), and an unset look writes nothing. The colour mode is `ui.theme: auto | dark | light`, the setting the terminal reads too. `auto` follows the system, live (`theme::follow_system`, from the window's appearance observer), and `dark` and `light` stay what they are. Settings › Appearance changes all of it: each change is one `Look` put in force in every window at once (`theme::apply`) and saved, and the saved look is put in force at start, before the colour mode is chosen.
+- **Theme**: the window's look is one value, `theme::AppearanceLook`: a colour preset, the person's adjustments to its colours in each colour mode, the font, and the text size (Text size, above; not a colour, so a preset, a reset and an import never change it). It is saved as `app.appearance` in the config (`sdk/config/src/schema/app.rs`, beside `app.editor`; a project's config cannot set it), and an unset look writes nothing. The colour mode is `ui.theme: auto | dark | light`, the setting the terminal reads too. `auto` follows the system, live (`theme::follow_system`, from the window's appearance observer), and `dark` and `light` stay what they are. Settings › Appearance changes all of it: each change is one `AppearanceLook` put in force in every window at once (`theme::apply`) and saved, and the saved look is put in force at start, before the colour mode is chosen.
 - **Presets**: `app.appearance.preset` is `lulu` (the default), `tokyo-night`, `catppuccin` or `flexoki`, each with the dark and light sets of the tables above. Choosing another preset starts over on it: its colours in both modes, every adjustment cleared, the font and the text size kept. Choosing the one already in force changes nothing (the select confirms a re-pick, and Reset is what puts a preset's colours back). `ThemePreset` in the config lists them and `theme/presets.rs` holds their palettes; every test runs over all of them.
 - **Adjustments**: `app.appearance.dark` and `app.appearance.light` each hold an `accent`, a `background` and a `foreground` as `#rrggbb`. A value equal to the preset's own is not kept, and an unset one keeps the preset's colour. The page draws each as a pill for the mode on show (dark's while dark is on): a dot of the colour in force, which a press opens into the colour picker (§10), and beside it the box with the colour given. An empty box clears its colour; a colour that is not `#rrggbb` is refused on the status line and the box shows the saved colour again. The Accent select offers the preset's accents, which set both modes: Lulu's are Orange `#ff7033` / `#b63c0a` (the table's own), Blue `#5b9cff` / `#2563eb`, Violet `#a78bfa` / `#7c3aed` and Teal `#7fcfc8` / `#146e68`; `Custom` gives the accent box the keyboard, and leaving the box as it was (`esc`, a press elsewhere, `tab`) puts the select back on the accent in force. Only a background can be refused, and only when its mode cannot serve it: dark needs white text to reach 7:1 on it, so `#595959` and darker are dark, `#959595` and lighter are light, and no text reaches 7:1 on the greys between. Text, the accent and the status colours are never refused: they are stepped, as below, and the pill's dot then shows the colour drawn (`#7189c9` where a typed `#3d59a1` reads too faintly on Tokyo Night), with no sentence under the row.
 - **How a set is made** (`theme/derive.rs`, `adjusted`; with no adjustment in a mode, the preset's table is that mode's set, unchanged):
@@ -556,10 +556,10 @@ window, that each icon is 14 px wide and high.
   and `Chrome::ViewTrace`, `workflow` (two nodes joined by a line), both added
   in `assets.rs`.
 - **A node of the Trace view** (§16) has the icon of its kind,
-  `icons::Kind`, in a tile of the kind's colour at 14 % (`Tokens::tile_fill`;
+  `icons::TraceNodeKind`, in a tile of the kind's colour at 14 % (`Tokens::tile_fill`;
   your message's tile is `raised`), the icon in that colour. Where the window
   already has a shape for the same meaning the kind takes it from the glyph or
-  the section that owns it (`Kind::owner`), so no shape gains a second
+  the section that owns it (`TraceNodeKind::owner`), so no shape gains a second
   meaning; the test that no shape carries two meanings checks that each
   owned shape is its owner's and that the kinds' own shapes are no one
   else's. A call's kind comes from its tool's identity, never its name.

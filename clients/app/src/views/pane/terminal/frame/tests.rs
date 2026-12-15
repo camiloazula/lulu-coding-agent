@@ -29,7 +29,7 @@ fn style_at(row: &Row, at: usize) -> Style {
 }
 
 /// The text of row `row`, without the padding a row ends in.
-fn text_of(frame: &Frame, row: usize) -> String {
+fn text_of(frame: &TerminalFrame, row: usize) -> String {
     frame
         .rows
         .get(row)

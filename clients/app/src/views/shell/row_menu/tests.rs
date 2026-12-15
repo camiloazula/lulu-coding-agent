@@ -28,7 +28,7 @@ fn the_keyboard_steps_round_the_open_menu_and_a_close_ends_it() {
     let mut header = target(None, None);
     header.workspace = true;
     header.folder = Some(PathBuf::from("/c"));
-    menus.menu = Some(Menu {
+    menus.menu = Some(RowMenu {
         target: header,
         key: "group-2".to_string(),
         at: Point::default(),

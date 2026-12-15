@@ -20,7 +20,7 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{px, size, App, AppContext as _, Entity, HeadlessAppContext, Window, WindowHandle};
 use lulu_app::bridge::Bridge;
 use lulu_app::facts::Facts;
-use lulu_app::notify::{Kind, Record, Recorder};
+use lulu_app::notify::{NoticeReason, Record, Recorder};
 use lulu_app::sessions::SessionRow;
 use lulu_app::settings::Saver;
 use lulu_app::views::{Env, Link, SessionView, Shell};

@@ -55,7 +55,9 @@ use super::shell::{
     archived_key, mirror_key, Hit, Mirror, Shell, TopRow, BACK, NEW_BUTTON, PINNED_HEADER,
     VIEW_MENU,
 };
-use crate::directory::{ArchivedRow, Day, Entry, Listing, SessionActivity, SidebarList};
+use crate::directory::{
+    ArchivedRow, Day, DirectoryEntry, SessionActivity, SidebarList, WorkspaceListing,
+};
 use crate::glint;
 use crate::history::Way;
 use crate::icons::{self, Chrome, Glyph};
@@ -522,7 +524,7 @@ fn needs_heading(count: usize, t: &Tokens) -> impl IntoElement {
 /// front.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn pinned_section(
-    rows: &[(usize, Entry)],
+    rows: &[(usize, DirectoryEntry)],
     first: bool,
     shell: &Shell,
     window: &Window,
@@ -680,7 +682,12 @@ fn count_pill(count: usize, t: &Tokens) -> impl IntoElement {
 /// The row that lists the rest of a workspace's sessions (`▸ N more`), or
 /// folds them away again (`▾ Show fewer`).
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn fold(at: usize, listing: &Listing, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement {
+fn fold(
+    at: usize,
+    listing: &WorkspaceListing,
+    t: &Tokens,
+    cx: &mut Context<Shell>,
+) -> impl IntoElement {
     let (raised, muted, text) = (t.raised, t.muted, t.text);
     let words: SharedString = if listing.all {
         "Show fewer".into()
@@ -1439,7 +1446,7 @@ impl RowPlace {
     }
 
     /// The key the row's handle, bounds and hover are kept under.
-    fn key(self, entry: &Entry) -> String {
+    fn key(self, entry: &DirectoryEntry) -> String {
         mirror_key(self.mirror, entry)
     }
 }
@@ -1504,7 +1511,7 @@ fn select_key(
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn session(
     place: RowPlace,
-    entry: Entry,
+    entry: DirectoryEntry,
     shell: &Shell,
     window: &Window,
     t: &Tokens,
@@ -1752,7 +1759,7 @@ fn rename_field(
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn actions(
     place: RowPlace,
-    entry: &Entry,
+    entry: &DirectoryEntry,
     menu_here: bool,
     t: &Tokens,
     cx: &mut Context<Shell>,

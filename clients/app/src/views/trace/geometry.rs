@@ -3,8 +3,8 @@
 //! plane's own pixels, with the spine at `x = 0` and the first frame's top at
 //! `y = 0`. Nothing here reads a window, so the layout is tested as numbers.
 //!
-//! A zoom step is one set of [`Metrics`]: every size the layout uses comes
-//! from [`Metrics::at`], so a step is an arm there (and a node's design for
+//! A zoom step is one set of [`TraceMetrics`]: every size the layout uses comes
+//! from [`TraceMetrics::at`], so a step is an arm there (and a node's design for
 //! it), never a size elsewhere. At [`Zoom::Far`] a turn is a block of lanes
 //! and holds no node, so its layout is its frame alone.
 
@@ -72,7 +72,7 @@ impl Zoom {
 
 /// Every size of the layout at one zoom step and one text size.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Metrics {
+pub struct TraceMetrics {
     /// The step these sizes are for.
     pub zoom: Zoom,
     /// A node's card (a chip at Mid).
@@ -135,7 +135,7 @@ pub struct Metrics {
     pub find_least_w: f32,
 }
 
-impl Metrics {
+impl TraceMetrics {
     /// The sizes at `zoom` for text of `size`: every one derives from the
     /// type and space scales, so the plane grows with the text.
     #[must_use]
@@ -196,7 +196,7 @@ impl Metrics {
             lane_gap,
             lane_label_w: (4. * TextRole::Ui.size_at(size)).round(),
             track_h: space::S,
-            rail_w: crate::views::rail::Metrics::at(size).room(),
+            rail_w: crate::views::rail::RailMetrics::at(size).room(),
             control_h: space::control(size),
             caption_w: Self::caption_w_at(size),
             controls_w: Self::letters(13., size),
@@ -600,7 +600,7 @@ fn is_card(node: &agent::turn::trace::TraceNode) -> bool {
 /// The middle of a card in a row: the spine, or its place in a fan centred
 /// on it.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn centre_of(lane: Lane, m: &Metrics) -> f32 {
+fn centre_of(lane: Lane, m: &TraceMetrics) -> f32 {
     match lane {
         Lane::Fan { at, of } => {
             let pitch = m.node_w + m.col_gap;
@@ -614,7 +614,7 @@ fn centre_of(lane: Lane, m: &Metrics) -> f32 {
 /// with the quiet row over the first saved one.
 #[must_use]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn lay_out(trace: &Trace, m: &Metrics) -> Plane {
+pub fn lay_out(trace: &Trace, m: &TraceMetrics) -> Plane {
     let turns: Vec<(TurnLayout, bool)> = trace
         .turns
         .iter()
@@ -628,7 +628,10 @@ pub fn lay_out(trace: &Trace, m: &Metrics) -> Plane {
 /// stacked down the plane a gap apart, with the quiet row over the first
 /// saved one.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn assemble<'a>(turns: impl IntoIterator<Item = (&'a TurnLayout, bool)>, m: &Metrics) -> Plane {
+pub fn assemble<'a>(
+    turns: impl IntoIterator<Item = (&'a TurnLayout, bool)>,
+    m: &TraceMetrics,
+) -> Plane {
     let mut plane = Plane::default();
     for (layout, saved) in turns {
         plane.push_turn(layout, saved, m);
@@ -641,7 +644,7 @@ impl Plane {
     /// plane holds, a gap under the last, with the quiet row over it when it
     /// is the first saved one.
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub fn push_turn(&mut self, layout: &TurnLayout, saved: bool, m: &Metrics) {
+    pub fn push_turn(&mut self, layout: &TurnLayout, saved: bool, m: &TraceMetrics) {
         let at = self.frames.len();
         let mut y = self
             .frames
@@ -737,7 +740,7 @@ impl Plane {
 #[must_use]
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn lay_out_turn(turn_at: usize, turn: &TraceTurn, m: &Metrics) -> TurnLayout {
+pub fn lay_out_turn(turn_at: usize, turn: &TraceTurn, m: &TraceMetrics) -> TurnLayout {
     let mut layout = TurnLayout {
         frame: Rect::default(),
         nodes: Vec::new(),
@@ -891,7 +894,7 @@ pub fn lay_out_turn(turn_at: usize, turn: &TraceTurn, m: &Metrics) -> TurnLayout
 /// Where the waits on the edge into `into` (drawn at `rect`) stand: the
 /// middle of that edge, or over the card when no edge comes into it.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn wait_centre(edges: &[EdgePlace], into: NodeId, rect: Rect, m: &Metrics) -> Pt {
+fn wait_centre(edges: &[EdgePlace], into: NodeId, rect: Rect, m: &TraceMetrics) -> Pt {
     let mid = edges.iter().find(|edge| edge.to == into).map_or(
         Pt {
             x: rect.centre_x(),
@@ -1050,7 +1053,7 @@ pub fn clamp(pan: Pan, bounds: Rect, view: Viewport) -> Pan {
 /// and the zoom control at the right) and a gap under it, so the frame's
 /// border and title are never under any of them.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn top_room(m: &Metrics) -> f32 {
+fn top_room(m: &TraceMetrics) -> f32 {
     space::M + m.control_h + space::S
 }
 
@@ -1069,7 +1072,7 @@ impl Safe {
     /// The safe area at `m`, the turn rail drawn or not.
     #[must_use]
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub fn of(m: &Metrics, rail: bool) -> Self {
+    pub fn of(m: &TraceMetrics, rail: bool) -> Self {
         Self {
             top: top_room(m),
             right: if rail { m.rail_w } else { 0. },
@@ -1079,7 +1082,7 @@ impl Safe {
 
 /// The spine in the middle and the last turn's top in view.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn last_top(plane: &Plane, m: &Metrics) -> Pan {
+fn last_top(plane: &Plane, m: &TraceMetrics) -> Pan {
     let top = plane.frames.last().map_or(0., |frame| frame.rect.y);
     Pan {
         x: 0.,
@@ -1092,7 +1095,7 @@ fn last_top(plane: &Plane, m: &Metrics) -> Pan {
 /// fits.
 #[must_use]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn opening(plane: &Plane, m: &Metrics, view: Viewport) -> Pan {
+pub fn opening(plane: &Plane, m: &TraceMetrics, view: Viewport) -> Pan {
     if plane.bounds.h + top_room(m) + m.frame_pad <= view.h {
         return Pan {
             x: 0.,
@@ -1106,7 +1109,7 @@ pub fn opening(plane: &Plane, m: &Metrics, view: Viewport) -> Pan {
 /// is placed from its top.
 #[must_use]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn fits_tall(plane: &Plane, m: &Metrics, view: Viewport) -> bool {
+pub fn fits_tall(plane: &Plane, m: &TraceMetrics, view: Viewport) -> bool {
     plane.bounds.h + top_room(m) + m.frame_pad <= view.h
 }
 
@@ -1114,7 +1117,7 @@ pub fn fits_tall(plane: &Plane, m: &Metrics, view: Viewport) -> bool {
 /// its top.
 #[must_use]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn fits(plane: &Plane, m: &Metrics, view: Viewport) -> bool {
+pub fn fits(plane: &Plane, m: &TraceMetrics, view: Viewport) -> bool {
     fits_tall(plane, m, view) && plane.bounds.w <= view.w
 }
 
@@ -1143,7 +1146,7 @@ pub fn keep_in_view(pan: Pan, rect: Rect, view: Viewport, safe: Safe) -> Pan {
 /// turn's top in view. `None` for a turn it does not hold.
 #[must_use]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn revealing(plane: &Plane, m: &Metrics, turn: usize) -> Option<Pan> {
+pub fn revealing(plane: &Plane, m: &TraceMetrics, turn: usize) -> Option<Pan> {
     let frame = plane.frames.get(turn)?;
     Some(Pan {
         x: 0.,
@@ -1160,7 +1163,7 @@ pub fn revealing(plane: &Plane, m: &Metrics, turn: usize) -> Option<Pan> {
 /// instead.
 #[must_use]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn follow(pan: Pan, plane: &Plane, m: &Metrics, view: Viewport) -> Pan {
+pub fn follow(pan: Pan, plane: &Plane, m: &TraceMetrics, view: Viewport) -> Pan {
     let Some(frame) = plane.frames.last().map(|frame| frame.rect) else {
         return pan;
     };
@@ -1200,7 +1203,7 @@ pub fn newest_in_view(pan: Pan, plane: &Plane, view: Viewport) -> bool {
 /// it was when the newest is in view already.
 #[must_use]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn follow_now(pan: Pan, plane: &Plane, m: &Metrics, view: Viewport) -> Pan {
+pub fn follow_now(pan: Pan, plane: &Plane, m: &TraceMetrics, view: Viewport) -> Pan {
     if newest_in_view(pan, plane, view) {
         return pan;
     }
@@ -1288,7 +1291,7 @@ pub fn keep_rect_in_view(pan: Pan, rect: Rect, view: Viewport, safe: Safe) -> Pa
 /// the middle, and the row of controls over and under.
 #[must_use]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn fit_room(view: Viewport, m: &Metrics) -> Viewport {
+pub fn fit_room(view: Viewport, m: &TraceMetrics) -> Viewport {
     Viewport {
         w: (view.w - 2. * m.rail_w).max(0.),
         h: (view.h - 2. * top_room(m)).max(0.),
@@ -1312,7 +1315,7 @@ pub fn fit_step(near: Rect, room: Viewport) -> Zoom {
 /// between the rows of controls, else its top under them.
 #[must_use]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn spanning(m: &Metrics, top: f32, foot: f32, view: Viewport) -> Pan {
+pub fn spanning(m: &TraceMetrics, top: f32, foot: f32, view: Viewport) -> Pan {
     let h = (foot - top).max(0.);
     let y = if h + 2. * top_room(m) <= view.h {
         (view.h - h) / 2. - top
@@ -1329,7 +1332,7 @@ pub fn spanning(m: &Metrics, top: f32, foot: f32, view: Viewport) -> Pan {
 /// frame in the middle of the view when it fits it, else its top in view.
 #[must_use]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn centring(plane: &Plane, m: &Metrics, turn: usize, view: Viewport) -> Option<Pan> {
+pub fn centring(plane: &Plane, m: &TraceMetrics, turn: usize, view: Viewport) -> Option<Pan> {
     let frame = plane.frames.get(turn)?.rect;
     let y = if frame.h + 2. * top_room(m) <= view.h {
         (view.h - frame.h) / 2. - frame.y

@@ -41,7 +41,7 @@ const STOPS: [f32; 5] = [0., 0.35, 0.5, 0.65, 1.];
 
 /// What the line draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Look {
+pub enum RunLineLook {
     /// Nothing: the strip's plain rule.
     Nothing,
     /// The band that crosses.
@@ -56,13 +56,13 @@ pub enum Look {
 
 /// What the line draws for `signal`, moving or not ([`moves`]).
 #[must_use]
-pub const fn look(signal: Signal, moving: bool) -> Look {
+pub const fn look(signal: Signal, moving: bool) -> RunLineLook {
     match signal {
-        Signal::Off => Look::Nothing,
-        Signal::Working if moving => Look::Band,
-        Signal::Working => Look::Still,
-        Signal::Waiting => Look::Waiting,
-        Signal::Failed => Look::Failed,
+        Signal::Off => RunLineLook::Nothing,
+        Signal::Working if moving => RunLineLook::Band,
+        Signal::Working => RunLineLook::Still,
+        Signal::Waiting => RunLineLook::Waiting,
+        Signal::Failed => RunLineLook::Failed,
     }
 }
 
@@ -102,7 +102,7 @@ pub struct RunLine {
     /// shell's and the session's.
     renders: u64,
     /// What it drew last.
-    shown: Look,
+    shown: RunLineLook,
 }
 
 impl RunLine {
@@ -114,7 +114,7 @@ impl RunLine {
             out: None,
             waking: None,
             renders: 0,
-            shown: Look::Nothing,
+            shown: RunLineLook::Nothing,
         }
     }
 
@@ -153,7 +153,7 @@ impl RunLine {
 
     /// What the line drew last.
     #[must_use]
-    pub const fn shown(&self) -> Look {
+    pub const fn shown(&self) -> RunLineLook {
         self.shown
     }
 
@@ -188,8 +188,8 @@ impl Render for RunLine {
         self.renders += 1;
         let t = *tokens(cx);
         let Some(front) = self.front.as_ref().and_then(WeakEntity::upgrade) else {
-            self.shown = Look::Nothing;
-            return line(Look::Nothing, 0, &t);
+            self.shown = RunLineLook::Nothing;
+            return line(RunLineLook::Nothing, 0, &t);
         };
         let (signal, moving, elapsed, still, goes_out) = {
             let ws = front.read(cx);
@@ -219,7 +219,7 @@ impl Render for RunLine {
         }
         let look = look(signal, moving);
         self.shown = look;
-        if look == Look::Band {
+        if look == RunLineLook::Band {
             // The next frame draws this view again, and only this view of the
             // session's: the line is mounted cached beside it.
             window.request_animation_frame();
@@ -230,7 +230,7 @@ impl Render for RunLine {
 
 /// The line, named for a test that reads where it is.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn line(look: Look, elapsed: u64, t: &Tokens) -> gpui_kit::AnyElement {
+fn line(look: RunLineLook, elapsed: u64, t: &Tokens) -> gpui_kit::AnyElement {
     div()
         .id("run-line")
         .test_support()
@@ -241,14 +241,14 @@ fn line(look: Look, elapsed: u64, t: &Tokens) -> gpui_kit::AnyElement {
 
 /// The line as drawn: nothing, a full-width colour, or the band at `elapsed`.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn paint(look: Look, elapsed: u64, t: &Tokens) -> gpui_kit::AnyElement {
+fn paint(look: RunLineLook, elapsed: u64, t: &Tokens) -> gpui_kit::AnyElement {
     let full = |colour| div().size_full().bg(colour).into_any_element();
     match look {
-        Look::Nothing => div().size_full().into_any_element(),
-        Look::Still => full(t.still_line()),
-        Look::Waiting => full(t.warn),
-        Look::Failed => full(t.err),
-        Look::Band => {
+        RunLineLook::Nothing => div().size_full().into_any_element(),
+        RunLineLook::Still => full(t.still_line()),
+        RunLineLook::Waiting => full(t.warn),
+        RunLineLook::Failed => full(t.err),
+        RunLineLook::Band => {
             let pieces = t.running_band();
             canvas(
                 |_, _, _| {},
@@ -334,12 +334,12 @@ mod tests {
     /// move, the full width for a question and a failure, nothing when off.
     #[test]
     fn each_signal_draws_its_look() {
-        assert_eq!(look(Signal::Working, true), Look::Band);
-        assert_eq!(look(Signal::Working, false), Look::Still);
+        assert_eq!(look(Signal::Working, true), RunLineLook::Band);
+        assert_eq!(look(Signal::Working, false), RunLineLook::Still);
         for moving in [true, false] {
-            assert_eq!(look(Signal::Off, moving), Look::Nothing);
-            assert_eq!(look(Signal::Waiting, moving), Look::Waiting);
-            assert_eq!(look(Signal::Failed, moving), Look::Failed);
+            assert_eq!(look(Signal::Off, moving), RunLineLook::Nothing);
+            assert_eq!(look(Signal::Waiting, moving), RunLineLook::Waiting);
+            assert_eq!(look(Signal::Failed, moving), RunLineLook::Failed);
         }
     }
 }

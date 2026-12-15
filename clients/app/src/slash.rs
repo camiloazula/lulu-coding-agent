@@ -5,7 +5,7 @@
 
 /// A command line: the verb without its slash, and the rest.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Line {
+pub struct CommandLine {
     pub verb: String,
     pub arg: String,
 }
@@ -14,14 +14,14 @@ pub struct Line {
 /// with `/` and a verb (letters, digits, `-` and `_`), so a path such as
 /// `/usr/bin is where` stays a message.
 #[must_use]
-pub fn parse(text: &str) -> Option<Line> {
+pub fn parse(text: &str) -> Option<CommandLine> {
     let (word, arg) = agent::commands::command_parts(text);
     let verb = word.strip_prefix('/')?;
     let plain = !verb.is_empty()
         && verb
             .chars()
             .all(|ch| ch.is_alphanumeric() || ch == '-' || ch == '_');
-    plain.then(|| Line {
+    plain.then(|| CommandLine {
         verb: verb.to_lowercase(),
         arg: arg.to_string(),
     })
@@ -35,7 +35,7 @@ mod tests {
     fn a_leading_slash_and_a_verb_make_a_command() {
         assert_eq!(
             parse("/model openai:qwen  "),
-            Some(Line {
+            Some(CommandLine {
                 verb: "model".to_string(),
                 arg: "openai:qwen".to_string()
             })

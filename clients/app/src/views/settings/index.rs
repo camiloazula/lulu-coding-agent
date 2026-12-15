@@ -101,7 +101,7 @@ impl Needs {
     /// Whether the config holds something that draws what is needed:
     /// `config` is the effective one, `global` the user's (what the MCP page
     /// lists).
-    fn held(&self, config: &Config, global: &Config, front: Front) -> bool {
+    fn held(&self, config: &Config, global: &Config, front: FrontSession) -> bool {
         match self {
             Self::Nothing | Self::Expanded(_) => true,
             Self::Provider { openai } => config
@@ -137,7 +137,7 @@ pub fn speaks_openai(config: &Config, provider: &ProviderName) -> bool {
 /// What the sheet knows of the session in front, for what a page draws only
 /// for one.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Front {
+pub struct FrontSession {
     /// A session is in front.
     pub session: bool,
     /// The model it runs on is known.
@@ -231,10 +231,10 @@ pub fn settings(
     config: &Config,
     global: &Config,
     registry: Option<&Registry>,
-    skills: &skills::Found,
-    plugins: &plugins::Found,
+    skills: &skills::FoundSkills,
+    plugins: &plugins::FoundPlugins,
     home: &str,
-    front: Front,
+    front: FrontSession,
 ) -> Vec<Setting> {
     let mut all = statics(home);
     all.extend(provider_rows(config));
@@ -602,7 +602,7 @@ fn server_rows(global: &Config) -> impl Iterator<Item = Setting> + '_ {
 /// Each skill the Skills page lists, by name and description, and each folder
 /// it reads skills from, by its path and what it holds: the page's rows, in
 /// its order, for the session in front's profile and folder.
-fn skill_rows(found: &skills::Found) -> Vec<Setting> {
+fn skill_rows(found: &skills::FoundSkills) -> Vec<Setting> {
     let mut rows: Vec<Setting> = found
         .skills
         .iter()
@@ -624,7 +624,7 @@ fn skill_rows(found: &skills::Found) -> Vec<Setting> {
 }
 
 /// Each plugin the Plugins page lists, by name and what it says it is.
-fn plugin_rows(found: &plugins::Found) -> Vec<Setting> {
+fn plugin_rows(found: &plugins::FoundPlugins) -> Vec<Setting> {
     use lulu_sdk::capabilities::plugins::Scope;
     // A scope's heading is on the page only while it has a plugin.
     let headings = [

@@ -12,9 +12,9 @@ use gpui_kit::{
     TestSupportExt as _, WeakEntity,
 };
 
-use super::geometry::{ChipPlace, FramePlace, Metrics, NodePlace, Pan, Rect, Zoom};
+use super::geometry::{ChipPlace, FramePlace, NodePlace, Pan, Rect, TraceMetrics, Zoom};
 use super::Target;
-use crate::icons::{self, Glyph, Kind};
+use crate::icons::{self, Glyph, TraceNodeKind};
 use crate::theme::{space, Colour, TextRole, Tokens, Type as _};
 use crate::views::SessionView;
 
@@ -29,9 +29,9 @@ const EDGE: f32 = 2.;
 
 /// What every element of the plane is drawn with, taken once per frame.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) struct Look {
+pub(super) struct PlaneLook {
     pub t: Tokens,
-    pub m: Metrics,
+    pub m: TraceMetrics,
     pub pan: Pan,
     /// The window's 80 ms tick: what turns the ring of a running node.
     pub tick: u32,
@@ -41,7 +41,7 @@ pub(super) struct Look {
     pub workspace: std::path::PathBuf,
 }
 
-impl Look {
+impl PlaneLook {
     /// `rect` moved by the pan: where it is drawn under the plane's middle.
     pub(super) fn placed<E: gpui_kit::Styled>(&self, element: E, rect: Rect) -> E {
         element
@@ -119,7 +119,7 @@ fn status_edge(status: NodeStatus, t: &Tokens) -> Option<Colour> {
 /// inside it at its top left, clear of the border (a div paints its border
 /// over its children, so nothing of the frame crosses the words).
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn frame(look: &Look, turn: &TraceTurn, placed: &FramePlace) -> AnyElement {
+pub(super) fn frame(look: &PlaneLook, turn: &TraceTurn, placed: &FramePlace) -> AnyElement {
     let t = &look.t;
     let title = turn.title();
     look.placed(div(), placed.rect)
@@ -158,7 +158,7 @@ fn path_words(path: &str, workspace: &std::path::Path) -> String {
 /// show (the turning ring, the question, the cross, the pause), else its
 /// time. The end has neither: its tile says how the turn ended.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn right_end(look: &Look, node: &TraceNode, took: Option<String>) -> Option<AnyElement> {
+fn right_end(look: &PlaneLook, node: &TraceNode, took: Option<String>) -> Option<AnyElement> {
     let t = &look.t;
     if matches!(node.kind, NodeKind::End(_)) {
         return None;
@@ -203,7 +203,7 @@ fn thought_mark(t: &Tokens, time: Option<&str>) -> AnyElement {
         .flex_none()
         .gap(px(space::XS))
         .items_center()
-        .child(Kind::Thinking.icon(t))
+        .child(TraceNodeKind::Thinking.icon(t))
         .children(time.map(|time| {
             div()
                 .slot(TextRole::Meta, t)
@@ -224,7 +224,7 @@ fn heard(value: String, thought: Option<&str>) -> SharedString {
 
 /// The tile that names a kind: its colour at a tile's tint, its icon in it.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(in crate::views) fn tile(kind: Kind, size: f32, t: &Tokens) -> AnyElement {
+pub(in crate::views) fn tile(kind: TraceNodeKind, size: f32, t: &Tokens) -> AnyElement {
     div()
         .flex()
         .flex_none()
@@ -241,9 +241,9 @@ pub(in crate::views) fn tile(kind: Kind, size: f32, t: &Tokens) -> AnyElement {
 /// ports and its status edge, and no title or time; its reader still hears
 /// its title and status. Chosen, its border is its kind's colour.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn chip(look: &Look, turn: &TraceTurn, node: &TraceNode, placed: &NodePlace) -> AnyElement {
+fn chip(look: &PlaneLook, turn: &TraceTurn, node: &TraceNode, placed: &NodePlace) -> AnyElement {
     let (t, m) = (&look.t, &look.m);
-    let kind = Kind::of(&node.kind);
+    let kind = TraceNodeKind::of(&node.kind);
     let paint = kind.paint(t);
     let words = turn.words(node);
     let chosen = look.chosen == Some(node.id);
@@ -308,7 +308,7 @@ fn chip(look: &Look, turn: &TraceTurn, node: &TraceNode, placed: &NodePlace) -> 
 /// border; chosen, its border is its kind's colour.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn card(
-    look: &Look,
+    look: &PlaneLook,
     turn: &TraceTurn,
     node: &TraceNode,
     placed: &NodePlace,
@@ -317,7 +317,7 @@ pub(super) fn card(
         return chip(look, turn, node, placed);
     }
     let (t, m) = (&look.t, &look.m);
-    let kind = Kind::of(&node.kind);
+    let kind = TraceNodeKind::of(&node.kind);
     let paint = kind.paint(t);
     let words = turn.words(node);
     let chosen = look.chosen == Some(node.id);
@@ -433,7 +433,7 @@ pub(super) fn card(
 /// long the turn stood waiting on you; several are one chip that counts them
 /// (`6 waits · 12.4s`). A click chooses the first and opens the call it held.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn wait(look: &Look, turn: &TraceTurn, placed: &ChipPlace) -> AnyElement {
+pub(super) fn wait(look: &PlaneLook, turn: &TraceTurn, placed: &ChipPlace) -> AnyElement {
     let t = &look.t;
     let first = &turn.nodes[placed.nodes[0]];
     let words = turn.words(first);
@@ -498,7 +498,7 @@ pub(super) fn wait(look: &Look, turn: &TraceTurn, placed: &ChipPlace) -> AnyElem
 /// aside the row it happened in, its kind's icon and its words in `muted`.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn aside(
-    look: &Look,
+    look: &PlaneLook,
     turn: &TraceTurn,
     node: &TraceNode,
     placed: &ChipPlace,
@@ -532,11 +532,11 @@ pub(super) fn aside(
         .bg(t.bg)
         .border_1()
         .border_color(if chosen {
-            Kind::of(&node.kind).paint(t)
+            TraceNodeKind::of(&node.kind).paint(t)
         } else {
             t.line
         })
-        .child(Kind::of(&node.kind).icon(t))
+        .child(TraceNodeKind::of(&node.kind).icon(t))
         .when(words_shown, |chip| {
             chip.child(
                 div()
@@ -554,7 +554,7 @@ pub(super) fn aside(
 /// The quiet row over the first saved turn: a saved session keeps your
 /// messages and the answers, and says so as the transcript does.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn saved_notice(look: &Look, rect: Rect) -> AnyElement {
+pub(super) fn saved_notice(look: &PlaneLook, rect: Rect) -> AnyElement {
     let t = &look.t;
     look.placed(h_flex(), rect)
         .id("trace-saved")

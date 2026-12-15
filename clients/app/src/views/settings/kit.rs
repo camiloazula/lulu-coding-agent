@@ -3,7 +3,7 @@
 //! list row, a text box. Every colour is a token.
 //!
 //! A heading, a field, a row and a choice are also what the search takes you
-//! to (`index`): the one a search aimed at ([`Aim`]) is marked and reports
+//! to (`index`): the one a search aimed at ([`SearchAim`]) is marked and reports
 //! where it was laid out, so the page can bring it into view.
 
 use std::cell::{Cell, RefCell};
@@ -36,7 +36,7 @@ pub enum Part {
 /// One heading, field, row or choice a page drew, with the id it gave it and
 /// the words it shows for it (a choice's label, a heading's text).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Drawn {
+pub struct DrawnPart {
     pub part: Part,
     pub id: ElementId,
     pub label: String,
@@ -46,9 +46,9 @@ pub struct Drawn {
 #[derive(Default)]
 struct Drawing {
     /// The element a search sent the person to.
-    aim: Option<Aim>,
+    aim: Option<SearchAim>,
     /// Where a test collects what the page drew.
-    drawn: Option<Vec<Drawn>>,
+    drawn: Option<Vec<DrawnPart>>,
 }
 
 thread_local! {
@@ -58,7 +58,7 @@ thread_local! {
 /// The element a search sent the person to: marked while the page draws it,
 /// and the place it was laid out, which [`Self::reveal`] scrolls into view.
 #[derive(Clone)]
-pub struct Aim {
+pub struct SearchAim {
     id: ElementId,
     bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
 }
@@ -72,7 +72,7 @@ const MARK_BLEED: f32 = 8.;
 /// The width of the mark's bar.
 const MARK_BAR: f32 = 2.;
 
-impl Aim {
+impl SearchAim {
     #[must_use]
     pub fn new(id: ElementId) -> Self {
         Self {
@@ -130,7 +130,7 @@ impl Aim {
 
 /// Draw with `aim` the element a search sent the person to: the heading, field,
 /// row or choice with its id is marked and reports where it sits.
-pub fn aiming<R>(aim: Option<&Aim>, draw: impl FnOnce() -> R) -> R {
+pub fn aiming<R>(aim: Option<&SearchAim>, draw: impl FnOnce() -> R) -> R {
     let before = DRAWING.with(|drawing| drawing.borrow_mut().aim.take());
     DRAWING.with(|drawing| drawing.borrow_mut().aim = aim.cloned());
     let drawn = draw();
@@ -140,7 +140,7 @@ pub fn aiming<R>(aim: Option<&Aim>, draw: impl FnOnce() -> R) -> R {
 
 /// Run `draw` and say which headings, fields, rows and choices it drew: for
 /// the test that keeps the search's index in step with the pages.
-pub fn recording<R>(draw: impl FnOnce() -> R) -> (R, Vec<Drawn>) {
+pub fn recording<R>(draw: impl FnOnce() -> R) -> (R, Vec<DrawnPart>) {
     let before = DRAWING.with(|drawing| drawing.borrow_mut().drawn.replace(Vec::new()));
     let result = draw();
     let drawn = DRAWING.with(|drawing| std::mem::replace(&mut drawing.borrow_mut().drawn, before));
@@ -162,7 +162,7 @@ pub(super) fn reach(
     let aim = DRAWING.with(|drawing| {
         let mut drawing = drawing.borrow_mut();
         if let Some(list) = drawing.drawn.as_mut() {
-            list.push(Drawn {
+            list.push(DrawnPart {
                 part,
                 id: id.clone(),
                 label: label.to_string(),
@@ -347,7 +347,7 @@ pub fn rows(items: Vec<AnyElement>, t: &Tokens) -> AnyElement {
 
 /// What a button is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
+pub enum ButtonPurpose {
     Plain,
     Primary,
     Danger,
@@ -359,14 +359,14 @@ pub enum Kind {
 pub fn button(
     id: impl Into<ElementId>,
     label: &str,
-    kind: Kind,
+    kind: ButtonPurpose,
     t: &Tokens,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
     let (fill, border, word) = match kind {
-        Kind::Plain => (t.surface, t.line, t.text),
-        Kind::Primary => (t.accent, t.accent, t.bg),
-        Kind::Danger => (t.surface, t.line, t.err),
+        ButtonPurpose::Plain => (t.surface, t.line, t.text),
+        ButtonPurpose::Primary => (t.accent, t.accent, t.bg),
+        ButtonPurpose::Danger => (t.surface, t.line, t.err),
     };
     let raised = t.raised;
     h_flex()
@@ -386,7 +386,7 @@ pub fn button(
         .strong()
         .cursor_pointer()
         .hover(move |button| {
-            if kind == Kind::Primary {
+            if kind == ButtonPurpose::Primary {
                 button
             } else {
                 button.bg(raised)

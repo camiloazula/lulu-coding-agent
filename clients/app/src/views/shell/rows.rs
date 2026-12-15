@@ -31,11 +31,11 @@ use gpui_kit::{
 
 use super::archiving::{delete_body, deleted_words};
 use super::closing::{in_use_stay, sessions, Ask, Closing};
-use super::row_menu::{Chip, Item, Menu, Step, Target, SWITCH_AFTER_FIRST};
+use super::row_menu::{Chip, Item, RowMenu, Step, Target, SWITCH_AFTER_FIRST};
 use super::selecting::{Pickable, Picked, Selection};
 use super::trees::{self, Departure, Removal};
 use super::{Shell, Sidebar};
-use crate::directory::{self, ArchivedRow, Entry, SidebarList};
+use crate::directory::{self, ArchivedRow, DirectoryEntry, SidebarList};
 use crate::sessions;
 
 /// How far the `…` button's right edge is inside its row's.
@@ -236,7 +236,7 @@ impl Rows {
 
 /// The key a row's handle is kept under: its session's id, or `open-n` for an
 /// open session that is not saved yet.
-pub(in crate::views) fn row_key(entry: &Entry) -> String {
+pub(in crate::views) fn row_key(entry: &DirectoryEntry) -> String {
     entry
         .id
         .clone()
@@ -255,7 +255,7 @@ pub(in crate::views) enum Mirror {
 /// The key the row of a session in a mirroring section is kept under: the
 /// session's own row (in its workspace, or in Pinned) keeps [`row_key`], so a
 /// session shown in Needs you too has two.
-pub(in crate::views) fn mirror_key(mirror: Option<Mirror>, entry: &Entry) -> String {
+pub(in crate::views) fn mirror_key(mirror: Option<Mirror>, entry: &DirectoryEntry) -> String {
     match mirror {
         None => row_key(entry),
         Some(Mirror::NeedsYou) => format!("needs-{}", row_key(entry)),
@@ -268,7 +268,7 @@ pub(in crate::views) const PINNED_HEADER: &str = "pinned-heading";
 
 /// A session's row as the sidebar draws it (see [`Shell::drawn_rows`]).
 #[derive(Debug, Clone)]
-pub(in crate::views) struct Drawn {
+pub(in crate::views) struct DrawnRow {
     /// The key its handle is kept under ([`mirror_key`]).
     pub key: String,
     /// The workspace that lists the session.
@@ -278,7 +278,7 @@ pub(in crate::views) struct Drawn {
     pub mirror: Option<Mirror>,
     /// The row is in the Pinned section: the pinned session's own row.
     pub pinned: bool,
-    pub entry: Entry,
+    pub entry: DirectoryEntry,
 }
 
 /// The key the strip's title's bounds are kept under.
@@ -323,21 +323,21 @@ impl Shell {
     /// "the rows drawn" is enumerated: the keyboard's stops, `⌘1…9` and the
     /// selection all derive from it. The Archived view's rows are
     /// [`Shell::archived_view`]'s.
-    pub(in crate::views) fn drawn_rows(&self, sidebar: &Sidebar) -> Vec<Drawn> {
-        let drawn = |group: usize, entry: &Entry, mirror: Option<Mirror>| Drawn {
+    pub(in crate::views) fn drawn_rows(&self, sidebar: &Sidebar) -> Vec<DrawnRow> {
+        let drawn = |group: usize, entry: &DirectoryEntry, mirror: Option<Mirror>| DrawnRow {
             key: mirror_key(mirror, entry),
             group,
             mirror,
             pinned: false,
             entry: entry.clone(),
         };
-        let mut rows: Vec<Drawn> = sidebar
+        let mut rows: Vec<DrawnRow> = sidebar
             .needs
             .iter()
             .map(|(at, entry)| drawn(*at, entry, Some(Mirror::NeedsYou)))
             .collect();
         if !self.lists.pinned_collapsed() {
-            rows.extend(sidebar.pinned.iter().map(|(at, entry)| Drawn {
+            rows.extend(sidebar.pinned.iter().map(|(at, entry)| DrawnRow {
                 pinned: true,
                 ..drawn(*at, entry, None)
             }));
@@ -362,7 +362,7 @@ impl Shell {
 
     /// The row `entry`, listed under the workspace at `group`, as a menu's
     /// target.
-    fn target_of(&self, group: usize, entry: &Entry) -> Target {
+    fn target_of(&self, group: usize, entry: &DirectoryEntry) -> Target {
         Target {
             folder: self.folder_at(group),
             workspace: false,
@@ -512,7 +512,7 @@ impl Shell {
             key: None,
             title: found.name.clone(),
         };
-        // `Menu::key` is `group_key`, not a row's: harmless, `is_for` skips workspaces.
+        // `RowMenu::key` is `group_key`, not a row's: harmless, `is_for` skips workspaces.
         self.show_menu(target, group_key(group), pointer, window, cx);
     }
 
@@ -524,7 +524,7 @@ impl Shell {
     pub(in crate::views) fn open_menu(
         &mut self,
         group: usize,
-        entry: &Entry,
+        entry: &DirectoryEntry,
         mirror: Option<Mirror>,
         pointer: Option<Point<Pixels>>,
         window: &mut Window,
@@ -593,7 +593,7 @@ impl Shell {
             let _ = this.update(cx, |shell, cx| shell.menu_key(step, window, cx));
             cx.stop_propagation();
         });
-        let menu = Menu {
+        let menu = RowMenu {
             target,
             key,
             at,

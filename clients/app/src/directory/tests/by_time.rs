@@ -7,7 +7,7 @@ fn dated(id: &str, when: &str, saved: &str) -> SessionRow {
     row(id, id, when, saved)
 }
 
-fn by_time_of(groups: &[(usize, &str, &[Entry])]) -> Vec<Day> {
+fn by_time_of(groups: &[(usize, &str, &[DirectoryEntry])]) -> Vec<Day> {
     by_time(groups.iter().copied(), &HashSet::new(), now(), Zone::Utc)
 }
 

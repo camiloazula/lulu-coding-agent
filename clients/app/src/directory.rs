@@ -180,7 +180,7 @@ pub struct Open {
 
 /// One row of the sidebar.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Entry {
+pub struct DirectoryEntry {
     /// The id it is saved under; `None` for a session not saved yet.
     pub id: Option<String>,
     /// The worktree the session runs or ran in, with the branch last read from
@@ -279,7 +279,7 @@ pub fn entries(
     saved: &[SessionRow],
     open: &[Open],
     front: Option<usize>,
-) -> Vec<Entry> {
+) -> Vec<DirectoryEntry> {
     let is_open = |row: &SessionRow| {
         open.iter()
             .find(|open| open.id.as_deref() == Some(row.id.as_str()))
@@ -294,7 +294,7 @@ pub fn entries(
         })
         .map(|open| {
             let here = git_of(git, workspace, open.tree.as_ref());
-            Entry {
+            DirectoryEntry {
                 id: open.id.clone(),
                 slot: Some(open.slot),
                 title: open.title.clone(),
@@ -319,7 +319,7 @@ pub fn entries(
         let state = open.map_or(SessionActivity::Idle, |open| open.state);
         let tree = merged(row.tree.as_ref(), open.and_then(|open| open.tree.as_ref()));
         let here = git_of(git, workspace, tree.as_ref());
-        Entry {
+        DirectoryEntry {
             id: Some(row.id.clone()),
             slot: open.map(|open| open.slot),
             title: row.title.clone(),
@@ -341,7 +341,7 @@ pub fn entries(
             pinned: row.pinned,
         }
     });
-    let mut rows: Vec<Entry> = unsaved.chain(listed).collect();
+    let mut rows: Vec<DirectoryEntry> = unsaved.chain(listed).collect();
     rows.sort_by_key(|entry| std::cmp::Reverse(entry.at));
     rows
 }
@@ -353,22 +353,22 @@ pub const SHOWN: usize = 6;
 /// newest [`SHOWN`] of them unless the fold is open. A pinned session is not
 /// in it: it is drawn in the Pinned section instead ([`pinned`]).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Listing {
+pub struct WorkspaceListing {
     /// Every session of the workspace that is not pinned, newest activity
     /// first.
-    pub entries: Vec<Entry>,
+    pub entries: Vec<DirectoryEntry>,
     /// Its pinned sessions, newest activity first: drawn in the Pinned
     /// section, not here. The rail lists the open ones with the rest
     /// ([`Self::by_activity`]).
-    pub pinned: Vec<Entry>,
+    pub pinned: Vec<DirectoryEntry>,
     /// The fold is open: all of them are shown.
     pub all: bool,
 }
 
-impl Listing {
+impl WorkspaceListing {
     /// The rows drawn, in order.
     #[must_use]
-    pub fn shown(&self) -> &[Entry] {
+    pub fn shown(&self) -> &[DirectoryEntry] {
         if self.all {
             &self.entries
         } else {
@@ -400,8 +400,9 @@ impl Listing {
     /// Every session of the workspace, pinned or not, newest activity first:
     /// what the rail lists the open ones of.
     #[must_use]
-    pub fn by_activity(&self) -> Vec<Entry> {
-        let mut rows: Vec<Entry> = self.entries.iter().chain(&self.pinned).cloned().collect();
+    pub fn by_activity(&self) -> Vec<DirectoryEntry> {
+        let mut rows: Vec<DirectoryEntry> =
+            self.entries.iter().chain(&self.pinned).cloned().collect();
         rows.sort_by_key(|entry| std::cmp::Reverse(entry.at));
         rows
     }
@@ -410,11 +411,11 @@ impl Listing {
 /// The listing of one workspace from its `entries`: the pinned ones are set
 /// apart, since the Pinned section draws them.
 #[must_use]
-pub fn listing(entries: Vec<Entry>, all: bool) -> Listing {
+pub fn listing(entries: Vec<DirectoryEntry>, all: bool) -> WorkspaceListing {
     let (pinned, entries) = entries
         .into_iter()
         .partition(|entry| entry.pinned.is_some());
-    Listing {
+    WorkspaceListing {
         entries,
         pinned,
         all,
@@ -430,9 +431,9 @@ pub fn listing(entries: Vec<Entry>, all: bool) -> Listing {
 /// name and every row.
 #[must_use]
 pub fn needs_you<'a>(
-    groups: impl IntoIterator<Item = (usize, &'a str, &'a [Entry])>,
-) -> Vec<(usize, Entry)> {
-    let mut rows: Vec<(usize, Entry)> = groups
+    groups: impl IntoIterator<Item = (usize, &'a str, &'a [DirectoryEntry])>,
+) -> Vec<(usize, DirectoryEntry)> {
+    let mut rows: Vec<(usize, DirectoryEntry)> = groups
         .into_iter()
         .flat_map(|(at, name, entries)| {
             entries
@@ -462,9 +463,9 @@ pub fn needs_you<'a>(
 #[must_use]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn pinned<'a>(
-    groups: impl IntoIterator<Item = (usize, &'a str, &'a [Entry])>,
-) -> Vec<(usize, Entry)> {
-    let mut rows: Vec<(usize, Entry)> = groups
+    groups: impl IntoIterator<Item = (usize, &'a str, &'a [DirectoryEntry])>,
+) -> Vec<(usize, DirectoryEntry)> {
+    let mut rows: Vec<(usize, DirectoryEntry)> = groups
         .into_iter()
         .flat_map(|(at, name, entries)| {
             entries
@@ -488,7 +489,7 @@ pub fn pinned<'a>(
 pub struct Day {
     pub age: Age,
     /// `(its workspace, the row)`, newest activity first.
-    pub rows: Vec<(usize, Entry)>,
+    pub rows: Vec<(usize, DirectoryEntry)>,
     /// The fold is open: every row is shown, not the newest [`SHOWN`].
     pub all: bool,
 }
@@ -496,7 +497,7 @@ pub struct Day {
 impl Day {
     /// The rows drawn, in order.
     #[must_use]
-    pub fn shown(&self) -> &[(usize, Entry)] {
+    pub fn shown(&self) -> &[(usize, DirectoryEntry)] {
         if self.all {
             &self.rows
         } else {
@@ -538,12 +539,12 @@ impl Day {
 /// section above the day groups draws it.
 #[must_use]
 pub fn by_time<'a, S: std::hash::BuildHasher>(
-    groups: impl IntoIterator<Item = (usize, &'a str, &'a [Entry])>,
+    groups: impl IntoIterator<Item = (usize, &'a str, &'a [DirectoryEntry])>,
     unfolded: &HashSet<Age, S>,
     now: DateTime<Utc>,
     zone: Zone,
 ) -> Vec<Day> {
-    let mut rows: Vec<(Age, usize, Entry)> = groups
+    let mut rows: Vec<(Age, usize, DirectoryEntry)> = groups
         .into_iter()
         .flat_map(|(at, name, entries)| {
             // A pinned session is drawn in the Pinned section, not here.
@@ -564,7 +565,7 @@ pub fn by_time<'a, S: std::hash::BuildHasher>(
     Age::ALL
         .into_iter()
         .filter_map(|age| {
-            let of_age: Vec<(usize, Entry)> = rows
+            let of_age: Vec<(usize, DirectoryEntry)> = rows
                 .iter()
                 .filter(|(found, _, _)| *found == age)
                 .map(|(_, at, entry)| (*at, entry.clone()))
@@ -759,7 +760,7 @@ pub fn archived<'a>(
 /// §7): those saved (a session with nothing said has nothing to archive) and
 /// not in use. A session that runs or waits stays.
 #[must_use]
-pub fn archivable(entries: &[Entry]) -> Vec<&Entry> {
+pub fn archivable(entries: &[DirectoryEntry]) -> Vec<&DirectoryEntry> {
     entries
         .iter()
         .filter(|entry| entry.id.is_some() && !entry.state.busy())

@@ -247,7 +247,7 @@ impl Shell {
 
 /// The chooser's rows: for each session in the order of the cycle, its
 /// title, its workspace and its state, and which one the cycle stands on.
-fn chooser_rows(shell_view: &Shell, cx: &gpui_kit::App) -> Option<(Vec<Chosen>, usize)> {
+fn chooser_rows(shell_view: &Shell, cx: &gpui_kit::App) -> Option<(Vec<RecentRow>, usize)> {
     let cycle = shell_view.history.cycle()?;
     let rows = cycle
         .order
@@ -261,7 +261,7 @@ fn chooser_rows(shell_view: &Shell, cx: &gpui_kit::App) -> Option<(Vec<Chosen>, 
                 || shell_view.lists.groups[slot.group].path.as_path(),
                 |tree| tree.folder.as_path(),
             );
-            Some(Chosen {
+            Some(RecentRow {
                 title: shell_view.sessions.title_of(at, &shell_view.lists, cx),
                 workspace: shell_view.lists.groups[slot.group].name.clone(),
                 state: ws.state(),
@@ -273,7 +273,7 @@ fn chooser_rows(shell_view: &Shell, cx: &gpui_kit::App) -> Option<(Vec<Chosen>, 
 }
 
 /// One row of the chooser: what a sidebar row of the session draws.
-struct Chosen {
+struct RecentRow {
     title: String,
     workspace: String,
     state: crate::directory::SessionActivity,
@@ -282,7 +282,7 @@ struct Chosen {
     git: Option<agent::worktree::WorktreeStatus>,
 }
 
-impl Chosen {
+impl RecentRow {
     /// What the row says to a screen reader: the state's words and the
     /// workspace after them, or the workspace alone while the session is idle.
     fn words(&self) -> String {

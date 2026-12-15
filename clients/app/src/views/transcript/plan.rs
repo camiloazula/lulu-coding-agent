@@ -5,7 +5,7 @@
 //! is one row until the person opens it; the last turn's only once it ended
 //! without a problem, so what went wrong stays in view.
 //!
-//! Nothing here draws. A [`Row`] names a place in the [`Frame`] and carries
+//! Nothing here draws. A [`Row`] names a place in the [`TranscriptFrame`] and carries
 //! a stamp of what it shows, so the list can tell which rows to measure
 //! again after an event, and the spacing that goes above it.
 
@@ -15,7 +15,7 @@ use std::ops::Range;
 use agent::turn::trace::CallRef;
 use agent::turn::{folds_work, Block};
 
-use super::frame::Frame;
+use super::frame::TranscriptFrame;
 
 /// What the person has opened, against the default of a transcript that
 /// shows the least that is still honest.
@@ -40,7 +40,7 @@ impl Opened {
     /// does not fold now (one still running or that ended in a problem while
     /// it is the last, or one with too little work) is not remembered as
     /// opened, or it would come back open once it became one that folds.
-    pub(super) fn reveal(&mut self, frame: &Frame, at: usize) {
+    pub(super) fn reveal(&mut self, frame: &TranscriptFrame, at: usize) {
         if foldable_work(frame, at).is_some() {
             self.turns.insert(at);
         }
@@ -88,7 +88,7 @@ const BETWEEN: f32 = 12.;
 /// not the last turn while that ended in a problem. A turn that ended in a
 /// problem folds like any other once another begins, and keeps its problem
 /// block.
-pub(super) fn foldable_work(frame: &Frame, at: usize) -> Option<Range<usize>> {
+pub(super) fn foldable_work(frame: &TranscriptFrame, at: usize) -> Option<Range<usize>> {
     let turn = frame.turns.get(at)?;
     let rows = turn.blocks[turn.work.clone()]
         .iter()
@@ -100,7 +100,11 @@ pub(super) fn foldable_work(frame: &Frame, at: usize) -> Option<Range<usize>> {
 
 /// The blocks of turn `at` that are not drawn: its work, while it is folded
 /// and the person has not opened it.
-pub(super) fn folded_work(frame: &Frame, at: usize, opened: &Opened) -> Option<Range<usize>> {
+pub(super) fn folded_work(
+    frame: &TranscriptFrame,
+    at: usize,
+    opened: &Opened,
+) -> Option<Range<usize>> {
     if opened.turns.contains(&at) {
         return None;
     }
@@ -108,7 +112,7 @@ pub(super) fn folded_work(frame: &Frame, at: usize, opened: &Opened) -> Option<R
 }
 
 /// The rows of the list, top to bottom.
-pub(super) fn plan(frame: &Frame, notices: usize, opened: &Opened) -> Vec<Row> {
+pub(super) fn plan(frame: &TranscriptFrame, notices: usize, opened: &Opened) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
     let push = |rows: &mut Vec<Row>,
                 place: RowId,

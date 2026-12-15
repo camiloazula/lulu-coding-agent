@@ -148,7 +148,7 @@ pub(crate) fn a_preset_applies_and_is_saved(mut cx: HeadlessAppContext) {
     let reset = look(&mut cx);
     assert_eq!(
         reset,
-        Look::of(ThemePreset::Catppuccin).with_font(Font::System)
+        AppearanceLook::of(ThemePreset::Catppuccin).with_font(Font::System)
     );
     assert_eq!(
         saved(&saver)
@@ -305,7 +305,7 @@ pub(crate) fn a_theme_is_copied_and_imported(mut cx: HeadlessAppContext) {
     };
 
     cx.update_window(handle.into(), |_, window, cx| {
-        let look = Look::of(ThemePreset::TokyoNight)
+        let look = AppearanceLook::of(ThemePreset::TokyoNight)
             .with_accent(true, Some(Hex::read("#3d59a1").unwrap()));
         theme::apply(look, Some(window), cx);
     })
@@ -320,7 +320,7 @@ pub(crate) fn a_theme_is_copied_and_imported(mut cx: HeadlessAppContext) {
     );
 
     // A line from another machine: Catppuccin, an accent, a font it lacks.
-    let line = Look::of(ThemePreset::Catppuccin)
+    let line = AppearanceLook::of(ThemePreset::Catppuccin)
         .with_accent(false, Some(Hex::read("#123456").unwrap()))
         .share()
         .replace(
@@ -329,7 +329,8 @@ pub(crate) fn a_theme_is_copied_and_imported(mut cx: HeadlessAppContext) {
         );
     put(&mut cx, &line);
     click(&mut cx, handle, "appearance-import");
-    let (expected, missing) = Look::from_share(&line, &Look::default(), |_| false).unwrap();
+    let (expected, missing) =
+        AppearanceLook::from_share(&line, &AppearanceLook::default(), |_| false).unwrap();
     assert_eq!(missing.as_deref(), Some("No Such Face Installed"));
     assert_eq!(look(&mut cx), expected);
     assert_eq!(saved(&saver), expected.settings());
@@ -410,9 +411,10 @@ pub(crate) fn the_accent_select_follows_a_preset_it_crossed(mut cx: HeadlessAppC
     let shown = |cx: &mut HeadlessAppContext| cx.update(|cx| settings.read(cx).accent_shown(cx));
     let hex = |text: &str| Hex::read(text).unwrap();
     assert_eq!(shown(&mut cx), Some("Orange"), "Lulu's own accent");
-    let lulu_custom = Look::of(ThemePreset::Lulu).with_accent(true, Some(hex("#3d59a1")));
-    let tokyo_custom = Look::of(ThemePreset::TokyoNight).with_accent(true, Some(hex("#123456")));
-    let tokyo_purple = Look::of(ThemePreset::TokyoNight)
+    let lulu_custom = AppearanceLook::of(ThemePreset::Lulu).with_accent(true, Some(hex("#3d59a1")));
+    let tokyo_custom =
+        AppearanceLook::of(ThemePreset::TokyoNight).with_accent(true, Some(hex("#123456")));
+    let tokyo_purple = AppearanceLook::of(ThemePreset::TokyoNight)
         .with_named_accent(&presets::accents(ThemePreset::TokyoNight)[1]);
     // Custom is the fifth item of Lulu's list and the seventh of Tokyo Night's.
     for (look, name) in [
@@ -421,7 +423,7 @@ pub(crate) fn the_accent_select_follows_a_preset_it_crossed(mut cx: HeadlessAppC
         (&lulu_custom, "Custom"),
         (&tokyo_purple, "Purple"),
         (&lulu_custom, "Custom"),
-        (&Look::of(ThemePreset::Catppuccin), "Mauve"),
+        (&AppearanceLook::of(ThemePreset::Catppuccin), "Mauve"),
     ] {
         put(&mut cx, look.share());
         click(&mut cx, handle, "appearance-import");

@@ -26,7 +26,7 @@ use crate::views::SessionView;
 /// and be settled as failed by that turn's end.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Queued {
-    what: Held,
+    what: HeldAction,
     /// The messages queued before it was confirmed that still go first: it
     /// runs ahead of the ones written after it, so a follow-up turn never runs
     /// on a file the person asked to have put back.
@@ -36,12 +36,12 @@ pub(super) struct Queued {
 impl Queued {
     /// Whether it is a revert (else a commit).
     pub(super) fn is_revert(&self) -> bool {
-        matches!(self.what, Held::Revert { .. })
+        matches!(self.what, HeldAction::Revert { .. })
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Held {
+enum HeldAction {
     /// Put each file back, one after the other, as the question the person
     /// confirmed said (its `kind`): one file, or every file of the list.
     Revert { files: Vec<(String, ChangeKind)> },
@@ -454,11 +454,11 @@ impl Changes {
     /// What the held revert or commit is, in words, if one is held.
     fn queued_run(&self) -> Option<String> {
         self.queued.as_ref().map(|queued| match &queued.what {
-            Held::Revert { files } => match &files[..] {
+            HeldAction::Revert { files } => match &files[..] {
                 [(path, _)] => format!("Revert {path}"),
                 _ => format!("Revert {} files", files.len()),
             },
-            Held::Commit { files, .. } => format!(
+            HeldAction::Commit { files, .. } => format!(
                 "Commit {} file{}",
                 files.len(),
                 if files.len() == 1 { "" } else { "s" }
@@ -468,7 +468,7 @@ impl Changes {
 
     /// Hold `what` for the end of the turn, ahead of the messages after the
     /// `ahead` queued now.
-    fn hold(&mut self, what: Held, ahead: usize) {
+    fn hold(&mut self, what: HeldAction, ahead: usize) {
         self.queued = Some(Queued { what, ahead });
     }
 
@@ -503,7 +503,7 @@ impl Changes {
     }
 
     /// The held revert or commit, taken to run.
-    fn take_held(&mut self) -> Option<Held> {
+    fn take_held(&mut self) -> Option<HeldAction> {
         self.queued.take().map(|queued| queued.what)
     }
 }
@@ -767,10 +767,10 @@ impl SessionView {
 
     /// Hold `what` for the end of the turn: it goes ahead of the messages
     /// queued after this moment.
-    fn hold(&mut self, what: Held, cx: &mut Context<Self>) {
+    fn hold(&mut self, what: HeldAction, cx: &mut Context<Self>) {
         let words = match &what {
-            Held::Revert { .. } => "Revert queued: it runs when the turn ends",
-            Held::Commit { .. } => "Commit queued: it runs when the turn ends",
+            HeldAction::Revert { .. } => "Revert queued: it runs when the turn ends",
+            HeldAction::Commit { .. } => "Commit queued: it runs when the turn ends",
         };
         self.pane.changes.hold(what, self.composer.queued().len());
         self.notice(words.to_string(), cx);
@@ -816,8 +816,8 @@ impl SessionView {
     /// Start the held revert or commit, as a step after the turn's own.
     fn run_queued(&mut self, cx: &mut Context<Self>) {
         match self.pane.changes.take_held() {
-            Some(Held::Revert { files }) => self.start_revert(files, cx),
-            Some(Held::Commit { message, files }) => self.verify_commit(message, files, cx),
+            Some(HeldAction::Revert { files }) => self.start_revert(files, cx),
+            Some(HeldAction::Commit { message, files }) => self.verify_commit(message, files, cx),
             None => {}
         }
     }
@@ -934,7 +934,7 @@ impl SessionView {
             return;
         }
         if self.turn_in_the_way() {
-            self.hold(Held::Revert { files }, cx);
+            self.hold(HeldAction::Revert { files }, cx);
             return;
         }
         self.start_revert(files, cx);
@@ -1084,7 +1084,7 @@ impl SessionView {
                 })
                 .map(Reviewed::of)
                 .collect();
-            self.hold(Held::Commit { message, files }, cx);
+            self.hold(HeldAction::Commit { message, files }, cx);
             return;
         }
         self.start_commit(&message, &paths, cx);
@@ -1200,7 +1200,7 @@ mod tests {
         let mut changes = Changes::default();
         assert!(!changes.hold_quit(), "nothing held");
         changes.hold(
-            Held::Revert {
+            HeldAction::Revert {
                 files: vec![("a.rs".to_string(), ChangeKind::Modified)],
             },
             2,

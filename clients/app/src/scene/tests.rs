@@ -24,7 +24,7 @@ const SCENES: [Scene; 8] = [
     Scene::Working,
 ];
 
-fn layer<'a>(pose: &'a Pose, name: &str) -> Option<&'a Layer> {
+fn layer<'a>(pose: &'a Pose, name: &str) -> Option<&'a RigLayer> {
     pose.layers.iter().find(|layer| layer.name == name)
 }
 

@@ -94,7 +94,7 @@ pub struct Carried {
 
 /// The composer's held things.
 #[derive(Default)]
-pub struct Held {
+pub struct ComposerHeld {
     images: Vec<Attached>,
     pastes: HashMap<usize, PastedText>,
     /// The next chip number, shared by images and pastes so no two chips
@@ -105,7 +105,7 @@ pub struct Held {
     history: SentHistory<Attached>,
 }
 
-impl Held {
+impl ComposerHeld {
     fn take_id(&mut self) -> usize {
         self.next_id += 1;
         self.next_id

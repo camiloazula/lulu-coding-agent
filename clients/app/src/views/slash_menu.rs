@@ -23,13 +23,13 @@ use gpui_kit::{
 
 use super::palette::marked;
 use super::{composer_list, SessionView};
-use crate::palette::{matching, Entry, PaletteGroup, Row, Scope};
+use crate::palette::{matching, PaletteEntry, PaletteGroup, Row, Scope};
 use crate::theme::{tokens, TextRole, Tokens, Type as _};
 
 /// The list while the caret is in a command word.
-pub(super) struct Menu {
+pub(super) struct SlashMenu {
     /// The commands and skills, read when the list came up.
-    entries: Vec<Entry>,
+    entries: Vec<PaletteEntry>,
     /// The word the rows were matched for.
     verb: String,
     /// What the word matches, best first.
@@ -38,8 +38,8 @@ pub(super) struct Menu {
     scroll: composer_list::Scroll,
 }
 
-impl Menu {
-    fn new(entries: Vec<Entry>) -> Self {
+impl SlashMenu {
+    fn new(entries: Vec<PaletteEntry>) -> Self {
         Self {
             entries,
             verb: String::new(),
@@ -121,7 +121,7 @@ impl SessionView {
     fn show_slash(&mut self, verb: &str, cx: &mut Context<Self>) {
         if self.composer.slash.is_none() {
             let (entries, _) = self.palette_entries(cx);
-            self.composer.slash = Some(Menu::new(entries));
+            self.composer.slash = Some(SlashMenu::new(entries));
         }
         if let Some(menu) = self.composer.slash.as_mut() {
             menu.narrow(verb);

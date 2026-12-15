@@ -62,7 +62,7 @@ use gpui_kit::{
 
 pub(in crate::views) use self::caption::card_look;
 use self::choice::Choice;
-use self::geometry::{Anchor, Dir, Metrics, Pan, Plane, Shown, Zoom};
+use self::geometry::{Anchor, Dir, Pan, Plane, Shown, TraceMetrics, Zoom};
 use self::gestures::Gestures;
 use self::hover::Hover;
 pub(super) use self::node::tile;
@@ -133,10 +133,10 @@ struct PlaneFind {
 }
 
 /// The trace as last read, laid out.
-struct Drawn {
+struct LaidOutTrace {
     turns: Vec<Rc<TraceTurn>>,
     plane: Rc<Plane>,
-    metrics: Metrics,
+    metrics: TraceMetrics,
 }
 
 /// The session's Trace view: which view is on, where the plane is, the node
@@ -439,7 +439,7 @@ impl TraceState {
         let Some(read) = drawn.turns.get(turn) else {
             return;
         };
-        let near = Metrics::at(Zoom::Near, size);
+        let near = TraceMetrics::at(Zoom::Near, size);
         let frame = geometry::lay_out_turn(turn, read, &near).frame;
         self.zoom = geometry::fit_step(frame, geometry::fit_room(view, &near));
         self.pending = Some(Pending::Fit(turn));
@@ -452,7 +452,7 @@ impl TraceState {
     /// The plane as it would be laid out at `metrics`: the turns read, from
     /// the layouts kept at that size (the turns that ended), the others laid
     /// out now.
-    fn plane_at(&mut self, metrics: Metrics) -> Rc<Plane> {
+    fn plane_at(&mut self, metrics: TraceMetrics) -> Rc<Plane> {
         let Some(drawn) = self.placing.drawn() else {
             return Rc::default();
         };
@@ -490,7 +490,7 @@ impl TraceState {
         };
         let mut chosen = None;
         for zoom in Zoom::ALL {
-            let metrics = Metrics::at(zoom, size);
+            let metrics = TraceMetrics::at(zoom, size);
             let plane = self.plane_at(metrics);
             let (top, foot) = span(&plane);
             let room = geometry::fit_room(view, &metrics).h;
@@ -582,7 +582,7 @@ impl TraceState {
     /// turn that ended is read once and kept, and laid out once at each step
     /// and kept; only the others are read and laid out again.
     fn sync(&mut self, conversation: &Conversation, running: bool, size: TextSize) {
-        let metrics = Metrics::at(self.zoom, size);
+        let metrics = TraceMetrics::at(self.zoom, size);
         let current = self
             .placing
             .drawn()
@@ -610,7 +610,7 @@ impl TraceState {
         if gone {
             self.hover.hide();
         }
-        self.placing.set_drawn(Drawn {
+        self.placing.set_drawn(LaidOutTrace {
             turns,
             plane,
             metrics,

@@ -65,7 +65,7 @@ impl Action {
 
 /// Why it is posted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
+pub enum NoticeReason {
     /// A question waits on you: the approval's id, so an answer reaches that
     /// question and never a later one.
     Question { approval_id: u64 },
@@ -79,7 +79,7 @@ pub struct Notice {
     /// Which open session it is about (`views::Shell` numbers them; the
     /// number stays with a session as the others come and go).
     pub session: u64,
-    pub kind: Kind,
+    pub kind: NoticeReason,
     /// The workspace and the session's name.
     pub title: String,
     /// What it asks, or that the turn is done.
@@ -97,8 +97,8 @@ impl Notice {
     #[must_use]
     pub fn actions(&self) -> Vec<Action> {
         match self.kind {
-            Kind::Question { .. } => vec![Action::AllowOnce, Action::Deny, Action::Open],
-            Kind::Finished => vec![Action::Open],
+            NoticeReason::Question { .. } => vec![Action::AllowOnce, Action::Deny, Action::Open],
+            NoticeReason::Finished => vec![Action::Open],
         }
     }
 }
@@ -120,25 +120,25 @@ fn launch() -> u64 {
 
 /// The tag of a notification about `session`, in this launch.
 #[must_use]
-pub fn tag(session: u64, kind: Kind) -> String {
+pub fn tag(session: u64, kind: NoticeReason) -> String {
     tag_in(launch(), session, kind)
 }
 
-fn tag_in(launch: u64, session: u64, kind: Kind) -> String {
+fn tag_in(launch: u64, session: u64, kind: NoticeReason) -> String {
     match kind {
-        Kind::Question { approval_id } => format!("{launch:x}-s{session}-q{approval_id}"),
-        Kind::Finished => format!("{launch:x}-s{session}-done"),
+        NoticeReason::Question { approval_id } => format!("{launch:x}-s{session}-q{approval_id}"),
+        NoticeReason::Finished => format!("{launch:x}-s{session}-done"),
     }
 }
 
 /// The session and kind a tag names, if it is one of this launch's: a tag
 /// from an earlier launch, or none of ours, names nothing.
 #[must_use]
-pub fn parse_tag(tag: &str) -> Option<(u64, Kind)> {
+pub fn parse_tag(tag: &str) -> Option<(u64, NoticeReason)> {
     parse_tag_in(launch(), tag)
 }
 
-fn parse_tag_in(launch: u64, tag: &str) -> Option<(u64, Kind)> {
+fn parse_tag_in(launch: u64, tag: &str) -> Option<(u64, NoticeReason)> {
     let (mark, rest) = tag.split_once('-')?;
     if u64::from_str_radix(mark, 16).ok()? != launch {
         return None;
@@ -147,10 +147,10 @@ fn parse_tag_in(launch: u64, tag: &str) -> Option<(u64, Kind)> {
     let (session, what) = rest.split_once('-')?;
     let session = session.parse().ok()?;
     if what == "done" {
-        return Some((session, Kind::Finished));
+        return Some((session, NoticeReason::Finished));
     }
     let approval_id = what.strip_prefix('q')?.parse().ok()?;
-    Some((session, Kind::Question { approval_id }))
+    Some((session, NoticeReason::Question { approval_id }))
 }
 
 /// What a question says in a notification: its title and what it is about
@@ -289,7 +289,10 @@ mod tests {
 
     #[test]
     fn a_tag_names_the_session_and_the_question_it_is_about() {
-        for kind in [Kind::Finished, Kind::Question { approval_id: 41 }] {
+        for kind in [
+            NoticeReason::Finished,
+            NoticeReason::Question { approval_id: 41 },
+        ] {
             let tag = tag(7, kind);
             assert_eq!(parse_tag(&tag), Some((7, kind)), "{tag}");
         }
@@ -303,14 +306,14 @@ mod tests {
     fn a_tag_from_an_earlier_launch_names_nothing() {
         // The banner a quit left behind, pressed in the next launch, in
         // which session 1 asks its own first question.
-        let left = tag_in(0xaaaa, 1, Kind::Question { approval_id: 1 });
+        let left = tag_in(0xaaaa, 1, NoticeReason::Question { approval_id: 1 });
         assert_eq!(
             parse_tag_in(0xaaaa, &left),
-            Some((1, Kind::Question { approval_id: 1 }))
+            Some((1, NoticeReason::Question { approval_id: 1 }))
         );
         assert_eq!(parse_tag_in(0xbbbb, &left), None);
         assert_eq!(parse_tag(&left), None);
-        assert_ne!(left, tag(1, Kind::Question { approval_id: 1 }));
+        assert_ne!(left, tag(1, NoticeReason::Question { approval_id: 1 }));
     }
 
     #[test]
@@ -328,7 +331,7 @@ mod tests {
     fn a_question_offers_the_answers_and_a_finished_turn_only_the_way_there() {
         let question = Notice {
             session: 1,
-            kind: Kind::Question { approval_id: 3 },
+            kind: NoticeReason::Question { approval_id: 3 },
             title: "coco · Refactor".to_string(),
             body: String::new(),
         };
@@ -337,7 +340,7 @@ mod tests {
             [Action::AllowOnce, Action::Deny, Action::Open]
         );
         let done = Notice {
-            kind: Kind::Finished,
+            kind: NoticeReason::Finished,
             ..question
         };
         assert_eq!(done.actions(), [Action::Open]);

@@ -34,7 +34,7 @@
 //! registry's index (a `git clone`) and an install are awaited off the UI
 //! thread through the bridge.
 //!
-//! The plugins are read once ([`Found`]) and kept until the page changes
+//! The plugins are read once ([`FoundPlugins`]) and kept until the page changes
 //! them, the session in front changes, or the page is opened again: discovery
 //! reads every manifest, too much for each draw. The registry's index is kept
 //! for the page's life.
@@ -63,7 +63,7 @@ use lulu_sdk::capabilities::plugins::{
     PluginsConfigExt as _, Roots, Scope, Source, DEFAULT_REGISTRY,
 };
 
-use super::kit::{self, Kind, Part, Tone};
+use super::kit::{self, ButtonPurpose, Part, Tone};
 use super::skills::SkillsAt;
 use super::SettingsSheet;
 use crate::icons::{Chrome, Glyph};
@@ -169,12 +169,12 @@ enum Report {
 /// What the page lists, read at once: the plugins `at` finds under a config,
 /// global ones first, as the capability lists them.
 #[derive(Debug, Clone, Default)]
-pub struct Found {
+pub struct FoundPlugins {
     pub at: SkillsAt,
     pub entries: Vec<Entry>,
 }
 
-impl Found {
+impl FoundPlugins {
     /// Read the plugins `at` finds under `config`.
     #[must_use]
     pub fn read(config: &agent::Config, at: SkillsAt) -> Self {
@@ -189,7 +189,7 @@ pub struct PluginsPageState {
     /// The removal being asked on its plugin's row: the plugin by its folder.
     removing: Option<Removal>,
     /// What the page lists, as last read.
-    found: Rc<Found>,
+    found: Rc<FoundPlugins>,
     /// What the page lists was read since anything changed it; until then
     /// the next draw reads it again.
     fresh: bool,
@@ -240,7 +240,7 @@ impl PluginsPageState {
     }
 
     /// What the page lists, as last read: what the sheet's search finds.
-    pub(super) fn found(&self) -> &Found {
+    pub(super) fn found(&self) -> &FoundPlugins {
         &self.found
     }
 }
@@ -248,10 +248,10 @@ impl PluginsPageState {
 impl SettingsSheet {
     /// What the page lists: read again when it went stale or the session in
     /// front reads plugins elsewhere, else as last read.
-    pub(super) fn plugins_found(&mut self, cx: &gpui_kit::App) -> Rc<Found> {
+    pub(super) fn plugins_found(&mut self, cx: &gpui_kit::App) -> Rc<FoundPlugins> {
         let at = self.skills_at(cx);
         if !self.plugins.fresh || self.plugins.found.at != at {
-            self.plugins.found = Rc::new(Found::read(&self.backend.saver.config(), at));
+            self.plugins.found = Rc::new(FoundPlugins::read(&self.backend.saver.config(), at));
             self.plugins.fresh = true;
         }
         Rc::clone(&self.plugins.found)
@@ -421,7 +421,7 @@ impl SettingsSheet {
                     .iter()
                     .position(|entry| entry.dir == removal.dir)
                 {
-                    self.aim = Some(kit::Aim::new((PLUGIN_ID, row).into()));
+                    self.aim = Some(kit::SearchAim::new((PLUGIN_ID, row).into()));
                 }
                 self.plugins.open.insert(removal.dir.clone());
                 self.plugins.removing = Some(removal);
@@ -579,7 +579,7 @@ impl SettingsSheet {
                 self.plugins.forget();
                 let found = self.plugins_found(cx);
                 if let Some(row) = found.entries.iter().position(|entry| entry.dir == dir) {
-                    self.aim = Some(kit::Aim::new((PLUGIN_ID, row).into()));
+                    self.aim = Some(kit::SearchAim::new((PLUGIN_ID, row).into()));
                 }
                 self.plugins.open.insert(dir.clone());
                 self.say(
@@ -915,9 +915,9 @@ impl SettingsSheet {
                 "Install"
             },
             if installing {
-                Kind::Plain
+                ButtonPurpose::Plain
             } else {
-                Kind::Primary
+                ButtonPurpose::Primary
             },
             t,
             cx.listener(|settings, _, _, cx| settings.plugins_install_typed(cx)),
@@ -925,7 +925,7 @@ impl SettingsSheet {
         let cancel = kit::button(
             "plugins-add-cancel",
             "Close",
-            Kind::Plain,
+            ButtonPurpose::Plain,
             t,
             cx.listener(|settings, _, _, cx| {
                 settings.plugins.panel = Panel::Closed;
@@ -961,14 +961,14 @@ impl SettingsSheet {
         let create = kit::button(
             "plugins-create",
             "Create plugin",
-            Kind::Primary,
+            ButtonPurpose::Primary,
             t,
             cx.listener(|settings, _, _, cx| settings.plugins_create(cx)),
         );
         let cancel = kit::button(
             "plugins-new-cancel",
             "Close",
-            Kind::Plain,
+            ButtonPurpose::Plain,
             t,
             cx.listener(|settings, _, _, cx| {
                 settings.plugins.panel = Panel::Closed;
@@ -999,7 +999,12 @@ impl SettingsSheet {
     /// The registry's rows: what it is doing, why it failed, or the plugins it
     /// offers that are not installed.
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn registry_rows(&self, found: &Found, t: &Tokens, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn registry_rows(
+        &self,
+        found: &FoundPlugins,
+        t: &Tokens,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
         let words = |id: &'static str, text: String, tone| vec![kit::note(id, text, tone, t)];
         match &self.plugins.registry {
             Registry::Off => words(
@@ -1057,7 +1062,7 @@ impl SettingsSheet {
         let button = kit::button(
             (INSTALL_ID, at),
             if running { "Installing…" } else { "Install" },
-            Kind::Plain,
+            ButtonPurpose::Plain,
             t,
             cx.listener(move |settings, _, _, cx| settings.plugins_install_offered(&name, cx)),
         );
@@ -1237,7 +1242,7 @@ impl SettingsSheet {
             let button = kit::button(
                 ("plugin-trust", at),
                 entry.trust_label(),
-                Kind::Plain,
+                ButtonPurpose::Plain,
                 t,
                 cx.listener(move |settings, _, _, cx| {
                     settings.plugins_command(command.clone(), cx);
@@ -1414,14 +1419,14 @@ impl SettingsSheet {
                     .child(kit::button(
                         ("plugin-remove-yes", at),
                         "Remove",
-                        Kind::Danger,
+                        ButtonPurpose::Danger,
                         t,
                         cx.listener(|settings, _, _, cx| settings.confirm_plugin_removal(cx)),
                     ))
                     .child(kit::button(
                         ("plugin-remove-keep", at),
                         "Keep",
-                        Kind::Plain,
+                        ButtonPurpose::Plain,
                         t,
                         cx.listener(move |settings, _, _, cx| {
                             if settings

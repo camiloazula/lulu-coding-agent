@@ -59,7 +59,7 @@ fn ran(conversation: &mut Conversation, steps: usize) {
 
 /// A finished turn whose work is `reads` single steps (alternating verbs
 /// so none fold) before its answer, then another that is still running.
-fn worked(reads: usize) -> Frame {
+fn worked(reads: usize) -> TranscriptFrame {
     let mut conversation = Conversation::default();
     conversation.begin("first".to_string());
     for n in 0..reads {
@@ -77,7 +77,7 @@ fn worked(reads: usize) -> Frame {
     finish(&mut conversation);
     conversation.begin("second".to_string());
     conversation.apply(&text("Working."));
-    let mut frame = Frame::default();
+    let mut frame = TranscriptFrame::default();
     frame.sync(&conversation.turns());
     frame
 }
@@ -123,7 +123,7 @@ fn a_reveal_opens_work_that_folds_and_forgets_a_turn_that_has_none() {
     conversation.begin("only".to_string());
     ran(&mut conversation, 4);
     conversation.apply(&text("Answered."));
-    let mut frame = Frame::default();
+    let mut frame = TranscriptFrame::default();
     frame.sync(&conversation.turns());
     let mut opened = Opened::default();
     opened.reveal(&frame, 0);
@@ -209,7 +209,7 @@ fn a_turn_with_no_step_has_no_work_row_and_a_saved_one_neither() {
     conversation.apply(&text("Answered."));
     finish(&mut conversation);
     conversation.begin("second".to_string());
-    let mut frame = Frame::default();
+    let mut frame = TranscriptFrame::default();
     frame.sync(&conversation.turns());
     let rows = plan(&frame, 0, &Opened::default());
     let places: Vec<RowId> = rows.iter().map(|row| row.place).collect();
@@ -237,7 +237,7 @@ fn a_saved_session_says_what_it_keeps_once_above_its_turns() {
         &agent::turn::trace::Recorded::default(),
     );
     conversation.begin("now".to_string());
-    let mut frame = Frame::default();
+    let mut frame = TranscriptFrame::default();
     frame.sync(&conversation.turns());
     let rows = plan(&frame, 1, &Opened::default());
     let places: Vec<RowId> = rows.iter().map(|row| row.place).collect();
@@ -277,7 +277,7 @@ fn a_failed_turn_keeps_its_message_and_problem_and_folds_only_its_work() {
     });
     conversation.apply(&AgentEvent::TurnIdle);
     conversation.begin("second".to_string());
-    let mut frame = Frame::default();
+    let mut frame = TranscriptFrame::default();
     frame.sync(&conversation.turns());
     assert!(frame.turns[0].done && frame.turns[0].problem);
     let rows = plan(&frame, 0, &Opened::default());
@@ -303,7 +303,7 @@ fn three_reads_are_one_row_and_unfold_into_three() {
     }
     conversation.apply(&text("Read."));
     finish(&mut conversation);
-    let mut frame = Frame::default();
+    let mut frame = TranscriptFrame::default();
     frame.sync(&conversation.turns());
     let shut = plan(&frame, 0, &Opened::default());
     let places: Vec<RowId> = shut.iter().map(|row| row.place).collect();
@@ -351,7 +351,7 @@ fn rows_are_spaced_by_what_they_are() {
 
 /// A finished turn of `reads` alternating steps, a thought after the last
 /// one, then its answer; another turn is running after it.
-fn thought_after(reads: usize) -> Frame {
+fn thought_after(reads: usize) -> TranscriptFrame {
     let mut conversation = Conversation::default();
     conversation.begin("first".to_string());
     for n in 0..reads {
@@ -371,7 +371,7 @@ fn thought_after(reads: usize) -> Frame {
     finish(&mut conversation);
     conversation.begin("second".to_string());
     conversation.apply(&text("Working."));
-    let mut frame = Frame::default();
+    let mut frame = TranscriptFrame::default();
     frame.sync(&conversation.turns());
     frame
 }
@@ -462,7 +462,7 @@ fn a_thought_counts_toward_the_rule_of_three() {
     conversation.apply(&text("Answered."));
     finish(&mut conversation);
     conversation.begin("second".to_string());
-    let mut frame = Frame::default();
+    let mut frame = TranscriptFrame::default();
     frame.sync(&conversation.turns());
     assert!(frame.turns[0].work.is_empty(), "a lone thought is no work");
     let rows = plan(&frame, 0, &Opened::default());
@@ -474,7 +474,7 @@ fn an_event_changes_only_the_rows_it_touched() {
     let mut conversation = Conversation::default();
     conversation.begin("q".to_string());
     conversation.apply(&call("a", "Read", "a.rs"));
-    let mut frame = Frame::default();
+    let mut frame = TranscriptFrame::default();
     frame.sync(&conversation.turns());
     let before = plan(&frame, 0, &Opened::default());
     conversation.apply(&end("a"));
@@ -493,7 +493,7 @@ fn an_event_changes_only_the_rows_it_touched() {
 }
 
 /// The places of the rows of `frame`, for what the list shows.
-fn places(frame: &Frame, opened: &Opened) -> Vec<RowId> {
+fn places(frame: &TranscriptFrame, opened: &Opened) -> Vec<RowId> {
     plan(frame, 0, opened).iter().map(|row| row.place).collect()
 }
 
@@ -505,7 +505,7 @@ fn the_last_turn_folds_once_it_is_done_and_not_while_it_runs() {
     let mut conversation = Conversation::default();
     conversation.begin("only".to_string());
     ran(&mut conversation, 4);
-    let mut frame = Frame::default();
+    let mut frame = TranscriptFrame::default();
     frame.sync(&conversation.turns());
     assert!(!frame.turns[0].done);
     assert_eq!(foldable_work(&frame, 0), None, "its steps stay visible");
@@ -546,7 +546,7 @@ fn a_turn_that_finishes_swaps_its_steps_for_the_work_row() {
     conversation.begin("only".to_string());
     ran(&mut conversation, 4);
     conversation.apply(&text("Answered"));
-    let mut frame = Frame::default();
+    let mut frame = TranscriptFrame::default();
     frame.sync(&conversation.turns());
     let running = plan(&frame, 0, &Opened::default());
     conversation.apply(&text("."));
@@ -592,7 +592,7 @@ fn a_last_turn_that_ended_in_a_problem_stays_open() {
         ran(&mut conversation, 4);
         conversation.apply(&event);
         conversation.apply(&AgentEvent::TurnIdle);
-        let mut frame = Frame::default();
+        let mut frame = TranscriptFrame::default();
         frame.sync(&conversation.turns());
         assert!(frame.turns[0].done && frame.turns[0].problem, "{name}");
         assert_eq!(foldable_work(&frame, 0), None, "{name}: open");
@@ -620,7 +620,7 @@ fn the_last_turn_opened_by_the_person_stays_open() {
     ran(&mut conversation, 4);
     conversation.apply(&text("Answered."));
     finish(&mut conversation);
-    let mut frame = Frame::default();
+    let mut frame = TranscriptFrame::default();
     frame.sync(&conversation.turns());
     assert!(places(&frame, &Opened::default()).contains(&RowId::Work(0)));
     let mut opened = Opened::default();
@@ -689,7 +689,7 @@ fn a_change_made_on_the_old_rows_gives_the_new() {
     }
     let mut conversation = Conversation::default();
     conversation.begin("first".to_string());
-    let mut frame = Frame::default();
+    let mut frame = TranscriptFrame::default();
     let mut shown: Vec<Row> = Vec::new();
     let mut step = |conversation: &Conversation, opened: &Opened, shown: &mut Vec<Row>| {
         frame.sync(&conversation.turns());

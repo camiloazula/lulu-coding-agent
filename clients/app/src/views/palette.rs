@@ -26,7 +26,7 @@ use super::keycap::keycap;
 use super::popover::{overlay, shell, PanelAnchor};
 use crate::icons::Chrome;
 use crate::keymap::{Context as KeyContext, BINDINGS};
-use crate::palette::{matching, Entry, Row, Scope};
+use crate::palette::{matching, PaletteEntry, Row, Scope};
 use crate::theme::{space, tokens, TextRole, TextSize, Tokens, Type as _, STRONG};
 
 /// How tall the list may grow before it scrolls.
@@ -64,7 +64,7 @@ pub struct Palette {
     /// The filter: drawn by the palette, not by `Command`, so that its text
     /// is [`FILTER_SIZE`] (`Command` fixes its own field's).
     input: Entity<InputState>,
-    entries: Vec<Entry>,
+    entries: Vec<PaletteEntry>,
     query: String,
     /// The query the focus was last chosen for.
     focused_for: Option<String>,
@@ -89,7 +89,7 @@ impl Palette {
     /// A palette over `entries`, with the filter focused. `whens` says how
     /// long ago each session id was used.
     pub fn new(
-        entries: Vec<Entry>,
+        entries: Vec<PaletteEntry>,
         whens: HashMap<String, String>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -153,7 +153,7 @@ impl Palette {
     /// Replace what the palette lists, as the sessions' index arrives.
     pub fn set_entries(
         &mut self,
-        entries: Vec<Entry>,
+        entries: Vec<PaletteEntry>,
         whens: HashMap<String, String>,
         cx: &mut Context<Self>,
     ) {

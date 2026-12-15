@@ -74,7 +74,7 @@ fn one_shape_carries_one_meaning() {
     }
     // A kind takes its owner's shape, the same meaning, and has none of
     // its own then; a kind with no owner has a shape nobody else has.
-    for kind in Kind::ALL {
+    for kind in TraceNodeKind::ALL {
         match kind.owner() {
             Some(Owner::Glyph(glyph)) => {
                 assert_eq!(kind.shape().path(), glyph.shape().path(), "{kind:?}");
@@ -105,37 +105,57 @@ fn one_shape_carries_one_meaning() {
 #[test]
 fn each_kind_is_the_icon_and_role_section_5_names() {
     for (kind, name, role) in [
-        (Kind::You, IconName::MessageCircle, Role::Text),
-        (Kind::Prompt, IconName::FileSliders, Role::ChipPaste),
-        (Kind::Request, IconName::Cpu, Role::Ahead),
-        (Kind::Thinking, IconName::Sparkles, Role::Ahead),
-        (Kind::Text, IconName::TextAlignStart, Role::Accent),
-        (Kind::Draft, IconName::RotateCcw, Role::Hint),
-        (Kind::Read, IconName::FileText, Role::TagPath),
-        (Kind::Search, IconName::TextSearch, Role::TagPath),
-        (Kind::Write, IconName::FilePenLine, Role::TagPath),
-        (Kind::Run, IconName::SquareTerminal, Role::TagPath),
-        (Kind::Web, IconName::Globe, Role::TagPath),
-        (Kind::Mcp, IconName::Plug, Role::TagPath),
-        (Kind::Skill, IconName::ScrollText, Role::TagPath),
-        (Kind::Tool, IconName::Wrench, Role::TagPath),
-        (Kind::Fold, IconName::Layers, Role::TagPath),
-        (Kind::Waiting, IconName::CircleQuestionMark, Role::Warn),
-        (Kind::Hook, IconName::Webhook, Role::Hint),
-        (Kind::Nudge, IconName::Reply, Role::Accent),
-        (Kind::Setting, IconName::SlidersVertical, Role::ChipPaste),
-        (Kind::Context, IconName::FoldVertical, Role::ChipPaste),
-        (Kind::Unplaced, IconName::CircleDashed, Role::Hint),
-        (Kind::Done, IconName::CircleCheck, Role::Ok),
-        (Kind::Failed, IconName::CircleX, Role::Err),
-        (Kind::Stopped, IconName::CirclePause, Role::Hint),
-        (Kind::StoppedEarly, IconName::TriangleAlert, Role::Warn),
+        (TraceNodeKind::You, IconName::MessageCircle, Role::Text),
+        (
+            TraceNodeKind::Prompt,
+            IconName::FileSliders,
+            Role::ChipPaste,
+        ),
+        (TraceNodeKind::Request, IconName::Cpu, Role::Ahead),
+        (TraceNodeKind::Thinking, IconName::Sparkles, Role::Ahead),
+        (TraceNodeKind::Text, IconName::TextAlignStart, Role::Accent),
+        (TraceNodeKind::Draft, IconName::RotateCcw, Role::Hint),
+        (TraceNodeKind::Read, IconName::FileText, Role::TagPath),
+        (TraceNodeKind::Search, IconName::TextSearch, Role::TagPath),
+        (TraceNodeKind::Write, IconName::FilePenLine, Role::TagPath),
+        (TraceNodeKind::Run, IconName::SquareTerminal, Role::TagPath),
+        (TraceNodeKind::Web, IconName::Globe, Role::TagPath),
+        (TraceNodeKind::Mcp, IconName::Plug, Role::TagPath),
+        (TraceNodeKind::Skill, IconName::ScrollText, Role::TagPath),
+        (TraceNodeKind::Tool, IconName::Wrench, Role::TagPath),
+        (TraceNodeKind::Fold, IconName::Layers, Role::TagPath),
+        (
+            TraceNodeKind::Waiting,
+            IconName::CircleQuestionMark,
+            Role::Warn,
+        ),
+        (TraceNodeKind::Hook, IconName::Webhook, Role::Hint),
+        (TraceNodeKind::Nudge, IconName::Reply, Role::Accent),
+        (
+            TraceNodeKind::Setting,
+            IconName::SlidersVertical,
+            Role::ChipPaste,
+        ),
+        (
+            TraceNodeKind::Context,
+            IconName::FoldVertical,
+            Role::ChipPaste,
+        ),
+        (TraceNodeKind::Unplaced, IconName::CircleDashed, Role::Hint),
+        (TraceNodeKind::Done, IconName::CircleCheck, Role::Ok),
+        (TraceNodeKind::Failed, IconName::CircleX, Role::Err),
+        (TraceNodeKind::Stopped, IconName::CirclePause, Role::Hint),
+        (
+            TraceNodeKind::StoppedEarly,
+            IconName::TriangleAlert,
+            Role::Warn,
+        ),
     ] {
         assert_eq!(kind.shape().path(), name.path(), "{kind:?}");
         assert_eq!(kind.role(), role, "{kind:?}");
         for t in [Tokens::dark(), Tokens::light()] {
             assert_eq!(kind.paint(&t), t.of(role), "{kind:?}");
-            let tile = if kind == Kind::You {
+            let tile = if kind == TraceNodeKind::You {
                 t.raised
             } else {
                 t.tile_fill(t.of(role))
@@ -167,26 +187,32 @@ fn a_calls_kind_is_its_tools_identity() {
         })
     };
     for (family, kind) in [
-        (StepSource::Call(Some(Id::Read)), Kind::Read),
-        (StepSource::Call(Some(Id::TextSearch)), Kind::Search),
-        (StepSource::Call(Some(Id::AstSearch)), Kind::Search),
-        (StepSource::Call(Some(Id::Edit)), Kind::Write),
-        (StepSource::Call(Some(Id::Write)), Kind::Write),
-        (StepSource::Call(Some(Id::Bash)), Kind::Run),
-        (StepSource::Shell, Kind::Run),
-        (StepSource::Call(Some(Id::WebSearch)), Kind::Web),
-        (StepSource::Call(Some(Id::WebFetch)), Kind::Web),
-        (StepSource::Call(Some(Id::UseSkill)), Kind::Skill),
-        (StepSource::Call(Some(Id::RepoMap)), Kind::Tool),
-        (StepSource::Call(None), Kind::Mcp),
+        (StepSource::Call(Some(Id::Read)), TraceNodeKind::Read),
+        (
+            StepSource::Call(Some(Id::TextSearch)),
+            TraceNodeKind::Search,
+        ),
+        (StepSource::Call(Some(Id::AstSearch)), TraceNodeKind::Search),
+        (StepSource::Call(Some(Id::Edit)), TraceNodeKind::Write),
+        (StepSource::Call(Some(Id::Write)), TraceNodeKind::Write),
+        (StepSource::Call(Some(Id::Bash)), TraceNodeKind::Run),
+        (StepSource::Shell, TraceNodeKind::Run),
+        (StepSource::Call(Some(Id::WebSearch)), TraceNodeKind::Web),
+        (StepSource::Call(Some(Id::WebFetch)), TraceNodeKind::Web),
+        (StepSource::Call(Some(Id::UseSkill)), TraceNodeKind::Skill),
+        (StepSource::Call(Some(Id::RepoMap)), TraceNodeKind::Tool),
+        (StepSource::Call(None), TraceNodeKind::Mcp),
     ] {
-        assert_eq!(Kind::of(&call(family)), kind, "{family:?}");
+        assert_eq!(TraceNodeKind::of(&call(family)), kind, "{family:?}");
     }
     assert_eq!(
-        Kind::of(&NodeKind::End(TurnStatus::Cancelled)),
-        Kind::Stopped
+        TraceNodeKind::of(&NodeKind::End(TurnStatus::Cancelled)),
+        TraceNodeKind::Stopped
     );
-    assert_eq!(Kind::of(&NodeKind::Fold { calls: Vec::new() }), Kind::Fold);
+    assert_eq!(
+        TraceNodeKind::of(&NodeKind::Fold { calls: Vec::new() }),
+        TraceNodeKind::Fold
+    );
 }
 
 /// Every section of both sheets has an icon, in the sheets' order.
@@ -255,7 +281,7 @@ fn every_icon_resolves_in_the_assets() {
     let mut names: Vec<IconName> = Glyph::ALL.iter().map(|glyph| glyph.shape()).collect();
     names.extend(Chrome::ALL.iter().map(|chrome| chrome.shape()));
     names.extend(Page::ALL.iter().map(|page| page.shape()));
-    names.extend(Kind::ALL.iter().map(|kind| kind.shape()));
+    names.extend(TraceNodeKind::ALL.iter().map(|kind| kind.shape()));
     names.push(IconName::Check);
     for name in names {
         let path = name.path();

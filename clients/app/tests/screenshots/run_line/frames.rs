@@ -121,7 +121,7 @@ pub(crate) fn only_the_line_asks_for_frames(mut cx: HeadlessAppContext) {
         cx.update(|cx| ws.read(cx).attention().is_looking()),
         "in front of the active window"
     );
-    assert_eq!(line(&mut cx, handle, &shell).0, Look::Band);
+    assert_eq!(line(&mut cx, handle, &shell).0, RunLineLook::Band);
     assert_eq!(
         asked_after(&mut cx, handle),
         2,
@@ -186,7 +186,7 @@ pub(crate) fn only_the_line_asks_for_frames(mut cx: HeadlessAppContext) {
     render(&mut cx, handle);
     assert_eq!(
         line(&mut cx, handle, &shell).0,
-        Look::Still,
+        RunLineLook::Still,
         "behind another window"
     );
     let asked = asked_after(&mut cx, handle);
@@ -202,7 +202,7 @@ pub(crate) fn only_the_line_asks_for_frames(mut cx: HeadlessAppContext) {
     cx.update(|cx| shell.update(cx, |shell, cx| shell.set_active(true, cx)));
     cx.update(|cx| ws.update(cx, |ws, cx| ws.apply_events(vec![approval(9, "c2")], cx)));
     render(&mut cx, handle);
-    assert_eq!(line(&mut cx, handle, &shell).0, Look::Waiting);
+    assert_eq!(line(&mut cx, handle, &shell).0, RunLineLook::Waiting);
     let asked = asked_after(&mut cx, handle);
     assert_eq!(asked, 0, "a question asks for no frame");
 
@@ -222,7 +222,7 @@ pub(crate) fn only_the_line_asks_for_frames(mut cx: HeadlessAppContext) {
         });
     });
     render(&mut cx, handle);
-    assert_eq!(line(&mut cx, handle, &shell).0, Look::Failed);
+    assert_eq!(line(&mut cx, handle, &shell).0, RunLineLook::Failed);
     let goes_out = cx.update(|cx| ws.read(cx).ticker().goes_out_at());
     assert!(goes_out.is_some());
     assert_eq!(

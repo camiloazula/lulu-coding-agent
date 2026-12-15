@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use agent::config::{ThemeChoice, ThemePreset};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{HeadlessAppContext, WindowAppearance};
-use lulu_app::theme::{self, Colour, Font, Look, Role, TextSize, Tokens};
+use lulu_app::theme::{self, AppearanceLook, Colour, Font, Role, TextSize, Tokens};
 
 /// The elements whose fill is a token, and the token (`app.md` §4's table
 /// names each role): the same table is read for both themes, so an element
@@ -56,7 +56,7 @@ pub(crate) fn roles_agree_in_both_themes(context: impl Fn() -> HeadlessAppContex
         for dark in [true, false] {
             let mut cx = context();
             cx.update(|cx| {
-                theme::apply(Look::of(preset), None, cx);
+                theme::apply(AppearanceLook::of(preset), None, cx);
                 if !dark {
                     theme::set_dark(false, None, cx);
                 }
@@ -131,12 +131,16 @@ pub(crate) fn auto_follows_the_system(mut cx: HeadlessAppContext) {
 /// show, and the mode switch, which keeps the look.
 pub(crate) fn a_look_reaches_the_window(mut cx: HeadlessAppContext) {
     cx.update(|cx| {
-        assert_eq!(*theme::look(cx), Look::default(), "install starts there");
+        assert_eq!(
+            *theme::look(cx),
+            AppearanceLook::default(),
+            "install starts there"
+        );
         assert_eq!(theme::sans(cx), "Inter");
         assert_eq!(*theme::tokens(cx), Tokens::dark());
 
         for preset in ThemePreset::ALL {
-            theme::apply(Look::of(preset).with_font(Font::System), None, cx);
+            theme::apply(AppearanceLook::of(preset).with_font(Font::System), None, cx);
             assert_eq!(theme::sans(cx), ".SystemUIFont", "{preset:?}");
             assert_eq!(theme::mono(cx), "Geist Mono", "code keeps its face");
             assert_eq!(*theme::tokens(cx), theme::presets::tokens(preset, true));
@@ -144,7 +148,7 @@ pub(crate) fn a_look_reaches_the_window(mut cx: HeadlessAppContext) {
             theme::set_dark(false, None, cx);
             assert_eq!(*theme::tokens(cx), theme::presets::tokens(preset, false));
             assert_eq!(theme::sans(cx), ".SystemUIFont");
-            theme::apply(Look::of(preset), None, cx);
+            theme::apply(AppearanceLook::of(preset), None, cx);
             assert_eq!(theme::sans(cx), "Inter");
             assert_eq!(*theme::tokens(cx), theme::presets::tokens(preset, false));
             theme::set_dark(true, None, cx);
@@ -165,7 +169,7 @@ pub(crate) fn a_size_reaches_the_window(mut cx: HeadlessAppContext) {
         assert_eq!(theme::rem(cx), 13., "today's rem");
         for px in TextSize::RANGE {
             let size = TextSize::new(px).expect("in range");
-            theme::apply(Look::default().with_size(size), None, cx);
+            theme::apply(AppearanceLook::default().with_size(size), None, cx);
             assert_eq!(theme::tokens(cx).size, size, "{px}");
             assert_eq!(theme::look(cx).size(), size, "{px}");
             assert_eq!(theme::rem(cx), size.rem(), "the rem at {px}");
@@ -178,7 +182,7 @@ pub(crate) fn a_size_reaches_the_window(mut cx: HeadlessAppContext) {
         let look = theme::look(cx).clone().with_preset(ThemePreset::Flexoki);
         theme::apply(look, None, cx);
         assert_eq!(theme::tokens(cx).size, TextSize::MAX, "a preset keeps it");
-        theme::apply(Look::default(), None, cx);
+        theme::apply(AppearanceLook::default(), None, cx);
         assert_eq!(theme::rem(cx), 13., "and the default puts it back");
     });
 }
@@ -383,7 +387,7 @@ impl gpui_kit::Render for Probe {
                     .test_support()
                     .child(page.painted(t.muted))
             });
-        let kinds = lulu_app::icons::Kind::ALL
+        let kinds = lulu_app::icons::TraceNodeKind::ALL
             .iter()
             .enumerate()
             .map(|(at, kind)| div().id(("kind", at)).test_support().child(kind.icon(&t)));
@@ -417,7 +421,7 @@ pub(crate) fn icons_are_14_px(mut cx: HeadlessAppContext) {
             ("glyph", lulu_app::icons::Glyph::ALL.len()),
             ("chrome", lulu_app::icons::Chrome::ALL.len()),
             ("page", lulu_app::icons::Page::ALL.len()),
-            ("kind", lulu_app::icons::Kind::ALL.len()),
+            ("kind", lulu_app::icons::TraceNodeKind::ALL.len()),
         ] {
             for at in 0..count {
                 let bounds = window.find((name, at)).bounds();

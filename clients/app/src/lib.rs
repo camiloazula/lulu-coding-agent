@@ -61,6 +61,7 @@ use gpui_kit::component::{Root, TitleBar};
 use gpui_kit::{px, size, AppContext as _, Bounds, WindowBounds, WindowOptions};
 
 use crate::bridge::Bridge;
+use crate::theme::AppearanceLook;
 use crate::views::{Env, Link, SessionView, Shell};
 use crate::window_state::WindowState;
 
@@ -209,7 +210,7 @@ pub fn run() -> anyhow::Result<()> {
             cx.set_menus(menus::menus());
             views::on_app_action(cx);
             let config = link.saver.config();
-            let (look, left_out) = theme::Look::read(config.app.appearance.as_ref(), |name| {
+            let (look, left_out) = AppearanceLook::read(config.app.appearance.as_ref(), |name| {
                 theme::font_installed(name, cx)
             });
             for sentence in left_out {

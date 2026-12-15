@@ -14,7 +14,7 @@ use gpui_kit::{
 };
 
 use super::geometry::{self, Pan, Shown};
-use super::{caption, ground, lanes, node, timeline, zoom, Drawn, BUILT_PAST};
+use super::{caption, ground, lanes, node, timeline, zoom, LaidOutTrace, BUILT_PAST};
 use crate::keymap;
 use crate::theme::{tokens, Tokens};
 use crate::views::SessionView;
@@ -23,7 +23,7 @@ use crate::views::SessionView;
 /// the plane is and the view it is drawn in, whether a turn runs, the
 /// plane's keyboard, and where the search is among its hits.
 struct PlaneDraw<'a> {
-    drawn: &'a Drawn,
+    drawn: &'a LaidOutTrace,
     pan: Pan,
     view: geometry::Viewport,
     running: bool,
@@ -122,7 +122,7 @@ fn plane(
     let theme = *tokens(cx);
     let metrics = drawn.metrics;
     let marked = ws.trace.marked_turn();
-    let look = node::Look {
+    let look = node::PlaneLook {
         t: theme,
         m: metrics,
         pan,
@@ -172,7 +172,12 @@ fn plane(
 
 /// The frames and the nodes on screen, over the ground: placed from the
 /// plane's middle across, as `look` draws them, the turn `marked` marked.
-fn cards(look: &node::Look, drawn: &Drawn, shown: &Shown, marked: Option<usize>) -> Div {
+fn cards(
+    look: &node::PlaneLook,
+    drawn: &LaidOutTrace,
+    shown: &Shown,
+    marked: Option<usize>,
+) -> Div {
     let turns = &drawn.turns;
     let plane = &drawn.plane;
     let frames = shown.frames.iter().map(|at| {

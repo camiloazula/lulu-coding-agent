@@ -65,12 +65,11 @@ const SHORT_FORMS: &[&str] = &[
 ];
 
 /// The one word a parameter of each type is called, or ends in after `_`.
-/// `Metrics` and `Paint` are the app's names until phase 8's stage E
-/// renames them `TraceMetrics` and `RowPaint`.
+/// `Paint` is the app's name until phase 8's stage E renames it `RowPaint`.
 const PARAM_WORDS: &[(&str, &str)] = &[
     ("SessionView", "session_view"),
     ("Tokens", "tokens"),
-    ("Metrics", "metrics"),
+    ("TraceMetrics", "metrics"),
     ("Paint", "paint"),
     ("Cursor", "cursor"),
     ("Formatter", "formatter"),

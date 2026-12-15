@@ -398,7 +398,7 @@ pub(crate) fn approval_board(mut cx: HeadlessAppContext, out: &Path, dark: bool)
         "{}",
         announced[0].body
     );
-    assert_eq!(announced[0].kind, Kind::Question { approval_id: 3 });
+    assert_eq!(announced[0].kind, NoticeReason::Question { approval_id: 3 });
     for button in ["allow-once", "deny", "open"] {
         assert!(
             has(&mut cx, rig.handle, format!("announce-2-{button}")),

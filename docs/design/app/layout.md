@@ -844,7 +844,7 @@ by default.
   composer's box end on the same line too; the transcript's rows end at the
   same place, or earlier, at the turn rail's gutter (66 px from the column's
   right edge at the default text size, more with the text:
-  `rail::Metrics::gutter`) where the centred column leaves less room than
+  `rail::RailMetrics::gutter`) where the centred column leaves less room than
   that, so no dot of the rail lands on their words. The rail itself stays at
   the list's right edge, by the scrollbar, not at the column's. A test
   measures all of them at 1100 and at 1800 px.

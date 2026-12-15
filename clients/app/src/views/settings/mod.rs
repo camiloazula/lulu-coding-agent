@@ -199,7 +199,7 @@ fn land_key(
 /// An input box, the text it last showed from the config and the placeholder
 /// it shows now; a secret's box is masked, and where it was last drawn, its
 /// eye included, is its reach.
-struct Field {
+struct SettingInput {
     state: Entity<InputState>,
     shown: String,
     placeholder: String,
@@ -335,7 +335,7 @@ pub fn current(cx: &App) -> Option<Entity<SettingsSheet>> {
 pub struct SettingsSheet {
     section: Section,
     backend: Backend,
-    fields: HashMap<String, Field>,
+    fields: HashMap<String, SettingInput>,
     /// The fields the last draw put on the page: one that has the keyboard
     /// and is not among them is gone, and the keyboard goes back to the sheet.
     drawn: HashSet<String>,
@@ -348,7 +348,7 @@ pub struct SettingsSheet {
     scroll: ScrollHandle,
     /// The row a search took the sheet to, marked until something else is
     /// pressed or another section shows.
-    aim: Option<kit::Aim>,
+    aim: Option<kit::SearchAim>,
     /// The sheet has just been taken to a row: the next draw gives its text
     /// box the keyboard and has the page bring the row into view.
     arrival: Option<Spot>,
@@ -428,7 +428,7 @@ impl SettingsSheet {
             Needs::Server(transport) => self.open_server_of_kind(*transport, cx),
             Needs::Expanded(id) => self.expand_capability(id.clone()),
         }
-        self.aim = Some(kit::Aim::new(spot.id.clone()));
+        self.aim = Some(kit::SearchAim::new(spot.id.clone()));
         self.arrival = Some(spot);
         cx.notify();
     }
@@ -450,7 +450,7 @@ impl SettingsSheet {
     /// frame, for a test.
     #[must_use]
     pub fn marked_bounds(&self) -> Option<gpui_kit::Bounds<gpui_kit::Pixels>> {
-        self.aim.as_ref().and_then(kit::Aim::bounds)
+        self.aim.as_ref().and_then(kit::SearchAim::bounds)
     }
 
     /// How far the page is scrolled down (zero at its top), for a test.
@@ -596,7 +596,7 @@ impl SettingsSheet {
         );
         self.fields.insert(
             id.to_string(),
-            Field {
+            SettingInput {
                 state: state.clone(),
                 shown: value.to_string(),
                 placeholder: placeholder.to_string(),

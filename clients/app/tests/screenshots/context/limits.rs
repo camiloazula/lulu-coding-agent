@@ -69,7 +69,7 @@ pub(crate) fn with_no_session_the_page_is_the_limits_alone(mut cx: HeadlessAppCo
     // palette and the sheet read the one answer.
     assert_eq!(
         cx.update(|cx| rig.workspace.read(cx).settings_front()),
-        settings::index::Front::default()
+        settings::index::FrontSession::default()
     );
     let settings = open(&mut cx, backend);
     frame(&mut cx, rig.handle);
@@ -119,10 +119,10 @@ pub(crate) fn the_index_and_the_context_page_agree_with_a_session(mut cx: Headle
         &config,
         &rig.saver.global(),
         Some(&registry),
-        &settings::skills::Found::default(),
-        &settings::plugins::Found::default(),
+        &settings::skills::FoundSkills::default(),
+        &settings::plugins::FoundPlugins::default(),
         "~/.lulu",
-        index::Front {
+        index::FrontSession {
             session: true,
             model: true,
         },

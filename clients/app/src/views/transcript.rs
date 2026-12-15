@@ -10,7 +10,7 @@
 //! Content starts where the composer's box does, and is held to the same
 //! centred measure (`super::column::column_side`, `app.md` §15 "The column"): the
 //! composer's side margin (`COLUMN_MARGIN`) in a narrow column, and ends at
-//! the turn rail's gutter (`rail::Metrics::gutter`) at the most, so no dot of
+//! the turn rail's gutter (`rail::RailMetrics::gutter`) at the most, so no dot of
 //! the rail lands on a row's words, at every window width.
 
 mod button;
@@ -48,7 +48,7 @@ use self::diff::Edits;
 pub(in crate::views) use self::diff::{
     language_of, render as render_diff, DiffBlock, DiffRow, Marks,
 };
-use self::frame::Frame;
+use self::frame::TranscriptFrame;
 use self::plan::{Opened, Row, RowId};
 use self::prose::Linked;
 use self::scroller::Scroller;
@@ -68,7 +68,7 @@ pub struct TranscriptState {
     /// row's height depends on both, and the list keeps the heights it
     /// measured until it is told otherwise.
     measured: Option<(TextSize, SharedString)>,
-    frame: Rc<Frame>,
+    frame: Rc<TranscriptFrame>,
     rows: Rc<Vec<Row>>,
     opened: Rc<Opened>,
     edits: Rc<RefCell<Edits>>,
@@ -108,7 +108,7 @@ impl TranscriptState {
         Self {
             list: cx.new(|cx| ScrollerState::new(0, cx)),
             measured: None,
-            frame: Rc::new(Frame::default()),
+            frame: Rc::new(TranscriptFrame::default()),
             rows: Rc::new(Vec::new()),
             opened: Rc::new(Opened::default()),
             edits: Rc::new(RefCell::new(Edits::new())),
@@ -165,7 +165,7 @@ impl TranscriptState {
     /// A new conversation: nothing read, opened or linked before belongs to
     /// it.
     pub(super) fn reset(&mut self) {
-        self.frame = Rc::new(Frame::default());
+        self.frame = Rc::new(TranscriptFrame::default());
         self.opened = Rc::new(Opened::default());
         self.edits.borrow_mut().clear();
         self.linked = Rc::new(HashMap::new());
@@ -443,7 +443,7 @@ pub(super) struct Paint {
     sans: SharedString,
     workspace: PathBuf,
     view: WeakEntity<SessionView>,
-    frame: Rc<Frame>,
+    frame: Rc<TranscriptFrame>,
     opened: Rc<Opened>,
     notices: Rc<Vec<String>>,
     /// The call a question waits on: its row says so.
@@ -565,7 +565,7 @@ pub(super) fn render(
     // rail's gutter where that is further in.
     let column = ws.column_width(window.viewport_size().width.as_f32());
     let side = super::column::column_side(column);
-    let right = side.max(rail::Metrics::at(t.size).gutter());
+    let right = side.max(rail::RailMetrics::at(t.size).gutter());
     let measure = (column - side - right).max(0.);
     ws.transcript.measured_at(t.size, theme::sans(cx), cx);
     let mono = theme::mono(cx);

@@ -17,9 +17,9 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled, TestSupportExt as _,
 };
 
-use super::geometry::{self, Metrics, Pan, Rect};
-use super::{Drawn, Target};
-use crate::icons::Kind;
+use super::geometry::{self, Pan, Rect, TraceMetrics};
+use super::{LaidOutTrace, Target};
+use crate::icons::TraceNodeKind;
 use crate::theme::{space, TextRole, Tokens, Type as _};
 use crate::views::pane::{fact_rows, kind_word};
 use crate::views::SessionView;
@@ -53,7 +53,7 @@ pub(in crate::views) fn card_look<E: Styled>(card: E, t: &Tokens) -> E {
 /// How tall a caption of `caption` is likely to be before it is drawn and
 /// measured: its head, its title wrapped and its facts.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn estimate(caption: &Caption, m: &Metrics, t: &Tokens) -> f32 {
+fn estimate(caption: &Caption, m: &TraceMetrics, t: &Tokens) -> f32 {
     let size = t.size;
     let across = (m.caption_w - 2. * space::M).max(1.);
     let letters = (across / (0.55 * TextRole::Ui.size_at(size))).max(1.);
@@ -72,10 +72,10 @@ fn estimate(caption: &Caption, m: &Metrics, t: &Tokens) -> f32 {
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn caption(
     ws: &SessionView,
-    drawn: &Drawn,
+    drawn: &LaidOutTrace,
     pan: Pan,
     view: geometry::Viewport,
-    m: &Metrics,
+    m: &TraceMetrics,
     t: &Tokens,
 ) -> Option<AnyElement> {
     let target = ws.trace.caption()?;
@@ -89,7 +89,11 @@ pub(super) fn caption(
             let rect = plane.rect_of(anchor)?;
             let turn = drawn.turns.get(plane.turn_of(anchor)?)?;
             let node = turn.node(id)?;
-            (rect, turn.caption(node, offset), Kind::of(&node.kind))
+            (
+                rect,
+                turn.caption(node, offset),
+                TraceNodeKind::of(&node.kind),
+            )
         }
         Target::Turn(at) => {
             let frame = plane.frames.iter().find(|frame| frame.turn == at)?;
@@ -97,7 +101,7 @@ pub(super) fn caption(
             (
                 frame.rect,
                 turn.turn_caption(),
-                Kind::of(&NodeKind::End(turn.outcome)),
+                TraceNodeKind::of(&NodeKind::End(turn.outcome)),
             )
         }
     };
@@ -182,7 +186,7 @@ pub(super) fn caption(
 pub(super) fn find_field(
     ws: &SessionView,
     place: Option<String>,
-    m: &Metrics,
+    m: &TraceMetrics,
     t: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {

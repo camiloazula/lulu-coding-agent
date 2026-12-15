@@ -5,7 +5,7 @@
 //! This is the one place an icon is named: every view asks for a [`Glyph`]
 //! (a meaning the TUI draws as a character), a [`Chrome`] icon (what an
 //! icon-only button does) or a [`Page`] icon (a section of the Settings or
-//! Help sheet) or a [`Kind`] icon (the type of a node of the Trace view), and
+//! Help sheet) or a [`TraceNodeKind`] icon (the type of a node of the Trace view), and
 //! a test fails when another module names one.
 //! The ring that turns, the git icon of a session's row, the meter's ring and the
 //! send/stop button are here too, since they are drawn from the same rules.
@@ -470,10 +470,10 @@ impl Page {
 /// The type of a node of the Trace view (`app.md` §5, "A node of the Trace
 /// view"): the shape in its tile, painted in the kind's colour. Where the
 /// window already has a shape for the same meaning, the kind takes that one
-/// from the glyph or the section that owns it ([`Kind::owner`]); the rest
+/// from the glyph or the section that owns it ([`TraceNodeKind::owner`]); the rest
 /// are shapes no other family uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
+pub enum TraceNodeKind {
     /// Your message.
     You,
     /// What a request was sent, where it changed.
@@ -526,7 +526,7 @@ pub enum Kind {
     StoppedEarly,
 }
 
-/// Where a [`Kind`] takes a shape another family already gives the same
+/// Where a [`TraceNodeKind`] takes a shape another family already gives the same
 /// meaning.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Owner {
@@ -534,7 +534,7 @@ pub enum Owner {
     Page(Page),
 }
 
-impl Kind {
+impl TraceNodeKind {
     /// Every kind.
     pub const ALL: [Self; 25] = [
         Self::You,

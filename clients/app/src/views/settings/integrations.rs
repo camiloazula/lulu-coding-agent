@@ -18,7 +18,7 @@ use gpui_kit::{
 };
 
 use super::index::setting_element;
-use super::kit::{self, Kind, Tone};
+use super::kit::{self, ButtonPurpose, Tone};
 use super::{SettingsSheet, Show};
 use crate::icons::Glyph;
 use crate::sections::Section;
@@ -299,7 +299,7 @@ impl SettingsSheet {
                     .child(kit::button(
                         (ElementId::from("capability-security-open"), cap.id.clone()),
                         "Open Security",
-                        Kind::Plain,
+                        ButtonPurpose::Plain,
                         t,
                         cx.listener(|settings, _, window, cx| {
                             settings.show(&Show::section(Section::Security), window, cx);
@@ -457,7 +457,7 @@ impl SettingsSheet {
                             .child(kit::button(
                                 ("capability-settings", at),
                                 if open { "Hide settings" } else { "Settings" },
-                                Kind::Plain,
+                                ButtonPurpose::Plain,
                                 t,
                                 cx.listener(move |settings, _, _, cx| {
                                     let open = settings.integrations.expanded.as_deref()
@@ -854,28 +854,28 @@ impl SettingsSheet {
                     .child(kit::button(
                         "mcp-add-stdio",
                         mcp_config::ADD_STDIO_LABEL,
-                        Kind::Plain,
+                        ButtonPurpose::Plain,
                         t,
                         cx.listener(|settings, _, _, cx| settings.add_mcp(mcp_config::STDIO, cx)),
                     ))
                     .child(kit::button(
                         "mcp-add-http",
                         mcp_config::ADD_HTTP_LABEL,
-                        Kind::Plain,
+                        ButtonPurpose::Plain,
                         t,
                         cx.listener(|settings, _, _, cx| settings.add_mcp(mcp_config::HTTP, cx)),
                     ))
                     .child(kit::button(
                         "mcp-reload",
                         mcp_config::RELOAD_LABEL,
-                        Kind::Plain,
+                        ButtonPurpose::Plain,
                         t,
                         cx.listener(|settings, _, _, cx| settings.mcp_reload(cx)),
                     ))
                     .child(kit::button(
                         "mcp-disconnect",
                         mcp_config::DISCONNECT_LABEL,
-                        Kind::Plain,
+                        ButtonPurpose::Plain,
                         t,
                         cx.listener(|settings, _, _, cx| settings.mcp_disconnect(cx)),
                     )),
@@ -1053,7 +1053,7 @@ impl SettingsSheet {
                         } else {
                             mcp_config::TEST_LABEL
                         },
-                        Kind::Plain,
+                        ButtonPurpose::Plain,
                         t,
                         cx.listener(|settings, _, _, cx| settings.test_mcp(cx)),
                     )),
@@ -1243,14 +1243,14 @@ impl SettingsSheet {
                 .child(kit::button(
                     "mcp-delete-confirm",
                     "Delete",
-                    Kind::Danger,
+                    ButtonPurpose::Danger,
                     t,
                     cx.listener(|settings, _, _, cx| settings.delete_mcp(cx)),
                 ))
                 .child(kit::button(
                     "mcp-delete-keep",
                     "Keep",
-                    Kind::Plain,
+                    ButtonPurpose::Plain,
                     t,
                     cx.listener(|settings, _, _, cx| {
                         settings.integrations.asking_delete = false;
@@ -1261,7 +1261,7 @@ impl SettingsSheet {
             h_flex().child(div().flex_1()).child(kit::button(
                 "mcp-delete",
                 "Delete server…",
-                Kind::Danger,
+                ButtonPurpose::Danger,
                 t,
                 cx.listener(|settings, _, _, cx| {
                     settings.integrations.asking_delete = true;

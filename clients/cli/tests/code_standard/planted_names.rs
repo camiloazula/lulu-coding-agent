@@ -101,7 +101,7 @@ fn finds_the_short_forms_but_not_another_crates_name() {
 
 #[test]
 fn finds_a_parameter_of_a_tabled_type_not_named_its_word() {
-    let source = "fn a(ws: &SessionView, m: &mut Metrics) {}\n\
+    let source = "fn a(ws: &SessionView, m: &mut TraceMetrics) {}\n\
                   impl S { fn b(&self, f: &mut fmt::Formatter<'_>, config: Option<Arc<Config>>) {} }\n\
                   trait T { fn c(cap: &dyn Capability, out: &impl EventOut); }\n\
                   fn d() { fn inner(view: Box<SessionView>) {} }\n\

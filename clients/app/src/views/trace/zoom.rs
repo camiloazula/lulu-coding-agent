@@ -14,7 +14,7 @@ use gpui_kit::{
     TestSupportExt as _, WeakEntity,
 };
 
-use super::geometry::{Metrics, Zoom};
+use super::geometry::{TraceMetrics, Zoom};
 use crate::theme::{space, TextRole, Tokens, Type as _};
 use crate::views::SessionView;
 
@@ -129,7 +129,7 @@ fn press_control(
 fn step_button(
     (id, glyph, name, toward): (&'static str, &'static str, &'static str, Toward),
     zoom: Zoom,
-    m: &Metrics,
+    m: &TraceMetrics,
     t: &Tokens,
     view: &WeakEntity<SessionView>,
 ) -> AnyElement {
@@ -169,7 +169,7 @@ fn step_button(
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn control(
     zoom: Zoom,
-    m: &Metrics,
+    m: &TraceMetrics,
     t: &Tokens,
     view: &WeakEntity<SessionView>,
 ) -> AnyElement {
@@ -253,7 +253,11 @@ pub(super) fn control(
 /// does not follow it with its newest out of view: a press brings the newest
 /// into view and the plane follows again.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn follow_chip(m: &Metrics, t: &Tokens, view: &WeakEntity<SessionView>) -> AnyElement {
+pub(super) fn follow_chip(
+    m: &TraceMetrics,
+    t: &Tokens,
+    view: &WeakEntity<SessionView>,
+) -> AnyElement {
     let (text, raised) = (t.text, t.raised);
     let view = view.clone();
     h_flex()

@@ -56,7 +56,7 @@ to an HTTP one (their ids are shared, so the kind decides which form is open),
 and the other form fields to any server; the Effort page's Thinking and
 Effort rows to a default model that has them; the Context page's three limits to a model (the session in front's, or the
 config's default) and its Compact the conversation row to a session in front
-(`index::Needs`, `index::Front`). Landing opens one of that kind (the
+(`index::Needs`, `index::FrontSession`). Landing opens one of that kind (the
 open one if it is, else the first in the config), and a config with none of that
 kind does not list the row. Landing never replaces a new provider's unsaved draft
 (Add provider): while one is up the search lists no provider's own row, a form
@@ -82,7 +82,7 @@ clears the field, and then goes the rest of the way: a provider or a server
 opens its form; a row of a page (the index's id) is marked (a 2 px `accent` bar
 at its left and no fill, so a switch's off track stays readable, the words kept
 where they were) and the page scrolls the least it takes to show it
-(`kit::Aim`: the element reports where it was laid out, and the next frame
+(`kit::SearchAim`: the element reports where it was laid out, and the next frame
 moves the page's `ScrollHandle`; a row taller than the page shows its top);
 a text box (Name, API key, Editor, Endpoint, an MCP server's Command and so
 on) takes the keyboard, a switch, a field with no box and a list cannot, so

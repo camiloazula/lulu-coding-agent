@@ -191,7 +191,7 @@ fn a_span_holds_the_nodes_that_ran_in_it() {
 /// pan: dragging the window and panning the plane agree.
 #[test]
 fn the_window_and_the_pan_agree() {
-    let m = Metrics::at(Zoom::Near, crate::theme::TextSize::DEFAULT);
+    let m = TraceMetrics::at(Zoom::Near, crate::theme::TextSize::DEFAULT);
     let map = Map {
         points: vec![(0., 0.), (2_000., 400.)],
     };

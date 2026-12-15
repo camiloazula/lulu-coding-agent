@@ -5,7 +5,7 @@ use super::*;
 mod by_time;
 
 /// [`super::entries`] of a workspace whose folders have not been read.
-fn entries(saved: &[SessionRow], open: &[Open], front: Option<usize>) -> Vec<Entry> {
+fn entries(saved: &[SessionRow], open: &[Open], front: Option<usize>) -> Vec<DirectoryEntry> {
     super::entries(Path::new("/w"), &GitMap::new(), saved, open, front)
 }
 
@@ -50,7 +50,7 @@ fn open(slot: usize, id: Option<&str>, title: &str, state: SessionActivity) -> O
     }
 }
 
-fn titles(rows: &[Entry]) -> Vec<&str> {
+fn titles(rows: &[DirectoryEntry]) -> Vec<&str> {
     rows.iter().map(|row| row.title.as_str()).collect()
 }
 
@@ -321,7 +321,7 @@ fn a_tie_keeps_the_order_the_memory_capability_lists_them_in() {
     );
 }
 
-fn many(count: usize) -> Vec<Entry> {
+fn many(count: usize) -> Vec<DirectoryEntry> {
     let saved: Vec<SessionRow> = (0..count)
         .map(|n| {
             row(
@@ -363,7 +363,7 @@ fn six_sessions_or_fewer_have_no_fold() {
     assert!(listing(many(SHOWN + 1), false).can_fold());
 }
 
-fn group_entries(states: &[(&str, SessionActivity, &str)]) -> Vec<Entry> {
+fn group_entries(states: &[(&str, SessionActivity, &str)]) -> Vec<DirectoryEntry> {
     let saved: Vec<SessionRow> = states
         .iter()
         .map(|(title, _, saved)| row(title, title, "1h ago", saved))

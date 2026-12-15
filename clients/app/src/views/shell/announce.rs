@@ -18,7 +18,7 @@ use agent::question::ApprovalChoice;
 use super::{Glance, Shell};
 use crate::directory::{self, SessionActivity};
 use crate::glint;
-use crate::notify::{self, Action, Kind, Notice, Poster};
+use crate::notify::{self, Action, Notice, NoticeReason, Poster};
 
 /// How long a finished turn's card stays up.
 const FINISHED_FOR: Duration = Duration::from_secs(8);
@@ -109,13 +109,14 @@ impl Announcements {
     pub(super) fn show_card(&mut self, notice: Notice, cx: &mut Context<Shell>) {
         let tag = notice.tag();
         self.toasts.retain(|toast| toast.notice.tag() != tag);
-        if notice.kind == Kind::Finished {
+        if notice.kind == NoticeReason::Finished {
             let key = notice.session;
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(FINISHED_FOR).await;
                 let _ = this.update(cx, |shell, cx| {
                     shell.announcements.toasts.retain(|toast| {
-                        !(toast.notice.session == key && toast.notice.kind == Kind::Finished)
+                        !(toast.notice.session == key
+                            && toast.notice.kind == NoticeReason::Finished)
                     });
                     cx.notify();
                 });
@@ -136,7 +137,7 @@ impl Announcements {
     }
 
     /// The question, or the turn, a notice was about is over: take it back.
-    pub(super) fn take_back(&mut self, key: u64, kind: Kind, cx: &mut App) {
+    pub(super) fn take_back(&mut self, key: u64, kind: NoticeReason, cx: &mut App) {
         let tag = notify::tag(key, kind);
         self.toasts.retain(|toast| toast.notice.tag() != tag);
         if self.posted.remove(&tag).is_some() {
@@ -191,7 +192,7 @@ impl Announcements {
         let cards: Vec<Notice> = self
             .toasts
             .iter()
-            .filter(|toast| matches!(toast.notice.kind, Kind::Question { .. }))
+            .filter(|toast| matches!(toast.notice.kind, NoticeReason::Question { .. }))
             .map(|toast| toast.notice.clone())
             .collect();
         self.toasts.clear();
@@ -252,7 +253,7 @@ impl Shell {
             // The question this session asked is over, or a new one is.
             if let Some(old) = before.question {
                 self.announcements
-                    .take_back(key, Kind::Question { approval_id: old }, cx);
+                    .take_back(key, NoticeReason::Question { approval_id: old }, cx);
             }
             if let Some(approval_id) = now.question {
                 if !seen {
@@ -351,7 +352,7 @@ impl Shell {
         };
         let notice = Notice {
             session: self.sessions.open[at].key,
-            kind: Kind::Question { approval_id },
+            kind: NoticeReason::Question { approval_id },
             title: self.name_of(at, cx),
             body: notify::asks(&prompt),
         };
@@ -381,7 +382,7 @@ impl Shell {
             });
         let notice = Notice {
             session: self.sessions.open[at].key,
-            kind: Kind::Finished,
+            kind: NoticeReason::Finished,
             title: self.name_of(at, cx),
             body,
         };
@@ -411,7 +412,7 @@ impl Shell {
             .filter(|(at, approval_id)| {
                 let tag = notify::tag(
                     self.sessions.open[*at].key,
-                    Kind::Question {
+                    NoticeReason::Question {
                         approval_id: *approval_id,
                     },
                 );
@@ -441,7 +442,7 @@ impl Shell {
             // turns that finished and were not looked at.
             let (open, front) = (&self.sessions.open, self.sessions.front_index());
             self.announcements.bring_in(cx, |notice, cx| {
-                notice.kind == Kind::Finished
+                notice.kind == NoticeReason::Finished
                     && open
                         .iter()
                         .position(|slot| slot.key == notice.session)
@@ -490,7 +491,7 @@ impl Shell {
     pub fn respond(
         &mut self,
         session: u64,
-        kind: Kind,
+        kind: NoticeReason,
         action: Action,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -503,7 +504,7 @@ impl Shell {
                 self.announcements.take_back(session, kind, cx);
                 self.switch_to(at, window, cx);
             }
-            (Action::AllowOnce | Action::Deny, Kind::Question { approval_id }) => {
+            (Action::AllowOnce | Action::Deny, NoticeReason::Question { approval_id }) => {
                 let choice = if action == Action::Deny {
                     ApprovalChoice::Deny
                 } else {
@@ -522,7 +523,7 @@ impl Shell {
                 self.announcements.take_back(session, kind, cx);
             }
             // A finished turn has nothing to allow.
-            (Action::AllowOnce | Action::Deny, Kind::Finished) => {}
+            (Action::AllowOnce | Action::Deny, NoticeReason::Finished) => {}
         }
         cx.notify();
     }

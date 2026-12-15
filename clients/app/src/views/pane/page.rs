@@ -30,9 +30,9 @@ use gpui_kit::{
 };
 
 use super::sections::{self, Section};
-use super::{Drawn, StepKey};
+use super::{DrawnStep, StepKey};
 use crate::conversation::Conversation;
-use crate::icons::Kind;
+use crate::icons::TraceNodeKind;
 use crate::theme::{highlight_theme, space, text_width, Colour, TextRole, Tokens, Type as _};
 use crate::views::transcript::{DiffBlock, DiffRow};
 use crate::views::{SessionView, TraceState};
@@ -43,7 +43,7 @@ const TRACED: usize = 2;
 /// A call a page lists: a row that opens its step.
 pub(super) struct CallRow {
     pub key: StepKey,
-    pub kind: Kind,
+    pub kind: TraceNodeKind,
     pub word: String,
     pub title: String,
     pub meta: Option<String>,
@@ -51,7 +51,7 @@ pub(super) struct CallRow {
 
 /// A page, read: its type, title and facts, and what it holds.
 pub(super) struct PageView {
-    pub kind: Kind,
+    pub kind: TraceNodeKind,
     pub word: String,
     pub title: String,
     pub turn: usize,
@@ -131,7 +131,7 @@ fn call_rows<'a>(
             let words = turn.words(node);
             Some(CallRow {
                 key: StepKey::Call(facts.call.clone()),
-                kind: Kind::of(&node.kind),
+                kind: TraceNodeKind::of(&node.kind),
                 word: words.word,
                 title: words.title,
                 meta: words.meta,
@@ -301,7 +301,7 @@ impl PageReads {
                 let read = self.trace_turn(*turn, source)?;
                 let caption = read.turn_caption();
                 Some(PageView {
-                    kind: Kind::of(&NodeKind::End(read.outcome)),
+                    kind: TraceNodeKind::of(&NodeKind::End(read.outcome)),
                     word: caption.word,
                     title: caption.title,
                     turn: *turn,
@@ -395,7 +395,7 @@ impl PageReads {
                     _ => return None,
                 };
                 Some(PageView {
-                    kind: Kind::of(&node.kind),
+                    kind: TraceNodeKind::of(&node.kind),
                     word: words.word,
                     title: words.title,
                     turn: *turn,
@@ -483,7 +483,7 @@ fn names_width(t: &Tokens) -> f32 {
 
 /// A kind's tile and its type's word in the kind's colour.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(in crate::views) fn kind_word(kind: Kind, word: &str, t: &Tokens) -> AnyElement {
+pub(in crate::views) fn kind_word(kind: TraceNodeKind, word: &str, t: &Tokens) -> AnyElement {
     h_flex()
         .flex_none()
         .gap(px(space::S))
@@ -1068,7 +1068,7 @@ pub(super) fn tab(
             None if text.is_empty() => (Vec::new(), None),
             None => (rows_of(&text), None),
         };
-        ws.pane.drawn = Some(Drawn {
+        ws.pane.drawn = Some(DrawnStep {
             key: key.clone(),
             block: size,
             progress: None,

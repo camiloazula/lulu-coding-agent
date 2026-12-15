@@ -189,14 +189,14 @@ pub(crate) fn the_index_and_the_pages_agree(mut cx: HeadlessAppContext) {
         Some(&registry),
         // What the page reads with no session in front: lulu's global folder
         // and the configured profile's.
-        &settings::skills::Found::read(
+        &settings::skills::FoundSkills::read(
             &saver.config(),
             settings::skills::SkillsAt {
                 profile: saver.config().profile(),
                 folders: Vec::new(),
             },
         ),
-        &settings::plugins::Found::read(
+        &settings::plugins::FoundPlugins::read(
             &saver.config(),
             settings::skills::SkillsAt {
                 profile: saver.config().profile(),
@@ -205,7 +205,7 @@ pub(crate) fn the_index_and_the_pages_agree(mut cx: HeadlessAppContext) {
         ),
         "~/.lulu",
         // No session in front: the Context page draws no session's rows.
-        index::Front::default(),
+        index::FrontSession::default(),
     );
     let (handle, settings) = open_settings(&mut cx, backend, Show::default());
     for section in Section::ALL {

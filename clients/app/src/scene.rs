@@ -29,7 +29,7 @@ use agent::capabilities_core::RecoverPoisonedLock;
 use agent::turn::Phase;
 
 pub use motion::Affine;
-pub use rig::{Layer, Paint};
+pub use rig::{Paint, RigLayer};
 pub use shape::{Poly, Seg, Shape};
 
 /// The stage every scene is drawn on: its left, top, width and height.
@@ -186,7 +186,7 @@ pub struct Pose {
     pub scene: Scene,
     /// Where in the loop it is, 0 to 1.
     pub at: f32,
-    pub layers: Vec<Layer>,
+    pub layers: Vec<RigLayer>,
 }
 
 /// `scene` at `ms` after its phase began: `None` is its still frame.
@@ -211,7 +211,7 @@ pub fn at_position(scene: Scene, at: f32) -> Pose {
 /// the first time a layer is asked for and shared after that: a frame applies
 /// each layer's move to them and builds nothing.
 #[must_use]
-pub fn polygons(layer: &Layer) -> Arc<[Poly]> {
+pub fn polygons(layer: &RigLayer) -> Arc<[Poly]> {
     /// A layer's shapes (where they are, how many) and their polygons.
     type Worked = Mutex<HashMap<(usize, usize), Arc<[Poly]>>>;
     static WORKED: OnceLock<Worked> = OnceLock::new();

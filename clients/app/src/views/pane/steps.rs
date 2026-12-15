@@ -29,9 +29,9 @@ use gpui_kit::{
 };
 
 use super::page::{call_row, CallRow};
-use super::{row as row_height, Drawn, Pane, StepKey};
+use super::{row as row_height, DrawnStep, Pane, StepKey};
 use crate::conversation::target_words;
-use crate::icons::Kind;
+use crate::icons::TraceNodeKind;
 use crate::icons::{self, Glyph};
 use crate::theme::{highlight_theme, mono, space, TextRole, TextSize, Tokens, Type, STRONG};
 use crate::views::transcript::{render_diff, DiffBlock, DiffRow, Marks};
@@ -500,7 +500,11 @@ fn job_links(
         let run = ToolIdentity::parse(name) == Some(ToolIdentity::Bash);
         Some(CallRow {
             key,
-            kind: if run { Kind::Run } else { Kind::Tool },
+            kind: if run {
+                TraceNodeKind::Run
+            } else {
+                TraceNodeKind::Tool
+            },
             word: label.verb.clone(),
             title: target_words(&label.target),
             meta: None,
@@ -617,7 +621,7 @@ fn refresh(
         ))),
         _ => None,
     };
-    pane.drawn = Some(Drawn {
+    pane.drawn = Some(DrawnStep {
         key: key.clone(),
         block: id,
         progress,

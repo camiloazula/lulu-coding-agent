@@ -2,8 +2,8 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 use super::*;
 
-fn field() -> Field {
-    Field::new(1180., 866.)
+fn field() -> NeuronField {
+    NeuronField::new(1180., 866.)
 }
 
 #[test]
@@ -38,8 +38,8 @@ fn there_are_three_depths_with_five_near_cells() {
 
 #[test]
 fn a_wider_window_keeps_the_cells_it_had() {
-    let small = Field::new(800., 600.);
-    let large = Field::new(1600., 600.);
+    let small = NeuronField::new(800., 600.);
+    let large = NeuronField::new(1600., 600.);
     // The far and middle cells come from their own cells of the grid: the
     // same place, the same lean and the same dendrites.
     let same = |a: At, b: At| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-3);
@@ -63,7 +63,7 @@ fn a_wider_window_keeps_the_cells_it_had() {
 fn a_field_built_again_goes_on_from_the_old_ones_time() {
     let mut old = field();
     old.step(30.);
-    let mut new = Field::new(1300., 900.);
+    let mut new = NeuronField::new(1300., 900.);
     new.carry(&old);
     assert!((new.clock - old.clock).abs() < 1e-6);
     assert_eq!(new.drift(2), old.drift(2));

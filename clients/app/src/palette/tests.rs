@@ -11,10 +11,10 @@ fn settings() -> Vec<Setting> {
         &agent::Config::default(),
         &agent::Config::default(),
         None,
-        &crate::views::settings::skills::Found::default(),
-        &crate::views::settings::plugins::Found::default(),
+        &crate::views::settings::skills::FoundSkills::default(),
+        &crate::views::settings::plugins::FoundPlugins::default(),
         "~/.lulu",
-        index::Front::default(),
+        index::FrontSession::default(),
     )
 }
 
@@ -31,7 +31,7 @@ fn session(id: &str, cwd: &str, title: &str, turns: usize) -> SessionMeta {
     }
 }
 
-fn board() -> Vec<Entry> {
+fn board() -> Vec<PaletteEntry> {
     let catalog = Catalog {
         skills: vec![
             SkillRow {
@@ -343,10 +343,10 @@ fn the_rest_of_the_sheets_index_is_found_by_a_query_and_never_listed_by_an_empty
             &config,
             &config,
             None,
-            &crate::views::settings::skills::Found::default(),
-            &crate::views::settings::plugins::Found::default(),
+            &crate::views::settings::skills::FoundSkills::default(),
+            &crate::views::settings::plugins::FoundPlugins::default(),
             "~/.lulu",
-            index::Front::default(),
+            index::FrontSession::default(),
         ),
         &[],
         None,
@@ -377,10 +377,10 @@ fn a_row_with_a_short_name_is_found_by_its_whole_name() {
             &config,
             &config,
             None,
-            &crate::views::settings::skills::Found::default(),
-            &crate::views::settings::plugins::Found::default(),
+            &crate::views::settings::skills::FoundSkills::default(),
+            &crate::views::settings::plugins::FoundPlugins::default(),
             "~/.lulu",
-            index::Front::default(),
+            index::FrontSession::default(),
         ),
         &[],
         None,

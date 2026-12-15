@@ -13,8 +13,8 @@ use gpui_kit::{
     Styled as _, Window,
 };
 
-use super::geometry::{self, Metrics, Pan, Plane, Pt, Shown};
-use crate::icons::Kind;
+use super::geometry::{self, Pan, Plane, Pt, Shown, TraceMetrics};
+use crate::icons::TraceNodeKind;
 use crate::theme::Tokens;
 
 /// A dot of the ground, across.
@@ -35,7 +35,7 @@ pub(super) struct Ground {
     /// What of it meets the view: only those edges are painted.
     pub shown: Rc<Shown>,
     pub t: Tokens,
-    pub m: Metrics,
+    pub m: TraceMetrics,
     pub pan: Pan,
     pub tick: u32,
     pub chosen: Option<NodeId>,
@@ -110,7 +110,7 @@ pub(super) fn paint(
     .size_full()
 }
 
-/// The dot grid in `line`, every [`Metrics::dot_pitch`], moved with the
+/// The dot grid in `line`, every [`TraceMetrics::dot_pitch`], moved with the
 /// plane.
 fn dots(ground: &Ground, bounds: Bounds<Pixels>, window: &mut Window) {
     let pitch = ground.m.dot_pitch;
@@ -204,7 +204,7 @@ pub(super) fn ports(
     shown: Rc<Shown>,
     turns: Vec<Rc<TraceTurn>>,
     t: &Tokens,
-    m: Metrics,
+    m: TraceMetrics,
     pan: Pan,
     chosen: Option<NodeId>,
 ) -> impl IntoElement {
@@ -216,7 +216,7 @@ pub(super) fn ports(
             for placed in shown.nodes.iter().map(|at| &plane.nodes[*at]) {
                 let node = &turns[placed.turn].nodes[placed.node];
                 let (fill, rim) = if chosen == Some(placed.id) {
-                    let paint = Kind::of(&node.kind).paint(&t);
+                    let paint = TraceNodeKind::of(&node.kind).paint(&t);
                     (paint, paint)
                 } else {
                     (t.bg, t.trace_edge())

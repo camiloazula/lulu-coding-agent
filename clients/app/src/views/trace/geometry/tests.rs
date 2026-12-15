@@ -10,8 +10,8 @@ use agent::turn::trace::{
 mod walking;
 mod zoom;
 
-fn m() -> Metrics {
-    Metrics::at(Zoom::Near, TextSize::DEFAULT)
+fn m() -> TraceMetrics {
+    TraceMetrics::at(Zoom::Near, TextSize::DEFAULT)
 }
 
 fn node(id: u64, kind: NodeKind, row: usize, lane: Lane) -> TraceNode {
@@ -63,9 +63,9 @@ fn at(plane: &Plane, id: u64) -> Rect {
 /// and every size grows, never shrinks, as the text does.
 #[test]
 fn the_cards_follow_the_text_size() {
-    let small = Metrics::at(Zoom::Near, TextSize::MIN);
+    let small = TraceMetrics::at(Zoom::Near, TextSize::MIN);
     let default = m();
-    let large = Metrics::at(Zoom::Near, TextSize::MAX);
+    let large = TraceMetrics::at(Zoom::Near, TextSize::MAX);
     assert_eq!(default.node_w, 222.);
     for (a, b) in [(small, default), (default, large)] {
         assert!(a.node_w <= b.node_w && a.node_h <= b.node_h && a.tile <= b.tile);
@@ -74,7 +74,7 @@ fn the_cards_follow_the_text_size() {
     assert!(large.node_w > default.node_w && large.node_h > default.node_h);
     // The two rows fit the card at every size.
     for size in [TextSize::MIN, TextSize::DEFAULT, TextSize::MAX] {
-        let at = Metrics::at(Zoom::Near, size);
+        let at = TraceMetrics::at(Zoom::Near, size);
         assert!(
             at.pad_y * 2. + at.tile + at.line_gap + TextRole::Ui.line_at(size) <= at.node_h + 0.01
         );

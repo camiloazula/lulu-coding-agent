@@ -169,12 +169,12 @@ fn each_preset_offers_its_own_accent_first() {
 #[test]
 fn a_named_accent_keeps_its_hue_once_stepped() {
     use super::super::derive::contrast;
-    use super::super::Look;
+    use super::super::AppearanceLook;
     let hue = |colour: Colour| colour.h * 360.;
     let mut stepped = 0;
     for preset in ThemePreset::ALL {
         for accent in accents(preset) {
-            let look = Look::of(preset).with_named_accent(accent);
+            let look = AppearanceLook::of(preset).with_named_accent(accent);
             for (dark, named) in [(true, accent.dark), (false, accent.light)] {
                 let t = look.tokens(dark);
                 let what = format!("{preset:?} {} {dark}", accent.name);

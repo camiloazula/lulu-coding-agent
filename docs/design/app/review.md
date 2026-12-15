@@ -303,7 +303,7 @@ a paste and the wheel, and nothing else of what a terminal application does.
   one above it, and black, bright black, white and bright white each at 3:1 or
   more, in that order from dark to light and far apart.
 - **Type.** The theme's mono face (Geist Mono) at the code size of the `Ui`
-  slot at the text size in force (`theme::terminal::Metrics`: 12 to 16 px),
+  slot at the text size in force (`theme::terminal::TerminalMetrics`: 12 to 16 px),
   on a row 1.4 times as tall, rounded to whole pixels. A bold cell is the
   `STRONG` weight the embedded faces have; italic, underline (any of the
   styles) and strikethrough are drawn. The cell's width is the face's advance,

@@ -109,10 +109,10 @@ fn plane_to(foot: f32) -> Plane {
 }
 
 fn show(state: &mut TraceState, plane: Plane) {
-    state.placing.set_drawn(Drawn {
+    state.placing.set_drawn(LaidOutTrace {
         turns: Vec::new(),
         plane: Rc::new(plane),
-        metrics: Metrics::at(Zoom::Near, TextSize::DEFAULT),
+        metrics: TraceMetrics::at(Zoom::Near, TextSize::DEFAULT),
     });
 }
 
@@ -122,7 +122,7 @@ fn show(state: &mut TraceState, plane: Plane) {
 /// left it; at a new size it is placed as it was placed.
 #[test]
 fn the_plane_moves_by_itself_only_for_a_node_out_of_view() {
-    let metrics = Metrics::at(Zoom::Near, TextSize::DEFAULT);
+    let metrics = TraceMetrics::at(Zoom::Near, TextSize::DEFAULT);
     let mut state = TraceState::new();
     state.set_view(View::Trace);
     show(&mut state, plane_to(300.));
@@ -155,7 +155,7 @@ fn the_plane_moves_by_itself_only_for_a_node_out_of_view() {
 /// chosen keeps that node where it was on screen as the column narrows.
 #[test]
 fn a_new_size_places_the_plane_again() {
-    let metrics = Metrics::at(Zoom::Near, TextSize::DEFAULT);
+    let metrics = TraceMetrics::at(Zoom::Near, TextSize::DEFAULT);
     let mut state = TraceState::new();
     state.set_view(View::Trace);
     show(&mut state, plane_to(300.));

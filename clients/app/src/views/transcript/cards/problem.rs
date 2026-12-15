@@ -8,7 +8,7 @@ use agent::turn::Block;
 use gpui_kit::component::h_flex;
 use gpui_kit::{px, AnyElement, IntoElement as _, ParentElement as _, Styled as _};
 
-use super::super::frame::Frame;
+use super::super::frame::TranscriptFrame;
 use super::super::Paint;
 use super::button::pill;
 
@@ -26,7 +26,7 @@ pub(in crate::views) fn problem_of(block: &Block) -> Option<TurnProblem> {
 /// buttons are drawn. A problem ends its turn (what follows in the turn is
 /// its footer, a notice, a `!cmd` run), and a turn that begins after it, to
 /// resume or retry, answers it.
-pub(in crate::views) fn latest(frame: &Frame) -> Option<(usize, usize)> {
+pub(in crate::views) fn latest(frame: &TranscriptFrame) -> Option<(usize, usize)> {
     let turn = frame.turns.len().checked_sub(1)?;
     let at = frame.turns[turn]
         .blocks

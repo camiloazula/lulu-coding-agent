@@ -14,7 +14,7 @@ use gpui_kit::{
 };
 
 use super::appearance::Which;
-use super::kit::{self, Kind, Tone};
+use super::kit::{self, ButtonPurpose, Tone};
 use super::SettingsSheet;
 use crate::authorization::{self, Authorization};
 use crate::icons::Chrome;
@@ -222,7 +222,7 @@ impl SettingsSheet {
                             .items_center()
                             .child(kit::note("editor-macos-words", macos.words, macos.tone, t))
                             .children(macos.buttons.iter().copied().map(|button| {
-                                kit::button(button.id(), button.label(), Kind::Plain, t, move |_, _, cx| {
+                                kit::button(button.id(), button.label(), ButtonPurpose::Plain, t, move |_, _, cx| {
                                     match button {
                                         Button::Ask => authorization::refresh(cx),
                                         Button::OpenSystemSettings => authorization::open_system_settings(),

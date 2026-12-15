@@ -144,7 +144,7 @@ fn a_row_is_a_whole_number_of_pixels_and_grows_with_the_size() {
     let mut last = 0.;
     for px in TextSize::MIN.px()..=TextSize::MAX.px() {
         let size = TextSize::new(px).expect("in range");
-        let metrics = Metrics::at(size);
+        let metrics = TerminalMetrics::at(size);
         assert_eq!(metrics.line.fract(), 0.);
         assert!(metrics.line >= metrics.font, "{px}");
         assert!(metrics.line >= last, "{px}");

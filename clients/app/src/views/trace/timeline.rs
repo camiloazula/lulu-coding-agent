@@ -26,9 +26,9 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
-use super::geometry::{self, Metrics, Pan, Plane, Zoom};
+use super::geometry::{self, Pan, Plane, TraceMetrics, Zoom};
 use super::lanes::{tone, BAR_FLOOR};
-use super::Drawn;
+use super::LaidOutTrace;
 use crate::theme::{space, TextRole, Type as _};
 use crate::views::SessionView;
 
@@ -268,7 +268,13 @@ fn spans(lanes: &Lanes) -> HashMap<NodeId, (f32, f32)> {
 /// its controls) to its foot in view, never narrower than [`WINDOW_LEAST`].
 #[must_use]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn window(map: &Map, pan: Pan, view: geometry::Viewport, m: &Metrics, track_w: f32) -> Block {
+pub fn window(
+    map: &Map,
+    pan: Pan,
+    view: geometry::Viewport,
+    m: &TraceMetrics,
+    track_w: f32,
+) -> Block {
     let shown = geometry::visible(pan, view);
     let top = shown.y + geometry::Safe::of(m, false).top;
     let (from, to) = (map.x_at(top), map.x_at(shown.bottom()));
@@ -281,7 +287,7 @@ pub fn window(map: &Map, pan: Pan, view: geometry::Viewport, m: &Metrics, track_
 /// under its controls.
 #[must_use]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn pan_for(map: &Map, x: f32, pan: Pan, m: &Metrics) -> Pan {
+pub fn pan_for(map: &Map, x: f32, pan: Pan, m: &TraceMetrics) -> Pan {
     Pan {
         x: pan.x,
         y: geometry::Safe::of(m, false).top - map.y_at(x),
@@ -445,7 +451,7 @@ pub fn summary(totals: Totals) -> String {
 /// within [`MARK_SLOP`] of where it was pressed it is a click; dragged, it
 /// pans the plane when it began in the window, else it marks a span.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Hold {
+struct StripPress {
     from: f32,
     on: Option<NodeId>,
     window: Option<f32>,
@@ -461,7 +467,7 @@ pub struct Strip {
     lanes: Vec<(Rc<TraceTurn>, Rc<Lanes>)>,
     /// The track's left in the window and its width, as last drawn.
     track: Rc<Cell<Option<(f32, f32)>>>,
-    hold: Option<Hold>,
+    hold: Option<StripPress>,
     range: Option<Range>,
     /// Where the pointer is along the track, while it is over it.
     hover: Option<f32>,
@@ -547,7 +553,7 @@ impl SessionView {
         let window = laid.window;
         let pans = window.w < track_w - 0.5;
         let in_window = (window.x..=window.x + window.w).contains(&x);
-        self.trace.strip.hold = Some(Hold {
+        self.trace.strip.hold = Some(StripPress {
             from: x,
             on,
             window: (pans && in_window).then_some(x - window.x),
@@ -569,7 +575,7 @@ impl SessionView {
         if !hold.moved && (x - hold.from).abs() <= MARK_SLOP {
             return;
         }
-        self.trace.strip.hold = Some(Hold {
+        self.trace.strip.hold = Some(StripPress {
             moved: true,
             ..hold
         });
@@ -677,11 +683,11 @@ fn name(turn: &TraceTurn, w: f32) -> String {
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(ws: &mut SessionView, cx: &mut Context<SessionView>) -> Option<AnyElement> {
     let t = *crate::theme::tokens(cx);
-    let drawn: &Drawn = ws.trace.placing.drawn()?;
+    let drawn: &LaidOutTrace = ws.trace.placing.drawn()?;
     let ghost = drawn.turns.len() < LEAST_TURNS;
     let turns = drawn.turns.clone();
     let plane = drawn.plane.clone();
-    let far = Metrics::at(Zoom::Far, t.size);
+    let far = TraceMetrics::at(Zoom::Far, t.size);
     let label_w = far.lane_label_w;
     // The track's width as last drawn; before that, the plane's less the
     // labels and the strip's sides.
