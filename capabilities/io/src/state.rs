@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
-use capabilities_core::jobs::{JobBoard, JobInfo, JobOrigin, Output, Phase, Run, Sink};
+use capabilities_core::jobs::{JobBoard, JobOrigin, JobReport, Output, Phase, Run, Sink};
 use capabilities_core::process::{own_process_group, process_group_id};
 use capabilities_core::sandbox::Refusal;
 use capabilities_core::RecoverPoisonedLock;
@@ -788,16 +788,16 @@ pub(crate) enum BashEnd {
     Done {
         out: BashOutput,
         left: Left,
-        beside: Option<JobInfo>,
+        beside: Option<JobReport>,
     },
     /// Still running when its foreground budget ended: it carries on as
     /// `job`, and `partial` is what it wrote so far.
-    Running { job: JobInfo, partial: Partial },
+    Running { job: JobReport, partial: Partial },
     /// Killed at the hard limit: `partial` is what it wrote.
     TimedOut {
         limit: Duration,
         partial: Partial,
-        beside: Option<JobInfo>,
+        beside: Option<JobReport>,
     },
 }
 
@@ -806,7 +806,7 @@ pub(crate) enum BashEnd {
 pub(crate) enum Left {
     Nothing,
     /// It is now the session's job.
-    Job(JobInfo),
+    Job(JobReport),
     /// It runs, and nothing tracks it: the line sent it to the background, and
     /// either a job already runs (`beside` of the end is that job) or the
     /// shell is the user's own, which has no jobs.

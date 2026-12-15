@@ -13,7 +13,7 @@
 use model::{Limit, LimitSource};
 use serde_json::Value;
 
-use crate::context_window::{ModelInfo, MAX_REASONABLE_CONTEXT_WINDOW};
+use crate::context_window::{ListedModel, MAX_REASONABLE_CONTEXT_WINDOW};
 
 /// Fields that name the window the server enforces, in the order they win
 /// when an object has several. A single-model `/info` names `max_total_tokens`
@@ -149,7 +149,7 @@ pub(crate) const OUT_OF_MEMORY: [&str; 7] = [
 
 /// Parse a provider model-list response: each item's id and, when it names
 /// one, its window and where that window came from.
-pub(crate) fn parse_model_infos(value: &Value) -> Vec<ModelInfo> {
+pub(crate) fn parse_model_infos(value: &Value) -> Vec<ListedModel> {
     model_info_items(value)
         .map(|items| items.iter().filter_map(model_info_from_item).collect())
         .unwrap_or_default()
@@ -158,14 +158,17 @@ pub(crate) fn parse_model_infos(value: &Value) -> Vec<ModelInfo> {
 /// [`parse_model_infos`], or for a single-model endpoint that answers one
 /// object (llama.cpp's `/props`, a single-model `/info`) that object's window under
 /// `default_id`.
-pub(crate) fn parse_model_infos_with_default_id(value: &Value, default_id: &str) -> Vec<ModelInfo> {
+pub(crate) fn parse_model_infos_with_default_id(
+    value: &Value,
+    default_id: &str,
+) -> Vec<ListedModel> {
     let infos = parse_model_infos(value);
     if !infos.is_empty() {
         return infos;
     }
     window_from_value(value)
         .map(|window| {
-            vec![ModelInfo {
+            vec![ListedModel {
                 id: default_id.to_string(),
                 context_window: Some(window),
             }]
@@ -183,14 +186,14 @@ fn model_info_items(value: &Value) -> Option<&Vec<Value>> {
         .and_then(Value::as_array)
 }
 
-fn model_info_from_item(item: &Value) -> Option<ModelInfo> {
+fn model_info_from_item(item: &Value) -> Option<ListedModel> {
     let id = item
         .get("id")
         .or_else(|| item.get("name"))
         .or_else(|| item.get("model"))
         .and_then(Value::as_str)?
         .to_string();
-    Some(ModelInfo {
+    Some(ListedModel {
         id,
         context_window: window_from_value(item),
     })

@@ -913,12 +913,12 @@ by a request that could not be a job.
 
 **A job knows its run.** `JobBoard::register` takes the id of the run that
 started it (`RunScope::id`: the agent's run loop for one model
-turn's pass), and the board's `JobInfo` and `Finished` keep it as `run_id`.
+turn's pass), and the board's `JobReport` and `Finished` keep it as `run_id`.
 It is how a job is tied to who asked for it: what the board says of it
 (whether the next request is told of its end, and what a stopped turn takes
 with it) depends on it, below. A run that `wait`s on the job (even when it
 times out) or sends its command again is recorded on it as interested
-(`JobInfo::interested`, `JobBoard::note_waited` and `note_interest`); the job
+(`JobReport::interested`, `JobBoard::note_waited` and `note_interest`); the job
 stays the starter's, and only a stop of that run ends it.
 
 **The same command again is the job.** A `bash` call whose command, as
@@ -1039,7 +1039,7 @@ one runs, the poll of its log ([weak-model guards](weak-model-guards.md#polling-
 Only for a job **the run counts as its own**: one it started, one that a run of
 the unfinished turn it resumes started (a failed turn keeps its job, and the
 next message runs under a new id), or one it took an interest in by waiting on
-it or sending its command again (`JobInfo::run_id` and `interested`). The news
+it or sending its command again (`JobReport::run_id` and `interested`). The news
 of any other job, which ended while no one looked, is never a message to the
 model and never reopens a finished answer (`JobBoard::take_news` takes the
 run's own ids and splits the news as `own` and `other`); the run records it as

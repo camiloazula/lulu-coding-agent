@@ -359,7 +359,7 @@ async fn find_exec_cat_lists_the_paths_and_says_so() {
 /// that outlived its budget (a job), or one killed at the limit.
 #[test]
 fn the_exec_cat_note_stays_on_a_cut_call_that_runs_on_or_is_killed() {
-    let job = JobInfo {
+    let job = JobReport {
         id: 3,
         command: "find . -name 'a.rs'".to_string(),
         origin: JobOrigin::SoftLimit,

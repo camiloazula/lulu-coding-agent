@@ -41,7 +41,7 @@ impl McpState {
     }
 }
 
-pub(super) type McpClient = RunningService<RoleClient, LuluClientHandler>;
+pub(super) type McpClient = RunningService<RoleClient, WorkspaceRoots>;
 
 pub(super) struct ClientEntry {
     config: ServerConfig,
@@ -95,7 +95,7 @@ struct ActiveOperation {
 }
 
 struct OperationCompletion {
-    manager: Weak<McpManager>,
+    manager: Weak<McpServers>,
     operation_id: u64,
     done: Option<tokio::sync::oneshot::Sender<()>>,
 }
@@ -142,7 +142,7 @@ pub(super) struct RefreshJob {
     servers: BTreeMap<String, ServerConfig>,
 }
 
-pub(super) struct McpManager {
+pub(super) struct McpServers {
     runtime: OnceLock<Result<tokio::runtime::Runtime, String>>,
     clients: Mutex<BTreeMap<String, ClientEntry>>,
     workspace_dirs: Arc<RwLock<Arc<[PathBuf]>>>,
@@ -158,7 +158,7 @@ pub(super) struct McpManager {
     refresh: Mutex<RefreshControl>,
 }
 
-impl McpManager {
+impl McpServers {
     pub(super) fn new() -> Self {
         Self {
             runtime: OnceLock::new(),
@@ -232,8 +232,8 @@ impl McpManager {
             .collect()
     }
 
-    pub(super) fn client_handler(&self) -> LuluClientHandler {
-        LuluClientHandler {
+    pub(super) fn client_handler(&self) -> WorkspaceRoots {
+        WorkspaceRoots {
             workspace_dirs: self.workspace_dirs.clone(),
         }
     }
@@ -426,7 +426,7 @@ impl McpManager {
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) async fn run_tracked<F, Fut, T>(self: Arc<Self>, f: F) -> Result<T, String>
     where
-        F: FnOnce(Arc<McpManager>, u64) -> Fut + Send + 'static,
+        F: FnOnce(Arc<McpServers>, u64) -> Fut + Send + 'static,
         Fut: Future<Output = Result<T, String>> + Send + 'static,
         T: Send + 'static,
     {
@@ -869,7 +869,7 @@ impl McpManager {
     }
 }
 
-impl Drop for McpManager {
+impl Drop for McpServers {
     fn drop(&mut self) {
         // `Runtime::drop` blocks while shutting its worker threads down and
         // therefore panics when the last controller reference is released
@@ -909,7 +909,7 @@ pub struct McpTestReport {
 #[cfg(test)]
 pub(super) fn configure_mcp_state(
     cfg: &config::Config,
-    manager: Arc<McpManager>,
+    manager: Arc<McpServers>,
     state_store: Arc<RwLock<McpState>>,
     force: bool,
 ) {
@@ -921,7 +921,7 @@ pub(super) fn configure_mcp_state(
 pub(super) fn configure_mcp_state_applying(
     applied: &config::Config,
     cfg: &config::Config,
-    manager: Arc<McpManager>,
+    manager: Arc<McpServers>,
     state_store: Arc<RwLock<McpState>>,
     force: bool,
 ) {
@@ -934,7 +934,7 @@ pub(super) fn configure_mcp_state_applying(
 }
 
 fn schedule_refresh(
-    manager: Arc<McpManager>,
+    manager: Arc<McpServers>,
     state_store: Arc<RwLock<McpState>>,
     servers: BTreeMap<String, ServerConfig>,
     enabled: bool,
@@ -957,7 +957,7 @@ fn schedule_refresh(
 }
 
 fn spawn_refresh_job(
-    manager: Arc<McpManager>,
+    manager: Arc<McpServers>,
     state_store: Arc<RwLock<McpState>>,
     job: RefreshJob,
 ) -> Result<tokio::sync::oneshot::Receiver<bool>, String> {
@@ -1013,7 +1013,7 @@ fn spawn_refresh_job(
 
 pub(super) async fn refresh_mcp_state(
     servers: BTreeMap<String, ServerConfig>,
-    manager: Arc<McpManager>,
+    manager: Arc<McpServers>,
     state_store: Arc<RwLock<McpState>>,
     lifecycle_epoch: u64,
 ) {
@@ -1096,11 +1096,11 @@ impl ConnectedServer {
 }
 
 #[derive(Clone)]
-pub(super) struct LuluClientHandler {
+pub(super) struct WorkspaceRoots {
     workspace_dirs: Arc<RwLock<Arc<[PathBuf]>>>,
 }
 
-impl LuluClientHandler {
+impl WorkspaceRoots {
     /// The folder a stdio server starts in: the first folder the capability is
     /// bound to, or none when it is bound to none (the process's folder then).
     pub(super) fn workspace_folder(&self) -> Option<PathBuf> {
@@ -1127,7 +1127,7 @@ impl LuluClientHandler {
     }
 }
 
-impl ClientHandler for LuluClientHandler {
+impl ClientHandler for WorkspaceRoots {
     fn list_roots(
         &self,
         _context: rmcp::service::RequestContext<RoleClient>,

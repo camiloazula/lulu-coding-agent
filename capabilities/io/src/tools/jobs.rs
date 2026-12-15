@@ -11,7 +11,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use capabilities_core::jobs::{Finished, JobBoard, JobInfo, Output, Phase, Run};
+use capabilities_core::jobs::{Finished, JobBoard, JobReport, Output, Phase, Run};
 use capabilities_core::{CapabilityContext, MAX_SUMMARY_BYTES};
 
 use crate::response::{BashData, ToolResponse};
@@ -69,7 +69,7 @@ fn partial_of(output: &Output) -> Partial {
 /// saw its output, and what to do next. `waited` is how long the call that
 /// returns this blocked, when it did.
 fn still_running(
-    job: &JobInfo,
+    job: &JobReport,
     output: &Output,
     waited: Option<Duration>,
     note: String,
@@ -102,7 +102,7 @@ fn still_running(
 
 /// A command sent again while its own job runs: the job's status, and it was
 /// not started a second time.
-pub(crate) fn status_again(ctx: &CapabilityContext, job: &JobInfo) -> ToolResponse<BashData> {
+pub(crate) fn status_again(ctx: &CapabilityContext, job: &JobReport) -> ToolResponse<BashData> {
     let board = JobBoard::of(&ctx.session.state);
     // The run that asks after the job is told when it ends, whoever started it.
     board.note_interest(&ctx.run.id);

@@ -20,7 +20,7 @@ use gpui_kit::{
 };
 
 use super::button::{icon_button, open_in_editor};
-use super::diff::{self, EditInfo};
+use super::diff::{self, EditFacts};
 use super::Paint;
 use crate::conversation::target_words;
 use crate::icons::{self, Chrome, Glyph};
@@ -43,7 +43,7 @@ fn state_icon(p: &Paint, status: ToolStatus) -> AnyElement {
 /// The words on the right of a settled or running step: `+1 −1 · 12ms`,
 /// `112 lines · 12ms`, `running 14s · output in the pane`.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn meta_text(p: &Paint, block: &Block, edit: Option<&EditInfo>) -> String {
+fn meta_text(p: &Paint, block: &Block, edit: Option<&EditFacts>) -> String {
     let Block::ToolCall {
         call_id,
         name,
@@ -80,7 +80,7 @@ fn meta_text(p: &Paint, block: &Block, edit: Option<&EditInfo>) -> String {
 
 /// `+1 −1`, or `+12` for a new file, which has nothing removed (the TUI's
 /// words, `diff_counts`).
-fn counts(edit: &EditInfo) -> String {
+fn counts(edit: &EditFacts) -> String {
     if edit.created {
         format!("+{}", edit.added)
     } else {
@@ -93,7 +93,7 @@ fn counts(edit: &EditInfo) -> String {
 fn verb_of(
     name: &str,
     label: &agent::ToolLabel,
-    edit: Option<&EditInfo>,
+    edit: Option<&EditFacts>,
     result: Option<&str>,
 ) -> String {
     let replaced = Verb::of(name) == Some(Verb::Create) && edit.is_some_and(|edit| !edit.created);
@@ -107,7 +107,7 @@ fn verb_of(
 
 /// [`meta_text`], with an edit's added and removed lines in their tokens.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn meta(p: &Paint, block: &Block, edit: Option<&EditInfo>) -> AnyElement {
+fn meta(p: &Paint, block: &Block, edit: Option<&EditFacts>) -> AnyElement {
     let t = p.t;
     let Some(edit) = edit else {
         return div()

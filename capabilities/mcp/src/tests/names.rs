@@ -14,9 +14,9 @@ use super::{
     fixture_config, plugin_http, run_json, scratch_folder, tool_named, wait_for_refresh,
     StubPlugins,
 };
-use crate::manager::{configure_mcp_state, McpManager};
 use crate::names::ServerNames;
 use crate::server_config::{parse_server_configs, ServerConfig};
+use crate::servers::{configure_mcp_state, McpServers};
 use crate::McpCapability;
 
 pub(super) fn names(entries: &[(&'static str, Option<&'static str>)]) -> ServerNames {
@@ -297,7 +297,7 @@ fn a_configured_server_with_a_bad_name_is_refused_with_its_reason() {
 /// is never handed to it, and the row says to rename the user's.
 #[test]
 fn a_refused_entry_keeps_its_key_and_the_plugins_server_is_not_started() {
-    let manager = McpManager::new();
+    let manager = McpServers::new();
     manager.set_plugin_servers(Some(Arc::new(StubPlugins(vec![plugin_http(
         "acme", "search",
     )]))));

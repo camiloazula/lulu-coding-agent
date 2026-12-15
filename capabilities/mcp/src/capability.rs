@@ -24,12 +24,12 @@ use tool_macro::tool;
 
 use crate::images::{self, save_images, DEFAULT_MAX_IMAGE_BYTES};
 use crate::inventory::{DiscoveredTool, PublishedAlias};
-use crate::manager::{
-    close_entries, configure_mcp_state_applying, refresh_mcp_state, ConnectedServer, McpManager,
-    McpState, McpTestReport,
-};
 use crate::names::ServerNames;
 use crate::server_config::{ServerConfig, CONFIG_SERVERS};
+use crate::servers::{
+    close_entries, configure_mcp_state_applying, refresh_mcp_state, ConnectedServer, McpServers,
+    McpState, McpTestReport,
+};
 use crate::summaries::{summarize_call_result, summarize_resource};
 use crate::tool_listing::{
     has_tool, listing_budget, narrow_next, pasted_names, server_tools, ServerTools,
@@ -55,7 +55,7 @@ const MANAGEMENT_GROUP: &str = "MCP server status, resources and prompt template
 #[derive(Clone)]
 pub struct McpCapability {
     pub(crate) state: Arc<RwLock<McpState>>,
-    pub(crate) manager: Arc<McpManager>,
+    pub(crate) manager: Arc<McpServers>,
     /// The most one returned image may weigh, from `configure`.
     pub(crate) max_image_bytes: Arc<AtomicU64>,
 }
@@ -72,7 +72,7 @@ impl Default for McpCapability {
     fn default() -> Self {
         Self {
             state: Arc::new(RwLock::new(McpState::default())),
-            manager: Arc::new(McpManager::new()),
+            manager: Arc::new(McpServers::new()),
             max_image_bytes: Arc::new(AtomicU64::new(DEFAULT_MAX_IMAGE_BYTES)),
         }
     }

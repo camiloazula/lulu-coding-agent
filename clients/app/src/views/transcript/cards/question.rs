@@ -18,7 +18,7 @@ use gpui_kit::{
     TestSupportExt as _, Window,
 };
 
-use super::super::diff::{self, EditInfo};
+use super::super::diff::{self, EditFacts};
 use crate::icons::Glyph;
 use crate::theme::{highlight_theme, Slot, Tokens, Type as _};
 use crate::views::SessionView;
@@ -50,13 +50,13 @@ fn gate(mode: Mode) -> Gate {
 }
 
 /// The diff an edit's question previews, made once for the question.
-pub(super) fn preview_of(prompt: &Prompt) -> Option<Rc<EditInfo>> {
+pub(super) fn preview_of(prompt: &Prompt) -> Option<Rc<EditFacts>> {
     match &prompt.preview {
         Preview::File {
             path,
             before,
             after,
-        } => Some(EditInfo::from_change(FileChange {
+        } => Some(EditFacts::from_change(FileChange {
             path: path.clone(),
             before: before.clone(),
             after: after.clone(),
@@ -83,7 +83,7 @@ pub(super) fn card(
     prompt: &Prompt,
     focus: &FocusHandle,
     why: bool,
-    preview: Option<Rc<EditInfo>>,
+    preview: Option<Rc<EditFacts>>,
     whole: bool,
     mode: Mode,
     t: &Tokens,
@@ -194,7 +194,7 @@ fn head(
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn body(
     prompt: &Prompt,
-    preview: Option<Rc<EditInfo>>,
+    preview: Option<Rc<EditFacts>>,
     whole: bool,
     t: &Tokens,
     mono: &SharedString,

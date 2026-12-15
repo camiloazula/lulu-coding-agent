@@ -456,9 +456,9 @@ gates, results, finish, slash, lifecycle. Where they are spread over
 A tool's argument types live under `src/tools/`: with the tool's code in
 `tools/<tool>.rs` (code's, memory's `history_lookup.rs`, skills'
 `use_skill.rs`, tool-search's, vision's), or together in `tools/args.rs`
-where the `#[tool]` methods of `capability.rs` are the code (io's) or in
-`tools/types.rs` (mcp's). A crate whose one tool has no code beyond its
-method keeps them in `src/tools.rs` (web-fetch's).
+where the `#[tool]` methods of `capability.rs` are the code (io's, mcp's).
+A crate whose one tool has no code beyond its method keeps them in
+`src/tools.rs` (web-fetch's).
 
 One `capability.rs` passes 800 lines: mcp's, about 1,440, which holds its
 seven `#[tool]` methods whole. Their bodies return `Result<_, String>`, so

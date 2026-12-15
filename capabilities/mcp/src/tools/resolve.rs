@@ -1,7 +1,7 @@
 //! What a tool's server or tool name resolves to.
 
-use crate::manager::McpState;
 use crate::names::ServerNames;
+use crate::servers::McpState;
 use crate::tool_listing::pasted_names;
 
 /// The alias that serves the canonical tool `given` names on server `id`:

@@ -137,7 +137,7 @@ impl Content {
 /// digest.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum Base {
+pub(crate) enum RecordedBase {
     Absent,
     Unavailable,
     Blob { sha: String, len: usize },
@@ -156,11 +156,11 @@ pub(crate) enum Seen {
 
 impl Seen {
     /// The state of a path that still holds `base`.
-    pub(crate) fn of_base(base: &Base) -> Self {
+    pub(crate) fn of_base(base: &RecordedBase) -> Self {
         match base {
-            Base::Absent => Self::Absent,
-            Base::Blob { sha, .. } => Self::Sha(sha.clone()),
-            Base::Unavailable => Self::Unknown,
+            RecordedBase::Absent => Self::Absent,
+            RecordedBase::Blob { sha, .. } => Self::Sha(sha.clone()),
+            RecordedBase::Unavailable => Self::Unknown,
         }
     }
 
@@ -182,12 +182,12 @@ pub(crate) fn kind_of(base: &Content, current: &Content) -> Option<ChangeKind> {
 
 /// How what the session last left differs from the base, from the record
 /// alone.
-fn recorded_kind(base: &Base, seen: &Seen) -> Option<ChangeKind> {
+fn recorded_kind(base: &RecordedBase, seen: &Seen) -> Option<ChangeKind> {
     match (base, seen) {
-        (Base::Absent, Seen::Absent) => None,
-        (Base::Absent, _) => Some(ChangeKind::Added),
+        (RecordedBase::Absent, Seen::Absent) => None,
+        (RecordedBase::Absent, _) => Some(ChangeKind::Added),
         (_, Seen::Absent) => Some(ChangeKind::Deleted),
-        (Base::Blob { sha, .. }, Seen::Sha(left)) if sha == left => None,
+        (RecordedBase::Blob { sha, .. }, Seen::Sha(left)) if sha == left => None,
         _ => Some(ChangeKind::Modified),
     }
 }
@@ -226,7 +226,7 @@ pub(crate) struct Began {
 /// One path of the record.
 #[derive(Debug, Clone)]
 struct Entry {
-    base: Base,
+    base: RecordedBase,
     seen: Seen,
     writes: u32,
     /// The file on disk was not what the session had read when it first
@@ -238,7 +238,7 @@ struct Entry {
 #[derive(Debug, Clone)]
 pub(crate) struct Tracked {
     pub(crate) path: PathBuf,
-    pub(crate) base: Base,
+    pub(crate) base: RecordedBase,
     pub(crate) seen: Seen,
     pub(crate) writes: u32,
     pub(crate) drifted: bool,
@@ -261,8 +261,8 @@ impl State {
         self.files
             .values()
             .map(|entry| match entry.base {
-                Base::Blob { len, .. } => len,
-                Base::Absent | Base::Unavailable => 0,
+                RecordedBase::Blob { len, .. } => len,
+                RecordedBase::Absent | RecordedBase::Unavailable => 0,
             })
             .sum()
     }
@@ -277,7 +277,7 @@ impl State {
                 drifted,
             } => {
                 let entry = self.files.entry(path.clone()).or_insert_with(|| {
-                    let base = base.clone().unwrap_or(Base::Unavailable);
+                    let base = base.clone().unwrap_or(RecordedBase::Unavailable);
                     Entry {
                         seen: Seen::of_base(&base),
                         base,
@@ -316,7 +316,7 @@ enum Line {
     /// The session is about to write `path` (the first time, with its base).
     Begin {
         path: PathBuf,
-        base: Option<Base>,
+        base: Option<RecordedBase>,
         /// See [`Entry::drifted`]; only the first write of a path says it.
         #[serde(default, skip_serializing_if = "is_false")]
         drifted: bool,
@@ -379,8 +379,10 @@ impl Store {
             Line::Begin { path, base, .. } => {
                 self.contains(path)
                     && match base {
-                        Some(Base::Blob { sha, len }) => is_digest(sha) && *len <= MAX_BASE_BYTES,
-                        Some(Base::Absent | Base::Unavailable) | None => true,
+                        Some(RecordedBase::Blob { sha, len }) => {
+                            is_digest(sha) && *len <= MAX_BASE_BYTES
+                        }
+                        Some(RecordedBase::Absent | RecordedBase::Unavailable) | None => true,
                     }
             }
             Line::Settle { path, seen, .. } => {
@@ -693,17 +695,17 @@ impl ChangeRecord {
                 };
                 Some(
                     if state.kept_bytes() + content.kept_bytes() > MAX_KEPT_BYTES {
-                        Base::Unavailable
+                        RecordedBase::Unavailable
                     } else {
                         match content {
-                            Content::Absent => Base::Absent,
-                            Content::Unavailable => Base::Unavailable,
+                            Content::Absent => RecordedBase::Absent,
+                            Content::Unavailable => RecordedBase::Unavailable,
                             Content::Bytes(bytes) => {
                                 let sha = sha256_hex(&bytes);
                                 state.held.insert(sha.clone(), bytes.clone());
                                 let len = bytes.len();
                                 blob = Some((sha.clone(), bytes));
-                                Base::Blob { sha, len }
+                                RecordedBase::Blob { sha, len }
                             }
                         }
                     },
@@ -864,11 +866,11 @@ impl ChangeRecord {
 
     /// The content of `base`: held in memory, else read back from the
     /// session's saved copy. Blocks on a read of that file.
-    pub(crate) fn base_content(&self, base: &Base) -> Content {
+    pub(crate) fn base_content(&self, base: &RecordedBase) -> Content {
         match base {
-            Base::Absent => Content::Absent,
-            Base::Unavailable => Content::Unavailable,
-            Base::Blob { sha, .. } => {
+            RecordedBase::Absent => Content::Absent,
+            RecordedBase::Unavailable => Content::Unavailable,
+            RecordedBase::Blob { sha, .. } => {
                 let held = self.lock().held.get(sha).cloned();
                 if let Some(bytes) = held {
                     return Content::Bytes(bytes);

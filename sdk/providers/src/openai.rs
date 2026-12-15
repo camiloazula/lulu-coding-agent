@@ -113,7 +113,7 @@ impl OpenAIProvider {
 
     /// `GET {base_url}/models` — list every model the endpoint advertises,
     /// preserving any context-window metadata present on each item.
-    pub async fn list_model_infos(&self) -> Result<Vec<crate::ModelInfo>, ModelError> {
+    pub async fn list_model_infos(&self) -> Result<Vec<crate::ListedModel>, ModelError> {
         if self.official_cloud && self.api_key.is_none() {
             return Err(ModelError::request("no API key configured for openai"));
         }
@@ -167,7 +167,7 @@ impl OpenAIProvider {
     async fn list_native_model_infos(
         &self,
         default_id: Option<&str>,
-    ) -> Result<Vec<crate::ModelInfo>, ModelError> {
+    ) -> Result<Vec<crate::ListedModel>, ModelError> {
         let native_base = self
             .base_url
             .strip_suffix("/v1")
@@ -188,7 +188,7 @@ impl OpenAIProvider {
         &self,
         url: &str,
         default_id: Option<&str>,
-    ) -> Result<Vec<crate::ModelInfo>, ModelError> {
+    ) -> Result<Vec<crate::ListedModel>, ModelError> {
         let raw = crate::http::send_with_retry(|| {
             crate::engine::adapter::authorize(
                 BackendProtocol::OpenAi,
@@ -213,7 +213,7 @@ impl OpenAIProvider {
 /// window over one that does not (a server that answers `/api/tags` with no
 /// window before its `/props` names one, as `KoboldCpp` does), and an enforced
 /// window over a training maximum, whatever order the probes answered in.
-fn merge_context_windows(base: &mut [crate::ModelInfo], discovered: Vec<crate::ModelInfo>) {
+fn merge_context_windows(base: &mut [crate::ListedModel], discovered: Vec<crate::ListedModel>) {
     for info in base {
         let found = discovered
             .iter()

@@ -14,10 +14,10 @@ mod dynamic_tools;
 mod golden_schemas;
 mod images;
 mod inventory;
-mod manager;
 mod names;
 mod secrets;
 mod server_config;
+mod servers;
 mod summaries;
 mod tool_listing;
 mod tools;
@@ -25,7 +25,7 @@ mod transport;
 
 pub use capabilities_core::McpServerStatus;
 pub use capability::McpCapability;
-pub use manager::McpTestReport;
+pub use servers::McpTestReport;
 
 /// The name this capability registers under: what its
 /// [`capabilities_core::Capability::name`] returns.
