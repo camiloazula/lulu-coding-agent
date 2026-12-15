@@ -454,7 +454,7 @@ fn a_file_only_in_another_folder_is_found_and_written_by_its_absolute_path() {
 
     // What the text then holds is what the loader reads: the file, from
     // wherever the session runs.
-    let (expanded, _) = crate::at_expand::expand_at_refs(&done.text, &primary);
+    let (expanded, _) = crate::input::at_expand::expand_at_refs(&done.text, &primary);
     assert!(expanded.contains("pub fn parse() {}"), "{expanded}");
 }
 

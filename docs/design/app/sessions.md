@@ -154,7 +154,7 @@ What the app adds is running several at once:
   [sandbox.md](../sandbox.md)) says why, with the fix, as it starts, for the launch
   folder (`boot`) and for each session `Fleet::start` opens. The launch's
   notices are the TUI's, in its order and through its sanitiser
-  (`agent::start_notices::gather` on the launch folder; tui.md §9.9), the
+  (`agent::present::start_notices::gather` on the launch folder; tui.md §9.9), the
   sandbox's after them, each drawn on one line. A config saved in Settings is
   handed to every agent with the renames, each for its own folder (the user's
   file with that folder's project config over it, never the first folder's) and
@@ -204,7 +204,7 @@ What the app adds is running several at once:
   the item the keyboard is on) drawn over the window
   (`views/shell/menu_layer.rs`); its keys are taken while
   it is up. Rename is a field in the row
-  (`InputState`), saved with `agent::title::set` over the memory capability
+  (`InputState`), saved with `agent::sessions::title::set` over the memory capability
   (the row says it at once, the lists are read again after) and left with `esc`
   or by leaving the field; the keyboard goes back to the row, each of which has
   a focus handle (kept by session id) and is a tab stop (`⇥` and `↓` from the
@@ -348,7 +348,7 @@ What the app adds is running several at once:
   `SessionView::sidebar_width`, the docked sidebar's width, 0 where it is
   hidden or floats, which the composer's rows, the
   tray's compact widths and the pane's drag limit all subtract).
-- **The git state of a row** (`views/shell/git.rs`, `agent::worktree::status`).
+- **The git state of a row** (`views/shell/git.rs`, `agent::sessions::worktree::status`).
   A row shows the state of the folder its session works in: its worktree's, else
   its project's (`directory::entries` looks it up in `GitReads::states`, a map from
   folder to `Status`, and puts it on `Entry::git`; Needs you's and By time's
@@ -362,7 +362,7 @@ What the app adds is running several at once:
   offline, takes no repository lock (`GIT_OPTIONAL_LOCKS=0`), and is a blocking
   call the shell makes with `spawn_blocking` on the bridge's runtime, never on the
   window's thread and never while drawing. Each `git` is stopped after five
-  seconds (`agent::worktree::status` says an error for that, and `None` for a
+  seconds (`agent::sessions::worktree::status` says an error for that, and `None` for a
   folder that is gone or not a repository): a read that did not answer keeps the
   folder's last state, one that said no repository removes it. A folder is never
   read twice at once (a read asked for while one runs is run again when it

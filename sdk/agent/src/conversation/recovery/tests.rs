@@ -66,7 +66,7 @@ fn only_an_empty_or_going_on_message_continues_the_old_turn() {
         "retry",
         "Try again?",
         "resume",
-        crate::ladder::RESUME_MESSAGE,
+        crate::input::ladder::RESUME_MESSAGE,
     ] {
         assert!(continues(words, &[]), "{words:?} continues");
     }

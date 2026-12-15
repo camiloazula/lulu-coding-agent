@@ -71,7 +71,10 @@ fn the_notices_come_in_the_one_order() {
         notices[3].starts_with(&format!("{file} switches off web_search")),
         "{notices:#?}"
     );
-    assert_eq!(notices[4..5], crate::project::unusable(&global)[..]);
+    assert_eq!(
+        notices[4..5],
+        crate::commands::project::unusable(&global)[..]
+    );
     assert_eq!(notices[5], "telemetry cannot export");
 }
 

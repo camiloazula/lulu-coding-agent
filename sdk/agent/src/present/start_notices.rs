@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use capabilities_core::sanitize_text;
 use config::{Config, Ignored};
 
-use crate::text::path_text;
+use crate::present::text::path_text;
 
 /// What a client knows when it is ready to say its start notices.
 #[derive(Debug, Clone)]
@@ -30,7 +30,7 @@ pub struct StartFacts {
 /// through [`clean`]: the keys' notices; what the folder's project config
 /// sets that lulu ignores (telemetry, then settings, then a slot it switched
 /// off); each of the user's projects the SDK cannot use
-/// ([`crate::project::unusable`]); telemetry that cannot export. Reads
+/// ([`crate::commands::project::unusable`]); telemetry that cannot export. Reads
 /// files: call it off the UI thread.
 ///
 /// The project config is read as it is, not as a config: a file that is
@@ -62,7 +62,7 @@ pub fn gather(facts: StartFacts) -> Vec<String> {
             .forbids
             .map(|found| found.notice_naming(&path_text(&found.path))),
     );
-    notices.extend(crate::project::unusable(&global));
+    notices.extend(crate::commands::project::unusable(&global));
     notices.extend(export_notice);
     clean(notices)
 }

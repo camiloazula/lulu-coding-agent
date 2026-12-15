@@ -165,9 +165,9 @@ impl AgentBundle {
 
 /// The words that only ask to go on with the unfinished turn, compared after
 /// trimming, lowercasing and dropping trailing punctuation. The first is what
-/// the frontends' resume affordances send ([`crate::ladder::RESUME_MESSAGE`]).
+/// the frontends' resume affordances send ([`crate::input::ladder::RESUME_MESSAGE`]).
 const CONTINUE_WORDS: [&str; 8] = [
-    crate::ladder::RESUME_MESSAGE,
+    crate::input::ladder::RESUME_MESSAGE,
     "go on",
     "keep going",
     "carry on",
@@ -356,7 +356,7 @@ fn how_it_ended(ending: &TurnEnding) -> String {
 /// The durable user message of a resumed turn: the user's own words and
 /// images, under the ids the run stamped on the message it sent.
 pub(super) fn own_words(sent: &Message, text: &str, images: Vec<Part>) -> Message {
-    crate::text::user_message("", text, images)
+    crate::present::text::user_message("", text, images)
         .stamped(sent.run_id.as_ref(), sent.conversation_id.as_ref())
 }
 

@@ -65,8 +65,8 @@ pub struct Start {
 pub fn start(id: &str, cwd: &str, here: &Path) -> Result<Start, String> {
     match saved_folder(cwd) {
         Saved::There(folder) => {
-            let notice =
-                (!crate::worktree::same_folder(&folder, here)).then(|| runs_in(id, &folder));
+            let notice = (!crate::sessions::worktree::same_folder(&folder, here))
+                .then(|| runs_in(id, &folder));
             Ok(Start { folder, notice })
         }
         Saved::Gone(folder) => Err(gone(id, &folder)),
@@ -85,7 +85,7 @@ pub fn start(id: &str, cwd: &str, here: &Path) -> Result<Start, String> {
 /// elsewhere is opened there (`lulu --session <id>`), never here.
 pub fn load_here(id: &str, cwd: &str, here: &Path) -> Result<Option<String>, String> {
     match saved_folder(cwd) {
-        Saved::There(folder) if crate::worktree::same_folder(&folder, here) => Ok(None),
+        Saved::There(folder) if crate::sessions::worktree::same_folder(&folder, here) => Ok(None),
         Saved::There(folder) => Err(elsewhere(id, &folder, here)),
         Saved::Gone(folder) => Err(gone(id, &folder)),
         Saved::Unrecorded => Ok(Some(unrecorded(id, here))),

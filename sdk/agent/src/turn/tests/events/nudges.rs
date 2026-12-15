@@ -374,7 +374,7 @@ fn local_run(id: &str, command: &str) -> Block {
     Block::ToolCall {
         call_id: id.to_string(),
         name: crate::turn::LOCAL_RUN.to_string(),
-        label: crate::shell::local_run_label(command),
+        label: crate::commands::shell::local_run_label(command),
         args: serde_json::json!({ "value": command }),
         status: ToolStatus::Done,
         result: Some(r#"{"code":"ok","summary":"a\nb"}"#.to_string()),

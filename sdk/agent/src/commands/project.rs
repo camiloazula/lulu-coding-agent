@@ -11,7 +11,7 @@
 //! is what every session was before projects.
 //!
 //! Folders are compared as the file system names them where it can, as the
-//! worktrees are ([`crate::worktree`]). Nothing here writes a file: a client
+//! worktrees are ([`crate::sessions::worktree`]). Nothing here writes a file: a client
 //! saves the config it changed through its config writer.
 
 use std::path::{Path, PathBuf};
@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use config::{Config, GuideScope, ProjectConfig};
 
 use crate::present;
-use crate::worktree::{self, same_folder};
+use crate::sessions::worktree::{self, same_folder};
 
 pub mod command;
 

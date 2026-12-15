@@ -280,7 +280,7 @@ transcript, which a frontend says as "send a message first").
   list (which ranks by the last save). It needs no writer lock: any lulu
   process may name a session. Deleting or pruning the session removes its log,
   name and all.
-- **Who sets it.** `/title <words>` in every frontend (`agent::title::set`:
+- **Who sets it.** `/title <words>` in every frontend (`agent::sessions::title::set`:
   the TUI, ACP and the app's composer say its outcome in the same words), and
   the app's sidebar, whose Rename edits the title in the row and saves it
   through the same function. The TUI's `/resume` list, ACP's `/resume list`
@@ -297,7 +297,7 @@ and its changes record are about that folder, and its folder finds its project
 its words:
 
 - **A frontend that starts on a session** (`lulu --session <id>`, the TUI and
-  one-shot): `session_folder::start` gives the folder, and the terminal moves
+  one-shot): `sessions::session_folder::start` gives the folder, and the terminal moves
   into it before anything reads the working directory, as `--worktree` moves
   into its worktree. Started anywhere else, it says so once at start
   (`Session <id> runs in <folder>, the folder it was saved in.`; on stderr in
@@ -314,7 +314,7 @@ its words:
 - **An agent that already works in a folder** cannot move: the TUI's `/resume`
   (the sheet, the palette and `/resume <id>`) loads a session saved in the
   folder it works in, and refuses one saved anywhere else, a worktree of it
-  included, naming where it runs (`session_folder::load_here`: `Session <id> was
+  included, naming where it runs (`sessions::session_folder::load_here`: `Session <id> was
   saved in <folder> and runs there, not in <here>. Open it with lulu --session
   <id>.`); one that recorded no folder loads, with the notice above.
 - **The desktop app** starts a saved session's agent in its folder (a worktree's
@@ -336,9 +336,9 @@ session in a worktree of its own (`agent::worktree`: the terminal's `lulu
 `<workspace>/.lulu/worktrees/<name>`, on a branch `lulu/<name>`. The memory
 capability stores it like any other `cwd` and knows nothing more; a frontend that
 lists sessions by workspace reads a `cwd` with `.lulu/worktrees/<name>` in it as
-its workspace's (`agent::worktree::of_cwd` and `belongs_to`; the app's
+its workspace's (`agent::sessions::worktree::of_cwd` and `belongs_to`; the app's
 sidebar folds it, `app.md` §7), whether or not the folder is still there. Titling
-the session renames its branch (`agent::title::set`). The memory capability
+the session renames its branch (`agent::sessions::title::set`). The memory capability
 deletes no worktree; what leaving one comes to (another session in it keeps it,
 a clean one goes unasked, one with files not committed asks, a session closed
 with nothing saved takes its clean worktree and branch with it) is
@@ -579,7 +579,7 @@ split is never half kept.
 an `EventSink` that folds it into a reducer of its own for the session (a
 `Recorder` in the session's state: the same `Transcript` every frontend
 runs), and an approval's answer settles it as a frontend's does
-(`Transcript::answer_question`, which `question::Prompt::settle` uses too).
+(`Transcript::answer_question`, which `input::question::Prompt::settle` uses too).
 When a turn whose conversation was saved ends (done, cancelled, incomplete or
 failed), its line is written before its `TurnIdle` goes out, so a frontend
 that opens the session next finds it. A turn not saved (no session id, no

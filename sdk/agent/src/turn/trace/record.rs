@@ -1171,7 +1171,7 @@ impl Transcript {
 
     /// The person answered the question on `call_id` with `answer`: the
     /// turn stops waiting on them now, and the call's own time starts.
-    /// [`crate::question::Prompt::settle`] says it for every frontend that
+    /// [`crate::input::question::Prompt::settle`] says it for every frontend that
     /// answers through it.
     pub fn answered(&mut self, call_id: &str, answer: ApprovalAnswer) {
         let now = self.now();
@@ -1184,7 +1184,7 @@ impl Transcript {
     /// denied now ([`Self::deny`]), because the stop that follows usually
     /// ends the turn before the call's own end arrives. What every reducer
     /// that hears an answer does: a frontend's
-    /// ([`crate::question::Prompt::settle`]) and the session layer's record.
+    /// ([`crate::input::question::Prompt::settle`]) and the session layer's record.
     pub fn answer_question(
         &mut self,
         call_id: &str,

@@ -24,8 +24,8 @@ use capabilities_core::{
 use config::{Config, KeyStore, KeysInForce};
 
 use crate::commands::sandbox::UNAVAILABLE;
+use crate::commands::status_report::{keyring_label, keyring_service_label, markdown_cell};
 use crate::settings::capability_rows::{self, SettingFieldKind};
-use crate::status_report::{keyring_label, keyring_service_label, markdown_cell};
 
 /// The usage line, as every frontend shows it on a bad argument.
 pub const USAGE: &str = "Usage: /security [keys keyring|env]";

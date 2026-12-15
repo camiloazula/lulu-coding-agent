@@ -1,7 +1,7 @@
 use model::{Message, Part, Role};
 
 use super::*;
-use crate::shell::{local_tool_block, Run};
+use crate::commands::shell::{local_tool_block, Run};
 use crate::turn::{ToolStatus, LOCAL_RUN};
 
 fn run(command: &str, status: ToolStatus, output: &str, during_turn: bool) -> Run {
@@ -87,19 +87,19 @@ fn a_saved_run_is_shown_as_the_step_it_ended_as() {
         let mut live = run(command, status, output, false);
         let saved = SavedRun::read(&live.for_model(1_000)).expect("reads");
         if let crate::turn::Block::ToolCall { call_id, .. } = &mut live.block {
-            *call_id = crate::shell::saved_call_id(0);
+            *call_id = crate::commands::shell::saved_call_id(0);
         }
         assert_eq!(format!("{:?}", saved.block()), format!("{:?}", live.block));
     }
 }
 
 /// What a frontend sends is what is read back: the runs a message takes
-/// ([`crate::shell::Runs::take_parts`]) go after its words and images, and
+/// ([`crate::commands::shell::Runs::take_parts`]) go after its words and images, and
 /// the message reads as the words typed, the images and each run as it
 /// ran, in order.
 #[test]
 fn the_runs_a_message_took_read_back_apart_from_its_words() {
-    let mut runs = crate::shell::Runs::default();
+    let mut runs = crate::commands::shell::Runs::default();
     for (command, status, output) in [
         ("ls", ToolStatus::Done, "a.rs"),
         ("make", ToolStatus::Error, "exit 2: no rule"),
@@ -154,14 +154,14 @@ fn each_saved_run_has_a_step_of_its_own() {
     assert_eq!(
         ids,
         [
-            crate::shell::saved_call_id(1),
-            crate::shell::saved_call_id(2),
-            crate::shell::saved_call_id(3)
+            crate::commands::shell::saved_call_id(1),
+            crate::commands::shell::saved_call_id(2),
+            crate::commands::shell::saved_call_id(3)
         ]
     );
     assert!(ids
         .iter()
-        .all(|id| (1..=3).all(|n| *id != crate::shell::local_call_id(n))));
+        .all(|id| (1..=3).all(|n| *id != crate::commands::shell::local_call_id(n))));
 }
 
 /// A user message is taken apart: the words apart from the images and the

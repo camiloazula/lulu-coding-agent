@@ -3,8 +3,8 @@
 
 use capabilities_core::history::RunDigest;
 
+use crate::present::text::trim_blank_lines;
 use crate::run::TurnIncomplete;
-use crate::text::trim_blank_lines;
 
 /// The assistant half of the durable pair a cancelled turn leaves behind, so a
 /// resumed conversation continues coherently without pretending a partial

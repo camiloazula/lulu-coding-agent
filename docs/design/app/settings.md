@@ -127,7 +127,7 @@ them, reached through the SDK and the one dispatcher
 palette:
 
 - **`/title <words>`** names the session the sidebar lists: the
-  words and the notice are `agent::title::set`'s, as the TUI's and an editor's
+  words and the notice are `agent::sessions::title::set`'s, as the TUI's and an editor's
   (`Session titled: <name>`); with nothing saved yet it says to send a message
   first. The sidebar's Rename is the same call.
 - **`/archive`** puts the session away as the terminal's does

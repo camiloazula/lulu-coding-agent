@@ -15,7 +15,7 @@ use config::{Config, ProjectConfig};
 
 use super::{owning_primary, set, Project, ProjectError};
 use crate::present;
-use crate::worktree::same_folder;
+use crate::sessions::worktree::same_folder;
 
 /// What `/project` was asked.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -544,7 +544,7 @@ fn bind_and_configure(
         .workspace_dirs
         .first()
         .map_or_else(Default::default, |folder| {
-            crate::project::Project::find(cfg, folder).guides
+            crate::commands::project::Project::find(cfg, folder).guides
         });
     let resources = singletons
         .offered

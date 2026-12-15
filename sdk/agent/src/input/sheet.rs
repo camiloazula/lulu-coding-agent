@@ -5,7 +5,7 @@
 //! row only what it needs to match and focus it ([`ListRow`]). How the
 //! filter matches and where the focus rests are written here once.
 
-use crate::field::{Edit, Field};
+use crate::input::field::{Edit, Field};
 
 /// What the list asks of a row.
 pub trait ListRow {

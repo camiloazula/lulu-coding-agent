@@ -239,7 +239,7 @@ fn a_recorded_turn_without_a_footer_keeps_its_end() {
     held.t.push(Block::ToolCall {
         call_id: "local-command-1".to_string(),
         name: crate::turn::LOCAL_RUN.to_string(),
-        label: crate::shell::local_run_label("git status"),
+        label: crate::commands::shell::local_run_label("git status"),
         args: serde_json::json!({ "value": "git status" }),
         status: crate::turn::ToolStatus::Done,
         result: Some(r#"{"code":"ok","summary":"clean"}"#.to_string()),

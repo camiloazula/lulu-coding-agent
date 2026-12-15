@@ -344,14 +344,14 @@ impl StatusReport {
 
 /// The `project` and `sources` rows, when the session's folder (the first of
 /// `workspace_dirs`) finds a project the user defined
-/// ([`crate::project::Project::find`]); none for an implicit one, so a
+/// ([`crate::commands::project::Project::find`]); none for an implicit one, so a
 /// folder with no project shows what it always did. The sources are the
 /// folders the session works in, as the io capability holds them.
 fn project_rows(cfg: &Config, workspace_dirs: &[PathBuf]) -> Vec<StatusRow> {
     let Some(folder) = workspace_dirs.first() else {
         return Vec::new();
     };
-    let project = crate::project::Project::find(cfg, folder);
+    let project = crate::commands::project::Project::find(cfg, folder);
     if !project.defined {
         return Vec::new();
     }

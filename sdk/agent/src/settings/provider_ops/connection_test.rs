@@ -30,8 +30,8 @@ use providers::{probe_models, ProbeError, ProbeTarget};
 
 use super::{NewProvider, Problem};
 use crate::credentials::{ExposeSecret, SecretString};
+use crate::present::text::truncate_to_width;
 use crate::present::{models, FACT_SEPARATOR};
-use crate::text::truncate_to_width;
 
 /// How long a test waits for the server.
 pub const TIMEOUT: Duration = Duration::from_secs(10);

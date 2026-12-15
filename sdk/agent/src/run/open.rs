@@ -80,13 +80,13 @@ pub(super) async fn start_turn<D: Deps>(
                     all_images.extend(images);
                     // The note is lulu's own label; the user's words and
                     // what came with them are not (`user_message`).
-                    crate::text::user_message(
+                    crate::present::text::user_message(
                         &format!("{}\n\n", recovery.preamble),
                         text,
                         all_images,
                     )
                 }
-                None => crate::text::user_message("", text, images),
+                None => crate::present::text::user_message("", text, images),
             };
             history.push(message);
             (

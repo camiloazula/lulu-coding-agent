@@ -11,7 +11,7 @@ use capabilities_core::sanitize_text;
 use config::{Config, ProjectFile};
 
 use crate::bundle::boot_keys::{ignored_key_notices, withheld_key_notices};
-use crate::text::path_text;
+use crate::present::text::path_text;
 
 /// What a folder's project config made of the user's config.
 #[derive(Debug, Clone)]

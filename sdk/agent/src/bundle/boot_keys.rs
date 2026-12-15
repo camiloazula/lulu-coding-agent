@@ -305,7 +305,7 @@ pub fn ignored_key_notices(ignored: &[IgnoredApiKeys]) -> Vec<String> {
             let names: Vec<&str> = file.providers.iter().map(ProviderName::as_str).collect();
             let what = format!(
                 "`api_key` in {} ({}) is ignored",
-                crate::text::path_text(&file.path),
+                crate::present::text::path_text(&file.path),
                 names.join(", ")
             );
             let notice = if file.global {
@@ -419,7 +419,7 @@ fn withheld_entries<'a>(
             let notice = format!(
                 "{} changes the {} of {name}, so the key held for {name} was not used. Set them \
                  in your own config file, or give this project a provider of its own.",
-                crate::text::path_text(&withheld.file),
+                crate::present::text::path_text(&withheld.file),
                 settings_words(&withheld.changed)
             );
             (name, sanitize_text(&notice).into_owned())
@@ -448,7 +448,7 @@ fn key_variable_notices(cfg: &Config, global: &Config, known: Option<&Config>) -
         .map(|(name, asked)| {
             let whose = asked.file.as_ref().map_or_else(
                 || "A project config".to_string(),
-                |file| crate::text::path_text(file),
+                |file| crate::present::text::path_text(file),
             );
             format!(
                 "{whose} sets api_key_env for {name}, which lulu ignores: which environment \

@@ -190,10 +190,10 @@ title and carries the summary.
 
 `!cmd` runs the user's own command (`terminal.rs`) in the folder the editor
 opened that thread in: in the editor's terminal when it offers one, else
-(or when that terminal fails before it shows) as a run in `agent::shell::Runs`
-(`agent::shell::run` inside), the one the TUI and the app make, with no copy of it
+(or when that terminal fails before it shows) as a run in `agent::commands::shell::Runs`
+(`agent::commands::shell::run` inside), the one the TUI and the app make, with no copy of it
 here. Either way the
-call is titled `Run <command>` (`agent::shell::local_run_label`) and starts
+call is titled `Run <command>` (`agent::commands::shell::local_run_label`) and starts
 `in_progress`; the editor's terminal path ends it with its status and the
 title with the time (`Run false · 5ms`). The fallback ends with the
 step's own update (`step::settled`, the same words as any step, with the
@@ -203,12 +203,12 @@ and the one text is what the command printed, `exit 0` when it printed
 nothing, `exit 7` or `exit 7: <output>` for a non-zero exit, `command timed
 out after 120s` for a timeout, and `The folder of this session is gone
 (<folder>); the command was not run.` for a missing folder, which runs
-nothing anywhere else. The timeout is `agent::shell::TIMEOUT`, 2 minutes,
+nothing anywhere else. The timeout is `agent::commands::shell::TIMEOUT`, 2 minutes,
 the one the TUI and the app use, and the wait on the editor's terminal uses
 it too. A thread the
 server has no record of runs in the folder the server runs in, on both paths;
 a relative folder is dropped on both (the fallback then runs where the
-server runs). The folder goes to `agent::shell::run`, so a folder the server lost reads as
+server runs). The folder goes to `agent::commands::shell::run`, so a folder the server lost reads as
 gone like any other. The server's own tools
 still work in the folder it was started in, so the two differ when the
 editor opens a thread elsewhere.
@@ -227,11 +227,11 @@ it stops only that thread's prompts: the prompt that holds the prompt lock is
 recorded while it runs, with its thread, and a cancel for another thread, or
 with nothing running, does nothing to it, to a turn, an `/aside` or a `!cmd`
 alike (a prompt still waiting for the lock is the next paragraphs'). The
-fallback is a run in `agent::shell::Runs`, the record the TUI and the app stop
+fallback is a run in `agent::commands::shell::Runs`, the record the TUI and the app stop
 their `!cmd` through: `Runs::start` begins it, `Runs::stop` is what the cancel
 does to it, and `Runs::ended` takes how it ended, so the stop, the stopped
 step's words and the time on it are built once, in the SDK, and ACP has no race
-of its own around `agent::shell::run`. There is one `Runs` for the server, not
+of its own around `agent::commands::shell::run`. There is one `Runs` for the server, not
 one for each thread: the prompt lock lets one prompt run at a time, so at most
 one command is going, and a cancel reaches it only through the thread of the
 prompt that runs. A map of records would only repeat that; a record also keeps
@@ -241,13 +241,13 @@ the conversation), so each end is skipped as the card's Skip does and nothing
 stays in the record. The editor's terminal path is the editor's: it runs the
 command, so it races its wait against the cancel's signal (`cancel_watch`, the
 one `/aside` waits on) and sends `terminal/kill`. On the fallback the stop
-drops the `agent::shell::run` future, which kills the shell and what it
+drops the `agent::commands::shell::run` future, which kills the shell and what it
 started: the run is its own process group (`capabilities_core::process`, the
 one the `bash` tool uses), so a `sleep 30; echo done` leaves no `sleep` behind,
 and the 2-minute timeout kills the group alike, in the TUI and the app too. On
 the editor's terminal the kill is followed by the release of the terminal; the
 terminal keeps what it printed. Either way the call ends `failed` with the step
-a stopped turn leaves behind (`agent::shell::stopped`: `present::STEP_STOPPED`,
+a stopped turn leaves behind (`agent::commands::shell::stopped`: `present::STEP_STOPPED`,
 `└ Stopped before it finished`, titled with the time it ran), and the prompt
 ends `StopReason::Cancelled`.
 
@@ -476,13 +476,13 @@ under the canonical names with the aliases, as the TUI does:
 | `/profile [name]` | The same for the convention profile |
 | `/archive` | Puts the thread's saved conversation away and continues the thread in a new one, the editor's session id unchanged (`Archived <title>. This thread continues in a new session: ``<id>``.`); the archived conversation is kept, so the next prompt does not write over it. Its words are the TUI's (`agent::sessions::archive_current`): `Nothing is saved yet to archive; send a message first, then archive the session.` before the first turn is saved ([sessions.md](sessions.md)) |
 | `/resume` (`/session`, `/sessions`) | `list` (or nothing) lists the saved sessions, archived ones left out, the pinned ones first in the order they were pinned (a `State` column marks them `pinned`; it appears when one is pinned), and `session/list` does too, pinned sessions first (an editor reopening the thread of a conversation archived under that id, `session/load`, restores it and is told), and to an editor that names its folder it sends that workspace's sessions, those of its worktrees (`<folder>/.lulu/worktrees/<name>`) with them, its own pins first, however many newer sessions other folders have (`agent::sessions::pinned_first_in`, as the app's sidebar lists a workspace); `--archived` (or `list --archived`) lists the archived ones alone, marked `archived`; editors show the pins but have no pin command: sessions are pinned in the desktop app (the sidebar's row menu and the palette); `load <id>` (or the id alone) loads one (``Session loaded: `<id>`. The steps of earlier turns are not shown here.``, then `Restored <title>` for an archived one); `delete <id>` asks first (below), then leaves the worktree the session ran in (if it ran in one of its own) by `agent::worktree`'s one rule, as the terminal does: a clean worktree is removed without a word and its branch kept; one with uncommitted files asks the editor `Delete the worktree of <id>?` (`present::worktree_delete_question`, a `Delete` permission request whose content is the uncommitted files, `present::worktree_uncommitted`, with `Remove` and `Keep`), `Remove` removes it (`Removed the worktree; <branch> is kept.`), `Keep` or a cancel leaves it and says nothing; a worktree another saved session, an open thread or the agent's workspace folders work in stays and says so; what is said follows `Session deleted: …` as its own paragraph. `/archive` leaves a worktree alone |
-| `/title <words>` | Names the thread's saved conversation (`Session titled: <name>`, the TUI's words from `agent::title::set`); `✗ Usage: /title <words>, or /title --clear for the first message` with none (`--clear` takes the name back), `✗ Nothing is saved yet to title; send a message first, then name the session.` before the first turn is saved. `/resume` lists the name |
+| `/title <words>` | Names the thread's saved conversation (`Session titled: <name>`, the TUI's words from `agent::sessions::title::set`); `✗ Usage: /title <words>, or /title --clear for the first message` with none (`--clear` takes the name back), `✗ Nothing is saved yet to title; send a message first, then name the session.` before the first turn is saved. `/resume` lists the name |
 | `/settings` | The thread's settings as a table: model, permission mode, reasoning (`Thinking: on · Effort: low`, `Thinking: off`, or `Effort: low` where the engine has no switch: `present::reasoning`; no row for a provider with no effort levels), profile; then the model's engine and limits in the words `/model` and `/status` use (`present::model_fact_rows`), then what each part of a request may take (`Reply room`, `Thinking allowance`, `Tool result cap`), before the model's training maximum (`N tokens, named by the engine`, where the engine names one) and the engine's own window setting |
 | `/keys` (`/help`) | Lists the commands by section: an editor has no lulu keys |
 | `/provider` (`/providers`) | The configured providers as a table (name, protocol, endpoint, engine, `API key set` / `API key from $GROQ_KEY` (the variable a provider's `api_key_env` names, while it is set) / `no API key` / `keyring unavailable` / `key not used (project config)` (also `… entered for another address`, `… unreadable`, `… written by a newer lulu`: a key lulu holds and will not use); a key is never printed), read-only: an editor has no sheet, so adding, editing or removing a provider is the TUI's Providers tab or the Lulu home's `config.yaml` (`present::provider_summaries` is shared) |
 | `/model [provider:id]` | Shows the models grouped under each provider's name (`### Groq`, then `- \`Groq:llama-3.3-70b\``), or switches; `provider` is a configured provider's name and may contain spaces (`Work OpenAI:gpt-5.5`) |
 | `/skills new <name> [--project]`, `remove`, `trust`, `untrust`, `on`, `off <name>`, `folder add`, `remove`, `on`, `off <path>` | Answered by ACP itself through the skills capability's one flow (`capability_skills::ops::run`), in the agent's own workspace folders, as the TUI and the app do: a change is saved to the config and the agent rebuilt from it, and the reply is the capability's words (`Skill review is off: …`, `Created skill review at <path>; edit its SKILL.md.`). `remove` of a skill in lulu's own folders asks first with a `Delete` permission request (`Remove`, `Keep`); Keep or a cancel answers `Kept skill <name>.`, and a skill in another agent's folder is refused before any question. The folder forms (`folder add`, `remove`, `on`, `off <path>`) only write the config and ask nothing: they answer `Reading skills from tools in each workspace: its skills ask before they load.`, `Skills folder tools is off: its skills are not read.` and the like, and a path that is no folder, a folder already listed, or one that cannot be switched or removed (a convention's is turned off, lulu's own and a plugin's are not the user's) is refused in words with no rebuild. `/skills` alone, or with other text, goes on to the session layer (the row below) |
-| `/plugins`, `/plugins <text>`, `reload`, `on`, `off`, `trust`, `untrust`, `remove <name>` | Answered by ACP itself through the plugins capability, as the TUI and the app do. The forms go through its one flow (`capability_plugins::ops::run`): a change is saved to the config and the agent rebuilt from it, so the plugin's hooks, skills and servers follow, and the reply is the capability's words. `remove` asks first with a `Delete` and a `Keep` option. `/plugins` and `/plugins <text>` reply with the rows the sheets draw (`capability_plugins::sheet::entries`, as text by `sheet::listing`): a heading per plugin, its state in the skills sheet's words with its folder, its skills and servers by count, and a line per hook (matcher, timeout or `async`, the last check) and per refused entry, and the note of each key its servers are owed (`key missing: Tavily API key`, `agent::server_keys`); `text` keeps the plugins whose name holds it |
+| `/plugins`, `/plugins <text>`, `reload`, `on`, `off`, `trust`, `untrust`, `remove <name>` | Answered by ACP itself through the plugins capability, as the TUI and the app do. The forms go through its one flow (`capability_plugins::ops::run`): a change is saved to the config and the agent rebuilt from it, so the plugin's hooks, skills and servers follow, and the reply is the capability's words. `remove` asks first with a `Delete` and a `Keep` option. `/plugins` and `/plugins <text>` reply with the rows the sheets draw (`capability_plugins::sheet::entries`, as text by `input::sheet::listing`): a heading per plugin, its state in the skills sheet's words with its folder, its skills and servers by count, and a line per hook (matcher, timeout or `async`, the last check) and per refused entry, and the note of each key its servers are owed (`key missing: Tavily API key`, `agent::server_keys`); `text` keeps the plugins whose name holds it |
 | `/status`, `/context`, `/clear`, `/compact`, `/skills list`, `/skills reload` | Run by the session layer (`AgentOp::Slash`), their text as the reply (`/status`'s `Limits` and `/context`'s `Plan` table carry the plan rows: `Reply room`, `Thinking allowance`, `Tool result cap`); `/status` has a `changed files` row (`none`, or `2 (1 modified, 1 added)`: the files this session's tools wrote, [sessions.md](sessions.md)), a `keyring` row (`available`, or `unavailable (keys come from the environment)`), a `keyring service` row (the service the keys live in: `lulu-coding-agent:<path of the home>`, or `none (keys are not kept in the OS keyring)` with `LULU_KEYRING=memory` or `key_store: env`; the `keyring` row says `off (key_store: env; keys come from the environment)` where the keyring is off by choice) and a `home` row (the Lulu home: `~/.lulu`, or the folder `--home` / `LULU_HOME` names; `~/…` under the real home) |
 | `/retry` | Runs the thread's last question again, as a turn |
 | `/aside <question>` | The side agent's answer (§9.17) |
@@ -537,7 +537,7 @@ model (`agent::effort_levels_for`: its list's where it published some, else the
 ones the person declared under the provider) (its description says it is used while thinking is on, where
 there is a `thinking` option), and a `thinking` option (id `thinking`, values
 `on` and `off`) is listed **before** it, only where the engine has an
-independent switch recorded (`ModelFacts::has_thinking_switch`). Every choice's name starts with a capital, as the TUI's status row (in the input box) and the app's tray say it: the modes are `Manual`, `Auto` and `Bypass` (`Mode::title`, in the mode selector and the `mode` option alike), thinking is `On` or `Off`, an effort level `Low`, `High` (`text::label`), a profile its title (`Agents`); the values on the wire stay the lowercase ids. No `effort` option is listed where lulu can back none: the engine ignores an effort hint, the model's list says it takes none, or lulu cannot tell which levels it takes (`/effort` and a stale request then say which, `present::EFFORT_IGNORED`, `present::EFFORT_UNKNOWN`). Both apply
+independent switch recorded (`ModelFacts::has_thinking_switch`). Every choice's name starts with a capital, as the TUI's status row (in the input box) and the app's tray say it: the modes are `Manual`, `Auto` and `Bypass` (`Mode::title`, in the mode selector and the `mode` option alike), thinking is `On` or `Off`, an effort level `Low`, `High` (`present::text::label`), a profile its title (`Agents`); the values on the wire stay the lowercase ids. No `effort` option is listed where lulu can back none: the engine ignores an effort hint, the model's list says it takes none, or lulu cannot tell which levels it takes (`/effort` and a stale request then say which, `present::EFFORT_IGNORED`, `present::EFFORT_UNKNOWN`). Both apply
 mid-turn, and are saved as the default, like `mode` and `profile` (no prompt lock);
 the options are static, so effort stays listed while thinking is off and its
 stored level applies again when thinking is on (`/effort <level>` while off
