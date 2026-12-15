@@ -23,10 +23,11 @@
 //! | `inner-allow`: an inner `#![allow(…)]` | file | attributes |
 //! | `inline-tests`: an inline `#[cfg(test)]` module over 80 lines, from `mod` to its closing brace, also one in a function body; a module the scan cannot read fails it, and one in a macro's body is not read | file | modules |
 //! | `wide-module`: a module with more than 20 child modules (`mod x;` and `mod x { }` at the top of its file, but a `#[cfg(test)]` one) | file | child modules |
+//! | `sibling-names`: two child modules of one module whose names are one word: one is the other with an `s`, or both are in one group of `names::SYNONYMS` | `folder::a+b` | 1 |
 //! | `expect-<lint>`: a limit silenced with an `expect` or `allow` (also inside `cfg_attr`) | file | lints |
 //!
 //! `foreign-impl`, `duplicate-*`, `string-error`, `raw-key`,
-//! `mutable-draw` and `wide-module` read production code only: not a test file and not a
+//! `mutable-draw`, `wide-module` and `sibling-names` read production code only: not a test file and not a
 //! `#[cfg(test)]` item (`test` also within a `cfg`'s `all` or `any`);
 //! `inline-tests` reads the `#[cfg(test)]` modules of production files. A test file is one the source scans' rule names
 //! (`src/source_scan.rs`: `tests.rs`, `*_tests.rs`, under a `tests` or
@@ -97,7 +98,13 @@ pub(crate) struct SourceFile {
 }
 
 /// The rules that read production files only, each a row per file.
-const PRODUCTION_RULES: &[&str] = &["string-error", "raw-key", "inline-tests", "wide-module"];
+const PRODUCTION_RULES: &[&str] = &[
+    "string-error",
+    "raw-key",
+    "inline-tests",
+    "wide-module",
+    "sibling-names",
+];
 
 /// What one file counts: its own rows, and what the package-wide rules and
 /// the test-file marking need from it.
@@ -265,7 +272,7 @@ fn mark_test_files(files: &[SourceFile], reports: &mut [FileReport]) {
 
 /// The folder a file's out-of-line modules live in: its own folder for
 /// `mod.rs`, `lib.rs` and `main.rs`, else a folder named after it.
-fn module_folder(path: &str) -> String {
+pub(crate) fn module_folder(path: &str) -> String {
     let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
     match name {
         "mod.rs" | "lib.rs" | "main.rs" => parent.to_string(),

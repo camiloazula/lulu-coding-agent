@@ -1025,6 +1025,10 @@ rule-number	capabilities/grounding/src/tests/r11.rs	39
 rule-number	capabilities/grounding/src/tests/r12.rs	1
 rule-number	capabilities/grounding/src/tests/unit.rs	7
 rule-number	sdk/agent/src/runtime/tests/sent_back.rs	1
+sibling-names	clients/app/src::popover+popovers	1
+sibling-names	sdk/agent/src/runtime::ending+finish	1
+sibling-names	sdk/agent/src/turn/trace::log+record	1
+sibling-names	sdk/agent/src::session+sessions	1
 string-error	capabilities/io/src/sandbox.rs	4
 string-error	capabilities/io/src/sandbox/platform.rs	2
 string-error	capabilities/io/src/tools/mod.rs	2

@@ -193,6 +193,11 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
 - **A module has at most 20 child modules**: past that, its children are
   grouped by subject, each group a folder with a map file *(ratchet:
   `wide-module`, production code, a `#[cfg(test)]` module not counted)*.
+- **Two sibling modules do not share a meaning**: not a word and its plural
+  (`popover`, `popovers`), nor two words of one group of synonyms
+  (`ending`, `finish`; the groups are `SYNONYMS` in
+  `clients/cli/tests/code_standard/names.rs`, and review adds a pair when it
+  finds one) *(ratchet: `sibling-names`, production code)*.
 - **A type's inherent `impl` lives in the file that declares it, or in the
   file that declares one of its parts**: a file that wants behaviour on
   another type declares a smaller type of its own (a struct with named
