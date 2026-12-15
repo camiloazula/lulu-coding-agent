@@ -3,7 +3,7 @@
 //! about the call, however the turn's task was woken before it asked.
 
 use super::*;
-use crate::session::approval::{ApprovalSenders, InlineApprovalProvider};
+use crate::op_loop::approval::{ApprovalSenders, InlineApprovalProvider};
 use crate::ApprovalAnswer;
 use capabilities_core::RecoverPoisonedLock;
 use std::sync::atomic::{AtomicUsize, Ordering};

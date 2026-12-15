@@ -6,7 +6,8 @@ use crate::{build_agent, AgentBundle};
 use model::{Message, ModelRef, ProviderName};
 use tokio::sync::mpsc;
 
-use super::support::{build_main_agent_options, CompactionEnd, Interrupted};
+use super::build_main_agent_options;
+use super::interruption::{CompactionEnd, Interrupted};
 use super::*;
 use std::ops::ControlFlow;
 

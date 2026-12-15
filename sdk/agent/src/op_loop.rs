@@ -25,6 +25,7 @@ mod build_thread;
 mod change_watch;
 mod compaction;
 mod events;
+mod interruption;
 mod kept;
 mod limits_reading;
 mod ops;
@@ -33,7 +34,6 @@ mod revert;
 mod serving;
 mod shell;
 mod slash;
-pub(crate) mod support;
 mod task;
 mod turn;
 #[cfg(test)]
@@ -47,8 +47,6 @@ pub use task::AgentTask;
 use build_thread::{spawn_agent_build, AgentBuildReceiver, AgentBuildThreadResult};
 use limits_reading::{model_identity, LimitsReading, FIRST_READING_WAIT, UNSETTLED_REREADS};
 use task::shutdown_requested;
-
-use support::build_main_agent_options;
 
 /// The agent holds no session: no id, no per-session state, no conversation
 /// history between turns. Every op that touches a conversation names it by
@@ -408,7 +406,7 @@ impl Agent {
             .bundle
             .model
             .clone()
-            .map(|model| support::follow_renames(model, renames))
+            .map(|model| follow_renames(model, renames))
             .filter(|model| !removed(model))
             .or_else(|| cfg.model.clone());
         let gone = crate::effort::removed_providers(&self.bundle.config, &cfg, renames);
@@ -681,6 +679,63 @@ impl Agent {
         if generation == self.metadata_generation {
             self.emit_context_usage(session_id, event_tx).await;
         }
+    }
+}
+
+/// `BuildAgentOptions` for rebuilding the agent's *main* bundle across
+/// `SetModel` / `ReloadConfig` / `RefreshConfig`. The agent is
+/// always the same single brain — composed prompt, full tool set, lifecycle-hook
+/// capabilities (approval is injected per turn onto the `CapabilityContext`, not
+/// baked into the bundle) — so only the model and config vary.
+///
+/// `existing` carries the bundle being replaced (if any) so `build_agent` can
+/// skip re-instantiating every capability factory when nothing
+/// discovery-relevant changed — see
+/// [`capabilities_core::discover_external_cached`] — and so every session's
+/// capability state survives the rebuild. Its storage and own tools carry
+/// over, and so does its own model while no `model` is selected.
+#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
+pub(crate) fn build_main_agent_options(
+    model: Option<ModelRef>,
+    cfg: config::Config,
+    existing: Option<&AgentBundle>,
+) -> BuildAgentOptions {
+    BuildAgentOptions {
+        model_impl: if model.is_none() {
+            existing.and_then(AgentBundle::custom_model)
+        } else {
+            None
+        },
+        model,
+        config: Some(cfg),
+        storage: existing.and_then(|b| b.storage().cloned()),
+        tools: existing.map(AgentBundle::own_tools).unwrap_or_default(),
+        registry: existing.map(|b| Arc::clone(&b.registry)),
+        credentials: existing.and_then(AgentBundle::credentials),
+        secret_store: existing.and_then(AgentBundle::secret_store),
+        existing_capabilities: existing.map(|b| {
+            (
+                Arc::clone(&b.config),
+                b.capability_set(),
+                b.session_states(),
+            )
+        }),
+    }
+}
+
+/// `model`, naming the provider's new name when `renames` (`(old, new)`) renames
+/// it: a selection that is not the config's own moves with its provider, as the
+/// config's model does (`Config::rename_provider`).
+fn follow_renames(
+    model: ModelRef,
+    renames: &[(model::ProviderName, model::ProviderName)],
+) -> ModelRef {
+    match renames.iter().find(|(old, _)| *old == model.provider) {
+        Some((_, new)) => ModelRef {
+            provider: new.clone(),
+            id: model.id,
+        },
+        None => model,
     }
 }
 

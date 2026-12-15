@@ -8,7 +8,7 @@ list only shrinks, and a type named a headword outside the files its entry
 cites is counted too (`clients/cli/tests/code_standard/glossary.rs`).
 
 **agent**: the loop that drives a model through tools: `Agent` takes ops and
-sends events (`sdk/agent/src/session.rs`); built, it is an `AgentBundle`.
+sends events (`sdk/agent/src/op_loop.rs`); built, it is an `AgentBundle`.
 Also used for: lulu as a whole (`GUIDELINES.md`, its opening paragraph); the
 other coding agents, the products (`README.md` "Why"); `Profile`, an agent
 convention (`sdk/config/src/schema/profile.rs`).
@@ -72,7 +72,7 @@ Also used for: the redaction engine (`sdk/redaction/src/lib.rs`, its module
 doc); `Engine::Anthropic` and `Engine::OpenAi`, also provider names.
 
 **event**: a value the agent sends a frontend: `AgentEvent`
-(`sdk/agent/src/session/events.rs`).
+(`sdk/agent/src/op_loop/events.rs`).
 Also used for: `RunEvent` (`sdk/agent/src/run/event.rs`); `StreamEvent`
 (`sdk/model/src/stream.rs`); a line of `events.jsonl` (`docs/design/sessions.md`
 "What a turn did is kept beside the transcript"); a plugin hook point, as in
@@ -150,15 +150,15 @@ Also used for: a macOS notification, `Notice` (`clients/app/src/notify.rs`);
 the third-party notices files (`THIRD-PARTY-NOTICES-lulu.md`).
 
 **op**: an operation a frontend sends the agent: `AgentOp`
-(`sdk/agent/src/session/ops.rs`).
+(`sdk/agent/src/op_loop/ops.rs`).
 Also used for: the `ops` modules that manage skills and plugins and answer with
 a `Step` (`capabilities/skills/src/ops.rs`); `model_ops`
 (`sdk/agent/src/model_ops.rs`) and `provider_ops`
 (`sdk/agent/src/provider_ops.rs`).
 
 **op loop**: the agent's loop that takes one op at a time and serves it,
-`Agent::serve` and `next_op` (`sdk/agent/src/session.rs`) and `serve_op`
-(`sdk/agent/src/session/serving.rs`); an op that arrives while a turn, a
+`Agent::serve` and `next_op` (`sdk/agent/src/op_loop.rs`) and `serve_op`
+(`sdk/agent/src/op_loop/serving.rs`); an op that arrives while a turn, a
 compaction, a revert or a shell run waits is answered by
 `Agent::serve_busy_op`, in the same file. It is not the run loop, which
 drives one run (`sdk/agent/src/run/driver.rs`).

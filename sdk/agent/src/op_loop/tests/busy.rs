@@ -1,7 +1,7 @@
 use capabilities_core::RecoverPoisonedLock;
 
 use super::*;
-use crate::session::approval::approval_channel;
+use crate::op_loop::approval::approval_channel;
 
 /// An event sender whose receiver is gone: for ops that emit nothing the
 /// test looks at.

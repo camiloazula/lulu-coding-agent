@@ -428,7 +428,7 @@ async fn run_and_fold(
         replay_tx.send(event).await.expect("the forwarder's input");
     }
     drop(replay_tx);
-    crate::session::forward_agent_events(replay_rx, forward_tx).await;
+    crate::op_loop::forward_agent_events(replay_rx, forward_tx).await;
     let mut live = Transcript::new();
     live.begin(Some(UserMessage {
         text: "describe the project".into(),

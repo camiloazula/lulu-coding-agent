@@ -351,8 +351,8 @@ the background and the turn goes out as it is. It waits for an endpoint left
 to detection and for one an engine is named for in config (the task still
 reads its window and levels), and never for an official cloud. Later turns
 never wait, and neither does the reading after a turn
-(`session::turn_flow::await_first_reading`, pinned by
-`sdk/agent/src/session/tests/first_reading.rs`). Probes go to a loopback or
+(`op_loop::turn_flow::await_first_reading`, pinned by
+`sdk/agent/src/op_loop/tests/first_reading.rs`). Probes go to a loopback or
 private-network `base_url` (10/8, 172.16/12, 192.168/16, `.local`). Rules the
 research forces:
 

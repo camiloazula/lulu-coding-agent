@@ -8,8 +8,8 @@ use tokio::sync::mpsc;
 
 use super::{
     approval::frontend_approval_channel,
+    interruption::{Interrupted, Shutdown},
     ops::AgentOp,
-    support::{Interrupted, Shutdown},
     Agent,
 };
 use crate::ShellError;

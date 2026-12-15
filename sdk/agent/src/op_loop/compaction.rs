@@ -7,7 +7,7 @@ use tokio::sync::mpsc;
 use super::{events::AgentEvent, ops::AgentOp};
 
 use super::{
-    support::{CompactionEnd, Interrupted, Shutdown},
+    interruption::{CompactionEnd, Interrupted, Shutdown},
     Agent,
 };
 
