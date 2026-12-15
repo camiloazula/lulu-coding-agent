@@ -36,7 +36,7 @@ pub(crate) mod fold;
 pub(crate) mod resume;
 
 use crate::app::App;
-use crate::runtime::terminal::{insert_before, Terminal};
+use crate::runtime::terminal::{insert_before, InlineTerminal};
 use crate::turn::{
     render::{block_to_lines, buffer_rows_to_lines, render_text_block},
     BlockExt, BlockKind, TurnBlock,
@@ -87,7 +87,7 @@ fn append_rendered_block<I>(
 /// above the viewport. The run loop sizes the viewport between the two
 /// (`events::flush_and_draw`).
 pub(crate) fn print_lines<B>(
-    terminal: &mut Terminal<B>,
+    terminal: &mut InlineTerminal<B>,
     lines: Vec<Line<'static>>,
     width: usize,
 ) -> Result<()>
@@ -224,7 +224,7 @@ const EMIT_LINES_PER_BATCH: usize = 256;
 /// dropping most of a long transcript from rendered scrollback on resize).
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn emit_wrapped<B>(
-    terminal: &mut Terminal<B>,
+    terminal: &mut InlineTerminal<B>,
     lines: Vec<Line<'static>>,
     width: usize,
 ) -> Result<()>
@@ -254,7 +254,7 @@ where
 /// practice, so the saturating clamp is a defensive floor against a single
 /// pathologically long line, not a routine truncation.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn emit_batch<B>(terminal: &mut Terminal<B>, lines: Vec<Line<'static>>, w: u16) -> Result<()>
+fn emit_batch<B>(terminal: &mut InlineTerminal<B>, lines: Vec<Line<'static>>, w: u16) -> Result<()>
 where
     B: Backend<Error = io::Error> + Write,
 {
@@ -308,7 +308,7 @@ pub(crate) fn wrap_rows(lines: Vec<Line<'static>>, w: u16) -> Vec<Line<'static>>
 /// They become reflowable only once a block boundary peels a stable
 /// prefix into `transcript_cells`.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(crate) fn reflow_now<B>(terminal: &mut Terminal<B>, app: &mut App) -> Result<u16>
+pub(crate) fn reflow_now<B>(terminal: &mut InlineTerminal<B>, app: &mut App) -> Result<u16>
 where
     B: Backend<Error = io::Error> + Write,
 {

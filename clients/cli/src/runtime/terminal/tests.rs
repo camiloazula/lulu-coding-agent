@@ -170,7 +170,7 @@ impl Backend for CaptureBackend {
 /// was queued for it. Read off the backend itself: `backend_mut` counts as
 /// a write and would send it again.
 fn draw_with(
-    term: &mut Terminal<CaptureBackend>,
+    term: &mut InlineTerminal<CaptureBackend>,
     text: &str,
     cursor: Option<(u16, u16)>,
 ) -> Vec<CursorCall> {
@@ -187,8 +187,8 @@ fn draw_with(
 }
 
 /// A prompt at the bottom of the screen, as lulu sits idle.
-fn idle_terminal() -> Terminal<CaptureBackend> {
-    let mut term = Terminal::with_options(CaptureBackend::new(40, 10)).unwrap();
+fn idle_terminal() -> InlineTerminal<CaptureBackend> {
+    let mut term = InlineTerminal::with_options(CaptureBackend::new(40, 10)).unwrap();
     term.set_viewport_area(Rect::new(0, 7, 40, 3));
     term
 }

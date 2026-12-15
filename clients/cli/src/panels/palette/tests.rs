@@ -68,7 +68,7 @@ fn noon() -> chrono::DateTime<chrono::Utc> {
 }
 
 /// Every group, as `ctrl+k` opens it.
-fn everything(cfg: &Config) -> Vec<Entry> {
+fn everything(cfg: &Config) -> Vec<PaletteCandidate> {
     let mut entries = command_entries(&commands(), true);
     entries.extend(setting_entries(crate::panels::every_row(
         &SettingsContext::for_test(),

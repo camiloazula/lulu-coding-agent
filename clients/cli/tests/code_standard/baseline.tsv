@@ -105,11 +105,6 @@ duplicate-file-name	sdk/providers::model_impl.rs	2
 duplicate-file-name	sdk/providers::stream_decoder.rs	2
 duplicate-type-name	capabilities/mcp::Named	2
 duplicate-type-name	capabilities/plugins::Outcome	2
-duplicate-type-name	clients/cli::Answer	2
-duplicate-type-name	clients/cli::Entry	2
-duplicate-type-name	clients/cli::Kept	2
-duplicate-type-name	clients/cli::Sub	2
-duplicate-type-name	clients/cli::Terminal	2
 expect-fn_params_excessive_bools	sdk/workspace-files/src/workspace_fs.rs	1
 expect-many_single_char_names	clients/app/src/scene/scenes.rs	2
 expect-many_single_char_names	clients/app/src/scene/shape.rs	1

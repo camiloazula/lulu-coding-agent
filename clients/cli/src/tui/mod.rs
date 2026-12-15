@@ -41,7 +41,7 @@ use palette::{palette_height, palette_least_height, render_palette};
 use status::render_status_bar;
 
 /// Max rows the multi-line input may grow to. Dynamic viewport (via our
-/// custom `runtime::terminal::Terminal::set_viewport_area`) means the chrome
+/// custom `runtime::terminal::InlineTerminal::set_viewport_area`) means the chrome
 /// can grow to accommodate this; we cap at 8 to keep the input bounded.
 const INPUT_MAX_ROWS: u16 = 8;
 

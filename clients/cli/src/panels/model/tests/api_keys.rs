@@ -94,7 +94,7 @@ async fn a_key_the_keyring_refuses_is_reported_and_saved_nowhere() {
     assert_eq!(global.resolved_key_names().count(), 0);
     assert!(!global.providers[&ProviderName::anthropic()].has_keyring_secret);
     assert!(
-        matches!(sheet.sub, Some(Sub::Provider(..))),
+        matches!(sheet.sub, Some(ModelSubScreen::Provider(..))),
         "the sheet stays open"
     );
 }

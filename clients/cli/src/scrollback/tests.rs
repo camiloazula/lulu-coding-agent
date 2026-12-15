@@ -100,8 +100,8 @@ fn test_app() -> App {
     )
 }
 
-fn test_terminal() -> Terminal<CaptureBackend> {
-    let mut terminal = Terminal::with_options(CaptureBackend::new(80, 30))
+fn test_terminal() -> InlineTerminal<CaptureBackend> {
+    let mut terminal = InlineTerminal::with_options(CaptureBackend::new(80, 30))
         .expect("capture terminal should initialize");
     terminal.set_viewport_area(Rect::new(0, 0, 80, 5));
     terminal

@@ -67,12 +67,12 @@ impl From<provider_form::FormEnd> for Outcome {
 
 /// A form's answer to a sheet event.
 #[derive(Debug)]
-pub(crate) struct Answer {
+pub(crate) struct FormAnswer {
     pub(crate) action: PanelAction,
     pub(crate) outcome: Outcome,
 }
 
-impl Answer {
+impl FormAnswer {
     fn stay(action: PanelAction) -> Self {
         Self {
             action,
@@ -83,7 +83,7 @@ impl Answer {
 
 /// A picker over the form.
 #[derive(Debug)]
-enum Sub {
+enum FormPicker {
     Protocol(Sheet),
     Engine(Sheet),
 }
@@ -95,7 +95,7 @@ pub(crate) struct ProviderForm {
     /// below draw it.
     model: Form,
     form: Sheet,
-    sub: Option<Sub>,
+    sub: Option<FormPicker>,
     /// The tab the trail names when it is not the one the form sits on.
     trail_tab: Option<SettingsTab>,
 }
@@ -147,14 +147,14 @@ impl ProviderForm {
 
     pub(crate) fn sheet(&self) -> &Sheet {
         match &self.sub {
-            Some(Sub::Protocol(sheet) | Sub::Engine(sheet)) => sheet,
+            Some(FormPicker::Protocol(sheet) | FormPicker::Engine(sheet)) => sheet,
             None => &self.form,
         }
     }
 
     pub(crate) fn sheet_mut(&mut self) -> &mut Sheet {
         match &mut self.sub {
-            Some(Sub::Protocol(sheet) | Sub::Engine(sheet)) => sheet,
+            Some(FormPicker::Protocol(sheet) | FormPicker::Engine(sheet)) => sheet,
             None => &mut self.form,
         }
     }
@@ -169,11 +169,11 @@ impl ProviderForm {
         self.show_test(&mut form_rows);
         self.form.set_rows(form_rows);
         match &mut self.sub {
-            Some(Sub::Protocol(sheet)) => {
+            Some(FormPicker::Protocol(sheet)) => {
                 let chosen = self.model.view(cfg).protocol;
                 sheet.set_rows(protocol_rows(chosen));
             }
-            Some(Sub::Engine(sheet)) => {
+            Some(FormPicker::Engine(sheet)) => {
                 let view = self.model.view(cfg);
                 sheet.set_rows(engine_rows(view.protocol, view.engine));
             }
@@ -200,7 +200,7 @@ impl ProviderForm {
         if let Some(protocol) = chosen {
             sheet.set_focus(&protocol_choice_id(protocol));
         }
-        self.sub = Some(Sub::Protocol(sheet));
+        self.sub = Some(FormPicker::Protocol(sheet));
     }
 
     fn open_engine(&mut self, cfg: &Config) {
@@ -216,7 +216,7 @@ impl ProviderForm {
             sheet = sheet.under_tab(tab);
         }
         sheet.set_focus(&engine_choice_id(view.engine));
-        self.sub = Some(Sub::Engine(sheet));
+        self.sub = Some(FormPicker::Engine(sheet));
     }
 
     /// Answer `event`. The form's own state and the config move as the event
@@ -227,7 +227,7 @@ impl ProviderForm {
         cfg: &mut Arc<Config>,
         global_cfg: &mut Arc<Config>,
         writer: &ConfigWriter,
-    ) -> Answer {
+    ) -> FormAnswer {
         // What the test asked about is changing: its answer no longer holds.
         if matches!(
             &event,
@@ -236,19 +236,19 @@ impl ProviderForm {
             self.model.forget_test();
         }
         let answer = match (&self.sub, event) {
-            (_, SheetEvent::Close) => Answer::stay(PanelAction::Close),
+            (_, SheetEvent::Close) => FormAnswer::stay(PanelAction::Close),
             (Some(_), SheetEvent::Back) => {
                 self.sub = None;
-                Answer::stay(PanelAction::None)
+                FormAnswer::stay(PanelAction::None)
             }
-            (None, SheetEvent::Back) => Answer {
+            (None, SheetEvent::Back) => FormAnswer {
                 action: PanelAction::None,
                 outcome: Outcome::Left,
             },
             // A key is being written: nothing else changes until the keyring
             // answers (the run loop refuses these keys before they get here).
-            _ if self.model.saving => Answer::stay(PanelAction::None),
-            (Some(Sub::Protocol(_)), SheetEvent::Choose(row)) => {
+            _ if self.model.saving => FormAnswer::stay(PanelAction::None),
+            (Some(FormPicker::Protocol(_)), SheetEvent::Choose(row)) => {
                 let action = row
                     .strip_prefix(PROTOCOL_CHOICE)
                     .and_then(|name| name.parse::<BackendProtocol>().ok())
@@ -258,51 +258,51 @@ impl ProviderForm {
                             .set_protocol(protocol, cfg, global_cfg, writer)
                             .into()
                     });
-                Answer::stay(action)
+                FormAnswer::stay(action)
             }
-            (Some(Sub::Engine(_)), SheetEvent::Choose(row)) => {
+            (Some(FormPicker::Engine(_)), SheetEvent::Choose(row)) => {
                 let action = parse_engine_choice(&row).map_or(PanelAction::None, |engine| {
                     self.sub = None;
                     self.model
                         .set_engine(engine, cfg, global_cfg, writer)
                         .into()
                 });
-                Answer::stay(action)
+                FormAnswer::stay(action)
             }
             (None, SheetEvent::Open(row)) if row == PROTOCOL => {
                 self.open_protocol(cfg);
-                Answer::stay(PanelAction::None)
+                FormAnswer::stay(PanelAction::None)
             }
             (None, SheetEvent::Open(row)) if row == ENGINE => {
                 self.open_engine(cfg);
-                Answer::stay(PanelAction::None)
+                FormAnswer::stay(PanelAction::None)
             }
-            (None, SheetEvent::Toggle(row)) if row == STRICT_TOOLS => Answer::stay(
+            (None, SheetEvent::Toggle(row)) if row == STRICT_TOOLS => FormAnswer::stay(
                 self.model
                     .toggle_strict_tools(cfg, global_cfg, writer)
                     .into(),
             ),
             (None, SheetEvent::Save { row, value }) => {
-                Answer::stay(self.save_field(&row, &value, cfg, global_cfg, writer))
+                FormAnswer::stay(self.save_field(&row, &value, cfg, global_cfg, writer))
             }
             (None, SheetEvent::Run(row)) if row == TEST_CONNECTION => {
-                Answer::stay(self.run_test(cfg))
+                FormAnswer::stay(self.run_test(cfg))
             }
             (None, SheetEvent::Run(row)) if row == CREATE => {
                 let (effect, outcome) = self.model.create(cfg, global_cfg, writer);
-                Answer {
+                FormAnswer {
                     action: effect.into(),
                     outcome: outcome.into(),
                 }
             }
             (None, SheetEvent::Run(row)) if row == DELETE => {
                 let (effect, outcome) = self.model.delete(cfg, global_cfg, writer, Frontend::Tui);
-                Answer {
+                FormAnswer {
                     action: effect.into(),
                     outcome: outcome.into(),
                 }
             }
-            _ => Answer::stay(PanelAction::None),
+            _ => FormAnswer::stay(PanelAction::None),
         };
         self.refresh(cfg);
         answer

@@ -7,7 +7,7 @@ use super::*;
 /// rows cleared for a whole repaint.
 #[test]
 fn the_alternate_screen_keeps_the_inline_viewport() {
-    let mut term = Terminal::with_options(CaptureBackend::new(80, 30)).unwrap();
+    let mut term = InlineTerminal::with_options(CaptureBackend::new(80, 30)).unwrap();
     let inline = Rect::new(0, 20, 80, 6);
     term.set_viewport_area(inline);
     term.leave_alternate_screen().unwrap();
@@ -56,8 +56,8 @@ fn the_alternate_screen_keeps_the_inline_viewport() {
     // Clearing the screen (a queued `/clear`) or rebuilding scrollback is
     // the main screen's business: the alternate one is left first.
     for clear in [
-        Terminal::clear_and_anchor_top,
-        Terminal::clear_scrollback_and_anchor_top,
+        InlineTerminal::clear_and_anchor_top,
+        InlineTerminal::clear_scrollback_and_anchor_top,
     ] {
         term.show_alternate_screen().unwrap();
         let mark = term.backend().written().len();
@@ -83,7 +83,7 @@ fn dark_cursor() -> String {
 #[test]
 fn the_setup_path_sets_the_cursor_on_a_terminal_only() {
     let theme = crate::theme::Theme::default();
-    let mut term = Terminal::with_options(CaptureBackend::new(80, 30)).unwrap();
+    let mut term = InlineTerminal::with_options(CaptureBackend::new(80, 30)).unwrap();
     lifecycle::start(&mut term, &theme, true).unwrap();
     let written = term.backend().written();
     assert!(
@@ -92,7 +92,7 @@ fn the_setup_path_sets_the_cursor_on_a_terminal_only() {
     );
     assert_eq!(term.viewport_area(), Rect::new(0, 0, 80, 5));
 
-    let mut term = Terminal::with_options(CaptureBackend::new(80, 30)).unwrap();
+    let mut term = InlineTerminal::with_options(CaptureBackend::new(80, 30)).unwrap();
     lifecycle::start(&mut term, &theme, false).unwrap();
     assert!(!term.backend().written().contains(" q"));
     assert!(!term.backend().written().contains("\x1b]12;"));
@@ -108,7 +108,7 @@ fn every_way_out_gives_the_users_cursor_back() {
     assert!(restored.contains("\x1b[0 q") && restored.contains("\x1b]112\x07"));
 
     for detail_view in [false, true] {
-        let mut term = Terminal::with_options(CaptureBackend::new(80, 30)).unwrap();
+        let mut term = InlineTerminal::with_options(CaptureBackend::new(80, 30)).unwrap();
         term.set_cursor_style(dark_cursor()).unwrap();
         if detail_view {
             term.show_alternate_screen().unwrap();
@@ -135,7 +135,7 @@ fn every_way_out_gives_the_users_cursor_back() {
 #[test]
 fn switching_screens_keeps_the_cursor() {
     let set = dark_cursor();
-    let mut term = Terminal::with_options(CaptureBackend::new(80, 30)).unwrap();
+    let mut term = InlineTerminal::with_options(CaptureBackend::new(80, 30)).unwrap();
     term.set_cursor_style(set.clone()).unwrap();
     assert_eq!(term.backend().written(), set);
 
@@ -150,7 +150,7 @@ fn switching_screens_keeps_the_cursor() {
 
 #[test]
 fn set_viewport_area_resizes_both_buffers() {
-    let mut term = Terminal::with_options(CaptureBackend::new(20, 10)).unwrap();
+    let mut term = InlineTerminal::with_options(CaptureBackend::new(20, 10)).unwrap();
     term.set_viewport_area(Rect::new(0, 5, 20, 5));
     assert_eq!(term.viewport_area(), Rect::new(0, 5, 20, 5));
     assert_eq!(term.current_buffer().area, Rect::new(0, 5, 20, 5));
@@ -165,7 +165,7 @@ fn set_viewport_area_resizes_both_buffers() {
 
 #[test]
 fn insert_before_shifts_viewport_when_not_at_bottom() {
-    let mut term = Terminal::with_options(CaptureBackend::new(20, 10)).unwrap();
+    let mut term = InlineTerminal::with_options(CaptureBackend::new(20, 10)).unwrap();
     // Viewport in the middle of the screen.
     term.set_viewport_area(Rect::new(0, 4, 20, 3));
     let lines = vec![Line::from("one"), Line::from("two")];
@@ -185,7 +185,7 @@ fn insert_before_emits_every_row_when_content_exceeds_screen() {
     // the rows that don't fit on screen must scroll into native
     // scrollback rather than being dropped on the floor (the ED3 purge
     // already wiped the old copy, so a dropped row is gone for good).
-    let mut term = Terminal::with_options(CaptureBackend::new(20, 6)).unwrap();
+    let mut term = InlineTerminal::with_options(CaptureBackend::new(20, 6)).unwrap();
     term.set_viewport_area(Rect::new(0, 0, 20, 2));
     let lines: Vec<Line<'static>> = (0..10).map(|i| Line::from(format!("L{i:02}"))).collect();
     insert_before(&mut term, lines).unwrap();
@@ -221,7 +221,7 @@ fn insert_before_never_prints_terminal_controls_from_a_tool_result() {
         elapsed_ms: Some(12),
     };
 
-    let mut term = Terminal::with_options(CaptureBackend::new(80, 10)).unwrap();
+    let mut term = InlineTerminal::with_options(CaptureBackend::new(80, 10)).unwrap();
     term.set_viewport_area(Rect::new(0, 7, 80, 3));
     insert_before(&mut term, block_to_lines(&block, 80)).unwrap();
     term.send().unwrap();
@@ -238,7 +238,7 @@ fn insert_before_never_prints_terminal_controls_from_a_tool_result() {
 fn insert_before_strips_controls_from_lines_that_skipped_the_block_renderer() {
     // Defense in depth: a line handed straight to the scroll path (no
     // `block_to_lines` in front) is still scrubbed before `Print`.
-    let mut term = Terminal::with_options(CaptureBackend::new(40, 6)).unwrap();
+    let mut term = InlineTerminal::with_options(CaptureBackend::new(40, 6)).unwrap();
     term.set_viewport_area(Rect::new(0, 4, 40, 2));
     let lines = vec![Line::from("a\x1b[2Jb\u{202e}c\u{200b}d")];
     insert_before(&mut term, lines).unwrap();
@@ -353,7 +353,7 @@ fn a_frame_is_one_write() {
 /// again, even with nothing else changed, and hides a hidden one again.
 #[test]
 fn a_write_outside_the_frame_sends_the_cursor_again() {
-    type Writes = fn(&mut Terminal<CaptureBackend>);
+    type Writes = fn(&mut InlineTerminal<CaptureBackend>);
     let writes: [(&str, Writes); 7] = [
         ("insert_before", |term| {
             insert_before(term, vec![Line::from("printed")]).unwrap();
@@ -377,7 +377,7 @@ fn a_write_outside_the_frame_sends_the_cursor_again() {
             term.leave_alternate_screen().unwrap();
         }),
     ];
-    let prompt = |term: &Terminal<CaptureBackend>| {
+    let prompt = |term: &InlineTerminal<CaptureBackend>| {
         let area = term.viewport_area();
         (area.x + 4, area.y)
     };
@@ -407,7 +407,7 @@ fn the_cursor_is_given_back_once_and_only_when_it_was_set() {
     let theme = crate::theme::Theme::default();
     let restored = cursor::restore_sequence();
 
-    let mut piped = Terminal::with_options(CaptureBackend::new(80, 30)).unwrap();
+    let mut piped = InlineTerminal::with_options(CaptureBackend::new(80, 30)).unwrap();
     lifecycle::start(&mut piped, &theme, false).unwrap();
     teardown(&mut piped).unwrap();
     piped.reset_cursor_style().unwrap();
@@ -415,7 +415,7 @@ fn the_cursor_is_given_back_once_and_only_when_it_was_set() {
     assert!(!written.contains("\x1b[0 q"), "{written:?}");
     assert!(!written.contains("\x1b]112"), "{written:?}");
 
-    let mut terminal = Terminal::with_options(CaptureBackend::new(80, 30)).unwrap();
+    let mut terminal = InlineTerminal::with_options(CaptureBackend::new(80, 30)).unwrap();
     lifecycle::start(&mut terminal, &theme, true).unwrap();
     teardown(&mut terminal).unwrap();
     // What `Drop` sends after a quit.

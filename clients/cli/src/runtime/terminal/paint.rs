@@ -11,7 +11,7 @@
 //!      of the last write) and emitting SGR colour/modifier changes
 //!      only when they differ from the active state.
 //!
-//! This is the hot path: it runs once per `Terminal::draw` call and
+//! This is the hot path: it runs once per `InlineTerminal::draw` call and
 //! produces the actual ANSI bytes sent to the user's terminal.
 
 use std::io::{self, Write};

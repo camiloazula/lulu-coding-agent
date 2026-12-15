@@ -350,7 +350,7 @@ fn a_provider_deleted_from_its_form_on_this_tab_closes_the_form() {
         &mut global,
         &writer,
     );
-    assert!(matches!(sheet.sub, Some(Sub::Provider(..))));
+    assert!(matches!(sheet.sub, Some(ModelSubScreen::Provider(..))));
 
     sheet.sheet_mut().set_focus("delete");
     press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
@@ -368,7 +368,7 @@ fn a_provider_deleted_from_its_form_on_this_tab_closes_the_form() {
         other => panic!("a key write, got {other:?}"),
     };
     assert!(cfg.providers.contains_key(&anthropic));
-    assert!(matches!(sheet.sub, Some(Sub::Provider(..))));
+    assert!(matches!(sheet.sub, Some(ModelSubScreen::Provider(..))));
 
     let store = Arc::clone(writer.credentials());
     let (settled, _) = job.run_to_end(store.as_ref(), &mut cfg, &mut global, &writer);

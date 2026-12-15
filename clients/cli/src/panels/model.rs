@@ -41,7 +41,7 @@ const LIMITS: &str = "limits";
 
 /// The sub-screen open over the list.
 #[derive(Debug)]
-enum Sub {
+enum ModelSubScreen {
     /// A provider's form (`ctrl+e`).
     Provider(Box<ProviderForm>),
     /// The sampling settings of this model.
@@ -55,7 +55,7 @@ enum Sub {
 pub(crate) struct ModelSheet {
     providers: Vec<ModelList>,
     list: Sheet,
-    sub: Option<Sub>,
+    sub: Option<ModelSubScreen>,
 }
 
 impl ModelSheet {
@@ -304,7 +304,7 @@ impl ModelSheet {
         if let Some(model) = cfg.model.clone() {
             let title = format!("{} settings", model.id);
             let sheet = Sheet::new(&title, Scope::Saved, settings::rows(&model, cfg)).going_back();
-            self.sub = Some(Sub::Settings(model, sheet));
+            self.sub = Some(ModelSubScreen::Settings(model, sheet));
         }
     }
 
@@ -312,14 +312,14 @@ impl ModelSheet {
     fn open_provider(&mut self, provider: ProviderName, cfg: &Config) {
         // The trail names where the settings live, whichever tab it was opened from.
         let form = ProviderForm::edit(provider, cfg).under_tab(super::SettingsTab::Providers);
-        self.sub = Some(Sub::Provider(Box::new(form)));
+        self.sub = Some(ModelSubScreen::Provider(Box::new(form)));
     }
 
     /// Open what is known of the model in use's engine and limits.
     fn open_limits(&mut self, cfg: &Config) {
         if let Some(model) = &cfg.model {
             let facts = agent::model_facts::ModelFacts::for_model(model, cfg);
-            self.sub = Some(Sub::Limits(limits_sheet(model, &facts), None));
+            self.sub = Some(ModelSubScreen::Limits(limits_sheet(model, &facts), None));
         }
     }
 
@@ -329,7 +329,10 @@ impl ModelSheet {
     pub(crate) fn showing_limits(cfg: &Config, facts: &agent::model_facts::ModelFacts) -> Self {
         let mut sheet = Self::with_loaded_models(cfg, &[]);
         if let Some(model) = &cfg.model {
-            sheet.sub = Some(Sub::Limits(limits_sheet(model, facts), Some(*facts)));
+            sheet.sub = Some(ModelSubScreen::Limits(
+                limits_sheet(model, facts),
+                Some(*facts),
+            ));
         }
         sheet
     }
@@ -403,16 +406,16 @@ fn limits_summary(model: &ModelRef, cfg: &Config) -> String {
 impl SheetOwner for ModelSheet {
     fn sheet(&self) -> &Sheet {
         match &self.sub {
-            Some(Sub::Provider(form)) => form.sheet(),
-            Some(Sub::Settings(_, sheet) | Sub::Limits(sheet, _)) => sheet,
+            Some(ModelSubScreen::Provider(form)) => form.sheet(),
+            Some(ModelSubScreen::Settings(_, sheet) | ModelSubScreen::Limits(sheet, _)) => sheet,
             None => &self.list,
         }
     }
 
     fn sheet_mut(&mut self) -> &mut Sheet {
         match &mut self.sub {
-            Some(Sub::Provider(form)) => form.sheet_mut(),
-            Some(Sub::Settings(_, sheet) | Sub::Limits(sheet, _)) => sheet,
+            Some(ModelSubScreen::Provider(form)) => form.sheet_mut(),
+            Some(ModelSubScreen::Settings(_, sheet) | ModelSubScreen::Limits(sheet, _)) => sheet,
             None => &mut self.list,
         }
     }
@@ -420,26 +423,28 @@ impl SheetOwner for ModelSheet {
     fn refresh(&mut self, cfg: &Config, _global_cfg: &Config) {
         self.sync_providers(cfg);
         self.refresh_list(cfg);
-        if matches!(&self.sub, Some(Sub::Provider(form)) if form.gone(cfg)) {
+        if matches!(&self.sub, Some(ModelSubScreen::Provider(form)) if form.gone(cfg)) {
             self.sub = None;
         }
         match &mut self.sub {
-            Some(Sub::Provider(form)) => form.refresh(cfg),
-            Some(Sub::Settings(model, sheet)) => sheet.set_rows(settings::rows(model, cfg)),
+            Some(ModelSubScreen::Provider(form)) => form.refresh(cfg),
+            Some(ModelSubScreen::Settings(model, sheet)) => {
+                sheet.set_rows(settings::rows(model, cfg));
+            }
             // The facts are the model in use's now, so the title names it too.
-            Some(Sub::Limits(sheet, None)) => {
+            Some(ModelSubScreen::Limits(sheet, None)) => {
                 if let Some(model) = &cfg.model {
                     sheet.set_title(&limits_title(model));
                     sheet.set_rows(limits_rows(model, cfg));
                 }
             }
-            Some(Sub::Limits(_, Some(_))) | None => {}
+            Some(ModelSubScreen::Limits(_, Some(_))) | None => {}
         }
     }
 
     fn key_write_settled(&mut self, settled: &KeyJobEnd, cfg: &Config) {
         // A provider deleted from its form leaves it, as `esc` does.
-        if let Some(Sub::Provider(form)) = &mut self.sub {
+        if let Some(ModelSubScreen::Provider(form)) = &mut self.sub {
             if form.settle(settled) == form::Outcome::Deleted {
                 self.sub = None;
             }
@@ -448,7 +453,7 @@ impl SheetOwner for ModelSheet {
         if settled.saved {
             self.refetch(&settled.provider, cfg);
         }
-        if let Some(Sub::Provider(form)) = &mut self.sub {
+        if let Some(ModelSubScreen::Provider(form)) = &mut self.sub {
             form.refresh(cfg);
         }
     }
@@ -463,8 +468,8 @@ impl SheetOwner for ModelSheet {
         let action = match (&self.sub, event) {
             (_, SheetEvent::Close) => return PanelAction::Close,
             // A provider's form answers its own events, pickers included.
-            (Some(Sub::Provider(_)), event) => {
-                let Some(Sub::Provider(form)) = &mut self.sub else {
+            (Some(ModelSubScreen::Provider(_)), event) => {
+                let Some(ModelSubScreen::Provider(form)) = &mut self.sub else {
                     return PanelAction::None;
                 };
                 let provider = form.provider().cloned();
@@ -482,7 +487,7 @@ impl SheetOwner for ModelSheet {
                 self.sub = None;
                 PanelAction::None
             }
-            (Some(Sub::Settings(model, _)), SheetEvent::Save { row, value }) => {
+            (Some(ModelSubScreen::Settings(model, _)), SheetEvent::Save { row, value }) => {
                 settings::save(&model.clone(), &row, &value, cfg, global_cfg, writer)
             }
             (None, SheetEvent::Choose(row)) => row

@@ -112,7 +112,7 @@ border asks for attention and is not focus.
   idle at the prompt, it keeps blinking. A frame is one write: the cells,
   with any viewport change or lines printed into scrollback queued before
   them, then the cursor moved into place and shown, sent together
-  (`Terminal::send`). A terminal that paints between writes (Windows
+  (`InlineTerminal::send`). A terminal that paints between writes (Windows
   ConPTY does) would otherwise show the cursor on the cell being written,
   or gone while it is, twelve times a second while text streams. The
   cursor is hidden before the cells and shown after them, so a write too

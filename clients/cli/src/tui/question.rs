@@ -72,14 +72,14 @@ pub(crate) fn least_height(app: &App) -> u16 {
 /// rows, the blank rows go first, then an approval's keys row under the card
 /// (each choice still shows its letter), then its preview from the end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Kept {
+struct KeptQuestionRows {
     above: u16,
     below: u16,
     keys: u16,
     preview: usize,
 }
 
-impl Kept {
+impl KeptQuestionRows {
     fn within(app: &App, rows: u16) -> Self {
         let mut short = height(app).saturating_sub(rows);
         let mut keep = |wanted: u16| {
@@ -109,7 +109,7 @@ impl Kept {
 /// Draw the open question into `area` (its section).
 pub(crate) fn render(app: &App, frame: &mut Frame, area: Rect) {
     let keymap = crate::events::keys::keymap(app);
-    let kept = Kept::within(app, area.height);
+    let kept = KeptQuestionRows::within(app, area.height);
     let keys_below = kept.keys > 0;
     let card_rows = area
         .height

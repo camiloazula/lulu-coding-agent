@@ -13,7 +13,7 @@ use std::sync::OnceLock;
 use agent::config::DiffPalette;
 use ratatui::style::Color;
 
-pub(crate) use detect::{ask_background, detect, Terminal};
+pub(crate) use detect::{ask_background, detect, TerminalFacts};
 
 /// Declares the tokens once: the [`Token`] enum (the single source of truth
 /// for their names) and the [`Theme`] with one resolved colour per token.

@@ -517,9 +517,9 @@ fn the_detail_view_leaves_the_inline_viewport_intact() {
 
     use super::keys::press_key;
     use crate::app::detail::tests::run;
-    use crate::runtime::terminal::{tests::CaptureBackend, Terminal};
+    use crate::runtime::terminal::{tests::CaptureBackend, InlineTerminal};
 
-    let mut terminal = Terminal::with_options(CaptureBackend::new(80, 30)).unwrap();
+    let mut terminal = InlineTerminal::with_options(CaptureBackend::new(80, 30)).unwrap();
     terminal.set_viewport_area(Rect::new(0, 29, 80, 1));
     let mut app = App::new(
         Some("openai:test".parse().unwrap()),
@@ -589,9 +589,9 @@ async fn expand_leaves_the_inline_viewport_intact() {
 
     use super::keys::press_key;
     use crate::app::detail::tests::run;
-    use crate::runtime::terminal::{tests::CaptureBackend, Terminal};
+    use crate::runtime::terminal::{tests::CaptureBackend, InlineTerminal};
 
-    let mut terminal = Terminal::with_options(CaptureBackend::new(80, 30)).unwrap();
+    let mut terminal = InlineTerminal::with_options(CaptureBackend::new(80, 30)).unwrap();
     terminal.set_viewport_area(Rect::new(0, 29, 80, 1));
     let mut app = App::new(
         Some("openai:test".parse().unwrap()),
@@ -643,10 +643,10 @@ fn an_idle_prompt_writes_nothing_between_ticks() {
     use super::keys::press_key;
     use crate::runtime::terminal::{
         tests::{CaptureBackend, CursorCall},
-        Terminal,
+        InlineTerminal,
     };
 
-    let mut terminal = Terminal::with_options(CaptureBackend::new(80, 30)).unwrap();
+    let mut terminal = InlineTerminal::with_options(CaptureBackend::new(80, 30)).unwrap();
     terminal.set_viewport_area(Rect::new(0, 29, 80, 1));
     let mut app = App::new(
         Some("openai:test".parse().unwrap()),
@@ -655,7 +655,7 @@ fn an_idle_prompt_writes_nothing_between_ticks() {
         None,
         vec![],
     );
-    let idle = |terminal: &mut Terminal<CaptureBackend>, app: &mut App| {
+    let idle = |terminal: &mut InlineTerminal<CaptureBackend>, app: &mut App| {
         super::flush_and_draw(terminal, app).unwrap();
         let written = terminal.backend().written().len();
         let calls = terminal.backend().cursor_calls().len();
@@ -699,13 +699,13 @@ fn a_turn_sets_the_progress_bar_once_and_its_end_takes_it_down() {
 
     use crate::runtime::terminal::{
         tests::{own_progress_flag, CaptureBackend},
-        Terminal,
+        InlineTerminal,
     };
 
     const WORKING: &str = "\x1b]9;4;3;\x1b\\";
     const OFF: &str = "\x1b]9;4;0;\x1b\\";
 
-    let mut terminal = Terminal::with_options(CaptureBackend::new(80, 30))
+    let mut terminal = InlineTerminal::with_options(CaptureBackend::new(80, 30))
         .unwrap()
         .with_progress_flag(own_progress_flag());
     terminal.set_viewport_area(Rect::new(0, 29, 80, 1));
@@ -719,7 +719,7 @@ fn a_turn_sets_the_progress_bar_once_and_its_end_takes_it_down() {
     );
     let t0 = Instant::now();
     let at = |ms: u64| t0 + Duration::from_millis(ms);
-    let count = |terminal: &Terminal<CaptureBackend>, bar: &str| {
+    let count = |terminal: &InlineTerminal<CaptureBackend>, bar: &str| {
         terminal.backend().written().matches(bar).count()
     };
     super::flush_and_draw_at(&mut terminal, &mut app, at(0)).unwrap();

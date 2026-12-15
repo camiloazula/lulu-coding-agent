@@ -6,7 +6,7 @@ use ratatui::{
 };
 
 use crate::app::App;
-use crate::runtime::terminal::Terminal;
+use crate::runtime::terminal::InlineTerminal;
 use crate::tui;
 
 /// Sample the terminal's current size, record it on the reflow
@@ -16,7 +16,7 @@ use crate::tui;
 /// into a single rebuild at the final size — `ReflowState::schedule`
 /// always pushes the deadline forward to "now + debounce".
 pub(super) fn schedule_reflow_if_needed(
-    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
+    terminal: &mut InlineTerminal<CrosstermBackend<io::Stdout>>,
     app: &mut App,
 ) -> io::Result<()> {
     let size = terminal.size()?;
@@ -62,7 +62,7 @@ pub(super) fn schedule_reflow_if_needed(
 /// the previous buffer on every actual rect change so leftover chrome
 /// rules from a prior position can't survive as ghosts.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn resize_viewport<B>(terminal: &mut Terminal<B>, app: &mut App) -> io::Result<()>
+pub(super) fn resize_viewport<B>(terminal: &mut InlineTerminal<B>, app: &mut App) -> io::Result<()>
 where
     B: Backend<Error = io::Error> + Write,
 {

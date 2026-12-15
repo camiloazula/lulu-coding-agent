@@ -146,7 +146,7 @@ async fn ctrl_e_edits_the_providers_key_and_base_url() {
         &mut global,
         &writer,
     );
-    assert!(matches!(sheet.sub, Some(Sub::Provider(..))));
+    assert!(matches!(sheet.sub, Some(ModelSubScreen::Provider(..))));
     assert_eq!(
         ids(&sheet),
         [
@@ -238,7 +238,7 @@ async fn ctrl_e_edits_the_providers_key_and_base_url() {
         cfg.provider_base_url(&ProviderName::anthropic()).is_none(),
         "esc cancels the edit"
     );
-    assert!(matches!(sheet.sub, Some(Sub::Provider(..))));
+    assert!(matches!(sheet.sub, Some(ModelSubScreen::Provider(..))));
     press(&mut sheet, KeyCode::Esc, &mut cfg, &mut global, &writer);
     assert!(sheet.sub.is_none(), "esc goes back to the list");
     let action = press(&mut sheet, KeyCode::Esc, &mut cfg, &mut global, &writer);
@@ -294,7 +294,9 @@ fn the_settings_link_edits_the_model_in_use() {
     let mut sheet = sheet(&cfg);
     sheet.sheet_mut().set_focus(SETTINGS);
     press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
-    assert!(matches!(&sheet.sub, Some(Sub::Settings(model, _)) if model.id == "gpt-test"));
+    assert!(
+        matches!(&sheet.sub, Some(ModelSubScreen::Settings(model, _)) if model.id == "gpt-test")
+    );
     assert_eq!(sheet.sheet().title(), "gpt-test settings");
     sheet.sheet_mut().set_focus("Reply room");
     press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);

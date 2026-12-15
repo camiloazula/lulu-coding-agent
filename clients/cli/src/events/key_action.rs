@@ -15,7 +15,7 @@ use tokio::sync::mpsc;
 
 use crate::app::{App, PendingAgentReplyKind, PendingMsg};
 use crate::panels::PanelAction;
-use crate::runtime::terminal::Terminal;
+use crate::runtime::terminal::InlineTerminal;
 use crate::slash::{error_msg, outcome, sys_msg, SlashAction};
 
 use super::keys::KeyAction;
@@ -31,7 +31,7 @@ pub(crate) async fn dispatch_key_action(
     local_tx: &mpsc::UnboundedSender<Ended>,
     notice_tx: &mpsc::UnboundedSender<OperationResult>,
     pending_tx: &PendingReplySender,
-    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
+    terminal: &mut InlineTerminal<CrosstermBackend<io::Stdout>>,
     action: KeyAction,
 ) -> Result<ControlFlow<()>> {
     match action {

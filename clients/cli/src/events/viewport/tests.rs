@@ -48,8 +48,8 @@ fn streaming_text_keeps_two_rows_above_the_live_area() {
 /// and no blank gap opens under the status line.
 #[test]
 fn a_closed_block_is_printed_where_it_was_drawn() {
-    use crate::runtime::terminal::{tests::CaptureBackend, Terminal};
-    let mut terminal = Terminal::with_options(CaptureBackend::new(80, 30)).unwrap();
+    use crate::runtime::terminal::{tests::CaptureBackend, InlineTerminal};
+    let mut terminal = InlineTerminal::with_options(CaptureBackend::new(80, 30)).unwrap();
     terminal.set_viewport_area(ratatui::layout::Rect::new(0, 29, 80, 1));
     let mut app = app();
     app.start_stream();

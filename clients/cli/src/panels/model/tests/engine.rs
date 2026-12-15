@@ -325,7 +325,7 @@ fn a_list_that_is_loading_or_failed_says_so() {
     press(&mut sheet, KeyCode::Enter, &mut cfg, &mut global, &writer);
     assert!(matches!(
         &sheet.sub,
-        Some(Sub::Provider(form)) if form.provider() == Some(&ProviderName::openai())
+        Some(ModelSubScreen::Provider(form)) if form.provider() == Some(&ProviderName::openai())
     ));
     assert_eq!(sheet.sheet().title(), "openai");
 

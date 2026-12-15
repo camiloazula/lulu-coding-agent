@@ -38,7 +38,7 @@ use ratatui::{
 };
 
 use super::style::ModifierDiff;
-use super::Terminal;
+use super::InlineTerminal;
 use crate::sanitize::sanitize_text;
 
 /// `CSI top;bottom r` — restrict the terminal's scroll region to the given
@@ -134,7 +134,7 @@ impl Command for ResetScrollRegion {
 /// our scrollback flush pipeline does that via `Paragraph::wrap`. Here
 /// we just treat each `Line` as a single physical row.
 pub(crate) fn insert_before<B>(
-    terminal: &mut Terminal<B>,
+    terminal: &mut InlineTerminal<B>,
     lines: Vec<Line<'static>>,
 ) -> io::Result<()>
 where
@@ -187,7 +187,7 @@ where
     //     │╰─────────────────────────────╯│
     //     └───────────────────────────────┘
     queue!(writer, SetScrollRegion(1..area.top()))?;
-    // NB: use MoveTo (not Terminal::set_cursor_position) so we don't
+    // NB: use MoveTo (not InlineTerminal::set_cursor_position) so we don't
     // overwrite `last_known_cursor_pos` — we want to restore it after.
     queue!(writer, MoveTo(0, cursor_top))?;
     for line in &lines {

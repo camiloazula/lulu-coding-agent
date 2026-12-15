@@ -114,7 +114,7 @@ fn armed_notice(app: &App) -> Option<Armed> {
 
 /// What the row keeps as it narrows (§7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Kept {
+struct KeptStatus {
     /// The hint slot.
     slot: bool,
     profile: bool,
@@ -124,7 +124,7 @@ struct Kept {
     short_model: bool,
 }
 
-impl Kept {
+impl KeptStatus {
     /// Each way the row can be, from the most it keeps to the least: the
     /// slot goes first, then the profile, the provider, the reasoning, and
     /// the model gives way to its short name (§7). The tier starts the walk
@@ -187,7 +187,7 @@ const MIN_METER_CELLS: usize = 4;
 /// facts on the left and, on the right, the hint slot and the meter. Both fit
 /// the content column (`width` less the input box's side on each side).
 ///
-/// The facts give up in the order of [`Kept::steps`]; while one of those fits
+/// The facts give up in the order of [`KeptStatus::steps`]; while one of those fits
 /// whole, the halves are at least [`FACT_GAP`] apart. When none does, the row
 /// is cut, and what it guarantees is:
 /// - the mode's glyph and word are shown whole and never followed by an
@@ -209,7 +209,7 @@ fn status_content(app: &App, width: usize) -> (Line<'static>, Line<'static>) {
     let keymap = crate::events::keys::keymap(app);
     let slot = keymap.slot(armed, app.turn.is_streaming);
     let meter = context_usage_spans(app);
-    let right_of = |kept: Kept| {
+    let right_of = |kept: KeptStatus| {
         let mut spans = Vec::new();
         if let Some(slot) = slot.filter(|_| kept.slot) {
             spans.extend(slot.spans());
@@ -218,7 +218,7 @@ fn status_content(app: &App, width: usize) -> (Line<'static>, Line<'static>) {
         spans.extend(meter.clone());
         Line::from(spans)
     };
-    let steps = Kept::steps(WidthTier::of(width), matches!(slot, Some(Slot::Armed(_))));
+    let steps = KeptStatus::steps(WidthTier::of(width), matches!(slot, Some(Slot::Armed(_))));
     let gap = crate::ui_text::display_width(FACT_GAP);
     for kept in &steps {
         let (left, right) = (facts_line(app, *kept), right_of(*kept));
@@ -274,7 +274,7 @@ fn status_content(app: &App, width: usize) -> (Line<'static>, Line<'static>) {
 /// `!` straight after the mode would read as the mode being faulty).
 /// Otherwise the rest is cut with an ellipsis, and the `!` of a provider that
 /// does not work, which the width gave up, is added after the model.
-fn fit_facts(app: &App, kept: Kept, room: usize, mode: &[Span<'static>; 2]) -> Line<'static> {
+fn fit_facts(app: &App, kept: KeptStatus, room: usize, mode: &[Span<'static>; 2]) -> Line<'static> {
     let mode_width = mode
         .iter()
         .map(|span| crate::ui_text::display_width(&span.content))
@@ -299,7 +299,7 @@ fn fit_facts(app: &App, kept: Kept, room: usize, mode: &[Span<'static>; 2]) -> L
 /// ` !` in `err` after the model, when the selected provider does not work
 /// and the row has given its name up for width; empty otherwise (a provider
 /// that is shown carries its own `!`).
-fn faulty_mark(app: &App, kept: Kept) -> Vec<Span<'static>> {
+fn faulty_mark(app: &App, kept: KeptStatus) -> Vec<Span<'static>> {
     let faulty = app.settings.model.is_some() && app.provider_problem().is_some();
     if faulty && !kept.provider {
         vec![Span::styled(
@@ -317,13 +317,13 @@ fn faulty_mark(app: &App, kept: Kept) -> Vec<Span<'static>> {
 /// given up), a model that is not set as `not set` in `hint` (and no
 /// provider), the reasoning as the SDK words it briefly (nothing for a
 /// provider that has none), the profile's title.
-fn facts_line(app: &App, kept: Kept) -> Line<'static> {
+fn facts_line(app: &App, kept: KeptStatus) -> Line<'static> {
     Line::from(facts_spans(app, kept, true))
 }
 
 /// [`facts_line`]'s spans, with or without the `!` after the model that
 /// [`faulty_mark`] draws.
-fn facts_spans(app: &App, kept: Kept, with_mark: bool) -> Vec<Span<'static>> {
+fn facts_spans(app: &App, kept: KeptStatus, with_mark: bool) -> Vec<Span<'static>> {
     let muted = Style::default().fg(theme().muted);
     let hint = Style::default().fg(theme().hint);
     let err = Style::default().fg(theme().err);

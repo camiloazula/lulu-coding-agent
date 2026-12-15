@@ -13,7 +13,7 @@ use ratatui::backend::CrosstermBackend;
 use tokio::sync::mpsc;
 
 use crate::app::App;
-use crate::runtime::terminal::{should_repaint_prompt_mark, Terminal};
+use crate::runtime::terminal::{should_repaint_prompt_mark, InlineTerminal};
 use crate::scrollback::{pending_lines, print_lines, reflow_now};
 use crate::slash::SlashAction;
 use crate::tui;
@@ -72,7 +72,7 @@ pub(crate) fn can_dispatch_queued_turn(app: &App) -> bool {
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) async fn run_loop(
-    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
+    terminal: &mut InlineTerminal<CrosstermBackend<io::Stdout>>,
     app: &mut App,
     op_tx: &mpsc::Sender<AgentOp>,
     event_rx: &mut mpsc::Receiver<AgentEvent>,
@@ -391,7 +391,7 @@ pub(crate) async fn run_loop(
 /// While the detail view is open it is drawn on the alternate screen instead
 /// (§2, §9.15), and nothing is printed: what settles meanwhile waits, and is
 /// printed into scrollback once the view closes and the main screen is back.
-fn flush_and_draw<B>(terminal: &mut Terminal<B>, app: &mut App) -> Result<()>
+fn flush_and_draw<B>(terminal: &mut InlineTerminal<B>, app: &mut App) -> Result<()>
 where
     B: ratatui::backend::Backend<Error = io::Error> + io::Write,
 {
@@ -401,7 +401,7 @@ where
 /// [`flush_and_draw`] at `now`, which times the terminal's progress bar: the loop
 /// passes the clock, a test its own instants.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn flush_and_draw_at<B>(terminal: &mut Terminal<B>, app: &mut App, now: Instant) -> Result<()>
+fn flush_and_draw_at<B>(terminal: &mut InlineTerminal<B>, app: &mut App, now: Instant) -> Result<()>
 where
     B: ratatui::backend::Backend<Error = io::Error> + io::Write,
 {

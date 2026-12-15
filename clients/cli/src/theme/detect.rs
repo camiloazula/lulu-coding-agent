@@ -14,7 +14,7 @@ pub(crate) const BACKGROUND_TIMEOUT: Duration = Duration::from_millis(100);
 
 /// What start-up knows about the terminal it draws on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Terminal {
+pub(crate) struct TerminalFacts {
     /// `NO_COLOR` is set (and not empty): paint nothing.
     pub(crate) no_color: bool,
     /// `COLORTERM` is `truecolor` or `24bit`.
@@ -23,7 +23,7 @@ pub(crate) struct Terminal {
     pub(crate) is_terminal: bool,
 }
 
-impl Terminal {
+impl TerminalFacts {
     pub(crate) fn from_env() -> Self {
         Self::from_vars(
             |name| std::env::var_os(name),
@@ -57,7 +57,7 @@ impl Terminal {
 /// reply picks the light tokens; a dark reply, or none, the dark ones.
 pub(crate) fn detect(
     ui: &UiSettings,
-    terminal: Terminal,
+    terminal: TerminalFacts,
     ask_background: impl FnOnce(Duration) -> Option<String>,
 ) -> Theme {
     let depth = terminal.depth();
