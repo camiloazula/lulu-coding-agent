@@ -319,7 +319,7 @@ fn is_visible(visibility: &Visibility) -> bool {
 
 /// Whether `attributes` hold `#[cfg(test)]` (or `#![cfg(test)]`), also
 /// within an `all` or an `any`: `#[cfg(all(test, unix))]`.
-fn is_cfg_test(attributes: &[Attribute]) -> bool {
+pub(crate) fn is_cfg_test(attributes: &[Attribute]) -> bool {
     attributes.iter().any(|attribute| {
         attribute.path().is_ident("cfg")
             && attribute

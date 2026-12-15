@@ -14,7 +14,7 @@ fn scan(files: &[(&str, &str)]) -> Observed {
 }
 
 /// What the scan observes in `files`, or the files it cannot read.
-fn read(files: &[(&str, &str)]) -> Result<Observed, Vec<String>> {
+pub(crate) fn read(files: &[(&str, &str)]) -> Result<Observed, Vec<String>> {
     let files: Vec<SourceFile> = files
         .iter()
         .map(|(path, text)| SourceFile {
@@ -32,7 +32,7 @@ fn read(files: &[(&str, &str)]) -> Result<Observed, Vec<String>> {
 }
 
 /// The `(key, count)` rows `rule` finds in `files`.
-fn found(rule: &str, files: &[(&str, &str)]) -> Vec<(String, usize)> {
+pub(crate) fn found(rule: &str, files: &[(&str, &str)]) -> Vec<(String, usize)> {
     scan(files)
         .rows
         .into_iter()
@@ -51,7 +51,7 @@ fn found_files(rule: &str, files: &[(&str, &str)]) -> Vec<(String, Vec<String>)>
         .collect()
 }
 
-fn one(key: &str, count: usize) -> Vec<(String, usize)> {
+pub(crate) fn one(key: &str, count: usize) -> Vec<(String, usize)> {
     vec![(key.to_string(), count)]
 }
 

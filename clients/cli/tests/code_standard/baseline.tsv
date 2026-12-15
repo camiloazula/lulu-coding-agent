@@ -1087,6 +1087,15 @@ string-error	sdk/model/src/tool.rs	3
 string-error	sdk/model/src/tool_display.rs	1
 string-error	sdk/providers/src/resolver.rs	4
 string-error	sdk/tool-types/src/tool_golden.rs	1
+wide-module	capabilities/plugins/src/lib.rs	21
+wide-module	clients/app/src/lib.rs	36
+wide-module	clients/app/src/views/mod.rs	36
+wide-module	clients/app/src/views/shell.rs	22
+wide-module	clients/cli/src/main.rs	27
+wide-module	clients/cli/src/panels/mod.rs	21
+wide-module	sdk/agent/src/lib.rs	49
+wide-module	sdk/agent/src/runtime.rs	56
+wide-module	sdk/capabilities-core/src/lib.rs	23
 wide-struct	capabilities/grounding/src/ledger.rs:Ledger	30
 wide-struct	capabilities/plugins/src/sheet.rs:Entry	21
 wide-struct	clients/acp/src/lib.rs:AcpState	27

@@ -190,6 +190,9 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
   body; one in a macro's body is not read, and a module the scan cannot read
   fails it.
 - **A struct has at most 20 named fields** *(ratchet: `wide-struct`)*.
+- **A module has at most 20 child modules**: past that, its children are
+  grouped by subject, each group a folder with a map file *(ratchet:
+  `wide-module`, production code, a `#[cfg(test)]` module not counted)*.
 - **A type's inherent `impl` lives in the file that declares it, or in the
   file that declares one of its parts**: a file that wants behaviour on
   another type declares a smaller type of its own (a struct with named

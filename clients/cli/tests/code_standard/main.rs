@@ -22,10 +22,11 @@
 //! | `char-boundary`: an `is_char_boundary` call | file | calls |
 //! | `inner-allow`: an inner `#![allow(…)]` | file | attributes |
 //! | `inline-tests`: an inline `#[cfg(test)]` module over 80 lines, from `mod` to its closing brace, also one in a function body; a module the scan cannot read fails it, and one in a macro's body is not read | file | modules |
+//! | `wide-module`: a module with more than 20 child modules (`mod x;` and `mod x { }` at the top of its file, but a `#[cfg(test)]` one) | file | child modules |
 //! | `expect-<lint>`: a limit silenced with an `expect` or `allow` (also inside `cfg_attr`) | file | lints |
 //!
-//! `foreign-impl`, `duplicate-*`, `string-error`, `raw-key` and
-//! `mutable-draw` read production code only: not a test file and not a
+//! `foreign-impl`, `duplicate-*`, `string-error`, `raw-key`,
+//! `mutable-draw` and `wide-module` read production code only: not a test file and not a
 //! `#[cfg(test)]` item (`test` also within a `cfg`'s `all` or `any`);
 //! `inline-tests` reads the `#[cfg(test)]` modules of production files. A test file is one the source scans' rule names
 //! (`src/source_scan.rs`: `tests.rs`, `*_tests.rs`, under a `tests` or
@@ -43,7 +44,9 @@
 
 mod items;
 mod modules;
+mod names;
 mod planted;
+mod planted_names;
 mod ratchet;
 #[path = "../../src/source_scan.rs"]
 #[expect(
@@ -94,7 +97,7 @@ pub(crate) struct SourceFile {
 }
 
 /// The rules that read production files only, each a row per file.
-const PRODUCTION_RULES: &[&str] = &["string-error", "raw-key", "inline-tests"];
+const PRODUCTION_RULES: &[&str] = &["string-error", "raw-key", "inline-tests", "wide-module"];
 
 /// What one file counts: its own rows, and what the package-wide rules and
 /// the test-file marking need from it.
@@ -327,6 +330,9 @@ fn file_report(file: &SourceFile) -> Result<FileReport, String> {
         aliases: facts.aliases,
         ..FileReport::default()
     };
+    report
+        .rows
+        .extend(names::rows(&file.path, &syntax, test_file));
     let mut row = |rule: &str, count: usize| {
         if count > 0 {
             report
