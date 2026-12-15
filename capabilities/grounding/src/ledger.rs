@@ -5,6 +5,9 @@ use super::rules::unread_spill::norm_at;
 use capabilities_core::history::ReadCoverage;
 use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{workspace_fs, SessionState, ToolIdentity};
+use serde_json::Value;
+
+use crate::limits::{truncate, MAX_TARGET_LEN};
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -132,6 +135,26 @@ pub(super) struct Observation {
     /// [`super::shell_search`]): R10 holds a claim to these as it does to a
     /// `text_search`. Empty for any other call.
     pub(super) shell_hits: Vec<(String, SearchHits)>,
+}
+
+/// The call's primary subject by tool, for the ledger. PATH targets are stored
+/// in full (they feed exact identity comparisons in the read-before-edit gate);
+/// only the free-form `bash` command / search pattern is length-capped.
+pub(super) fn extract_target(tool: Option<ToolIdentity>, args: &Value) -> Option<String> {
+    match tool? {
+        ToolIdentity::Read | ToolIdentity::Write | ToolIdentity::Edit | ToolIdentity::RepoMap => {
+            args.get("path").and_then(Value::as_str).map(str::to_string)
+        }
+        ToolIdentity::Bash => args
+            .get("command")
+            .and_then(Value::as_str)
+            .map(|target| truncate(target, MAX_TARGET_LEN)),
+        ToolIdentity::TextSearch | ToolIdentity::AstSearch => args
+            .get("pattern")
+            .and_then(Value::as_str)
+            .map(|target| truncate(target, MAX_TARGET_LEN)),
+        _ => None,
+    }
 }
 
 /// What a `bash` call that completed is to R6a, which asks whether anything

@@ -26,8 +26,8 @@ use capabilities_core::history::{self, HistoryKind, Journal};
 use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{CapabilityContext, SessionState, ShellLine, ToolIdentity};
 
-use super::feedback::{program_of, written_by_shell};
 use super::rules::unread_spill::norm_at;
+use super::shell_line::{program_of, written_by_shell};
 use super::shell_looked::{shell_looked, Looked};
 use super::shell_search::parse_search;
 

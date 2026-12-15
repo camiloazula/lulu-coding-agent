@@ -14,7 +14,6 @@ use serde_json::Value;
 use crate::claims::is_test_path;
 use crate::claims_pass::PassInput;
 use crate::cut_claims::cut_search_names;
-use crate::feedback::{note_places, note_written_by_shell, stdout_of};
 use crate::install::{parse_install_packages, Ecosystem};
 use crate::ledger::Ledger;
 use crate::limits::{shown_name, MAX_PKGS_CHECKED};
@@ -28,6 +27,7 @@ use crate::result_parse::{
     envelope_ok, parse_bash_output, parse_read_coverage, parse_tool_response,
 };
 use crate::rules::unread_spill::norm_at;
+use crate::shell_line::{note_places, note_written_by_shell, stdout_of};
 use crate::shown::{
     key_at, note_shown, numbered_lines, numbered_search_file, printed_file, repo_map_places,
     shown_in,

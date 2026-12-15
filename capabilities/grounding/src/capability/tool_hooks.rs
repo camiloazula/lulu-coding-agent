@@ -11,7 +11,7 @@ use capabilities_core::{
 use serde_json::Value;
 
 use crate::claims::verify_hints;
-use crate::feedback::{extract_target, shell_effect, shell_kind, writes_own_text};
+use crate::ledger::extract_target;
 use crate::ledger::{Fingerprint, Observation, SearchHits, ShellEffect, ShellView};
 use crate::limits::{truncate, MAX_TARGET_LEN};
 use crate::prose::is_prose;
@@ -21,6 +21,7 @@ use crate::result_parse::{
 };
 use crate::rules::missing_file::{listed_folders, parse_not_found, read_path, NotFound};
 use crate::rules::unread_spill::norm_at;
+use crate::shell_line::{shell_effect, shell_kind, writes_own_text};
 use crate::shell_search::shell_search_counts;
 use crate::spill_evidence::{read_excerpt_evidence, shell_output_evidence};
 
