@@ -140,7 +140,7 @@ async fn a_deferred_run_is_an_error_for_the_inline_frontend() {
             Ok::<String, String>("{}".to_string())
         },
     );
-    let turn = AgentTurn {
+    let turn = TurnTask {
         bundle: bundle(
             Runner::<CapabilityContext, String>::builder()
                 .model_arc(Arc::new(OneCallModel))
@@ -166,7 +166,7 @@ async fn a_deferred_run_is_an_error_for_the_inline_frontend() {
 
 #[tokio::test]
 async fn aborting_turn_cannot_forward_deltas_after_reset_boundary() {
-    let turn = AgentTurn {
+    let turn = TurnTask {
         bundle: bundle(
             Runner::<CapabilityContext, String>::builder()
                 .model_arc(Arc::new(FloodModel))
@@ -316,7 +316,7 @@ impl model::Model for AlwaysStallsModel {
 /// and the frontend hears why after the narration it streamed.
 #[tokio::test]
 async fn a_stalled_turn_settles_incomplete_with_the_notice_after_its_text() {
-    let turn = AgentTurn {
+    let turn = TurnTask {
         bundle: bundle(
             Runner::<CapabilityContext, String>::builder()
                 .model_arc(Arc::new(AlwaysStallsModel))

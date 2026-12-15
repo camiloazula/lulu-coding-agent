@@ -23,6 +23,7 @@ use record::{EventOut, EventSink};
 mod approval;
 mod build_thread;
 mod change_watch;
+mod chat_turn;
 mod compaction;
 mod events;
 mod interruption;
@@ -35,10 +36,9 @@ mod serving;
 mod shell;
 mod slash;
 mod task;
-mod turn;
+mod turn_task;
 #[cfg(test)]
-pub(crate) use turn::forward_agent_events;
-mod turn_flow;
+pub(crate) use turn_task::forward_agent_events;
 
 pub use events::{AgentErrorSource, AgentEvent};
 pub use ops::{AgentOp, ApprovalAnswer};

@@ -39,7 +39,7 @@ use tokio::sync::oneshot;
 
 use super::events::AgentEvent;
 use super::ops::ApprovalAnswer;
-use super::turn::{QuestionQueue, WaitingQuestions};
+use super::turn_task::{QuestionQueue, WaitingQuestions};
 use crate::denial;
 
 pub(super) type ApprovalSenders = Arc<Mutex<HashMap<u64, oneshot::Sender<ApprovalAnswer>>>>;
@@ -194,7 +194,7 @@ impl ApprovalProvider for InlineApprovalProvider {
 /// channel is rebuilt fresh per turn from the agent's stable `event_tx`
 /// and pending map. Its questions wait their turn behind the run's events
 /// in the [`WaitingQuestions`] it gives with it, which the turn's forwarder
-/// serves (`AgentTurn::questions`).
+/// serves (`TurnTask::questions`).
 pub(super) fn approval_channel(
     agent: &Agent,
     event_tx: &impl EventOut,
