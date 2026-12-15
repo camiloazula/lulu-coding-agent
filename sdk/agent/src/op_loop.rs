@@ -18,7 +18,7 @@ use tracing::{debug, warn};
 
 use crate::{AgentBundle, BundleOptions, ShutdownBoundary};
 use approval::ApprovalSenders;
-use record::{EventOut, EventSink};
+use recorder::{EventOut, EventSink};
 
 mod approval;
 mod build_thread;
@@ -30,10 +30,10 @@ mod interruption;
 mod kept;
 mod limits_reading;
 mod ops;
-mod record;
+mod recorder;
 mod revert;
 mod serving;
-mod shell;
+mod shell_op;
 mod slash;
 mod task;
 mod turn_task;

@@ -20,11 +20,11 @@ use output_spec::{output_parse, OutputSpec};
 use run_request::RunRequest;
 
 pub(super) mod bounds;
-mod builder;
 pub(super) mod context;
 pub(super) mod output_spec;
 pub(super) mod resume;
 pub(super) mod run_request;
+mod runner_builder;
 
 impl<D: Deps, O: TypedOutput> Runner<D, O> {
     pub fn builder() -> RunnerBuilder<D, O> {

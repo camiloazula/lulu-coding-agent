@@ -306,7 +306,7 @@ same time, except `TurnIdle` (and a change between turns, written as it
 happens), which waits for the line, never longer than two seconds. Your own `!cmd` and the window's own runs never reach the session
 layer, so they are not in it.
 
-One reader opens a saved transcript for every frontend: `agent::turn::saved`
+One reader opens a saved transcript for every frontend: `agent::turn::saved_turn`
 reads its messages into turns (`saved::turns`), and takes a user message apart
 (`saved::said`) into the words typed, the images that went with them and the
 `!cmd` runs saved into it (`commands::shell::SavedRun`, read back from the text part each

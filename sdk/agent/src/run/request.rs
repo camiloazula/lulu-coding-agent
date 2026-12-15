@@ -9,7 +9,7 @@ use super::stream::StreamedCall;
 pub(crate) mod exact_count;
 pub(super) mod in_turn_compaction;
 pub(super) mod request_cycle;
-pub(super) mod sent;
+pub(super) mod sent_parts;
 pub(super) mod shed_report;
 
 /// Append a capability-contributed `before_request` system suffix to the working

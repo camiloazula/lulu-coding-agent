@@ -245,7 +245,7 @@ What the app adds is running several at once:
   words typed, and the run is the step row it was live, kept after the turn
   before and above the message that carried it (a run saved into the first
   message leads the conversation as a turn of its own, as it did live); the
-  reader is `agent::turn::saved`, and the app's `saved_turns` only adds the
+  reader is `agent::turn::saved_turn`, and the app's `saved_turns` only adds the
   pictures. A
   recorded turn is in the state a live turn ends in: its work, folded, reads
   `3 steps · +4 −2 · 8.1s` and opens into its step rows, the Trace view

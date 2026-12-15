@@ -375,7 +375,7 @@ pub struct SavedRun {
     /// What it printed, or why it failed: the words its row showed.
     pub output: String,
     /// Which run of the transcript it is, from 1, as
-    /// `agent::turn::saved::turns` reads them, so that its step's id
+    /// `agent::turn::saved_turn::turns` reads them, so that its step's id
     /// ([`saved_call_id`]) is no other step's; 0 for a run read alone.
     pub n: u64,
 }

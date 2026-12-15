@@ -39,7 +39,7 @@ honours the id is not checked.
 
 The editor draws the prompt it sent; ACP echoes nothing during a turn. On
 `session/load` the saved transcript replays (`history.rs`), each turn read
-by `agent::turn::saved` and put back as the TUI and the app put it back
+by `agent::turn::saved_turn` and put back as the TUI and the app put it back
 (`Transcript::replay_turn`): from the session's trace record of what it did
 where the record has the turn ([sessions.md](sessions.md)), else your words
 and the answer.

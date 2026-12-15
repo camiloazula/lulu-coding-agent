@@ -19,9 +19,9 @@ use model::Tool;
 use model::{Model, ModelRef};
 use std::sync::Arc;
 
+pub mod agent_builder;
 pub mod boot_keys;
 mod build;
-pub mod builder;
 pub mod effort;
 mod errors;
 pub mod model_facts;

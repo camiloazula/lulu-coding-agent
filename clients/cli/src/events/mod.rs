@@ -49,12 +49,12 @@ pub(crate) async fn agent_reply<T>(
 
 /// The user's typed prompts, chronological, pulled from a loaded session's
 /// messages for seeding the input history: the words of each turn as
-/// `agent::turn::saved` reads them, never an image or a saved `!cmd` run
+/// `agent::turn::saved_turn` reads them, never an image or a saved `!cmd` run
 /// (§9.18), and no tool result, assistant or system message. Note a prompt
 /// that used `@file` mentions is stored post-expansion, so its recalled form
 /// is what was actually sent, not the raw `@` shorthand.
 fn session_user_prompts(messages: &[Message]) -> Vec<String> {
-    agent::turn::saved::turns(messages)
+    agent::turn::saved_turn::turns(messages)
         .into_iter()
         .filter_map(|turn| {
             let said = turn.said.trim();

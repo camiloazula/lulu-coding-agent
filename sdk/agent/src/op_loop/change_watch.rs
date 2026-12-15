@@ -2,7 +2,7 @@
 //! hears of each change to its record as `AgentEvent::WorkingSetChanged`, in
 //! place of asking `AgentOp::WorkingSet` again each time it might have moved.
 
-use super::record::EventOut;
+use super::recorder::EventOut;
 
 use super::{events::AgentEvent, Agent};
 

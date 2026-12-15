@@ -20,7 +20,7 @@
 //!   4. The provider's `.approve` wakes from the oneshot await with the
 //!      answer and returns an `ApprovalDecision`.
 
-use super::record::{EventOut, EventSink};
+use super::recorder::{EventOut, EventSink};
 use super::Agent;
 use std::sync::{
     atomic::{AtomicU64, Ordering},

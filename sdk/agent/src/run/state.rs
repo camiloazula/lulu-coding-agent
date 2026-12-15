@@ -230,7 +230,7 @@ pub(super) struct SessionSent {
     /// The versions this run's session last sent: the session's, or a
     /// run-local one for a run with no session (see
     /// [`super::Runner::last_sent_for`]).
-    pub(super) last_sent: Arc<std::sync::Mutex<super::request::sent::LastSent>>,
+    pub(super) last_sent: Arc<std::sync::Mutex<super::request::sent_parts::LastSent>>,
 }
 
 /// The turn's final report: whether the model is being asked for it, and the

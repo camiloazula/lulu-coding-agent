@@ -14,7 +14,7 @@ use crate::run::reply::Reply;
 use crate::run::request::in_turn_compaction::compact_in_turn;
 use crate::run::request::request_cycle::{build_iteration_request, RequestBuildAbort};
 use crate::run::request::request_floor_tokens;
-use crate::run::request::sent::Parts;
+use crate::run::request::sent_parts::Parts;
 use crate::run::state::Advertised;
 use crate::run::stream::thinking_stop::{thinking_guard, ThinkingFacts};
 use crate::run::stream::{consume_stream, StreamAsk, StreamOutcome};
