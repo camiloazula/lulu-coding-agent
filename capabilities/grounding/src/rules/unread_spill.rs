@@ -2,7 +2,7 @@ use std::path::{Component, Path, PathBuf};
 
 use capabilities_core::{spill, SessionLayout};
 
-use crate::ledger::ShellView;
+use crate::ledger::reads::ShellView;
 use crate::spill_evidence::verbatim_spans;
 
 /// R11: shortest verbatim span worth checking against spill files. Below this,

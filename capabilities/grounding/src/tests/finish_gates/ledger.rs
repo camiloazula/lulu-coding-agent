@@ -9,9 +9,9 @@ async fn before_turn_resets_ledger() {
     let mut result = r#"{"code":"ok"}"#.to_string();
     cap.after_tool(&ctx, "read", &json!({"path": "x.rs"}), &mut result)
         .await;
-    assert_eq!(cap.lock().unchanged_reads(), vec!["x.rs"]);
+    assert_eq!(cap.lock().reads.unchanged_reads(), vec!["x.rs"]);
     cap.before_turn(&ctx).await.unwrap();
-    assert!(cap.lock().unchanged_reads().is_empty());
+    assert!(cap.lock().reads.unchanged_reads().is_empty());
 }
 
 #[tokio::test]
@@ -246,7 +246,7 @@ async fn after_tool_records_shell_views_the_model_saw_whole() {
     )
     .await;
 
-    let views = cap.lock().shell_views.clone();
+    let views = cap.lock().reads.shell_views.clone();
     assert_eq!(views.len(), 1, "an offloaded result is not credited");
     assert_eq!(views[0].command, command);
     assert_eq!(views[0].evidence, vec!["seen line".to_string()]);

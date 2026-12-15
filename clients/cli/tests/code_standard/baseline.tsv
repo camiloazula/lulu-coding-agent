@@ -180,7 +180,8 @@ expect-min_ident_chars	capabilities/grounding/src/claims.rs	10
 expect-min_ident_chars	capabilities/grounding/src/claims_pass.rs	1
 expect-min_ident_chars	capabilities/grounding/src/cut_claims.rs	2
 expect-min_ident_chars	capabilities/grounding/src/install.rs	4
-expect-min_ident_chars	capabilities/grounding/src/ledger.rs	5
+expect-min_ident_chars	capabilities/grounding/src/ledger.rs	3
+expect-min_ident_chars	capabilities/grounding/src/ledger/reads.rs	1
 expect-min_ident_chars	capabilities/grounding/src/private_registry.rs	1
 expect-min_ident_chars	capabilities/grounding/src/read_claims.rs	6
 expect-min_ident_chars	capabilities/grounding/src/result_parse.rs	2
@@ -935,7 +936,6 @@ glossary-type	View	3
 inner-allow	clients/app/src/main.rs	1
 inner-allow	clients/app/tests/screenshots.rs	1
 inner-allow	clients/cli/tests/common/mod.rs	1
-long-file	capabilities/grounding/src/ledger.rs	1
 long-file	capabilities/grounding/src/read_claims.rs	1
 long-file	capabilities/io/src/changes.rs	1
 long-file	capabilities/io/src/sandbox.rs	1
@@ -1311,7 +1311,10 @@ rule-number	capabilities/grounding/src/claims_pass.rs	10
 rule-number	capabilities/grounding/src/cut_claims.rs	2
 rule-number	capabilities/grounding/src/feedback.rs	2
 rule-number	capabilities/grounding/src/install.rs	1
-rule-number	capabilities/grounding/src/ledger.rs	20
+rule-number	capabilities/grounding/src/ledger.rs	8
+rule-number	capabilities/grounding/src/ledger/claimed.rs	1
+rule-number	capabilities/grounding/src/ledger/reads.rs	10
+rule-number	capabilities/grounding/src/ledger/runs.rs	1
 rule-number	capabilities/grounding/src/lib.rs	17
 rule-number	capabilities/grounding/src/private_registry.rs	1
 rule-number	capabilities/grounding/src/read_claims.rs	1
@@ -2031,7 +2034,6 @@ wide-module	clients/app/src/views/shell.rs	22
 wide-module	clients/cli/src/main.rs	27
 wide-module	clients/cli/src/panels/mod.rs	21
 wide-module	sdk/capabilities-core/src/lib.rs	23
-wide-struct	capabilities/grounding/src/ledger.rs:Ledger	30
 wide-struct	capabilities/plugins/src/sheet.rs:Entry	21
 wide-struct	clients/acp/src/lib.rs:AcpState	27
 wide-struct	clients/app/src/theme.rs:Tokens	29

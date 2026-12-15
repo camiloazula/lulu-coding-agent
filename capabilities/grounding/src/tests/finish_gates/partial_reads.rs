@@ -49,7 +49,7 @@ async fn partial_read_bounces_a_whole_read_claimed_after_a_partial_one() {
         "Yes, I looked at every file, file by file.",
         "I went through all the files line by line.",
     ] {
-        cap.lock().coverage_bounced = false;
+        cap.lock().claims.coverage_bounced = false;
         match verdict(&cap, answer).await {
             OutputVerdict::Retry(msg) => {
                 assert!(
@@ -64,7 +64,7 @@ async fn partial_read_bounces_a_whole_read_claimed_after_a_partial_one() {
         }
     }
     // Once a turn: the answer that still says it is let through.
-    cap.lock().coverage_bounced = false;
+    cap.lock().claims.coverage_bounced = false;
     assert!(matches!(
         verdict(&cap, "I read Cargo.toml in full.").await,
         OutputVerdict::Retry(_)
@@ -201,13 +201,16 @@ async fn partial_read_adds_no_note_once_the_claim_is_gone_or_the_file_is_whole()
 async fn partial_read_notes_without_a_bounce_when_the_claim_was_never_put_to_the_model() {
     let cap = GroundingCapability::new();
     read_in(&cap, "policy.rs", 1641, &[(1, 291)]).await;
-    assert!(!cap.lock().coverage_bounced);
+    assert!(!cap.lock().claims.coverage_bounced);
     let note = note_for(&cap, "I read policy.rs in full.").await;
     assert!(
         note.is_some_and(|note| note.contains("not read: 292-1641")),
         "a note"
     );
-    assert!(!cap.lock().coverage_bounced, "the note is not a bounce");
+    assert!(
+        !cap.lock().claims.coverage_bounced,
+        "the note is not a bounce"
+    );
 }
 
 /// The ledger resets each turn, and "but did you look file by file?" makes no

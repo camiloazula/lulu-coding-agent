@@ -34,7 +34,7 @@
 //! lulu's own words, which files were read only in part (the `finish_note`
 //! hook, [`partial_read_stands`]).
 
-use super::ledger::ReadSpan;
+use super::ledger::reads::ReadSpan;
 
 /// How many files the feedback lists before it says how many more.
 const MAX_LISTED: usize = 6;
