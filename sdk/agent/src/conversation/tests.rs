@@ -132,7 +132,7 @@ fn fixture_with(model: TextModel, extra: Vec<Arc<dyn Capability>>) -> Fixture {
 fn request(session_id: &str, text: &str) -> TurnRequest {
     TurnRequest {
         session_id: session_id.to_string(),
-        run_id: crate::tool_offload::new_run_id(),
+        run_id: crate::bundle::tool_offload::new_run_id(),
         text: text.to_string(),
         images: Vec::new(),
         approval: Arc::new(capabilities_core::DeniedApproval),

@@ -1,7 +1,7 @@
 use capabilities_core::{history, CapabilityContext, RequestEdit, ToolIdentity};
 use model::{CompletionRequest, Part, Role, ToolChoice};
 
-use crate::effort::Ceiling;
+use crate::bundle::effort::Ceiling;
 
 use super::sent::{Added, Parts, Unscrubbed};
 use super::shed_report::ShedReport;
@@ -25,7 +25,7 @@ pub(in crate::run) enum RequestBuildAbort {
 }
 
 /// What a request means to do about reasoning for a session in `state`
-/// (see [`crate::effort::request_reasoning`]): the engine's profile says
+/// (see [`crate::bundle::effort::request_reasoning`]): the engine's profile says
 /// whether thinking can be turned off on its own.
 fn reasoning_for<D: Deps>(
     runner: &RunnerCore<D>,
@@ -50,12 +50,12 @@ fn reasoning_for<D: Deps>(
         None => plan.reasoning_allowance,
     };
     let cap = (profile.thinking.cap.value() == Some(true) && allowance > 0).then_some(
-        crate::effort::Cap {
+        crate::bundle::effort::Cap {
             tokens: allowance,
             with_level: profile.thinking.effort.value() == Some(true),
         },
     );
-    crate::effort::request_reasoning(
+    crate::bundle::effort::request_reasoning(
         runner.effort.as_ref(),
         runner.thinking.as_ref(),
         profile.thinking.has_off_switch(),
@@ -323,9 +323,9 @@ impl<'build, 'run, D: Deps> RequestBuild<'build, 'run, D> {
                 system_suffix: &mut system_suffix,
                 tool_defs: &mut tools,
             };
-            if let Some(note) = crate::revert_note::pending(&ctx.session.state) {
+            if let Some(note) = crate::conversation::revert_note::pending(&ctx.session.state) {
                 edit.append_tail_context(&note);
-                added.tail_from(crate::sent::Source::RevertNote, &note);
+                added.tail_from(crate::conversation::sent::Source::RevertNote, &note);
             }
             runner
                 .capabilities

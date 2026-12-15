@@ -138,7 +138,7 @@ fn a_compaction_reads_as_its_notice() {
 /// its source, and the problem's cause says what lulu does with it.
 #[test]
 fn a_learned_memory_limit_reads_as_the_input_limit() {
-    use crate::model_facts::{EngineFound, ModelFacts};
+    use crate::bundle::model_facts::{EngineFound, ModelFacts};
     use model::{Engine, Limit, LimitSource, ModelLimits};
     let limits = ModelLimits {
         input: Some(Limit::new(13_000, LimitSource::Memory)),

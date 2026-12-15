@@ -1,11 +1,11 @@
-//! What each request was sent (`crate::sent`): the run says it with the
+//! What each request was sent (`crate::conversation::sent`): the run says it with the
 //! request's start, after redaction, each block by the capability that added
 //! it, and carries a text only when the session had not sent its version
 //! before (a session that starts over sends it all again).
 
 use std::sync::atomic::AtomicU32;
 
-use crate::sent::{RequestSent, Source};
+use crate::conversation::sent::{RequestSent, Source};
 
 use super::*;
 use capabilities_core::RequestHooks;

@@ -86,8 +86,8 @@ fn allowance_words(plan: &capabilities_core::budget::WindowPlan) -> String {
 /// budget they leave, what each part of a request may take under the plan
 /// ([`plan_rows`]), and the engine's own setting for its window.
 #[must_use]
-pub fn model_fact_rows(facts: &crate::model_facts::ModelFacts) -> Vec<StatusRow> {
-    use crate::model_facts::EngineFound;
+pub fn model_fact_rows(facts: &crate::bundle::model_facts::ModelFacts) -> Vec<StatusRow> {
+    use crate::bundle::model_facts::EngineFound;
     let engine = match facts.engine {
         EngineFound::Detected(engine) => format!("{}, detected", engine.label()),
         EngineFound::Configured(engine) => format!("{}, set in config", engine.label()),
@@ -127,7 +127,7 @@ pub fn model_fact_rows(facts: &crate::model_facts::ModelFacts) -> Vec<StatusRow>
 /// window, in [`model_fact_rows`]' words (`oMLX · 262,144 tokens`,
 /// `not detected yet · unknown`).
 #[must_use]
-pub fn model_fact_summary(facts: &crate::model_facts::ModelFacts) -> String {
+pub fn model_fact_summary(facts: &crate::bundle::model_facts::ModelFacts) -> String {
     let engine = facts
         .engine
         .engine()
@@ -246,14 +246,14 @@ pub fn compaction_preview(estimate: &capabilities_core::CompactionEstimate) -> S
 
 /// What a limit's setting does and what blank gives, from `automatic`, the
 /// model's facts with the limit's settings blank
-/// ([`crate::model_ops::settings::automatic`]): `Tokens the model reads at
+/// ([`crate::settings::model_ops::sampling::automatic`]): `Tokens the model reads at
 /// most. Blank is automatic: 262,144 tokens, reported by the engine.`
 #[must_use]
 pub fn limit_hint(
-    field: crate::model_ops::settings::Field,
-    automatic: &crate::model_facts::ModelFacts,
+    field: crate::settings::model_ops::sampling::Field,
+    automatic: &crate::bundle::model_facts::ModelFacts,
 ) -> String {
-    use crate::model_ops::settings::Field;
+    use crate::settings::model_ops::sampling::Field;
     match field {
         Field::ContextWindow => match automatic.limits.window {
             Some(window) => format!(
@@ -279,10 +279,10 @@ pub fn limit_hint(
 /// automatic gives no number (an unknown window, no thinking allowance).
 #[must_use]
 pub fn limit_placeholder(
-    field: crate::model_ops::settings::Field,
-    automatic: &crate::model_facts::ModelFacts,
+    field: crate::settings::model_ops::sampling::Field,
+    automatic: &crate::bundle::model_facts::ModelFacts,
 ) -> String {
-    use crate::model_ops::settings::Field;
+    use crate::settings::model_ops::sampling::Field;
     let value = match field {
         Field::ContextWindow => automatic
             .limits
@@ -303,10 +303,10 @@ pub fn limit_placeholder(
 /// and why: nothing was changed.
 #[must_use]
 pub fn setting_refused(
-    field: crate::model_ops::settings::Field,
-    refusal: crate::model_ops::settings::Refusal,
+    field: crate::settings::model_ops::sampling::Field,
+    refusal: crate::settings::model_ops::sampling::Refusal,
 ) -> String {
-    use crate::model_ops::settings::{Field, Refusal};
+    use crate::settings::model_ops::sampling::{Field, Refusal};
     let title = field.label();
     match (refusal, field) {
         (Refusal::NotANumber, Field::ContextWindow | Field::MaxTokens | Field::ReasoningBudget) => {
@@ -333,7 +333,11 @@ pub fn setting_refused(
 /// Said once a limit was saved for `model` (`provider:id`): `Context window
 /// for local:qwen is 32768 tokens.`; a cleared box says it is automatic again.
 #[must_use]
-pub fn limit_saved(field: crate::model_ops::settings::Field, model: &str, value: &str) -> String {
+pub fn limit_saved(
+    field: crate::settings::model_ops::sampling::Field,
+    model: &str,
+    value: &str,
+) -> String {
     let value = value.trim();
     let title = field.label();
     if value.is_empty() {
@@ -348,7 +352,7 @@ pub fn limit_saved(field: crate::model_ops::settings::Field, model: &str, value:
 /// and the next start do not use it.
 #[must_use]
 pub fn setting_overridden(
-    field: crate::model_ops::settings::Field,
+    field: crate::settings::model_ops::sampling::Field,
     model: &str,
     project: &str,
 ) -> String {

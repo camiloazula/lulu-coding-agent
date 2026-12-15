@@ -9,7 +9,7 @@
 //! What the page holds is built here, once, as [`Page`]: a frontend draws its
 //! rows its own way (the terminal's Security tab, the app's Security section)
 //! and saves a change through the writers it already has
-//! ([`set_setting`](crate::capability_rows::set_setting) for a sandbox switch,
+//! ([`set_setting`](crate::settings::capability_rows::set_setting) for a sandbox switch,
 //! its own `SetPermissionMode` for the mode), and an editor, which has no
 //! tabs, prints [`Page::to_markdown`]. The permission mode and the guards come
 //! in as [`PermissionFacts`], which the permission capability fills from its
@@ -23,8 +23,8 @@ use capabilities_core::{
 };
 use config::{Config, KeyStore, KeysInForce};
 
-use crate::capability_rows::{self, SettingFieldKind};
 use crate::commands::sandbox::UNAVAILABLE;
+use crate::settings::capability_rows::{self, SettingFieldKind};
 use crate::status_report::{keyring_label, keyring_service_label, markdown_cell};
 
 /// The usage line, as every frontend shows it on a bad argument.

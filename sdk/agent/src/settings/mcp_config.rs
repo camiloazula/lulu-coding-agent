@@ -22,8 +22,8 @@ use config::schema::{is_secret_key, is_variable_name, CapabilityEntry};
 use config::Config;
 use serde_json::{json, Map, Value};
 
-use crate::config_writer::{apply_config_change, ConfigWriter};
 use crate::present::SECRET_MASK;
+use crate::settings::config_writer::{apply_config_change, ConfigWriter};
 
 pub use form::{
     server_form, server_secrets, server_state, test_passed, ServerForm, ServerFormField,

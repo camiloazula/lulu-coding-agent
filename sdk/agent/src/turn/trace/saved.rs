@@ -40,7 +40,7 @@ use super::record_body::{
 };
 use super::sent_store::Kept;
 use super::{steps_of, CallRef, NodeId, StepRef};
-use crate::sent::Version;
+use crate::conversation::sent::Version;
 use crate::turn::{Block, Tally, Transcript, UserMessage};
 
 /// The blocks (by place in `blocks`) that a request whose stream broke

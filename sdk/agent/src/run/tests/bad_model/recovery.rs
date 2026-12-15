@@ -118,7 +118,7 @@ impl Session {
     fn request(&self, text: &str, retry: bool) -> TurnRequest {
         TurnRequest {
             session_id: self.id.clone(),
-            run_id: crate::tool_offload::new_run_id(),
+            run_id: crate::bundle::tool_offload::new_run_id(),
             text: text.to_string(),
             images: Vec::new(),
             approval: Arc::new(capabilities_core::DeniedApproval),

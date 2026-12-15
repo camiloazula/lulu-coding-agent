@@ -61,7 +61,7 @@ fn automatic_blanks_only_the_field_it_is_asked_about() {
         temperature: Some(0.3),
         ..ModelSettings::default()
     });
-    let in_force = |cfg: &Config| crate::model_facts::ModelFacts::for_model(&model, cfg);
+    let in_force = |cfg: &Config| crate::bundle::model_facts::ModelFacts::for_model(&model, cfg);
     // The window is blank in the window's own answer, and not in the others'.
     let window = automatic(&model, &cfg, Field::ContextWindow);
     assert_ne!(

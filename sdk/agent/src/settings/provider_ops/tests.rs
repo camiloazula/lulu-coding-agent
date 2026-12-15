@@ -7,8 +7,8 @@ use super::{
     check_base_url, check_key_variable, check_name, cloud_guard, create_provider, delete_provider,
     engine_without_address, Effect, NameCheck, NewProvider,
 };
-use crate::config_writer::ConfigWriter;
 use crate::present::Frontend;
+use crate::settings::config_writer::ConfigWriter;
 
 fn name(who: &str) -> ProviderName {
     ProviderName::new(who).expect("a valid provider name")
@@ -255,7 +255,7 @@ fn a_key_typed_after_choosing_env_in_the_same_run_is_refused() {
 /// touched.
 #[test]
 fn the_provider_form_refuses_a_key_under_env() {
-    use crate::provider_form::Form;
+    use crate::settings::provider_form::Form;
 
     let mut cfg = groq_config();
     cfg.set_key_store(config::KeyStore::Env);

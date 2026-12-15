@@ -40,7 +40,7 @@ fn saving_key_store_env_stops_server_keys_being_written() {
         }],
     )
     .expect("a usable declaration")];
-    let row = crate::server_keys::key_rows(
+    let row = crate::bundle::server_keys::key_rows(
         &servers,
         writer.server_keys(),
         &capabilities_core::SecretEnv::default(),

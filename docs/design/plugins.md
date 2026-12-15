@@ -184,7 +184,7 @@ plugin as their source in the existing sheets and in `/status`.
   the server go by. A frontend says the status's name for a server that is
   loaded, so it agrees with the model and `/status` even while the config
   changes under it; for one that is not loaded it asks
-  `agent::mcp_config::server_name`, which counts only the servers the user
+  `agent::settings::mcp_config::server_name`, which counts only the servers the user
   configured that the capability runs
   (`capabilities_core::mcp_user_server_usable`: a name `server_name_problem`
   accepts and an entry `read_mcp_user_server` reads). That reader is the one
@@ -623,12 +623,12 @@ canonical name, and lulu publishes it with the canonical contract.
   frontend, lists every installed plugin that declares a `web_search` alias, each with where its
   claim stands (`plugin`, `plugin · off`, `plugin · shadowed by <plugin>`,
   `plugin · asks before it loads`, or why its entry was refused), from one
-  function, `agent::capability_rows::web_search_members`. `enter` on a plugin
+  function, `agent::settings::capability_rows::web_search_members`. `enter` on a plugin
   turns it on and the other claimants off. `/websearch <name>` does the same
   from the command line in the terminal and in an editor
-  (`agent::capability_rows::web_search_ask`). With no plugin that claims the
+  (`agent::settings::capability_rows::web_search_ask`). With no plugin that claims the
   name the section says `Lulu has no web search of its own.` and the `lulu
-  plugin add` line (`agent::capability_rows::web_search_notice`, which says
+  plugin add` line (`agent::settings::capability_rows::web_search_notice`, which says
   web search is switched off here first, when it is). The app's
   `/websearch <name>` chooses through the same `web_search_ask`.
   There is no `web-search` slot and no `capability_slots.web-search` setting:

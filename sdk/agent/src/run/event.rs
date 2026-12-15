@@ -114,11 +114,11 @@ pub enum RunEvent<O> {
     /// Request `n` of the run (its iteration `n`, one request each) is sent
     /// to `model`: sent where the `gen_ai.call` span opens. `sent` is what
     /// it was sent, after redaction, each text carried only when the
-    /// session's last request was not sent that version ([`crate::sent`]).
+    /// session's last request was not sent that version ([`crate::conversation::sent`]).
     RequestStart {
         n: u32,
         model: String,
-        sent: Arc<crate::sent::RequestSent>,
+        sent: Arc<crate::conversation::sent::RequestSent>,
     },
     /// Request `n` is over, `ending` says how: `usage` is its own (the cache
     /// counts only when `cache_reported`, and is a count only when
@@ -209,7 +209,7 @@ pub enum RunEvent<O> {
         summary: Option<capabilities_core::SummaryCall>,
     },
     /// The run spoke to the model on its own to make it go on (a guard's
-    /// nudge, [`crate::nudge`]), after request `n`'s reply: `text` is what it
+    /// nudge, [`crate::conversation::nudge`]), after request `n`'s reply: `text` is what it
     /// added, as the model is sent it (redacted), `None` when it added
     /// nothing and sent the same request again; `calls` names the calls a
     /// broken stream was writing ([`crate::NudgeKind::Resent`]). Sent where

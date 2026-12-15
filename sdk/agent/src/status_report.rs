@@ -225,7 +225,9 @@ pub async fn status_report(
     };
 
     let limits_rows = selected.map_or_else(Vec::new, |reference| {
-        crate::present::model_fact_rows(&crate::model_facts::ModelFacts::for_model(reference, cfg))
+        crate::present::model_fact_rows(&crate::bundle::model_facts::ModelFacts::for_model(
+            reference, cfg,
+        ))
     });
 
     let checks_rows = vec![StatusRow::new(

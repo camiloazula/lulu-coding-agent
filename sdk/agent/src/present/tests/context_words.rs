@@ -18,7 +18,7 @@ fn exact_tokens_group_their_thousands() {
 /// beside a window it reports.
 #[test]
 fn model_facts_read_as_rows() {
-    use crate::model_facts::{EngineFound, ModelFacts};
+    use crate::bundle::model_facts::{EngineFound, ModelFacts};
     use model::{Engine, Limit, LimitSource, ModelLimits};
     let limits = ModelLimits {
         output_cap: Some(Limit::new(4_096, LimitSource::Configured)),
@@ -119,8 +119,8 @@ fn a_folder_is_named_with_a_tilde_under_the_real_home() {
 /// hint says blank gives.
 #[test]
 fn the_context_page_words_say_where_it_compacts_and_what_blank_gives() {
-    use crate::model_facts::{EngineFound, ModelFacts};
-    use crate::model_ops::settings::Field;
+    use crate::bundle::model_facts::{EngineFound, ModelFacts};
+    use crate::settings::model_ops::sampling::Field;
     use capabilities_core::CompactionEstimate;
     use model::{Limit, LimitSource, ModelLimits};
 
@@ -211,8 +211,8 @@ fn the_context_page_words_say_where_it_compacts_and_what_blank_gives() {
 /// A limit's box says what automatic is, and what a save or a refusal says.
 #[test]
 fn a_limit_box_says_what_automatic_is_and_what_saving_says() {
-    use crate::model_facts::{EngineFound, ModelFacts};
-    use crate::model_ops::settings::{Field, Refusal};
+    use crate::bundle::model_facts::{EngineFound, ModelFacts};
+    use crate::settings::model_ops::sampling::{Field, Refusal};
     use model::{LimitSource, ModelLimits};
 
     let limits = ModelLimits::with_window(32_768, LimitSource::Engine);

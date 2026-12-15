@@ -140,7 +140,7 @@ What the app adds is running several at once:
   unless that is `/` (what the Finder starts an app in): then the project it
   was last left on, else the home folder. The config an agent runs on is the
   user's file with the project config of its own folder over it, read from that
-  folder (`agent::project_config::read_folder`, which `Fleet::start` calls for
+  folder (`agent::settings::project_config::read_folder`, which `Fleet::start` calls for
   every folder but the first, whose config is read at boot): a cloned
   repository's `instructions` are added to the prompt as project content and
   must not follow a session into another repository, so a folder never has

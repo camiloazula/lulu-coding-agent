@@ -5,7 +5,7 @@ use std::sync::Arc;
 use capabilities_core::budget::RequestCount;
 use model::{ToolChoice, ToolDef, Usage};
 
-use crate::effort::Ceiling;
+use crate::bundle::effort::Ceiling;
 
 use super::guards::gathering::Gathering;
 use super::guards::poison::EditStreaks;

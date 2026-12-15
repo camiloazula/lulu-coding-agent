@@ -16,9 +16,9 @@ use providers::{resolve_model, unconfigured_model};
 use thiserror::Error;
 
 use super::{AgentBundle, Stores};
+use crate::bundle::session_states::SessionStates;
+use crate::bundle::system_prompt::compose_system_prompt;
 use crate::run::{CapabilitySet, Runner};
-use crate::session_states::SessionStates;
-use crate::system_prompt::compose_system_prompt;
 
 /// First `(tool_name, owner_a, owner_b)` where two entries share a tool name,
 /// or `None` if every name in `tools` (a list of `(tool_name, capability_name)`)

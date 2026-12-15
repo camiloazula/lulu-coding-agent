@@ -118,7 +118,7 @@ struct Outcome {
     /// The body of every tool result the last request sent.
     last_results: Vec<String>,
     /// What each request was sent, as the run said it.
-    requests_sent: Vec<Arc<crate::sent::RequestSent>>,
+    requests_sent: Vec<Arc<crate::conversation::sent::RequestSent>>,
 }
 
 /// One turn over `carried` (with `saved` in the store) on a 16k window, with

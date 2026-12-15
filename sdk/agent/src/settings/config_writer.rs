@@ -14,7 +14,7 @@ use std::{
     time::Duration,
 };
 
-use crate::server_keys::KeyBook;
+use crate::bundle::server_keys::KeyBook;
 use config::credentials::{CredentialStore, MemoryStore};
 use config::schema::{SessionChanges, Settlement};
 use config::{Config, FileStamp, Removal};
@@ -138,7 +138,7 @@ pub struct ConfigWriter {
     /// the handle that persists config also reaches the keyring.
     credentials: Arc<dyn CredentialStore>,
     /// What that store keeps for the keys MCP servers are owed, and the one
-    /// place they are written (`crate::server_keys`): over the same store, so
+    /// place they are written (`crate::bundle::server_keys`): over the same store, so
     /// a frontend that holds the writer reaches it.
     server_keys: KeyBook,
     /// What the flushes reported of the writes: the keyring marks of the last

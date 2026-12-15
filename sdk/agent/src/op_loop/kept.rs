@@ -14,7 +14,7 @@ use super::record::EventOut;
 use capabilities_core::LiveSetting;
 
 use super::{Agent, AgentEvent};
-use crate::session_states::SessionStates;
+use crate::bundle::session_states::SessionStates;
 
 impl Agent {
     /// Tell the frontend what the last rebuild changed (the model, the tools)
@@ -29,13 +29,13 @@ impl Agent {
 
 /// What a rebuild changed of the tools the agent has, `before` against
 /// `after`, by name: those added, those removed, and those whose definition
-/// changed (by its version, [`crate::sent::Version::of_tool`], the one a
+/// changed (by its version, [`crate::conversation::sent::Version::of_tool`], the one a
 /// request's trace compares tools by). `None` when nothing changed.
 pub(super) fn tools_changed(
     before: &[model::ToolDef],
     after: &[model::ToolDef],
 ) -> Option<AgentEvent> {
-    use crate::sent::Version;
+    use crate::conversation::sent::Version;
     let version =
         |tool: &model::ToolDef| Version::of_tool(&tool.name, &tool.description, &tool.parameters);
     let find = |tools: &[model::ToolDef], name: &str| {

@@ -422,7 +422,7 @@ fn group_for(refusal: Option<&Refusal>) -> Group {
 #[cfg(all(unix, not(lulu_no_sandbox)))]
 mod with_a_sandbox {
     use super::*;
-    use crate::capability_rows::{setting_id, setting_of};
+    use crate::settings::capability_rows::{setting_id, setting_of};
     use capabilities_core::sandbox::{NETWORK, PROCESSES, SANDBOX, SECRETS, WRITABLE};
 
     #[test]

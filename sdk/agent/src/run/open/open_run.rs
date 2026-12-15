@@ -140,7 +140,7 @@ pub(in crate::run) async fn open<D: Deps>(
         .map(|tool| tool.def.name.clone())
         .collect();
     let mut state = RunState::new(
-        caller_run_id(runner, &deps).unwrap_or_else(crate::tool_offload::new_run_id),
+        caller_run_id(runner, &deps).unwrap_or_else(crate::bundle::tool_offload::new_run_id),
         valid_tool_names,
         use_structured,
         runner.max_repair_attempts,

@@ -32,8 +32,8 @@ use crate::credentials::{
 use config::schema::ProviderConfig;
 use config::{Config, ProviderName};
 
-use crate::config_writer::ConfigWriter;
 use crate::present::Frontend;
+use crate::settings::config_writer::ConfigWriter;
 
 mod removal;
 mod rename;

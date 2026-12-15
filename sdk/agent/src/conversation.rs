@@ -23,17 +23,17 @@ use capabilities_core::{
     AsyncCleanupTracker, HistoryMaintainer, HistoryMaintenanceContext, HistoryMaintenanceOutcome,
     HistoryMaintenanceTrigger, MemoryError, SessionMemory,
 };
-use model::{ApprovalProvider, DeferredCall, Message, Part, Role, ToolDef, Usage};
+use model::{ApprovalProvider, DeferredCall, Message, Part, ToolDef, Usage};
 use thiserror::Error;
 use tokio::sync::mpsc;
 use tracing::warn;
 
 use crate::context_report::{build_breakdown_from_request, ContextBreakdown};
 use crate::run::{RunEnd, RunError, RunEvent, RunRequest, TurnIncomplete};
-use crate::stream_filter::StreamFilter;
 use crate::text::trim_blank_lines;
 use crate::{AgentBundle, CapabilityContext};
 
+use durable_pair::{durable_pair, filter_text, last_assistant_text};
 use markers::{
     cancelled_turn_marker, errored_turn_marker, incomplete_turn_with_report, stopped_job_sentence,
 };
@@ -45,7 +45,7 @@ pub struct TurnRequest {
     /// neither loaded nor saved.
     pub session_id: String,
     /// The id the run stamps on every message it appends
-    /// ([`tool_offload::new_run_id`](crate::tool_offload::new_run_id) makes
+    /// ([`tool_offload::new_run_id`](crate::bundle::tool_offload::new_run_id) makes
     /// one). The caller keeps it: a cancelled run returns nothing, and its
     /// record ([`AgentBundle::record_cancelled_turn`]) is stamped with it.
     pub run_id: String,
@@ -581,16 +581,18 @@ impl AgentBundle {
         let workspace_dirs = self.workspace_dirs();
         // An unreadable journal is no evidence: the answer is historical.
         let evidence = history::deliverable_evidence(&self.journal(session_id).await);
-        let artifact_run_id = crate::tool_offload::new_run_id();
-        crate::tool_offload::spill_deliverable_in(crate::tool_offload::DeliverableOffloadRequest {
-            workspace_dirs: &workspace_dirs,
-            text: response,
-            threshold,
-            layout: &layout,
-            run_id: &artifact_run_id,
-            basis: evidence.0,
-            derived_from: evidence.1,
-        })
+        let artifact_run_id = crate::bundle::tool_offload::new_run_id();
+        crate::bundle::tool_offload::spill_deliverable_in(
+            crate::bundle::tool_offload::DeliverableOffloadRequest {
+                workspace_dirs: &workspace_dirs,
+                text: response,
+                threshold,
+                layout: &layout,
+                run_id: &artifact_run_id,
+                basis: evidence.0,
+                derived_from: evidence.1,
+            },
+        )
         .await
         .unwrap_or_else(|| response.to_string())
     }
@@ -723,76 +725,13 @@ impl AgentBundle {
     }
 }
 
-/// The durable user/answer pair for a settled turn, taken from the run's new
-/// messages so both keep the run and conversation ids they were stamped with.
-///
-/// The user message is the run's first message: the agent appends exactly the
-/// expanded text plus images the model saw. The answer keeps the ids of the
-/// run's last assistant message but carries `durable_response` (the filtered,
-/// possibly spilled final text), never the tool calls the tail holds. If a
-/// run ever returned no user message, the pair is rebuilt from `text` and
-/// `images`, stamped with the session as its conversation.
-fn durable_pair(
-    session_id: &str,
-    new_messages: Vec<Message>,
-    text: &str,
-    images: Vec<Part>,
-    durable_response: String,
-) -> [Message; 2] {
-    let conversation_id: Option<Arc<str>> = (!session_id.is_empty()).then(|| Arc::from(session_id));
-    let answer_ids = new_messages
-        .iter()
-        .rev()
-        .find(|message| message.role == Role::Assistant)
-        .map(|message| (message.run_id.clone(), message.conversation_id.clone()));
-    let user = new_messages
-        .into_iter()
-        .next()
-        .filter(|message| message.role == Role::User)
-        .unwrap_or_else(|| {
-            warn!("the turn returned no user message; rebuilding it from the request");
-            crate::text::user_message("", text, images).stamped(None, conversation_id.as_ref())
-        });
-    let (run_id, answer_conversation) =
-        answer_ids.unwrap_or_else(|| (user.run_id.clone(), user.conversation_id.clone()));
-    let answer = Message::assistant_text(durable_response)
-        .stamped(run_id.as_ref(), answer_conversation.as_ref());
-    [user, answer]
-}
-
-/// The text of the last assistant message, filtered as an answer is: the
-/// report a turn that ran out of steps ended on.
-fn last_assistant_text(messages: &[Message]) -> String {
-    messages
-        .iter()
-        .rev()
-        .find(|message| message.role == Role::Assistant)
-        .map(|message| filter_text(&message.text_content()))
-        .unwrap_or_default()
-}
-
-/// Run a complete string through [`StreamFilter`] once (push + flush) to strip
-/// leaked reasoning/tool meta-tags before the answer is recorded. Removing
-/// text is logged, never silent: markup stripped here leaves only its
-/// surrounding blank lines in the saved answer (#38).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn filter_text(s: &str) -> String {
-    let mut filter = StreamFilter::new();
-    let mut out = filter.push(s);
-    out.push_str(&filter.flush());
-    if out.len() != s.len() {
-        warn!(
-            answer_bytes = s.len(),
-            removed_bytes = s.len().saturating_sub(out.len()),
-            leak_markers = filter.had_leaked,
-            "stripped reasoning or tool-call markup from the recorded answer"
-        );
-    }
-    out
-}
-
+pub(crate) mod denial;
+mod durable_pair;
 mod markers;
+pub mod nudge;
 mod recovery;
+pub(crate) mod revert_note;
+pub mod sent;
 
 #[cfg(test)]
 mod tests;

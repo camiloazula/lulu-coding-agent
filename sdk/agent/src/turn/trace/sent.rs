@@ -20,8 +20,8 @@ use super::sent_page::{
 };
 use super::sent_store::{Kept, SentStore};
 use super::{Fact, FactTone, NodeId};
+use crate::conversation::sent::{RequestSent, Source, Version};
 use crate::present::{self, FileChange};
-use crate::sent::{RequestSent, Source, Version};
 use crate::turn::detail::Tone;
 use crate::turn::Transcript;
 
@@ -374,7 +374,7 @@ impl Transcript {
         for tool in &sent.tools {
             store.refer(tool.version, tool.tool.clone().map(Kept::Tool));
         }
-        let block_ref = |block: &crate::sent::SentBlock| BlockRef {
+        let block_ref = |block: &crate::conversation::sent::SentBlock| BlockRef {
             source: block.source.clone(),
             version: block.version,
             bytes: block.bytes,

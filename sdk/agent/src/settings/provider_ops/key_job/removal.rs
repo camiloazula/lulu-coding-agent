@@ -15,8 +15,8 @@ use crate::credentials::{
 use config::{Config, ProviderName, Removal};
 
 use super::{Finished, KeyAnswer, KeyJob, Next, Op, Settled, Then};
-use crate::config_writer::{ConfigWriter, FlushError};
 use crate::present::Frontend;
+use crate::settings::config_writer::{ConfigWriter, FlushError};
 
 /// Said when the keyring could not be reached for a removal. `off` is why it
 /// was left alone when that was the person's choice (`key_store: env`,

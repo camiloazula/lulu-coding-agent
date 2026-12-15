@@ -1,4 +1,4 @@
-//! What the run takes of each request it sends ([`crate::sent`]): who added
+//! What the run takes of each request it sends ([`crate::conversation::sent`]): who added
 //! each block (noted by the dispatcher while the capabilities edit the
 //! request), the pieces as sent once redaction has run, and the session's
 //! last versions, so a piece's text rides with the request's start only when
@@ -10,7 +10,9 @@ use std::sync::{Arc, Mutex};
 use capabilities_core::{RequestEdit, SessionState, TAIL_CONTEXT_CLOSE, TAIL_CONTEXT_OPEN};
 use model::{CompletionRequest, Message, Part, Role};
 
-use crate::sent::{RequestSent, SentBlock, SentText, SentTool, Source, ToolText, Version};
+use crate::conversation::sent::{
+    RequestSent, SentBlock, SentText, SentTool, Source, ToolText, Version,
+};
 
 /// The system suffix and the request's end as they were before a
 /// capability edited the request.

@@ -394,7 +394,7 @@ impl Agent {
         // lands on the same "no model configured" a fresh install starts in,
         // not on a handle that fails every turn naming a provider that is gone.
         // A rename whose new name is not configured in `cfg` moved nothing.
-        let renames = &crate::effort::renames_in(&cfg, renames);
+        let renames = &crate::bundle::effort::renames_in(&cfg, renames);
         let removed = |model: &ModelRef| {
             self.bundle.config.providers.contains_key(&model.provider)
                 && !cfg.providers.contains_key(&model.provider)
@@ -409,14 +409,14 @@ impl Agent {
             .map(|model| follow_renames(model, renames))
             .filter(|model| !removed(model))
             .or_else(|| cfg.model.clone());
-        let gone = crate::effort::removed_providers(&self.bundle.config, &cfg, renames);
+        let gone = crate::bundle::effort::removed_providers(&self.bundle.config, &cfg, renames);
         let opts = build_main_agent_options(model, cfg, Some(&self.bundle));
         let result = self
             .rebuild_and_adopt(opts, "failed to apply config change", session_id)
             .await;
         if result.is_ok() {
-            crate::effort::forget_session_reasoning(&self.bundle.session_states(), &gone);
-            crate::effort::move_session_reasoning(&self.bundle.session_states(), renames);
+            crate::bundle::effort::forget_session_reasoning(&self.bundle.session_states(), &gone);
+            crate::bundle::effort::move_session_reasoning(&self.bundle.session_states(), renames);
         }
         result
     }
@@ -606,14 +606,14 @@ impl Agent {
         cfg.model = Some(model.clone());
         // The caller's config is the newest one: a provider it no
         // longer has is gone here as in a reload.
-        let gone = crate::effort::removed_providers(&self.bundle.config, &cfg, &[]);
+        let gone = crate::bundle::effort::removed_providers(&self.bundle.config, &cfg, &[]);
         let opts = build_main_agent_options(Some(model), cfg, Some(&self.bundle));
         let result = self
             .rebuild_and_adopt(opts, "failed to build agent for that model", session_id)
             .await;
         self.emit_after_rebuild(event_tx).await;
         if result.is_ok() {
-            crate::effort::forget_session_reasoning(&self.bundle.session_states(), &gone);
+            crate::bundle::effort::forget_session_reasoning(&self.bundle.session_states(), &gone);
             // The model's discovered/configured window may differ
             // from the previous one. Publish the complete new
             // request breakdown now so the status meter cannot keep
