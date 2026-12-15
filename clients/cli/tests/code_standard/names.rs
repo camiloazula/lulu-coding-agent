@@ -99,16 +99,24 @@ const KEYWORDS: &[&str] = &[
     "where", "while", "yield",
 ];
 
-/// The rows the naming rules find in one file, each `(rule, key, count)`.
-/// `test_file` makes the whole file test code, which the production rules
-/// do not read.
-pub(crate) fn rows(
+/// What the naming rules find in one file.
+pub(crate) struct NameReport {
+    /// Its rows, each `(rule, key, count)`.
+    pub(crate) rows: Vec<(String, String, usize)>,
+    /// The structs, enums, unions, traits and type aliases its production
+    /// code declares, for the glossary's `glossary-type`.
+    pub(crate) types: Vec<String>,
+}
+
+/// What the naming rules find in one file. `test_file` makes the whole file
+/// test code, which the production rules do not read.
+pub(crate) fn report(
     path: &str,
     syntax: &syn::File,
     stream: &TokenStream,
     comments: &[String],
     test_file: bool,
-) -> Vec<(String, String, usize)> {
+) -> NameReport {
     let in_test = test_file || is_cfg_test(&syntax.attrs);
     let children = if in_test {
         Vec::new()
@@ -153,7 +161,10 @@ pub(crate) fn rows(
             1,
         );
     }
-    rows
+    NameReport {
+        rows,
+        types: walk.types,
+    }
 }
 
 /// The name of the module a file holds: its stem, or its folder's name for a
@@ -177,6 +188,8 @@ struct Walk {
     /// Parameters of a type of [`PARAM_WORDS`] not named its word, tests
     /// included.
     misnamed_params: usize,
+    /// The types production code declares.
+    types: Vec<String>,
     /// The file's type aliases of a type of [`PARAM_WORDS`], with its word:
     /// `type Cfg = Config` makes a `Cfg` parameter a `cfg`.
     aliases: Vec<(String, &'static str)>,
@@ -198,6 +211,9 @@ impl<'ast> Visit<'ast> for Walk {
         self.within(item_attributes(item), |walk| {
             if !walk.in_test && vague_item(item) {
                 walk.vague += 1;
+            }
+            if let Some(name) = declared_type(item).filter(|_| !walk.in_test) {
+                walk.types.push(name.to_string());
             }
             visit::visit_item(walk, item);
         });
@@ -278,19 +294,24 @@ fn item_attributes(item: &Item) -> &[Attribute] {
 /// inline module named in [`VAGUE_MODULES`]; a function is read by its
 /// signature.
 fn vague_item(item: &Item) -> bool {
-    let type_name = match item {
-        Item::Struct(item) => &item.ident,
-        Item::Enum(item) => &item.ident,
-        Item::Union(item) => &item.ident,
-        Item::Trait(item) => &item.ident,
-        Item::Type(item) => &item.ident,
-        Item::Mod(item) => {
-            return item.content.is_some()
-                && VAGUE_MODULES.contains(&item.ident.to_string().as_str());
-        }
-        _ => return false,
-    };
-    vague_type(&type_name.to_string())
+    if let Item::Mod(module) = item {
+        return module.content.is_some()
+            && VAGUE_MODULES.contains(&module.ident.to_string().as_str());
+    }
+    declared_type(item).is_some_and(|name| vague_type(&name.to_string()))
+}
+
+/// The name of the type `item` declares: a struct, enum, union, trait or
+/// type alias.
+fn declared_type(item: &Item) -> Option<&syn::Ident> {
+    match item {
+        Item::Struct(item) => Some(&item.ident),
+        Item::Enum(item) => Some(&item.ident),
+        Item::Union(item) => Some(&item.ident),
+        Item::Trait(item) => Some(&item.ident),
+        Item::Type(item) => Some(&item.ident),
+        _ => None,
+    }
 }
 
 /// `Base`, or a name whose last word (from its last capital) is one of

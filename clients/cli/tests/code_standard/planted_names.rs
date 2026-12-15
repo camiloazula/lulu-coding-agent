@@ -1,8 +1,12 @@
 //! One planted case per clause of each naming rule: each checker finds it,
 //! and passes over a near miss.
 
+use std::collections::BTreeSet;
+
+use super::glossary;
 use super::modules::comments;
 use super::planted::{found, one};
+use super::ratchet::Rows;
 
 /// `count` lines `mod m<i>;`, from `m0`.
 fn modules(count: usize) -> String {
@@ -177,4 +181,93 @@ fn a_comment_the_scan_cannot_close_fails_it() {
         comments("fn f() {}\n/* open"),
         Err("line 2: a comment or a string left open".to_string())
     );
+}
+
+/// A glossary of two entries: `run` cites a type, a variant and a field
+/// three ways, and has two collisions; `turn` cites a folder.
+const PLANTED_GLOSSARY: &str = "# Glossary\n\nWhat each word means.\n\n\
+    **run**: one pass: `Runner` (`p/src/run.rs`) and `RunEnd::Done`\n(`p/src/end.rs`), its \
+    `p/src/run.rs`.\nAlso used for: a process, `Run` (`q/src/jobs.rs`); a finished `!cmd`\n\
+    (`p/src/shell.rs`, `Run::code`); a run of reads (`steps::fold_runs`, `p/src/steps.rs`).\n\n\
+    **turn**: a message and what follows (`p/src/turn/`).\n";
+
+/// The names each planted file declares; `p/src/gone.rs` cannot be read.
+fn planted_declared(path: &str) -> Result<BTreeSet<String>, String> {
+    let text = match path {
+        "p/src/run.rs" => "pub struct Runner;",
+        "p/src/end.rs" => "pub enum RunEnd { Done }",
+        "q/src/jobs.rs" => "pub struct Run;",
+        "p/src/shell.rs" => "pub struct Run { code: u8 }",
+        "p/src/steps.rs" => "macro_rules! fold_runs { () => {} }",
+        _ => return Err("not found".to_string()),
+    };
+    Ok(glossary::declared_names(
+        &syn::parse_file(text).expect("a planted file"),
+    ))
+}
+
+#[test]
+fn the_glossary_is_read_and_what_it_states_is_checked() {
+    let entries = glossary::parse(PLANTED_GLOSSARY).expect("the planted glossary");
+    let words: Vec<&str> = entries.iter().map(|entry| entry.word.as_str()).collect();
+    assert_eq!(words, ["run", "turn"]);
+    assert_eq!(entries[0].collisions, 3);
+    assert_eq!(
+        entries[0].cites,
+        ["p/src/run.rs", "p/src/end.rs", "p/src/run.rs"]
+    );
+    let pair = |item: &str, path: &str| (item.to_string(), path.to_string());
+    assert_eq!(
+        entries[0].items,
+        [
+            pair("Runner", "p/src/run.rs"),
+            pair("RunEnd::Done", "p/src/end.rs"),
+            pair("Run", "q/src/jobs.rs"),
+            pair("Run::code", "p/src/shell.rs"),
+            pair("steps::fold_runs", "p/src/steps.rs"),
+        ]
+    );
+    let exists = |path: &str| path != "p/src/turn/";
+    let faults = glossary::faults(&entries, &exists, &planted_declared);
+    assert_eq!(faults, ["**turn** cites `p/src/turn/`, which is not there"]);
+    // An item its file does not declare, a file that cannot be read, a
+    // meaning with no path, and headwords out of order are each a fault.
+    let wrong = "**turn**: a message: `Turn` (`p/src/run.rs`), `Gone` (`p/src/gone.rs`).\n\n\
+                 **run**: one pass of the loop.\n";
+    let entries = glossary::parse(wrong).expect("the planted glossary");
+    assert_eq!(
+        glossary::faults(&entries, &|_| true, &planted_declared),
+        [
+            "**run** is after **turn**: the headwords are in alphabetical order",
+            "**turn** cites `Turn` in `p/src/run.rs`, which does not declare `Turn`",
+            "**turn** cites `p/src/gone.rs`: not found",
+            "**run** cites no path for its meaning",
+        ]
+    );
+    // What is not an entry, after the first one, cannot be read.
+    assert!(glossary::parse("**run**: a pass (`p/src/run.rs`).\n\nA stray line.\n").is_err());
+    assert!(glossary::parse("**run**: a `pass (`p/src/run.rs`).\n").is_err());
+    // A page with no entry is not a glossary.
+    assert!(glossary::parse("# Glossary\n\nWhat each word means.\n").is_err());
+}
+
+#[test]
+fn counts_collisions_and_types_named_a_headword_outside_its_files() {
+    let entries = glossary::parse(PLANTED_GLOSSARY).expect("the planted glossary");
+    let types = [
+        ("p/src/run.rs", "Run"),
+        ("q/src/jobs.rs", "Run"),
+        ("p/src/shell.rs", "Run"),
+        ("p/src/turn/mod.rs", "Turn"),
+        ("p/src/other.rs", "Running"),
+    ]
+    .map(|(path, name)| (path.to_string(), name.to_string()));
+    let rows = glossary::rows(&entries, &types);
+    let expected = [
+        (("glossary-type", "Run"), 2),
+        (("glossary-type", "Turn"), 1),
+        (("word-collision", "run"), 3),
+    ]
+    .map(|((rule, key), count)| ((rule.to_string(), key.to_string()), count));
+    assert_eq!(rows, Rows::from(expected));
 }
