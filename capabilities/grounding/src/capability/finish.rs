@@ -13,7 +13,7 @@ use crate::claims_pass::{self, PassInput};
 use crate::feedback::{self, one_bounce};
 use crate::ledger::reads::ShellView;
 use crate::ledger::{Ledger, Observation, SearchHits};
-use crate::read_claims::{partial_read_feedback, partial_read_stands};
+use crate::rules::partial_read::{partial_read_feedback, partial_read_stands};
 use crate::rules::unread_spill::{unread_spill_feedback, TurnEvidence};
 use crate::rules::{self, missing_file::missing_file_feedback};
 

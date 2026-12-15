@@ -2,7 +2,7 @@
 //! wrote ([`super::prose`]) against the tool calls on record.
 //!
 //! - R13 in prose: a file that says every file was read, or a file read in
-//!   full, when the reads cover part of it ([`super::read_claims`]).
+//!   full, when the reads cover part of it ([`super::rules::partial_read`]).
 //! - R10, the cut: none, or only in tests, for a name a search looked for
 //!   and cut short with `| head` ([`super::cut_claims`]).
 //! - R14: a citation of lines the tools never showed, or of a file that is
@@ -27,7 +27,8 @@ use super::cut_claims::claims_only_in_tests;
 use super::feedback::discloses_cut;
 use super::ledger::reads::ReadSpan;
 use super::prose::{added_lines, current, Before};
-use super::read_claims::{claim, discloses_part, facts, sentences};
+use super::read_claims::sentences;
+use super::rules::partial_read::{claim, discloses_part, facts};
 use super::shell_search::names_pattern;
 use super::shown::Shown;
 

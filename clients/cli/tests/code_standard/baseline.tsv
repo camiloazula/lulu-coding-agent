@@ -183,9 +183,10 @@ expect-min_ident_chars	capabilities/grounding/src/install.rs	4
 expect-min_ident_chars	capabilities/grounding/src/ledger.rs	3
 expect-min_ident_chars	capabilities/grounding/src/ledger/reads.rs	1
 expect-min_ident_chars	capabilities/grounding/src/private_registry.rs	1
-expect-min_ident_chars	capabilities/grounding/src/read_claims.rs	6
+expect-min_ident_chars	capabilities/grounding/src/read_claims.rs	5
 expect-min_ident_chars	capabilities/grounding/src/result_parse.rs	2
 expect-min_ident_chars	capabilities/grounding/src/rules/missing_file.rs	7
+expect-min_ident_chars	capabilities/grounding/src/rules/partial_read.rs	1
 expect-min_ident_chars	capabilities/grounding/src/rules/unread_spill.rs	3
 expect-min_ident_chars	capabilities/grounding/src/shell_search.rs	6
 expect-min_ident_chars	capabilities/grounding/src/shown.rs	1
@@ -936,7 +937,6 @@ glossary-type	View	3
 inner-allow	clients/app/src/main.rs	1
 inner-allow	clients/app/tests/screenshots.rs	1
 inner-allow	clients/cli/tests/common/mod.rs	1
-long-file	capabilities/grounding/src/read_claims.rs	1
 long-file	capabilities/io/src/changes.rs	1
 long-file	capabilities/io/src/sandbox.rs	1
 long-file	capabilities/io/src/state.rs	1
@@ -1317,11 +1317,11 @@ rule-number	capabilities/grounding/src/ledger/reads.rs	10
 rule-number	capabilities/grounding/src/ledger/runs.rs	1
 rule-number	capabilities/grounding/src/lib.rs	17
 rule-number	capabilities/grounding/src/private_registry.rs	1
-rule-number	capabilities/grounding/src/read_claims.rs	1
 rule-number	capabilities/grounding/src/registry.rs	2
 rule-number	capabilities/grounding/src/result_parse.rs	3
 rule-number	capabilities/grounding/src/rules.rs	3
 rule-number	capabilities/grounding/src/rules/missing_file.rs	3
+rule-number	capabilities/grounding/src/rules/partial_read.rs	1
 rule-number	capabilities/grounding/src/rules/unread_spill.rs	7
 rule-number	capabilities/grounding/src/shell_search.rs	2
 rule-number	capabilities/grounding/src/shown.rs	2

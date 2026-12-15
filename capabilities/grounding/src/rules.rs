@@ -3,6 +3,7 @@
 //! appear nowhere in the code.
 
 pub(crate) mod missing_file;
+pub(crate) mod partial_read;
 pub(crate) mod unread_spill;
 
 use capabilities_core::{history::shown_command, CapabilityContext};
