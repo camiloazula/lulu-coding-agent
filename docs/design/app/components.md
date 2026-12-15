@@ -840,7 +840,7 @@ The question card, the buttons after a problem, the shell card and the aside
 card, and how they are built:
 
 - **The SDK holds what they are; the window holds how they look.** The
-  question (`agent::question`: the choices, `Choice::SAFE`, the title, the
+  question (`agent::question`: the choices, `ApprovalChoice::SAFE`, the title, the
   mode's reason, the preview, what a deny settles), the `!cmd` runs
   (`agent::shell`: finished, saved, skipped, the parts that go with a
   message, the card's tail), the aside (`agent::commands::aside::Asides`), the order of

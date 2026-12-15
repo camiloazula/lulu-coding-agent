@@ -15,9 +15,7 @@ use agent::config::schema::ProviderConfig;
 use agent::config::{BackendProtocol, ProviderName};
 use agent::config_writer::ConfigWriter;
 use agent::provider_form::FormSubject;
-use agent::provider_ops::connection_test::{
-    ConnectionTestStanding, Test, TestVerdict, TIMEOUT, WIDEST,
-};
+use agent::provider_ops::connection_test::{Test, TestStanding, TestVerdict, TIMEOUT, WIDEST};
 use agent::providers::ProbeError;
 use std::sync::Mutex;
 
@@ -224,14 +222,11 @@ impl Harness {
     async fn answered(&mut self) -> Row {
         assert_ne!(
             self.form.model.test.standing(),
-            ConnectionTestStanding::Idle,
+            TestStanding::Idle,
             "a test was started"
         );
         until("the test's answer", || {
-            matches!(
-                self.form.model.test.standing(),
-                ConnectionTestStanding::Answered(_)
-            )
+            matches!(self.form.model.test.standing(), TestStanding::Answered(_))
         })
         .await;
         self.form.refresh(&self.cfg);
@@ -502,10 +497,7 @@ async fn a_form_with_nowhere_to_ask_says_what_is_missing() {
         PanelAction::Message(words) => assert!(words.contains("base URL"), "{words}"),
         other => panic!("{other:?}"),
     }
-    assert_eq!(
-        harness.form.model.test.standing(),
-        ConnectionTestStanding::Idle
-    );
+    assert_eq!(harness.form.model.test.standing(), TestStanding::Idle);
 }
 
 #[tokio::test]

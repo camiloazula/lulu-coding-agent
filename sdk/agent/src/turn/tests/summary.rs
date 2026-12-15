@@ -3,7 +3,7 @@
 //! nodes.
 
 use super::support::{ask_bash, request_end, request_start, start_bash, stopped, Held};
-use crate::turn::trace::{TurnOutcome, TurnStanding, TurnSummary};
+use crate::turn::trace::{TurnStanding, TurnStatus, TurnSummary};
 use crate::{AgentErrorSource, AgentEvent, IncompleteReason, TurnIncomplete};
 
 fn idle() -> AgentEvent {
@@ -32,7 +32,7 @@ fn a_turn_runs_then_ends_with_its_time_and_tokens() {
     let running = summary(&held, 0);
     assert_eq!(running.n, 1);
     assert_eq!(running.standing, TurnStanding::Running);
-    assert_eq!(running.outcome, TurnOutcome::Running);
+    assert_eq!(running.outcome, TurnStatus::Running);
     assert!(!running.ended());
     assert_eq!(running.title, "Turn 1 · running · 1.2k → 40");
     assert_eq!(running.message, "explain the reducer", "its first line");
@@ -83,7 +83,7 @@ fn a_failed_or_unfinished_turn_stands_apart_and_a_stopped_one_does_not() {
         source: AgentErrorSource::Run,
         message: "the model went away".to_string(),
     });
-    assert_eq!(failed.outcome, TurnOutcome::Failed);
+    assert_eq!(failed.outcome, TurnStatus::Failed);
     assert_eq!(failed.standing, TurnStanding::Failed);
     let unfinished = ended(AgentEvent::TurnIncomplete {
         ending: TurnIncomplete {
@@ -92,13 +92,13 @@ fn a_failed_or_unfinished_turn_stands_apart_and_a_stopped_one_does_not() {
             recovery_spent: false,
         },
     });
-    assert_eq!(unfinished.outcome, TurnOutcome::Incomplete);
+    assert_eq!(unfinished.outcome, TurnStatus::Incomplete);
     assert_eq!(unfinished.standing, TurnStanding::Failed);
     assert_eq!(TurnStanding::Failed.words(), "failed");
     assert_eq!(TurnStanding::Running.words(), "running");
     assert_eq!(TurnStanding::Quiet.words(), "", "a quiet turn says nothing");
     let stopped = ended(stopped());
-    assert_eq!(stopped.outcome, TurnOutcome::Cancelled);
+    assert_eq!(stopped.outcome, TurnStatus::Cancelled);
     assert_eq!(stopped.standing, TurnStanding::Quiet);
 
     let mut held = Held::new();

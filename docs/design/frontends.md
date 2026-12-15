@@ -382,7 +382,7 @@ from a string:
 | `Nudge` | `Nudged` (a guard's own message to the model, by its `NudgeKind`) | `Lulu asked again` and why: `Announced an action, made no call`; what lulu sent, as the model was sent it |
 | `Setting` | `ModelChanged`, `ToolsChanged`, `SessionSettingChanged`, `SessionSettingKept` | `Model changed`, `Mode changed`, `Tool removed`, `Tools added`, `Mode kept`; was and is |
 | `Unplaced` | what the reducer could not place, counted by kind | `2 events could not be placed`, the kinds on its page |
-| `End` | the turn's last block: `Block::Stats`, `Block::Cancelled`, `Block::Incomplete`, `Block::Failed`, `Block::AgentGone` | How the turn ended (`TurnOutcome`) |
+| `End` | the turn's last block: `Block::Stats`, `Block::Cancelled`, `Block::Incomplete`, `Block::Failed`, `Block::AgentGone` | How the turn ended (`TurnStatus`) |
 
 What the trace holds that the transcript alone does not:
 

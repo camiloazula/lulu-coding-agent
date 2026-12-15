@@ -10,7 +10,7 @@ use agent::capability_rows::{
     toggle_slot, web_search_members, web_search_note, CapabilityNode, CapabilityRow, GroupState,
     SettingChange, SettingFieldKind,
 };
-use agent::mcp_config::{self, ServerField, ServerFormKind, ServerState, TestStanding};
+use agent::mcp_config::{self, ServerField, ServerFormKind, ServerState, ServerTestStanding};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     div, px, AnyElement, Context, ElementId, InteractiveElement as _, IntoElement as _,
@@ -32,7 +32,7 @@ pub(super) struct State {
     /// Delete was pressed on that server and is waiting to be confirmed.
     pub(super) asking_delete: bool,
     /// Where the open server's own test stands.
-    pub(super) test: TestStanding,
+    pub(super) test: ServerTestStanding,
     /// The open server's raw error is shown under its status.
     pub(super) raw_open: bool,
     /// The capability whose settings are shown under its row.
@@ -150,7 +150,7 @@ impl SettingsSheet {
             return;
         };
         // What was tested is not what is saved now.
-        self.integrations.test = TestStanding::Idle;
+        self.integrations.test = ServerTestStanding::Idle;
         self.integrations.raw_open = false;
         let saver = self.backend.saver.clone();
         let work = self.backend.bridge.run(async move {
@@ -604,7 +604,7 @@ impl SettingsSheet {
     pub(super) fn open_mcp(&mut self, id: String, cx: &mut Context<Self>) {
         self.integrations.server = Some(id);
         self.integrations.asking_delete = false;
-        self.integrations.test = TestStanding::Idle;
+        self.integrations.test = ServerTestStanding::Idle;
         self.integrations.raw_open = false;
         self.resync_fields("i.mcp");
         cx.notify();
@@ -617,7 +617,7 @@ impl SettingsSheet {
         let Some(id) = self.integrations.server.clone() else {
             return;
         };
-        if self.integrations.test == TestStanding::Testing {
+        if self.integrations.test == ServerTestStanding::Testing {
             return;
         }
         let Some(integ) = self.backend.integrations.clone() else {
@@ -630,26 +630,26 @@ impl SettingsSheet {
             .backend
             .bridge
             .run(async move { integ.mcp.test_server(&config, &target).await });
-        self.integrations.test = TestStanding::Testing;
+        self.integrations.test = ServerTestStanding::Testing;
         cx.spawn(async move |this, cx| {
             let outcome = work.await;
             let _ = this.update(cx, |settings, cx| {
                 // The window moved to another server, or the server was
                 // changed, while it ran: the answer is of what is gone.
                 if settings.integrations.server.as_deref() != Some(id.as_str())
-                    || settings.integrations.test != TestStanding::Testing
+                    || settings.integrations.test != ServerTestStanding::Testing
                 {
                     return;
                 }
                 let standing = match outcome {
-                    Ok(Ok(report)) => TestStanding::Passed(mcp_config::test_passed(
+                    Ok(Ok(report)) => ServerTestStanding::Passed(mcp_config::test_passed(
                         report.tools,
                         report.implementation.as_deref(),
                     )),
-                    Ok(Err(why)) => TestStanding::Failed(why),
-                    Err(failed) => TestStanding::Failed(failed.to_string()),
+                    Ok(Err(why)) => ServerTestStanding::Failed(why),
+                    Err(failed) => ServerTestStanding::Failed(failed.to_string()),
                 };
-                if was_failing && matches!(standing, TestStanding::Passed(_)) {
+                if was_failing && matches!(standing, ServerTestStanding::Passed(_)) {
                     let words = mcp_config::reloaded_notice(mcp_config::server_count(
                         &settings.backend.saver.global(),
                     ));
@@ -988,7 +988,7 @@ impl SettingsSheet {
     ) -> AnyElement {
         let test = &self.integrations.test;
         let raw = match test {
-            TestStanding::Failed(why) => Some(why.as_str()),
+            ServerTestStanding::Failed(why) => Some(why.as_str()),
             _ => state.raw_error(),
         };
         let (word, colour) = match (raw, state.state) {
@@ -996,7 +996,7 @@ impl SettingsSheet {
             (None, "connected") => (state.status_word(), t.ok),
             (None, _) => (state.status_word(), t.hint),
         };
-        let testing = *test == TestStanding::Testing;
+        let testing = *test == ServerTestStanding::Testing;
         let open = self.integrations.raw_open && raw.is_some();
         let status: AnyElement = if raw.is_some() {
             kit::problem_pill(
@@ -1025,10 +1025,10 @@ impl SettingsSheet {
                 .into_any_element()
         };
         let answer = match test {
-            TestStanding::Idle => None,
-            TestStanding::Testing => Some((Tone::Hint, mcp_config::TESTING.to_string())),
-            TestStanding::Passed(words) => Some((Tone::Ok, words.clone())),
-            TestStanding::Failed(_) => Some((Tone::Err, mcp_config::TEST_FAILED.to_string())),
+            ServerTestStanding::Idle => None,
+            ServerTestStanding::Testing => Some((Tone::Hint, mcp_config::TESTING.to_string())),
+            ServerTestStanding::Passed(words) => Some((Tone::Ok, words.clone())),
+            ServerTestStanding::Failed(_) => Some((Tone::Err, mcp_config::TEST_FAILED.to_string())),
         };
         v_flex()
             .id("mcp-status-row")

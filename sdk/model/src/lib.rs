@@ -26,7 +26,7 @@ pub use approval::{
     ApprovalDecision, ApprovalProvider, CallDecision, DeferredCall, ResumeDecision, RiskFinding,
 };
 // The name `ResumeDecision` had before, kept for one release.
-#[expect(deprecated, reason = "the old name stay exported for one release")]
+#[expect(deprecated, reason = "the old name stays exported for one release")]
 pub use approval::Decision;
 pub use engine::{Engine, EngineChoice, EngineParseError};
 pub use engine_profile::{

@@ -25,7 +25,7 @@ fn rows(first: u64, fan: usize) -> TraceTurn {
     }
     nodes.push(node(
         first + 30,
-        NodeKind::End(TurnOutcome::Done),
+        NodeKind::End(TurnStatus::Done),
         4,
         Lane::Spine,
     ));

@@ -915,7 +915,7 @@ foreign-impl	sdk/agent::StreamFilter	1
 foreign-impl	sdk/agent::Trace	1
 foreign-impl	sdk/agent::TraceTurn	3
 foreign-impl	sdk/agent::Transcript	9
-foreign-impl	sdk/agent::TurnOutcome	1
+foreign-impl	sdk/agent::TurnStatus	1
 foreign-impl	sdk/config::Config	5
 foreign-impl	sdk/sessions::SessionStore	1
 glossary-type	Backend	2
@@ -1845,7 +1845,6 @@ ticket-number	clients/app/tests/screenshots.rs	2
 ticket-number	clients/app/tests/screenshots/boards.rs	3
 ticket-number	clients/cli/src/app/mod.rs	1
 ticket-number	clients/cli/src/app/state.rs	1
-ticket-number	clients/cli/src/app/state/tests.rs	1
 ticket-number	clients/cli/src/events/agent_events/tests/live.rs	1
 ticket-number	clients/cli/src/events/config_reload/tests.rs	1
 ticket-number	clients/cli/src/events/pending_reply/tests/pending_load.rs	1

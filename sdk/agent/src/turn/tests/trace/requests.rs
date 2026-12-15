@@ -24,7 +24,7 @@ fn a_plain_answer_is_your_message_a_request_and_the_end() {
         "it ended: the clock reads no further"
     );
     assert_eq!((turn.tokens_in, turn.tokens_out), (1_200, 40));
-    assert_eq!(turn.outcome, TurnOutcome::Done);
+    assert_eq!(turn.outcome, TurnStatus::Done);
     assert!(!turn.saved);
 
     let you = you(turn);
@@ -64,7 +64,7 @@ fn a_plain_answer_is_your_message_a_request_and_the_end() {
     assert_eq!(text.step, None, "text is no step of the detail view");
 
     let end = end(turn);
-    assert!(matches!(end.kind, NodeKind::End(TurnOutcome::Done)));
+    assert!(matches!(end.kind, NodeKind::End(TurnStatus::Done)));
     assert_eq!(end.cell, spine(3));
     assert_eq!(end.began_ms, 1_000);
     assert_eq!(end.label, "1s · 1.2k in · 40 out");
@@ -196,7 +196,7 @@ fn a_fan_of_three_calls_shares_a_row_and_joins_the_next_request() {
 
     let trace = held.trace(1_800);
     let turn = &trace.turns[0];
-    assert_eq!(turn.outcome, TurnOutcome::Running);
+    assert_eq!(turn.outcome, TurnStatus::Running);
     let (first, second) = (request(turn, 1), request(turn, 2));
     let calls: Vec<&TraceNode> = ["a", "b", "c"].iter().map(|id| call(turn, id)).collect();
     for (at, node) in calls.iter().enumerate() {
@@ -354,7 +354,7 @@ fn the_questions_answer_ends_the_wait() {
     let wait = only(turn, |node| matches!(node.kind, NodeKind::Waiting { .. }));
     assert_eq!(wait.status, NodeStatus::Denied);
     assert_eq!(call(turn, "c1").status, NodeStatus::Denied);
-    assert_eq!(turn.outcome, TurnOutcome::Cancelled);
+    assert_eq!(turn.outcome, TurnStatus::Cancelled);
 }
 
 /// A turn you stop ends there: the request it stopped and the call still
@@ -371,13 +371,13 @@ fn a_cancelled_turn_stops_what_ran() {
 
     let trace = held.trace(9_000);
     let turn = &trace.turns[0];
-    assert_eq!(turn.outcome, TurnOutcome::Cancelled);
+    assert_eq!(turn.outcome, TurnStatus::Cancelled);
     assert_eq!(turn.elapsed_ms, 2_000);
     let read = call(turn, "c1");
     assert_eq!(read.status, NodeStatus::Stopped);
     assert_eq!(read.elapsed_ms, 1_000);
     let end = end(turn);
-    assert!(matches!(end.kind, NodeKind::End(TurnOutcome::Cancelled)));
+    assert!(matches!(end.kind, NodeKind::End(TurnStatus::Cancelled)));
     assert_eq!(end.status, NodeStatus::Stopped);
     assert_eq!(end.label, crate::present::STOPPED_BY_YOU);
     assert!(turn
@@ -427,7 +427,7 @@ fn a_running_turn_is_timed_to_now() {
 
     let trace = held.trace(700);
     let turn = &trace.turns[0];
-    assert_eq!(turn.outcome, TurnOutcome::Running);
+    assert_eq!(turn.outcome, TurnStatus::Running);
     assert_eq!(turn.elapsed_ms, 700);
     assert!(!turn
         .nodes
@@ -462,7 +462,7 @@ fn a_saved_turn_is_two_nodes() {
         panic!("one turn: {trace:#?}");
     };
     assert!(turn.saved);
-    assert_eq!(turn.outcome, TurnOutcome::Done);
+    assert_eq!(turn.outcome, TurnStatus::Done);
     assert_eq!(turn.elapsed_ms, 0);
     let [message, answer] = turn.nodes.as_slice() else {
         panic!("two nodes: {:#?}", turn.nodes);

@@ -16,7 +16,7 @@ use super::caption::{
     asked_facts, broke_facts, cache_read, request_tokens, tokens, unplaced, waiting, Caption, Fact,
     FactTone, Share, CAPTION_FACTS,
 };
-use super::{NodeId, NodeKind, NodeStatus, StepRef, TraceNode, TraceTurn, Track, TurnOutcome};
+use super::{NodeId, NodeKind, NodeStatus, StepRef, TraceNode, TraceTurn, Track, TurnStatus};
 use crate::turn::{detail, Block, Transcript};
 use crate::{present, RequestEnding};
 
@@ -45,7 +45,7 @@ impl NodeStatus {
     }
 }
 
-impl TurnOutcome {
+impl TurnStatus {
     /// How the turn ended, as a fact says it.
     #[must_use]
     pub const fn fact(self) -> &'static str {
@@ -121,7 +121,7 @@ impl TraceTurn {
     }
 
     fn running(&self) -> bool {
-        self.outcome == TurnOutcome::Running
+        self.outcome == TurnStatus::Running
     }
 
     /// The calls a request's reply made (`n`), in their order.

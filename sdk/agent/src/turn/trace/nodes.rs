@@ -6,7 +6,7 @@ use super::layout::{Clock, Layout};
 use super::record::{self, AsideKind, CallLog, PartKind, Placed, TraceLog};
 use super::{
     first_line_of, is_own_card, steps, Asked, Block, CallRef, Lane, NodeCell, NodeId, NodeKind,
-    NodeStatus, RequestFacts, StepRef, ToolFacts, TraceNode, TraceTurn, TurnOutcome, TurnView,
+    NodeStatus, RequestFacts, StepRef, ToolFacts, TraceNode, TraceTurn, TurnStatus, TurnView,
     Unplaced,
 };
 use crate::turn::detail;
@@ -417,7 +417,7 @@ pub(super) fn live(
             .map(|part| clock.took(part.began, part.ended))
             .sum();
         let text = first_line_of(&request.head);
-        let answer = built.outcome == TurnOutcome::Done
+        let answer = built.outcome == TurnStatus::Done
             && Some(request.id) == last
             && calls.is_empty()
             && request.drafted.is_none()
@@ -427,7 +427,7 @@ pub(super) fn live(
             (Some(RequestEnding::Failed), _, _) => NodeStatus::Failed,
             (Some(RequestEnding::Stopped), _, _) => NodeStatus::Stopped,
             (None, None, _) => NodeStatus::Running,
-            (None, Some(_), TurnOutcome::Cancelled) => NodeStatus::Stopped,
+            (None, Some(_), TurnStatus::Cancelled) => NodeStatus::Stopped,
             (None, Some(_), _) => NodeStatus::Failed,
         };
         // What it was sent, where that changed, just before it: found by the
@@ -608,7 +608,7 @@ pub(super) fn live(
         });
     }
     layout.nodes.extend(asides);
-    if built.outcome != TurnOutcome::Running {
+    if built.outcome != TurnStatus::Running {
         let label = view.problem.map_or_else(
             || {
                 present::footer(
@@ -622,8 +622,8 @@ pub(super) fn live(
         layout.spine(TraceNode {
             began_ms: built.elapsed_ms,
             status: match built.outcome {
-                TurnOutcome::Done => NodeStatus::Done,
-                TurnOutcome::Cancelled => NodeStatus::Stopped,
+                TurnStatus::Done => NodeStatus::Done,
+                TurnStatus::Cancelled => NodeStatus::Stopped,
                 _ => NodeStatus::Failed,
             },
             ..plain(log.end, NodeKind::End(built.outcome), label)

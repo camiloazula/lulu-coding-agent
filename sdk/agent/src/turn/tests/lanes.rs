@@ -246,7 +246,7 @@ fn a_bar_lies_at_its_share_of_the_clock() {
         tokens_in: 0,
         tokens_out: 0,
         unreported: 0,
-        outcome: crate::turn::trace::TurnOutcome::Done,
+        outcome: crate::turn::trace::TurnStatus::Done,
         saved: false,
         nodes: Vec::new(),
         edges: Vec::new(),

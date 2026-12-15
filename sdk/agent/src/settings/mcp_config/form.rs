@@ -66,7 +66,7 @@ pub const TEST_FAILED: &str = "Test failed.";
 
 /// Where a server's test stands.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub enum TestStanding {
+pub enum ServerTestStanding {
     /// No test was started, or it was forgotten.
     #[default]
     Idle,

@@ -98,6 +98,7 @@
 // (`agent::capabilities_core`), model listing and effort levels
 // (`agent::providers`), and logging and tracing (`agent::telemetry`).
 pub use capabilities_core;
+pub use capabilities_core::held;
 pub use config;
 pub use config::credentials;
 pub use model;
@@ -107,13 +108,12 @@ pub mod bundle;
 pub mod commands;
 pub mod conversation;
 pub mod input;
-pub mod settings;
-pub use capabilities_core::held;
 pub mod op_loop;
 pub mod panics;
 pub mod present;
 pub mod run;
 pub mod sessions;
+pub mod settings;
 pub mod turn;
 #[cfg(test)]
 mod window_plan_tests;
@@ -137,10 +137,15 @@ pub use settings::{
 pub use bundle::agent_builder::AgentBuilder;
 // `agent_builder` by the name it had before, kept for one release.
 pub use bundle::agent_builder as builder;
+// `run` and `op_loop` by the names they had before, kept for one release.
 pub use bundle::{
     build_bundle, detect_model_engine, preload_model_metadata, read_model_engine_limits,
     AgentBundle, BundleBuildError, BundleOptions, RereadWhy, RevertError, ShellError,
 };
+#[doc(hidden)]
+pub use op_loop as session;
+#[doc(hidden)]
+pub use run as runtime;
 
 // What the builder takes, so an agent described in code needs no other
 // crate: the configuration, the storage directories, a provider's settings,
