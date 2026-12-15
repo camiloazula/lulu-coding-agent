@@ -6,6 +6,8 @@
 //! each type that implements `Capability` names in its `fn hooks` (as
 //! `<field>: Some(self)`) exactly the hook traits it implements anywhere in
 //! the package, its tests included, so no hook is written and never asked.
+//! A tool's arguments live with the tools: a `#[derive(ToolArgs)]` is in
+//! `src/tools/` or `src/tools.rs`.
 //!
 //! The scans read tokens, not syntax: comments and literals are blanked
 //! first, and a type is known by the last segment of its path, so two types
@@ -58,6 +60,7 @@ fn capability_crate_violations(workspace: &Workspace) -> Vec<String> {
         violations.extend(impl_violations(workspace, package));
         violations.extend(lib_violations(package, &dir.join("src/lib.rs")));
         violations.extend(hook_violations(package, &dir));
+        violations.extend(args_violations(package, &dir));
     }
     violations
 }
@@ -305,6 +308,52 @@ fn trait_of(field: &str) -> &'static str {
         .iter()
         .find(|(_, name)| *name == field)
         .map_or("?", |(trait_name, _)| trait_name)
+}
+
+// ---------------------------------------------------------------------------
+// A tool's arguments, in `src/tools/` or `src/tools.rs`.
+// ---------------------------------------------------------------------------
+
+/// Each `#[derive(.., ToolArgs, ..)]` of the package in `dir` outside its
+/// `src/tools/` folder and its `src/tools.rs`.
+fn args_violations(package: &Package, dir: &Path) -> Vec<String> {
+    let mut violations = Vec::new();
+    for file in rust_files(dir) {
+        let relative = file
+            .strip_prefix(dir)
+            .unwrap_or(&file)
+            .to_string_lossy()
+            .replace('\\', "/");
+        if relative == "src/tools.rs" || relative.starts_with("src/tools/") {
+            continue;
+        }
+        let source = fs::read_to_string(&file)
+            .unwrap_or_else(|error| panic!("read {}: {error}", file.display()));
+        let code = blank_comments_and_literals(&source);
+        for at in word_offsets(&code, b"ToolArgs") {
+            if in_derive(&code, at) {
+                let line = source[..at].matches('\n').count() + 1;
+                violations.push(format!(
+                    "`{}` (capabilities/): `#[derive(ToolArgs)]` at {relative}:{line}: a tool's \
+                     arguments live in `src/tools/` or `src/tools.rs`",
+                    package.name
+                ));
+            }
+        }
+    }
+    violations
+}
+
+/// Whether the word at `at` stands in a `#[derive(..)]`: the last `[`
+/// before it opens an attribute that says `derive` and has not closed.
+fn in_derive(code: &[u8], at: usize) -> bool {
+    code[..at]
+        .iter()
+        .rposition(|&byte| byte == b'[')
+        .is_some_and(|open| {
+            let inside = &code[open..at];
+            !inside.contains(&b']') && !word_offsets(inside, b"derive").is_empty()
+        })
 }
 
 /// Every `.rs` file under `dir`, build output left out.
@@ -601,6 +650,37 @@ fn a_hook_trait_a_capability_does_not_name_fails() {
             "`capability-unnamed` (capabilities/): `Feature` implements `RequestHooks` at \
              src/capability.rs:8, and its `fn hooks` does not name `request: Some(self)`: a \
              hook a capability does not name is never asked",
+        ]
+    );
+}
+
+#[test]
+fn tool_arguments_outside_tools_fail() {
+    let root = tempfile::TempDir::new().expect("temp workspace");
+    let root = root.path();
+    let derive = "#[derive(Debug, Deserialize, tool_macro::ToolArgs)]\nstruct Args {}\n";
+    let capability = format!("{CAPABILITY}{derive}");
+    // In `src/tools/` and `src/tools.rs` it is at home; an import, a bound
+    // and another attribute are no derive.
+    let elsewhere = "use tool_macro::ToolArgs;\n#[derive(Debug)]\nstruct Kept;\n\
+                     fn read<A: ToolArgs>() {}\n#[expect(dead_code, reason = \"ToolArgs\")]\n\
+                     fn quiet() {}\n";
+    let args = capability_crate(
+        root,
+        "args",
+        &[
+            ("src/lib.rs", MAP),
+            ("src/capability.rs", capability.as_str()),
+            ("src/tools.rs", derive),
+            ("src/tools/read.rs", derive),
+            ("src/lookup.rs", elsewhere),
+        ],
+    );
+    assert_eq!(
+        check(root, args),
+        [
+            "`capability-args` (capabilities/): `#[derive(ToolArgs)]` at src/capability.rs:8: \
+             a tool's arguments live in `src/tools/` or `src/tools.rs`"
         ]
     );
 }

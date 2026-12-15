@@ -8,14 +8,14 @@ use crate::skill::MAX_SKILL_BODY_BYTES;
 const FILE_TRUNCATED_MARKER: &str = "\n[truncated: skill file exceeds 64KiB]";
 
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn first_chars(s: &str, max: usize) -> String {
+pub(crate) fn first_chars(s: &str, max: usize) -> String {
     if s.chars().count() <= max {
         return s.to_string();
     }
     format!("{}...", s.chars().take(max).collect::<String>().trim_end())
 }
 
-pub(super) fn read_utf8_capped(mut file: std::fs::File) -> Result<(String, bool), String> {
+pub(crate) fn read_utf8_capped(mut file: std::fs::File) -> Result<(String, bool), String> {
     let mut bytes = Vec::new();
     file.by_ref()
         .take((MAX_SKILL_BODY_BYTES + 1) as u64)

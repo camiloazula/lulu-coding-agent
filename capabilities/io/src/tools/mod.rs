@@ -18,6 +18,7 @@
 //! place the gate judged. Both place a path with `workspace_fs::tool_path`,
 //! and the tool resolves it without following a symlink as its last part.
 
+pub(crate) mod args;
 pub(crate) mod ast_search;
 pub(crate) mod bash;
 pub(crate) mod bash_guard;

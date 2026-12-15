@@ -3,9 +3,10 @@
 use capabilities_core::{Capability, CapabilityContext, CapabilityKind, ToolResponse};
 use model::Tool;
 use serde::{Deserialize, Serialize};
-use tool_macro::{tool, ToolArgs, ToolResult};
+use tool_macro::{tool, ToolResult};
 
 use super::fetch::{fetch, FetchOk, DEFAULT_MAX_CHARS};
+use super::tools::WebFetchArgs;
 
 /// Typed payload for the `web_fetch` tool. The `content` is the inherent
 /// payload (markdown/JSON/text) and stays free text; the truncation signal —
@@ -70,13 +71,6 @@ impl Capability for DirectWebFetch {
     fn tools(&self) -> Vec<Tool<CapabilityContext>> {
         vec![self.web_fetch_tool()]
     }
-}
-
-/// Arguments for the `web_fetch` tool.
-#[derive(Debug, Clone, Serialize, Deserialize, ToolArgs)]
-pub(crate) struct WebFetchArgs {
-    #[field(description = "Absolute URL to fetch. http or https only.")]
-    url: String,
 }
 
 impl DirectWebFetch {

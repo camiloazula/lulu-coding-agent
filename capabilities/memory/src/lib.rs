@@ -33,8 +33,8 @@ mod capability;
 #[cfg(test)]
 mod golden_schemas;
 mod identity;
-mod lookup;
 mod recall;
+mod tools;
 
 pub use backend::file::{FileMemory, WORKSPACE_ORPHAN_MIN_AGE, WORKSPACE_SESSIONS_DIR};
 pub use backend::{BackendKind, CONFIG_BACKEND};

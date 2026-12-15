@@ -453,11 +453,12 @@ follow `impl Capability` in the order of the `Hooks` fields: turn, request,
 gates, results, finish, slash, lifecycle. Where they are spread over
 `capability/*.rs`, the order holds within each file.
 
-A tool's argument types sit with its code under `src/tools/`, as code's,
-mcp's (`tools/types.rs`), tool-search's and vision's do. Four crates keep
-theirs elsewhere for now: io's six and web-fetch's one in `capability.rs`,
-beside their `#[tool]` methods, and memory's and skills' in the module that
-holds the tool's code (`lookup.rs`, `use_skill.rs`).
+A tool's argument types live under `src/tools/`: with the tool's code in
+`tools/<tool>.rs` (code's, memory's `history_lookup.rs`, skills'
+`use_skill.rs`, tool-search's, vision's), or together in `tools/args.rs`
+where the `#[tool]` methods of `capability.rs` are the code (io's) or in
+`tools/types.rs` (mcp's). A crate whose one tool has no code beyond its
+method keeps them in `src/tools.rs` (web-fetch's).
 
 One `capability.rs` passes 800 lines: mcp's, about 1,440, which holds its
 seven `#[tool]` methods whole. Their bodies return `Result<_, String>`, so
@@ -465,9 +466,10 @@ splitting them into `tools/` would make each a function with a string error
 visible beyond its module, rows the `string-error` ratchet does not take.
 Its tools get typed errors first; then the bodies can move.
 
-`clients/cli/tests/architecture.rs` checks three rules for every package
+`clients/cli/tests/architecture.rs` checks four rules for every package
 under `capabilities/`: exactly one `impl Capability` outside test code, in
-`src/capability.rs`; a `src/lib.rs` that holds nothing but docs, attributes,
+`src/capability.rs`; no `#[derive(ToolArgs)]` outside `src/tools/` and
+`src/tools.rs`; a `src/lib.rs` that holds nothing but docs, attributes,
 `mod x;` (never an inline module), `use`, `pub const ID` and
 `pub fn register` or `pub fn register_*` (`pub` alone, not `pub(crate)`);
 and, for each type that implements `Capability`, the hook traits it

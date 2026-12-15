@@ -3,8 +3,8 @@ use std::fmt::Write as _;
 
 use crate::capability::SkillsCapability;
 use crate::skill::Skill;
+use crate::tools::use_skill::first_chars;
 use crate::trust::{off_words, SkillTrustState};
-use crate::use_skill::first_chars;
 
 pub(crate) const SKILLS_SLASH: [SlashCmd; 1] = [SlashCmd {
     name: "skills",
