@@ -772,7 +772,6 @@ expect-too_many_arguments	clients/cli/src/tui/mod.rs	1
 expect-too_many_arguments	clients/cli/src/tui/screenshots/raster.rs	2
 expect-too_many_arguments	sdk/agent/src/model_ops/settings.rs	1
 expect-too_many_arguments	sdk/agent/src/provider_ops/key_job/write.rs	1
-expect-too_many_arguments	sdk/agent/src/session/shell.rs	1
 expect-too_many_arguments	sdk/agent/src/status_report.rs	1
 expect-too_many_arguments	sdk/agent/src/tool_offload.rs	1
 expect-too_many_arguments	sdk/agent/src/turn/turns.rs	1
