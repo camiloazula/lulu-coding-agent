@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use crate::policy::TrustMode;
 use crate::presentation::{parse_skills_subcommand, SkillsSubcommand};
-use crate::use_skill::UseSkillArgs;
+use crate::tools::use_skill::UseSkillArgs;
 use crate::{trust_key, Skill, SkillRoot, SkillsCapability, SkillsConfigExt, MAX_SKILL_BODY_BYTES};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};

@@ -9,8 +9,8 @@ use std::path::PathBuf;
 use capabilities_core::{check_golden, model_schema, render_golden, ToolResponse};
 use serde_json::json;
 
-use crate::capability::{BashArgs, EditArgs, NoArgs, ReadArgs, TextSearchArgs, WriteArgs};
 use crate::response::{BashData, EditData, ReadData, WriteData};
+use crate::tools::args::{BashArgs, EditArgs, NoArgs, ReadArgs, TextSearchArgs, WriteArgs};
 use crate::tools::text_search::TextSearchData;
 
 /// The snapshot, rendered the way every capability's snapshot is.

@@ -195,7 +195,9 @@ impl Capability for MemoryCapability {
     }
 
     fn tools(&self) -> Vec<Tool<CapabilityContext>> {
-        vec![crate::lookup::history_lookup_tool(self.inner.clone())]
+        vec![crate::tools::history_lookup::history_lookup_tool(
+            self.inner.clone(),
+        )]
     }
 
     fn hooks(&self) -> Hooks<'_> {

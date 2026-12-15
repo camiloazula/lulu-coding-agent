@@ -23,10 +23,10 @@ use crate::policy::{TrustMode, DEFAULT_TRUST_PROJECT_SKILLS};
 use crate::presentation::{self, format_skills_list};
 use crate::skill::{Skill, SkillRoot};
 use crate::state::SkillsState;
+use crate::tools::use_skill::{read_utf8_capped, UseSkillArgs, UseSkillData};
 use crate::trust::{
     session_grant_key, session_grants, skill_trust_key, switch_key, SkillTrustState, STATE_OWNER,
 };
-use crate::use_skill::{read_utf8_capped, UseSkillArgs, UseSkillData};
 
 /// The session-state key of the Skills index frozen for a turn.
 const INDEX_KEY: &str = "index";
