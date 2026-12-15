@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use capabilities_core::plugin_wire::HookPoint;
 
-use crate::hooks::{GateRefusals, Hooks};
+use crate::hooks::{GateRefusals, PluginHooks};
 use crate::manifest::Manifest;
 
 /// Where a plugin lives.
@@ -87,7 +87,7 @@ pub struct Plugin {
     pub manifest: Manifest,
     /// The hooks that loaded and the entries that were refused. Empty when
     /// the declaration was invalid or there is none.
-    pub hooks: Hooks,
+    pub hooks: PluginHooks,
     /// Per gate phase: set when that gate must deny every call.
     pub gate_refusals: GateRefusals,
     /// `skills/`, when it is a folder inside the plugin.

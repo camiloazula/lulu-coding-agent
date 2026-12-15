@@ -1225,7 +1225,7 @@ read as the user's wish. So there is one label, one builder and one rule.
   `</lulu_notice>`, built by `capabilities_core::lulu_notice(kind, body)`
   (`turn_markers.rs`). Two places write a half of it by hand because a constant
   cannot be built from `NOTICE_TAG`: the context's `TAIL_CONTEXT_OPEN` and
-  `TAIL_CONTEXT_CLOSE` (`hooks.rs`), which a test holds to what `lulu_notice`
+  `TAIL_CONTEXT_CLOSE` (`hook_values.rs`), which a test holds to what `lulu_notice`
   writes for kind `context`; and a log's title reader (`sessions`' `summary.rs`)
   builds the label it cuts at from `NOTICE_TAG`. The note's own words stay
   inside it (`Note from lulu (the program running you), not from the user. …`). A tag of `TURN_MARKER_TAGS` the body holds, a question or a file

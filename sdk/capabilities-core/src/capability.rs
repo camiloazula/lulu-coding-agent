@@ -20,8 +20,9 @@ pub enum CapabilityKind {
     /// Always loaded; not affected by `capabilities_active` or per-capability
     /// toggles. Use only for structural safety barriers.
     Mandatory,
-    /// Mutex slot. e.g. `Slot("sandbox")` — one sandbox backend active
-    /// per session: local, docker, remote, etc.
+    /// Mutex slot: of the capabilities that fill one, one is loaded per
+    /// session. `Slot("io")` is the files and shell (`io-local`),
+    /// `Slot("approval")` the gate that asks for a decision.
     Slot(&'static str),
     /// No mutex; coexists with everything. Default for most capabilities.
     Open,
@@ -65,6 +66,11 @@ impl CapabilityGroup {
 /// it names in [`Capability::hooks`]; [`Hooks`] says the order they run in.
 pub trait Capability: Send + Sync + 'static {
     // What it is.
+    /// The capability's id (`io-local`, `web-fetch-direct`): the name a
+    /// config file writes it under (`capabilities.<id>`) and the one the
+    /// set and its frontends key it by. Its crate declares it as `ID`, and
+    /// the type is named from it (GUIDELINES.md, "Structure"), never the
+    /// other way: it is in people's config files, so it does not change.
     fn name(&self) -> &str;
 
     /// The capability's kind — defaults to `Open` (coexists freely).
@@ -121,9 +127,10 @@ pub trait Capability: Send + Sync + 'static {
 
     /// This capability's own config keys + default values, materialized into
     /// `capabilities.<name>.configurations` at boot (see [`crate::materialize_defaults`]).
-    /// Default: no config. A capability that owns settings (e.g. permission's
-    /// `mode`, thinking's `depth`/`display`) returns them here so the defaults
-    /// live with the capability rather than scattered as hard-coded fallbacks.
+    /// Default: the default of each of its [`settings`](Self::settings). A
+    /// capability that owns settings (e.g. permission's `mode`, io's sandbox
+    /// settings) has their defaults here, with the capability rather than
+    /// scattered as hard-coded fallbacks.
     fn default_config(&self) -> serde_json::Map<String, Value> {
         self.settings()
             .iter()
@@ -203,12 +210,10 @@ pub trait Capability: Send + Sync + 'static {
     }
 }
 
-// A discovered capability is just its trait object — `Arc<dyn Capability>`.
-// There is no separate "loaded" wrapper: the trait already provides name/kind/
-// description/tools/etc., and capability construction is infallible today, so
-// nothing needs to model a failed load. (If a fallible backend — docker/remote/
-// MCP — ever lands, model that as a `Result` at the discovery boundary, not a
-// snapshot wrapper.)
+// A loaded capability is its trait object, `Arc<dyn Capability>`, with no
+// wrapper: the trait gives its name, kind, description and tools, and
+// building one cannot fail, so no failed load is modelled. A backend that
+// fails after it loads (an MCP server) says so in its own status rows.
 
 /// Validate that every tool carries a non-empty description and that every
 /// JSON-schema parameter does too. The `#[tool]` macro enforces the *tool*-level

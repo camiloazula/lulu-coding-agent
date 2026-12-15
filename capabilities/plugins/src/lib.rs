@@ -37,8 +37,8 @@ pub use discovery::{
     MAX_PLUGINS,
 };
 pub use hooks::{
-    EgressStanza, GateRefusal, GateRefusals, HookMode, HookNote, HookSpec, Hooks, HooksError,
-    Matcher, RefusedEntry, RefusedTool, MAX_TIMEOUT,
+    EgressStanza, GateRefusal, GateRefusals, HookMode, HookNote, HookSpec, HooksError, Matcher,
+    PluginHooks, RefusedEntry, RefusedTool, MAX_TIMEOUT,
 };
 pub use manifest::{Author, Manifest, ManifestError};
 pub use plugin::{Component, Finding, Found, Outcome, Plugin, Rejection, Rung, Scope};
