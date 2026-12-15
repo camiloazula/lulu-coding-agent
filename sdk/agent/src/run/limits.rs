@@ -77,12 +77,12 @@ pub(super) const RECOVERED_CALL_LIMIT: u32 = 5;
 /// How many times a terminal turn whose text LOOKS like a tool call but couldn't
 /// be parsed/recovered into one is bounced back with a "malformed call, re-issue
 /// it" message before the loop accepts the text as the answer. The format-
-/// agnostic fallback behind [`recover_tool_call`](super::tool_recovery::recover_tool_call): catches dialects we don't
+/// agnostic fallback behind [`recover_tool_call`](super::tools::tool_recovery::recover_tool_call): catches dialects we don't
 /// parse and unknown/typo'd tool names without an endless loop.
 pub(super) const MALFORMED_TOOL_RETRY_LIMIT: u32 = 2;
 
 /// How many times a run may send back a reply that announced an action but
-/// made no tool call (see [`tool_recovery::announces_action`](super::tool_recovery::announces_action)), or that
+/// made no tool call (see [`tool_recovery::announces_action`](super::tools::tool_recovery::announces_action)), or that
 /// stopped to call a tool and carried none. A stall is nudged again only when
 /// [`STALL_PROGRESS_CALLS`] tool calls have run since the last nudge (the model
 /// recovered and stalled anew); a stall with fewer in between ends the turn
@@ -166,7 +166,7 @@ pub(super) const NO_PROGRESS_NOTICE_AT: u32 = NO_PROGRESS_LIMIT * 2 / 3;
 pub(super) const NO_PROGRESS_STOP: u32 = NO_PROGRESS_LIMIT * 2;
 
 /// Maximum number of distinct prior actions the per-run work ledger keeps (see
-/// [`WorkLedger`](super::work_ledger::WorkLedger)). The ledger is injected into every request's transient tail
+/// [`WorkLedger`](super::tools::work_ledger::WorkLedger)). The ledger is injected into every request's transient tail
 /// context to remind a weak model what it has already gathered, so it must
 /// itself stay small. Oldest entries are dropped once the cap is hit; the most recent
 /// actions are the ones most worth surfacing.

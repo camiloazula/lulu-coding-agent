@@ -8,8 +8,8 @@ use std::fmt::Write as _;
 
 use capabilities_core::jobs::{Finished, JobInfo};
 
-use super::open::open_run::OpenRun;
-use super::Deps;
+use crate::run::open::open_run::OpenRun;
+use crate::run::Deps;
 
 /// How many of its last lines a job that ended unreported is shown with.
 const TAIL_LINES: usize = 20;
@@ -28,7 +28,7 @@ fn how(job: &Finished) -> String {
 
 /// What the model reads when jobs ended whose end no `wait` gave it: each
 /// one's command, how it ended and the end of what it wrote.
-pub(super) fn ended_text(jobs: &[Finished]) -> String {
+pub(in crate::run) fn ended_text(jobs: &[Finished]) -> String {
     let mut text = String::new();
     for job in jobs {
         if !text.is_empty() {
@@ -72,7 +72,7 @@ pub(in crate::run) fn ended_log(jobs: &[Finished]) -> String {
 
 /// What the model reads when it answers while a job it never waited on
 /// still runs.
-pub(super) fn running_text(job: &JobInfo) -> String {
+pub(in crate::run) fn running_text(job: &JobInfo) -> String {
     format!(
         "Job {} (`{}`) is still running and you have not waited on it. Call `wait` for its \
          result, or `stop` to end it, then answer. Your answer is not lost: give it again.",
@@ -101,7 +101,7 @@ pub(super) fn jobs_ended<D: Deps>(run: &mut OpenRun<'_, D>) -> bool {
 /// job still running is stopped now, with what it ran and how long, and the
 /// notice goes to the log and the trace. A text answer had its one hold for
 /// the job already (`finish_text`).
-pub(super) async fn end_one_shot_job<D: Deps>(run: &OpenRun<'_, D>) {
+pub(in crate::run) async fn end_one_shot_job<D: Deps>(run: &OpenRun<'_, D>) {
     let Some(board) = run.job_board() else {
         return;
     };
@@ -115,7 +115,7 @@ pub(super) async fn end_one_shot_job<D: Deps>(run: &OpenRun<'_, D>) {
     tracing::warn!(run_id = %run.state.run_id, job = job.id, "{text}");
     board.stop().await;
     run.events
-        .send(super::RunEvent::Nudged {
+        .send(crate::run::RunEvent::Nudged {
             kind: crate::NudgeKind::JobStopped,
             text: Some(text),
             calls: Vec::new(),

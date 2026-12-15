@@ -2,11 +2,11 @@ use std::hash::{Hash, Hasher};
 
 use capabilities_core::{history, ToolIdentity};
 
-use super::context::bind_tool;
-use super::lifecycle::append_history_event;
-use super::open::open_run::OpenRun;
 use super::tool_dispatch::PreparedCall;
-use super::{Deps, RunEvent, RunnerCore};
+use crate::run::api::context::bind_tool;
+use crate::run::hooks::lifecycle::append_history_event;
+use crate::run::open::open_run::OpenRun;
+use crate::run::{Deps, RunEvent, RunnerCore};
 
 /// Apply post-tool hooks, journal and emit the display envelope, then
 /// enforce the history offload policy. The returned hash always describes

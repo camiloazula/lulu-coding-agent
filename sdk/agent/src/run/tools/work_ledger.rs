@@ -1,4 +1,4 @@
-use super::{WORK_LEDGER_MAX_ENTRIES, WORK_LEDGER_MAX_LINE};
+use crate::run::{WORK_LEDGER_MAX_ENTRIES, WORK_LEDGER_MAX_LINE};
 
 /// The line above the ledger's lines.
 pub(super) const HEADER: &str = "Already done this run (a repeat returns the same result):";
@@ -15,10 +15,10 @@ pub(super) const HEADER: &str = "Already done this run (a repeat returns the sam
 /// most [`WORK_LEDGER_MAX_LINE`] chars, deduplicated on the canonical
 /// (tool, arguments) key so trivially-varied arguments that returned the same
 /// summary collapse to one line. Lives only for the duration of one run
-/// ([`super::driver::drive`]); it is injected into each request's
+/// ([`crate::run::driver::drive`]); it is injected into each request's
 /// transient tail context and is never stored in `history`.
 #[derive(Default)]
-pub(super) struct WorkLedger {
+pub(in crate::run) struct WorkLedger {
     /// Insertion-ordered (key, line) pairs. `key` is the dedup signature
     /// (`name\0<canonical arguments>`, whole); `line` is the human-readable action summary the
     /// model sees. A `Vec` (not a map) keeps recency order for the cap and for
@@ -36,7 +36,7 @@ impl WorkLedger {
     /// normalized (name, digest) key is a no-op, so repeated/near-repeated
     /// calls don't grow the ledger.
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub(super) fn record(&mut self, name: &str, args_digest: &str, result: &str) {
+    pub(in crate::run) fn record(&mut self, name: &str, args_digest: &str, result: &str) {
         // The structured-output finish tool is terminal (handled before tool
         // dispatch), so it never reaches here in practice; skip defensively.
         if name == "_return_output" {
@@ -77,7 +77,7 @@ impl WorkLedger {
     /// model has, and the line must not say a repeat returns it. Keyed like
     /// [`Self::record`].
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub(super) fn remove(&mut self, name: &str, args_digest: &str) {
+    pub(in crate::run) fn remove(&mut self, name: &str, args_digest: &str) {
         let key = format!("{name}\u{0}{}", canonical_args(args_digest).0);
         self.entries.retain(|(k, _)| k != &key);
     }
@@ -85,7 +85,7 @@ impl WorkLedger {
     /// Render the ledger as a transient context fragment, or `None` when
     /// empty. Each line is true: the repeat guard answers a repeat of a call
     /// with the same result (or refuses it, naming the result).
-    pub(super) fn render(&self) -> Option<String> {
+    pub(in crate::run) fn render(&self) -> Option<String> {
         if self.entries.is_empty() {
             return None;
         }
@@ -104,7 +104,7 @@ impl WorkLedger {
 /// for the repeat guard, one key for the call memory's counts and the work
 /// ledger, with one count and one free re-run between them (`serde_json` keeps
 /// the order a model wrote the keys in).
-pub(super) fn canonical_json(value: &serde_json::Value) -> String {
+pub(in crate::run) fn canonical_json(value: &serde_json::Value) -> String {
     fn sorted(value: &serde_json::Value) -> serde_json::Value {
         match value {
             serde_json::Value::Object(map) => {
@@ -216,7 +216,7 @@ fn clamp(text: &str) -> String {
 
 /// What a ledger line shows of a call's raw arguments: [`canonical_args`]'s
 /// digest.
-pub(super) fn normalize_arg_digest(args: &str) -> String {
+pub(in crate::run) fn normalize_arg_digest(args: &str) -> String {
     canonical_args(args).1
 }
 

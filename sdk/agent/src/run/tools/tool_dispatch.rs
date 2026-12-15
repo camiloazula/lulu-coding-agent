@@ -4,15 +4,15 @@ use tracing_opentelemetry::OpenTelemetrySpanExt;
 use capabilities_core::{job_label, ToolIdentity, ToolProgress};
 use model::{Decision, ToolLabel, ToolTarget};
 
-use super::capability_set::GateOutcome;
-use super::event::sink::Events;
-use super::hook_guard::panic_message;
-use super::open::open_run::OpenRun;
-use super::run_state::Advertised;
 use super::tool_gate::authorize_tool_call;
 use super::tool_recovery::tool_alias;
 use super::tool_result::finalize_tool_result;
-use super::{Deps, RunEvent, RunnerCore};
+use crate::run::event::sink::Events;
+use crate::run::hooks::hook_guard::panic_message;
+use crate::run::hooks::GateOutcome;
+use crate::run::open::open_run::OpenRun;
+use crate::run::state::Advertised;
+use crate::run::{Deps, RunEvent, RunnerCore};
 
 /// One tool call of a batch, ready for the guards and dispatch: its id,
 /// the tool's name (the canonical one, or `read` for a `bash` line it
@@ -21,10 +21,10 @@ use super::{Deps, RunEvent, RunnerCore};
 /// those arguments as text as they were before any gate, whether `read`
 /// serves it in the shell's place, and the caller's decision for it in a
 /// resumed run.
-pub(super) struct PreparedCall<'c> {
+pub(in crate::run) struct PreparedCall<'c> {
     pub(super) id: &'c str,
-    pub(super) name: &'c str,
-    pub(super) args: serde_json::Value,
+    pub(in crate::run) name: &'c str,
+    pub(in crate::run) args: serde_json::Value,
     pub(super) args_text: String,
     pub(super) served_by_read: bool,
     pub(super) decision: Option<&'c Decision>,
@@ -33,7 +33,7 @@ pub(super) struct PreparedCall<'c> {
 /// What a person sees of a call of `name` (design spec §9.6): the label
 /// its definition declares, a canonical tool's own, else its name made
 /// readable (a hallucinated tool). Every frontend shows this.
-pub(super) fn tool_label<D: Deps>(
+pub(in crate::run) fn tool_label<D: Deps>(
     runner: &RunnerCore<D>,
     name: &str,
     args: &serde_json::Value,
@@ -70,7 +70,7 @@ fn start_label<D: Deps>(run: &OpenRun<'_, D>, name: &str, args: &serde_json::Val
 /// dispatch applies. `None` for a name that is not one of the run's own
 /// tools, and for an MCP tool, whose label needs its arguments: what is
 /// not known is not guessed.
-pub(super) fn calling_verb<D: Deps>(runner: &RunnerCore<D>, name: &str) -> Option<String> {
+pub(in crate::run) fn calling_verb<D: Deps>(runner: &RunnerCore<D>, name: &str) -> Option<String> {
     let name = resolve_tool_name(runner, name);
     let display = runner
         .tools
@@ -90,7 +90,10 @@ pub(super) fn calling_verb<D: Deps>(runner: &RunnerCore<D>, name: &str) -> Optio
 /// → `edit`) is used ONLY if that target tool actually exists. Unknown names
 /// pass through so the unknown-tool error still fires.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn resolve_tool_name<'a, D: Deps>(runner: &RunnerCore<D>, name: &'a str) -> &'a str {
+pub(in crate::run) fn resolve_tool_name<'a, D: Deps>(
+    runner: &RunnerCore<D>,
+    name: &'a str,
+) -> &'a str {
     if runner.tools.iter().any(|t| t.def.name == name) {
         return name;
     }
@@ -382,6 +385,6 @@ impl OutcomeKind {
 /// failed outside its tool: the envelope every tool answers with
 /// ([`capabilities_core::error_envelope`]), so a refusal reads as a failure
 /// it can adapt to.
-pub(super) fn error_result(msg: impl Into<String>) -> String {
+pub(in crate::run) fn error_result(msg: impl Into<String>) -> String {
     capabilities_core::error_envelope(&msg.into())
 }

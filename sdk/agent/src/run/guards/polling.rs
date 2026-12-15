@@ -37,7 +37,7 @@ const LOG_EXTENSIONS: [&str; 4] = ["log", "out", "err", "pid"];
 
 /// What the guard knows of the polls of one run.
 #[derive(Debug, Default)]
-pub(super) struct Polls {
+pub(in crate::run) struct Polls {
     /// The job the counts are of.
     job: Option<u32>,
     /// How often each path (as the gathering guard keys it) was read.
@@ -47,7 +47,7 @@ pub(super) struct Polls {
 impl Polls {
     /// The model waited, stopped the job or changed the workspace: what it
     /// read before is no longer a poll.
-    pub(super) fn clear(&mut self) {
+    pub(in crate::run) fn clear(&mut self) {
         self.job = None;
         self.counts.clear();
     }

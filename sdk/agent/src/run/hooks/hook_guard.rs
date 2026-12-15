@@ -14,7 +14,7 @@ use capabilities_core::{
 };
 use serde_json::Value;
 
-use super::capability_set::GateOutcome;
+use super::GateOutcome;
 
 /// `cap`'s `slash_commands`: its
 /// [`SlashCommands`](capabilities_core::SlashCommands)' when
@@ -147,7 +147,7 @@ pub(super) fn apply_verdict(gate: ToolGate, authorized: &mut bool) -> Option<Gat
 }
 
 /// Run a capability lifecycle-hook future, isolating a panic. The hooks run
-/// outside [`super::Runner`]'s tool-call `catch_unwind`, so without this a
+/// outside [`crate::run::Runner`]'s tool-call `catch_unwind`, so without this a
 /// panicking hook would unwind the run-loop task, drop the event channel, and
 /// surface as a *clean* end-of-turn with no error. Here a panic is
 /// warn-logged and the hook treated as a no-op: `Some(output)` on success,
@@ -170,7 +170,7 @@ async fn catch_hook<T>(fut: impl Future<Output = T>, cap_name: &str, hook: &str)
 
 /// The text a caught panic carried ([`crate::panics::message`]); a payload
 /// with no text is reported opaquely.
-pub(super) fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
+pub(in crate::run) fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
     crate::panics::message(payload).unwrap_or_else(|| "non-string panic payload".to_string())
 }
 

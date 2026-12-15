@@ -9,10 +9,10 @@ use capabilities_core::shell_read::{plain_read, MAX_UNRANGED_READ_BYTES};
 use capabilities_core::workspace_fs::{resolve_existing, tool_path, ToolSpelling};
 use capabilities_core::{ShellScope, ToolIdentity};
 
-use super::context::tool_hooks_skip;
-use super::open::open_run::OpenRun;
-use super::run_state::Advertised;
-use super::{is_gathering_call, Deps, RunnerCore};
+use crate::run::api::context::tool_hooks_skip;
+use crate::run::open::open_run::OpenRun;
+use crate::run::state::Advertised;
+use crate::run::{is_gathering_call, Deps, RunnerCore};
 
 /// Whether `read` may serve a plain read of `place`, a path made absolute
 /// against the shell's folder: the real file is a regular file that

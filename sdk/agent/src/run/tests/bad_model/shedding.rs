@@ -221,7 +221,9 @@ async fn the_model_is_told_once_when_shedding_drops_this_turns_reads() {
             .messages
             .iter()
             .filter(|m| {
-                m.role == Role::User && m.text_content().contains(call_guards::READS_SHED_NOTICE)
+                m.role == Role::User
+                    && m.text_content()
+                        .contains(guards::call_guards::READS_SHED_NOTICE)
             })
             .count()
     };
@@ -247,7 +249,7 @@ async fn the_model_is_told_once_when_shedding_drops_this_turns_reads() {
         .expect("the run ends");
     assert_eq!(
         said(&mut events),
-        [call_guards::READS_SHED_NOTICE.to_string()]
+        [guards::call_guards::READS_SHED_NOTICE.to_string()]
     );
     let requests = requests.lock().unwrap();
     assert!(stubbed(&requests[2]), "the results were shed");
@@ -259,12 +261,12 @@ async fn the_model_is_told_once_when_shedding_drops_this_turns_reads() {
         .messages
         .iter()
         .map(Message::text_content)
-        .find(|text| text.contains(call_guards::READS_SHED_NOTICE))
+        .find(|text| text.contains(guards::call_guards::READS_SHED_NOTICE))
         .expect("the note");
     assert!(
         note.starts_with(&capabilities_core::lulu_notice(
             "reads_shed",
-            call_guards::READS_SHED_NOTICE
+            guards::call_guards::READS_SHED_NOTICE
         )),
         "{note}"
     );

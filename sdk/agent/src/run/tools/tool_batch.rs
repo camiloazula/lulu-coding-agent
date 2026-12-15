@@ -7,12 +7,12 @@ use std::ops::ControlFlow;
 use capabilities_core::ToolIdentity;
 use model::{DeferredCall, Message, Part, Role};
 
-use super::call_guards::{no_progress_notice, READS_SHED_NOTICE};
-use super::close::{Ending, LoopStep};
-use super::finish::final_report::{begin_report, ReportFor};
-use super::open::open_run::OpenRun;
 use super::tool_dispatch::{resolve_tool_name, tool_label};
-use super::{Deps, RunEvent, REFUSED_CALL_STREAK_LIMIT};
+use crate::run::close::{Ending, LoopStep};
+use crate::run::finish::final_report::{begin_report, ReportFor};
+use crate::run::guards::call_guards::{no_progress_notice, READS_SHED_NOTICE};
+use crate::run::open::open_run::OpenRun;
+use crate::run::{Deps, RunEvent, REFUSED_CALL_STREAK_LIMIT};
 
 /// One iteration's dispatched tool calls: the `(call_id, result_body)` pairs
 /// the loop appends as the tool-results user message, how many of them were
@@ -21,7 +21,7 @@ use super::{Deps, RunEvent, REFUSED_CALL_STREAK_LIMIT};
 /// the calls left unanswered (non-empty means the run must end deferred: the
 /// first one a gate deferred, then every later call without a result; none of
 /// them ran).
-pub(super) struct ToolBatch {
+pub(in crate::run) struct ToolBatch {
     pub(super) results: Vec<(String, String)>,
     pub(super) refused: usize,
     pub(super) ran: usize,
@@ -73,10 +73,10 @@ impl ToolBatch {
 /// frontends show that, not the failure the model reads. `counts` says
 /// whether it is a refused call for the batch's count, which feeds the
 /// refused-call streak (`settle_batch`).
-pub(super) struct CallRefusal {
-    pub(super) result: String,
-    pub(super) held: Option<crate::Held>,
-    pub(super) counts: bool,
+pub(in crate::run) struct CallRefusal {
+    pub(in crate::run) result: String,
+    pub(in crate::run) held: Option<crate::Held>,
+    pub(in crate::run) counts: bool,
 }
 
 impl CallRefusal {
@@ -92,7 +92,7 @@ impl CallRefusal {
     }
 
     /// A call a guard of the run held back: a refused call.
-    pub(super) const fn held(result: String, held: crate::Held) -> Self {
+    pub(in crate::run) const fn held(result: String, held: crate::Held) -> Self {
         Self {
             result,
             held: Some(held),
@@ -105,7 +105,7 @@ impl CallRefusal {
 /// the tool-results user message, then end the run deferred if a gate
 /// deferred a call, end it on a stuck repeat loop, or give the gathering
 /// notice. `Break` ends the run on its ending.
-pub(super) async fn settle_batch<D: Deps>(
+pub(in crate::run) async fn settle_batch<D: Deps>(
     run: &mut OpenRun<'_, D>,
     batch: ToolBatch,
 ) -> ControlFlow<LoopStep> {
@@ -173,7 +173,7 @@ pub(super) async fn settle_batch<D: Deps>(
     // output-mechanism-neutral ("answer") so the agent that must finish
     // via `_return_output` isn't pushed into a prose-only turn.
     if let Some((made, left)) = run.state.gathering.notice() {
-        super::finish::nudge(
+        crate::run::finish::nudge(
             run,
             crate::NudgeKind::Gathering,
             no_progress_notice(made, left),
@@ -184,7 +184,7 @@ pub(super) async fn settle_batch<D: Deps>(
     // is the window: the model is told once, when shedding starts to
     // drop what it read this turn, to answer with what it has.
     if run.state.memory.take_reads_shed() {
-        super::finish::nudge(
+        crate::run::finish::nudge(
             run,
             crate::NudgeKind::ReadsShed,
             READS_SHED_NOTICE.to_string(),
@@ -197,7 +197,7 @@ pub(super) async fn settle_batch<D: Deps>(
         let news = board.take_news(&run.state.own_runs);
         if !news.other.is_empty() {
             // An earlier run's job: noted, never said to the model.
-            super::finish::note(
+            crate::run::finish::note(
                 run,
                 crate::NudgeKind::JobEndedEarlier,
                 super::job_news::ended_text(&news.other),
@@ -206,7 +206,7 @@ pub(super) async fn settle_batch<D: Deps>(
             .await;
         }
         if !news.own.is_empty() {
-            super::finish::nudge(
+            crate::run::finish::nudge(
                 run,
                 crate::NudgeKind::JobEnded,
                 super::job_news::ended_text(&news.own),

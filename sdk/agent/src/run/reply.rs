@@ -59,7 +59,7 @@ pub(super) enum ReplyKind {
     /// so their pairing is satisfied without running side effects we'd then
     /// have to reconcile with the final output.
     FinishCall(usize),
-    /// Tool calls to run ([`super::tool_calls::run_calls`]).
+    /// Tool calls to run ([`super::tools::tool_calls::run_calls`]).
     Calls,
 }
 

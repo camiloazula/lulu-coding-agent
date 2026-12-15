@@ -129,7 +129,7 @@ impl<'a> Settling<'a> {
     }
 }
 
-pub(super) struct CallMemory {
+pub(in crate::run) struct CallMemory {
     /// The run the memory is of: only a result of this run's own messages
     /// can be one of its calls.
     run: Arc<str>,
@@ -149,7 +149,7 @@ pub(super) struct CallMemory {
     /// tells whether a change came between two results of one call.
     epoch: u64,
     /// The actions done, as the model sees them in each request.
-    pub(super) ledger: WorkLedger,
+    pub(in crate::run) ledger: WorkLedger,
     /// One line of what each call (by signature) returned.
     summaries: HashMap<String, String>,
     /// Every call that settled since the workspace last changed, by the
@@ -166,7 +166,7 @@ pub(super) struct CallMemory {
     /// (`RunEvent::Shed`): a request built again from the history sheds
     /// them again, and that is no news. Kept across changes of the
     /// workspace.
-    pub(super) shed_said: super::request::shed_report::ShedSaid,
+    pub(in crate::run) shed_said: crate::run::request::shed_report::ShedSaid,
     /// A request went without the result of a gathering call of this run: the
     /// window is what ends the turn's reading, and the model is told once
     /// ([`Self::take_reads_shed`]).
@@ -185,12 +185,12 @@ pub(super) struct CallMemory {
     /// change in the world ([`Self::jobs_ended`]). Kept across changes.
     jobs_ended_seen: u64,
     /// The reads of a running job's files, for the poll guard.
-    pub(super) polls: super::polling::Polls,
+    pub(in crate::run) polls: crate::run::guards::polling::Polls,
 }
 
 impl CallMemory {
     /// The memory of the run `run_id`.
-    pub(super) fn new(run_id: &str) -> Self {
+    pub(in crate::run) fn new(run_id: &str) -> Self {
         Self {
             run: Arc::from(run_id),
             counts: HashMap::new(),
@@ -202,20 +202,20 @@ impl CallMemory {
             settled: HashMap::new(),
             shed_once: HashSet::new(),
             shed_results: HashMap::new(),
-            shed_said: super::request::shed_report::ShedSaid::new(),
+            shed_said: crate::run::request::shed_report::ShedSaid::new(),
             reads_shed: false,
             reads_shed_said: false,
             forgotten: Vec::new(),
             done: Vec::new(),
             jobs_ended_seen: 0,
-            polls: super::polling::Polls::default(),
+            polls: crate::run::guards::polling::Polls::default(),
         }
     }
 
     /// `ended` jobs have ended in the session: whether that is more than the
     /// last time the run looked. A job that ended is a change in the world
     /// (the files it wrote, the port it held), where its start is none.
-    pub(super) fn jobs_ended(&mut self, ended: u64) -> bool {
+    pub(in crate::run) fn jobs_ended(&mut self, ended: u64) -> bool {
         let rose = ended > self.jobs_ended_seen;
         self.jobs_ended_seen = ended;
         rose
@@ -241,7 +241,7 @@ impl CallMemory {
     }
 
     /// The calls noted, oldest first.
-    pub(super) fn done(&self) -> Vec<String> {
+    pub(in crate::run) fn done(&self) -> Vec<String> {
         self.done.iter().map(|call| call.line.clone()).collect()
     }
 
@@ -265,13 +265,13 @@ impl CallMemory {
     /// for a read (the project guide), and the model cannot make the change it
     /// is told to make without it. The next call that runs forgives the
     /// refusal and the limit holds again.
-    pub(super) fn gate_is_waiting(&self) -> bool {
+    pub(in crate::run) fn gate_is_waiting(&self) -> bool {
         self.counts.keys().any(|key| key.starts_with(DENIED_MARK))
     }
 
     /// Count one more call of `signature`; how many there have been, this one
     /// included.
-    pub(super) fn count(&mut self, signature: &str) -> u32 {
+    pub(in crate::run) fn count(&mut self, signature: &str) -> u32 {
         let seen = self.counts.entry(signature.to_string()).or_insert(0);
         *seen += 1;
         *seen
@@ -331,7 +331,7 @@ impl CallMemory {
     }
 
     /// One line of what an earlier call of `signature` returned, when known.
-    pub(super) fn summary_of(&self, signature: &str) -> Option<&str> {
+    pub(in crate::run) fn summary_of(&self, signature: &str) -> Option<&str> {
         self.summaries.get(signature).map(String::as_str)
     }
 
@@ -396,7 +396,7 @@ impl CallMemory {
     /// A result that is not a call of this run's (another run's, from the
     /// history carried into this one; one whose body is not what the call
     /// returned, as an id a provider reused) leaves everything as it is.
-    pub(super) fn on_shed(&mut self, shed: &Shed) -> ShedKind {
+    pub(in crate::run) fn on_shed(&mut self, shed: &Shed) -> ShedKind {
         if shed.run_id.as_deref() != Some(&*self.run) {
             return ShedKind::First;
         }

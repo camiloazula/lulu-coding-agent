@@ -149,7 +149,7 @@ fn deferred_ids(result: &AgentResult<String>) -> Vec<&str> {
 /// The calls a deferred run lists are exactly the calls its history leaves
 /// unanswered: the ones the next resume has to answer.
 fn assert_deferred_are_pending(result: &AgentResult<String>) {
-    let pending: Vec<String> = resume::pending_calls(&result.messages)
+    let pending: Vec<String> = api::resume::pending_calls(&result.messages)
         .into_iter()
         .map(|call| call.id)
         .collect();

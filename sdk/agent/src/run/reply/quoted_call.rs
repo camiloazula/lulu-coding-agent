@@ -20,8 +20,8 @@ use serde_json::Value;
 use super::Reply;
 use crate::run::open::open_run::OpenRun;
 use crate::run::stream::{StreamOutcome, StreamedCall};
-use crate::run::tool_dispatch::resolve_tool_name;
-use crate::run::tool_recovery::recover_tool_call;
+use crate::run::tools::tool_dispatch::resolve_tool_name;
+use crate::run::tools::tool_recovery::recover_tool_call;
 use crate::run::{AgentError, Deps, RECOVERED_CALL_LIMIT, TRUNCATED_RESEND_LIMIT};
 
 /// lulu's rendering of a call the server parsed, in the form the quote had

@@ -12,7 +12,7 @@ use super::{
 };
 use crate::run::close::{Ending, FailedAt, JournalLine};
 use crate::run::open::open_run::OpenRun;
-use crate::run::tool_dispatch::{resolve_tool_name, tool_label};
+use crate::run::tools::tool_dispatch::{resolve_tool_name, tool_label};
 use crate::run::{AgentError, Deps, RunnerCore, PROACTIVE_KEEP_RECENT};
 
 /// Why no request was built.
@@ -422,7 +422,7 @@ impl<'build, 'run, D: Deps> RequestBuild<'build, 'run, D> {
                 break;
             }
             self.shed_report.before(size, &copy.messages);
-            if crate::run::poison::shed_poisoned(&mut copy.messages, &resolve) {
+            if crate::run::guards::poison::shed_poisoned(&mut copy.messages, &resolve) {
                 continue;
             }
             let shed = capabilities_core::budget::shed_stale_tool_results(

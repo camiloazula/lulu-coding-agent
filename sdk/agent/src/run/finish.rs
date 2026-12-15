@@ -4,17 +4,17 @@
 
 use capabilities_core::history;
 
-use super::capability_set::FinishVeto;
+use super::api::context::run_before_finish;
+use super::api::output_spec::output_parse;
 use super::close::{AnsweredBy, Ending, FailedAt, LoopStep};
-use super::context::run_before_finish;
-use super::lifecycle::{append_history_event, truncate_for_history};
+use super::hooks::lifecycle::{append_history_event, truncate_for_history};
+use super::hooks::FinishVeto;
 use super::open::open_run::OpenRun;
-use super::output_spec::output_parse;
 use super::reply::bounce;
 use super::reply::incomplete::{first_line, TurnIncomplete};
 use super::reply::Reply;
-use super::tool_recovery::StallSignal;
-use super::turn_history::pair_superseded;
+use super::run_history::pair_superseded;
+use super::tools::tool_recovery::StallSignal;
 use super::{Deps, RunEvent, FINISH_RETRY_LIMIT};
 
 pub(super) mod final_report;

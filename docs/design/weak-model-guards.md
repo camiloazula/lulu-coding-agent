@@ -348,7 +348,7 @@ A call identical to one already made this run (the same tool and the same
 arguments once parsed, so JSON whitespace does not make a new one) with
 nothing changed since is not run again. The model is told what happened, and
 what the first call returned when that is known (`CallMemory`,
-`run/call_memory.rs`):
+`run/tools/call_memory.rs`):
 
 ```
 repeated call: you already made this exact `{name}` call and nothing has changed since, so it was not run again. Its result was: {summary}. Use that, or make a different call.
@@ -369,7 +369,7 @@ succeeded, whose tool is not read-only, that is not gathering, and that did
 not leave a file as it was. A `bash` line that only prints or waits (`echo`,
 `printf`, `sleep`, `pgrep`, `ps`, `date`, `pwd`, `true`, or a read, joined by
 `;`, `&&`, `||` or `|`, with no redirect, `&`, backtick or `$(`;
-`run/print_only.rs`) is a change that undoes nothing: it forgets what the
+`run/tools/print_only.rs`) is a change that undoes nothing: it forgets what the
 repeat and redundant-result guards remember, so a poll is not refused as a
 repeat, but the work ledger stands and the gathering streak is not restarted.
 The check is lexical and conservative: a line it cannot read is a change.
@@ -552,7 +552,7 @@ does not measure that a model follows the hint.
 
 A weak model reads what is in front of it, so a result that has stopped
 being true misleads it more than a missing one would. Four guards in the
-run loop (`sdk/agent/src/run/poison.rs`) take such results out of the
+run loop (`sdk/agent/src/run/guards/poison.rs`) take such results out of the
 request or stop the loop they feed. Each keys on the tool's identity and the
 path its call names (`./src/../a.rs` is `a.rs`), never on a frontend, and
 the bad-model suite pins each one (`tests/bad_model/poisoned_results.rs`).
@@ -862,7 +862,7 @@ the run's guards. It is counted for whether it brought something new, and not
 for its number. How much a turn reads is not limited: a review that reads a
 hundred files, each once, is honest work, and the context window (shedding,
 compaction) is what bounds it. What is limited is a run of calls that brought
-nothing, which is how a weak model loops (`run/gathering.rs`).
+nothing, which is how a weak model loops (`run/guards/gathering.rs`).
 
 **Progress and no progress.** The turn remembers what its gathering returned,
 and a call is judged by what came back, never by how it was asked, so varying
@@ -981,9 +981,9 @@ measured run. The repeat guard never sees it, since no two calls are the same,
 and the gathering guard does not either, since a log that grows is new each
 time. Each poll also fills the context with output the model reads once. What
 the model should do is call `wait`, which blocks until the job ends and returns
-its output. The run loop does four things for that (`run/polling.rs`,
-`run/job_news.rs`, `run/call_guards.rs`, `run/tool_calls.rs`,
-`run/tool_batch.rs`, `run/reply/text_finish.rs`):
+its output. The run loop does four things for that (`run/guards/polling.rs`,
+`run/tools/job_news.rs`, `run/guards/call_guards.rs`, `run/tools/tool_calls.rs`,
+`run/tools/tool_batch.rs`, `run/reply/text_finish.rs`):
 
 - **The poll guard.** While a job runs, a `bash` call that reads a path with
   `tail`, `head`, `cat`, `less`, `more`, `wc`, `stat`, `ls` or `grep PATTERN
@@ -1075,7 +1075,7 @@ its output. The run loop does four things for that (`run/polling.rs`,
   failed (`history::task_state_in`). A `stop` (no exit) and a `wait` that found
   the job still running are not the end of anything.
 
-Pinned by `run/polling.rs`'s unit tests (the third read of the job's log
+Pinned by `run/guards/polling.rs`'s unit tests (the third read of the job's log
 is held, a new job or a clear starts over, a source file and a call that is no
 read are no polls, the path is the last operand that is no flag or count), by
 `run/tests/bad_model/jobs/` (the poll pattern held and sent to `wait`,

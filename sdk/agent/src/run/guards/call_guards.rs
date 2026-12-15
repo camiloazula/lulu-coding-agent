@@ -4,17 +4,17 @@
 use capabilities_core::ToolIdentity;
 
 use super::gathering::Call;
-use super::open::open_run::OpenRun;
-use super::tool_batch::CallRefusal;
-use super::tool_calls::CallFacts;
-use super::tool_dispatch::{error_result, PreparedCall};
-use super::{Deps, REPEATED_TOOL_CALL_LIMIT};
+use crate::run::open::open_run::OpenRun;
+use crate::run::tools::tool_batch::CallRefusal;
+use crate::run::tools::tool_calls::CallFacts;
+use crate::run::tools::tool_dispatch::{error_result, PreparedCall};
+use crate::run::{Deps, REPEATED_TOOL_CALL_LIMIT};
 use crate::Held;
 
 /// The refusal of the first guard that refuses `call`, if one does. The
 /// guards are asked in order, and a guard is asked, and does its own
 /// bookkeeping, only when every guard before it let the call through.
-pub(super) fn refusal_before_dispatch<D: Deps>(
+pub(in crate::run) fn refusal_before_dispatch<D: Deps>(
     run: &mut OpenRun<'_, D>,
     call: &PreparedCall<'_>,
     facts: &CallFacts,
@@ -157,7 +157,7 @@ pub(super) fn repeat_refusal(name: &str, summary: Option<&str>) -> String {
 /// the same call returned last time (the call ran). For a `bash` line it says
 /// what to do about a job that is still running: `wait` for it, instead of
 /// looking in a loop.
-pub(super) fn unchanged_result(name: &str, identity: Option<ToolIdentity>) -> String {
+pub(in crate::run) fn unchanged_result(name: &str, identity: Option<ToolIdentity>) -> String {
     let wait = if identity == Some(ToolIdentity::Bash) {
         " If this checks a job that is still running, call `wait` for it instead of checking \
          again."
@@ -199,10 +199,10 @@ pub(super) fn gathering_stopped_refusal(made: u32) -> String {
     )
 }
 
-/// What the model reads at [`super::NO_PROGRESS_NOTICE_AT`] calls in a row
+/// What the model reads at [`crate::run::NO_PROGRESS_NOTICE_AT`] calls in a row
 /// that found nothing new: `made` of them, and `left` more like them that
 /// will run.
-pub(super) fn no_progress_notice(made: u32, left: u32) -> String {
+pub(in crate::run) fn no_progress_notice(made: u32, left: u32) -> String {
     format!(
         "Your last {made} read and search calls gave you nothing new; {left} more like them \
          will run. Read something you have not seen yet, or answer with what you have."
@@ -210,7 +210,7 @@ pub(super) fn no_progress_notice(made: u32, left: u32) -> String {
 }
 
 /// What the model reads when shedding starts to drop what it read this turn.
-pub(super) const READS_SHED_NOTICE: &str =
+pub(in crate::run) const READS_SHED_NOTICE: &str =
     "What you read earlier no longer fits the context window, so part of it was left out of \
      this request. Answer with what you have, or make your change; do not read it all again.";
 

@@ -53,7 +53,7 @@ async fn the_capability_model_handle_scrubs_what_it_forwards() {
         .build()
         .expect("test agent has a model");
 
-    let ctx = context::hook_ctx(
+    let ctx = api::context::hook_ctx(
         &agent.core,
         &CapabilityContext::detached(),
         1,

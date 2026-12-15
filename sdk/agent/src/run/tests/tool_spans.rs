@@ -15,13 +15,13 @@ fn tool_span_payload_is_gated_and_redacted() {
 
     providers::set_trace_payloads(false);
     assert_eq!(
-        tool_calls::span_payload(&args),
+        tools::tool_calls::span_payload(&args),
         None,
         "payloads off: nothing but sizes may reach the span"
     );
 
     providers::set_trace_payloads(true);
-    let recorded = tool_calls::span_payload(&args).expect("payloads on: value recorded");
+    let recorded = tools::tool_calls::span_payload(&args).expect("payloads on: value recorded");
     assert!(
         recorded.contains("[redacted:api_key]"),
         "recorded payload must be scrubbed: {recorded}"
@@ -59,16 +59,16 @@ fn a_refusals_findings_on_the_span_are_gated_and_redacted() {
         },
     ];
     assert_eq!(
-        tool_gate::span_findings(&[], true),
+        tools::tool_gate::span_findings(&[], true),
         None,
         "no finding, no field"
     );
     assert_eq!(
-        tool_gate::span_findings(&risks, false),
+        tools::tool_gate::span_findings(&risks, false),
         Some(("delete,pipe_to_shell".to_string(), None)),
         "payloads off: the rule names alone"
     );
-    let (rules, findings) = tool_gate::span_findings(&risks, true).expect("two findings");
+    let (rules, findings) = tools::tool_gate::span_findings(&risks, true).expect("two findings");
     assert_eq!(rules, "delete,pipe_to_shell");
     let findings = findings.expect("payloads on: the findings whole");
     assert!(

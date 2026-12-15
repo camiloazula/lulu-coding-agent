@@ -27,43 +27,21 @@ use capabilities_core::{Capability, CapabilityContext, LiveSetting, ToolIdentity
 use model::{Decision, DeferredCall, Message, Model, Tool, Usage};
 
 mod api;
-mod bounds;
-mod builder;
-mod call_guards;
-mod call_memory;
-mod capability_set;
 mod close;
-mod context;
 mod driver;
 mod error;
 mod event;
 mod finish;
-mod gathering;
-mod hook_guard;
-mod job_news;
-mod lifecycle;
+mod guards;
+mod hooks;
 mod limits;
 mod open;
-mod output_spec;
-mod poison;
-mod polling;
-mod print_only;
-mod progress_scrub;
 mod reply;
 mod request;
-mod resume;
-mod run_request;
-mod run_state;
-mod shell_read;
+mod run_history;
+mod state;
 mod stream;
-mod tool_batch;
-mod tool_calls;
-mod tool_dispatch;
-mod tool_gate;
-mod tool_recovery;
-mod tool_result;
-mod turn_history;
-mod work_ledger;
+mod tools;
 
 #[cfg(test)]
 use capabilities_core::{history, OutputVerdict, RequestEdit, ToolGate};
@@ -72,14 +50,14 @@ use model::{CompletionRequest, Part, Role, StreamEvent, ToolDef};
 #[cfg(test)]
 use request::append_transient_user_context;
 #[cfg(test)]
-use tool_recovery::{
+use run_history::TurnHistory;
+#[cfg(test)]
+use tools::tool_recovery::{
     announces_action, balanced_object, infer_json_value, looks_like_tool_call, recover_tool_call,
     tool_alias, StallSignal, STALL_BLANK_RUN,
 };
 #[cfg(test)]
-use turn_history::TurnHistory;
-#[cfg(test)]
-use work_ledger::{normalize_arg_digest, WorkLedger};
+use tools::work_ledger::{normalize_arg_digest, WorkLedger};
 
 pub struct RunnerBuilder<D, O> {
     model: Option<Arc<dyn Model>>,
@@ -180,12 +158,13 @@ pub type RunStream<O> = (
     tokio::task::JoinHandle<Result<Vec<Message>, AgentError>>,
 );
 
-pub use bounds::{Deps, TypedOutput};
-pub(crate) use capability_set::{tools_generation_of, GateOutcome};
-pub use capability_set::{CapabilitySet, ShutdownBoundary, CAPABILITY_LIFECYCLE_TIMEOUT};
+pub use api::bounds::{Deps, TypedOutput};
+pub use api::run_request::RunRequest;
 pub use error::{AgentError, RunnerBuildError};
 pub use event::{RequestEnding, RunEvent};
-pub(crate) use lifecycle::truncate_job_command;
+pub(crate) use hooks::lifecycle::truncate_job_command;
+pub(crate) use hooks::{tools_generation_of, GateOutcome};
+pub use hooks::{CapabilitySet, ShutdownBoundary, CAPABILITY_LIFECYCLE_TIMEOUT};
 use limits::{
     CUT_REPLY_LIMIT, FINISH_RETRY_LIMIT, MALFORMED_TOOL_RETRY_LIMIT, MAX_TOKENS_CONTINUE_LIMIT,
     NO_PROGRESS_LIMIT, NO_PROGRESS_NOTICE_AT, NO_PROGRESS_STOP, PROACTIVE_KEEP_RECENT,
@@ -202,7 +181,6 @@ pub(crate) use reply::incomplete::{
     TITLE as INCOMPLETE_TITLE, TITLE_AGAIN as INCOMPLETE_TITLE_AGAIN,
 };
 pub(crate) use request::exact_count;
-pub use run_request::RunRequest;
 pub use stream::stream_break::{BrokenCall, StreamBreak};
 pub use stream::thinking_stop::ThinkingRecovery;
 

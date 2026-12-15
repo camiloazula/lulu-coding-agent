@@ -15,10 +15,13 @@ use capabilities_core::{
 };
 
 pub use super::close::shutdown_boundary::ShutdownBoundary;
-use super::hook_guard::{
-    self, apply_verdict, dynamic_slash_commands, gate_failed, merge_reads, panic_message,
+use hook_guard::{
+    apply_verdict, dynamic_slash_commands, gate_failed, merge_reads, panic_message,
     static_slash_commands,
 };
+
+pub(super) mod hook_guard;
+pub(super) mod lifecycle;
 
 /// Deadline each capability gets for [`Lifecycle::reset_session`] and
 /// [`Lifecycle::shutdown`]. A hook that overruns it is cancelled and logged,

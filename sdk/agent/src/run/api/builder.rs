@@ -3,7 +3,7 @@ use std::{marker::PhantomData, sync::Arc};
 use capabilities_core::{Capability, CapabilityContext, LiveSetting};
 use model::{Model, Tool};
 
-use super::{
+use crate::run::{
     CapabilityAdapter, CapabilitySet, Deps, Runner, RunnerBuildError, RunnerBuilder, RunnerCore,
     TypedOutput, DEFAULT_MAX_ITERATIONS,
 };

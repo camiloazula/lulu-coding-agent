@@ -5,7 +5,7 @@ use std::sync::Arc;
 use futures::future::BoxFuture;
 use tokio::sync::mpsc;
 
-use crate::run::output_spec::output_parse;
+use crate::run::api::output_spec::output_parse;
 use crate::run::{RunEvent, TypedOutput};
 
 /// Where a run's events go. A closed sink is ignored: the run ends by its own

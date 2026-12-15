@@ -4,11 +4,11 @@
 use capabilities_core::history;
 use model::{DeferredCall, Usage};
 
-use super::job_news::end_one_shot_job;
-use super::lifecycle::append_history_event;
+use super::hooks::lifecycle::append_history_event;
 use super::open::open_run::OpenRun;
 use super::reply::incomplete::TurnIncomplete;
-use super::turn_history::RunMessages;
+use super::run_history::RunMessages;
+use super::tools::job_news::end_one_shot_job;
 use super::{AgentError, Deps, RunEnd, RunEvent};
 
 pub(super) mod shutdown_boundary;
