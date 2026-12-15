@@ -298,14 +298,13 @@ impl RecentRow {
 /// were last in front, the one reached marked with the `accent` bar and
 /// `raised`. A press on the scrim closes it and leaves the session reached in
 /// front.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(in crate::views) fn chooser(
     root_shell: &Shell,
     window: &Window,
     cx: &mut Context<Shell>,
 ) -> Option<AnyElement> {
     let (rows, current) = chooser_rows(root_shell, cx)?;
-    let t = *tokens(cx);
+    let tokens = *tokens(cx);
     let list = rows.iter().enumerate().map(|(at, row)| {
         let on = at == current;
         h_flex()
@@ -314,29 +313,34 @@ pub(in crate::views) fn chooser(
             .aria_label(SharedString::from(row.title.clone()))
             .aria_value(SharedString::from(row.words()))
             .aria_selected(on)
-            .h(px(space::control(t.size) + 2.))
+            .h(px(space::control(tokens.size) + 2.))
             .pr(px(8.))
             .gap(px(8.))
             .rounded(px(4.))
-            .when(on, |row| row.bg(t.raised))
+            .when(on, |row| row.bg(tokens.raised))
             .child(div().w(px(3.)).h(px(16.)).rounded(px(2.)).bg(if on {
-                t.accent
+                tokens.accent
             } else {
-                t.clear()
+                tokens.clear()
             }))
             .child(
                 div()
                     .flex_1()
                     .min_w(px(TITLE_FLOOR))
                     .truncate()
-                    .slot(TextRole::Ui, &t)
-                    .text_color(if on { t.text } else { t.muted })
+                    .slot(TextRole::Ui, &tokens)
+                    .text_color(if on { tokens.text } else { tokens.muted })
                     .child(SharedString::from(row.title.clone())),
             )
-            .child(workspace_label("recent-workspace", at, &row.workspace, &t))
-            .child(state_slot(slot_icon(row.state, row.git.as_ref(), &t)))
+            .child(workspace_label(
+                "recent-workspace",
+                at,
+                &row.workspace,
+                &tokens,
+            ))
+            .child(state_slot(slot_icon(row.state, row.git.as_ref(), &tokens)))
     });
-    let panel = shell("recent", WIDTH, &t)
+    let panel = shell("recent", WIDTH, &tokens)
         .test_support()
         .aria_label("Recent sessions")
         .child(
@@ -344,9 +348,9 @@ pub(in crate::views) fn chooser(
                 .px(px(12.))
                 .pt(px(10.))
                 .pb(px(4.))
-                .slot(TextRole::Meta, &t)
+                .slot(TextRole::Meta, &tokens)
                 .strong()
-                .text_color(t.hint)
+                .text_color(tokens.hint)
                 .child("RECENT SESSIONS"),
         )
         .child(
@@ -362,7 +366,7 @@ pub(in crate::views) fn chooser(
         "recent",
         PanelAnchor::Centre,
         panel,
-        &t,
+        &tokens,
         window,
         cx.listener(|shell, _: &MouseDownEvent, _, cx| shell.end_cycle(cx)),
     ))

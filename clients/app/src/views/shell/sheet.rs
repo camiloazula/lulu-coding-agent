@@ -53,11 +53,10 @@ const SEARCH_HEIGHT: f32 = 38.;
 /// The search field at the head of a sheet's section list (`app.md` §10),
 /// Settings' and Help's alike: the palette's filter, a search icon in `hint`
 /// and the text at 13 px over a `line` rule. `Search` is its placeholder.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(in crate::views) fn search_field(
     id: &'static str,
     input: &Entity<InputState>,
-    t: &Tokens,
+    tokens: &Tokens,
 ) -> AnyElement {
     h_flex()
         .id(id)
@@ -66,14 +65,14 @@ pub(in crate::views) fn search_field(
         .h(px(SEARCH_HEIGHT))
         .px(px(16.))
         .border_b_1()
-        .border_color(t.line)
+        .border_color(tokens.line)
         .child(
             Input::new(input)
-                .prefix(Chrome::Search.painted(t.hint))
+                .prefix(Chrome::Search.painted(tokens.hint))
                 .appearance(false)
                 .bordered(false)
                 .p_0()
-                .slot(TextRole::Ui, t),
+                .slot(TextRole::Ui, tokens),
         )
         .into_any_element()
 }
@@ -422,14 +421,13 @@ fn fit(window: (f32, f32)) -> Fit {
 }
 
 /// The sheet over the window, if one is up.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
     shell: &Shell,
     window: &Window,
     cx: &mut Context<Shell>,
 ) -> Option<AnyElement> {
     let sheet = shell.sheet.as_ref()?;
-    let t = *tokens(cx);
+    let tokens = *tokens(cx);
     let viewport = window.viewport_size();
     let fit = fit((viewport.width.as_f32(), viewport.height.as_f32()));
     let shell_entity = cx.entity();
@@ -438,7 +436,7 @@ pub(super) fn render(
         Chrome::ClosePane.icon(),
         "Close",
         "Close".to_string(),
-        &t,
+        &tokens,
         move |_, window, cx| {
             shell_entity.update(cx, |shell, cx| shell.close_sheet(window, cx));
         },
@@ -449,15 +447,15 @@ pub(super) fn render(
         .relative()
         .w(px(fit.width))
         .h(px(fit.height))
-        .bg(t.surface)
-        .text_color(t.text)
-        .slot(TextRole::Ui, &t)
+        .bg(tokens.surface)
+        .text_color(tokens.text)
+        .slot(TextRole::Ui, &tokens)
         .when(fit.rounded, |panel| {
             panel
                 .border_1()
-                .border_color(t.line)
+                .border_color(tokens.line)
                 .rounded(px(10.))
-                .shadow(drop_shadow(&t))
+                .shadow(drop_shadow(&tokens))
         })
         .overflow_hidden()
         .occlude()
@@ -498,7 +496,7 @@ pub(super) fn render(
         "sheet",
         PanelAnchor::Margin(fit.margin),
         panel,
-        &t,
+        &tokens,
         window,
         cx.listener(|shell, _: &MouseDownEvent, window, cx| shell.close_sheet(window, cx)),
     ))

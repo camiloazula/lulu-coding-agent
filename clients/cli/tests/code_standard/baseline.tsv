@@ -295,12 +295,6 @@ expect-min_ident_chars	clients/app/src/views/settings/security.rs	3
 expect-min_ident_chars	clients/app/src/views/settings/settings_search.rs	1
 expect-min_ident_chars	clients/app/src/views/settings/skills.rs	3
 expect-min_ident_chars	clients/app/src/views/setup.rs	2
-expect-min_ident_chars	clients/app/src/views/shell/announce.rs	3
-expect-min_ident_chars	clients/app/src/views/shell/closing.rs	2
-expect-min_ident_chars	clients/app/src/views/shell/project.rs	9
-expect-min_ident_chars	clients/app/src/views/shell/recent.rs	1
-expect-min_ident_chars	clients/app/src/views/shell/sheet.rs	2
-expect-min_ident_chars	clients/app/src/views/sidebar.rs	36
 expect-min_ident_chars	clients/app/src/views/slash_menu.rs	2
 expect-min_ident_chars	clients/app/src/views/strip.rs	9
 expect-min_ident_chars	clients/app/src/views/toast.rs	2
@@ -986,10 +980,6 @@ param-name	clients/app/src/views/settings/security.rs	2
 param-name	clients/app/src/views/settings/settings_search.rs	1
 param-name	clients/app/src/views/settings/skills.rs	3
 param-name	clients/app/src/views/setup.rs	1
-param-name	clients/app/src/views/shell/closing.rs	1
-param-name	clients/app/src/views/shell/project.rs	7
-param-name	clients/app/src/views/shell/sheet.rs	1
-param-name	clients/app/src/views/sidebar.rs	34
 param-name	clients/app/src/views/slash_menu.rs	1
 param-name	clients/app/src/views/strip.rs	8
 param-name	clients/app/src/views/toast.rs	1
