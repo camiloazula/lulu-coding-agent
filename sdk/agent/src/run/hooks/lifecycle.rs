@@ -1,6 +1,9 @@
-use capabilities_core::{history, CapabilityContext};
+use std::sync::Arc;
 
-use crate::run::CapabilitySet;
+use capabilities_core::{history, Capability, CapabilityContext};
+
+use super::hook_guard::{self, panic_message};
+use crate::run::{CapabilitySet, ShutdownBoundary};
 
 /// The longest job command the journal's cancelled line keeps.
 const JOB_COMMAND_CHARS: usize = 200;
@@ -126,6 +129,40 @@ pub(in crate::run) fn truncate_for_history(text: &str, max: usize) -> String {
     let mut out: String = text.chars().take(max.saturating_sub(3)).collect();
     out.push_str("...");
     out
+}
+
+/// Concurrent, bounded, panic-isolated
+/// [`Lifecycle::shutdown`](capabilities_core::Lifecycle::shutdown) over `caps`.
+/// The one implementation of the shutdown policy; every shutdown entry point
+/// on [`CapabilitySet`] funnels here.
+pub(super) async fn shutdown_all(
+    caps: impl Iterator<Item = Arc<dyn Capability>>,
+    boundary: ShutdownBoundary,
+    timeout: std::time::Duration,
+) {
+    let reason = boundary.reason();
+    let boundary = boundary.as_str();
+    futures::future::join_all(caps.map(|capability| async move {
+        let name = capability.name();
+        let shutdown =
+            crate::panics::catch_async(hook_guard::shutdown(capability.as_ref(), reason));
+        match tokio::time::timeout(timeout, shutdown).await {
+            Err(_) => tracing::warn!(
+                capability = name,
+                lifecycle.boundary = boundary,
+                timeout_seconds = timeout.as_secs(),
+                "capability shutdown timed out"
+            ),
+            Ok(Err(payload)) => tracing::warn!(
+                capability = name,
+                lifecycle.boundary = boundary,
+                panic = %panic_message(payload.as_ref()),
+                "capability shutdown panicked"
+            ),
+            Ok(Ok(())) => {}
+        }
+    }))
+    .await;
 }
 
 #[cfg(test)]

@@ -1526,9 +1526,9 @@ short-name	sdk/agent/src/present/trace_words.rs	4
 short-name	sdk/agent/src/run/api/runner_builder.rs	2
 short-name	sdk/agent/src/run/finish.rs	3
 short-name	sdk/agent/src/run/finish/final_report.rs	3
-short-name	sdk/agent/src/run/hooks.rs	58
+short-name	sdk/agent/src/run/hooks.rs	56
 short-name	sdk/agent/src/run/hooks/hook_guard.rs	62
-short-name	sdk/agent/src/run/hooks/lifecycle.rs	7
+short-name	sdk/agent/src/run/hooks/lifecycle.rs	9
 short-name	sdk/agent/src/run/request/request_cycle.rs	2
 short-name	sdk/agent/src/run/stream.rs	2
 short-name	sdk/agent/src/run/stream/thinking_stop.rs	6
