@@ -82,7 +82,11 @@ impl ToolResultHooks for GroundingCapability {
         result: &mut String,
     ) {
         let tool = ToolIdentity::parse(name);
-        let (ended_job, shell, command) = shell_line_of(tool, args, result);
+        let ShellCall {
+            ended_job,
+            shell,
+            command,
+        } = shell_line_of(tool, args, result);
         let (exit, diagnostic) = if shell {
             parse_bash(result)
         } else {
@@ -92,7 +96,7 @@ impl ToolResultHooks for GroundingCapability {
             .is_some_and(ToolIdentity::is_search)
             .then(|| parse_search_hits(result))
             .flatten();
-        let (effect, hints) = effect_and_hints(ctx, shell, command.as_deref(), exit);
+        let LineEffect { effect, hints } = effect_and_hints(ctx, shell, command.as_deref(), exit);
         let ok = envelope_ok(result);
         let shell_hits = shell_hits_of(shell, ok, command.as_deref(), result);
         let coverage = (tool == Some(ToolIdentity::Read) && ok)
@@ -105,7 +109,7 @@ impl ToolResultHooks for GroundingCapability {
             .first()
             .cloned()
             .unwrap_or_default();
-        let (target, missed) = target_and_miss(tool, args, ok, result, &workspace);
+        let CallTarget { target, missed } = target_and_miss(tool, args, ok, result, &workspace);
         // The end of a job is a `bash` call of the command it ran.
         let (name, target) = match &ended_job {
             Some(command) => (
@@ -165,7 +169,7 @@ impl ToolResultHooks for GroundingCapability {
             if let Some(view) = shell_view {
                 ledger.shell_views.push(view);
             }
-            if let Some((path, excerpts)) = read_evidence {
+            if let Some(ReadEvidence { path, excerpts }) = read_evidence {
                 ledger
                     .read_excerpts
                     .entry(path)
@@ -198,14 +202,18 @@ impl ToolResultHooks for GroundingCapability {
     }
 }
 
-/// The shell line a call ran, as `(ended_job, shell, command)`: the command
-/// of a job whose end this call saw, whether the call ran a shell line that
-/// has ended, and the line.
-fn shell_line_of(
-    tool: Option<ToolIdentity>,
-    args: &Value,
-    result: &str,
-) -> (Option<String>, bool, Option<String>) {
+/// The shell line a call ran.
+struct ShellCall {
+    /// The command of a job whose end this call saw.
+    ended_job: Option<String>,
+    /// Whether the call ran a shell line that has ended.
+    shell: bool,
+    /// The line.
+    command: Option<String>,
+}
+
+/// The shell line a call ran ([`ShellCall`]).
+fn shell_line_of(tool: Option<ToolIdentity>, args: &Value, result: &str) -> ShellCall {
     // A command that carried on as the session's job has not ended: the
     // call that started it checked nothing, and the `wait` that sees it
     // end is the end of that command (its exit, its output), recorded as
@@ -221,7 +229,18 @@ fn shell_line_of(
             .and_then(Value::as_str)
             .map(str::to_string)
     });
-    (ended_job, shell, command)
+    ShellCall {
+        ended_job,
+        shell,
+        command,
+    }
+}
+
+/// What a shell line did to the workspace, and the checks it ran.
+struct LineEffect {
+    effect: ShellEffect,
+    /// The runner phrases of the line ([`verify_hints`]).
+    hints: Vec<&'static str>,
 }
 
 /// What a shell line did to the workspace, and the checks it ran
@@ -231,7 +250,7 @@ fn effect_and_hints(
     shell: bool,
     command: Option<&str>,
     exit: Option<i32>,
-) -> (ShellEffect, Vec<&'static str>) {
+) -> LineEffect {
     match (shell, command) {
         (true, Some(command)) => {
             let kind = shell_kind(ctx, command);
@@ -242,9 +261,15 @@ fn effect_and_hints(
             } else {
                 verify_hints(command)
             };
-            (shell_effect(kind, command, exit), hints)
+            LineEffect {
+                effect: shell_effect(kind, command, exit),
+                hints,
+            }
         }
-        _ => (ShellEffect::Nothing, Vec::new()),
+        _ => LineEffect {
+            effect: ShellEffect::Nothing,
+            hints: Vec::new(),
+        },
     }
 }
 
@@ -267,13 +292,20 @@ fn shell_hits_of(
 
 /// The path a call worked on, and, for a read that found no file, what the
 /// read said of it with the path asked.
+struct CallTarget {
+    target: Option<String>,
+    missed: Option<(NotFound, String)>,
+}
+
+/// The path a call worked on, and what a read that found no file said
+/// ([`CallTarget`]).
 fn target_and_miss(
     tool: Option<ToolIdentity>,
     args: &Value,
     ok: bool,
     result: &str,
     workspace: &Path,
-) -> (Option<String>, Option<(NotFound, String)>) {
+) -> CallTarget {
     let asked = extract_target(tool, args);
     // A read that landed on another file (a missing module's twin) read
     // that file, not the one asked.
@@ -291,24 +323,33 @@ fn target_and_miss(
         .then(|| parse_not_found(result))
         .flatten()
         .zip(asked);
-    (target, missed)
+    CallTarget { target, missed }
 }
 
 /// The excerpts a read that landed showed, under the path it read.
+struct ReadEvidence {
+    /// The path read, as the ledger keys it.
+    path: String,
+    excerpts: Vec<String>,
+}
+
+/// The excerpts a read that landed showed, under the path it read
+/// ([`ReadEvidence`]).
 fn read_evidence_of(
     tool: Option<ToolIdentity>,
     obs: &Observation,
     result: &str,
     workspace: &Path,
-) -> Option<(String, Vec<String>)> {
+) -> Option<ReadEvidence> {
     (tool == Some(ToolIdentity::Read) && obs.ok)
         .then(|| read_excerpt_evidence(result))
         .flatten()
         .filter(|excerpts| !excerpts.is_empty())
         .and_then(|excerpts| {
-            obs.target
-                .as_deref()
-                .map(|path| (norm_at(path, workspace), excerpts))
+            obs.target.as_deref().map(|path| ReadEvidence {
+                path: norm_at(path, workspace),
+                excerpts,
+            })
         })
 }
 

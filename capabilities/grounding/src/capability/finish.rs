@@ -1,13 +1,17 @@
 //! The grounding capability's finish hooks: the gates an answer meets, and
 //! the footer.
 
+use std::collections::{HashMap, HashSet};
+
 use async_trait::async_trait;
-use capabilities_core::{CapabilityContext, FinishHooks, OutputVerdict, ToolIdentity};
+use capabilities_core::{
+    CapabilityContext, FinishHooks, OutputVerdict, SessionLayout, ToolIdentity,
+};
 
 use crate::claims::{claims_success, discloses_unverified};
 use crate::claims_pass::{self, PassInput};
 use crate::feedback::{self, one_bounce};
-use crate::ledger::{Observation, SearchHits};
+use crate::ledger::{Ledger, Observation, SearchHits, ShellView};
 use crate::read_claims::{partial_read_feedback, partial_read_stands};
 use crate::rules::unread_spill::{unread_spill_feedback, TurnEvidence};
 use crate::rules::{self, missing_file::missing_file_feedback};
@@ -29,19 +33,27 @@ impl FinishHooks for GroundingCapability {
         }
 
         let lower = output.to_ascii_lowercase();
-        let (did_work, wrote, ran_bash, unchecked, failure, verify) = work_seen(self);
+        let work = WorkSeen::of(&self.lock());
         let discloses = discloses_unverified(&lower);
         let mut problems: Vec<String> = Vec::new();
-        problems.extend(rules::undisclosed_tool_failure(verify.as_ref(), discloses));
-        problems.extend(rules::fabricated_change(did_work, wrote, ran_bash, &lower));
+        problems.extend(rules::undisclosed_tool_failure(
+            work.verify.as_ref(),
+            discloses,
+        ));
+        problems.extend(rules::fabricated_change(
+            work.did_work,
+            work.wrote,
+            work.ran_bash,
+            &lower,
+        ));
 
         // R6 — claims success without a check to back it: one of R6c, R6a
         // and R6b, the first that applies.
         problems.extend(feedback::unverified_change_feedback(
             claims_success(&lower),
             discloses,
-            unchecked,
-            failure.as_ref(),
+            work.unchecked,
+            work.failure.as_ref(),
         ));
         problems.extend(contradicted_count(self, &lower));
         problems.extend(unread_spill(self, ctx, output).await);
@@ -85,41 +97,67 @@ async fn run_pass(input: PassInput) -> Vec<claims_pass::Issue> {
         .unwrap_or_default()
 }
 
-/// Snapshot what this turn observed.
-///   - R5/R6 only fire when the model actually worked this turn, so a
-///     pure-recall turn ("what did you change?" describing a prior turn)
-///     isn't bounced — the ledger is reset every turn.
-///   - `ran_bash` exempts R5: a bash turn may legitimately mutate files
-///     (sed -i, redirects, codegen) the write/edit ledger can't see, so we
-///     don't accuse it of a fabricated change.
-#[expect(
-    clippy::type_complexity,
-    reason = "the tuple has its field names in the next commit"
-)]
-fn work_seen(
-    grounding: &GroundingCapability,
-) -> (
-    bool,
-    bool,
-    bool,
-    bool,
-    Option<(Observation, bool)>,
-    Option<Observation>,
-) {
-    let ledger = grounding.lock();
-    (
-        !ledger.observations.is_empty(),
-        ledger.wrote_anything(),
-        ledger
-            .observations
-            .iter()
-            .any(|observation| ToolIdentity::parse(&observation.tool) == Some(ToolIdentity::Bash)),
-        ledger.unchecked_change(),
-        ledger
-            .outstanding_failure()
-            .map(|failure| (failure.observation.clone(), failure.changed_since)),
-        ledger.last_verify().cloned(),
-    )
+/// What the turn did, read once from the ledger for the rules that ask.
+struct WorkSeen {
+    /// Whether the model called a tool this turn. R5/R6 only fire when the
+    /// model actually worked this turn, so a pure-recall turn ("what did you
+    /// change?" describing a prior turn) isn't bounced — the ledger is reset
+    /// every turn.
+    did_work: bool,
+    /// Whether a `write` or `edit` changed a file.
+    wrote: bool,
+    /// Whether a `bash` call ran. It exempts R5: a bash turn may legitimately
+    /// mutate files (sed -i, redirects, codegen) the write/edit ledger can't
+    /// see, so we don't accuse it of a fabricated change.
+    ran_bash: bool,
+    /// Whether the code changed and nothing ran since.
+    unchecked: bool,
+    /// The outstanding failed check, and whether the code changed after it.
+    failure: Option<(Observation, bool)>,
+    /// The last verify-like `bash` call.
+    verify: Option<Observation>,
+}
+
+impl WorkSeen {
+    /// Snapshot what this turn observed.
+    fn of(ledger: &Ledger) -> Self {
+        Self {
+            did_work: !ledger.observations.is_empty(),
+            wrote: ledger.wrote_anything(),
+            ran_bash: ledger.observations.iter().any(|observation| {
+                ToolIdentity::parse(&observation.tool) == Some(ToolIdentity::Bash)
+            }),
+            unchecked: ledger.unchecked_change(),
+            failure: ledger
+                .outstanding_failure()
+                .map(|failure| (failure.observation.clone(), failure.changed_since)),
+            verify: ledger.last_verify().cloned(),
+        }
+    }
+}
+
+/// What the turn read, for the rule about saved outputs: a copy, so that no
+/// guard is held across an await.
+struct ReadsSeen {
+    baseline: HashSet<String>,
+    read_norm: HashSet<String>,
+    read_excerpts: HashMap<String, Vec<String>>,
+    shell_views: Vec<ShellView>,
+    session_layout: Option<SessionLayout>,
+    run_id: String,
+}
+
+impl ReadsSeen {
+    fn of(ledger: &Ledger) -> Self {
+        Self {
+            baseline: ledger.manifest_baseline.clone(),
+            read_norm: ledger.read_norm.clone(),
+            read_excerpts: ledger.read_excerpts.clone(),
+            shell_views: ledger.shell_views.clone(),
+            session_layout: ledger.session_layout.clone(),
+            run_id: ledger.run_id.clone(),
+        }
+    }
 }
 
 /// R10 — a count the answer claims for a pattern that a
@@ -153,28 +191,19 @@ async fn unread_spill(
     ctx: &CapabilityContext,
     output: &str,
 ) -> Option<String> {
-    let (baseline, read_norm, read_excerpts, shell_views, session_layout, run_id) = {
-        let ledger = grounding.lock();
-        (
-            ledger.manifest_baseline.clone(),
-            ledger.read_norm.clone(),
-            ledger.read_excerpts.clone(),
-            ledger.shell_views.clone(),
-            ledger.session_layout.clone(),
-            ledger.run_id.clone(),
-        )
-    };
-    let (Some(workspace), Some(layout)) = (ctx.session.workspace_dirs.first(), &session_layout)
+    let reads = ReadsSeen::of(&grounding.lock());
+    let (Some(workspace), Some(layout)) =
+        (ctx.session.workspace_dirs.first(), &reads.session_layout)
     else {
         return None;
     };
     let evidence = TurnEvidence {
-        baseline: &baseline,
-        read_norm: &read_norm,
-        read_excerpts: &read_excerpts,
-        shell_views: &shell_views,
+        baseline: &reads.baseline,
+        read_norm: &reads.read_norm,
+        read_excerpts: &reads.read_excerpts,
+        shell_views: &reads.shell_views,
     };
-    unread_spill_feedback(output, &evidence, layout, &run_id, workspace).await
+    unread_spill_feedback(output, &evidence, layout, &reads.run_id, workspace).await
 }
 
 /// R12 — the answer leans on a file a `read` this turn did not find.
