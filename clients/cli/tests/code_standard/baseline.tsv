@@ -174,7 +174,6 @@ expect-min_ident_chars	capabilities/compaction/src/compact.rs	2
 expect-min_ident_chars	capabilities/compaction/src/compact/tests.rs	1
 expect-min_ident_chars	capabilities/compaction/src/compactor.rs	1
 expect-min_ident_chars	capabilities/compaction/src/compactor/tests.rs	1
-expect-min_ident_chars	capabilities/grounding/src/capability/finish.rs	1
 expect-min_ident_chars	capabilities/grounding/src/citations.rs	6
 expect-min_ident_chars	capabilities/grounding/src/citations/tests.rs	1
 expect-min_ident_chars	capabilities/grounding/src/claims.rs	10
@@ -1313,7 +1312,7 @@ raw-key	clients/app/src/views/sidebar.rs	9
 raw-key	clients/app/src/views/trace/mod.rs	1
 raw-key	clients/app/src/views/transcript/cards/question.rs	3
 rule-number	capabilities/grounding/src/capability.rs	8
-rule-number	capabilities/grounding/src/capability/finish.rs	23
+rule-number	capabilities/grounding/src/capability/finish.rs	20
 rule-number	capabilities/grounding/src/capability/tool_hooks.rs	2
 rule-number	capabilities/grounding/src/capability/turn.rs	2
 rule-number	capabilities/grounding/src/citations.rs	1
@@ -1328,6 +1327,7 @@ rule-number	capabilities/grounding/src/private_registry.rs	1
 rule-number	capabilities/grounding/src/read_claims.rs	1
 rule-number	capabilities/grounding/src/registry.rs	2
 rule-number	capabilities/grounding/src/result_parse.rs	3
+rule-number	capabilities/grounding/src/rules.rs	3
 rule-number	capabilities/grounding/src/rules/missing_file.rs	3
 rule-number	capabilities/grounding/src/rules/unread_spill.rs	7
 rule-number	capabilities/grounding/src/shell_search.rs	2
@@ -1351,7 +1351,6 @@ short-name	capabilities/compaction/src/compact.rs	10
 short-name	capabilities/compaction/src/compact/tests.rs	17
 short-name	capabilities/compaction/src/compactor/tests.rs	6
 short-name	capabilities/grounding/src/capability.rs	5
-short-name	capabilities/grounding/src/capability/finish.rs	3
 short-name	capabilities/grounding/src/capability/turn.rs	2
 short-name	capabilities/grounding/src/claims.rs	2
 short-name	capabilities/grounding/src/feedback.rs	2

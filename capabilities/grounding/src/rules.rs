@@ -4,3 +4,66 @@
 
 pub(crate) mod missing_file;
 pub(crate) mod unread_spill;
+
+use capabilities_core::{history::shown_command, CapabilityContext};
+use model::StopReason;
+
+use crate::claims::claims_code_change;
+use crate::ledger::Observation;
+
+/// R8 — the previous generation was cut off; finishing now would accept a
+/// half-written answer. Send it back to complete, alone: a cut answer is
+/// not one to judge.
+pub(crate) fn cut_answer(ctx: &CapabilityContext) -> Option<String> {
+    (ctx.run.stop_reason == Some(StopReason::MaxTokens)).then(|| {
+        "Your previous answer was cut off at the token limit — it is incomplete. \
+         Continue and finish it; do not claim completion until it is done."
+            .to_string()
+    })
+}
+
+/// R9 — the last verify-like command this turn did not actually execute
+/// (shell-level "command not found"/"not executable", or the dispatch
+/// never finished: denied, timed out, could not start, no exit code) —
+/// categorically different from a command that ran and reported a real
+/// failure. No signal must never be silently treated as a checked
+/// signal; bounce unconditionally — independent of any success claim in
+/// the prose — until either a verify-like command actually runs, or the
+/// retry budget is spent. An answer that says it did not verify makes
+/// no claim to check, so it passes.
+pub(crate) fn undisclosed_tool_failure(
+    verify: Option<&Observation>,
+    discloses: bool,
+) -> Option<String> {
+    let verify = verify.filter(|_| !discloses)?;
+    let command = shown_command(verify.target.as_deref().unwrap_or("the verify command"));
+    match verify.exit {
+        Some(code @ (126 | 127)) => Some(format!(
+            "`{command}` did not run (exit {code}: the command was not found or could \
+             not start), so it checked nothing. Run a check that exists and say \
+             what the result was, or say in your answer that you did not verify it."
+        )),
+        None => Some(format!(
+            "`{command}` did not finish (it was denied, timed out or could not start), \
+             so it checked nothing. Run a check that can finish and say what the \
+             result was, or say in your answer that you did not verify it."
+        )),
+        Some(_) => None,
+    }
+}
+
+/// R5 — worked this turn (without bash) and claims a code change, but
+/// nothing was written via the write/edit tools.
+pub(crate) fn fabricated_change(
+    did_work: bool,
+    wrote: bool,
+    ran_bash: bool,
+    lower: &str,
+) -> Option<String> {
+    (did_work && !wrote && !ran_bash && claims_code_change(lower)).then(|| {
+        "You described making a code change, but no `write` or `edit` succeeded \
+         this turn. Either apply the change with the edit/write tool now, or \
+         correct your answer to say it has not been made yet."
+            .to_string()
+    })
+}
