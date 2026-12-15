@@ -1153,18 +1153,19 @@ fn archived_row(
         .gap(px(8.))
         .rounded(px(4.))
         .cursor_pointer()
-        .when(!menu_here && !row.meta.is_empty(), |el| {
-            el.tooltip(tooltip(&row.meta))
+        .when(!menu_here && !row.meta.is_empty(), |element| {
+            element.tooltip(tooltip(&row.meta))
         })
-        .when(selected, |el| el.bg(accent_soft))
-        .when(!selected && menu_here, |el| el.bg(raised))
+        .when(selected, |element| element.bg(accent_soft))
+        .when(!selected && menu_here, |element| element.bg(raised))
         .hover(move |row| row.bg(if selected { accent_soft } else { raised }))
         .on_hover(cx.listener({
             let key = key.clone();
             move |shell, on: &bool, _, cx| shell.hover_row(&key, *on, cx)
         }))
-        .when_some(handle, |el, handle| {
-            el.track_focus(&handle)
+        .when_some(handle, |element, handle| {
+            element
+                .track_focus(&handle)
                 .tab_stop(true)
                 .on_key_down(cx.listener({
                     let key = key.clone();
@@ -1586,14 +1587,15 @@ fn session(
         .gap(px(8.))
         .rounded(px(4.))
         .cursor_pointer()
-        .when(!renaming && !menu_here && !entry.meta.is_empty(), |el| {
-            el.tooltip(tooltip(&entry.meta))
-        })
+        .when(
+            !renaming && !menu_here && !entry.meta.is_empty(),
+            |element| element.tooltip(tooltip(&entry.meta)),
+        )
         // The current row is `raised` alone (§5: no glyph for focus); a
         // selected row is `accent_soft`, current or not.
-        .when(selected, |el| el.bg(accent_soft))
-        .when(!selected && (entry.current || menu_here), |el| {
-            el.bg(t.raised)
+        .when(selected, |element| element.bg(accent_soft))
+        .when(!selected && (entry.current || menu_here), |element| {
+            element.bg(t.raised)
         })
         .hover(move |row| row.bg(if selected { accent_soft } else { raised }))
         .on_hover(cx.listener({

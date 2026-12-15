@@ -40,15 +40,15 @@ impl RedactingModel {
         Self { inner }
     }
 
-    fn scrubbed(mut req: CompletionRequest) -> CompletionRequest {
-        let hits = crate::scrub_messages(&mut req.messages);
+    fn scrubbed(mut request: CompletionRequest) -> CompletionRequest {
+        let hits = crate::scrub_messages(&mut request.messages);
         if hits > 0 {
             tracing::debug!(
                 pattern_kinds = hits,
                 "redacted secrets from auxiliary model request"
             );
         }
-        req
+        request
     }
 }
 
@@ -87,15 +87,17 @@ impl Model for RedactingModel {
     fn effort_step(&self, level: &str) -> Option<model::EffortStep> {
         self.inner.effort_step(level)
     }
-    async fn count_tokens(&self, req: &CompletionRequest) -> Option<usize> {
+    async fn count_tokens(&self, request: &CompletionRequest) -> Option<usize> {
         // A count request leaves the machine too.
-        self.inner.count_tokens(&Self::scrubbed(req.clone())).await
+        self.inner
+            .count_tokens(&Self::scrubbed(request.clone()))
+            .await
     }
-    async fn complete(&self, req: CompletionRequest) -> Result<CompletionResponse, ModelError> {
-        self.inner.complete(Self::scrubbed(req)).await
+    async fn complete(&self, request: CompletionRequest) -> Result<CompletionResponse, ModelError> {
+        self.inner.complete(Self::scrubbed(request)).await
     }
-    fn stream(&self, req: CompletionRequest) -> BoxStream {
-        self.inner.stream(Self::scrubbed(req))
+    fn stream(&self, request: CompletionRequest) -> BoxStream {
+        self.inner.stream(Self::scrubbed(request))
     }
 }
 

@@ -77,9 +77,9 @@ pub(super) fn enter() {
     }
 }
 
-pub(super) fn launch(cmd: &mut tokio::process::Command, plan: &Plan) -> Result<(), String> {
+pub(super) fn launch(process: &mut tokio::process::Command, plan: &Plan) -> Result<(), String> {
     let json = serde_json::to_string(plan).map_err(|error| error.to_string())?;
-    cmd.env(PLAN_VAR, json);
+    process.env(PLAN_VAR, json);
     Ok(())
 }
 

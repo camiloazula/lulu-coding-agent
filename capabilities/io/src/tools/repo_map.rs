@@ -523,13 +523,13 @@ pub fn run_repo_map(
         .collect();
 
     let query_refs: Vec<&Query> = all_queries.iter().collect();
-    let opts = SearchOptions {
+    let options = SearchOptions {
         text_budget: 64,
         limit: Some(limit),
         ..SearchOptions::default()
     };
 
-    let outcomes = search_all(&query_refs, &root, &opts);
+    let outcomes = search_all(&query_refs, &root, &options);
     // A pattern that filled its per-pattern limit may have dropped symbols:
     // the map is then partial, and the call says so.
     let capped = outcomes.iter().any(|outcome| outcome.hits.len() >= limit);

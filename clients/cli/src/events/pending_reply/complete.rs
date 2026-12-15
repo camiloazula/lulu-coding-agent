@@ -301,28 +301,28 @@ pub(super) fn return_queued_messages(app: &mut App) {
     if restored {
         // An empty input shows no chip, so no attachment left is reachable.
         app.composer.attachments.clear();
-        for msg in &queued {
-            match chip_attachments(msg) {
+        for message in &queued {
+            match chip_attachments(message) {
                 Some(attachments) => app.composer.attachments.extend(attachments),
-                None => lost += msg.images.len(),
+                None => lost += message.images.len(),
             }
         }
         let text = queued
             .iter()
-            .map(|msg| msg.text.as_str())
+            .map(|message| message.text.as_str())
             .collect::<Vec<_>>()
             .join("\n\n");
         app.composer.cursor_pos = text.chars().count();
         app.composer.input_buf = text;
     } else {
-        for msg in &queued {
-            match chip_attachments(msg) {
-                Some(attachments) => app.keep_images_in_history(&msg.text, attachments),
-                None => lost += msg.images.len(),
+        for message in &queued {
+            match chip_attachments(message) {
+                Some(attachments) => app.keep_images_in_history(&message.text, attachments),
+                None => lost += message.images.len(),
             }
         }
     }
-    let total: usize = queued.iter().map(|msg| msg.images.len()).sum();
+    let total: usize = queued.iter().map(|message| message.images.len()).sum();
     let (messages, back, its, entries) = match queued.len() {
         1 => (
             "The queued message was".to_string(),
@@ -360,11 +360,11 @@ pub(super) fn return_queued_messages(app: &mut App) {
 /// A queued message's images under the chips its text shows. A submit keeps
 /// the images whose chip it shows, in attachment order, and ids only grow;
 /// `None` when the chips and the images do not pair up.
-fn chip_attachments(msg: &crate::app::PendingMsg) -> Option<Vec<Attachment>> {
-    let ids = chip_ids(&msg.text);
-    (ids.len() == msg.images.len()).then(|| {
+fn chip_attachments(message: &crate::app::PendingMsg) -> Option<Vec<Attachment>> {
+    let ids = chip_ids(&message.text);
+    (ids.len() == message.images.len()).then(|| {
         ids.into_iter()
-            .zip(msg.images.iter().cloned())
+            .zip(message.images.iter().cloned())
             .map(|(id, part)| Attachment { id, part })
             .collect()
     })

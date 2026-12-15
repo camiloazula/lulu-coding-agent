@@ -38,7 +38,7 @@ pub(in crate::views) fn latest(frame: &TranscriptFrame) -> Option<(usize, usize)
 /// The row of buttons for `ways`, the first primary, under the problem it
 /// answers; indented to sit under its cause.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(in crate::views) fn bar(p: &RowPaint, ix: usize, ways: &'static [Way]) -> AnyElement {
+pub(in crate::views) fn bar(p: &RowPaint, row_index: usize, ways: &'static [Way]) -> AnyElement {
     let t = p.t;
     let view = p.view.clone();
     h_flex()
@@ -48,7 +48,7 @@ pub(in crate::views) fn bar(p: &RowPaint, ix: usize, ways: &'static [Way]) -> An
             let way = *way;
             let view = view.clone();
             pill(
-                ("way", ix * 8 + at),
+                ("way", row_index * 8 + at),
                 way.label(),
                 at == 0,
                 &t,

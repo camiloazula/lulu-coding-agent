@@ -75,7 +75,7 @@ impl<T: Copy> TraceLog<T> {
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(in crate::turn) fn timed<U: Copy>(&self, at: impl Fn(T) -> U) -> TraceLog<U> {
         let at = &at;
-        let opt = |time: Option<T>| time.map(at);
+        let map_time = |time: Option<T>| time.map(at);
         TraceLog {
             you: self.you,
             end: self.end,
@@ -90,7 +90,7 @@ impl<T: Copy> TraceLog<T> {
                     n: r.n,
                     model: r.model.clone(),
                     began: at(r.began),
-                    ended: opt(r.ended),
+                    ended: map_time(r.ended),
                     ending: r.ending,
                     usage: r.usage.clone(),
                     cache_reported: r.cache_reported,
@@ -99,7 +99,7 @@ impl<T: Copy> TraceLog<T> {
                     stop: r.stop.clone(),
                     broke: r.broke.clone(),
                     head: r.head.clone(),
-                    drafted: opt(r.drafted),
+                    drafted: map_time(r.drafted),
                     sent: r.sent.clone(),
                 })
                 .collect(),
@@ -114,7 +114,7 @@ impl<T: Copy> TraceLog<T> {
                     name: c.name.clone(),
                     label: c.label.clone(),
                     began: at(c.began),
-                    ended: opt(c.ended),
+                    ended: map_time(c.ended),
                     status: c.status,
                     size: c.size.clone(),
                     rewrite: c.rewrite.clone(),
@@ -128,7 +128,7 @@ impl<T: Copy> TraceLog<T> {
                     id: w.id,
                     call: w.call,
                     began: at(w.began),
-                    ended: opt(w.ended),
+                    ended: map_time(w.ended),
                     allowed: w.allowed,
                     for_session: w.for_session,
                     rule: w.rule.clone(),
@@ -143,7 +143,7 @@ impl<T: Copy> TraceLog<T> {
                     kind: p.kind.clone(),
                     request: p.request,
                     began: at(p.began),
-                    ended: opt(p.ended),
+                    ended: map_time(p.ended),
                     head: p.head.clone(),
                     shown: p.shown,
                     continues: p.continues,
@@ -158,7 +158,7 @@ impl<T: Copy> TraceLog<T> {
                     label: a.label.clone(),
                     request: a.request,
                     began: at(a.began),
-                    ended: opt(a.ended),
+                    ended: map_time(a.ended),
                     compacting: a.compacting,
                     context: a.context.clone(),
                     on: a.on,

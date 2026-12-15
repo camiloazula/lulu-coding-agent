@@ -26,13 +26,14 @@ const MECHANICAL_TOOL_RESULT_CAP: usize = 800;
 /// intentionally friendly to weak local models.
 const MECHANICAL_SUMMARY_MAX_CHARS: usize = 4_000;
 
-/// True when `msg` carries any `Part::ToolResult`. Tool results are emitted
+/// True when `message` carries any `Part::ToolResult`. Tool results are emitted
 /// in their own `Role::User` message immediately after the assistant's
 /// `Part::ToolCall`, so such a message at the head of the tail is an
 /// orphaned result unless its call message is also kept.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn is_tool_result_message(msg: &Message) -> bool {
-    msg.parts
+fn is_tool_result_message(message: &Message) -> bool {
+    message
+        .parts
         .iter()
         .any(|p| matches!(p, Part::ToolResult { .. }))
 }
@@ -63,17 +64,17 @@ pub(crate) fn render_transcript(
     show_args: bool,
 ) -> String {
     let mut lines: Vec<String> = Vec::new();
-    for msg in messages {
-        match msg.role {
+    for message in messages {
+        match message.role {
             Role::System => continue,
             Role::User => {
-                let text = msg.text_content();
+                let text = message.text_content();
                 if !text.is_empty() {
                     lines.push(format!("USER: {text}"));
                 }
             }
             Role::Assistant => {
-                for part in &msg.parts {
+                for part in &message.parts {
                     match part {
                         Part::Text { content } if !content.is_empty() => {
                             lines.push(format!("ASSISTANT: {content}"));
@@ -168,12 +169,12 @@ pub(crate) fn compact(messages: Vec<Message>) -> Vec<Message> {
 /// same envelope and so hits the same boundary.
 pub(crate) fn coalesce_consecutive_roles(messages: Vec<Message>) -> Vec<Message> {
     let mut out: Vec<Message> = Vec::with_capacity(messages.len());
-    for msg in messages {
+    for message in messages {
         match out.last_mut() {
-            Some(last) if last.role == msg.role => {
-                last.parts.extend(msg.parts);
+            Some(last) if last.role == message.role => {
+                last.parts.extend(message.parts);
             }
-            _ => out.push(msg),
+            _ => out.push(message),
         }
     }
     out

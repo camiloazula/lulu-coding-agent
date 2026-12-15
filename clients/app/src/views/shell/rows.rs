@@ -598,7 +598,7 @@ impl Shell {
             key,
             at,
             right,
-            cur: 0,
+            current: 0,
         };
         self.menus.put_up(menu, keys);
         cx.notify();

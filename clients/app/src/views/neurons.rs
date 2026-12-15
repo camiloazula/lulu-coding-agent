@@ -366,13 +366,13 @@ impl Neurons {
         }
         // The executor's clock: the system's, or a test's.
         let now = cx.background_executor().now();
-        let dt = self
+        let delta = self
             .last
             .map_or(0., |last| now.duration_since(last).as_secs_f32())
             .min(LONGEST);
         self.last = Some(now);
         if let Some(field) = self.field.as_mut() {
-            field.step(dt * SPEED);
+            field.step(delta * SPEED);
         }
         self.sync_drift(cx);
         cx.notify();

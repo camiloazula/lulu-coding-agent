@@ -157,8 +157,8 @@ pub(super) fn apply_verdict(gate: ToolGate, authorized: &mut bool) -> Option<Gat
 /// warn-logged and the hook treated as a no-op: `Some(output)` on success,
 /// `None` on panic. Each dispatch method picks the fail-safe default for
 /// `None` (a gate denies, a validator accepts, a `before_turn` aborts).
-async fn catch_hook<T>(fut: impl Future<Output = T>, cap_name: &str, hook: &str) -> Option<T> {
-    match crate::panics::catch_async(fut).await {
+async fn catch_hook<T>(future: impl Future<Output = T>, cap_name: &str, hook: &str) -> Option<T> {
+    match crate::panics::catch_async(future).await {
         Ok(output) => Some(output),
         Err(payload) => {
             tracing::warn!(

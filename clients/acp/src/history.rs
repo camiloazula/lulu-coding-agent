@@ -299,7 +299,7 @@ impl AcpState {
     pub(super) fn replay_history(
         &self,
         cx: &ConnectionTo<Client>,
-        sid: &SessionId,
+        session_id: &SessionId,
         messages: &[Message],
         saved_cwd: Option<&Path>,
         recorded: &Recorded,
@@ -308,7 +308,7 @@ impl AcpState {
             .map(Path::to_path_buf)
             .or_else(|| self.active_cwd());
         for update in history_updates(messages, cwd.as_deref(), recorded) {
-            self.chunk(cx, sid, update)?;
+            self.chunk(cx, session_id, update)?;
         }
         Ok(())
     }

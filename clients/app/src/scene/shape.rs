@@ -215,8 +215,8 @@ fn flatten(segs: &[Seg]) -> Vec<Vec<[f32; 2]>> {
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn grown(points: &[[f32; 2]], by: f32) -> Poly {
     let n = points.len();
-    let centre = points.iter().fold([0., 0.], |acc, p| {
-        [acc[0] + p[0] / n as f32, acc[1] + p[1] / n as f32]
+    let centre = points.iter().fold([0., 0.], |sum, p| {
+        [sum[0] + p[0] / n as f32, sum[1] + p[1] / n as f32]
     });
     // The edge leaving each corner, and the way out of it.
     let normal = |i: usize| {

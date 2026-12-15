@@ -206,7 +206,7 @@ pub(crate) fn run_text_search_in(
         Err(e) => return ToolResponse::error("text_search path error", e),
     };
     let limit = args.limit.unwrap_or(DEFAULT_HITS).min(MAX_HITS);
-    let mut opts = TextSearchOptions {
+    let mut options = TextSearchOptions {
         regex: args.regex,
         case_insensitive: args.case_insensitive,
         whole_word: args.whole_word,
@@ -224,8 +224,8 @@ pub(crate) fn run_text_search_in(
     let mut searched: Vec<Searched> = Vec::new();
     for root in &roots {
         let kept: usize = searched.iter().map(|done| done.outcome.hits.len()).sum();
-        opts.limit = Some(limit.saturating_sub(kept));
-        match text_search(args.pattern, root, &opts) {
+        options.limit = Some(limit.saturating_sub(kept));
+        match text_search(args.pattern, root, &options) {
             Ok(outcome) => searched.push(Searched {
                 paths: ResultPaths::new(workspace, root),
                 outcome,
@@ -241,12 +241,12 @@ pub(crate) fn run_text_search_in(
     // A path arg means we searched a sub-path, not the workspace root — one
     // of the kinds of narrowing the zero-hit scope warns about.
     let sub_path = args.path_arg.is_some();
-    let mut out = format_text_search_folders(&searched, &opts, sub_path, hint);
+    let mut out = format_text_search_folders(&searched, &options, sub_path, hint);
     // A literal search that found nothing while the pattern reads as a regex:
     // say so, beside the scope, so the next call fixes the syntax instead of
     // concluding the text is absent.
     if let Some(data) = out.data.as_mut() {
-        if data.count == 0 && !data.truncated && !opts.regex {
+        if data.count == 0 && !data.truncated && !options.regex {
             data.literal_pattern_hint = literal_pattern_hint(args.pattern);
         }
         if data.count == 0 && !data.truncated {
@@ -273,17 +273,17 @@ pub(crate) struct Searched {
 /// folder it searched.
 fn format_text_search_folders(
     searched: &[Searched],
-    opts: &TextSearchOptions,
+    options: &TextSearchOptions,
     sub_path: bool,
     shell_command_hint: Option<String>,
 ) -> ToolResponse<TextSearchData> {
     let [only] = searched else {
-        return format_across_folders(searched, opts, sub_path, shell_command_hint);
+        return format_across_folders(searched, options, sub_path, shell_command_hint);
     };
     format_text_search_hits(
         &only.outcome,
         &only.paths,
-        opts,
+        options,
         sub_path,
         shell_command_hint,
     )
@@ -296,7 +296,7 @@ fn format_text_search_folders(
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn format_across_folders(
     searched: &[Searched],
-    opts: &TextSearchOptions,
+    options: &TextSearchOptions,
     sub_path: bool,
     shell_command_hint: Option<String>,
 ) -> ToolResponse<TextSearchData> {
@@ -332,7 +332,7 @@ fn format_across_folders(
         })
         .collect();
     let zero_result_scope = (total == 0).then(|| {
-        let mut scope = zero_hit_scope(searched[0].paths.root(), opts, sub_path);
+        let mut scope = zero_hit_scope(searched[0].paths.root(), options, sub_path);
         scope.folders = searched.iter().map(named).collect();
         scope
     });
@@ -451,7 +451,7 @@ fn push_hit_lines(
 fn format_text_search_hits(
     outcome: &TextSearchOutcome,
     paths: &ResultPaths,
-    opts: &TextSearchOptions,
+    options: &TextSearchOptions,
     sub_path: bool,
     shell_command_hint: Option<String>,
 ) -> ToolResponse<TextSearchData> {
@@ -479,7 +479,7 @@ fn format_text_search_hits(
     let truncated = total > count;
     // The scope explains a search that matched nothing, not one that kept
     // nothing of what it matched.
-    let zero_result_scope = (total == 0).then(|| zero_hit_scope(paths.root(), opts, sub_path));
+    let zero_result_scope = (total == 0).then(|| zero_hit_scope(paths.root(), options, sub_path));
     let summary = if truncated {
         format!(
             "the first {count} of {total} hit(s), {} file(s) searched",
@@ -618,13 +618,14 @@ fn narrow_places(by_file: &[(String, usize)]) -> Vec<(String, usize)> {
 /// the search was narrowed (so the model knows to widen before concluding
 /// absence), and the always-on gitignore caveat — a missing match in this
 /// engine very often means the file is gitignored or generated, not absent.
-fn zero_hit_scope(root: &Path, opts: &TextSearchOptions, sub_path: bool) -> TextSearchScope {
-    let narrowed = sub_path || !opts.include_globs.is_empty() || !opts.exclude_globs.is_empty();
+fn zero_hit_scope(root: &Path, options: &TextSearchOptions, sub_path: bool) -> TextSearchScope {
+    let narrowed =
+        sub_path || !options.include_globs.is_empty() || !options.exclude_globs.is_empty();
     TextSearchScope {
         scanned_root: root.to_string_lossy().into_owned(),
         folders: Vec::new(),
-        globs: opts.include_globs.clone(),
-        exclude: opts.exclude_globs.clone(),
+        globs: options.include_globs.clone(),
+        exclude: options.exclude_globs.clone(),
         narrowed,
         gitignore_respected: true,
     }

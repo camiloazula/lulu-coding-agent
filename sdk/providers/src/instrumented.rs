@@ -163,8 +163,8 @@ fn message_to_json(m: &Message) -> serde_json::Value {
 /// string. Used as `mlflow.spanInputs` so `MLflow`'s UI shows exactly
 /// what the model received.
 fn request_to_json(messages: &[Message], tools: &[ToolDef]) -> String {
-    let msgs: Vec<serde_json::Value> = messages.iter().map(message_to_json).collect();
-    let value = serde_json::json!({ "messages": msgs, "tools": tools });
+    let encoded: Vec<serde_json::Value> = messages.iter().map(message_to_json).collect();
+    let value = serde_json::json!({ "messages": encoded, "tools": tools });
     serde_json::to_string(&value).unwrap_or_else(|_| "{}".to_string())
 }
 
@@ -194,14 +194,14 @@ impl<M: Model> InstrumentedModel<M> {
     /// instrumenting the actual model invocation with the returned span.
     /// `system`/`endpoint` come from `self.inner`, so they can't disagree
     /// with the wrapped model.
-    fn make_span(&self, req: &CompletionRequest) -> Span {
+    fn make_span(&self, request: &CompletionRequest) -> Span {
         let span = tracing::info_span!(
             "gen_ai.call",
             gen_ai.system = self.inner.system(),
             gen_ai.request.model = %self.inner.name(),
             gen_ai.request.endpoint = %self.inner.endpoint(),
-            gen_ai.request.thinking = thinking_label(req.reasoning.as_ref()),
-            gen_ai.request.message_count = req.messages.len(),
+            gen_ai.request.thinking = thinking_label(request.reasoning.as_ref()),
+            gen_ai.request.message_count = request.messages.len(),
             gen_ai.usage.input_tokens = tracing::field::Empty,
             gen_ai.usage.output_tokens = tracing::field::Empty,
             gen_ai.usage.cache_read_tokens = tracing::field::Empty,
@@ -215,7 +215,7 @@ impl<M: Model> InstrumentedModel<M> {
         if trace_payloads_enabled() {
             span.record(
                 "mlflow.spanInputs",
-                request_to_json(&req.messages, &req.tools).as_str(),
+                request_to_json(&request.messages, &request.tools).as_str(),
             );
         }
         span
@@ -287,51 +287,51 @@ impl<M: Model> Model for InstrumentedModel<M> {
         self.inner.effort_step(level)
     }
 
-    async fn count_tokens(&self, req: &CompletionRequest) -> Option<usize> {
-        self.inner.count_tokens(req).await
+    async fn count_tokens(&self, request: &CompletionRequest) -> Option<usize> {
+        self.inner.count_tokens(request).await
     }
 
-    async fn complete(&self, req: CompletionRequest) -> Result<CompletionResponse, ModelError> {
-        let span = self.make_span(&req);
+    async fn complete(&self, request: CompletionRequest) -> Result<CompletionResponse, ModelError> {
+        let span = self.make_span(&request);
         let started = Instant::now();
-        let result = self.inner.complete(req).instrument(span.clone()).await;
-        if let Ok(ref resp) = result {
-            log_request(self.inner.name(), &resp.usage, None, started.elapsed());
+        let result = self.inner.complete(request).instrument(span.clone()).await;
+        if let Ok(ref response) = result {
+            log_request(self.inner.name(), &response.usage, None, started.elapsed());
             span.record(
                 "gen_ai.usage.input_tokens",
-                i64::from(resp.usage.input_tokens),
+                i64::from(response.usage.input_tokens),
             );
             span.record(
                 "gen_ai.usage.output_tokens",
-                i64::from(resp.usage.output_tokens),
+                i64::from(response.usage.output_tokens),
             );
             span.record(
                 "gen_ai.usage.cache_read_tokens",
-                i64::from(resp.usage.cache_read_tokens),
+                i64::from(response.usage.cache_read_tokens),
             );
             span.record(
                 "gen_ai.usage.cache_creation_tokens",
-                i64::from(resp.usage.cache_creation_tokens),
+                i64::from(response.usage.cache_creation_tokens),
             );
-            span.record(MAPPED_STOP_FIELD, stop_label(Some(&resp.stop_reason)));
+            span.record(MAPPED_STOP_FIELD, stop_label(Some(&response.stop_reason)));
             if trace_payloads_enabled() {
                 span.record(
                     "mlflow.spanOutputs",
-                    message_to_json(&resp.message).to_string().as_str(),
+                    message_to_json(&response.message).to_string().as_str(),
                 );
             }
         }
         result
     }
 
-    fn stream(&self, req: CompletionRequest) -> BoxStream {
-        let span = self.make_span(&req);
-        let inner = self.inner.stream(req);
+    fn stream(&self, request: CompletionRequest) -> BoxStream {
+        let span = self.make_span(&request);
+        let inner = self.inner.stream(request);
         Box::pin(InstrumentedStream {
             inner,
             span,
             recorded: false,
-            acc: crate::http::StreamAccumulator::default(),
+            accumulator: crate::http::StreamAccumulator::default(),
             model: self.inner.name().to_string(),
             started: Instant::now(),
             first_token: None,
@@ -351,7 +351,7 @@ struct InstrumentedStream {
     /// were recorded. Guards against duplicate recording if a provider
     /// emits multiple `Done` events for some reason.
     recorded: bool,
-    acc: crate::http::StreamAccumulator,
+    accumulator: crate::http::StreamAccumulator,
     model: String,
     started: Instant,
     /// How long after `started` the first output arrived.
@@ -369,7 +369,7 @@ impl Stream for InstrumentedStream {
         let polled = this.inner.as_mut().poll_next(cx);
 
         if let Poll::Ready(Some(Ok(ref event))) = polled {
-            this.acc.push(event.clone());
+            this.accumulator.push(event.clone());
             if this.first_token.is_none() && event.is_output() {
                 this.first_token = Some(this.started.elapsed());
             }
@@ -392,7 +392,7 @@ impl Stream for InstrumentedStream {
                         i64::from(usage.cache_creation_tokens),
                     );
                     if trace_payloads_enabled() {
-                        if let Ok(message) = this.acc.assistant_message() {
+                        if let Ok(message) = this.accumulator.assistant_message() {
                             this.span.record(
                                 "mlflow.spanOutputs",
                                 message_to_json(&message).to_string().as_str(),

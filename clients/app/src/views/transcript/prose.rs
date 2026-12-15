@@ -42,14 +42,14 @@ pub(super) struct Linked {
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn answer(
     p: &RowPaint,
-    ix: usize,
+    row_index: usize,
     turn: usize,
     at: usize,
     linked: &Linked,
 ) -> AnyElement {
     let view = p.view.clone();
     let paths = linked.paths.clone();
-    let group: SharedString = format!("answer-{ix}").into();
+    let group: SharedString = format!("answer-{row_index}").into();
     // What the model wrote, not the text with the app's links in it.
     let said = match &*p.frame.turns[turn].blocks[at].block {
         Block::Text { text } => text.clone(),
@@ -58,7 +58,7 @@ pub(super) fn answer(
     let copier = p.copier();
     let corner = (copier.clone(), group.clone(), p.sans.clone());
     h_flex()
-        .id(("answer", ix))
+        .id(("answer", row_index))
         .test_support()
         .group(group.clone())
         .items_end()
@@ -247,7 +247,7 @@ fn file_in<'a>(span: &'a str, workspace: &Path, known: &mut HashSet<String>) -> 
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn footer(
     p: &RowPaint,
-    ix: usize,
+    row_index: usize,
     in_tok: u32,
     out_tok: u32,
     elapsed_ms: u64,
@@ -255,7 +255,7 @@ pub(super) fn footer(
 ) -> AnyElement {
     let t = p.t;
     h_flex()
-        .id(("footer", ix))
+        .id(("footer", row_index))
         .test_support()
         .code(TextRole::Meta, &t, p.mono.clone())
         .text_color(t.hint)
@@ -289,9 +289,9 @@ pub(super) fn files_changed(count: usize) -> String {
 
 /// A line in `colour` after its icon (§9.9).
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn notice(glyph: Glyph, t: &Tokens, words: String, ix: usize) -> AnyElement {
+pub(super) fn notice(glyph: Glyph, t: &Tokens, words: String, row_index: usize) -> AnyElement {
     h_flex()
-        .id(("notice", ix))
+        .id(("notice", row_index))
         .test_support()
         .items_start()
         .gap(px(8.))
@@ -307,7 +307,7 @@ pub(super) fn notice(glyph: Glyph, t: &Tokens, words: String, ix: usize) -> AnyE
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn problem(
     p: &RowPaint,
-    ix: usize,
+    row_index: usize,
     failed: bool,
     title: &str,
     cause: &str,
@@ -321,7 +321,7 @@ pub(super) fn problem(
     };
     let colour = glyph.paint(&t);
     v_flex()
-        .id(("problem", ix))
+        .id(("problem", row_index))
         .test_support()
         .gap(px(4.))
         .child(
@@ -338,7 +338,7 @@ pub(super) fn problem(
                 .child(cause.to_string()),
         )
         .when(!ways.is_empty(), |block| {
-            block.child(super::cards::problem::bar(p, ix, ways))
+            block.child(super::cards::problem::bar(p, row_index, ways))
         })
         .into_any_element()
 }
@@ -349,14 +349,14 @@ pub(super) fn problem(
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn aside(
     p: &RowPaint,
-    ix: usize,
+    row_index: usize,
     block: &Block,
     last_turn: bool,
     latest: bool,
 ) -> Option<AnyElement> {
     let t = p.t;
     Some(match block {
-        Block::System { text } => notice(Glyph::Notice, &t, text.clone(), ix),
+        Block::System { text } => notice(Glyph::Notice, &t, text.clone(), row_index),
         Block::RejectedDraft {
             capability, reason, ..
         } => notice(
@@ -366,7 +366,7 @@ pub(super) fn aside(
                 "{capability} rejected this draft: {}",
                 agent::first_line(reason)
             ),
-            ix,
+            row_index,
         ),
         // The work's steps and lines are its work row's to say (§15), so the
         // footer keeps to its time and tokens.
@@ -377,7 +377,7 @@ pub(super) fn aside(
             ..
         } => footer(
             p,
-            ix,
+            row_index,
             *in_tok,
             *out_tok,
             *elapsed_ms,
@@ -387,13 +387,13 @@ pub(super) fn aside(
             Glyph::StoppedByYou,
             &t,
             present::stopped_by_you(*elapsed_ms),
-            ix,
+            row_index,
         ),
         Block::Incomplete { ending } => {
             let which = TurnProblem::incomplete(ending);
             problem(
                 p,
-                ix,
+                row_index,
                 false,
                 which.title(),
                 &present::sentence(&ending.detail()),
@@ -404,7 +404,7 @@ pub(super) fn aside(
             let which = TurnProblem::of_failure(*failure);
             problem(
                 p,
-                ix,
+                row_index,
                 true,
                 which.title(),
                 &present::sentence(message),
@@ -414,7 +414,7 @@ pub(super) fn aside(
         // The TUI's words for it (`turn/render/problem.rs`).
         Block::AgentGone => problem(
             p,
-            ix,
+            row_index,
             true,
             TurnProblem::AgentGone.title(),
             "Exit and restart lulu.",
@@ -422,7 +422,7 @@ pub(super) fn aside(
         ),
         Block::Error { text } => problem(
             p,
-            ix,
+            row_index,
             true,
             agent::first_line(text),
             &present::sentence(&text.lines().skip(1).collect::<Vec<_>>().join(" ")),

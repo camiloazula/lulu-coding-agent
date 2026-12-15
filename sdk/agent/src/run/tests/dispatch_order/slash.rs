@@ -112,14 +112,14 @@ impl SlashCommands for AnsweringCap {
 static ANSWER_COMMANDS: &[SlashCmd] = &[
     SlashCmd {
         name: "x",
-        desc: "answered x",
+        description: "answered x",
         aliases: &["ex"],
         input_hint: None,
         starts_model_turn: false,
     },
     SlashCmd {
         name: "decline",
-        desc: "never handled",
+        description: "never handled",
         aliases: &[],
         input_hint: None,
         starts_model_turn: false,

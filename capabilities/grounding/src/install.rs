@@ -297,15 +297,15 @@ const MARKER_NAMES: [&str; 12] = [
     "extra",
 ];
 
-/// Whether `tok` names somewhere to install from rather than a registry
+/// Whether `word` names somewhere to install from rather than a registry
 /// package: a path (relative, absolute or home), a wheel or an archive, a URL
 /// or a version-control reference.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn is_location(tok: &str) -> bool {
-    let lower = tok.to_ascii_lowercase();
-    tok.starts_with(['.', '/', '~'])
-        || tok.contains("://")
-        || tok.contains('\\')
+fn is_location(word: &str) -> bool {
+    let lower = word.to_ascii_lowercase();
+    word.starts_with(['.', '/', '~'])
+        || word.contains("://")
+        || word.contains('\\')
         || LOCATION_PREFIXES.iter().any(|p| lower.starts_with(p))
         || ARCHIVE_ENDINGS.iter().any(|e| lower.ends_with(e))
 }
@@ -327,21 +327,21 @@ fn is_plain_name(name: &str) -> bool {
 /// < "3"`). Returns `None` for anything that isn't a plain registry name:
 /// paths, URLs, git sources, wheels, a number, an environment marker, an empty
 /// word, a word with a variable or a glob in it.
-fn extract_name(tok: &str) -> Option<String> {
-    let tok = tok.trim();
-    if tok.is_empty() || tok.starts_with(';') || is_location(tok) {
+fn extract_name(word: &str) -> Option<String> {
+    let word = word.trim();
+    if word.is_empty() || word.starts_with(';') || is_location(word) {
         return None;
     }
     // npm scoped package `@scope/name[@version]`: keep `@scope/name`.
-    if let Some(rest) = tok.strip_prefix('@') {
+    if let Some(rest) = word.strip_prefix('@') {
         let scope_name = rest.split_once('@').map_or(rest, |(n, _ver)| n);
         let (scope, name) = scope_name.split_once('/')?;
         return (is_plain_name(scope) && is_plain_name(name)).then(|| format!("@{scope_name}"));
     }
     // Plain name: cut at the first version/extra/marker delimiter.
-    let end = tok
+    let end = word
         .find(['=', '<', '>', '~', '!', '@', '[', ';', ' ', '(', ','])
-        .unwrap_or(tok.len());
-    let name = &tok[..end];
+        .unwrap_or(word.len());
+    let name = &word[..end];
     (is_plain_name(name) && !MARKER_NAMES.contains(&name)).then(|| name.to_string())
 }

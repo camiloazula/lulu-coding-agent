@@ -143,14 +143,14 @@ pub fn run_ast_search(
         if kept >= limit {
             break;
         }
-        let opts = SearchOptions {
+        let options = SearchOptions {
             text_budget: 256,
             limit: Some(limit - kept),
             ..SearchOptions::default()
         };
         searched.push((
             ResultPaths::new(workspace, root),
-            search(&query, root, &opts),
+            search(&query, root, &options),
         ));
     }
     // The folders the limit was spent before: they are said, not left out.

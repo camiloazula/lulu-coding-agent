@@ -412,7 +412,7 @@ fn is_advice(tokens: &[String], at: usize) -> bool {
         // person said it ("I made sure to read" reports).
         return earlier
             .last()
-            .is_some_and(|prev| INTENT_BEFORE_TO.contains(&prev.as_str()))
+            .is_some_and(|previous| INTENT_BEFORE_TO.contains(&previous.as_str()))
             || said(ADVICE_BEFORE_MODALS)
             || !said(FIRST_PERSON);
     }

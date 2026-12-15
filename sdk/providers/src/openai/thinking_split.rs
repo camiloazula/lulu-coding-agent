@@ -50,9 +50,9 @@ impl ThinkingSplit {
         loop {
             // Inside a reasoning block: route to thinking until its closer.
             if let Some(close) = self.active_close {
-                if let Some(idx) = buf.find(close) {
-                    think_out.push_str(&buf[..idx]);
-                    buf.replace_range(..idx + close.len(), "");
+                if let Some(at) = buf.find(close) {
+                    think_out.push_str(&buf[..at]);
+                    buf.replace_range(..at + close.len(), "");
                     self.active_close = None;
                     continue;
                 }
@@ -73,9 +73,9 @@ impl ThinkingSplit {
                     }
                 }
             }
-            if let Some((idx, open, close)) = earliest {
-                text_out.push_str(&buf[..idx]);
-                buf.replace_range(..idx + open.len(), "");
+            if let Some((at, open, close)) = earliest {
+                text_out.push_str(&buf[..at]);
+                buf.replace_range(..at + open.len(), "");
                 self.active_close = Some(close);
                 continue;
             }

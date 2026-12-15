@@ -120,17 +120,17 @@ pub(super) fn plan(frame: &TranscriptFrame, notices: usize, opened: &Opened) -> 
                 stamp: u64,
                 class: Class,
                 inside: bool,
-                prev: &mut Option<Class>| {
-        let gap = prev.map_or(0., |prev| gap_between(prev, class));
+                previous: &mut Option<Class>| {
+        let gap = previous.map_or(0., |previous| gap_between(previous, class));
         rows.push(PlanRow {
             place,
             stamp,
             gap,
             inside,
         });
-        *prev = Some(class);
+        *previous = Some(class);
     };
-    let mut prev = None;
+    let mut previous = None;
     for at in 0..notices {
         push(
             &mut rows,
@@ -138,13 +138,20 @@ pub(super) fn plan(frame: &TranscriptFrame, notices: usize, opened: &Opened) -> 
             at as u64,
             Class::Notice,
             false,
-            &mut prev,
+            &mut previous,
         );
     }
     for (at, turn) in frame.turns.iter().enumerate() {
         // Over each run of saved turns with no record of their steps.
         if turn.saved && (at == 0 || !frame.turns[at - 1].saved) {
-            push(&mut rows, RowId::Saved, 0, Class::Notice, false, &mut prev);
+            push(
+                &mut rows,
+                RowId::Saved,
+                0,
+                Class::Notice,
+                false,
+                &mut previous,
+            );
         }
         let work = foldable_work(frame, at);
         let open = opened.turns.contains(&at);
@@ -158,7 +165,7 @@ pub(super) fn plan(frame: &TranscriptFrame, notices: usize, opened: &Opened) -> 
                     u64::from(open),
                     Class::Work,
                     false,
-                    &mut prev,
+                    &mut previous,
                 );
             }
             if hidden(block) {
@@ -176,7 +183,7 @@ pub(super) fn plan(frame: &TranscriptFrame, notices: usize, opened: &Opened) -> 
                 stamp,
                 class,
                 inside,
-                &mut prev,
+                &mut previous,
             );
             if let Block::Steps { steps } = block {
                 if opened.folds.contains(&(at, index)) {
@@ -189,7 +196,7 @@ pub(super) fn plan(frame: &TranscriptFrame, notices: usize, opened: &Opened) -> 
                             stamp,
                             Class::Step,
                             inside,
-                            &mut prev,
+                            &mut previous,
                         );
                     }
                 }

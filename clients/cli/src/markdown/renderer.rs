@@ -27,16 +27,16 @@ use crate::markdown::table::TableBuilder;
 use crate::theme::theme;
 
 pub(crate) fn render_markdown_block(text: &str, width: u16) -> Vec<Line<'static>> {
-    let mut opts = Options::empty();
-    opts.insert(Options::ENABLE_TABLES);
-    opts.insert(Options::ENABLE_STRIKETHROUGH);
-    opts.insert(Options::ENABLE_TASKLISTS);
-    opts.insert(Options::ENABLE_FOOTNOTES);
+    let mut options = Options::empty();
+    options.insert(Options::ENABLE_TABLES);
+    options.insert(Options::ENABLE_STRIKETHROUGH);
+    options.insert(Options::ENABLE_TASKLISTS);
+    options.insert(Options::ENABLE_FOOTNOTES);
 
     let cleaned = strip_tldr_sections(text);
     let cleaned = normalize_decorative_digits(&cleaned);
     let mut renderer = Renderer::new(width);
-    let parser = Parser::new_ext(&cleaned, opts);
+    let parser = Parser::new_ext(&cleaned, options);
     for event in parser {
         renderer.render_event(event);
     }

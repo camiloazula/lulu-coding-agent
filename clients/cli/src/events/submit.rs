@@ -96,7 +96,7 @@ pub(crate) async fn submit_input(
     // We still spawn it off the run loop so a slow command can't freeze the
     // UI.
     if images.is_empty() && text.trim().starts_with('!') {
-        let cmd = expanded
+        let command = expanded
             .trim()
             .strip_prefix('!')
             .unwrap_or_default()
@@ -110,7 +110,7 @@ pub(crate) async fn submit_input(
             .first()
             .cloned()
             .unwrap_or_else(|| PathBuf::from("."));
-        let run = app.shell.start(cmd, folder, LOCAL_SHELL_TIMEOUT);
+        let run = app.shell.start(command, folder, LOCAL_SHELL_TIMEOUT);
         spawn_local_shell(run, local_tx);
         return SlashAction::Continue;
     }

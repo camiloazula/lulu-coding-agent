@@ -751,12 +751,12 @@ impl NeuronField {
         ]
     }
 
-    /// Move the field on by `dt` of its seconds: a cell fires on its own now
+    /// Move the field on by `delta` of its seconds: a cell fires on its own now
     /// and then, the signals run on, those that reach a cell make it fire and
     /// those at the end of a dendrite flash, and every light fades.
-    pub fn step(&mut self, dt: f32) {
-        self.clock += dt;
-        self.next -= dt;
+    pub fn step(&mut self, delta: f32) {
+        self.clock += delta;
+        self.next -= delta;
         if self.next <= 0. && !self.neurons.is_empty() {
             let at = self.rng.below(self.neurons.len());
             self.fire(at, 1., false);
@@ -765,7 +765,7 @@ impl NeuronField {
         let mut on = Vec::with_capacity(self.pulses.len());
         for mut pulse in std::mem::take(&mut self.pulses) {
             let was = pulse.at;
-            pulse.at += dt * pulse.speed;
+            pulse.at += delta * pulse.speed;
             let fibre = &mut self.fibres[pulse.fibre];
             let length = fibre.length();
             fibre.heat = fibre
@@ -805,10 +805,14 @@ impl NeuronField {
         }
         on.append(&mut self.spawn);
         self.pulses = on;
-        let (cells, fibres, sparks) = ((-dt * 1.4).exp(), (-dt * 1.8).exp(), (-dt * 2.6).exp());
+        let (cells, fibres, sparks) = (
+            (-delta * 1.4).exp(),
+            (-delta * 1.8).exp(),
+            (-delta * 2.6).exp(),
+        );
         for n in &mut self.neurons {
             n.lit *= cells;
-            n.rest -= dt;
+            n.rest -= delta;
         }
         for fibre in &mut self.fibres {
             fibre.heat *= fibres;

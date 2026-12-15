@@ -149,9 +149,12 @@ pub(crate) mod test_support {
         fn name(&self) -> &'static str {
             "scripted-vision"
         }
-        async fn complete(&self, req: CompletionRequest) -> Result<CompletionResponse, ModelError> {
+        async fn complete(
+            &self,
+            request: CompletionRequest,
+        ) -> Result<CompletionResponse, ModelError> {
             self.calls.fetch_add(1, Ordering::SeqCst);
-            *self.seen.lock().unwrap() = Some(req);
+            *self.seen.lock().unwrap() = Some(request);
             Ok(CompletionResponse {
                 message: Message::assistant_text(self.reply),
                 usage: Usage::default(),

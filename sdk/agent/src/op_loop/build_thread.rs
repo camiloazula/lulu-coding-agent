@@ -10,12 +10,12 @@ pub(super) enum AgentBuildThreadResult {
 
 pub(super) type AgentBuildReceiver = tokio::sync::oneshot::Receiver<AgentBuildThreadResult>;
 
-pub(super) fn spawn_agent_build(opts: BundleOptions) -> std::io::Result<AgentBuildReceiver> {
+pub(super) fn spawn_agent_build(options: BundleOptions) -> std::io::Result<AgentBuildReceiver> {
     let (result_tx, result_rx) = tokio::sync::oneshot::channel();
     std::thread::Builder::new()
         .name("lulu-agent-build".to_string())
         .spawn(move || {
-            let result = crate::panics::catch(|| build_bundle(opts));
+            let result = crate::panics::catch(|| build_bundle(options));
             let result = match result {
                 Ok(result) => AgentBuildThreadResult::Finished(result),
                 Err(payload) => AgentBuildThreadResult::Panicked(

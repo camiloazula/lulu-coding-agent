@@ -83,19 +83,19 @@ pub(super) async fn note<D: Deps>(
 /// invalid output (or a veto) with repair budget left, it pairs EVERY
 /// just-pushed `ToolCall` (the finish call carries the reason; siblings are
 /// superseded) so the transcript stays valid, pushes the retry nudge, and
-/// goes round [`LoopNext::Again`]. `ret` is where the
+/// goes round [`LoopNext::Again`]. `return_at` is where the
 /// `_return_output` call the caller located is in the reply's calls.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) async fn finish_structured<D: Deps>(
     run: &mut OpenRun<'_, D>,
     reply: Reply,
-    ret: usize,
+    return_at: usize,
 ) -> LoopNext {
     let last_stop = reply.last_stop;
     let calls = reply.calls.as_slice();
     let finish_tool = run.runner.finish_tool_name;
-    let ret_id = calls[ret].id.as_str();
-    let args_str = &calls[ret].args;
+    let ret_id = calls[return_at].id.as_str();
+    let args_str = &calls[return_at].args;
     let trimmed = args_str.trim();
     let mut value = if trimmed.is_empty() {
         serde_json::Value::Object(serde_json::Map::new())

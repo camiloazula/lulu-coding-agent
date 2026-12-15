@@ -76,8 +76,8 @@ fn normalize_part(part: Part, role: &Role) -> Option<Part> {
         Part::ToolCall { id, name, args } => {
             // Cap each string-valued arg.
             let args = if let serde_json::Value::Object(mut map) = args {
-                for val in map.values_mut() {
-                    if let serde_json::Value::String(s) = val {
+                for value in map.values_mut() {
+                    if let serde_json::Value::String(s) = value {
                         if s.len() > MAX_TOOL_CALL_ARG_CHARS {
                             *s = truncate(s, MAX_TOOL_CALL_ARG_CHARS);
                         }
@@ -100,13 +100,13 @@ fn normalize_part(part: Part, role: &Role) -> Option<Part> {
 /// Normalize a message. Returns `None` if the message becomes empty after
 /// part-level filtering (e.g. a lone thinking block).
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn normalize_message(msg: Message) -> Option<Message> {
+fn normalize_message(message: Message) -> Option<Message> {
     let Message {
         role,
         parts,
         run_id,
         conversation_id,
-    } = msg;
+    } = message;
     let parts: Vec<Part> = parts
         .into_iter()
         .filter_map(|p| normalize_part(p, &role))
@@ -126,8 +126,8 @@ fn normalize_message(msg: Message) -> Option<Message> {
 }
 
 /// Normalize a whole conversation history through the fixed default policy.
-pub fn normalize_messages_default(msgs: Vec<Message>) -> Vec<Message> {
-    msgs.into_iter().filter_map(normalize_message).collect()
+pub fn normalize_messages_default(messages: Vec<Message>) -> Vec<Message> {
+    messages.into_iter().filter_map(normalize_message).collect()
 }
 
 #[cfg(test)]

@@ -29,8 +29,8 @@ pub(super) fn find_tool_name_collision(
 ) -> Option<(String, String, String)> {
     let mut owner: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
     for (name, capability) in tools {
-        if let Some(prev) = owner.insert(name.as_str(), capability.as_str()) {
-            return Some((name.clone(), prev.to_string(), capability.clone()));
+        if let Some(previous) = owner.insert(name.as_str(), capability.as_str()) {
+            return Some((name.clone(), previous.to_string(), capability.clone()));
         }
     }
     None
@@ -236,29 +236,33 @@ pub fn build_agent(options: BundleOptions) -> Result<AgentBundle, BundleBuildErr
 /// The phases run in this order on purpose: nothing is bound or configured
 /// until the singletons and the tools are validated, so a failed rebuild
 /// leaves a reused capability untouched.
-pub fn build_bundle(opts: BundleOptions) -> Result<AgentBundle, BundleBuildError> {
-    let mut config = opts.config.unwrap_or_default();
-    if let Some(store) = &opts.credentials {
+pub fn build_bundle(options: BundleOptions) -> Result<AgentBundle, BundleBuildError> {
+    let mut config = options.config.unwrap_or_default();
+    if let Some(store) = &options.credentials {
         // A key that cannot be fetched stays unset; the frontends report the
         // keyring's state from their own hydration, so this outcome only logs.
         config::credentials::hydrate_keys(&mut config, store.as_ref());
     }
     let cfg = Arc::new(config);
-    let chosen = choose_model(opts.model_impl, opts.model, &cfg);
-    let loaded = load_capabilities(opts.registry, opts.existing_capabilities.as_ref(), &cfg);
+    let chosen = choose_model(options.model_impl, options.model, &cfg);
+    let loaded = load_capabilities(
+        options.registry,
+        options.existing_capabilities.as_ref(),
+        &cfg,
+    );
     let singletons = singletons_of(&loaded.capabilities)?;
     let tools = collect_tools(
         &loaded.capabilities,
-        &opts.tools,
+        &options.tools,
         &singletons,
-        opts.storage.as_ref(),
+        options.storage.as_ref(),
         &cfg,
     )?;
     bind_and_configure(
         &loaded.capabilities,
         &singletons,
-        opts.storage.clone(),
-        opts.secret_store.clone(),
+        options.storage.clone(),
+        options.secret_store.clone(),
         &cfg,
     );
     let runner = assemble_runner(
@@ -274,12 +278,12 @@ pub fn build_bundle(opts: BundleOptions) -> Result<AgentBundle, BundleBuildError
         config: cfg,
         model: chosen.reference,
         registry: loaded.registry,
-        storage: opts.storage,
-        tools: opts.tools,
+        storage: options.storage,
+        tools: options.tools,
         custom_model: chosen.custom,
         stores: Arc::new(Stores {
-            credentials: opts.credentials,
-            secret_store: opts.secret_store,
+            credentials: options.credentials,
+            secret_store: options.secret_store,
         }),
         workspace_dirs: Arc::from(singletons.workspace_dirs),
         code_intelligence: singletons.offered.code_intelligence(),

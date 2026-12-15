@@ -150,40 +150,40 @@ pub(super) async fn connect_client(
                 || std::ffi::OsString::from(command),
                 |launched| launched.program.clone().into_os_string(),
             );
-            let cmd = tokio::process::Command::new(program).configure(|cmd| {
+            let process = tokio::process::Command::new(program).configure(|process| {
                 // The launcher takes no arguments: its plan names the server's.
                 if launched.is_none() {
-                    cmd.args(args);
+                    process.args(args);
                 }
                 if let Some(folder) = &folder {
-                    cmd.current_dir(folder);
+                    process.current_dir(folder);
                 }
                 // Do not leak lulu's own environment (which holds provider API
                 // keys) to a possibly-untrusted MCP server. Start from a minimal
                 // safe base so the child can still locate executables, then layer
                 // the explicitly-configured `env` / `env_from` on top.
-                cmd.env_clear();
+                process.env_clear();
                 for key in SAFE_ENV_PASSTHROUGH {
                     if let Ok(value) = std::env::var(key) {
-                        cmd.env(key, value);
+                        process.env(key, value);
                     }
                 }
                 for (key, value) in env {
-                    cmd.env(key, value);
+                    process.env(key, value);
                 }
                 for (key, source) in env_from {
                     if let Ok(value) = std::env::var(source) {
-                        cmd.env(key, value);
+                        process.env(key, value);
                     }
                 }
                 // Last, so the store wins over an `env_from` of the same name.
                 for (key, value) in &stored {
-                    cmd.env(key, value.expose_secret());
+                    process.env(key, value.expose_secret());
                 }
                 // The plan, after every other change to the environment.
                 if let Some(launched) = &launched {
                     for (key, value) in &launched.env {
-                        cmd.env(key, value);
+                        process.env(key, value);
                     }
                 }
             });
@@ -194,7 +194,7 @@ pub(super) async fn connect_client(
             // straight onto lulu's TUI and tear the render. Pipe stderr and
             // drain it to tracing — never the terminal, and never blocking the
             // child by filling an unread pipe.
-            let (transport, stderr) = TokioChildProcess::builder(cmd)
+            let (transport, stderr) = TokioChildProcess::builder(process)
                 .stderr(Stdio::piped())
                 .spawn()
                 .map_err(|e| format!("failed to start MCP stdio server `{command}`: {e}"))?;
@@ -405,9 +405,9 @@ async fn drain_child_stderr(
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) async fn timeout_call<T>(
     timeout: Duration,
-    fut: impl Future<Output = Result<T, impl std::fmt::Display>>,
+    future: impl Future<Output = Result<T, impl std::fmt::Display>>,
 ) -> Result<T, String> {
-    tokio::time::timeout(timeout, fut)
+    tokio::time::timeout(timeout, future)
         .await
         .map_err(|_| format!("MCP request timed out after {}s", timeout.as_secs()))?
         .map_err(|e| e.to_string())

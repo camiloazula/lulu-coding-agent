@@ -63,8 +63,8 @@ pub(crate) fn part_tokens(part: &Part) -> usize {
 }
 
 /// Estimate for one message (sum of its parts).
-pub(crate) fn message_tokens(msg: &Message) -> usize {
-    MESSAGE_OVERHEAD_TOKENS + msg.parts.iter().map(part_tokens).sum::<usize>()
+pub(crate) fn message_tokens(message: &Message) -> usize {
+    MESSAGE_OVERHEAD_TOKENS + message.parts.iter().map(part_tokens).sum::<usize>()
 }
 
 /// Estimate for a whole conversation history.

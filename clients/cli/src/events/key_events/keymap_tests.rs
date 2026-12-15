@@ -150,7 +150,7 @@ fn session(id: &str) -> agent::capabilities_core::SessionMeta {
 fn two_commands() -> KeysSheet {
     let command = |name: &str| crate::slash::Cmd {
         name: name.to_string(),
-        desc: format!("{name} description"),
+        description: format!("{name} description"),
         usage: String::new(),
         aliases: Vec::new(),
         shortcut: None,

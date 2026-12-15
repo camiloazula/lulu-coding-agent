@@ -364,7 +364,7 @@ impl Agent {
         ControlFlow::Continue(())
     }
 
-    /// Drive an in-flight `fut` while keeping the agent's control ops live,
+    /// Drive an in-flight `future` while keeping the agent's control ops live,
     /// returning when the future completes OR a `Cancel` / `Shutdown` arrives.
     ///
     /// This owns the one biased-`select!` ordering its four callers (a turn,
@@ -384,7 +384,7 @@ impl Agent {
     pub(super) async fn multiplex_busy<F: std::future::Future + Unpin>(
         &mut self,
         op_rx: &mut mpsc::Receiver<AgentOp>,
-        mut fut: F,
+        mut future: F,
         event_tx: &impl EventOut,
     ) -> Result<F::Output, Interrupted> {
         loop {
@@ -396,7 +396,7 @@ impl Agent {
                         return Err(interrupted);
                     }
                 }
-                out = &mut fut => return Ok(out),
+                out = &mut future => return Ok(out),
             }
         }
     }

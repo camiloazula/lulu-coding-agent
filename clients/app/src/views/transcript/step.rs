@@ -141,7 +141,7 @@ fn path_opens(status: ToolStatus) -> bool {
 /// The target, with a path as a link: it opens the file in the pane. A path
 /// of a failed call is plain code (see [`path_opens`]).
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn target(p: &RowPaint, ix: usize, block: &Block) -> AnyElement {
+fn target(p: &RowPaint, row_index: usize, block: &Block) -> AnyElement {
     let t = p.t;
     let Block::ToolCall {
         label,
@@ -172,7 +172,7 @@ fn target(p: &RowPaint, ix: usize, block: &Block) -> AnyElement {
         LabelTarget::Path(path) if path_opens(*status) => {
             let (view, path) = (p.view.clone(), path.clone());
             div()
-                .id(("link", ix))
+                .id(("link", row_index))
                 .test_support()
                 .cursor_pointer()
                 .code(TextRole::Ui, &p.t, p.mono.clone())
@@ -209,10 +209,10 @@ fn job_words<'a>(name: &str, label: &'a agent::ToolLabel) -> Option<(&'static st
 /// The small tag a `bash` step that started a background job wears after its
 /// command (§9.6).
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn background_tag(p: &RowPaint, ix: usize) -> AnyElement {
+fn background_tag(p: &RowPaint, row_index: usize) -> AnyElement {
     let t = p.t;
     div()
-        .id(("background-tag", ix))
+        .id(("background-tag", row_index))
         .test_support()
         .flex_none()
         .ml(px(8.))
@@ -235,7 +235,7 @@ fn background_tag(p: &RowPaint, ix: usize) -> AnyElement {
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn hover_actions(
     p: &RowPaint,
-    ix: usize,
+    row_index: usize,
     key: SharedString,
     group: &SharedString,
     target: &str,
@@ -254,7 +254,7 @@ fn hover_actions(
                     .invisible()
                     .group_hover(group.clone(), gpui_kit::Styled::visible)
                     .child(icon_button(
-                        ("open", ix),
+                        ("open", row_index),
                         Chrome::OpenInEditor.icon(),
                         "Open in editor",
                         &t,
@@ -277,7 +277,7 @@ fn hover_actions(
 /// The reasons under a failed step, or the output of your own `!cmd`: each
 /// row behind a 2 px `line` rule (§5, `└`).
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn output_rows(p: &RowPaint, ix: usize, block: &Block) -> Option<AnyElement> {
+fn output_rows(p: &RowPaint, row_index: usize, block: &Block) -> Option<AnyElement> {
     let t = p.t;
     let Block::ToolCall {
         name,
@@ -294,7 +294,7 @@ fn output_rows(p: &RowPaint, ix: usize, block: &Block) -> Option<AnyElement> {
     }
     Some(
         v_flex()
-            .id(("output", ix))
+            .id(("output", row_index))
             .test_support()
             .aria_value(
                 rows.iter()
@@ -326,7 +326,7 @@ fn output_rows(p: &RowPaint, ix: usize, block: &Block) -> Option<AnyElement> {
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn step_row(
     p: &RowPaint,
-    ix: usize,
+    row_index: usize,
     call: &CallRef,
     block: &Block,
     nested: bool,
@@ -351,7 +351,7 @@ pub(super) fn step_row(
         .flatten();
     let diff_open = edit.is_some() && p.opened.diffs.contains(call);
     let verb = verb_of(name, label, edit.as_deref(), result.as_deref());
-    let group: SharedString = format!("step-{ix}").into();
+    let group: SharedString = format!("step-{row_index}").into();
     let path = matches!(label.target, LabelTarget::Path(_));
     let words = job_words(name, label).map_or_else(
         || target_words(&label.target),
@@ -368,7 +368,7 @@ pub(super) fn step_row(
     let step_key = StepKey::Call(call.clone());
     let in_pane = p.pane_shown.as_ref() == Some(&step_key);
     let row = h_flex()
-        .id(("step", ix))
+        .id(("step", row_index))
         .test_support()
         .group(group.clone())
         .aria_label(format!("{verb} {}", target_words(&label.target)))
@@ -407,12 +407,12 @@ pub(super) fn step_row(
                 .flex_1()
                 .min_w_0()
                 .text_color(t.muted)
-                .child(target(p, ix, block))
-                .when(started, |row| row.child(background_tag(p, ix)))
+                .child(target(p, row_index, block))
+                .when(started, |row| row.child(background_tag(p, row_index)))
                 .when(!words.trim().is_empty(), |row| {
                     row.child(hover_actions(
                         p,
-                        ix,
+                        row_index,
                         copy_key,
                         &group,
                         &words,
@@ -437,7 +437,7 @@ pub(super) fn step_row(
         .when_some(toggle, |row, toggle| {
             row.child(
                 div()
-                    .id(("diff-toggle", ix))
+                    .id(("diff-toggle", row_index))
                     .test_support()
                     .aria_label("Show the diff")
                     .aria_expanded(diff_open)
@@ -458,7 +458,7 @@ pub(super) fn step_row(
             let shown = edit.block(whole, &p.highlight, &t);
             let id = call.clone();
             column = column.child(diff::render(
-                ("diff", ix),
+                ("diff", row_index),
                 &shown,
                 &t,
                 &p.mono,
@@ -466,7 +466,7 @@ pub(super) fn step_row(
             ));
         }
     }
-    if let Some(rows) = output_rows(p, ix, block) {
+    if let Some(rows) = output_rows(p, row_index, block) {
         column = column.child(rows);
     }
     column
@@ -479,7 +479,7 @@ pub(super) fn step_row(
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn fold_row(
     p: &RowPaint,
-    ix: usize,
+    row_index: usize,
     turn: usize,
     at: usize,
     members: &[Block],
@@ -506,7 +506,7 @@ pub(super) fn fold_row(
         })
         .sum();
     h_flex()
-        .id(("fold", ix))
+        .id(("fold", row_index))
         .test_support()
         .aria_label(format!("{word} {noun}"))
         .aria_expanded(open)
@@ -557,7 +557,7 @@ pub(super) fn fold_row(
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn thought_row(
     p: &RowPaint,
-    ix: usize,
+    row_index: usize,
     turn: usize,
     at: usize,
     text: &str,
@@ -579,12 +579,12 @@ pub(super) fn thought_row(
     } else {
         &[]
     };
-    let group: SharedString = format!("thought-{ix}").into();
+    let group: SharedString = format!("thought-{row_index}").into();
     v_flex()
         .gap(px(4.))
         .child(
             h_flex()
-                .id(("thought", ix))
+                .id(("thought", row_index))
                 .test_support()
                 .group(group.clone())
                 .aria_label(words.clone())

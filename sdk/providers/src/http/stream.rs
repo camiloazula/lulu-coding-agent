@@ -152,11 +152,11 @@ impl StreamAccumulator {
 pub(crate) async fn complete_from_stream(
     mut stream: BoxStream,
 ) -> Result<CompletionResponse, ModelError> {
-    let mut acc = StreamAccumulator::default();
+    let mut accumulator = StreamAccumulator::default();
     while let Some(event) = stream.next().await {
-        acc.push(event?);
+        accumulator.push(event?);
     }
-    acc.response()
+    accumulator.response()
 }
 
 /// Assemble the [`CompletionResponse`] a `complete()` drain returns once the

@@ -169,26 +169,26 @@ impl AnthropicModel {
     }
 
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn build_messages(&self, msgs: &[Message]) -> (Option<String>, Vec<Value>) {
+    fn build_messages(&self, messages: &[Message]) -> (Option<String>, Vec<Value>) {
         let mut system: Option<String> = None;
         let mut out: Vec<Value> = Vec::new();
 
-        for msg in msgs {
-            match msg.role {
+        for message in messages {
+            match message.role {
                 Role::System => {
-                    let text = msg.text_content();
+                    let text = message.text_content();
                     system = Some(match system {
                         Some(s) => format!("{s}\n\n{text}"),
                         None => text,
                     });
                 }
                 Role::User | Role::Assistant => {
-                    let role_str = if msg.role == Role::User {
+                    let role_str = if message.role == Role::User {
                         "user"
                     } else {
                         "assistant"
                     };
-                    let mut content = self.parts_to_anthropic_content(&msg.parts);
+                    let mut content = self.parts_to_anthropic_content(&message.parts);
                     // A step that was only unsigned thinking (a local engine's
                     // reply cut off mid-reasoning) encodes to nothing, since
                     // the API takes only signed blocks back. It still takes
@@ -196,8 +196,11 @@ impl AnthropicModel {
                     // after it makes two user messages in a row, which chat
                     // templates that demand alternating roles reject.
                     if content.is_empty()
-                        && msg.role == Role::Assistant
-                        && msg.parts.iter().any(|p| matches!(p, Part::Thinking { .. }))
+                        && message.role == Role::Assistant
+                        && message
+                            .parts
+                            .iter()
+                            .any(|p| matches!(p, Part::Thinking { .. }))
                     {
                         content.push(json!({ "type": "text", "text": model::NO_OUTPUT }));
                     }

@@ -381,7 +381,7 @@ impl DiscoveryFingerprint {
     }
 }
 
-/// Like [`discover_external`], but reuses `prev`'s capability set (cheap
+/// Like [`discover_external`], but reuses `previous`'s capability set (cheap
 /// `Arc` clones) instead of re-instantiating every registered factory when
 /// `cfg`'s discovery-relevant fields haven't changed since `prev_cfg`. A
 /// `/model` switch or a config reload triggered by an unrelated panel
@@ -390,10 +390,10 @@ impl DiscoveryFingerprint {
 /// capability set can't have changed.
 pub fn discover_external_cached(
     cfg: &Config,
-    prev: Option<(&Config, &[Arc<dyn Capability>])>,
+    previous: Option<(&Config, &[Arc<dyn Capability>])>,
     registry: &Registry,
 ) -> Vec<Arc<dyn Capability>> {
-    if let Some((prev_cfg, prev_caps)) = prev {
+    if let Some((prev_cfg, prev_caps)) = previous {
         if DiscoveryFingerprint::of(cfg) == DiscoveryFingerprint::of(prev_cfg) {
             return prev_caps.to_vec();
         }

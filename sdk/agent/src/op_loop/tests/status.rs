@@ -131,7 +131,7 @@ async fn the_context_text_shows_what_each_part_of_a_request_may_take() {
 
 const MOCK_SLASH: &[capabilities_core::SlashCmd] = &[capabilities_core::SlashCmd {
     name: "mock",
-    desc: "Run the mock command",
+    description: "Run the mock command",
     aliases: &["m"],
     input_hint: Some("value"),
     starts_model_turn: false,

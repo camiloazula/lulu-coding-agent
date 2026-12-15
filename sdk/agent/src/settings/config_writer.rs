@@ -388,8 +388,8 @@ impl ConfigWriter {
         let (tx, rx) = mpsc::channel::<Cmd>();
         let handle = thread::spawn(move || {
             let mut held = Vec::new();
-            while let Ok(cmd) = rx.recv() {
-                held.push(cmd);
+            while let Ok(command) = rx.recv() {
+                held.push(command);
             }
         });
         let placeholder = Self::placeholder_credentials();
@@ -458,9 +458,9 @@ fn serve_saves(path: &Path, rx: &mpsc::Receiver<Cmd>) {
     let mut unreported = Unreported::default();
 
     loop {
-        let cmd = if pending.is_some() {
+        let command = if pending.is_some() {
             match rx.recv_timeout(Duration::from_millis(10)) {
-                Ok(cmd) => Some(cmd),
+                Ok(command) => Some(command),
                 Err(mpsc::RecvTimeoutError::Timeout) => None,
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
                     if let Some((cfg, removal)) = pending.take() {
@@ -471,12 +471,12 @@ fn serve_saves(path: &Path, rx: &mpsc::Receiver<Cmd>) {
             }
         } else {
             match rx.recv() {
-                Ok(cmd) => Some(cmd),
+                Ok(command) => Some(command),
                 Err(_) => break,
             }
         };
 
-        match cmd {
+        match command {
             Some(Cmd::Save(cfg, removal)) => {
                 // A later plain save must not lose an earlier removal's leave.
                 let removal = pending

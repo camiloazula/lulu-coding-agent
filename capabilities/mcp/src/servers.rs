@@ -238,11 +238,11 @@ impl McpServers {
         }
     }
 
-    pub(super) fn block_on<Fut, T>(&self, fut: Fut) -> Result<T, String>
+    pub(super) fn block_on<Fut, T>(&self, future: Fut) -> Result<T, String>
     where
         Fut: Future<Output = Result<T, String>>,
     {
-        self.runtime()?.block_on(fut)
+        self.runtime()?.block_on(future)
     }
 
     fn spawn_background(

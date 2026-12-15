@@ -8,7 +8,7 @@ use crate::trust::{off_words, SkillTrustState};
 
 pub(crate) const SKILLS_SLASH: [SlashCmd; 1] = [SlashCmd {
     name: "skills",
-    desc: "List or reload Agent Skills",
+    description: "List or reload Agent Skills",
     aliases: &[],
     input_hint: Some(
         "text | new | remove | trust | untrust | on | off <name> | folder add | remove | on | off <path>",

@@ -40,7 +40,7 @@ pub(super) struct Layout {
     /// When each row was first under way, from the turn's start: never
     /// before the row above it.
     pub(super) rows: Vec<u64>,
-    prev: Prev,
+    previous: Prev,
 }
 
 impl Layout {
@@ -49,7 +49,7 @@ impl Layout {
             nodes: Vec::new(),
             edges: Vec::new(),
             rows: Vec::new(),
-            prev: Prev::None,
+            previous: Prev::None,
         }
     }
 
@@ -65,7 +65,7 @@ impl Layout {
             lane: Lane::Spine,
         };
         let id = node.id;
-        match std::mem::replace(&mut self.prev, Prev::Spine(id)) {
+        match std::mem::replace(&mut self.previous, Prev::Spine(id)) {
             Prev::None => {}
             Prev::Spine(from) => self.edge(from, id, EdgeKind::Next),
             Prev::Fan(from) => {
@@ -141,12 +141,12 @@ impl Layout {
             }
             calls.iter().map(|call| call.id).collect()
         };
-        if let Prev::Spine(from) = self.prev {
+        if let Prev::Spine(from) = self.previous {
             for to in &shown {
                 self.edge(from, *to, EdgeKind::Call);
             }
         }
-        self.prev = Prev::Fan(shown);
+        self.previous = Prev::Fan(shown);
         self.open_row(opened_ms);
         self.nodes.extend(calls);
     }

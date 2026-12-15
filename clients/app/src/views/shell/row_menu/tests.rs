@@ -33,7 +33,7 @@ fn the_keyboard_steps_round_the_open_menu_and_a_close_ends_it() {
         key: "group-2".to_string(),
         at: Point::default(),
         right: true,
-        cur: 0,
+        current: 0,
     });
     assert!(menus.is_open() && menus.is_for_workspace(Path::new("/c")));
     assert!(!menus.is_for_workspace(Path::new("/b")));

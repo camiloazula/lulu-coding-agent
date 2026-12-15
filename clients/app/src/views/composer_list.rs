@@ -128,5 +128,5 @@ pub(super) fn row(
         .rounded(px(6.))
         .cursor_pointer()
         .hover(|style| style.bg(t.raised))
-        .when(focused, |el| el.bg(t.raised))
+        .when(focused, |element| element.bg(t.raised))
 }

@@ -106,12 +106,12 @@ impl GroundingCapability {
         // first: the refusal is later cut to its first 199 bytes.
         if is_test_path(path) && exists && !ledger.writes.created_path(&normalized) {
             if let Some(failure) = ledger.runs.outstanding_failure() {
-                let cmd =
+                let command =
                     shown_command(failure.observation.target.as_deref().unwrap_or("the check"));
                 return ToolGate::hold(
                     Held::TestWhileFailing,
                     format!(
-                    "fix the code under test, not the test: `{}` is a test file and `{cmd}` is \
+                    "fix the code under test, not the test: `{}` is a test file and `{command}` is \
                      still failing. If the test itself is wrong, say so in your answer and leave \
                      the file as it is.",
                     shown_name(path)
@@ -145,13 +145,13 @@ impl GroundingCapability {
     /// never blocked for lack of connectivity (the permission gate still
     /// authorizes the write).
     async fn gate_install(&self, ctx: &CapabilityContext, args: &Value) -> ToolGate {
-        let Some(cmd) = args.get("command").and_then(Value::as_str) else {
+        let Some(command) = args.get("command").and_then(Value::as_str) else {
             return ToolGate::Proceed;
         };
         // Every `bash` call comes through here and most name no package, so
         // nothing of the machine (environment, home, config files) is read
         // until the command has named one.
-        let packages = parse_install_packages(cmd);
+        let packages = parse_install_packages(command);
         if packages.is_empty() {
             return ToolGate::Proceed;
         }
@@ -185,15 +185,15 @@ impl GroundingCapability {
         (places, names)
     }
 
-    /// [`Self::check_packages`] for the command `cmd`.
+    /// [`Self::check_packages`] for the command `command`.
     #[cfg(test)]
     pub(crate) async fn check_install(
         &self,
-        cmd: &str,
+        command: &str,
         places: &Places,
         environment: Vec<std::ffi::OsString>,
     ) -> ToolGate {
-        self.check_packages(parse_install_packages(cmd), places, environment)
+        self.check_packages(parse_install_packages(command), places, environment)
             .await
     }
 

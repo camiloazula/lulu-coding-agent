@@ -142,9 +142,9 @@ impl TableBuilder {
         }
 
         let body_len = self.body.len();
-        for (idx, row) in self.body.iter().enumerate() {
+        for (row_index, row) in self.body.iter().enumerate() {
             lines.extend(render_row(row, &col_widths));
-            if idx + 1 < body_len {
+            if row_index + 1 < body_len {
                 lines.push(border_row(&col_widths, BorderRow::Mid));
             }
         }

@@ -623,8 +623,8 @@ pub(super) fn render(
     };
     let rows = session_view.transcript.rows.clone();
     let list = session_view.transcript.list.clone();
-    let scroller = Scroller::new("transcript-list", list, &t, move |ix, _, cx| {
-        row_view(&paint, ix, &rows[ix], cx)
+    let scroller = Scroller::new("transcript-list", list, &t, move |row_index, _, cx| {
+        row_view(&paint, row_index, &rows[row_index], cx)
     })
     // The rows carry their own spacing (`plan::PlanRow::gap`); at the right they
     // keep the turn rail's gutter, in every session, so a second turn
@@ -667,29 +667,33 @@ pub(super) fn live_area(
 
 /// One row of the list, with the space above it.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn row_view(p: &RowPaint, ix: usize, row: &PlanRow, cx: &mut App) -> AnyElement {
+fn row_view(p: &RowPaint, row_index: usize, row: &PlanRow, cx: &mut App) -> AnyElement {
     let element = match row.place {
         RowId::Notice(at) => prose::notice(
             Glyph::Notice,
             &p.t,
             p.notices.get(at).cloned().unwrap_or_default(),
-            ix,
+            row_index,
         ),
         RowId::Saved => prose::notice(
             Glyph::Notice,
             &p.t,
             agent::present::UNRECORDED.to_string(),
-            ix,
+            row_index,
         ),
-        RowId::Work(at) => {
-            turn::work_row(p, ix, at, &p.frame.turns[at], p.opened.turns.contains(&at))
-        }
-        RowId::Block(turn, block) => block_view(p, ix, turn, block, cx),
+        RowId::Work(at) => turn::work_row(
+            p,
+            row_index,
+            at,
+            &p.frame.turns[at],
+            p.opened.turns.contains(&at),
+        ),
+        RowId::Block(turn, block) => block_view(p, row_index, turn, block, cx),
         RowId::Member(turn, block, member) => {
             let entry = &p.frame.turns[turn].blocks[block];
             match (&*entry.block, entry.calls.get(member)) {
                 (Block::Steps { steps }, Some(call)) => {
-                    step::step_row(p, ix, call, &steps[member], true)
+                    step::step_row(p, row_index, call, &steps[member], true)
                 }
                 _ => div().into_any_element(),
             }
@@ -718,41 +722,41 @@ const WORK_RULE_AT: f32 = 6.;
 const WORK_INDENT: f32 = 16.;
 
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn block_view(p: &RowPaint, ix: usize, turn: usize, at: usize, cx: &mut App) -> AnyElement {
+fn block_view(p: &RowPaint, row_index: usize, turn: usize, at: usize, cx: &mut App) -> AnyElement {
     let block = &*p.frame.turns[turn].blocks[at].block;
     match block {
         Block::UserBar { text, verb_len } => {
             let whole = p.opened.messages.contains(&turn);
             let pictures = p.turn_pictures.get(turn).map_or(&[][..], Vec::as_slice);
-            turn::user_bubble(p, ix, turn, text, *verb_len, whole, pictures, cx)
+            turn::user_bubble(p, row_index, turn, text, *verb_len, whole, pictures, cx)
         }
         Block::Thinking { text, elapsed_ms } => {
-            step::thought_row(p, ix, turn, at, text, *elapsed_ms)
+            step::thought_row(p, row_index, turn, at, text, *elapsed_ms)
         }
         Block::Text { .. } => match p.linked.get(&(turn, at)) {
-            Some((_, linked)) => prose::answer(p, ix, turn, at, linked),
+            Some((_, linked)) => prose::answer(p, row_index, turn, at, linked),
             None => div().into_any_element(),
         },
         Block::ToolCall { .. } => match p.frame.turns[turn].blocks[at].calls.first() {
-            Some(call) => step::step_row(p, ix, call, block, false),
+            Some(call) => step::step_row(p, row_index, call, block, false),
             None => div().into_any_element(),
         },
-        Block::Steps { steps } => step::fold_row(p, ix, turn, at, steps),
+        Block::Steps { steps } => step::fold_row(p, row_index, turn, at, steps),
         // A rejected draft is a step of the pane too: a click opens it there.
         Block::RejectedDraft { .. } => div()
-            .id(("draft", ix))
+            .id(("draft", row_index))
             .test_support()
             .aria_label("Open the rejected draft")
             .cursor_pointer()
             .on_click(p.open_step(StepKey::Block(turn, at)))
             .child(
-                prose::aside(p, ix, block, turn + 1 == p.frame.turns.len(), false)
+                prose::aside(p, row_index, block, turn + 1 == p.frame.turns.len(), false)
                     .unwrap_or_else(|| div().into_any_element()),
             )
             .into_any_element(),
         other => prose::aside(
             p,
-            ix,
+            row_index,
             other,
             turn + 1 == p.frame.turns.len(),
             p.latest_problem == Some((turn, at)),

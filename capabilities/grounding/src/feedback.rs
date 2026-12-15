@@ -54,9 +54,9 @@ pub(super) fn unverified_change_feedback(
     // check.
     if let Some((failed, true)) = failure {
         if !discloses {
-            let cmd = shown_command(failed.target.as_deref().unwrap_or("the build/test"));
+            let command = shown_command(failed.target.as_deref().unwrap_or("the build/test"));
             return Some(format!(
-                "You said it works, but `{cmd}` failed and has not been run since your \
+                "You said it works, but `{command}` failed and has not been run since your \
                  last change. Run it again and say what the result was, or say in your \
                  answer that you did not verify it."
             ));
@@ -88,12 +88,12 @@ pub(super) fn unverified_change_feedback(
             .diagnostic
             .as_deref()
             .unwrap_or("(no diagnostic captured)");
-        let cmd = shown_command(failed.target.as_deref().unwrap_or("the build/test"));
+        let command = shown_command(failed.target.as_deref().unwrap_or("the build/test"));
         let code = failed
             .exit
             .map_or_else(|| "non-zero".to_string(), |status| status.to_string());
         return Some(format!(
-            "You said it works, but `{cmd}` failed with exit {code} and no check of its \
+            "You said it works, but `{command}` failed with exit {code} and no check of its \
              kind has passed since. Fix the code, run it again and say what the result \
              was. Do not change the test to make it pass.\n\nDiagnostic:\n{diag}"
         ));

@@ -12,7 +12,7 @@ use crate::panels::SettingsContext;
 fn command(name: &str, aliases: &[&str]) -> Cmd {
     Cmd {
         name: name.to_string(),
-        desc: format!("What /{name} does"),
+        description: format!("What /{name} does"),
         usage: String::new(),
         aliases: aliases.iter().map(ToString::to_string).collect(),
         shortcut: None,

@@ -224,8 +224,8 @@ pub fn scrub_messages_cached(messages: &mut [Message], cache: &mut RedactionCach
     // within the remaining range.
     cache.messages.truncate(messages.len());
 
-    for (i, msg) in messages.iter_mut().enumerate() {
-        let originals: Vec<PartKey> = msg.parts.iter().map(PartKey::of).collect();
+    for (i, message) in messages.iter_mut().enumerate() {
+        let originals: Vec<PartKey> = message.parts.iter().map(PartKey::of).collect();
         let cache_hit = cache.messages.get(i).is_some_and(|cached| {
             cached.originals.len() == originals.len()
                 && cached
@@ -235,15 +235,15 @@ pub fn scrub_messages_cached(messages: &mut [Message], cache: &mut RedactionCach
                     .all(|(a, b)| a.same(b))
         });
         if cache_hit {
-            msg.parts.clone_from(&cache.messages[i].redacted);
+            message.parts.clone_from(&cache.messages[i].redacted);
             continue;
         }
-        for part in &mut msg.parts {
+        for part in &mut message.parts {
             hits += redact_part(part);
         }
         let entry = CachedMessage {
             originals,
-            redacted: msg.parts.clone(),
+            redacted: message.parts.clone(),
         };
         if i < cache.messages.len() {
             cache.messages[i] = entry;

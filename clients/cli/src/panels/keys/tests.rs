@@ -279,7 +279,7 @@ fn the_keys_sheet_lists_every_catalog_command() {
         .iter()
         .map(|command| Cmd {
             name: command.name.to_string(),
-            desc: command.desc.to_string(),
+            description: command.description.to_string(),
             usage: command.usage.to_string(),
             aliases: command.aliases.iter().map(ToString::to_string).collect(),
             shortcut: command.shortcut,
@@ -288,7 +288,7 @@ fn the_keys_sheet_lists_every_catalog_command() {
         .collect();
     commands.push(Cmd {
         name: "review".to_string(),
-        desc: "Review the diff".to_string(),
+        description: "Review the diff".to_string(),
         usage: "path".to_string(),
         aliases: Vec::new(),
         shortcut: None,

@@ -18,22 +18,22 @@ use serde_json::{json, Value};
 /// blocks (the API requires them) and sends a step of unsigned thinking only
 /// the same way.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(crate) fn encode_messages(msgs: &[Message]) -> Vec<Value> {
+pub(crate) fn encode_messages(messages: &[Message]) -> Vec<Value> {
     let mut out = Vec::new();
-    for msg in msgs {
-        let role = match msg.role {
+    for message in messages {
+        let role = match message.role {
             Role::System => "system",
             Role::User => "user",
             Role::Assistant => "assistant",
         };
 
         // Collect tool results separately (OpenAI wants them as role=tool messages)
-        let tool_results: Vec<&Part> = msg
+        let tool_results: Vec<&Part> = message
             .parts
             .iter()
             .filter(|p| matches!(p, Part::ToolResult { .. }))
             .collect();
-        let other_parts: Vec<&Part> = msg
+        let other_parts: Vec<&Part> = message
             .parts
             .iter()
             .filter(|p| !matches!(p, Part::ToolResult { .. } | Part::Thinking { .. }))
@@ -50,7 +50,11 @@ pub(crate) fn encode_messages(msgs: &[Message]) -> Vec<Value> {
             // A step that was only thinking (a reply cut off at the length
             // limit mid-reasoning) still takes its turn, or the nudge after it
             // makes two user messages in a row, which some templates reject.
-            if msg.parts.iter().any(|p| matches!(p, Part::Thinking { .. })) {
+            if message
+                .parts
+                .iter()
+                .any(|p| matches!(p, Part::Thinking { .. }))
+            {
                 out.push(json!({ "role": role, "content": model::NO_OUTPUT }));
             }
             continue;
@@ -125,8 +129,8 @@ fn coalesce_text_parts(parts: Vec<Value>) -> Vec<Value> {
             .flatten()
             .and_then(|last| {
                 let next = part.get("text").and_then(Value::as_str)?;
-                let prev = last.get("text").and_then(Value::as_str)?;
-                last["text"] = Value::String(format!("{prev}{next}"));
+                let previous = last.get("text").and_then(Value::as_str)?;
+                last["text"] = Value::String(format!("{previous}{next}"));
                 Some(())
             })
             .is_some();

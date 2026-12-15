@@ -27,7 +27,7 @@ impl TurnHooks for GroundingCapability {
         let workspace = ctx.session.workspace_dirs.first().cloned();
         let session_layout = ctx.session_layout();
         let baseline = match (workspace.as_ref(), session_layout.as_ref()) {
-            (Some(ws), Some(layout)) => manifest_entry_keys(ws, layout).await,
+            (Some(folder), Some(layout)) => manifest_entry_keys(folder, layout).await,
             _ => std::collections::HashSet::new(),
         };
         let mut ledger = self.lock();
