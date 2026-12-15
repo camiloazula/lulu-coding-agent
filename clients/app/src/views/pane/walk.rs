@@ -11,7 +11,7 @@
 
 use std::rc::Rc;
 
-use agent::turn::trace::{stop_place, TurnOutcome, WalkStop};
+use agent::turn::trace::{stop_place, TurnStatus, WalkStop};
 use gpui_kit::{Context, ScrollHandle, Window};
 
 use super::{StepKey, Tab};
@@ -155,7 +155,7 @@ impl SessionView {
                 break;
             };
             let stops = Rc::new(read.walk());
-            if read.outcome != TurnOutcome::Running && self.pane.walked.kept.len() == at {
+            if read.outcome != TurnStatus::Running && self.pane.walked.kept.len() == at {
                 self.pane.walked.kept.push(stops.clone());
             }
             turns.push(stops);

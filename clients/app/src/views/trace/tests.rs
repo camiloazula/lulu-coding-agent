@@ -3,7 +3,7 @@
 //! kept, the caption, and what each kind of node opens.
 
 use super::*;
-use agent::turn::trace::TurnOutcome;
+use agent::turn::trace::TurnStatus;
 
 /// The view starts on the chat; the switch puts the trace on and back,
 /// and the trace opens following its turn until the reader moves it.
@@ -635,7 +635,7 @@ fn each_kind_opens_its_step_or_its_page() {
         tokens_in: 0,
         tokens_out: 0,
         unreported: 0,
-        outcome: TurnOutcome::Done,
+        outcome: TurnStatus::Done,
         saved: false,
         nodes: Vec::new(),
         edges: Vec::new(),
@@ -691,7 +691,7 @@ fn each_kind_opens_its_step_or_its_page() {
         "a thought is read on its request's Thinking tab"
     );
     assert_eq!(
-        key(node(NodeKind::End(TurnOutcome::Done), None)),
+        key(node(NodeKind::End(TurnStatus::Done), None)),
         Some(StepKey::Turn(2))
     );
     let page = Some(StepKey::Node {

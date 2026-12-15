@@ -68,6 +68,9 @@ pub(crate) fn parse(text: &str) -> Result<Vec<Entry>, String> {
             collisions: collisions(also),
         });
     }
+    if entries.is_empty() {
+        return Err("no entry, `**word**: meaning`, was found".to_string());
+    }
     Ok(entries)
 }
 

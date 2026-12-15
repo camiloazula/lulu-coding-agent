@@ -107,7 +107,7 @@ impl TestRun {
 
 /// Where a test stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ConnectionTestStanding {
+pub enum TestStanding {
     /// No test was started, or it was forgotten.
     Idle,
     /// The server is being asked.
@@ -145,11 +145,11 @@ impl Test {
     }
 
     /// Where the test stands: what a form shows on its row.
-    pub fn standing(&self) -> ConnectionTestStanding {
+    pub fn standing(&self) -> TestStanding {
         match self.run.as_ref().map(TestRun::outcome) {
-            None => ConnectionTestStanding::Idle,
-            Some(None) => ConnectionTestStanding::Asking,
-            Some(Some(outcome)) => ConnectionTestStanding::Answered(outcome),
+            None => TestStanding::Idle,
+            Some(None) => TestStanding::Asking,
+            Some(Some(outcome)) => TestStanding::Answered(outcome),
         }
     }
 

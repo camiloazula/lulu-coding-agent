@@ -27,8 +27,8 @@ use crate::settings::config_writer::{apply_config_change, ConfigWriter};
 
 pub use form::{
     server_form, server_secrets, server_state, test_passed, ServerForm, ServerFormField,
-    ServerFormKind, ServerState, TestStanding, ERROR_WORD, STATUS_LABEL, TESTING, TEST_FAILED,
-    TEST_LABEL,
+    ServerFormKind, ServerState, ServerTestStanding, ERROR_WORD, STATUS_LABEL, TESTING,
+    TEST_FAILED, TEST_LABEL,
 };
 
 /// The capability the servers belong to.

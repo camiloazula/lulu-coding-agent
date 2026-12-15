@@ -4,7 +4,7 @@
 //! the turn's record and its blocks, never its nodes, so a frontend that
 //! draws no trace (the conversation) pays for no graph.
 
-use super::{ms, outcome, turn_title, TurnOutcome};
+use super::{ms, outcome, turn_title, TurnStatus};
 use crate::present;
 use crate::turn::Transcript;
 
@@ -27,7 +27,7 @@ pub enum TurnStanding {
 pub struct TurnSummary {
     /// Its number, from 1.
     pub n: usize,
-    pub outcome: TurnOutcome,
+    pub outcome: TurnStatus,
     pub standing: TurnStanding,
     /// It was replayed from a saved session.
     pub saved: bool,
@@ -44,19 +44,19 @@ impl TurnSummary {
     /// may keep it.
     #[must_use]
     pub fn ended(&self) -> bool {
-        self.outcome != TurnOutcome::Running
+        self.outcome != TurnStatus::Running
     }
 }
 
 impl TurnStanding {
     /// Where a turn that `outcome`, and `waiting` on you, stands.
     #[must_use]
-    pub const fn of(outcome: TurnOutcome, waiting: bool) -> Self {
+    pub const fn of(outcome: TurnStatus, waiting: bool) -> Self {
         match outcome {
-            TurnOutcome::Running if waiting => Self::Waiting,
-            TurnOutcome::Running => Self::Running,
-            TurnOutcome::Failed | TurnOutcome::Incomplete => Self::Failed,
-            TurnOutcome::Done | TurnOutcome::Cancelled => Self::Quiet,
+            TurnStatus::Running if waiting => Self::Waiting,
+            TurnStatus::Running => Self::Running,
+            TurnStatus::Failed | TurnStatus::Incomplete => Self::Failed,
+            TurnStatus::Done | TurnStatus::Cancelled => Self::Quiet,
         }
     }
 

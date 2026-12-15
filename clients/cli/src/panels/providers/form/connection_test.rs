@@ -4,7 +4,7 @@
 //! [`agent::provider_ops::connection_test`], the same for every frontend.
 
 use agent::config::Config;
-use agent::provider_ops::connection_test::{ConnectionTestStanding, ASKING, TESTING};
+use agent::provider_ops::connection_test::{TestStanding, ASKING, TESTING};
 
 use super::{ProviderForm, TEST_CONNECTION};
 use crate::panels::sheet::Row;
@@ -18,12 +18,12 @@ impl ProviderForm {
             return;
         };
         match self.model.test.standing() {
-            ConnectionTestStanding::Idle => {}
-            ConnectionTestStanding::Asking => {
+            TestStanding::Idle => {}
+            TestStanding::Asking => {
                 row.aside = TESTING.to_string();
                 row.detail = ASKING.to_string();
             }
-            ConnectionTestStanding::Answered(outcome) => {
+            TestStanding::Answered(outcome) => {
                 row.failed = !outcome.reachable;
                 row.detail = outcome.words;
             }

@@ -182,8 +182,8 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
   become a named struct.
 - **A function takes at most 3 `bool` parameters**
   (`clippy::fn_params_excessive_bools`, clippy's default limit): a choice is an
-  enum. A call passes at most one bare `true` or `false`: two say nothing at
-  the call site, so the callee takes a named value *(ratchet:
+  enum. A call passes at most one bare `true` or `false` (also after a
+  turbofish): two say nothing at the call site, so the callee takes a named value *(ratchet:
   `bool-literals`, tests included)*. One `bool` parameter is review's: named
   for what `true` means, or an enum when the call does not say.
 - **No one-letter names but `i`, `j`, `n`, `x` and `y`**
@@ -193,13 +193,14 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
 - **A name is written in full words**: no short form of the list `SHORT_FORMS`
   in `clients/cli/tests/code_standard/names.rs` (`ws`, `cap`, `fx`, `sid`,
   `req`, `msg`, `cmd`, `opts` and more) as a binding, parameter, field or
-  use, tests included; a field or method after `.` and a name after `::` are
+  use, raw (`r#ws`) too, tests included; a field or method after `.` and a name after `::` are
   another's and not read *(ratchet: `short-name`)*. The code keeps its own
   short words: `cfg`, `ctx`, `cx`, `tx`, `rx`, `id`, `io`, `fs`, `ui`, `os`,
   `op`, `at`, `ch`, `buf`, `tmp`, `pid`, `env`, `dir`, `args`, `def`, `src`,
   `len`, `fmt`, and the geometry pairs (`dx`, `dy`, `sx`, `sy`).
 - **The same thing has the same name everywhere**: a parameter of a type of
-  `PARAM_WORDS` (in `clients/cli/tests/code_standard/names.rs`) is named the
+  `PARAM_WORDS` (in `clients/cli/tests/code_standard/names.rs`), also through
+  the file's type alias and in a closure that writes its type, is named the
   type's word or ends in `_<word>` (`session_view: &SessionView`,
   `left_session_view`, `cfg: Arc<Config>`), tests included; a type joins the
   table when review finds it under a second name *(ratchet: `param-name`)*.
@@ -226,7 +227,7 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
   `helpers`, `common`, `support`, `types`, `manager` or `handlers`; no type
   ending `Manager`, `Helper`, `Info`, `Handler`, `Wrapper` or `Impl`, nor one
   named `Base`; no function named `handle`, `process`, `execute`, `go` or
-  `work`, beginning `handle_` or `do_`, or ending `_inner`, `_impl`,
+  `work`, beginning `handle_`, `do_` or `run_with_`, or ending `_inner`, `_impl`,
   `_helper` or `_2` (the lists are in
   `clients/cli/tests/code_standard/names.rs`). `*Data` is fine: a tool's
   result type says which. A test's name is a sentence and is not read
@@ -244,7 +245,8 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
 - **No audit, rule or ticket numbers in the code**: no audit tag (a severity
   letter and a number in brackets, or `(Fix A)`), no rule number in a name
   (`r11_feedback`, `mod r12`, `r12.rs`) or as a word in a comment (`R11`),
-  and no ticket number in a comment (`#388`): a comment says what the code
+  and no ticket number in a comment (`#388`; a code span quotes what the code
+  shows, `[Image #10]`, and is not read): a comment says what the code
   guards against, and the history is `git log`'s *(ratchet: `audit-tag`,
   `rule-number`, `ticket-number`)*. A doc's section number (`§9.12`) points
   into the repository and stays.

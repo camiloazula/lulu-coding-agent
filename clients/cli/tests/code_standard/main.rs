@@ -15,7 +15,7 @@
 //! | `duplicate-type-name`: a struct, enum, union or trait name declared in two files of a package | `package::Name` | files |
 //! | `audit-tag`: an audit tag, `C`, `H`, `M` or `L` and a number in brackets, or `Fix`, a space and a capital letter in brackets | file | tags |
 //! | `rule-number`: a rule number in a name (`r11_feedback`, `mod r12`, `r11.rs`), or `R` and one or two digits as a word in a comment | file | names |
-//! | `ticket-number`: `#` and two to four digits in a comment or a doc comment, the number ending there; a file whose comment or string the lexer cannot close fails the scan | file | numbers |
+//! | `ticket-number`: `#` and two to four digits in a comment or a doc comment, the number ending there, not in a code span closed on its line; a file whose comment or string the lexer cannot close fails the scan | file | numbers |
 //! | `string-error`: a function visible beyond its module (or a method of a visible trait) with `Result<_, String>` in its signature | file | functions |
 //! | `raw-key`: a key matched outside `clients/app/src/keymap.rs` | file | reads |
 //! | `mutable-draw`: a function or method of `clients/app` that returns an element (`IntoElement`, `Element`, `AnyElement`, `AnyView`, `Div`, `Stateful`, also in an `Option` or a `Vec`) and takes `&mut` (`&mut self` too) a type the package writes `impl Render for`, or an alias of one; but the `render` of `impl Render` and `impl RenderOnce` | file | functions |
@@ -25,10 +25,10 @@
 //! | `inline-tests`: an inline `#[cfg(test)]` module over 80 lines, from `mod` to its closing brace, also one in a function body; a module the scan cannot read fails it, and one in a macro's body is not read | file | modules |
 //! | `wide-module`: a module with more than 20 child modules (`mod x;` and `mod x { }` at the top of its file, but a `#[cfg(test)]` one) | file | child modules |
 //! | `sibling-names`: two child modules of one module whose names are one word: one is the other with an `s`, or both are in one group of `names::SYNONYMS` | `folder::a+b` | 1 |
-//! | `vague-name`: a name that says nothing (`names.rs`): the file's module named in `VAGUE_MODULES` (`utils.rs`), and an inline one; a type ending in a word of `VAGUE_TYPE_ENDS` (`JobInfo`) or named `Base`; a function in `VAGUE_FUNCTIONS`, beginning `handle_` or `do_`, or ending `_inner`, `_impl`, `_helper` or `_2`; also in a function body, but not in a macro's | file | names |
-//! | `short-name`: an identifier that is one of `names::SHORT_FORMS` (`ws`, `cap`, `fx`), but after `.` (a field or method) or `::` (a path); tests and macro bodies included | file | uses |
-//! | `param-name`: a function's parameter whose type, read through `&`, `&mut`, `Option`, `Arc`, `Box`, `impl` and `dyn`, is one of `names::PARAM_WORDS` and whose name is not the type's word and does not end in `_<word>`; tests included | file | parameters |
-//! | `bool-literals`: a call or method call with two or more arguments that are the bare literal `true` or `false` (a parenthesis after a name that is no keyword); tests and macro bodies included, a macro's own arguments not | file | calls |
+//! | `vague-name`: a name that says nothing (`names.rs`): the file's module named in `VAGUE_MODULES` (`utils.rs`), and an inline one; a type ending in a word of `VAGUE_TYPE_ENDS` (`JobInfo`) or named `Base`; a function in `VAGUE_FUNCTIONS`, beginning `handle_`, `do_` or `run_with_`, or ending `_inner`, `_impl`, `_helper` or `_2`; also in a function body, but not in a macro's | file | names |
+//! | `short-name`: an identifier that is one of `names::SHORT_FORMS` (`ws`, `cap`, `fx`), raw (`r#ws`) too, but after `.` (a field or method) or `::` (a path); tests and macro bodies included | file | uses |
+//! | `param-name`: a function's parameter, or a closure's with a written type, whose type, read through `&`, `&mut`, `Option`, `Arc`, `Box`, `impl`, `dyn` and the file's type aliases, is one of `names::PARAM_WORDS` and whose name is not the type's word and does not end in `_<word>`; tests included | file | parameters |
+//! | `bool-literals`: a call or method call with two or more arguments that are the bare literal `true` or `false` (a parenthesis after a name that is no keyword, or after its turbofish); tests and macro bodies included, a macro's own arguments not | file | calls |
 //! | `word-collision`: an item of a headword's "Also used for:" line in `docs/glossary.md` | headword | items |
 //! | `glossary-type`: a production struct, enum, union, trait or type alias named a glossary headword in camel case (`Step`, `OpLoop`), in a file its entry's meaning does not cite | `Name` | declarations |
 //! | `expect-<lint>`: a limit silenced with an `expect` or `allow` (also inside `cfg_attr`) | file | lints |

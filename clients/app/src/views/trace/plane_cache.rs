@@ -4,7 +4,7 @@
 
 use std::rc::Rc;
 
-use agent::turn::trace::{TraceTurn, TurnOutcome};
+use agent::turn::trace::{TraceTurn, TurnStatus};
 
 use super::geometry::{self, Metrics, Plane, TurnLayout};
 use crate::conversation::Conversation;
@@ -103,7 +103,7 @@ impl PlaneCache {
                     break;
                 };
                 let turn = Rc::new(turn);
-                if turn.outcome != TurnOutcome::Running && self.kept.len() == at {
+                if turn.outcome != TurnStatus::Running && self.kept.len() == at {
                     self.kept.push(turn.clone());
                 }
                 turn

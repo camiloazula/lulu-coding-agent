@@ -183,7 +183,7 @@ fn a_calls_kind_is_its_tools_identity() {
         assert_eq!(Kind::of(&call(family)), kind, "{family:?}");
     }
     assert_eq!(
-        Kind::of(&NodeKind::End(TurnOutcome::Cancelled)),
+        Kind::of(&NodeKind::End(TurnStatus::Cancelled)),
         Kind::Stopped
     );
     assert_eq!(Kind::of(&NodeKind::Fold { calls: Vec::new() }), Kind::Fold);

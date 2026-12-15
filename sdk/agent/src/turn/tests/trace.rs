@@ -12,7 +12,7 @@ use super::support::{
 use crate::input::question::{ApprovalChoice, Prompt};
 use crate::turn::trace::{
     CallRef, EdgeKind, Lane, NodeCell, NodeId, NodeKind, NodeStatus, StepRef, TraceEdge, TraceNode,
-    TraceTurn, TurnOutcome,
+    TraceTurn, TurnStatus,
 };
 use crate::turn::Block;
 use crate::AgentEvent;

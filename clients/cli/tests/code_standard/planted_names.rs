@@ -58,10 +58,10 @@ fn finds_the_names_that_say_nothing() {
                   // `handle` the noun cannot be told from the verb: `job_handle` says which.\n\
                   fn handle_of() {}\n\
                   impl S { fn go(&self) { fn do_it() {} } }\ntrait T { fn execute(&self); }\n\
-                  mod helpers {}\n";
+                  mod helpers {}\nfn run_with() {}\nfn run_with_events() {}\n";
     assert_eq!(
         found("vague-name", &[("p/src/utils.rs", source)]),
-        one("p/src/utils.rs", 11)
+        one("p/src/utils.rs", 13)
     );
     assert_eq!(
         found("vague-name", &[("p/src/manager/mod.rs", "")]),
@@ -70,7 +70,7 @@ fn finds_the_names_that_say_nothing() {
     // A type that says what it holds, a verb with its object, and test code
     // are not counted.
     let near = "struct ReadData;\nstruct Information;\nfn run() {}\nfn process_group_id() {}\n\
-                fn handler_count() {}\n\
+                fn handler_count() {}\nfn run_within() {}\n\
                 #[cfg(test)]\nmod tests { fn handle() {} struct JobInfo; }\n\
                 impl S { #[cfg(test)] fn go(&self) {} }\n";
     assert!(found("vague-name", &[("p/src/jobs.rs", near)]).is_empty());
@@ -83,10 +83,11 @@ fn finds_the_short_forms_but_not_another_crates_name() {
     let source = "struct Paint { cap: usize }\n\
                   fn draw(ws: &View) { let msg = 1; ws.go(msg); }\n\
                   fn close() { let _ = items.iter().map(|cmd| cmd.len()); }\n\
-                  macro_rules! planted { () => { let req = 1; }; }\n";
+                  macro_rules! planted { () => { let req = 1; }; }\n\
+                  fn raw(r#ws: u8) -> u8 { r#ws }\n";
     assert_eq!(
         found("short-name", &[("p/src/a.rs", source)]),
-        one("p/src/a.rs", 8)
+        one("p/src/a.rs", 10)
     );
     // A field read after `.`, a name after `::`, a longer word and a string
     // are not counted; a test file is.
@@ -103,32 +104,35 @@ fn finds_a_parameter_of_a_tabled_type_not_named_its_word() {
     let source = "fn a(ws: &SessionView, m: &mut Metrics) {}\n\
                   impl S { fn b(&self, f: &mut fmt::Formatter<'_>, config: Option<Arc<Config>>) {} }\n\
                   trait T { fn c(cap: &dyn Capability, out: &impl EventOut); }\n\
-                  fn d() { fn inner(view: Box<SessionView>) {} }\n";
+                  fn d() { fn inner(view: Box<SessionView>) {} }\n\
+                  type Cfg = Arc<Config>;\nfn e(config: Cfg) { let _ = |ws: &SessionView| 1; }\n";
     assert_eq!(
         found("param-name", &[("p/src/tests.rs", source)]),
-        one("p/src/tests.rs", 7)
+        one("p/src/tests.rs", 9)
     );
     // The word, a name ending in it, a type not in the table and a pattern
     // are not counted.
     let near = "fn a(session_view: &SessionView, left_session_view: &SessionView, \
                 cfg: Arc<Config>, ws: &Workspace, (one, two): (SessionView, Config), \
-                _: &Config, formatter: &mut Formatter) {}\n";
+                _: &Config, formatter: &mut Formatter) {}\n\
+                type Cfg = Config;\nfn b(cfg: Cfg) { let _ = |session_view: &SessionView, ws| 1; }\n";
     assert!(found("param-name", &[("p/src/a.rs", near)]).is_empty());
 }
 
 #[test]
 fn finds_a_call_with_two_bare_bools() {
     let source = "fn f() { archive(id, true, false); let _ = x.fold(true, false); }\n\
-                  fn g() { let _ = vec![Self(false, true, 1)]; }\n";
+                  fn g() { let _ = vec![Self(false, true, 1)]; }\n\
+                  fn h() { f::<u8>(true, false); x.fold::<Vec<u8>>(true, false); }\n";
     assert_eq!(
         found("bool-literals", &[("p/src/tests.rs", source)]),
-        one("p/src/tests.rs", 3)
+        one("p/src/tests.rs", 5)
     );
     // One bare `bool`, a macro's own arguments, a tuple, a match arm's tuple
     // and named values are not counted.
     let near = "fn f() { set(true); assert_eq!(a, true); f(true, x); let pair = (true, false); \
                 match pair { (true, false) => (false, true), _ => return (true, true) }; \
-                set(Archive::Yes, Keep::No); }\n";
+                set(Archive::Yes, Keep::No); let _ = a < b && c > (true, false); }\n";
     assert!(found("bool-literals", &[("p/src/a.rs", near)]).is_empty());
 }
 
@@ -136,15 +140,19 @@ fn finds_a_call_with_two_bare_bools() {
 fn finds_ticket_numbers_fix_tags_and_rule_numbers_in_comments() {
     // Built, so that this file carries no number of its own.
     let hash = '#';
-    let source =
-        format!("/// Fixes {hash}388.\nfn f() {{}} // see {hash}12, {hash}1234\n/* {hash}77 */\n");
+    let source = format!(
+        "/// Fixes {hash}388.\nfn f() {{}} // see {hash}12, {hash}1234\n/* {hash}77 */\n\
+         /// a span `that ends\n/// here` ({hash}375)\nfn g() {{}}\n"
+    );
     assert_eq!(
         found("ticket-number", &[("p/src/tests.rs", &source)]),
-        one("p/src/tests.rs", 4)
+        one("p/src/tests.rs", 5)
     );
-    // In a string, one digit or five, and a colour are not counted.
+    // In a string or a code span, one digit or five, and a colour are not
+    // counted.
     let near = format!(
-        "// {hash}1 {hash}12345 {hash}1e1e1e {hash}[derive]\nconst S: &str = \"{hash}388\";\n"
+        "// {hash}1 {hash}12345 {hash}1e1e1e {hash}[derive] `[Image {hash}10]`\n\
+         const S: &str = \"{hash}388\";\n"
     );
     assert!(found("ticket-number", &[("p/src/a.rs", &near)]).is_empty());
     let fix = format!("// guards the hang ({}ix A)\nfn f() {{}}\n", 'F');
@@ -239,6 +247,8 @@ fn the_glossary_is_read_and_what_it_states_is_checked() {
     // What is not an entry, after the first one, cannot be read.
     assert!(glossary::parse("**run**: a pass (`p/src/run.rs`).\n\nA stray line.\n").is_err());
     assert!(glossary::parse("**run**: a `pass (`p/src/run.rs`).\n").is_err());
+    // A page with no entry is not a glossary.
+    assert!(glossary::parse("# Glossary\n\nWhat each word means.\n").is_err());
 }
 
 #[test]

@@ -231,7 +231,7 @@ run waits.
 
 A question that ends without an allow comes back to the model as the tool's
 result, `{"code": "error", "error": "denied: …"}`, and the reason is built once, in the SDK
-(`agent::denial`, from the findings the gate put on the request). How the
+(`agent::conversation::denial`, from the findings the gate put on the request). How the
 question ended decides the words, because it is not the same thing to the
 model:
 

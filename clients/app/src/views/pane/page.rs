@@ -19,7 +19,7 @@ use std::rc::Rc;
 use agent::present;
 use agent::turn::detail::{DetailRow, PieceTone};
 use agent::turn::trace::{
-    Fact, FactTone, NodeKind, PageRead, PageTab, SentWith, Share, TraceTurn, Track, TurnOutcome,
+    Fact, FactTone, NodeKind, PageRead, PageTab, SentWith, Share, TraceTurn, Track, TurnStatus,
 };
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -265,7 +265,7 @@ impl PageReads {
         }
         self.traced.push(Traced {
             turn,
-            ended: read.outcome != TurnOutcome::Running,
+            ended: read.outcome != TurnStatus::Running,
             revision,
             tick,
             read: read.clone(),

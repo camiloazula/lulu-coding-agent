@@ -98,7 +98,7 @@ fn runtime_save_persists_global_doc_not_project_merged_view() {
 fn take_attachments_keeps_only_surviving_chips_and_clears() {
     let mut app = test_app();
     app.composer.attachments = vec![img(1), img(2), img(10)];
-    // The user kept chips #1 and #10 but deleted #2's chip from the text.
+    // The user kept chips `#1` and `#10` but deleted `#2`'s chip from the text.
     let parts = app.take_attachments_for("look at [Image #1] and [Image #10]");
     assert_eq!(
         parts.len(),

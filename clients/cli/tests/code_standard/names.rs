@@ -9,6 +9,7 @@
 use std::collections::BTreeSet;
 
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
+use syn::ext::IdentExt;
 use syn::visit::{self, Visit};
 use syn::{
     Attribute, FnArg, GenericArgument, ImplItem, Item, Pat, PathArguments, Signature, TraitItem,
@@ -49,7 +50,8 @@ const VAGUE_FUNCTIONS: &[&str] = &[
 ];
 
 /// Function-name beginnings and endings that say nothing of what it does.
-const VAGUE_FUNCTION_STARTS: &[&str] = &["handle_", "do_"];
+/// `run_with_` keeps its underscore, so `run_within` says what it runs in.
+const VAGUE_FUNCTION_STARTS: &[&str] = &["handle_", "do_", "run_with_"];
 const VAGUE_FUNCTION_ENDS: &[&str] = &["_inner", "_impl", "_helper", "_2"];
 
 /// Short forms a name does not use, in production code or tests: the full
@@ -123,6 +125,7 @@ pub(crate) fn report(
     };
     let mut walk = Walk {
         in_test,
+        aliases: param_aliases(&syntax.items),
         ..Walk::default()
     };
     walk.visit_file(syntax);
@@ -187,6 +190,9 @@ struct Walk {
     misnamed_params: usize,
     /// The types production code declares.
     types: Vec<String>,
+    /// The file's type aliases of a type of [`PARAM_WORDS`], with its word:
+    /// `type Cfg = Config` makes a `Cfg` parameter a `cfg`.
+    aliases: Vec<(String, &'static str)>,
 }
 
 impl Walk {
@@ -242,9 +248,23 @@ impl<'ast> Visit<'ast> for Walk {
         self.misnamed_params += signature
             .inputs
             .iter()
-            .filter(|input| misnamed_param(input))
+            .filter(|input| match input {
+                FnArg::Typed(typed) => misnamed_param(typed, &self.aliases),
+                FnArg::Receiver(_) => false,
+            })
             .count();
         visit::visit_signature(self, signature);
+    }
+
+    fn visit_expr_closure(&mut self, closure: &'ast syn::ExprClosure) {
+        self.misnamed_params += closure
+            .inputs
+            .iter()
+            .filter(
+                |input| matches!(input, Pat::Type(typed) if misnamed_param(typed, &self.aliases)),
+            )
+            .count();
+        visit::visit_expr_closure(self, closure);
     }
 }
 
@@ -354,42 +374,64 @@ pub(crate) fn child_modules(items: &[Item]) -> Vec<String> {
         .collect()
 }
 
-/// A parameter bound to a name whose type is one of [`PARAM_WORDS`], and
-/// whose name is not the type's word and does not end in `_<word>`.
-fn misnamed_param(input: &FnArg) -> bool {
-    let FnArg::Typed(typed) = input else {
-        return false;
-    };
+/// A parameter, of a function or a closure, bound to a name whose type is
+/// one of [`PARAM_WORDS`] (or an alias of one in `aliases`), and whose name
+/// is not the type's word and does not end in `_<word>`.
+fn misnamed_param(typed: &syn::PatType, aliases: &[(String, &'static str)]) -> bool {
     let Pat::Ident(binding) = &*typed.pat else {
         return false;
     };
-    let name = binding.ident.to_string();
-    tabled_word(&typed.ty).is_some_and(|word| name != word && !name.ends_with(&format!("_{word}")))
+    let name = binding.ident.unraw().to_string();
+    tabled_word(&typed.ty, aliases)
+        .is_some_and(|word| name != word && !name.ends_with(&format!("_{word}")))
+}
+
+/// The type aliases of `items`, at any depth, that name a type of
+/// [`PARAM_WORDS`], each with that type's word.
+fn param_aliases(items: &[Item]) -> Vec<(String, &'static str)> {
+    let mut aliases = Vec::new();
+    for item in items {
+        match item {
+            Item::Type(alias) => {
+                if let Some(word) = tabled_word(&alias.ty, &[]) {
+                    aliases.push((alias.ident.to_string(), word));
+                }
+            }
+            Item::Mod(module) => {
+                if let Some((_, items)) = &module.content {
+                    aliases.extend(param_aliases(items));
+                }
+            }
+            _ => {}
+        }
+    }
+    aliases
 }
 
 /// The word of [`PARAM_WORDS`] for the type `written` names, read through
-/// `&`, `&mut`, `Option`, `Arc`, `Box`, `impl` and `dyn`, by its last name.
-fn tabled_word(written: &Type) -> Option<&'static str> {
+/// `&`, `&mut`, `Option`, `Arc`, `Box`, `impl` and `dyn`, by its last name,
+/// or through one of the file's `aliases`.
+fn tabled_word(written: &Type, aliases: &[(String, &'static str)]) -> Option<&'static str> {
     let bounds = |bounds: &syn::punctuated::Punctuated<TypeParamBound, syn::Token![+]>| {
         bounds.iter().find_map(|bound| match bound {
-            TypeParamBound::Trait(bound) => word_of(bound.path.segments.last()?),
+            TypeParamBound::Trait(bound) => word_of(bound.path.segments.last()?, aliases),
             _ => None,
         })
     };
     match written {
-        Type::Reference(reference) => tabled_word(&reference.elem),
-        Type::Paren(inner) => tabled_word(&inner.elem),
-        Type::Group(inner) => tabled_word(&inner.elem),
+        Type::Reference(reference) => tabled_word(&reference.elem, aliases),
+        Type::Paren(inner) => tabled_word(&inner.elem, aliases),
+        Type::Group(inner) => tabled_word(&inner.elem, aliases),
         Type::ImplTrait(written) => bounds(&written.bounds),
         Type::TraitObject(written) => bounds(&written.bounds),
         Type::Path(path) => {
             let last = path.path.segments.last()?;
             if !matches!(last.ident.to_string().as_str(), "Option" | "Arc" | "Box") {
-                return word_of(last);
+                return word_of(last, aliases);
             }
             match &last.arguments {
                 PathArguments::AngleBracketed(arguments) => match arguments.args.first() {
-                    Some(GenericArgument::Type(inner)) => tabled_word(inner),
+                    Some(GenericArgument::Type(inner)) => tabled_word(inner, aliases),
                     _ => None,
                 },
                 _ => None,
@@ -399,17 +441,24 @@ fn tabled_word(written: &Type) -> Option<&'static str> {
     }
 }
 
-/// The word of [`PARAM_WORDS`] for a type named `segment`.
-fn word_of(segment: &syn::PathSegment) -> Option<&'static str> {
+/// The word of [`PARAM_WORDS`] for a type named `segment`, or of the type
+/// one of `aliases` names.
+fn word_of(segment: &syn::PathSegment, aliases: &[(String, &'static str)]) -> Option<&'static str> {
     PARAM_WORDS
         .iter()
         .find(|(name, _)| segment.ident == name)
         .map(|(_, word)| *word)
+        .or_else(|| {
+            aliases
+                .iter()
+                .find(|(name, _)| segment.ident == name)
+                .map(|(_, word)| *word)
+        })
 }
 
 /// The identifiers of `stream` that are one of [`SHORT_FORMS`], at every
-/// nesting level, but a field or method after `.` and a name after `::`
-/// (another crate's, or a path's).
+/// nesting level, a raw one (`r#ws`) too, but a field or method after `.`
+/// and a name after `::` (another crate's, or a path's).
 fn short_names(stream: TokenStream) -> usize {
     let trees: Vec<TokenTree> = stream.into_iter().collect();
     let mut count = 0;
@@ -417,7 +466,7 @@ fn short_names(stream: TokenStream) -> usize {
         match tree {
             TokenTree::Group(group) => count += short_names(group.stream()),
             TokenTree::Ident(ident) => {
-                let name = ident.to_string();
+                let name = ident.unraw().to_string();
                 let before = |back: usize| at.checked_sub(back).map(|before| &trees[before]);
                 let after_dot = before(1).is_some_and(|tree| is_punct(tree, '.'));
                 let after_path = before(1).is_some_and(|tree| is_punct(tree, ':'))
@@ -439,8 +488,8 @@ fn is_punct(tree: &TokenTree, expected: char) -> bool {
 /// The calls of `stream`, at every nesting level, macro bodies included,
 /// that pass two or more arguments that are the bare literal `true` or
 /// `false`: a parenthesis right after a name that is no keyword (`f(..)`,
-/// `.fold(..)`, `Self(..)`). A macro's own arguments (`assert_eq!(a, true)`)
-/// and a tuple are not a call.
+/// `.fold(..)`, `Self(..)`), or after a turbofish (`f::<T>(..)`). A macro's
+/// own arguments (`assert_eq!(a, true)`) and a tuple are not a call.
 fn bool_calls(stream: TokenStream) -> usize {
     let trees: Vec<TokenTree> = stream.into_iter().collect();
     let mut count = 0;
@@ -449,7 +498,7 @@ fn bool_calls(stream: TokenStream) -> usize {
             continue;
         };
         count += bool_calls(group.stream());
-        let called = at.checked_sub(1).is_some_and(|before| {
+        let called = callee_end(&trees, at).is_some_and(|before| {
             matches!(&trees[before], TokenTree::Ident(name)
                 if !KEYWORDS.contains(&name.to_string().as_str()))
         });
@@ -459,6 +508,34 @@ fn bool_calls(stream: TokenStream) -> usize {
         }
     }
     count
+}
+
+/// Where the callee's name ends before the group at `at`: the token before
+/// it, or, past a turbofish `::<..>`, the token before the `::`.
+fn callee_end(trees: &[TokenTree], at: usize) -> Option<usize> {
+    let before = at.checked_sub(1)?;
+    if !is_punct(&trees[before], '>') {
+        return Some(before);
+    }
+    let mut depth = 0_usize;
+    let mut back = before;
+    loop {
+        if is_punct(&trees[back], '>') {
+            depth += 1;
+        } else if is_punct(&trees[back], '<') {
+            depth -= 1;
+            if depth == 0 {
+                break;
+            }
+        }
+        back = back.checked_sub(1)?;
+    }
+    let colons = back.checked_sub(2)?;
+    if is_punct(&trees[colons], ':') && is_punct(&trees[colons + 1], ':') {
+        colons.checked_sub(1)
+    } else {
+        None
+    }
 }
 
 /// How many of the comma-separated arguments in `arguments` are the bare
@@ -474,11 +551,24 @@ fn bare_bools(arguments: TokenStream) -> usize {
 }
 
 /// Ticket numbers in a comment: `#` and two to four digits, the number
-/// ending there: not five digits, nor a colour of hex digits.
+/// ending there: not five digits, nor a colour of hex digits, nor in a code
+/// span closed on the line, which quotes code or what it shows
+/// (`[Image #10]`).
 pub(crate) fn ticket_numbers(comment: &str) -> usize {
     let bytes = comment.as_bytes();
+    let ticks: Vec<usize> = (0..bytes.len()).filter(|&at| bytes[at] == b'`').collect();
+    let quoted = |at: usize| {
+        ticks
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .any(|[open, close]| (*open..*close).contains(&at))
+    };
     (0..bytes.len())
         .filter(|&at| {
+            if quoted(at) {
+                return false;
+            }
             let digits = bytes[at + 1..]
                 .iter()
                 .take_while(|byte| byte.is_ascii_digit())

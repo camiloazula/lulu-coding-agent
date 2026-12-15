@@ -12,7 +12,7 @@ use agent::provider_form::{
     self, engine_field, engine_options, engine_words, protocol_detail, protocol_words,
     variable_field, Form, FormEnd, NAME_DETAIL_NEW, STRICT_DETAIL,
 };
-use agent::provider_ops::connection_test::{ConnectionTestStanding, Test, ASKING, TESTING};
+use agent::provider_ops::connection_test::{Test, TestStanding, ASKING, TESTING};
 use agent::provider_ops::{delete_consequence, not_yours_words, Effect, KeyJobEnd};
 use agent::{BackendProtocol, ProviderName};
 use gpui_kit::component::h_flex;
@@ -551,16 +551,16 @@ impl SettingsSheet {
             });
 
         let test_words = match &test {
-            ConnectionTestStanding::Idle => None,
-            ConnectionTestStanding::Asking => Some((Tone::Hint, format!("{TESTING} {ASKING}"))),
+            TestStanding::Idle => None,
+            TestStanding::Asking => Some((Tone::Hint, format!("{TESTING} {ASKING}"))),
             // A failure is a pill under the button, with its details when
             // asked; what beside the button stays the server's good news.
-            ConnectionTestStanding::Answered(outcome) if outcome.problem.is_some() => None,
-            ConnectionTestStanding::Answered(outcome) => Some((Tone::Hint, outcome.words.clone())),
+            TestStanding::Answered(outcome) if outcome.problem.is_some() => None,
+            TestStanding::Answered(outcome) => Some((Tone::Hint, outcome.words.clone())),
         };
         let test_problem = match &test {
-            ConnectionTestStanding::Answered(outcome) => outcome.problem.clone(),
-            ConnectionTestStanding::Idle | ConnectionTestStanding::Asking => None,
+            TestStanding::Answered(outcome) => outcome.problem.clone(),
+            TestStanding::Idle | TestStanding::Asking => None,
         };
         let key_tone = if key.failing { Tone::Err } else { Tone::Hint };
 

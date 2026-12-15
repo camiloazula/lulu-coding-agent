@@ -78,9 +78,9 @@ pub struct UserMessage {
     pub verb_len: Option<usize>,
 }
 
-/// Where a turn begins in the stream, and when.
+/// Where a turn sits in the stream, and when it began and ended.
 #[derive(Debug, Clone)]
-pub(super) struct TurnBegin {
+pub(super) struct TurnMark {
     /// The stream index of the turn's first block.
     pub(super) start: usize,
     pub(super) message: Option<String>,
@@ -212,7 +212,7 @@ pub struct Transcript {
     /// Taken blocks dropped past the cap: the stream index of the first one
     /// kept.
     pub(super) dropped: usize,
-    pub(super) marks: Vec<TurnBegin>,
+    pub(super) marks: Vec<TurnMark>,
     /// The answer text of an incomplete turn that was narration, in solid
     /// bytes, until a consumer takes it ([`Transcript::take_narration`]).
     pub(super) narration_solid: usize,
@@ -374,7 +374,7 @@ impl Transcript {
         if let Some(UserMessage { text, verb_len }) = message {
             self.pending_blocks.push(Block::UserBar { text, verb_len });
         }
-        self.marks.push(TurnBegin {
+        self.marks.push(TurnMark {
             start,
             message: text,
             began: now,

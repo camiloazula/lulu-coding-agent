@@ -725,7 +725,7 @@ impl Transcript {
         let first = self.pending_blocks.len();
         self.pending_blocks.extend(blocks);
         let closed_at = Some(self.stream_len().saturating_sub(after_end));
-        self.marks.push(super::super::transcript::TurnBegin {
+        self.marks.push(super::super::transcript::TurnMark {
             start,
             message: message.filter(|_| body.message),
             began,

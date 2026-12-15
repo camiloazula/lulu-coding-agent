@@ -16,7 +16,7 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use agent::turn::trace::{BarTone, Lanes, NodeId, TraceTurn, Track, TurnOutcome};
+use agent::turn::trace::{BarTone, Lanes, NodeId, TraceTurn, Track, TurnStatus};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -660,7 +660,7 @@ fn name(turn: &TraceTurn, w: f32) -> String {
     }
     match (turn.saved, turn.outcome) {
         (true, _) => format!("Turn {}", turn.n),
-        (false, TurnOutcome::Running) => format!("Turn {} · running", turn.n),
+        (false, TurnStatus::Running) => format!("Turn {} · running", turn.n),
         (false, _) => format!(
             "Turn {} · {}",
             turn.n,
@@ -730,7 +730,7 @@ pub(super) fn render(ws: &mut SessionView, cx: &mut Context<SessionView>) -> Opt
         .zip(&laid.blocks)
         .enumerate()
         .map(|(at, (turn, block))| {
-            let colour = if turn.outcome == TurnOutcome::Running {
+            let colour = if turn.outcome == TurnStatus::Running {
                 t.accent
             } else if current == Some(at) {
                 t.text

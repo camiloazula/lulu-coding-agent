@@ -128,7 +128,7 @@ pub struct Trace {
 
 /// How a turn ended, or that it has not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TurnOutcome {
+pub enum TurnStatus {
     Running,
     Done,
     /// You stopped it (a cancel, a deny).
@@ -155,7 +155,7 @@ pub struct TraceTurn {
     /// How many of its requests ended without the server reporting their
     /// tokens: `tokens_in` and `tokens_out` leave them out.
     pub unreported: usize,
-    pub outcome: TurnOutcome,
+    pub outcome: TurnStatus,
     /// It was replayed from a saved session with no record of it, which
     /// keeps your message and the answer only (`present::UNRECORDED`): its
     /// two nodes are all there is.
@@ -336,7 +336,7 @@ pub enum NodeKind {
     /// What the turn's trace could not place, counted by kind.
     Unplaced(Vec<(Unplaced, u32)>),
     /// How the turn ended.
-    End(TurnOutcome),
+    End(TurnStatus),
 }
 
 /// What a question on a call said beyond the call, and how far its allow
@@ -599,11 +599,11 @@ impl TraceTurn {
             NodeKind::Unplaced(_) => ("Not placed".to_string(), node.label.clone(), None, None),
             NodeKind::End(outcome) => (
                 match outcome {
-                    TurnOutcome::Running => "Running",
-                    TurnOutcome::Done => "Done",
-                    TurnOutcome::Cancelled => "Stopped",
-                    TurnOutcome::Incomplete => "Stopped early",
-                    TurnOutcome::Failed => "Failed",
+                    TurnStatus::Running => "Running",
+                    TurnStatus::Done => "Done",
+                    TurnStatus::Cancelled => "Stopped",
+                    TurnStatus::Incomplete => "Stopped early",
+                    TurnStatus::Failed => "Failed",
                 }
                 .to_string(),
                 node.label.clone(),
@@ -702,13 +702,13 @@ impl Transcript {
 /// time while it runs, no time for a saved turn, no tokens when it has none.
 fn turn_title(
     n: usize,
-    outcome: TurnOutcome,
+    outcome: TurnStatus,
     saved: bool,
     elapsed_ms: u64,
     (tokens_in, tokens_out): (u32, u32),
 ) -> String {
     let mut facts = vec![format!("Turn {n}")];
-    if outcome == TurnOutcome::Running {
+    if outcome == TurnStatus::Running {
         facts.push("running".to_string());
     } else if !saved {
         facts.push(present::duration(elapsed_ms));
@@ -723,13 +723,13 @@ fn turn_title(
 }
 
 /// How `view` ended.
-fn outcome(view: &TurnView<'_>) -> TurnOutcome {
+fn outcome(view: &TurnView<'_>) -> TurnStatus {
     match view.problem {
-        _ if !view.done => TurnOutcome::Running,
-        None => TurnOutcome::Done,
-        Some(Block::Cancelled { .. }) => TurnOutcome::Cancelled,
-        Some(Block::Incomplete { .. }) => TurnOutcome::Incomplete,
-        Some(_) => TurnOutcome::Failed,
+        _ if !view.done => TurnStatus::Running,
+        None => TurnStatus::Done,
+        Some(Block::Cancelled { .. }) => TurnStatus::Cancelled,
+        Some(Block::Incomplete { .. }) => TurnStatus::Incomplete,
+        Some(_) => TurnStatus::Failed,
     }
 }
 
