@@ -121,7 +121,7 @@ pub(super) fn the_keyboard_is_never_the_questions_while_something_is_open(
     agent.apply(&mut cx, vec![edit("e2", SHELL_RS), approval(2, "e2")]);
     cx.update_window(agent.handle.into(), |_, window, cx| {
         ws.update(cx, |ws, cx| {
-            ws.open_popover(lulu_app::views::Which::Mode, window, cx);
+            ws.open_popover(lulu_app::views::TrayFact::Mode, window, cx);
         });
         window.render_frame(cx);
     })
@@ -166,7 +166,7 @@ pub(super) fn a_question_never_takes_the_keyboard_from_a_sheet(mut cx: HeadlessA
         // The sheet goes up with the turn running; the question arrives under it.
         cx.update(|cx| {
             if help {
-                lulu_app::views::help::open(lulu_app::help::Section::Keys, cx);
+                lulu_app::views::help::open(lulu_app::help::HelpSection::Keys, cx);
             } else {
                 lulu_app::views::settings::open(lulu_app::views::settings::Show::default(), cx);
             }
@@ -395,7 +395,7 @@ pub(super) fn problem_buttons_do_what_the_tui_offers(mut cx: HeadlessAppContext)
     cx.update(|cx| {
         assert_eq!(
             agent.ws.read(cx).open_popover_kind(),
-            Some(lulu_app::views::Which::Model)
+            Some(lulu_app::views::TrayFact::Model)
         );
     });
 }

@@ -39,7 +39,7 @@ use gpui_kit::{
     TestSupportExt as _, TextAlign, TextRun, UTF16Selection, UnderlineStyle, Window,
 };
 
-use self::frame::{Size, TerminalFrame};
+use self::frame::{GridSize, TerminalFrame};
 use self::session::{Session, Start};
 use super::widgets;
 use crate::bridge::{drain_ready, Receiver};
@@ -78,7 +78,7 @@ pub(super) struct Terminal {
     session: Option<Session>,
     phase: Phase,
     /// The grid and the cell, in pixels, the shell was last told it has.
-    fitted: Option<(Size, (u16, u16))>,
+    fitted: Option<(GridSize, (u16, u16))>,
     /// The cell last measured, width and height in pixels.
     cell: (f32, f32),
     /// The wheel's pixels not yet a whole line.
@@ -201,7 +201,7 @@ impl Terminal {
     }
 
     /// Start the shell with a grid of `size`, or say why it did not start.
-    fn start(&mut self, size: Size, cell: (u16, u16), cx: &mut Context<Self>) {
+    fn start(&mut self, size: GridSize, cell: (u16, u16), cx: &mut Context<Self>) {
         if let Some(bytes) = &self.fed {
             self.session = Some(Session::fed(size, bytes));
             self.phase = Phase::Running;
@@ -354,7 +354,7 @@ impl Terminal {
         cx: &mut Context<Self>,
     ) -> TerminalFrame {
         self.cell = cell;
-        let size = Size::fit(
+        let size = GridSize::fit(
             bounds.size.width.as_f32(),
             bounds.size.height.as_f32(),
             cell,
@@ -731,7 +731,7 @@ fn grid(
 /// nothing to draw.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn shape(
-    row: &frame::Row,
+    row: &frame::GridRow,
     font: f32,
     advance: f32,
     window: &mut Window,

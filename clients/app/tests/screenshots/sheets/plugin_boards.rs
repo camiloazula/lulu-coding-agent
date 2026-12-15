@@ -339,7 +339,7 @@ pub(crate) fn the_add_menus_plugins_reach_the_file_and_settings(mut cx: Headless
     rig.frame(&mut cx);
     assert_eq!(
         cx.update(|cx| settings::current(cx).map(|sheet| sheet.read(cx).section())),
-        Some(Section::Skills),
+        Some(NavSection::Skills),
         "Manage skills… opens Settings on Skills"
     );
     rig.press(&mut cx, "escape");
@@ -352,7 +352,7 @@ pub(crate) fn the_add_menus_plugins_reach_the_file_and_settings(mut cx: Headless
     assert!(rig.settings_up(&mut cx), "Manage plugins… opens Settings");
     assert_eq!(
         cx.update(|cx| settings::current(cx).unwrap().read(cx).section()),
-        Section::Plugins
+        NavSection::Plugins
     );
     cx.update(|cx| assert!(!rig.ws.read(cx).add_menu_open(), "the menu is gone"));
     // Take the plugin and the skill out of the Lulu home again, and the

@@ -25,7 +25,7 @@ use super::picker;
 use super::SettingsSheet;
 use crate::icons::Chrome;
 use crate::keymap::TextStep;
-use crate::sections::Section;
+use crate::sections::NavSection;
 use crate::settings::Saver;
 use crate::theme::presets::{self, Swatch};
 use crate::theme::{self, AppearanceLook, Colour, Font, Hex, Refusal, TextSize, Tokens, Type as _};
@@ -59,13 +59,13 @@ const SIZE_WIDTH: f32 = 160.;
 /// The colours a person adjusts, each a box on the page (`a.accent`,
 /// `a.background`, `a.foreground`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Which {
+pub(super) enum AdjustedColour {
     Accent,
     Background,
     Foreground,
 }
 
-impl Which {
+impl AdjustedColour {
     pub(super) const fn label(self) -> &'static str {
         match self {
             Self::Accent => "Accent",
@@ -373,8 +373,8 @@ pub(super) struct AppearancePageState {
     font_trigger: Option<FocusHandle>,
     size: Option<Chooser<Sizes>>,
     /// The colour picker, while it is open.
-    pub(super) picker: Option<picker::Open>,
-    /// Where each colour's dot was last drawn, in [`Which::index`] order: a
+    pub(super) picker: Option<picker::OpenPicker>,
+    /// Where each colour's dot was last drawn, in [`AdjustedColour::index`] order: a
     /// press on one is that dot's, not a press outside the picker.
     dots: [Rc<Cell<Option<Bounds<Pixels>>>>; 3],
     /// Where each colour's pill (its dot and its box) was last drawn, in the
@@ -392,12 +392,12 @@ impl AppearancePageState {
     }
 
     /// Where `which`'s pill was last drawn.
-    pub(super) fn pill_of(&self, which: Which) -> Option<Bounds<Pixels>> {
+    pub(super) fn pill_of(&self, which: AdjustedColour) -> Option<Bounds<Pixels>> {
         self.pills[which.index()].get()
     }
 
     /// Whether `at` is on `which`'s own pill.
-    pub(super) fn on_its_pill(&self, which: Which, at: Point<Pixels>) -> bool {
+    pub(super) fn on_its_pill(&self, which: AdjustedColour, at: Point<Pixels>) -> bool {
         self.pill_of(which)
             .is_some_and(|bounds| bounds.contains(&at))
     }
@@ -854,57 +854,63 @@ impl SettingsSheet {
         );
 
         // The three colours, each a box for the mode on show.
-        let mut colour_box = |which: Which| {
+        let mut colour_box = |which: AdjustedColour| {
             let text = which.shown(&look, dark);
             self.field(which.key(), &text, "#rrggbb", false, window, cx)
         };
-        let accent_box = colour_box(Which::Accent);
-        let background_box = colour_box(Which::Background);
-        let foreground_box = colour_box(Which::Foreground);
-        let shown = |which: Which| match which {
-            Which::Accent => drawn.accent,
-            Which::Background => drawn.background,
-            Which::Foreground => drawn.foreground,
+        let accent_box = colour_box(AdjustedColour::Accent);
+        let background_box = colour_box(AdjustedColour::Background);
+        let foreground_box = colour_box(AdjustedColour::Foreground);
+        let shown = |which: AdjustedColour| match which {
+            AdjustedColour::Accent => drawn.accent,
+            AdjustedColour::Background => drawn.background,
+            AdjustedColour::Foreground => drawn.foreground,
         };
         let accent = self.accent_select(&look, t, window, cx);
         let dots = self.appearance.dots.clone();
         let pills = self.appearance.pills.clone();
-        let mut panels = [Which::Accent, Which::Background, Which::Foreground]
-            .map(|which| self.picker_panel(which, t, window, cx));
-        let mut colour_row =
-            |which: Which, state: &Entity<InputState>, words: &str, leading: Option<AnyElement>| {
-                kit::row(
-                    which.row(),
-                    which.label(),
-                    h_flex()
-                        .gap(px(8.))
-                        .items_center()
-                        .children(leading)
-                        .child(kit::hex_field(
-                            state,
-                            which.label(),
-                            kit::Dot {
-                                id: which.dot(),
-                                label: which.pick(),
-                                colour: shown(which).colour.colour(),
-                                expanded: panels[which.index()].is_some(),
-                                sensed: Rc::clone(&dots[which.index()]),
-                                pill: Rc::clone(&pills[which.index()]),
-                                on_click: Box::new(cx.listener(move |settings, _, window, cx| {
-                                    settings.toggle_picker(which, window, cx);
-                                })),
-                            },
-                            panels[which.index()].take(),
-                            t,
-                            window,
-                            cx,
-                        )),
-                    Some(words),
-                    t,
-                )
-            };
+        let mut panels = [
+            AdjustedColour::Accent,
+            AdjustedColour::Background,
+            AdjustedColour::Foreground,
+        ]
+        .map(|which| self.picker_panel(which, t, window, cx));
+        let mut colour_row = |which: AdjustedColour,
+                              state: &Entity<InputState>,
+                              words: &str,
+                              leading: Option<AnyElement>| {
+            kit::row(
+                which.row(),
+                which.label(),
+                h_flex()
+                    .gap(px(8.))
+                    .items_center()
+                    .children(leading)
+                    .child(kit::hex_field(
+                        state,
+                        which.label(),
+                        kit::Dot {
+                            id: which.dot(),
+                            label: which.pick(),
+                            colour: shown(which).colour.colour(),
+                            expanded: panels[which.index()].is_some(),
+                            sensed: Rc::clone(&dots[which.index()]),
+                            pill: Rc::clone(&pills[which.index()]),
+                            on_click: Box::new(cx.listener(move |settings, _, window, cx| {
+                                settings.toggle_picker(which, window, cx);
+                            })),
+                        },
+                        panels[which.index()].take(),
+                        t,
+                        window,
+                        cx,
+                    )),
+                Some(words),
+                t,
+            )
+        };
         let accent_row = colour_row(
-            Which::Accent,
+            AdjustedColour::Accent,
             &accent_box,
             ACCENT_DESCRIPTION,
             Some(
@@ -916,13 +922,13 @@ impl SettingsSheet {
             ),
         );
         let background_row = colour_row(
-            Which::Background,
+            AdjustedColour::Background,
             &background_box,
             BACKGROUND_DESCRIPTION,
             None,
         );
         let foreground_row = colour_row(
-            Which::Foreground,
+            AdjustedColour::Foreground,
             &foreground_box,
             FOREGROUND_DESCRIPTION,
             None,
@@ -971,7 +977,7 @@ impl SettingsSheet {
         kit::page(
             &self.scroll,
             "appearance",
-            Section::Appearance.name(),
+            NavSection::Appearance.name(),
             body,
             t,
         )
@@ -1089,7 +1095,7 @@ impl SettingsSheet {
     /// refused in the status line and the box shows the saved colour again.
     pub(super) fn save_colour(
         &mut self,
-        which: Which,
+        which: AdjustedColour,
         text: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -1115,7 +1121,7 @@ impl SettingsSheet {
     /// and saved with its status words.
     pub(super) fn take_colour(
         &mut self,
-        which: Which,
+        which: AdjustedColour,
         dark: bool,
         taken: Option<Hex>,
         window: &mut Window,
@@ -1244,13 +1250,13 @@ mod tests {
     #[test]
     fn a_box_shows_what_was_given_or_the_presets_own_colour() {
         let look = AppearanceLook::of(ThemePreset::TokyoNight);
-        assert_eq!(Which::Accent.shown(&look, true), "#7aa2f7");
-        assert_eq!(Which::Background.shown(&look, true), "#1a1b26");
-        assert_eq!(Which::Foreground.shown(&look, false), "#343b58");
+        assert_eq!(AdjustedColour::Accent.shown(&look, true), "#7aa2f7");
+        assert_eq!(AdjustedColour::Background.shown(&look, true), "#1a1b26");
+        assert_eq!(AdjustedColour::Foreground.shown(&look, false), "#343b58");
         let typed = look.with_accent(true, Some(Hex::read("#3D59A1").unwrap()));
-        assert_eq!(Which::Accent.shown(&typed, true), "#3d59a1");
+        assert_eq!(AdjustedColour::Accent.shown(&typed, true), "#3d59a1");
         assert_eq!(
-            Which::Accent.shown(&typed, false),
+            AdjustedColour::Accent.shown(&typed, false),
             "#2959aa",
             "light keeps its own"
         );

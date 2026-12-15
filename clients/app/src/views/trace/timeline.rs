@@ -462,7 +462,7 @@ struct StripPress {
 /// track was drawn in the window, a press held on it, the span marked and
 /// where the pointer is over it.
 #[derive(Default)]
-pub struct Strip {
+pub struct TimelineStrip {
     /// Each turn's lanes, read again only for a turn that changed.
     lanes: Vec<(Rc<TraceTurn>, Rc<Lanes>)>,
     /// The track's left in the window and its width, as last drawn.
@@ -473,7 +473,7 @@ pub struct Strip {
     hover: Option<f32>,
 }
 
-impl Strip {
+impl TimelineStrip {
     /// The lanes of `turns`, kept for the turns that did not change.
     fn lanes(&mut self, turns: &[Rc<TraceTurn>]) -> Vec<Rc<Lanes>> {
         let kept = std::mem::take(&mut self.lanes);

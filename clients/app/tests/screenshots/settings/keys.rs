@@ -30,7 +30,7 @@ pub(crate) fn a_servers_key_is_a_masked_box_that_saves_and_forgets(mut cx: Headl
     );
     let store = Arc::new(MemoryStore::new());
     let (backend, saver) = backend_keeping(&cfg, dir.path(), store.clone());
-    let (handle, settings) = open_settings(&mut cx, backend, Show::section(Section::Mcp));
+    let (handle, settings) = open_settings(&mut cx, backend, Show::section(NavSection::Mcp));
     frame(&mut cx, handle);
     cx.update_window(handle.into(), |_, window, cx| {
         window.click(("mcp-server", 0usize), cx);
@@ -173,7 +173,7 @@ pub(crate) fn a_servers_key_under_env_is_one_read_only_line(mut cx: HeadlessAppC
         },
     );
     let (backend, saver) = backend_keeping(&cfg, dir.path(), Arc::new(KeyringOff));
-    let (handle, settings) = open_settings(&mut cx, backend, Show::section(Section::Mcp));
+    let (handle, settings) = open_settings(&mut cx, backend, Show::section(NavSection::Mcp));
     frame(&mut cx, handle);
     cx.update_window(handle.into(), |_, window, cx| {
         window.click(("mcp-server", 0usize), cx);
@@ -235,7 +235,7 @@ pub(crate) fn a_plugins_key_under_env_waits_for_use(mut cx: HeadlessAppContext) 
     );
     let dir = tempfile::tempdir().unwrap();
     let (backend, saver) = backend_keeping(&board_config(), dir.path(), Arc::new(KeyringOff));
-    let (handle, _settings) = open_settings(&mut cx, backend, Show::section(Section::Mcp));
+    let (handle, _settings) = open_settings(&mut cx, backend, Show::section(NavSection::Mcp));
     frame(&mut cx, handle);
     cx.update_window(handle.into(), |_, window, cx| {
         window.click(("mcp-server", 0usize), cx);

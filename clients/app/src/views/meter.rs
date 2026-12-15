@@ -23,7 +23,7 @@ use super::popover::Side;
 use super::{settings, Link, SessionView};
 use crate::icons::Chrome;
 use crate::meter::Card;
-use crate::sections::Section;
+use crate::sections::NavSection;
 use crate::theme::{space, tokens, TextRole, Tokens, Type as _};
 
 /// The card's width.
@@ -115,7 +115,7 @@ impl SessionView {
     /// Context page.
     pub fn open_context_details(&mut self, cx: &mut Context<Self>) {
         self.close_meter_card(cx);
-        settings::open(settings::Show::section(Section::Context), cx);
+        settings::open(settings::Show::section(NavSection::Context), cx);
     }
 
     /// Take the card away.

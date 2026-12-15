@@ -20,7 +20,7 @@ use gpui_kit::{
 use super::popover::{overlay, shell, PanelAnchor, MARGIN};
 use super::SessionView;
 use crate::composer::Attached;
-use crate::pictures::{CachedPicture, Picture, Size};
+use crate::pictures::{CachedPicture, Picture, PictureSize};
 use crate::theme::{self, tokens, Type as _};
 
 /// The narrowest panel: the title row's least width. It is wider than a
@@ -34,7 +34,7 @@ const PAD_Y: f32 = 12.;
 const TITLE_H: f32 = 41.;
 
 /// What the lightbox holds while it is open.
-pub(super) struct Open {
+pub(super) struct OpenLightbox {
     focus: FocusHandle,
     /// The attachment's name, as its card shows it.
     name: String,
@@ -62,7 +62,7 @@ impl SessionView {
         self.composer.esc_armed = None;
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        self.lightbox = Some(Open {
+        self.lightbox = Some(OpenLightbox {
             focus,
             name: attached.name.clone(),
             picture: attached.picture.clone(),
@@ -98,7 +98,7 @@ pub(super) fn render(
     let open = ws.lightbox.as_ref()?;
     let t = *tokens(cx);
     let slot = ws.transcript.pictures().clone().update(cx, |pictures, cx| {
-        pictures.show(&open.picture, Size::Full, cx)
+        pictures.show(&open.picture, PictureSize::Full, cx)
     });
     let mut facts = vec![open.name.clone(), open.picture.format()];
     if let CachedPicture::Ready(decoded) = &slot {

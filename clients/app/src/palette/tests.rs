@@ -71,7 +71,7 @@ fn quotes() -> HashMap<String, String> {
     )])
 }
 
-fn labels(rows: &[Row], group: PaletteGroup) -> Vec<&str> {
+fn labels(rows: &[PaletteRow], group: PaletteGroup) -> Vec<&str> {
     rows.iter()
         .filter(|row| row.group == group)
         .map(|row| row.label.as_str())
@@ -82,7 +82,7 @@ fn ago(id: &str) -> String {
     format!("when {id}")
 }
 
-fn find(query: &str, scope: Scope) -> (Vec<Row>, usize) {
+fn find(query: &str, scope: PaletteScope) -> (Vec<PaletteRow>, usize) {
     matching(&board(), query, scope, ago, &quotes())
 }
 
@@ -90,7 +90,7 @@ fn find(query: &str, scope: Scope) -> (Vec<Row>, usize) {
 /// settings that hold it, a skill, and the sessions whose text does.
 #[test]
 fn mo_lists_what_the_palette_board_shows() {
-    let (rows, focus) = find("mo", Scope::Everything);
+    let (rows, focus) = find("mo", PaletteScope::Everything);
     // Both start with `mo`, so the table's order (alphabetical) decides,
     // as it does in the terminal's palette; the board lists `/model`
     // first (see app.md §9.13).
@@ -137,7 +137,7 @@ fn mo_lists_what_the_palette_board_shows() {
 
 #[test]
 fn groups_keep_their_order_and_a_name_typed_whole_takes_the_focus() {
-    let (rows, focus) = find("", Scope::Everything);
+    let (rows, focus) = find("", PaletteScope::Everything);
     let order: Vec<PaletteGroup> =
         rows.iter()
             .map(|row| row.group)
@@ -149,17 +149,17 @@ fn groups_keep_their_order_and_a_name_typed_whole_takes_the_focus() {
             });
     assert_eq!(order, PaletteGroup::ALL);
     assert_eq!(focus, 0);
-    let (rows, focus) = find("profile", Scope::Everything);
+    let (rows, focus) = find("profile", PaletteScope::Everything);
     assert_eq!(rows[focus].label, "/profile");
-    let (rows, focus) = find("/mode", Scope::Everything);
+    let (rows, focus) = find("/mode", PaletteScope::Everything);
     assert_eq!(rows[focus].label, "/mode", "the exact name beats /model");
-    let (rows, focus) = find("permissions", Scope::Everything);
+    let (rows, focus) = find("permissions", PaletteScope::Everything);
     assert_eq!(rows[focus].label, "/mode", "an alias names it exactly");
 }
 
 #[test]
 fn the_slash_lists_only_commands_and_skills_and_a_session_shows_five_when_empty() {
-    let (rows, _) = find("re", Scope::Commands);
+    let (rows, _) = find("re", PaletteScope::Commands);
     assert!(rows
         .iter()
         .all(|row| matches!(row.group, PaletteGroup::Commands | PaletteGroup::Skills)));
@@ -174,7 +174,7 @@ fn the_slash_lists_only_commands_and_skills_and_a_session_shows_five_when_empty(
         &many,
         None,
     );
-    let (rows, _) = matching(&entries, "", Scope::Everything, ago, &HashMap::new());
+    let (rows, _) = matching(&entries, "", PaletteScope::Everything, ago, &HashMap::new());
     assert_eq!(labels(&rows, PaletteGroup::Sessions).len(), RECENT_SESSIONS);
 }
 
@@ -190,9 +190,15 @@ fn an_archived_session_is_left_out_of_the_list_and_found_and_marked_by_a_query()
         &[away, kept],
         None,
     );
-    let (rows, _) = matching(&entries, "", Scope::Everything, ago, &HashMap::new());
+    let (rows, _) = matching(&entries, "", PaletteScope::Everything, ago, &HashMap::new());
     assert_eq!(labels(&rows, PaletteGroup::Sessions), ["Plan the sidebar"]);
-    let (rows, _) = matching(&entries, "plan", Scope::Everything, ago, &HashMap::new());
+    let (rows, _) = matching(
+        &entries,
+        "plan",
+        PaletteScope::Everything,
+        ago,
+        &HashMap::new(),
+    );
     assert_eq!(
         labels(&rows, PaletteGroup::Sessions),
         ["Plan the archive", "Plan the sidebar"]
@@ -224,7 +230,7 @@ fn the_session_in_front_is_pinned_and_unpinned_from_the_palette() {
         )
         .into_iter()
         .filter_map(|entry| match entry.target {
-            Target::Act(act @ (Act::PinSession | Act::UnpinSession)) => Some(act),
+            PaletteTarget::Act(act @ (Act::PinSession | Act::UnpinSession)) => Some(act),
             _ => None,
         })
         .collect()
@@ -239,9 +245,21 @@ fn the_session_in_front_is_pinned_and_unpinned_from_the_palette() {
         &sessions,
         Some(false),
     );
-    let (rows, _) = matching(&entries, "pin", Scope::Everything, ago, &HashMap::new());
+    let (rows, _) = matching(
+        &entries,
+        "pin",
+        PaletteScope::Everything,
+        ago,
+        &HashMap::new(),
+    );
     assert!(labels(&rows, PaletteGroup::Settings).contains(&"Sessions › Pin session"));
-    let (rows, _) = matching(&entries, "project", Scope::Everything, ago, &HashMap::new());
+    let (rows, _) = matching(
+        &entries,
+        "project",
+        PaletteScope::Everything,
+        ago,
+        &HashMap::new(),
+    );
     let found = labels(&rows, PaletteGroup::Settings);
     assert!(found.contains(&"Sessions › Create project"), "{found:?}");
     assert!(found.contains(&"Sessions › Edit project"), "{found:?}");
@@ -249,10 +267,10 @@ fn the_session_in_front_is_pinned_and_unpinned_from_the_palette() {
 
 #[test]
 fn the_sidebars_views_are_in_the_settings_group() {
-    let (rows, _) = find("sidebar", Scope::Everything);
+    let (rows, _) = find("sidebar", PaletteScope::Everything);
     let views: Vec<_> = rows
         .iter()
-        .filter(|row| matches!(row.target, Target::View(_)))
+        .filter(|row| matches!(row.target, PaletteTarget::View(_)))
         .map(|row| (row.label.as_str(), row.group))
         .collect();
     assert_eq!(
@@ -263,22 +281,22 @@ fn the_sidebars_views_are_in_the_settings_group() {
             ("Sidebar › Archived", PaletteGroup::Settings)
         ]
     );
-    let (rows, _) = find("sidebar by time", Scope::Everything);
+    let (rows, _) = find("sidebar by time", PaletteScope::Everything);
     assert!(rows
         .iter()
-        .any(|row| row.target == Target::View(SidebarList::Time)));
-    let (rows, _) = find("sidebar archived", Scope::Everything);
+        .any(|row| row.target == PaletteTarget::View(SidebarList::Time)));
+    let (rows, _) = find("sidebar archived", PaletteScope::Everything);
     assert!(rows
         .iter()
-        .any(|row| row.target == Target::View(SidebarList::Archived)));
+        .any(|row| row.target == PaletteTarget::View(SidebarList::Archived)));
 }
 
 #[test]
 fn tab_completes_a_command_or_skill_with_its_slash_and_a_space() {
-    let (rows, _) = find("deb", Scope::Everything);
+    let (rows, _) = find("deb", PaletteScope::Everything);
     let debug = rows.iter().find(|row| row.label == "/debug").unwrap();
     assert_eq!(debug.completes.as_deref(), Some("/debug "));
-    let setting = find("Permissions", Scope::Everything)
+    let setting = find("Permissions", PaletteScope::Everything)
         .0
         .into_iter()
         .find(|row| row.group == PaletteGroup::Settings)
@@ -296,9 +314,9 @@ fn a_description_word_finds_a_command_under_the_palette_but_not_under_the_slash(
             .iter()
             .any(|row| row.label == "/context")
     };
-    assert!(by_word(Scope::Everything));
-    assert!(!by_word(Scope::Commands));
-    assert!(!find("detail", Scope::Everything)
+    assert!(by_word(PaletteScope::Everything));
+    assert!(!by_word(PaletteScope::Commands));
+    assert!(!find("detail", PaletteScope::Everything)
         .0
         .iter()
         .any(|row| row.label == "/expand"));
@@ -306,27 +324,27 @@ fn a_description_word_finds_a_command_under_the_palette_but_not_under_the_slash(
 
 #[test]
 fn the_rest_of_the_sheets_index_is_found_by_a_query_and_never_listed_by_an_empty_one() {
-    let (rows, _) = find("", Scope::Everything);
+    let (rows, _) = find("", PaletteScope::Everything);
     let listed = labels(&rows, PaletteGroup::Settings);
     assert!(listed.contains(&"Appearance › Theme"), "{listed:?}");
     assert!(
         !listed.iter().any(|label| label.ends_with("› Sound")),
         "the palette does not grow a long list: {listed:?}"
     );
-    // Held whole in a row's `Section › Name`, a tail row is found, and
+    // Held whole in a row's `NavSection › Name`, a tail row is found, and
     // marked; letters apart do not list the tail.
-    let (rows, _) = find("sound", Scope::Everything);
+    let (rows, _) = find("sound", PaletteScope::Everything);
     let sound = rows
         .iter()
         .find(|row| row.label == "Editor and notifications › Sound")
         .expect("Sound is found");
     assert_eq!(sound.hits.len(), 5);
     assert!(
-        matches!(&sound.target, Target::Setting(show) if show.section == Some(Section::Editor))
+        matches!(&sound.target, PaletteTarget::Setting(show) if show.section == Some(NavSection::Editor))
     );
     // A provider form's field is a row only where there is a provider
     // whose form draws it.
-    let (rows, _) = find("api key", Scope::Everything);
+    let (rows, _) = find("api key", PaletteScope::Everything);
     assert!(!labels(&rows, PaletteGroup::Settings).contains(&"Providers › API key"));
     let mut config = agent::Config::default();
     config.add_provider(
@@ -351,9 +369,15 @@ fn the_rest_of_the_sheets_index_is_found_by_a_query_and_never_listed_by_an_empty
         &[],
         None,
     );
-    let (rows, _) = matching(&with_provider, "api key", Scope::Everything, ago, &quotes());
+    let (rows, _) = matching(
+        &with_provider,
+        "api key",
+        PaletteScope::Everything,
+        ago,
+        &quotes(),
+    );
     assert!(labels(&rows, PaletteGroup::Settings).contains(&"Providers › API key"));
-    let (rows, _) = find("sd", Scope::Everything);
+    let (rows, _) = find("sd", PaletteScope::Everything);
     assert!(!labels(&rows, PaletteGroup::Settings).contains(&"Editor and notifications › Sound"));
 }
 
@@ -386,9 +410,9 @@ fn a_row_with_a_short_name_is_found_by_its_whole_name() {
         None,
     );
     let found = |query: &str| {
-        let (rows, _) = matching(&entries, query, Scope::Everything, ago, &quotes());
+        let (rows, _) = matching(&entries, query, PaletteScope::Everything, ago, &quotes());
         rows.into_iter()
-            .filter(|row| matches!(row.target, Target::Setting(_)))
+            .filter(|row| matches!(row.target, PaletteTarget::Setting(_)))
             .map(|row| row.label)
             .collect::<Vec<_>>()
     };
@@ -412,16 +436,16 @@ fn a_row_with_a_short_name_is_found_by_its_whole_name() {
 
 #[test]
 fn a_short_query_lists_none_of_the_tail_and_the_sessions_stay_in_view() {
-    let (rows, _) = find("", Scope::Everything);
+    let (rows, _) = find("", PaletteScope::Everything);
     let headlines: Vec<String> = labels(&rows, PaletteGroup::Settings)
         .into_iter()
         .map(str::to_string)
         .collect();
     for query in ["e", "pr", "lo"] {
-        let (rows, _) = find(query, Scope::Everything);
+        let (rows, _) = find(query, PaletteScope::Everything);
         let settings: Vec<&str> = rows
             .iter()
-            .filter(|row| matches!(row.target, Target::Setting(_)))
+            .filter(|row| matches!(row.target, PaletteTarget::Setting(_)))
             .map(|row| row.label.as_str())
             .collect();
         assert!(
@@ -431,20 +455,20 @@ fn a_short_query_lists_none_of_the_tail_and_the_sessions_stay_in_view() {
             "`{query}` lists a row of the tail: {settings:?}"
         );
     }
-    let (rows, _) = find("e", Scope::Everything);
+    let (rows, _) = find("e", PaletteScope::Everything);
     assert!(
         labels(&rows, PaletteGroup::Sessions).len() >= 2,
         "the sessions are listed, not pushed out by the index"
     );
     // A section's name does not list its rows; a row's own name does, at
     // the start of a word.
-    let (rows, _) = find("telemetry", Scope::Everything);
+    let (rows, _) = find("telemetry", PaletteScope::Everything);
     let settings = labels(&rows, PaletteGroup::Settings);
     assert!(
         !settings.contains(&"Logs and telemetry › Endpoint"),
         "`telemetry` is a section's word, not the row's: {settings:?}"
     );
-    let (rows, _) = find("log", Scope::Everything);
+    let (rows, _) = find("log", PaletteScope::Everything);
     let settings = labels(&rows, PaletteGroup::Settings);
     assert!(
         settings.contains(&"Logs and telemetry › Log files"),
@@ -454,9 +478,9 @@ fn a_short_query_lists_none_of_the_tail_and_the_sessions_stay_in_view() {
         !settings.contains(&"Logs and telemetry › Endpoint"),
         "{settings:?}"
     );
-    let (rows, _) = find("sound", Scope::Everything);
+    let (rows, _) = find("sound", PaletteScope::Everything);
     assert!(labels(&rows, PaletteGroup::Settings).contains(&"Editor and notifications › Sound"));
-    let (rows, _) = find("files", Scope::Everything);
+    let (rows, _) = find("files", PaletteScope::Everything);
     assert!(
         labels(&rows, PaletteGroup::Settings).contains(&"Logs and telemetry › Log files"),
         "a later word of the name starts a word"
@@ -472,19 +496,25 @@ fn the_settings_sheets_search_lists_the_palettes_setting_rows_by_section() {
     // A row is found by its name: the palette's rules, so `mode` holds
     // in `Model` too.
     let hits = find_settings(&settings(), "mode");
-    let found: Vec<(Section, &str)> = hits
+    let found: Vec<(NavSection, &str)> = hits
         .iter()
         .map(|hit| (hit.section, hit.row.as_str()))
         .collect();
-    assert!(found.contains(&(Section::Permissions, "Mode")), "{found:?}");
-    assert!(found.contains(&(Section::Defaults, "Model")), "{found:?}");
+    assert!(
+        found.contains(&(NavSection::Permissions, "Mode")),
+        "{found:?}"
+    );
+    assert!(
+        found.contains(&(NavSection::Defaults, "Model")),
+        "{found:?}"
+    );
     let mode = hits.iter().find(|hit| hit.row == "Mode").unwrap();
     assert_eq!(mode.row_hits, [0, 1, 2, 3]);
     assert!(mode.section_hits.is_empty());
     assert!(!mode.description.is_empty());
     // A section's name finds its rows, marked in the section.
     let hits = find_settings(&settings(), "perm");
-    assert_eq!(hits[0].section, Section::Permissions);
+    assert_eq!(hits[0].section, NavSection::Permissions);
     assert_eq!(hits[0].section_hits, [0, 1, 2, 3]);
     assert!(hits[0].row_hits.is_empty());
     // Only the sheet's rows: the palette's sidebar views and worktree

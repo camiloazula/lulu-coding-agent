@@ -12,7 +12,7 @@ use gpui_kit::{
 
 use super::frame::FrameTurn;
 use super::images;
-use super::Paint;
+use super::RowPaint;
 use crate::icons::Glyph;
 use crate::pictures::Picture;
 use crate::theme::{TextRole, Type as _, STRONG};
@@ -29,7 +29,7 @@ const MESSAGE_MAX_LINES: usize = 6;
 /// place, behind a 1 px `line` rule.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn work_row(
-    p: &Paint,
+    p: &RowPaint,
     ix: usize,
     at: usize,
     turn: &FrameTurn,
@@ -133,7 +133,7 @@ pub(super) fn shown(text: &str, whole: bool) -> (&str, usize) {
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn user_bubble(
-    p: &Paint,
+    p: &RowPaint,
     ix: usize,
     at: usize,
     text: &str,

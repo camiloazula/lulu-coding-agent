@@ -23,7 +23,7 @@ use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{px, size, AppContext as _, Entity, HeadlessAppContext, WindowHandle};
 use lulu_app::bridge::Bridge;
-use lulu_app::sections::Section;
+use lulu_app::sections::NavSection;
 use lulu_app::settings::Saver;
 use lulu_app::views::settings::{self, Backend, SettingsSheet, Show};
 
@@ -199,7 +199,7 @@ pub(crate) fn providers(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     .unwrap();
     cx.update(|cx| {
         let settings = settings.read(cx);
-        assert_eq!(settings.section(), Section::Providers);
+        assert_eq!(settings.section(), NavSection::Providers);
     });
     save(
         &mut cx,
@@ -222,7 +222,7 @@ pub(crate) fn editor(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     }
     let dir = tempfile::tempdir().unwrap();
     let (backend, _) = backend(&board_config(), dir.path());
-    let (handle, _settings) = open_settings(&mut cx, backend, Show::section(Section::Editor));
+    let (handle, _settings) = open_settings(&mut cx, backend, Show::section(NavSection::Editor));
     frame(&mut cx, handle);
     cx.update_window(handle.into(), |_, window, _| {
         for part in [
@@ -474,7 +474,7 @@ fn go_to(
     handle: WindowHandle<Root>,
     settings: &Entity<SettingsSheet>,
     query: &str,
-    section: Section,
+    section: NavSection,
     name: &str,
 ) -> Show {
     // The person clicks the field (`esc` may have left it), and types.
@@ -509,7 +509,7 @@ fn go_to(
 }
 
 /// Press the section `section` in the sheet's list, and draw what it shows.
-fn open_section(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, section: Section) {
+fn open_section(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, section: NavSection) {
     frame(cx, handle);
     cx.update_window(handle.into(), |_, window, cx| {
         window.click(("settings-section", section as usize), cx);

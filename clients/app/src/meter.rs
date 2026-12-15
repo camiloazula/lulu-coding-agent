@@ -20,7 +20,7 @@ pub struct Card {
     /// Past the proactive mark, as the meter is.
     pub warn: bool,
     /// The parts, in the bar's order, left to right.
-    pub parts: Vec<Part>,
+    pub parts: Vec<RequestPart>,
     /// The words of the row under the parts, which opens Settings on the
     /// Context page.
     pub details: &'static str,
@@ -29,7 +29,7 @@ pub struct Card {
 /// One part of the next request: its name, its count, its share of the bar
 /// and its colour.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Part {
+pub struct RequestPart {
     pub label: &'static str,
     /// Approximate: `~1.4K`.
     pub tokens: String,
@@ -50,7 +50,7 @@ impl Card {
             .parts()
             .into_iter()
             .zip([Role::Muted, Role::Ahead, Role::TagPath])
-            .map(|((label, tokens), role)| Part {
+            .map(|((label, tokens), role)| RequestPart {
                 label,
                 tokens: agent::present::approx_tokens(tokens),
                 share: if whole == 0 {

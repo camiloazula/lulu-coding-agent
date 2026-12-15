@@ -12,7 +12,7 @@
 
 use super::derive::mix;
 use super::{Colour, Hex, Tokens};
-use crate::scene::Paint;
+use crate::scene::LayerPaint;
 
 /// Lulu orange, the mark's outline and eyes, and the app icon's; the Lulu
 /// preset's accent in a dark set is the same value (`presets` reads it here).
@@ -110,12 +110,12 @@ impl Cast {
     /// What a layer painted `paint` is drawn in, `opacity` of the way from
     /// nothing.
     #[must_use]
-    pub fn paint(&self, paint: Paint, opacity: f32) -> Colour {
+    pub fn paint(&self, paint: LayerPaint, opacity: f32) -> Colour {
         match paint {
-            Paint::Orange => self.orange,
-            Paint::Ground => self.ground,
-            Paint::Text => self.text,
-            Paint::Muted => self.muted,
+            LayerPaint::Orange => self.orange,
+            LayerPaint::Ground => self.ground,
+            LayerPaint::Text => self.text,
+            LayerPaint::Muted => self.muted,
         }
         .opacity(opacity)
     }
@@ -170,11 +170,11 @@ mod tests {
             assert_eq!(cast.text, t.text);
             assert_eq!(cast.muted, t.muted);
             // Each paint is its colour, faded by its opacity.
-            assert_eq!(cast.paint(Paint::Orange, 1.), cast.orange);
-            assert_eq!(cast.paint(Paint::Ground, 1.), t.bg);
-            assert_eq!(cast.paint(Paint::Text, 1.), t.text);
-            assert_eq!(cast.paint(Paint::Muted, 1.), t.muted);
-            assert!((cast.paint(Paint::Text, 0.5).a - t.text.a * 0.5).abs() < 1e-6);
+            assert_eq!(cast.paint(LayerPaint::Orange, 1.), cast.orange);
+            assert_eq!(cast.paint(LayerPaint::Ground, 1.), t.bg);
+            assert_eq!(cast.paint(LayerPaint::Text, 1.), t.text);
+            assert_eq!(cast.paint(LayerPaint::Muted, 1.), t.muted);
+            assert!((cast.paint(LayerPaint::Text, 0.5).a - t.text.a * 0.5).abs() < 1e-6);
         }
     }
 

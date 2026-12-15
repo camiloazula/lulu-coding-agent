@@ -20,12 +20,12 @@ use crate::theme::Colour;
 
 /// How many columns and rows the grid has: what the emulator is sized by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Size {
+pub(super) struct GridSize {
     pub(super) columns: usize,
     pub(super) rows: usize,
 }
 
-impl Size {
+impl GridSize {
     /// The least a grid is: the emulator cannot hold less.
     pub(super) const LEAST: Self = Self {
         columns: 2,
@@ -50,7 +50,7 @@ impl Size {
     }
 }
 
-impl Dimensions for Size {
+impl Dimensions for GridSize {
     fn total_lines(&self) -> usize {
         self.rows
     }
@@ -94,7 +94,7 @@ pub(super) struct Fill {
 /// space), the marks that combine with one after it, so that a character is a
 /// column wherever it is.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub(super) struct Row {
+pub(super) struct GridRow {
     pub(super) text: String,
     pub(super) spans: Vec<Span>,
     pub(super) fills: Vec<Fill>,
@@ -113,7 +113,7 @@ pub(super) struct Cursor {
 /// What the terminal shows: its rows, top to bottom, and its cursor.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(super) struct TerminalFrame {
-    pub(super) rows: Vec<Row>,
+    pub(super) rows: Vec<GridRow>,
     pub(super) cursor: Option<Cursor>,
 }
 
@@ -140,7 +140,7 @@ pub(super) fn frame<T: EventListener>(term: &Term<T>, ansi: &Ansi, focused: bool
         .filter(|cursor| cursor.shape == CursorShape::Block);
 
     let mut frame = TerminalFrame {
-        rows: vec![Row::default(); rows],
+        rows: vec![GridRow::default(); rows],
         cursor,
     };
     for cell in content.display_iter {

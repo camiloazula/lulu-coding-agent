@@ -47,7 +47,7 @@ use keeping::Keeper;
 pub use lists::SessionLists;
 pub(super) use menu_layer::layer as menu_layer;
 pub use open::OpenSessions;
-use open::{Glance, Resume, Starting};
+use open::{Glance, Resume, StartingAgent};
 pub use project::ProjectDialog;
 pub use recent::FrontHistory;
 pub use row_menu::RowMenus;

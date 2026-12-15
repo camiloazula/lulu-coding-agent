@@ -11,7 +11,7 @@
 //! until the next edit.
 //!
 //! What it lists and how it ranks them is the palette's
-//! ([`crate::palette::matching`] in [`Scope::Commands`]); the word it
+//! ([`crate::palette::matching`] in [`PaletteScope::Commands`]); the word it
 //! matches is the SDK's ([`agent::commands::verb_at`]).
 
 use std::collections::HashMap;
@@ -23,7 +23,7 @@ use gpui_kit::{
 
 use super::palette::marked;
 use super::{composer_list, SessionView};
-use crate::palette::{matching, PaletteEntry, PaletteGroup, Row, Scope};
+use crate::palette::{matching, PaletteEntry, PaletteGroup, PaletteRow, PaletteScope};
 use crate::theme::{tokens, TextRole, Tokens, Type as _};
 
 /// The list while the caret is in a command word.
@@ -33,7 +33,7 @@ pub(super) struct SlashMenu {
     /// The word the rows were matched for.
     verb: String,
     /// What the word matches, best first.
-    rows: Vec<Row>,
+    rows: Vec<PaletteRow>,
     focus: usize,
     scroll: composer_list::Scroll,
 }
@@ -58,7 +58,7 @@ impl SlashMenu {
         let (rows, focus) = matching(
             &self.entries,
             verb,
-            Scope::Commands,
+            PaletteScope::Commands,
             |_| String::new(),
             &HashMap::new(),
         );
@@ -263,7 +263,7 @@ pub(super) fn render(
 /// cut to one line, and on the right `Skill` for a skill or a command's key.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn row_of(
-    row: &Row,
+    row: &PaletteRow,
     at: usize,
     focused: bool,
     t: &Tokens,

@@ -6,7 +6,12 @@ use super::*;
 fn four_groups_hold_fifteen_sections_in_the_designs_order() {
     let names: Vec<(&str, Vec<&str>)> = NavGroup::ALL
         .into_iter()
-        .map(|group| (group.name(), group.sections().map(Section::name).collect()))
+        .map(|group| {
+            (
+                group.name(),
+                group.sections().map(NavSection::name).collect(),
+            )
+        })
         .collect();
     assert_eq!(
         names,
@@ -41,17 +46,20 @@ fn four_groups_hold_fifteen_sections_in_the_designs_order() {
 
 #[test]
 fn each_settings_command_opens_its_section() {
-    let opened = |builtin| Section::opened_by(builtin);
-    assert_eq!(opened(Builtin::Provider), Some(Section::Providers));
-    assert_eq!(opened(Builtin::Capabilities), Some(Section::Capabilities));
-    assert_eq!(opened(Builtin::Sandbox), Some(Section::Security));
-    assert_eq!(opened(Builtin::Security), Some(Section::Security));
-    assert_eq!(opened(Builtin::Skills), Some(Section::Skills));
-    assert_eq!(opened(Builtin::Plugins), Some(Section::Plugins));
-    assert_eq!(opened(Builtin::Mcp), Some(Section::Mcp));
-    assert_eq!(opened(Builtin::Websearch), Some(Section::WebSearch));
-    assert_eq!(opened(Builtin::Logger), Some(Section::Logs));
-    assert_eq!(opened(Builtin::Telemetry), Some(Section::Logs));
+    let opened = |builtin| NavSection::opened_by(builtin);
+    assert_eq!(opened(Builtin::Provider), Some(NavSection::Providers));
+    assert_eq!(
+        opened(Builtin::Capabilities),
+        Some(NavSection::Capabilities)
+    );
+    assert_eq!(opened(Builtin::Sandbox), Some(NavSection::Security));
+    assert_eq!(opened(Builtin::Security), Some(NavSection::Security));
+    assert_eq!(opened(Builtin::Skills), Some(NavSection::Skills));
+    assert_eq!(opened(Builtin::Plugins), Some(NavSection::Plugins));
+    assert_eq!(opened(Builtin::Mcp), Some(NavSection::Mcp));
+    assert_eq!(opened(Builtin::Websearch), Some(NavSection::WebSearch));
+    assert_eq!(opened(Builtin::Logger), Some(NavSection::Logs));
+    assert_eq!(opened(Builtin::Telemetry), Some(NavSection::Logs));
     assert_eq!(opened(Builtin::Settings), None);
     assert!(opens_settings(Builtin::Settings));
     // The popovers' commands stay popovers.
@@ -68,8 +76,8 @@ fn each_settings_command_opens_its_section() {
 
 #[test]
 fn a_name_finds_its_section() {
-    for section in Section::ALL {
-        assert_eq!(Section::named(section.name()), Some(section));
+    for section in NavSection::ALL {
+        assert_eq!(NavSection::named(section.name()), Some(section));
     }
-    assert_eq!(Section::named("Nothing"), None);
+    assert_eq!(NavSection::named("Nothing"), None);
 }

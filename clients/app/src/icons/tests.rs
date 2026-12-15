@@ -69,7 +69,7 @@ fn one_shape_carries_one_meaning() {
     for chrome in Chrome::ALL {
         seen.push((chrome.shape().path().to_string(), format!("{chrome:?}")));
     }
-    for page in Page::ALL {
+    for page in PageIcon::ALL {
         seen.push((page.shape().path().to_string(), format!("{page:?}")));
     }
     // A kind takes its owner's shape, the same meaning, and has none of
@@ -218,12 +218,12 @@ fn a_calls_kind_is_its_tools_identity() {
 /// Every section of both sheets has an icon, in the sheets' order.
 #[test]
 fn every_section_of_both_sheets_has_an_icon() {
-    let sections: Vec<Page> = sections::Section::ALL
+    let sections: Vec<PageIcon> = sections::NavSection::ALL
         .into_iter()
-        .map(Page::Settings)
-        .chain(help::Section::ALL.into_iter().map(Page::Help))
+        .map(PageIcon::Settings)
+        .chain(help::HelpSection::ALL.into_iter().map(PageIcon::Help))
         .collect();
-    assert_eq!(sections, Page::ALL);
+    assert_eq!(sections, PageIcon::ALL);
 }
 
 #[test]
@@ -280,7 +280,7 @@ fn every_icon_resolves_in_the_assets() {
     use gpui_kit::AssetSource as _;
     let mut names: Vec<IconName> = Glyph::ALL.iter().map(|glyph| glyph.shape()).collect();
     names.extend(Chrome::ALL.iter().map(|chrome| chrome.shape()));
-    names.extend(Page::ALL.iter().map(|page| page.shape()));
+    names.extend(PageIcon::ALL.iter().map(|page| page.shape()));
     names.extend(TraceNodeKind::ALL.iter().map(|kind| kind.shape()));
     names.push(IconName::Check);
     for name in names {

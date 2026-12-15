@@ -25,7 +25,7 @@ use gpui_kit::{
 };
 
 use super::Shell;
-use crate::help::Section as HelpSection;
+use crate::help::HelpSection;
 use crate::icons::Chrome;
 use crate::keymap::{self, Act, Do, TextStep};
 use crate::theme::{self, tokens, TextRole, Tokens, Type as _};
@@ -93,13 +93,13 @@ impl Global for Main {}
 
 /// The sheet on show.
 pub(super) struct ShownSheet {
-    page: Page,
+    page: SheetPage,
     /// The page's wish to close; up while the sheet is.
     _closing: Subscription,
 }
 
 /// Which page the sheet shows.
-enum Page {
+enum SheetPage {
     Settings(Entity<SettingsSheet>),
     Help(Entity<HelpSheet>),
 }
@@ -108,18 +108,18 @@ impl ShownSheet {
     /// The key context of the page, which binds `esc` to the sheet.
     const fn context(&self) -> &'static str {
         match self.page {
-            Page::Settings(_) => keymap::SETTINGS,
-            Page::Help(_) => keymap::HELP,
+            SheetPage::Settings(_) => keymap::SETTINGS,
+            SheetPage::Help(_) => keymap::HELP,
         }
     }
 
     /// `esc`, the page's ladder: what is open in it first, the sheet last.
     fn escape(&self, window: &mut Window, cx: &mut App) {
         match &self.page {
-            Page::Settings(settings) => {
+            SheetPage::Settings(settings) => {
                 settings.update(cx, |settings, cx| settings.escape(window, cx));
             }
-            Page::Help(help) => help.update(cx, |help, cx| help.escape(window, cx)),
+            SheetPage::Help(help) => help.update(cx, |help, cx| help.escape(window, cx)),
         }
     }
 
@@ -127,24 +127,24 @@ impl ShownSheet {
     /// away does; it answers with [`Close`].
     fn close(&self, window: &mut Window, cx: &mut App) {
         match &self.page {
-            Page::Settings(settings) => {
+            SheetPage::Settings(settings) => {
                 settings.update(cx, |settings, cx| settings.close(window, cx));
             }
-            Page::Help(help) => help.update(cx, HelpSheet::close),
+            SheetPage::Help(help) => help.update(cx, HelpSheet::close),
         }
     }
 
     /// The page is given way to another: a field in hand is saved first.
     fn give_way(&self, window: &mut Window, cx: &mut App) {
-        if let Page::Settings(settings) = &self.page {
+        if let SheetPage::Settings(settings) = &self.page {
             settings.update(cx, |settings, cx| settings.leave_for_close(window, cx));
         }
     }
 
     fn element(&self) -> AnyElement {
         match &self.page {
-            Page::Settings(settings) => settings.clone().into_any_element(),
-            Page::Help(help) => help.clone().into_any_element(),
+            SheetPage::Settings(settings) => settings.clone().into_any_element(),
+            SheetPage::Help(help) => help.clone().into_any_element(),
         }
     }
 }
@@ -224,7 +224,7 @@ impl Shell {
     pub fn settings_sheet(&self) -> Option<&Entity<SettingsSheet>> {
         match &self.sheet {
             Some(ShownSheet {
-                page: Page::Settings(settings),
+                page: SheetPage::Settings(settings),
                 ..
             }) => Some(settings),
             _ => None,
@@ -236,7 +236,7 @@ impl Shell {
     pub fn help_sheet(&self) -> Option<&Entity<HelpSheet>> {
         match &self.sheet {
             Some(ShownSheet {
-                page: Page::Help(help),
+                page: SheetPage::Help(help),
                 ..
             }) => Some(help),
             _ => None,
@@ -260,7 +260,7 @@ impl Shell {
         let settings = cx.new(|cx| SettingsSheet::new(backend, show, window, cx));
         let closing = cx.subscribe_in(&settings, window, Self::sheet_closed);
         self.sheet = Some(ShownSheet {
-            page: Page::Settings(settings.clone()),
+            page: SheetPage::Settings(settings.clone()),
             _closing: closing,
         });
         cx.notify();
@@ -282,7 +282,7 @@ impl Shell {
         let help = cx.new(|cx| HelpSheet::new(section, window, cx));
         let closing = cx.subscribe_in(&help, window, Self::sheet_closed);
         self.sheet = Some(ShownSheet {
-            page: Page::Help(help),
+            page: SheetPage::Help(help),
             _closing: closing,
         });
         cx.notify();

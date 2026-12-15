@@ -54,7 +54,7 @@ pub(crate) fn at_the_largest_size_a_row_and_an_input_box_hold_their_line(
     // A section's name in the list is cut short, not drawn past the list's
     // edge: "Editor and notifications" is wider than the list at 17.
     let mut checked = 0;
-    for section in Section::ALL {
+    for section in NavSection::ALL {
         let ends = cx
             .update_window(handle.into(), |_, window, _| {
                 let row = window.try_find(("settings-section", section as usize))?;

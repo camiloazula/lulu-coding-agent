@@ -901,7 +901,7 @@ by default.
 - **Review pane** (480 px, or as dragged, `sunk`, `⇧⌘O`, or a click on any row): four
   tabs, Steps, Changes, Files and Terminal (§14), the counts beside the first three (the strip's
   Hide Side Panel closes it); the tabs share the row, and where they are wider than the pane
-  they give up one thing at a time (`Strip::of`, from the labels measured in the
+  they give up one thing at a time (`TabStripFit::of`, from the labels measured in the
   strong weight, so a tab made active moves no other, and the pane's width, never
   from a guess): first the counts (the tab keeps its count as its accessible
   value), then the spacing (8 px in from the words instead of 12, and no gap

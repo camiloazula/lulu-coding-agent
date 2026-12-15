@@ -20,7 +20,7 @@ use crate::catalog::Catalog;
 use crate::directory::SidebarList;
 use crate::keymap::{self, Act};
 use crate::menus;
-use crate::sections::Section;
+use crate::sections::NavSection;
 use crate::views::settings::index::Setting;
 use crate::views::settings::Show;
 
@@ -57,7 +57,7 @@ impl PaletteGroup {
 
 /// What `enter` does with a row.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Target {
+pub enum PaletteTarget {
     /// Run the command.
     Command(Builtin),
     /// Run the skill: its name.
@@ -74,7 +74,7 @@ pub enum Target {
 
 /// What the palette lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Scope {
+pub enum PaletteScope {
     /// `⌘K`: every group.
     Everything,
     /// The composer's `/` list: the commands and the skills.
@@ -85,7 +85,7 @@ pub enum Scope {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PaletteEntry {
     pub group: PaletteGroup,
-    pub target: Target,
+    pub target: PaletteTarget,
     /// The row's name, as listed: `/model`, `Permissions › Mode`, a title.
     pub label: String,
     /// The key beside a command's name.
@@ -105,16 +105,16 @@ pub struct PaletteEntry {
     /// A row of the long tail of a group (a setting the Settings sheet holds
     /// beyond its section's headline): never listed by an empty query, and
     /// found only by a query of [`TAIL_QUERY_LEAST`] characters or more that
-    /// starts a word of its own name (after the `Section › `), never by
+    /// starts a word of its own name (after the `NavSection › `), never by
     /// letters apart, so a short query does not list the whole tail.
     pub tail: bool,
 }
 
 /// A row after a query: what to draw.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Row {
+pub struct PaletteRow {
     pub group: PaletteGroup,
-    pub target: Target,
+    pub target: PaletteTarget,
     pub label: String,
     /// The characters of [`Self::label`] the query matched.
     pub hits: Vec<usize>,
@@ -133,7 +133,7 @@ impl PaletteEntry {
     pub fn command(builtin: Builtin) -> Self {
         Self {
             group: PaletteGroup::Commands,
-            target: Target::Command(builtin),
+            target: PaletteTarget::Command(builtin),
             label: menus::command_name(builtin),
             key: keymap::command_key(builtin),
             description: builtin.description().to_string(),
@@ -186,7 +186,7 @@ impl PaletteEntry {
             return Some((ASIDE, Vec::new(), None));
         }
         // A session whose transcript holds the query, with the words around it.
-        if let Target::Session(id) = &self.target {
+        if let PaletteTarget::Session(id) = &self.target {
             if let Some(quote) = quotes.get(id) {
                 return Some((ASIDE, Vec::new(), Some(quote.clone())));
             }
@@ -225,18 +225,21 @@ impl PaletteEntry {
     }
 
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn row(&self, hits: Vec<usize>, quote: Option<String>) -> Row {
+    fn row(&self, hits: Vec<usize>, quote: Option<String>) -> PaletteRow {
         let mut description = self.description.clone();
-        if !self.aliases.is_empty() && matches!(self.target, Target::Command(_)) {
+        if !self.aliases.is_empty() && matches!(self.target, PaletteTarget::Command(_)) {
             let aliases: Vec<String> = self.aliases.iter().map(|a| format!("/{a}")).collect();
             let _ = write!(description, "{FACT_SEPARATOR}alias: {}", aliases.join(", "));
         }
         if let Some(quote) = quote {
             let _ = write!(description, "{FACT_SEPARATOR}\"{quote}\"");
         }
-        let completes = matches!(self.target, Target::Command(_) | Target::Skill(_))
-            .then(|| format!("{} ", self.label));
-        Row {
+        let completes = matches!(
+            self.target,
+            PaletteTarget::Command(_) | PaletteTarget::Skill(_)
+        )
+        .then(|| format!("{} ", self.label));
+        PaletteRow {
             group: self.group,
             target: self.target.clone(),
             label: self.label.clone(),
@@ -281,7 +284,7 @@ pub fn setting_entries(values: &SettingValues, settings: &[Setting]) -> Vec<Pale
 fn setting_entry(setting: &Setting) -> PaletteEntry {
     PaletteEntry {
         group: PaletteGroup::Settings,
-        target: Target::Setting(Box::new(setting.show.clone())),
+        target: PaletteTarget::Setting(Box::new(setting.show.clone())),
         label: format!("{}{JOINT}{}", setting.section.name(), setting.name),
         key: None,
         description: setting.description.clone(),
@@ -305,10 +308,10 @@ const LABEL_JOINT: usize = 3;
 pub const TAIL_QUERY_LEAST: usize = 3;
 
 /// A setting the Settings sheet's search found (`app.md` §10): the same
-/// `Section › Row` the palette lists, matched by the palette's rules.
+/// `NavSection › PaletteRow` the palette lists, matched by the palette's rules.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingHit {
-    pub section: Section,
+    pub section: NavSection,
     pub row: String,
     pub description: String,
     /// Where `enter` takes the sheet.
@@ -339,14 +342,14 @@ pub fn find_settings(settings: &[Setting], query: &str) -> Vec<SettingHit> {
     let (rows, _) = matching(
         &entries,
         query,
-        Scope::Everything,
+        PaletteScope::Everything,
         |_| String::new(),
         &HashMap::new(),
     );
     let mut hits: Vec<SettingHit> = rows
         .into_iter()
         .filter_map(|row| {
-            let Target::Setting(show) = row.target else {
+            let PaletteTarget::Setting(show) = row.target else {
                 return None;
             };
             let show = *show;
@@ -368,7 +371,7 @@ pub fn find_settings(settings: &[Setting], query: &str) -> Vec<SettingHit> {
             })
         })
         .collect();
-    let mut order: Vec<Section> = Vec::new();
+    let mut order: Vec<NavSection> = Vec::new();
     for hit in &hits {
         if !order.contains(&hit.section) {
             order.push(hit.section);
@@ -389,7 +392,7 @@ fn view_entries() -> Vec<PaletteEntry> {
     .into_iter()
     .map(|(view, description)| PaletteEntry {
         group: PaletteGroup::Settings,
-        target: Target::View(view),
+        target: PaletteTarget::View(view),
         label: format!("Sidebar › {}", view.words()),
         key: None,
         description: description.to_string(),
@@ -448,7 +451,7 @@ fn act_entries(front_pinned: Option<bool>) -> Vec<PaletteEntry> {
     .chain(pin)
     .map(|(act, description, words)| PaletteEntry {
         group: PaletteGroup::Settings,
-        target: Target::Act(act),
+        target: PaletteTarget::Act(act),
         label: format!("Sessions › {}", act.name()),
         key: keymap::for_act(act).map(keymap::Binding::label),
         description: description.to_string(),
@@ -481,7 +484,7 @@ pub fn entries(
     entries.extend(act_entries(front_pinned));
     entries.extend(catalog.skills.iter().map(|skill| PaletteEntry {
         group: PaletteGroup::Skills,
-        target: Target::Skill(skill.name.clone()),
+        target: PaletteTarget::Skill(skill.name.clone()),
         label: format!("/{}", skill.name),
         key: None,
         description: skill.description.clone(),
@@ -508,7 +511,7 @@ pub fn entries(
         };
         PaletteEntry {
             group: PaletteGroup::Sessions,
-            target: Target::Session(meta.id.clone()),
+            target: PaletteTarget::Session(meta.id.clone()),
             label: title.to_string(),
             key: None,
             description: format!("{folder}{FACT_SEPARATOR}{turns}"),
@@ -536,16 +539,16 @@ pub fn entries(
 pub fn matching(
     entries: &[PaletteEntry],
     query: &str,
-    scope: Scope,
+    scope: PaletteScope,
     when: impl Fn(&str) -> String,
     quotes: &HashMap<String, String>,
-) -> (Vec<Row>, usize) {
-    let by_words = scope == Scope::Everything;
-    let mut found: Vec<(usize, bool, u8, usize, Row)> = entries
+) -> (Vec<PaletteRow>, usize) {
+    let by_words = scope == PaletteScope::Everything;
+    let mut found: Vec<(usize, bool, u8, usize, PaletteRow)> = entries
         .iter()
         .enumerate()
         .filter(|(_, entry)| {
-            scope == Scope::Everything
+            scope == PaletteScope::Everything
                 || matches!(entry.group, PaletteGroup::Commands | PaletteGroup::Skills)
         })
         // Archived sessions and the long tail of the settings are out of the
@@ -558,7 +561,7 @@ pub fn matching(
                 .unwrap_or(PaletteGroup::ALL.len());
             let (rank, hits, quote) = entry.matched(query, by_words, quotes)?;
             let mut row = entry.row(hits, quote);
-            if let Target::Session(id) = &row.target {
+            if let PaletteTarget::Session(id) = &row.target {
                 row.value = when(id);
                 if entry.archived {
                     row.value = format!("{} · archived", row.value);

@@ -100,14 +100,14 @@ impl Picture {
 
 /// How large a copy is wanted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Size {
+pub enum PictureSize {
     /// The box in the turn.
     Thumb,
     /// The pane.
     Full,
 }
 
-impl Size {
+impl PictureSize {
     fn side(self) -> u32 {
         match self {
             Self::Thumb => THUMB_SIDE,
@@ -136,7 +136,7 @@ pub enum CachedPicture {
     Failed(String),
 }
 
-type Key = (u64, Size);
+type Key = (u64, PictureSize);
 
 /// The decoded copies, by the hash of the picture and the size. Plain state:
 /// the decode that fills it is [`Pictures`]'.
@@ -151,14 +151,14 @@ pub struct Cache {
 impl Cache {
     /// What the cache holds for the picture hashed `hash` at `size`.
     #[must_use]
-    pub fn get(&self, hash: u64, size: Size) -> Option<&CachedPicture> {
+    pub fn get(&self, hash: u64, size: PictureSize) -> Option<&CachedPicture> {
         self.slots.get(&(hash, size))
     }
 
     /// Take the decode of the picture hashed `hash` at `size`: `true` once,
     /// for the caller that is to run it. A copy that is decoded, being
     /// decoded or failed is not wanted again.
-    pub fn claim(&mut self, hash: u64, size: Size) -> bool {
+    pub fn claim(&mut self, hash: u64, size: PictureSize) -> bool {
         let key = (hash, size);
         if self.slots.contains_key(&key) {
             return false;
@@ -175,7 +175,7 @@ impl Cache {
     pub fn settle(
         &mut self,
         hash: u64,
-        size: Size,
+        size: PictureSize,
         outcome: Result<Decoded, String>,
     ) -> Vec<Arc<RenderImage>> {
         let key = (hash, size);
@@ -235,7 +235,7 @@ impl Cache {
 ///
 /// # Errors
 /// The image part is not base64, or its bytes are not an image.
-pub fn decode(picture: &Picture, size: Size) -> Result<Decoded, String> {
+pub fn decode(picture: &Picture, size: PictureSize) -> Result<Decoded, String> {
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(picture.data.as_bytes())
         .map_err(|_| "the image is not valid base64".to_string())?;
@@ -276,7 +276,12 @@ impl Pictures {
     /// What there is to draw for `picture` at `size`. A picture's hash, and
     /// then a copy nobody has asked for, are made off the window's thread,
     /// and the window draws again when each is.
-    pub fn show(&mut self, picture: &Picture, size: Size, cx: &mut Context<Self>) -> CachedPicture {
+    pub fn show(
+        &mut self,
+        picture: &Picture,
+        size: PictureSize,
+        cx: &mut Context<Self>,
+    ) -> CachedPicture {
         let Some(hash) = picture.known_hash() else {
             self.take_hash(picture, cx);
             return CachedPicture::Decoding;
@@ -332,14 +337,14 @@ impl Pictures {
 
 /// The one `Pictures` of the app, held as a global so that every session's
 /// window shares it: one cap, and an image seen in two sessions decoded once.
-struct Shared(Entity<Pictures>);
+struct SharedPictures(Entity<Pictures>);
 
-impl Global for Shared {}
+impl Global for SharedPictures {}
 
 /// The app's `Pictures`, made when first asked for. When it is released its
 /// images are released from the GPU.
 pub fn shared<T: 'static>(cx: &mut Context<T>) -> Entity<Pictures> {
-    if let Some(Shared(held)) = cx.try_global::<Shared>() {
+    if let Some(SharedPictures(held)) = cx.try_global::<SharedPictures>() {
         return held.clone();
     }
     let made = cx.new(|_| Pictures::default());
@@ -351,7 +356,7 @@ pub fn shared<T: 'static>(cx: &mut Context<T>) -> Entity<Pictures> {
         })
         .detach();
     });
-    cx.set_global(Shared(made.clone()));
+    cx.set_global(SharedPictures(made.clone()));
     made
 }
 

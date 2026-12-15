@@ -9,7 +9,8 @@ pub(crate) fn esc_leaves_a_field_then_closes_the_sheet(mut cx: HeadlessAppContex
     cx.update(lulu_app::keymap::bind);
     let dir = tempfile::tempdir().unwrap();
     let (first, saver) = backend(&board_config(), dir.path());
-    let (handle, settings) = open_settings(&mut cx, first.clone(), Show::section(Section::Editor));
+    let (handle, settings) =
+        open_settings(&mut cx, first.clone(), Show::section(NavSection::Editor));
     let open = |cx: &mut HeadlessAppContext| cx.update(|cx| settings::current(cx).is_some());
     frame(&mut cx, handle);
     let input = cx
@@ -43,7 +44,7 @@ pub(crate) fn esc_leaves_a_field_then_closes_the_sheet(mut cx: HeadlessAppContex
     assert!(!open(&mut cx), "the next esc closes the sheet");
 
     // With nothing being edited the first `esc` closes it.
-    let (handle, _) = open_settings(&mut cx, first, Show::section(Section::Appearance));
+    let (handle, _) = open_settings(&mut cx, first, Show::section(NavSection::Appearance));
     frame(&mut cx, handle);
     press(&mut cx, handle, "escape");
     assert!(
@@ -102,14 +103,14 @@ pub(crate) fn esc_leaves_a_field_then_closes_the_sheet(mut cx: HeadlessAppContex
     // first `esc` closes the sheet.
     let dir = tempfile::tempdir().unwrap();
     let (backend, _) = backend(&board_config(), dir.path());
-    let (handle, settings) = open_settings(&mut cx, backend, Show::section(Section::Editor));
+    let (handle, settings) = open_settings(&mut cx, backend, Show::section(NavSection::Editor));
     frame(&mut cx, handle);
     let input = cx
         .update(|cx| settings.read(cx).input_of("a.editor"))
         .expect("drawn");
     cx.update_window(handle.into(), |_, window, cx| {
         input.update(cx, |state, cx| state.focus(window, cx));
-        window.click(("settings-section", Section::Appearance as usize), cx);
+        window.click(("settings-section", NavSection::Appearance as usize), cx);
     })
     .unwrap();
     frame(&mut cx, handle);
@@ -137,7 +138,7 @@ pub(crate) fn search_finds_a_setting_and_opens_its_section(mut cx: HeadlessAppCo
     let dir = tempfile::tempdir().unwrap();
     let (backend, saver) = backend(&board_config(), dir.path());
     let before = saver.config().providers.len();
-    let (handle, settings) = open_settings(&mut cx, backend, Show::section(Section::Providers));
+    let (handle, settings) = open_settings(&mut cx, backend, Show::section(NavSection::Providers));
     frame(&mut cx, handle);
     let found = |cx: &mut HeadlessAppContext, id: (&'static str, usize)| {
         cx.update_window(handle.into(), |_, window, _| window.try_find(id).is_some())
@@ -156,14 +157,14 @@ pub(crate) fn search_finds_a_setting_and_opens_its_section(mut cx: HeadlessAppCo
         .unwrap();
     frame(&mut cx, handle);
     let rows = cx.update(|cx| settings.read(cx).found());
-    let at = |section: Section, row: &str| {
+    let at = |section: NavSection, row: &str| {
         rows.iter()
             .position(|hit| hit.section == section && hit.row == row)
             .unwrap_or_else(|| panic!("{section:?} {row} is found by `mode`"))
     };
     let (model, mode) = (
-        at(Section::Defaults, "Model"),
-        at(Section::Permissions, "Mode"),
+        at(NavSection::Defaults, "Model"),
+        at(NavSection::Permissions, "Mode"),
     );
     assert!(
         model < mode,
@@ -174,7 +175,10 @@ pub(crate) fn search_finds_a_setting_and_opens_its_section(mut cx: HeadlessAppCo
     assert!(found(&mut cx, ("settings-found", rows.len() - 1)));
     assert!(!found(&mut cx, ("settings-found", rows.len())));
     assert!(
-        !found(&mut cx, ("settings-section", Section::Providers as usize)),
+        !found(
+            &mut cx,
+            ("settings-section", NavSection::Providers as usize)
+        ),
         "the section list gave way"
     );
 
@@ -193,7 +197,7 @@ pub(crate) fn search_finds_a_setting_and_opens_its_section(mut cx: HeadlessAppCo
     frame(&mut cx, handle);
     cx.update_window(handle.into(), |_, window, cx| {
         let settings = settings.read(cx);
-        assert_eq!(settings.section(), Section::Permissions, "its section");
+        assert_eq!(settings.section(), NavSection::Permissions, "its section");
         assert_eq!(settings.query(), "", "the field cleared");
         assert!(
             settings.search_focused(window, cx),
@@ -203,7 +207,10 @@ pub(crate) fn search_finds_a_setting_and_opens_its_section(mut cx: HeadlessAppCo
     })
     .unwrap();
     assert!(
-        found(&mut cx, ("settings-section", Section::Providers as usize)),
+        found(
+            &mut cx,
+            ("settings-section", NavSection::Providers as usize)
+        ),
         "the section list is back"
     );
 
@@ -249,7 +256,7 @@ pub(crate) fn search_finds_a_setting_and_opens_its_section(mut cx: HeadlessAppCo
     cx.update_window(handle.into(), |_, window, cx| {
         settings.update(cx, |settings, cx| settings.set_search("", window, cx));
         window.render_frame(cx);
-        window.click(("settings-section", Section::Appearance as usize), cx);
+        window.click(("settings-section", NavSection::Appearance as usize), cx);
         assert!(settings.read(cx).search_focused(window, cx));
     })
     .unwrap();
@@ -310,7 +317,7 @@ pub(crate) fn search_drawn(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     }
     let dir = tempfile::tempdir().unwrap();
     let (backend, _) = backend(&board_config(), dir.path());
-    let (handle, settings) = open_settings(&mut cx, backend, Show::section(Section::Appearance));
+    let (handle, settings) = open_settings(&mut cx, backend, Show::section(NavSection::Appearance));
     cx.update_window(handle.into(), |_, window, cx| {
         settings.update(cx, |settings, cx| settings.set_search("e", window, cx));
     })
@@ -335,14 +342,14 @@ pub(crate) fn search_landing(mut cx: HeadlessAppContext, out: &Path, dark: bool)
     }
     let dir = tempfile::tempdir().unwrap();
     let (backend, _) = with_registry(&whole_config(), dir.path());
-    let (handle, settings) = open_settings(&mut cx, backend, Show::section(Section::Appearance));
+    let (handle, settings) = open_settings(&mut cx, backend, Show::section(NavSection::Appearance));
     frame(&mut cx, handle);
     go_to(
         &mut cx,
         handle,
         &settings,
         "sound",
-        Section::Editor,
+        NavSection::Editor,
         "Sound",
     );
     save(
@@ -356,7 +363,7 @@ pub(crate) fn search_landing(mut cx: HeadlessAppContext, out: &Path, dark: bool)
         handle,
         &settings,
         "experiment",
-        Section::Logs,
+        NavSection::Logs,
         "Experiment ID",
     );
     save(

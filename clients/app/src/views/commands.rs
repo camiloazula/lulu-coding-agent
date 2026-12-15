@@ -12,12 +12,12 @@ use agent::AgentOp;
 use gpui_kit::{App, AppContext as _, Context, Entity, Focusable as _, KeyDownEvent, Window};
 
 use super::palette::{Palette, PaletteEvent};
-use super::{help, settings, SessionView, Which};
+use super::{help, settings, SessionView, TrayFact};
 use crate::catalog::Catalog;
-use crate::help::Section as HelpSection;
+use crate::help::HelpSection;
 use crate::keymap::{Act, Do};
-use crate::palette::{self as listing, SettingValues, Target};
-use crate::sections::{opens_settings, Section};
+use crate::palette::{self as listing, PaletteTarget, SettingValues};
+use crate::sections::{opens_settings, NavSection};
 
 /// How long the filter waits after a keystroke before it searches transcripts.
 const SEARCH_PAUSE: Duration = Duration::from_millis(150);
@@ -42,7 +42,7 @@ impl SessionView {
 
     /// The tray popover that is open, for a test.
     #[must_use]
-    pub fn open_popover_kind(&self) -> Option<Which> {
+    pub fn open_popover_kind(&self) -> Option<TrayFact> {
         self.composer.open_kind()
     }
 
@@ -252,14 +252,16 @@ impl SessionView {
             PaletteEvent::Run(row) => {
                 self.close_palette(window, cx);
                 match &row.target {
-                    Target::Command(builtin) => self.command(*builtin, "", window, cx),
+                    PaletteTarget::Command(builtin) => self.command(*builtin, "", window, cx),
                     // A skill takes what you say next: it goes into the
                     // composer, as `tab` puts it.
-                    Target::Skill(name) => self.put_command(&format!("/{name} "), window, cx),
-                    Target::Setting(show) => settings::open((**show).clone(), cx),
-                    Target::Session(id) => self.open_in_shell(id, window, cx),
-                    Target::View(view) => self.ask_shell(Act::View(*view), window, cx),
-                    Target::Act(act) => self.ask_shell(*act, window, cx),
+                    PaletteTarget::Skill(name) => {
+                        self.put_command(&format!("/{name} "), window, cx);
+                    }
+                    PaletteTarget::Setting(show) => settings::open((**show).clone(), cx),
+                    PaletteTarget::Session(id) => self.open_in_shell(id, window, cx),
+                    PaletteTarget::View(view) => self.ask_shell(Act::View(*view), window, cx),
+                    PaletteTarget::Act(act) => self.ask_shell(*act, window, cx),
                 }
             }
         }
@@ -334,8 +336,8 @@ impl SessionView {
     fn open_security(&mut self, cx: &mut Context<Self>) {
         settings::open(
             settings::Show {
-                section: Section::opened_by(Builtin::Security),
-                place: settings::SettingsTarget::Row(settings::Spot {
+                section: NavSection::opened_by(Builtin::Security),
+                place: settings::SettingsTarget::Row(settings::PageRow {
                     id: gpui::ElementId::from(agent::capability_rows::setting_id(
                         agent::capabilities_core::sandbox::CAPABILITY,
                         agent::capabilities_core::sandbox::SANDBOX,
@@ -372,7 +374,7 @@ impl SessionView {
         let open = |cx: &mut Context<Self>| {
             settings::open(
                 settings::Show {
-                    section: Section::opened_by(Builtin::Websearch),
+                    section: NavSection::opened_by(Builtin::Websearch),
                     place: settings::SettingsTarget::Top,
                 },
                 cx,
@@ -604,17 +606,17 @@ impl SessionView {
             | Builtin::Logger
             | Builtin::Telemetry => settings::open(
                 settings::Show {
-                    section: Section::opened_by(builtin),
+                    section: NavSection::opened_by(builtin),
                     place: settings::SettingsTarget::Top,
                 },
                 cx,
             ),
             // The tray's popovers: the same one a fact's press opens, from
             // the menu, the palette and the composer alike.
-            Builtin::Mode => self.open_popover(Which::Mode, window, cx),
-            Builtin::Model => self.open_popover(Which::Model, window, cx),
-            Builtin::Effort | Builtin::Thinking => self.open_popover(Which::Effort, window, cx),
-            Builtin::Profile => self.open_popover(Which::Profile, window, cx),
+            Builtin::Mode => self.open_popover(TrayFact::Mode, window, cx),
+            Builtin::Model => self.open_popover(TrayFact::Model, window, cx),
+            Builtin::Effort | Builtin::Thinking => self.open_popover(TrayFact::Effort, window, cx),
+            Builtin::Profile => self.open_popover(TrayFact::Profile, window, cx),
             // The meter's card, and the compaction.
             Builtin::Context => self.open_meter_card(window, cx),
             Builtin::Compact => self.compact_now(cx),
@@ -734,7 +736,7 @@ pub fn on_app_action(cx: &mut App) {
         Act::Command(Builtin::Keys) => help::open(HelpSection::Keys, cx),
         Act::About => help::open(HelpSection::About, cx),
         Act::Command(builtin) if opens_settings(builtin) => {
-            let section = Section::opened_by(builtin);
+            let section = NavSection::opened_by(builtin);
             settings::open(
                 settings::Show {
                     section,

@@ -160,7 +160,7 @@ pub fn project_name(config: &agent::Config, folder: &Path) -> String {
 
 /// A session the app has open: its agent's state.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Open {
+pub struct LiveSession {
     /// Which of the app's open sessions it is.
     pub slot: usize,
     /// The id it is saved under, once its first message is.
@@ -277,7 +277,7 @@ pub fn entries(
     workspace: &Path,
     git: &GitMap,
     saved: &[SessionRow],
-    open: &[Open],
+    open: &[LiveSession],
     front: Option<usize>,
 ) -> Vec<DirectoryEntry> {
     let is_open = |row: &SessionRow| {
@@ -769,7 +769,7 @@ pub fn archivable(entries: &[DirectoryEntry]) -> Vec<&DirectoryEntry> {
 
 /// How many sessions wait on you: what the dock badge counts.
 #[must_use]
-pub fn waiting(open: &[Open]) -> usize {
+pub fn waiting(open: &[LiveSession]) -> usize {
     open.iter()
         .filter(|open| open.state == SessionActivity::Waiting)
         .count()

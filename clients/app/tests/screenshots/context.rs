@@ -26,7 +26,7 @@ use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{px, size, AppContext as _, Entity, HeadlessAppContext, WindowHandle};
 use lulu_app::facts::Facts;
-use lulu_app::sections::Section;
+use lulu_app::sections::NavSection;
 use lulu_app::sessions::SessionRow;
 use lulu_app::settings::Saver;
 use lulu_app::views::settings::{self, kit, SettingsSheet, Show};
@@ -251,7 +251,7 @@ fn rig(cx: &mut HeadlessAppContext, setup: &Setup) -> (Rig, settings::Backend) {
 
 /// Open Settings on the Context page over `rig`'s window.
 fn open(cx: &mut HeadlessAppContext, backend: settings::Backend) -> Entity<SettingsSheet> {
-    cx.update(|cx| settings::open_with(backend, Show::section(Section::Context), cx))
+    cx.update(|cx| settings::open_with(backend, Show::section(NavSection::Context), cx))
         .expect("Settings opens on the window")
 }
 
@@ -321,7 +321,7 @@ fn finds(
             .read(cx)
             .found()
             .into_iter()
-            .filter(|hit| hit.section == Section::Context)
+            .filter(|hit| hit.section == NavSection::Context)
             .map(|hit| hit.row)
             .collect()
     });

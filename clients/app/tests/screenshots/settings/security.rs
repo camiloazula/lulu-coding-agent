@@ -19,7 +19,7 @@ pub(crate) fn security_boards(mut cx: HeadlessAppContext, out: &Path, dark: bool
     }
     let dir = tempfile::tempdir().unwrap();
     let (backend, _) = with_registry(&security_config(), dir.path());
-    let (handle, _settings) = open_settings(&mut cx, backend, Show::section(Section::Security));
+    let (handle, _settings) = open_settings(&mut cx, backend, Show::section(NavSection::Security));
     frame(&mut cx, handle);
     cx.update_window(handle.into(), |_, window, _| {
         assert!(window.try_find("security").is_some(), "the page is drawn");
@@ -65,7 +65,7 @@ pub(crate) fn security_sandbox_off_board(mut cx: HeadlessAppContext, out: &Path,
     }
     let dir = tempfile::tempdir().unwrap();
     let (backend, _) = with_registry(&security_sandbox_off_config(), dir.path());
-    let (handle, _settings) = open_settings(&mut cx, backend, Show::section(Section::Security));
+    let (handle, _settings) = open_settings(&mut cx, backend, Show::section(NavSection::Security));
     frame(&mut cx, handle);
     cx.update_window(handle.into(), |_, window, _| {
         assert!(window.try_find("security").is_some(), "the page is drawn");
@@ -94,7 +94,7 @@ pub(crate) fn security_dormant_checks(mut cx: HeadlessAppContext) {
     cx.update(lulu_app::keymap::bind);
     let dir = tempfile::tempdir().unwrap();
     let (backend, saver) = with_registry(&security_sandbox_off_config(), dir.path());
-    let (handle, _settings) = open_settings(&mut cx, backend, Show::section(Section::Security));
+    let (handle, _settings) = open_settings(&mut cx, backend, Show::section(NavSection::Security));
     frame(&mut cx, handle);
     let id = |key: &str| format!("set:{}/{key}", keys::CAPABILITY);
     let saved = |saver: &Arc<Saver>, key: &str| {
@@ -167,9 +167,9 @@ pub(crate) fn security_checks(mut cx: HeadlessAppContext) {
     cx.update(lulu_app::keymap::bind);
     let dir = tempfile::tempdir().unwrap();
     let (backend, saver) = with_registry(&security_config(), dir.path());
-    let (handle, settings) = open_settings(&mut cx, backend, Show::section(Section::Security));
+    let (handle, settings) = open_settings(&mut cx, backend, Show::section(NavSection::Security));
     frame(&mut cx, handle);
-    cx.update(|cx| assert_eq!(settings.read(cx).section(), Section::Security));
+    cx.update(|cx| assert_eq!(settings.read(cx).section(), NavSection::Security));
 
     // A switch is io's own setting, saved where the Capabilities page saves it.
     // Without a sandbox on this machine the page has no such switch.
@@ -244,7 +244,7 @@ pub(crate) fn security_checks(mut cx: HeadlessAppContext) {
         );
     }
 
-    open_section(&mut cx, handle, Section::Permissions);
+    open_section(&mut cx, handle, NavSection::Permissions);
     cx.update_window(handle.into(), |_, window, _| {
         assert!(window.try_find("permissions").is_some());
     })
@@ -258,13 +258,14 @@ pub(crate) fn io_points_to_security_and_its_button_goes_there(mut cx: HeadlessAp
     cx.update(lulu_app::keymap::bind);
     let dir = tempfile::tempdir().unwrap();
     let (backend, _saver) = with_registry(&security_config(), dir.path());
-    let (handle, settings) = open_settings(&mut cx, backend, Show::section(Section::Capabilities));
+    let (handle, settings) =
+        open_settings(&mut cx, backend, Show::section(NavSection::Capabilities));
     go_to(
         &mut cx,
         handle,
         &settings,
         "foreground seconds",
-        Section::Capabilities,
+        NavSection::Capabilities,
         "Foreground seconds",
     );
     frame(&mut cx, handle);
@@ -294,7 +295,7 @@ pub(crate) fn io_points_to_security_and_its_button_goes_there(mut cx: HeadlessAp
         cx.update_window(handle.into(), |_, window, cx| window.click(button, cx))
             .unwrap();
         frame(&mut cx, handle);
-        cx.update(|cx| assert_eq!(settings.read(cx).section(), Section::Security));
+        cx.update(|cx| assert_eq!(settings.read(cx).section(), NavSection::Security));
         cx.update_window(handle.into(), |_, window, _| {
             assert!(window.try_find("security").is_some(), "the page is drawn");
         })
@@ -343,15 +344,15 @@ pub(crate) fn commands_open_their_section(mut cx: HeadlessAppContext) {
     let windows = |cx: &mut HeadlessAppContext| cx.update(|cx| cx.windows().len());
     let before = windows(&mut cx);
     for (line, section) in [
-        ("/provider", Section::Providers),
-        ("/capabilities", Section::Capabilities),
-        ("/security", Section::Security),
-        ("/sandbox", Section::Security),
-        ("/mcp", Section::Mcp),
-        ("/websearch", Section::WebSearch),
-        ("/logger", Section::Logs),
-        ("/telemetry", Section::Logs),
-        ("/settings", Section::Logs),
+        ("/provider", NavSection::Providers),
+        ("/capabilities", NavSection::Capabilities),
+        ("/security", NavSection::Security),
+        ("/sandbox", NavSection::Security),
+        ("/mcp", NavSection::Mcp),
+        ("/websearch", NavSection::WebSearch),
+        ("/logger", NavSection::Logs),
+        ("/telemetry", NavSection::Logs),
+        ("/settings", NavSection::Logs),
     ] {
         cx.update_window(handle.into(), |_, window, cx| {
             workspace.update(cx, |ws, cx| ws.set_composer_text(line, window, cx));
@@ -387,7 +388,7 @@ pub(crate) fn commands_open_their_section(mut cx: HeadlessAppContext) {
     press(&mut cx, handle, "enter");
     cx.update(|cx| {
         let open = settings::current(cx).expect("the row opened it");
-        assert_eq!(open.read(cx).section(), Section::Appearance);
+        assert_eq!(open.read(cx).section(), NavSection::Appearance);
     });
     assert_eq!(windows(&mut cx), before, "no window of its own");
 }

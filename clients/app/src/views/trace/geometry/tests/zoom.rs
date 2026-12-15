@@ -112,7 +112,7 @@ fn only_what_meets_the_view_is_shown() {
     assert!(more.nodes.len() > shown.nodes.len());
     // Off the plane: nothing.
     let away = plane.shown(visible(Pan { x: 0., y: 100_000. }, view), 0.);
-    assert_eq!(away, Shown::default());
+    assert_eq!(away, VisibleNodes::default());
     let wide = plane.shown(visible(Pan { x: 5_000., y: 0. }, view), 0.);
     assert!(wide.frames.is_empty() && wide.nodes.is_empty());
 }

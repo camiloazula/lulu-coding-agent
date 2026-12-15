@@ -13,7 +13,7 @@ use gpui_kit::{
     Styled as _, Window,
 };
 
-use super::appearance::Which;
+use super::appearance::AdjustedColour;
 use super::kit::{self, ButtonPurpose, Tone};
 use super::SettingsSheet;
 use crate::authorization::{self, Authorization};
@@ -37,7 +37,7 @@ pub(super) const SOUND_DESCRIPTION: &str = "Off unless you turn it on.";
 
 /// What the Notifications row says about macOS, and the buttons it offers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Standing {
+pub(super) struct NotificationsStanding {
     pub words: &'static str,
     pub tone: Tone,
     pub buttons: &'static [Button],
@@ -70,7 +70,7 @@ impl Button {
 
 /// The row under the Notifications switch: Lulu's own switch decides first,
 /// since with it off the app does not ask macOS and has nothing to say of it.
-pub(super) fn standing(notifications: bool, authorization: Authorization) -> Standing {
+pub(super) fn standing(notifications: bool, authorization: Authorization) -> NotificationsStanding {
     let (words, tone, buttons): (_, _, &[Button]) = if notifications {
         match authorization {
             Authorization::NoBundle => (
@@ -94,7 +94,7 @@ pub(super) fn standing(notifications: bool, authorization: Authorization) -> Sta
     } else {
         ("Lulu's notifications are off.", Tone::Hint, &[])
     };
-    Standing {
+    NotificationsStanding {
         words,
         tone,
         buttons,
@@ -150,9 +150,9 @@ impl SettingsSheet {
                 });
                 self.written(None, cx);
             }
-            "accent" => self.save_colour(Which::Accent, text, window, cx),
-            "background" => self.save_colour(Which::Background, text, window, cx),
-            "foreground" => self.save_colour(Which::Foreground, text, window, cx),
+            "accent" => self.save_colour(AdjustedColour::Accent, text, window, cx),
+            "background" => self.save_colour(AdjustedColour::Background, text, window, cx),
+            "foreground" => self.save_colour(AdjustedColour::Foreground, text, window, cx),
             _ => {}
         }
     }
@@ -255,7 +255,7 @@ impl SettingsSheet {
         kit::page(
             &self.scroll,
             "editor",
-            crate::sections::Section::Editor.name(),
+            crate::sections::NavSection::Editor.name(),
             body,
             t,
         )
@@ -455,7 +455,7 @@ impl SettingsSheet {
         kit::page(
             &self.scroll,
             "logs",
-            crate::sections::Section::Logs.name(),
+            crate::sections::NavSection::Logs.name(),
             body,
             t,
         )

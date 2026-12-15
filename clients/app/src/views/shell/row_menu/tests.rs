@@ -2,8 +2,8 @@
 
 use super::*;
 
-fn target(id: Option<&str>, key: Option<u64>) -> Target {
-    Target {
+fn target(id: Option<&str>, key: Option<u64>) -> MenuTarget {
+    MenuTarget {
         folder: None,
         workspace: false,
         strip: false,
@@ -195,7 +195,7 @@ fn the_menu_is_as_tall_as_its_items_and_one_separator() {
     view.view = true;
     assert!((menu_height(&view, TextSize::DEFAULT) - (10. + 3. * 28. + 11.)).abs() < f32::EPSILON);
 }
-fn selected(ids: &[&str], open: usize) -> Target {
+fn selected(ids: &[&str], open: usize) -> MenuTarget {
     let mut picked = target(Some(ids[0]), None);
     picked.selection = Some(Picked {
         ids: ids.iter().map(ToString::to_string).collect(),

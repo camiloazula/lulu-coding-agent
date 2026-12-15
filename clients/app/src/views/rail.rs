@@ -229,13 +229,13 @@ impl Seen {
 /// how far into it. A turn gone to by the rail stays the current one until
 /// this moves.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Spot {
+pub enum ReadingSpot {
     List(usize, f32),
 }
 
 /// What a view says again once it is laid out, for the rail's check:
-/// [`Seen`] and [`Spot`] as the frame placed them.
-pub type Recheck = Box<dyn FnOnce(&App) -> (Option<Seen>, Spot)>;
+/// [`Seen`] and [`ReadingSpot`] as the frame placed them.
+pub type Recheck = Box<dyn FnOnce(&App) -> (Option<Seen>, ReadingSpot)>;
 
 /// Where the dots are in the content, `area` (from its top left).
 #[derive(Debug, Clone, PartialEq)]
@@ -515,7 +515,7 @@ pub fn caption_hold(y: f32, high: f32, area: Viewport, m: &RailMetrics) -> Capti
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct RailAim {
     turn: usize,
-    at: Option<Spot>,
+    at: Option<ReadingSpot>,
 }
 
 /// The rail as last drawn: what a pointer on it is read against.
@@ -638,7 +638,7 @@ impl RailState {
     /// The turn the rail marks as current: the one it went to, while the
     /// view has not moved since and the turn is on screen; else the one at
     /// the middle. Where the view is now is `spot`.
-    fn current(&self, seen: &Seen, spot: Spot) -> usize {
+    fn current(&self, seen: &Seen, spot: ReadingSpot) -> usize {
         match self.aim.get() {
             Some(aim) if aim.at.is_some_and(|at| at != spot) => {
                 self.aim.set(None);
@@ -840,7 +840,7 @@ impl SessionView {
 pub(super) fn render(
     ws: &mut SessionView,
     seen: Option<Seen>,
-    spot: Spot,
+    spot: ReadingSpot,
     recheck: Option<Recheck>,
     cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
@@ -937,7 +937,12 @@ pub(super) fn render(
 /// what the view shows against what the rail was drawn from: a change of
 /// either draws the rail once more. A turn the rail just went to takes the
 /// place the view came to as its own (`spot`, or what `recheck` says).
-fn measure(ws: &SessionView, drawn: Seen, spot: Spot, recheck: Option<Recheck>) -> AnyElement {
+fn measure(
+    ws: &SessionView,
+    drawn: Seen,
+    spot: ReadingSpot,
+    recheck: Option<Recheck>,
+) -> AnyElement {
     let (area, aim) = (ws.rail.area.clone(), ws.rail.aim.clone());
     canvas(
         move |bounds, window, cx| {

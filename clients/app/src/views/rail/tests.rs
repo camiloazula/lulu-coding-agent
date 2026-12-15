@@ -434,7 +434,7 @@ fn a_turn_gone_to_stays_current_until_the_view_moves() {
         current: 5,
         on_screen: 2..7,
     };
-    let here = Spot::List(10, 0.);
+    let here = ReadingSpot::List(10, 0.);
     assert_eq!(state.current(&seen, here), 5);
     state.aim.set(Some(RailAim { turn: 3, at: None }));
     assert_eq!(state.current(&seen, here), 3, "on its way");
@@ -448,7 +448,11 @@ fn a_turn_gone_to_stays_current_until_the_view_moves() {
         on_screen: 4..7,
     };
     assert_eq!(state.current(&off, here), 5, "no longer on screen");
-    assert_eq!(state.current(&seen, Spot::List(11, 0.)), 5, "it moved");
+    assert_eq!(
+        state.current(&seen, ReadingSpot::List(11, 0.)),
+        5,
+        "it moved"
+    );
     assert_eq!(state.aim.get(), None);
     assert_eq!(state.current(&seen, here), 5);
 }

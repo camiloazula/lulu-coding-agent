@@ -108,7 +108,7 @@ fn a_layer_that_has_faded_out_is_not_drawn() {
     assert!(put(
         "x",
         SOMA,
-        Paint::Orange,
+        LayerPaint::Orange,
         [0., 0.],
         Move {
             o: 0.004,
@@ -120,7 +120,7 @@ fn a_layer_that_has_faded_out_is_not_drawn() {
     assert!(put(
         "x",
         SOMA,
-        Paint::Orange,
+        LayerPaint::Orange,
         [0., 0.],
         Move {
             o: 0.5,

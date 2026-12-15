@@ -17,7 +17,7 @@ use gpui_kit::{
 };
 use lulu_app::facts::Facts;
 use lulu_app::keymap::{Act, Do};
-use lulu_app::views::{Link, SessionView, Which};
+use lulu_app::views::{Link, SessionView, TrayFact};
 
 #[path = "commands/clear.rs"]
 mod clear;

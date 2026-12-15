@@ -31,7 +31,7 @@ use gpui_kit::{
 
 use super::archiving::{delete_body, deleted_words};
 use super::closing::{in_use_stay, sessions, Ask, Closing};
-use super::row_menu::{Chip, Item, RowMenu, Step, Target, SWITCH_AFTER_FIRST};
+use super::row_menu::{Chip, Item, MenuTarget, RowMenu, Step, SWITCH_AFTER_FIRST};
 use super::selecting::{Pickable, Picked, Selection};
 use super::trees::{self, Departure, Removal};
 use super::{Shell, Sidebar};
@@ -362,8 +362,8 @@ impl Shell {
 
     /// The row `entry`, listed under the workspace at `group`, as a menu's
     /// target.
-    fn target_of(&self, group: usize, entry: &DirectoryEntry) -> Target {
-        Target {
+    fn target_of(&self, group: usize, entry: &DirectoryEntry) -> MenuTarget {
+        MenuTarget {
             folder: self.folder_at(group),
             workspace: false,
             strip: false,
@@ -396,7 +396,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let target = Target {
+        let target = MenuTarget {
             folder: None,
             workspace: false,
             strip: false,
@@ -422,7 +422,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mut target = Target {
+        let mut target = MenuTarget {
             folder: self.folder_at(row.group),
             workspace: false,
             strip: false,
@@ -469,7 +469,7 @@ impl Shell {
             return;
         };
         let why_not = (!self.still_empty(key, cx)).then_some(SWITCH_AFTER_FIRST);
-        let target = Target {
+        let target = MenuTarget {
             folder: Some(found.key.clone()),
             workspace: false,
             strip: false,
@@ -498,7 +498,7 @@ impl Shell {
         let Some(found) = self.lists.groups.get(group) else {
             return;
         };
-        let target = Target {
+        let target = MenuTarget {
             folder: Some(found.key.clone()),
             workspace: true,
             strip: false,
@@ -541,7 +541,7 @@ impl Shell {
     /// unless a pointer says where.
     fn show_menu(
         &mut self,
-        target: Target,
+        target: MenuTarget,
         key: String,
         pointer: Option<Point<Pixels>>,
         window: &mut Window,

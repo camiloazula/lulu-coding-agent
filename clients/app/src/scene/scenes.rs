@@ -8,7 +8,7 @@ use std::f32::consts::TAU;
 use super::motion::{
     bump, c01, cos_d, k, kb, kf, ki, kl, ko, lerp, seg, sin_d, ss, wave, wave1, Ease,
 };
-use super::rig::{put, rig, Body, Limb, Move, Paint, Reach, RigLayer, Rigged, Whole};
+use super::rig::{put, rig, Body, LayerPaint, Limb, Move, Reach, RigLayer, Rigged, Whole};
 use super::shape::{Seg, Shape};
 use super::{Scene, Tool};
 
@@ -66,7 +66,12 @@ pub(super) fn draw(scene: Scene, p: f32) -> Vec<RigLayer> {
 }
 
 /// A prop with no pivot, moved by `by`.
-fn prop(name: &'static str, shapes: &'static [Shape], paint: Paint, by: Move) -> Option<RigLayer> {
+fn prop(
+    name: &'static str,
+    shapes: &'static [Shape],
+    paint: LayerPaint,
+    by: Move,
+) -> Option<RigLayer> {
     put(name, shapes, paint, [0., 0.], by, None)
 }
 
@@ -138,9 +143,9 @@ fn reading(p: f32) -> Vec<RigLayer> {
         .with(UL, Reach::Turn(2. * wave(p, 2., 0.) + 7. * f))
         .with(UR, Reach::Turn(-2. * wave(p, 2., 0.) - 7. * f)),
     );
-    out.extend(prop("page:l", &BOOK_LEFT, Paint::Text, Move::REST));
-    out.extend(prop("page:r", &BOOK_RIGHT, Paint::Text, Move::REST));
-    out.extend(prop("rules", &RULES, Paint::Ground, Move::REST));
+    out.extend(prop("page:l", &BOOK_LEFT, LayerPaint::Text, Move::REST));
+    out.extend(prop("page:r", &BOOK_RIGHT, LayerPaint::Text, Move::REST));
+    out.extend(prop("rules", &RULES, LayerPaint::Ground, Move::REST));
     // The page that turns: the right one stands up about the spine, then the
     // left one lays down and fades.
     let up_r = ss(seg(p, 0.78, 0.87));
@@ -148,7 +153,7 @@ fn reading(p: f32) -> Vec<RigLayer> {
     out.extend(put(
         "flip:r",
         &BOOK_RIGHT,
-        Paint::Muted,
+        LayerPaint::Muted,
         [270., 404.],
         Move {
             sx: (1. - up_r).max(0.02),
@@ -161,7 +166,7 @@ fn reading(p: f32) -> Vec<RigLayer> {
     out.extend(put(
         "flip:l",
         &BOOK_LEFT,
-        Paint::Muted,
+        LayerPaint::Muted,
         [270., 404.],
         Move {
             sx: up_l.max(0.02),
@@ -248,19 +253,19 @@ fn thinking(p: f32) -> Vec<RigLayer> {
     out.extend(prop(
         "dot:1",
         &DOT_SMALL,
-        Paint::Muted,
+        LayerPaint::Muted,
         grow(444., 78., s1, shown(s1)),
     ));
     out.extend(prop(
         "dot:2",
         &DOT_BIG,
-        Paint::Muted,
+        LayerPaint::Muted,
         grow(478., 52., s2, shown(s2)),
     ));
     out.extend(prop(
         "bulb",
         &BULB,
-        Paint::Text,
+        LayerPaint::Text,
         grow(540., 10., s3, shown(s3)),
     ));
     let twinkle = kf(
@@ -279,7 +284,7 @@ fn thinking(p: f32) -> Vec<RigLayer> {
     out.extend(prop(
         "rays",
         &RAYS,
-        Paint::Orange,
+        LayerPaint::Orange,
         grow(540., 10., s3, twinkle),
     ));
     out
@@ -360,13 +365,13 @@ fn writing(p: f32) -> Vec<RigLayer> {
         .with(UL, Reach::Turn(2. * w + 6. * done))
         .with(UR, Reach::Turn(-2. * w - 6. * done)),
     );
-    out.extend(prop("pad", &PAD, Paint::Muted, Move::REST));
+    out.extend(prop("pad", &PAD, LayerPaint::Muted, Move::REST));
     for (n, &(a, b)) in lines.iter().enumerate() {
         let u = seg(p, a, b);
         out.extend(put(
             INK_NAMES[n],
             &INK[n],
-            Paint::Ground,
+            LayerPaint::Ground,
             [166., 299. + 32. * n as f32],
             Move {
                 sx: u,
@@ -380,7 +385,7 @@ fn writing(p: f32) -> Vec<RigLayer> {
     out.extend(prop(
         "pencil",
         &PENCIL,
-        Paint::Text,
+        LayerPaint::Text,
         Move {
             x: tip[0],
             y: tip[1],
@@ -554,7 +559,7 @@ fn calling(p: f32, tool: Tool) -> Vec<RigLayer> {
         prop(
             name,
             shapes,
-            Paint::Muted,
+            LayerPaint::Muted,
             Move {
                 x: x0 + dx * u,
                 y: 318. - 440. * u * (1. - u) + 42. * u,
@@ -595,7 +600,7 @@ fn calling(p: f32, tool: Tool) -> Vec<RigLayer> {
     out.extend(prop(
         tool.name(),
         tool_shapes(tool),
-        Paint::Text,
+        LayerPaint::Text,
         Move {
             x: grip[0],
             y: grip[1],
@@ -615,7 +620,7 @@ fn calling(p: f32, tool: Tool) -> Vec<RigLayer> {
     out.extend(put(
         "box",
         &TOOLBOX,
-        Paint::Muted,
+        LayerPaint::Muted,
         [270., 412.],
         rattle,
         None,
@@ -623,7 +628,7 @@ fn calling(p: f32, tool: Tool) -> Vec<RigLayer> {
     out.extend(put(
         "box:cut",
         &TOOLBOX_CUT,
-        Paint::Ground,
+        LayerPaint::Ground,
         [270., 412.],
         rattle,
         None,
@@ -642,7 +647,7 @@ fn calling(p: f32, tool: Tool) -> Vec<RigLayer> {
     out.extend(prop(
         "star",
         STAR_SHAPE,
-        Paint::Orange,
+        LayerPaint::Orange,
         Move {
             x: 566.,
             y: -44.,
@@ -757,17 +762,17 @@ fn running(p: f32) -> Vec<RigLayer> {
     out.extend(prop(
         "peg",
         &PEG,
-        Paint::Text,
+        LayerPaint::Text,
         Move {
             y: sink,
             ..Move::REST
         },
     ));
-    out.extend(prop("block", &BLOCK, Paint::Muted, Move::REST));
+    out.extend(prop("block", &BLOCK, LayerPaint::Muted, Move::REST));
     out.extend(prop(
         "hammer",
         &HAMMER,
-        Paint::Text,
+        LayerPaint::Text,
         Move {
             x: gx,
             y: gy,
@@ -788,7 +793,7 @@ fn running(p: f32) -> Vec<RigLayer> {
         out.extend(prop(
             SPARK_NAMES[i],
             STAR_SHAPE,
-            Paint::Orange,
+            LayerPaint::Orange,
             Move {
                 x: 548. + cos_d(dir) * d,
                 y: 300. + sink + sin_d(dir) * d,
@@ -904,7 +909,7 @@ fn compacting(p: f32) -> Vec<RigLayer> {
     out.extend(put(
         "carton",
         &CARTON,
-        Paint::Text,
+        LayerPaint::Text,
         [270., 412.],
         carton,
         None,
@@ -912,7 +917,7 @@ fn compacting(p: f32) -> Vec<RigLayer> {
     out.extend(put(
         "carton:tape",
         &TAPE,
-        Paint::Ground,
+        LayerPaint::Ground,
         [270., 412.],
         carton,
         None,
@@ -933,13 +938,13 @@ fn compacting(p: f32) -> Vec<RigLayer> {
     out.extend(prop(
         "puff:l",
         &PUFF_LEFT,
-        Paint::Muted,
+        LayerPaint::Muted,
         puff(138. - 70. * Ease::O.at(v)),
     ));
     out.extend(prop(
         "puff:r",
         &PUFF_RIGHT,
-        Paint::Muted,
+        LayerPaint::Muted,
         puff(402. + 70. * Ease::O.at(v)),
     ));
     out
@@ -985,7 +990,7 @@ fn hook(p: f32) -> Vec<RigLayer> {
     out.extend(prop(
         "rod",
         &ROD,
-        Paint::Text,
+        LayerPaint::Text,
         Move {
             x: grip[0],
             y: grip[1],
@@ -1001,8 +1006,8 @@ fn hook(p: f32) -> Vec<RigLayer> {
         r: 2.5 * wave(p, 1., 0.2),
         ..Move::REST
     };
-    out.extend(prop("line", &LINE, Paint::Muted, sway));
-    out.extend(prop("bobber", &BOBBER, Paint::Text, sway));
+    out.extend(prop("line", &LINE, LayerPaint::Muted, sway));
+    out.extend(prop("bobber", &BOBBER, LayerPaint::Text, sway));
     out.extend(rigged.disc("hand:r", R));
     out
 }

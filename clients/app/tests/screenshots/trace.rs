@@ -15,7 +15,7 @@ use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{px, Entity, HeadlessAppContext, WindowHandle};
 use lulu_app::views::trace::geometry::Zoom;
-use lulu_app::views::trace::Target;
+use lulu_app::views::trace::CaptionTarget;
 use lulu_app::views::{SessionView, StepKey, View};
 use serde_json::json;
 

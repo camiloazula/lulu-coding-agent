@@ -96,7 +96,7 @@ Part of [the app design](../app.md).
   steps), between your message and the answer. A click opens the work in
   place: the row turns `▾` and the work's own rows, the ones the turn
   showed while it ran, stand under it behind a 1 px `line` rule 6 px from the column's edge
-  (`Row::inside`; the rule runs through the space above each row so it is one
+  (`PlanRow::inside`; the rule runs through the space above each row so it is one
   line), the answer under them; another click shuts it. It is
   `Opened.turns`, "work open", so a search hit in the turn opens the work
   (`reveal_turn`). Work of fewer rows is left as it is, and a turn with no
@@ -217,7 +217,7 @@ Part of [the app design](../app.md).
   tables are drawn inside the Markdown library and cannot follow.
 - **The bubble.** Your message is a bubble at the column's right edge
   (`turn::user_bubble`): as wide as its words and no wider than 78% of the
-  column's content (`Paint::measure`, the width the rows have between the
+  column's content (`RowPaint::measure`, the width the rows have between the
   column's side and the gutter), on `surface`, 12 px round, 14 px across and
   8 px down inside, no accent bar: the side and the ground say whose words
   they are, and the right edge is an index of the turns. The `@path`s in it

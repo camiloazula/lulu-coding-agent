@@ -4,7 +4,7 @@
 use super::super::hex;
 use super::*;
 
-/// A preset's palette in the order of [`Palette`]'s fields, as `#rrggbb`.
+/// A preset's palette in the order of [`ModeColours`]'s fields, as `#rrggbb`.
 fn nineteen(t: &Tokens) -> [String; 19] {
     [
         t.bg,

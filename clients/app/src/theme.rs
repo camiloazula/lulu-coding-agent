@@ -166,7 +166,7 @@ impl fmt::Display for Hex {
 /// gives it `err`'s value). The rest of a set, its tints, follows from these
 /// by one rule ([`Tokens::made`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Palette {
+pub struct ModeColours {
     pub bg: Hex,
     pub sunk: Hex,
     pub surface: Hex,
@@ -364,7 +364,7 @@ impl Tokens {
     /// 6%, `accent_soft` the accent at 16% or 12%, the diff and sign tints
     /// `ok` and `err` at 12% and 32% or 10% and 28%, the scrim black 35% or
     /// 20% and the shadow black 45% or 18%.
-    pub fn made(dark: bool, palette: &Palette) -> Self {
+    pub fn made(dark: bool, palette: &ModeColours) -> Self {
         let pick = |in_dark: f32, in_light: f32| if dark { in_dark } else { in_light };
         let ink: Hsla = Hex::new(if dark { 0xff_ffff } else { 0 }).colour();
         let black: Hsla = Hex::new(0).colour();
@@ -1158,7 +1158,7 @@ impl Global for AppearanceLook {}
 
 /// A colour of a look as the page shows it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Shown {
+pub struct ShownColour {
     /// The colour in force.
     pub colour: Hex,
     /// Whether a colour the person gave was stepped to read, so the colour in
@@ -1170,11 +1170,11 @@ pub struct Shown {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DrawnColours {
     /// The accent.
-    pub accent: Shown,
+    pub accent: ShownColour,
     /// The background; used as given, never stepped.
-    pub background: Shown,
+    pub background: ShownColour,
     /// The foreground, which is the set's `text`.
-    pub foreground: Shown,
+    pub foreground: ShownColour,
 }
 
 impl AppearanceLook {
@@ -1259,7 +1259,7 @@ impl AppearanceLook {
     }
 
     /// `change` made to the adjustments of one mode.
-    fn adjust(mut self, dark: bool, change: impl FnOnce(&mut Adjust, &Palette)) -> Self {
+    fn adjust(mut self, dark: bool, change: impl FnOnce(&mut Adjust, &ModeColours)) -> Self {
         let own = presets::palette(self.preset, dark);
         let adjust = if dark {
             &mut self.dark
@@ -1308,7 +1308,7 @@ impl AppearanceLook {
     }
 
     /// The palette this look draws in one mode.
-    fn palette(&self, dark: bool) -> Palette {
+    fn palette(&self, dark: bool) -> ModeColours {
         derive::adjusted(
             &presets::palette(self.preset, dark),
             self.adjustment(dark),
@@ -1333,7 +1333,7 @@ impl AppearanceLook {
     pub fn drawn(&self, dark: bool) -> DrawnColours {
         let palette = self.palette(dark);
         let adjust = self.adjustment(dark);
-        let shown = |given: Option<Hex>, drawn: Hex| Shown {
+        let shown = |given: Option<Hex>, drawn: Hex| ShownColour {
             colour: drawn,
             stepped: given.is_some_and(|given| given != drawn),
         };

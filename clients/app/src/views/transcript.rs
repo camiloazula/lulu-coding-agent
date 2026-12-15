@@ -49,7 +49,7 @@ pub(in crate::views) use self::diff::{
     language_of, render as render_diff, DiffBlock, DiffRow, Marks,
 };
 use self::frame::TranscriptFrame;
-use self::plan::{Opened, Row, RowId};
+use self::plan::{Opened, PlanRow, RowId};
 use self::prose::Linked;
 use self::scroller::Scroller;
 pub use self::scroller::ScrollerState;
@@ -69,7 +69,7 @@ pub struct TranscriptState {
     /// measured until it is told otherwise.
     measured: Option<(TextSize, SharedString)>,
     frame: Rc<TranscriptFrame>,
-    rows: Rc<Vec<Row>>,
+    rows: Rc<Vec<PlanRow>>,
     opened: Rc<Opened>,
     edits: Rc<RefCell<Edits>>,
     /// Each answer's text with its file spans made links, by turn and block,
@@ -259,9 +259,9 @@ impl TranscriptState {
 
     /// Which turn holds the middle of what the list shows, and which turns
     /// it shows (`rail::Seen`), read from where the reader is and the heights
-    /// the list measured; with what says where the reader is (`rail::Spot`).
+    /// the list measured; with what says where the reader is (`rail::ReadingSpot`).
     /// What the turn rail marks in the conversation.
-    pub(in crate::views) fn rail_seen(&self, cx: &App) -> (Option<rail::Seen>, rail::Spot) {
+    pub(in crate::views) fn rail_seen(&self, cx: &App) -> (Option<rail::Seen>, rail::ReadingSpot) {
         seen_in(self.list.read(cx), &self.rows)
     }
 
@@ -413,7 +413,7 @@ const IN_VIEW_MOST: usize = 400;
 
 /// What the list shows of `rows`, for the turn rail: the turn at its middle,
 /// the turns in view, and where the reader is.
-fn seen_in(list: &ScrollerState, rows: &[Row]) -> (Option<rail::Seen>, rail::Spot) {
+fn seen_in(list: &ScrollerState, rows: &[PlanRow]) -> (Option<rail::Seen>, rail::ReadingSpot) {
     let (spans, top, bottom) = list.in_view(IN_VIEW_MOST);
     let turns = spans.into_iter().filter_map(|(at, from, to)| {
         rows.get(at)
@@ -423,7 +423,7 @@ fn seen_in(list: &ScrollerState, rows: &[Row]) -> (Option<rail::Seen>, rail::Spo
     let (row, into) = list.spot();
     (
         rail::Seen::of(turns, top, bottom),
-        rail::Spot::List(row, into),
+        rail::ReadingSpot::List(row, into),
     )
 }
 
@@ -437,7 +437,7 @@ pub(super) fn keep_current(ws: &mut SessionView, cx: &mut Context<SessionView>) 
 
 /// What a row needs to be drawn, taken once per frame.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) struct Paint {
+pub(super) struct RowPaint {
     t: Tokens,
     mono: SharedString,
     sans: SharedString,
@@ -474,7 +474,7 @@ pub(super) struct Paint {
     copied: Option<SharedString>,
 }
 
-impl Paint {
+impl RowPaint {
     /// A click handler that changes what is open and draws again. The rows
     /// in view stay where they are, the clicked one with them: a reader at
     /// the end is held there rather than taken to the new end, and the rows
@@ -570,7 +570,7 @@ pub(super) fn render(
     ws.transcript.measured_at(t.size, theme::sans(cx), cx);
     let mono = theme::mono(cx);
     let running = ws.conversation.running_calls().into_iter().collect();
-    let paint = Paint {
+    let paint = RowPaint {
         t,
         mono: mono.clone(),
         sans: theme::sans(cx),
@@ -605,7 +605,7 @@ pub(super) fn render(
     let scroller = Scroller::new("transcript-list", list, &t, move |ix, _, cx| {
         row_view(&paint, ix, &rows[ix], cx)
     })
-    // The rows carry their own spacing (`plan::Row::gap`); at the right they
+    // The rows carry their own spacing (`plan::PlanRow::gap`); at the right they
     // keep the turn rail's gutter, in every session, so a second turn
     // re-flows nothing.
     .sides(side, right)
@@ -643,7 +643,7 @@ pub(super) fn live_area(ws: &SessionView, cx: &mut Context<SessionView>) -> Opti
 
 /// One row of the list, with the space above it.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn row_view(p: &Paint, ix: usize, row: &Row, cx: &mut App) -> AnyElement {
+fn row_view(p: &RowPaint, ix: usize, row: &PlanRow, cx: &mut App) -> AnyElement {
     let element = match row.place {
         RowId::Notice(at) => prose::notice(
             Glyph::Notice,
@@ -694,7 +694,7 @@ const WORK_RULE_AT: f32 = 6.;
 const WORK_INDENT: f32 = 16.;
 
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn block_view(p: &Paint, ix: usize, turn: usize, at: usize, cx: &mut App) -> AnyElement {
+fn block_view(p: &RowPaint, ix: usize, turn: usize, at: usize, cx: &mut App) -> AnyElement {
     let block = &*p.frame.turns[turn].blocks[at].block;
     match block {
         Block::UserBar { text, verb_len } => {

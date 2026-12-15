@@ -11,7 +11,7 @@ use super::super::{settings, SessionView, Tab, View};
 use super::lists::SessionLists;
 use super::starting::Carry;
 use super::Shell;
-use crate::directory::{Open, SessionActivity};
+use crate::directory::{LiveSession, SessionActivity};
 use crate::sessions::Tree;
 
 /// What of a session the shell watches, to see it change.
@@ -88,7 +88,7 @@ pub(super) struct Resume {
 /// before it is there starts nothing (two agents on one id would save under it
 /// both, and the store keeps the last save).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(super) enum Starting {
+pub(super) enum StartingAgent {
     /// A saved session, by id.
     Saved(String),
     /// A new session in the workspace of this folder (resolved), as it was
@@ -107,11 +107,11 @@ pub struct OpenSessions {
     pub(super) open: Vec<OpenSession>,
     front: usize,
     next_key: u64,
-    /// Agents on their way (see [`Starting`]).
-    starting: HashSet<Starting>,
+    /// Agents on their way (see [`StartingAgent`]).
+    starting: HashSet<StartingAgent>,
     /// What a session on its way takes from the empty session it replaces
     /// (see [`super::welcome`]).
-    carries: HashMap<Starting, Carry>,
+    carries: HashMap<StartingAgent, Carry>,
     /// How many times each workspace (by its folder, resolved) was closed.
     closed: HashMap<PathBuf, u64>,
     /// Worktrees (workspace, name) whose sessions closed with nothing saved,
@@ -188,13 +188,13 @@ impl OpenSessions {
     }
 
     /// The state of every open session, for the badge and the sidebar.
-    pub(super) fn opens(&self, lists: &SessionLists, cx: &App) -> Vec<Open> {
+    pub(super) fn opens(&self, lists: &SessionLists, cx: &App) -> Vec<LiveSession> {
         self.open
             .iter()
             .enumerate()
             .map(|(slot, open)| {
                 let ws = open.ws.read(cx);
-                Open {
+                LiveSession {
                     slot,
                     id: ws.current.clone(),
                     title: self.title_of(slot, lists, cx),
@@ -226,7 +226,7 @@ impl OpenSessions {
     }
 
     /// The open sessions in the workspace at `at`.
-    pub(super) fn opens_in(&self, opens: &[Open], at: usize) -> Vec<Open> {
+    pub(super) fn opens_in(&self, opens: &[LiveSession], at: usize) -> Vec<LiveSession> {
         opens
             .iter()
             .filter(|open| {
@@ -252,28 +252,28 @@ impl OpenSessions {
     // -- agents on their way ----------------------------------------------
 
     /// Whether an agent for `marker` is on its way.
-    pub(super) fn is_starting(&self, marker: &Starting) -> bool {
+    pub(super) fn is_starting(&self, marker: &StartingAgent) -> bool {
         self.starting.contains(marker)
     }
 
     /// An agent for `marker` is on its way; whether it was not already.
-    pub(super) fn begin_start(&mut self, marker: Starting) -> bool {
+    pub(super) fn begin_start(&mut self, marker: StartingAgent) -> bool {
         self.starting.insert(marker)
     }
 
     /// The agent for `marker` is there, or will not be.
-    pub(super) fn end_start(&mut self, marker: &Starting) {
+    pub(super) fn end_start(&mut self, marker: &StartingAgent) {
         self.starting.remove(marker);
     }
 
     /// The session on its way for `marker` takes `carry` from the empty
     /// session it replaces, unless it has one already.
-    pub(super) fn carry(&mut self, marker: Starting, carry: Carry) {
+    pub(super) fn carry(&mut self, marker: StartingAgent, carry: Carry) {
         self.carries.entry(marker).or_insert(carry);
     }
 
     /// What the session on its way for `marker` takes, once.
-    pub(super) fn take_carry(&mut self, marker: &Starting) -> Option<Carry> {
+    pub(super) fn take_carry(&mut self, marker: &StartingAgent) -> Option<Carry> {
         self.carries.remove(marker)
     }
 
@@ -497,7 +497,7 @@ impl Shell {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use super::{OpenSessions, Starting};
+    use super::{OpenSessions, StartingAgent};
 
     #[test]
     fn the_open_sessions_count_keys_starts_and_closes() {
@@ -506,7 +506,7 @@ mod tests {
         assert!(sessions.front().is_none() && sessions.in_front().is_none());
         assert_eq!((sessions.next_key(), sessions.next_key()), (1, 2));
 
-        let marker = Starting::Saved("s1".to_string());
+        let marker = StartingAgent::Saved("s1".to_string());
         assert!(sessions.begin_start(marker.clone()));
         assert!(!sessions.begin_start(marker.clone()), "on its way already");
         assert!(sessions.is_starting(&marker));

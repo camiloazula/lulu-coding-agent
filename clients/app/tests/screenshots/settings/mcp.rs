@@ -12,7 +12,7 @@ pub(crate) fn an_http_servers_bearer_token_is_masked_and_saved(mut cx: HeadlessA
     let id = saver.with_docs(|cfg, global, writer| {
         mcp_config::add_server(cfg, global, writer, mcp_config::HTTP)
     });
-    let (handle, settings) = open_settings(&mut cx, backend, Show::section(Section::Mcp));
+    let (handle, settings) = open_settings(&mut cx, backend, Show::section(NavSection::Mcp));
     frame(&mut cx, handle);
     cx.update_window(handle.into(), |_, window, cx| {
         window.click(("mcp-server", 0usize), cx);
@@ -133,7 +133,7 @@ pub(crate) fn a_failed_server_is_marked_and_its_form_shows_and_tests_it(
     });
 
     let raw_said = format!("bearer token env `{VARIABLE}` is not set");
-    let (handle, _settings) = open_settings(&mut cx, backend, Show::section(Section::Mcp));
+    let (handle, _settings) = open_settings(&mut cx, backend, Show::section(NavSection::Mcp));
     frame(&mut cx, handle);
     cx.update_window(handle.into(), |_, window, _| {
         assert!(

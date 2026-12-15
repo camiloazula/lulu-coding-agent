@@ -111,14 +111,14 @@ impl std::fmt::Debug for Started {
 /// What the agents of one folder share: its MCP capability and its plugins
 /// capability, which hands the MCP one the plugins' servers.
 #[derive(Clone)]
-struct Shared {
+struct FolderShared {
     /// The folder, resolved.
     key: PathBuf,
     mcp: Arc<capability_mcp::McpCapability>,
     plugins: Arc<PluginsCapability>,
 }
 
-impl Shared {
+impl FolderShared {
     fn new(key: PathBuf, mcp: Arc<capability_mcp::McpCapability>) -> Self {
         Self {
             key,
@@ -150,18 +150,18 @@ struct Running {
 /// both, so that a folder is never forgotten between a start's beginning and
 /// its agent's registering.
 #[derive(Default)]
-struct Registry {
+struct AgentRegistry {
     agents: Vec<Running>,
     starting: Vec<PathBuf>,
 }
 
 /// A start in a folder, counted until it ends.
-struct Starting {
-    registry: Arc<Mutex<Registry>>,
+struct FolderStart {
+    registry: Arc<Mutex<AgentRegistry>>,
     key: PathBuf,
 }
 
-impl Drop for Starting {
+impl Drop for FolderStart {
     fn drop(&mut self) {
         let mut registry = self.registry.lock().recover_poisoned();
         if let Some(at) = registry.starting.iter().position(|key| *key == self.key) {
@@ -178,13 +178,13 @@ pub struct Fleet {
     memory: Arc<capability_memory::MemoryCapability>,
     /// What the agents of each folder an agent works in share, by the folder
     /// resolved; the first folder's MCP capability is the Settings sheet's.
-    folders: Arc<Mutex<Vec<Shared>>>,
+    folders: Arc<Mutex<Vec<FolderShared>>>,
     saver: Arc<Saver>,
     storage: StorageDirs,
     /// The folder the app started in, resolved: its project config is the
     /// merged document's.
     first: PathBuf,
-    registry: Arc<Mutex<Registry>>,
+    registry: Arc<Mutex<AgentRegistry>>,
     /// The folders whose project notices were given already, for as long as
     /// their workspace stays open.
     told: Arc<Mutex<HashSet<PathBuf>>>,
@@ -214,13 +214,13 @@ impl Fleet {
         saver.set_project_folder(first.clone());
         Self {
             memory,
-            folders: Arc::new(Mutex::new(vec![Shared::new(first.clone(), mcp)])),
+            folders: Arc::new(Mutex::new(vec![FolderShared::new(first.clone(), mcp)])),
             saver,
             storage,
             // The first folder's notices came with the start (`boot`).
             told: Arc::new(Mutex::new(HashSet::from([first.clone()]))),
             first,
-            registry: Arc::new(Mutex::new(Registry::default())),
+            registry: Arc::new(Mutex::new(AgentRegistry::default())),
             closes: Arc::new(tokio::sync::RwLock::new(())),
         }
     }
@@ -243,12 +243,12 @@ impl Fleet {
 
     /// What `pick` takes from the folder `key`'s shared capabilities, made
     /// the first time the folder is asked for.
-    fn shared_for<T>(&self, key: &std::path::Path, pick: impl FnOnce(&Shared) -> T) -> T {
+    fn shared_for<T>(&self, key: &std::path::Path, pick: impl FnOnce(&FolderShared) -> T) -> T {
         let mut folders = self.folders.lock().recover_poisoned();
         if let Some(shared) = folders.iter().find(|shared| shared.key == key) {
             return pick(shared);
         }
-        let shared = Shared::new(key.to_path_buf(), capability_mcp::McpCapability::shared());
+        let shared = FolderShared::new(key.to_path_buf(), capability_mcp::McpCapability::shared());
         let picked = pick(&shared);
         folders.push(shared);
         picked
@@ -282,13 +282,13 @@ impl Fleet {
         Ok((self.saver.config_in(key), notices))
     }
 
-    fn begin(&self, key: &std::path::Path) -> Starting {
+    fn begin(&self, key: &std::path::Path) -> FolderStart {
         self.registry
             .lock()
             .recover_poisoned()
             .starting
             .push(key.to_path_buf());
-        Starting {
+        FolderStart {
             registry: Arc::clone(&self.registry),
             key: key.to_path_buf(),
         }
@@ -318,7 +318,7 @@ impl Fleet {
             &self.storage,
         ));
         // Both from one look, so they are the same folder entry's.
-        let held = self.shared_for(&key, Shared::clone);
+        let held = self.shared_for(&key, FolderShared::clone);
         let shared: [Arc<dyn Capability>; 4] =
             [memory.clone(), held.mcp, held.plugins, Arc::new(io)];
         let registry = Arc::new(lulu_sdk::capabilities::registry(shared));
@@ -513,8 +513,8 @@ impl Fleet {
         // included, or its egress proxy: the fleet holds them, so it ends them,
         // as quitting does. A capability an agent already ended is ended again
         // for nothing.
-        let folders: Vec<Shared> = self.folders.lock().recover_poisoned().clone();
-        let ending = futures::future::join_all(folders.iter().map(Shared::shutdown));
+        let folders: Vec<FolderShared> = self.folders.lock().recover_poisoned().clone();
+        let ending = futures::future::join_all(folders.iter().map(FolderShared::shutdown));
         if tokio::time::timeout(SHUTDOWN_LIMIT, ending).await.is_err() {
             tracing::warn!("the MCP servers and plugins did not stop in time");
         }

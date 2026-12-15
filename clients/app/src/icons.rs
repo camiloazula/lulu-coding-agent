@@ -4,7 +4,7 @@
 //!
 //! This is the one place an icon is named: every view asks for a [`Glyph`]
 //! (a meaning the TUI draws as a character), a [`Chrome`] icon (what an
-//! icon-only button does) or a [`Page`] icon (a section of the Settings or
+//! icon-only button does) or a [`PageIcon`] icon (a section of the Settings or
 //! Help sheet) or a [`TraceNodeKind`] icon (the type of a node of the Trace view), and
 //! a test fails when another module names one.
 //! The ring that turns, the git icon of a session's row, the meter's ring and the
@@ -399,42 +399,42 @@ impl Chrome {
 /// what the section holds, painted by the row (it takes the row's text colour,
 /// `muted`, and the current section's), so it names no state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Page {
+pub enum PageIcon {
     /// A section of the Settings sheet.
-    Settings(sections::Section),
+    Settings(sections::NavSection),
     /// A section of the Help sheet.
-    Help(help::Section),
+    Help(help::HelpSection),
 }
 
-impl Page {
+impl PageIcon {
     /// Every section of both sheets: fifteen of Settings, then four of Help.
     pub const ALL: [Self; 19] = [
-        Self::Settings(sections::Section::Providers),
-        Self::Settings(sections::Section::Defaults),
-        Self::Settings(sections::Section::Effort),
-        Self::Settings(sections::Section::Context),
-        Self::Settings(sections::Section::Permissions),
-        Self::Settings(sections::Section::Security),
-        Self::Settings(sections::Section::Profiles),
-        Self::Settings(sections::Section::Capabilities),
-        Self::Settings(sections::Section::Skills),
-        Self::Settings(sections::Section::Plugins),
-        Self::Settings(sections::Section::Mcp),
-        Self::Settings(sections::Section::WebSearch),
-        Self::Settings(sections::Section::Editor),
-        Self::Settings(sections::Section::Appearance),
-        Self::Settings(sections::Section::Logs),
-        Self::Help(help::Section::Keys),
-        Self::Help(help::Section::Commands),
-        Self::Help(help::Section::Tools),
-        Self::Help(help::Section::About),
+        Self::Settings(sections::NavSection::Providers),
+        Self::Settings(sections::NavSection::Defaults),
+        Self::Settings(sections::NavSection::Effort),
+        Self::Settings(sections::NavSection::Context),
+        Self::Settings(sections::NavSection::Permissions),
+        Self::Settings(sections::NavSection::Security),
+        Self::Settings(sections::NavSection::Profiles),
+        Self::Settings(sections::NavSection::Capabilities),
+        Self::Settings(sections::NavSection::Skills),
+        Self::Settings(sections::NavSection::Plugins),
+        Self::Settings(sections::NavSection::Mcp),
+        Self::Settings(sections::NavSection::WebSearch),
+        Self::Settings(sections::NavSection::Editor),
+        Self::Settings(sections::NavSection::Appearance),
+        Self::Settings(sections::NavSection::Logs),
+        Self::Help(help::HelpSection::Keys),
+        Self::Help(help::HelpSection::Commands),
+        Self::Help(help::HelpSection::Tools),
+        Self::Help(help::HelpSection::About),
     ];
 
     /// The shape of this section's icon.
     #[must_use]
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn shape(self) -> IconName {
-        use sections::Section as S;
+        use sections::NavSection as S;
         match self {
             Self::Settings(S::Providers) => IconName::Server,
             Self::Settings(S::Defaults) => IconName::Cpu,
@@ -451,10 +451,10 @@ impl Page {
             Self::Settings(S::Editor) => IconName::Bell,
             Self::Settings(S::Appearance) => IconName::Palette,
             Self::Settings(S::Logs) => IconName::Logs,
-            Self::Help(help::Section::Keys) => IconName::Keyboard,
-            Self::Help(help::Section::Commands) => IconName::SquareSlash,
-            Self::Help(help::Section::Tools) => IconName::Wrench,
-            Self::Help(help::Section::About) => IconName::BookOpen,
+            Self::Help(help::HelpSection::Keys) => IconName::Keyboard,
+            Self::Help(help::HelpSection::Commands) => IconName::SquareSlash,
+            Self::Help(help::HelpSection::Tools) => IconName::Wrench,
+            Self::Help(help::HelpSection::About) => IconName::BookOpen,
         }
     }
 
@@ -531,7 +531,7 @@ pub enum TraceNodeKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Owner {
     Glyph(Glyph),
-    Page(Page),
+    Page(PageIcon),
 }
 
 impl TraceNodeKind {
@@ -610,15 +610,15 @@ impl TraceNodeKind {
     #[must_use]
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub const fn owner(self) -> Option<Owner> {
-        use sections::Section as S;
+        use sections::NavSection as S;
         match self {
-            Self::Request => Some(Owner::Page(Page::Settings(S::Defaults))),
+            Self::Request => Some(Owner::Page(PageIcon::Settings(S::Defaults))),
             Self::Thinking => Some(Owner::Glyph(Glyph::Reasoning)),
             Self::Draft => Some(Owner::Glyph(Glyph::Retried)),
-            Self::Web => Some(Owner::Page(Page::Settings(S::WebSearch))),
-            Self::Mcp => Some(Owner::Page(Page::Settings(S::Mcp))),
-            Self::Skill => Some(Owner::Page(Page::Settings(S::Skills))),
-            Self::Tool => Some(Owner::Page(Page::Help(help::Section::Tools))),
+            Self::Web => Some(Owner::Page(PageIcon::Settings(S::WebSearch))),
+            Self::Mcp => Some(Owner::Page(PageIcon::Settings(S::Mcp))),
+            Self::Skill => Some(Owner::Page(PageIcon::Settings(S::Skills))),
+            Self::Tool => Some(Owner::Page(PageIcon::Help(help::HelpSection::Tools))),
             Self::Waiting => Some(Owner::Glyph(Glyph::Waiting)),
             Self::Done => Some(Owner::Glyph(Glyph::Done)),
             Self::Failed => Some(Owner::Glyph(Glyph::Failed)),

@@ -172,9 +172,9 @@ fn file_toolbar(
 }
 
 /// How much of the tab strip is drawn, the first of these that fits the pane
-/// ([`Strip::of`]); the strip gives up one thing at a time, the counts first.
+/// ([`TabStripFit::of`]); the strip gives up one thing at a time, the counts first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Strip {
+enum TabStripFit {
     /// Every label with its count, a tab 12 px in from its words at each side
     /// and 2 px between tabs.
     Whole,
@@ -190,7 +190,7 @@ enum Strip {
 }
 
 /// What the strip is made of, in pixels.
-impl Strip {
+impl TabStripFit {
     /// The pane's rule and padding are the caller's: `room` is what the tabs
     /// have. The widest a tab can be is its label in the strong weight, so a
     /// tab made active does not move the others.
@@ -246,7 +246,7 @@ impl Strip {
 
 /// The four tabs, three with their counts (`counts`: Steps, Changes, Files),
 /// in `room` pixels. They give up, in this order as the room narrows, their
-/// counts, their spacing, and last their words ([`Strip`]). The strip's Hide
+/// counts, their spacing, and last their words ([`TabStripFit`]). The strip's Hide
 /// Side Panel closes it.
 pub(super) fn tabs(
     current: Tab,
@@ -276,7 +276,7 @@ pub(super) fn tabs(
         })
         .collect();
     // The room the tabs have is the pane less its padding at each side.
-    let form = Strip::of(&measured, room - 2. * space::L);
+    let form = TabStripFit::of(&measured, room - 2. * space::L);
     let tab = |(id, label, count, which): (&'static str, &'static str, Option<usize>, Tab)| {
         let active = current == which;
         h_flex()
@@ -288,7 +288,7 @@ pub(super) fn tabs(
             // Shrinks, its label cut with an ellipsis, only in the last form,
             // when even the labels are wider than the pane.
             .min_w_0()
-            .gap(px(Strip::COUNT_GAP))
+            .gap(px(TabStripFit::COUNT_GAP))
             .px(px(form.pad()))
             .py(px(space::S))
             .mb(px(-1.))
@@ -345,31 +345,43 @@ mod tests {
     #[test]
     fn the_strip_gives_up_its_counts_then_its_spacing_then_its_words() {
         let tabs = narrow_tabs();
-        let whole = Strip::Whole.width(&tabs);
-        let no_counts = Strip::NoCounts.width(&tabs);
-        let tight = Strip::Tight.width(&tabs);
+        let whole = TabStripFit::Whole.width(&tabs);
+        let no_counts = TabStripFit::NoCounts.width(&tabs);
+        let tight = TabStripFit::Tight.width(&tabs);
         assert!(whole > no_counts && no_counts > tight);
-        assert_eq!(Strip::of(&tabs, 480. - 33.), Strip::Whole);
-        assert_eq!(Strip::of(&tabs, whole + Strip::SLACK), Strip::Whole);
+        assert_eq!(TabStripFit::of(&tabs, 480. - 33.), TabStripFit::Whole);
         assert_eq!(
-            Strip::of(&tabs, whole + Strip::SLACK - 0.5),
-            Strip::NoCounts
+            TabStripFit::of(&tabs, whole + TabStripFit::SLACK),
+            TabStripFit::Whole
         );
-        assert_eq!(Strip::of(&tabs, no_counts + Strip::SLACK), Strip::NoCounts);
         assert_eq!(
-            Strip::of(&tabs, no_counts + Strip::SLACK - 0.5),
-            Strip::Tight
+            TabStripFit::of(&tabs, whole + TabStripFit::SLACK - 0.5),
+            TabStripFit::NoCounts
         );
-        assert_eq!(Strip::of(&tabs, tight + Strip::SLACK), Strip::Tight);
-        assert_eq!(Strip::of(&tabs, tight + Strip::SLACK - 0.5), Strip::Shrunk);
+        assert_eq!(
+            TabStripFit::of(&tabs, no_counts + TabStripFit::SLACK),
+            TabStripFit::NoCounts
+        );
+        assert_eq!(
+            TabStripFit::of(&tabs, no_counts + TabStripFit::SLACK - 0.5),
+            TabStripFit::Tight
+        );
+        assert_eq!(
+            TabStripFit::of(&tabs, tight + TabStripFit::SLACK),
+            TabStripFit::Tight
+        );
+        assert_eq!(
+            TabStripFit::of(&tabs, tight + TabStripFit::SLACK - 0.5),
+            TabStripFit::Shrunk
+        );
         // The labels cut short only when nothing else is left to give.
-        assert_eq!(Strip::of(&tabs, 0.), Strip::Shrunk);
+        assert_eq!(TabStripFit::of(&tabs, 0.), TabStripFit::Shrunk);
     }
 
     #[test]
     fn the_narrow_pane_at_the_largest_text_keeps_its_four_labels_whole() {
         // 320 px less the rule and the padding at each side.
         let room = 320. - 1. - 2. * space::L;
-        assert_eq!(Strip::of(&narrow_tabs(), room), Strip::Tight);
+        assert_eq!(TabStripFit::of(&narrow_tabs(), room), TabStripFit::Tight);
     }
 }

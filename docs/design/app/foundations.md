@@ -318,7 +318,7 @@ The size is set in pixels (`icons::SIZE`): gpui-component's `small` is 0.875
 rem, which is 11.4 px at the theme's 13 px rem. `icons.rs` is the one place an
 icon is named: a view asks for a `Glyph` (a meaning the TUI draws as a
 character; `Glyph::shape` and `Glyph::role` are the table below) or a `Chrome`
-icon (what an icon-only button does; the button paints it) or a `Page` icon
+icon (what an icon-only button does; the button paints it) or a `PageIcon` icon
 (a section of the Settings or Help sheet), and a test fails
 when another module names an icon or an SVG path, so a status icon is never
 drawn from a literal elsewhere. Other tests assert the table by identity (each
@@ -525,7 +525,7 @@ window, that each icon is 14 px wide and high.
   the other a button in the window's title row.
   The tray's (§7): `Chrome::Effort` (a brain, Lucide's `brain`, added in
   `assets.rs`) before the reasoning's words, in `muted`; the profile takes
-  its Settings section's icon (`Page`, `user-round`), the same meaning; the provider and the
+  its Settings section's icon (`PageIcon`, `user-round`), the same meaning; the provider and the
   model take the fold's down chevron, as the strip's title does, to say a
   press opens a menu, and a provider that does not work takes
   `Glyph::Faulty` (the circled `!` in `err`), as an MCP server that failed
@@ -534,13 +534,13 @@ window, that each icon is 14 px wide and high.
   `paperclip`, added in `assets.rs`) for Add files or photos; Add folder
   takes `Chrome::Folder`, Slash commands the Commands section's slash in a
   square, Skills the Skills section's scroll and Plugins the Plugins section's
-  piece (`Page`, the same meanings), and a submenu's chevron is the fold's `▸`.
+  piece (`PageIcon`, the same meanings), and a submenu's chevron is the fold's `▸`.
   A secret's box (§9 "The Settings sheet"): `Chrome::Reveal` (an eye,
   Lucide's `eye`, gpui-kit's own) shows what was typed and
   `Chrome::Conceal` (the eye struck through, `eye-off`) masks it again.
   The tick in a checked box is 10 px.
 - **A section of the Settings or Help sheet** has an icon before its name in
-  the section list, `icons::Page` (the shape of what the section holds; each
+  the section list, `icons::PageIcon` (the shape of what the section holds; each
   shape is used by no other meaning), 14 px like every icon, in the row's text
   colour (`muted`, and `text` on the current section). Settings: Providers
   `server`, Defaults `cpu`, Effort and thinking `gauge`, Context `chart-pie`, Permissions `lock`, Security `shield`,

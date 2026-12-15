@@ -7,7 +7,7 @@
 //! each one the session finds, saved as Settings saves one and the agent
 //! rebuilt, then `Manage skills…` or `Manage plugins…`, which opens that page.
 //!
-//! The menu is the composer's popover ([`Which::Add`]); the submenu rides on
+//! The menu is the composer's popover ([`TrayFact::Add`]); the submenu rides on
 //! it ([`Sub`]) and goes when it closes. `views::popover` draws both. One row
 //! shows the focus, nothing until a key or the pointer picks one; the
 //! pointer moves it, and on its way to the submenu across the rows between,
@@ -25,7 +25,7 @@ use gpui_kit::{
 };
 use lulu_sdk::capabilities::plugins::{self as plugins, session_skill_roots};
 
-use super::composer::{FactBounds, Which};
+use super::composer::{FactBounds, TrayFact};
 use super::{popover, settings, SessionView};
 use crate::icons::Chrome;
 use crate::platform::{Choose, Choosers};
@@ -122,7 +122,7 @@ impl SessionView {
     /// The Add menu is up.
     #[must_use]
     pub fn add_menu_open(&self) -> bool {
-        self.composer.open_kind() == Some(Which::Add)
+        self.composer.open_kind() == Some(TrayFact::Add)
     }
 
     /// The Add menu's submenu that is up, and whether it has the keyboard.
@@ -661,10 +661,10 @@ pub(super) fn button(
             })
         })
         .on_click(cx.listener(|ws, _, window, cx| {
-            if ws.composer.shut_by_press.take() == Some(Which::Add) {
+            if ws.composer.shut_by_press.take() == Some(TrayFact::Add) {
                 return;
             }
-            ws.open_popover(Which::Add, window, cx);
+            ws.open_popover(TrayFact::Add, window, cx);
         }))
         .child(
             gpui_kit::canvas(

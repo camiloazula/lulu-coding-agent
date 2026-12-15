@@ -113,7 +113,7 @@ impl Item {
     /// The words on the item in the menu of `target`: its own, or for a
     /// selection's the verb and how many sessions it acts on (`Archive 3
     /// sessions`, `Close 2 sessions`, `Delete 3 sessions…`).
-    pub(in crate::views) fn label(self, target: &Target) -> String {
+    pub(in crate::views) fn label(self, target: &MenuTarget) -> String {
         let Some(picked) = &target.selection else {
             return self.words().to_string();
         };
@@ -185,7 +185,7 @@ impl Item {
 
 /// The row a menu is for.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(in crate::views) struct Target {
+pub(in crate::views) struct MenuTarget {
     /// The folder of the workspace it is listed under, resolved
     /// (`WorkspaceGroup::key`): what it finds the workspace by when an item is chosen,
     /// as the workspaces above it may close meanwhile. None for the view
@@ -232,7 +232,7 @@ pub(in crate::views) const SWITCH_AFTER_FIRST: &str = "only before the first mes
 
 /// The menu while it is open.
 pub(super) struct RowMenu {
-    pub(super) target: Target,
+    pub(super) target: MenuTarget,
     /// The row key it hangs from (see [`row_key`]): which of a session's rows
     /// the menu is for, when it is drawn more than once (Needs you, Pinned).
     pub(super) key: String,
@@ -259,7 +259,7 @@ pub(super) enum Step {
 /// The items offered for `target`: an unsaved session can be revealed and
 /// closed and nothing more, since there is no session on disk to name,
 /// copy, archive or delete yet.
-pub(super) fn items(target: &Target) -> Vec<Item> {
+pub(super) fn items(target: &MenuTarget) -> Vec<Item> {
     if target.chip.is_some() {
         return vec![Item::SwitchProject, Item::EditProject, Item::Reveal];
     }
@@ -321,7 +321,7 @@ pub(super) fn items(target: &Target) -> Vec<Item> {
 
 /// The menu's width at the text `size`: its frame, and its words' room grown
 /// as far as `Ui` text has, so the longest item stays inside the sheet.
-pub(super) fn menu_width(target: &Target, size: TextSize) -> f32 {
+pub(super) fn menu_width(target: &MenuTarget, size: TextSize) -> f32 {
     let words = if target.chip.is_some() {
         CHIP_WORDS
     } else if target.workspace {
@@ -333,7 +333,7 @@ pub(super) fn menu_width(target: &Target, size: TextSize) -> f32 {
 }
 
 /// The menu's height: its items, the separator, the padding both sides.
-pub(super) fn menu_height(target: &Target, size: TextSize) -> f32 {
+pub(super) fn menu_height(target: &MenuTarget, size: TextSize) -> f32 {
     let list = items(target);
     let separator = list.iter().any(|item| item.ends()) && list.iter().any(|item| !item.ends());
     PADDING * 2. + space::control(size) * list.len() as f32 + if separator { SEPARATOR } else { 0. }
@@ -462,7 +462,7 @@ impl RowMenus {
     }
 
     /// The target of the open menu.
-    pub(super) fn target(&self) -> Option<&Target> {
+    pub(super) fn target(&self) -> Option<&MenuTarget> {
         self.menu.as_ref().map(|menu| &menu.target)
     }
 }

@@ -61,7 +61,7 @@ pub(super) fn clear(mut cx: HeadlessAppContext) {
         cx.update(|cx| {
             assert_eq!(
                 ws.read(cx).open_popover_kind(),
-                Some(Which::Clear),
+                Some(TrayFact::Clear),
                 "{route:?}"
             );
         });

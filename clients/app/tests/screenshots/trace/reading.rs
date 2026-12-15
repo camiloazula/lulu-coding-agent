@@ -2,7 +2,7 @@
 
 use super::*;
 
-fn caption_on(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> Option<Target> {
+fn caption_on(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> Option<CaptionTarget> {
     cx.update(|cx| ws.read(cx).trace_state().caption())
 }
 
@@ -119,7 +119,11 @@ pub(crate) fn reading_a_node(mut cx: HeadlessAppContext) {
     ] {
         press_key(&mut cx, handle, key);
         assert_eq!(chosen(&mut cx, &ws), Some(to), "{key}");
-        assert_eq!(caption_on(&mut cx, &ws), Some(Target::Node(to)), "{key}");
+        assert_eq!(
+            caption_on(&mut cx, &ws),
+            Some(CaptionTarget::Node(to)),
+            "{key}"
+        );
     }
     assert!(has(&mut cx, handle, "trace-caption"));
     press_key(&mut cx, handle, "enter");
@@ -180,7 +184,7 @@ pub(crate) fn reading_a_node(mut cx: HeadlessAppContext) {
     // leaves or the plane pans.
     press_ground(&mut cx, handle);
     rest_on(&mut cx, handle, card(a));
-    assert_eq!(caption_on(&mut cx, &ws), Some(Target::Node(a)));
+    assert_eq!(caption_on(&mut cx, &ws), Some(CaptionTarget::Node(a)));
     assert_eq!(
         label_of(&mut cx, handle, "trace-caption"),
         "Read: clients/cli/src/tui/shell.rs"
@@ -259,7 +263,7 @@ pub(crate) fn caption_boards(mut cx: HeadlessAppContext, out: &Path, dark: bool)
     let (handle, ws) = fan_session(&mut cx, 1440.);
     let first = node_of(&mut cx, &ws, request_node(1));
     rest_on(&mut cx, handle, card(first));
-    assert_eq!(caption_on(&mut cx, &ws), Some(Target::Node(first)));
+    assert_eq!(caption_on(&mut cx, &ws), Some(CaptionTarget::Node(first)));
     let facts = value_of(&mut cx, handle, "trace-caption");
     assert_eq!(
         facts,
@@ -273,7 +277,7 @@ pub(crate) fn caption_boards(mut cx: HeadlessAppContext, out: &Path, dark: bool)
     );
     let run = node_of(&mut cx, &ws, call("c"));
     rest_on(&mut cx, handle, card(run));
-    assert_eq!(caption_on(&mut cx, &ws), Some(Target::Node(run)));
+    assert_eq!(caption_on(&mut cx, &ws), Some(CaptionTarget::Node(run)));
     capture(
         &mut cx,
         handle,
@@ -295,7 +299,7 @@ pub(crate) fn caption_mid_board(mut cx: HeadlessAppContext, out: &Path, dark: bo
         matches!(node.kind, NodeKind::Fold { .. })
     });
     rest_on(&mut cx, handle, card(fold));
-    assert_eq!(caption_on(&mut cx, &ws), Some(Target::Node(fold)));
+    assert_eq!(caption_on(&mut cx, &ws), Some(CaptionTarget::Node(fold)));
     capture(
         &mut cx,
         handle,
@@ -341,7 +345,7 @@ pub(crate) fn asides_far_search_and_gone(mut cx: HeadlessAppContext) {
     assert_eq!(chosen(&mut cx, &ws), Some(fold), "off it, along its row");
     press_key(&mut cx, handle, "right");
     assert_eq!(chosen(&mut cx, &ws), Some(hook), "onto it");
-    assert_eq!(caption_on(&mut cx, &ws), Some(Target::Node(hook)));
+    assert_eq!(caption_on(&mut cx, &ws), Some(CaptionTarget::Node(hook)));
     assert!(
         has(&mut cx, handle, "trace-caption"),
         "an aside's caption draws"
@@ -382,7 +386,7 @@ pub(crate) fn asides_far_search_and_gone(mut cx: HeadlessAppContext) {
     render(&mut cx, handle);
     assert_eq!(chosen(&mut cx, &ws), Some(hook));
     cx.update(|cx| assert_eq!(ws.read(cx).trace_state().marked_turn(), Some(0)));
-    assert_eq!(caption_on(&mut cx, &ws), Some(Target::Turn(0)));
+    assert_eq!(caption_on(&mut cx, &ws), Some(CaptionTarget::Turn(0)));
     assert!(has(&mut cx, handle, "trace-caption"));
     let (block, plane) = (
         bounds_of(&mut cx, handle, ("trace-frame", 0usize)),

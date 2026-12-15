@@ -12,11 +12,11 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{px, size, AppContext as _, Entity, HeadlessAppContext, WindowHandle};
 use lulu_app::catalog::{Catalog, SkillRow, ToolRow};
 use lulu_app::facts::Facts;
-use lulu_app::help::Section;
+use lulu_app::help::HelpSection;
 use lulu_app::palette::PaletteGroup;
 use lulu_app::sessions::SessionRow;
 use lulu_app::views::help as help_sheet;
-use lulu_app::views::{SessionView, Which};
+use lulu_app::views::{SessionView, TrayFact};
 
 #[path = "palette_help/support.rs"]
 mod support;
@@ -323,7 +323,7 @@ pub(crate) fn keys(mut cx: HeadlessAppContext) {
     press(&mut cx, handle, "enter");
     frame(&mut cx, handle);
     cx.update(|cx| {
-        assert_eq!(ws.read(cx).open_popover_kind(), Some(Which::Model));
+        assert_eq!(ws.read(cx).open_popover_kind(), Some(TrayFact::Model));
         assert_eq!(ws.read(cx).conversation.turns().len(), turns);
     });
     // `⌘W` closes the popover before it would close the window.
@@ -356,7 +356,7 @@ pub(crate) fn keys(mut cx: HeadlessAppContext) {
     press(&mut cx, handle, "enter");
     cx.update(|cx| {
         assert_eq!(ws.read(cx).conversation.turns().len(), turns);
-        assert_eq!(ws.read(cx).open_popover_kind(), Some(Which::Mode));
+        assert_eq!(ws.read(cx).open_popover_kind(), Some(TrayFact::Mode));
         assert_eq!(ws.read(cx).composer_text(cx), "", "the line was taken");
     });
     press(&mut cx, handle, "cmd-w");
@@ -370,7 +370,7 @@ pub(crate) fn keys(mut cx: HeadlessAppContext) {
     })
     .unwrap();
     frame(&mut cx, handle);
-    cx.update(|cx| assert_eq!(ws.read(cx).open_popover_kind(), Some(Which::Mode)));
+    cx.update(|cx| assert_eq!(ws.read(cx).open_popover_kind(), Some(TrayFact::Mode)));
     press(&mut cx, handle, "cmd-w");
 
     // `⇧⇥` in the composer is the composer's own path, and the menu's item
@@ -480,7 +480,7 @@ pub(crate) fn help(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         }
     });
     let (handle, _) = workspace(&mut cx);
-    cx.update(|cx| help_sheet::open(Section::Keys, cx));
+    cx.update(|cx| help_sheet::open(HelpSection::Keys, cx));
     frame(&mut cx, handle);
     let help = cx
         .update(|cx| help_sheet::current(cx))
@@ -552,7 +552,7 @@ pub(crate) fn help(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     // The sections: Commands, What each tool does, About.
     cx.update_window(handle.into(), |_, window, cx| {
         window.click(("help-section", 1usize), cx);
-        assert_eq!(help.read(cx).section(), Section::Commands);
+        assert_eq!(help.read(cx).section(), HelpSection::Commands);
         assert!(window.try_find(("command", 0usize)).is_some());
         assert!(window.try_find("help-search").is_some());
         assert!(
@@ -560,7 +560,7 @@ pub(crate) fn help(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
             "the page has no filter of its own: the one search field is the sheet's"
         );
         window.click(("help-section", 2usize), cx);
-        assert_eq!(help.read(cx).section(), Section::Tools);
+        assert_eq!(help.read(cx).section(), HelpSection::Tools);
         assert!(window.try_find(("tool", 2usize)).is_some(), "three tools");
         assert!(window.try_find(("tool", 3usize)).is_none());
     })
@@ -573,7 +573,7 @@ pub(crate) fn help(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     );
     cx.update_window(handle.into(), |_, window, cx| {
         window.click(("help-section", 3usize), cx);
-        assert_eq!(help.read(cx).section(), Section::About);
+        assert_eq!(help.read(cx).section(), HelpSection::About);
         assert!(window.try_find("mark").is_some(), "the mark");
         assert!(
             window.try_find("third-party-notices").is_some(),
@@ -606,7 +606,7 @@ fn a_query_finds_keys_commands_and_tools_together(
 ) {
     // The sheet is on About: a search leaves it for the rows it found.
     cx.update_window(handle.into(), |_, window, cx| {
-        assert_eq!(help.read(cx).section(), Section::About);
+        assert_eq!(help.read(cx).section(), HelpSection::About);
         assert!(window.try_find("about").is_some());
         help.update(cx, |help, cx| help.set_search("settings", window, cx));
     })

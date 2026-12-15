@@ -26,7 +26,7 @@ use super::keycap::keycap;
 use super::popover::{overlay, shell, PanelAnchor};
 use crate::icons::Chrome;
 use crate::keymap::{Context as KeyContext, BINDINGS};
-use crate::palette::{matching, PaletteEntry, Row, Scope};
+use crate::palette::{matching, PaletteEntry, PaletteRow, PaletteScope};
 use crate::theme::{space, tokens, TextRole, TextSize, Tokens, Type as _, STRONG};
 
 /// How tall the list may grow before it scrolls.
@@ -50,7 +50,7 @@ pub fn tallest(size: TextSize) -> f32 {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PaletteEvent {
     /// `enter` on a row, or a click: run, open or load it.
-    Run(Row),
+    Run(PaletteRow),
     /// `tab` on a command or skill: put it in the composer.
     Complete(String),
     /// The filter changed: the transcripts may hold it.
@@ -71,7 +71,7 @@ pub struct Palette {
     /// How long ago each session was last used, by id.
     whens: HashMap<String, String>,
     /// The rows as of the last frame, for the row `enter` and `tab` mean.
-    shown: Vec<Row>,
+    shown: Vec<PaletteRow>,
     /// Which row of [`Self::shown`] each list item is; a heading is none.
     item_rows: Vec<Option<usize>>,
     /// The words around the filter in the sessions' transcripts, by session
@@ -183,13 +183,13 @@ impl Palette {
 
     /// The rows listed as of the last frame, for a test.
     #[must_use]
-    pub fn rows(&self) -> &[Row] {
+    pub fn rows(&self) -> &[PaletteRow] {
         &self.shown
     }
 
     /// The row the focus is on.
     #[must_use]
-    pub fn focused_row(&self, cx: &gpui_kit::App) -> Option<&Row> {
+    pub fn focused_row(&self, cx: &gpui_kit::App) -> Option<&PaletteRow> {
         let at = self.state.read(cx).selected_index()?;
         let row = (*self.item_rows.get(at.row)?)?;
         self.shown.get(row)
@@ -240,7 +240,7 @@ pub(in crate::views) fn marked(text: &str, hits: &[usize], t: &Tokens) -> Styled
 
 /// One row of the list: the name with its key, the description, the value.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn row_content(row: &Row, t: &Tokens) -> impl IntoElement {
+fn row_content(row: &PaletteRow, t: &Tokens) -> impl IntoElement {
     h_flex()
         .flex_1()
         .min_w_0()
@@ -336,7 +336,7 @@ impl Render for Palette {
         let (rows, focus) = matching(
             &self.entries,
             &self.query,
-            Scope::Everything,
+            PaletteScope::Everything,
             |id| whens.get(id).cloned().unwrap_or_default(),
             &self.quotes,
         );

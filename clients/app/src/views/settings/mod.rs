@@ -41,13 +41,13 @@ use gpui_kit::{
 };
 
 pub(in crate::views) use self::appearance::{put_in_force, stepped};
-pub use self::index::{Needs, SettingsTarget, Spot};
+pub use self::index::{Needs, PageRow, SettingsTarget};
 use self::kit::{Reach, Tone};
 use super::shell::{self, Close, SECTIONS_WIDTH};
 use super::{Link, SessionView};
 use crate::bridge::Bridge;
-use crate::icons::Page;
-use crate::sections::{NavGroup, Section};
+use crate::icons::PageIcon;
+use crate::sections::{NavGroup, NavSection};
 use crate::settings::Saver;
 use crate::theme::{space, tokens, TextRole, Tokens, Type as _};
 
@@ -212,7 +212,7 @@ struct SettingInput {
 /// for with none (`/settings`, `⌘,`). Kept for the run, not between launches.
 #[derive(Clone, Copy)]
 struct Remembered {
-    section: Section,
+    section: NavSection,
 }
 
 impl Global for Remembered {}
@@ -221,7 +221,7 @@ fn remembered(cx: &App) -> Remembered {
     cx.try_global::<Remembered>()
         .copied()
         .unwrap_or(Remembered {
-            section: Section::Providers,
+            section: NavSection::Providers,
         })
 }
 
@@ -230,13 +230,13 @@ fn remembered(cx: &App) -> Remembered {
 /// model popover's link), a server's, or a row a search found.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Show {
-    pub section: Option<Section>,
+    pub section: Option<NavSection>,
     pub place: SettingsTarget,
 }
 
 impl Show {
     #[must_use]
-    pub fn section(section: Section) -> Self {
+    pub fn section(section: NavSection) -> Self {
         Self {
             section: Some(section),
             place: SettingsTarget::Top,
@@ -246,7 +246,7 @@ impl Show {
     #[must_use]
     pub fn provider(provider: ProviderName) -> Self {
         Self {
-            section: Some(Section::Providers),
+            section: Some(NavSection::Providers),
             place: SettingsTarget::Provider(provider),
         }
     }
@@ -280,7 +280,7 @@ pub fn open_skills(arg: &str, cx: &mut App) {
         };
         let integrations = cx.try_global::<Integrations>().cloned();
         let backend = Backend::of(hub, integrations);
-        let Some(sheet) = open_with(backend, Show::section(Section::Skills), cx) else {
+        let Some(sheet) = open_with(backend, Show::section(NavSection::Skills), cx) else {
             return;
         };
         shell::in_main_window(cx, move |window, cx| {
@@ -305,7 +305,7 @@ pub fn open_plugins(arg: &str, cx: &mut App) {
         };
         let integrations = cx.try_global::<Integrations>().cloned();
         let backend = Backend::of(hub, integrations);
-        let Some(sheet) = open_with(backend, Show::section(Section::Plugins), cx) else {
+        let Some(sheet) = open_with(backend, Show::section(NavSection::Plugins), cx) else {
             return;
         };
         shell::in_main_window(cx, move |window, cx| {
@@ -333,7 +333,7 @@ pub fn current(cx: &App) -> Option<Entity<SettingsSheet>> {
 
 /// The Settings page, drawn inside the sheet.
 pub struct SettingsSheet {
-    section: Section,
+    section: NavSection,
     backend: Backend,
     fields: HashMap<String, SettingInput>,
     /// The fields the last draw put on the page: one that has the keyboard
@@ -351,7 +351,7 @@ pub struct SettingsSheet {
     aim: Option<kit::SearchAim>,
     /// The sheet has just been taken to a row: the next draw gives its text
     /// box the keyboard and has the page bring the row into view.
-    arrival: Option<Spot>,
+    arrival: Option<PageRow>,
     providers: providers::ProvidersPageState,
     /// The Logs page's Level select, once it has been drawn.
     log_level: Option<(Entity<SelectState<app_prefs::Levels>>, Subscription)>,
@@ -421,7 +421,7 @@ impl SettingsSheet {
     /// show to draw it is brought about (a form of the kind the row belongs to,
     /// a capability's settings), it is marked, and the next draw brings it into
     /// view and gives its text box the keyboard.
-    fn aim_at(&mut self, spot: Spot, cx: &mut Context<Self>) {
+    fn aim_at(&mut self, spot: PageRow, cx: &mut Context<Self>) {
         match &spot.needs {
             Needs::Nothing | Needs::Reasoning | Needs::Model | Needs::Session => {}
             Needs::Provider { openai } => self.open_provider_of_kind(*openai, cx),
@@ -435,7 +435,7 @@ impl SettingsSheet {
 
     /// The section on show, for a test.
     #[must_use]
-    pub fn section(&self) -> Section {
+    pub fn section(&self) -> NavSection {
         self.section
     }
 
@@ -471,7 +471,7 @@ impl SettingsSheet {
         self.backend.saver.key_busy().is_some()
     }
 
-    fn open_section(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_section(&mut self, section: NavSection, window: &mut Window, cx: &mut Context<Self>) {
         // A field of the page being left may have the keyboard; it is not drawn
         // on the next page, and `esc` must still be the sheet's. The keyboard
         // goes to the search field, as Help's stays in its own: a section
@@ -491,12 +491,12 @@ impl SettingsSheet {
         now.section = section;
         cx.set_global(now);
         match section {
-            Section::Skills => self.skills.forget(),
-            Section::Security => self.security.forget(),
-            Section::Plugins => self.plugins_enter(cx),
-            Section::Providers => self.enter_providers(cx),
-            Section::Defaults => self.enter_defaults(cx),
-            Section::Mcp => self.enter_mcp(cx),
+            NavSection::Skills => self.skills.forget(),
+            NavSection::Security => self.security.forget(),
+            NavSection::Plugins => self.plugins_enter(cx),
+            NavSection::Providers => self.enter_providers(cx),
+            NavSection::Defaults => self.enter_defaults(cx),
+            NavSection::Mcp => self.enter_mcp(cx),
             _ => {}
         }
         cx.notify();
@@ -859,7 +859,7 @@ impl SettingsSheet {
                             .border_color(if here { t.accent } else { t.clear() })
                             .when(here, |item| item.bg(t.raised))
                             .aria_label(section.name())
-                            .child(Page::Settings(section).painted(paint).flex_none())
+                            .child(PageIcon::Settings(section).painted(paint).flex_none())
                             .child(
                                 div()
                                     .id(("settings-section-name", section as usize))
@@ -915,21 +915,21 @@ impl Render for SettingsSheet {
             aim.forget();
         }
         let content = kit::aiming(aim.as_ref(), || match self.section {
-            Section::Providers => self.providers_page(&t, window, cx),
-            Section::Defaults => self.defaults_page(&t, window, cx),
-            Section::Effort => self.effort_page(&t, window, cx),
-            Section::Context => self.context_page(&t, window, cx),
-            Section::Permissions => self.permissions_page(&t, cx),
-            Section::Security => self.security_page(&t, window, cx),
-            Section::Profiles => self.profiles_page(&t, cx),
-            Section::Capabilities => self.capabilities_page(&t, window, cx),
-            Section::Skills => self.skills_page(&t, window, cx),
-            Section::Plugins => self.plugins_page(&t, window, cx),
-            Section::Mcp => self.mcp_page(&t, window, cx),
-            Section::WebSearch => self.web_search_page(&t, window, cx),
-            Section::Editor => self.editor_page(&t, window, cx),
-            Section::Appearance => self.appearance_page(&t, window, cx),
-            Section::Logs => self.logs_page(&t, window, cx),
+            NavSection::Providers => self.providers_page(&t, window, cx),
+            NavSection::Defaults => self.defaults_page(&t, window, cx),
+            NavSection::Effort => self.effort_page(&t, window, cx),
+            NavSection::Context => self.context_page(&t, window, cx),
+            NavSection::Permissions => self.permissions_page(&t, cx),
+            NavSection::Security => self.security_page(&t, window, cx),
+            NavSection::Profiles => self.profiles_page(&t, cx),
+            NavSection::Capabilities => self.capabilities_page(&t, window, cx),
+            NavSection::Skills => self.skills_page(&t, window, cx),
+            NavSection::Plugins => self.plugins_page(&t, window, cx),
+            NavSection::Mcp => self.mcp_page(&t, window, cx),
+            NavSection::WebSearch => self.web_search_page(&t, window, cx),
+            NavSection::Editor => self.editor_page(&t, window, cx),
+            NavSection::Appearance => self.appearance_page(&t, window, cx),
+            NavSection::Logs => self.logs_page(&t, window, cx),
         });
         self.release_gone_fields(window, cx);
         self.arrive(window, cx);
@@ -1059,7 +1059,7 @@ impl SettingsSheet {
         // questions are drawn by the sheet, with no keyboard of their own:
         // they go first.
         if self.providers.menu.take().is_some()
-            || (self.section == Section::Plugins && self.plugins.dismiss())
+            || (self.section == NavSection::Plugins && self.plugins.dismiss())
         {
             cx.notify();
         } else if self.providers.asking_delete || self.integrations.asking_delete {

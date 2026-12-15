@@ -378,7 +378,7 @@ impl gpui_kit::Render for Probe {
                     .test_support()
                     .child(chrome.painted(t.text))
             });
-        let pages = lulu_app::icons::Page::ALL
+        let pages = lulu_app::icons::PageIcon::ALL
             .iter()
             .enumerate()
             .map(|(at, page)| {
@@ -420,7 +420,7 @@ pub(crate) fn icons_are_14_px(mut cx: HeadlessAppContext) {
         for (name, count) in [
             ("glyph", lulu_app::icons::Glyph::ALL.len()),
             ("chrome", lulu_app::icons::Chrome::ALL.len()),
-            ("page", lulu_app::icons::Page::ALL.len()),
+            ("page", lulu_app::icons::PageIcon::ALL.len()),
             ("kind", lulu_app::icons::TraceNodeKind::ALL.len()),
         ] {
             for at in 0..count {

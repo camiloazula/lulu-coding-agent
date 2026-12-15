@@ -19,7 +19,7 @@ use gpui_kit::{
 };
 
 use super::column::COLUMN_MARGIN;
-use super::composer::Which;
+use super::composer::TrayFact;
 use super::SessionView;
 use crate::icons::{Chrome, Glyph};
 use crate::keymap::Act;
@@ -175,7 +175,7 @@ pub(super) fn render(
     let setup = ws.welcome().setup();
     let folder = setup.folder()?;
     let t = *t;
-    let open = ws.composer.open_kind() == Some(Which::Workspace);
+    let open = ws.composer.open_kind() == Some(TrayFact::Workspace);
     let busy = setup.pending;
     let raised = t.raised;
     let bounds = ws.composer.fact_bounds.clone();
@@ -198,10 +198,10 @@ pub(super) fn render(
                 .hover(move |button| button.bg(raised))
                 // A press that closed the menu does not open it again.
                 .on_click(cx.listener(|ws, _, window, cx| {
-                    if ws.composer.shut_by_press.take() == Some(Which::Workspace) {
+                    if ws.composer.shut_by_press.take() == Some(TrayFact::Workspace) {
                         return;
                     }
-                    ws.open_popover(Which::Workspace, window, cx);
+                    ws.open_popover(TrayFact::Workspace, window, cx);
                 }))
         })
         .when(open, |button| button.bg(raised))

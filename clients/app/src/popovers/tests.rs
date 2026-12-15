@@ -42,7 +42,7 @@ fn the_mode_popover_has_three_rows_and_the_one_in_use_chosen() {
     assert_eq!(sheet.rows()[0].describe, Mode::Manual.blurb());
     assert_eq!(
         sheet.scope,
-        Scope::Saved,
+        ChoiceScope::Saved,
         "a choice is saved as the default"
     );
 }

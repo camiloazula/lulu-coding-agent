@@ -78,7 +78,12 @@ pub(crate) fn the_menus_open_fully_with_the_composer_in_the_middle(mut cx: Headl
             (middle - expected).abs() < 0.5,
             "the block under the mark is where it was at {height}: {middle} vs {expected}"
         );
-        for which in [Which::Mode, Which::Provider, Which::Model, Which::Effort] {
+        for which in [
+            TrayFact::Mode,
+            TrayFact::Provider,
+            TrayFact::Model,
+            TrayFact::Effort,
+        ] {
             cx.update_window(handle.into(), |_, window, cx| {
                 ws.update(cx, |ws, cx| ws.open_popover(which, window, cx));
             })

@@ -89,7 +89,7 @@ impl MarkBox {
 
 /// What was drawn last: the pose, and whether it moves.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Shown {
+pub struct ShownPose {
     pub pose: Pose,
     /// The pose is one of a moving scene: frames are being asked for.
     pub moving: bool,
@@ -105,7 +105,7 @@ pub struct LiveMark {
     /// How many times the view was drawn.
     renders: u64,
     /// What it drew last.
-    shown: Option<Shown>,
+    shown: Option<ShownPose>,
 }
 
 impl LiveMark {
@@ -144,7 +144,7 @@ impl LiveMark {
 
     /// What it drew last, `None` while no turn runs in the session in front.
     #[must_use]
-    pub const fn shown(&self) -> Option<&Shown> {
+    pub const fn shown(&self) -> Option<&ShownPose> {
         self.shown.as_ref()
     }
 }
@@ -192,7 +192,7 @@ impl Render for LiveMark {
         }
         let pose = scene::pose(scene, moving.then_some(ms));
         let cast = Cast::on(tokens(cx));
-        self.shown = Some(Shown {
+        self.shown = Some(ShownPose {
             pose: pose.clone(),
             moving,
         });

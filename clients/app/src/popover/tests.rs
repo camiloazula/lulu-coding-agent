@@ -5,18 +5,18 @@ use super::*;
 fn sheet() -> PopoverSheet {
     PopoverSheet::new(
         "Model",
-        Scope::Saved,
+        ChoiceScope::Saved,
         Filtering::Words,
         vec![
-            Row::choice("a", "qwen3-coder", false).in_group("OLLAMA"),
-            Row::choice("b", "nemotron", true)
+            PopoverRow::choice("a", "qwen3-coder", false).in_group("OLLAMA"),
+            PopoverRow::choice("b", "nemotron", true)
                 .describe("mlx_lm · 32k window")
                 .in_group("OPENAI"),
-            Row::locked("c", "thinking").describe("no switch"),
-            Row::link("d", "Provider")
+            PopoverRow::locked("c", "thinking").describe("no switch"),
+            PopoverRow::link("d", "Provider")
                 .describe("No API key used")
                 .in_group("GROQ"),
-            Row::choice("e", "gpt-oss", false).in_group("OPENAI"),
+            PopoverRow::choice("e", "gpt-oss", false).in_group("OPENAI"),
         ],
     )
 }
@@ -25,7 +25,7 @@ fn sheet() -> PopoverSheet {
 fn plain() -> PopoverSheet {
     PopoverSheet::new(
         "Mode",
-        Scope::Saved,
+        ChoiceScope::Saved,
         Filtering::Off,
         sheet().rows().to_vec(),
     )
@@ -36,9 +36,9 @@ fn the_focus_starts_on_the_row_in_use() {
     assert_eq!(sheet().focused().unwrap().id, "b");
     let none = PopoverSheet::new(
         "X",
-        Scope::Saved,
+        ChoiceScope::Saved,
         Filtering::Off,
-        vec![Row::choice("a", "a", false)],
+        vec![PopoverRow::choice("a", "a", false)],
     );
     assert_eq!(none.focused().unwrap().id, "a", "else the first row");
 }
@@ -145,11 +145,11 @@ fn a_letter_jumps_to_the_next_row_it_starts_wrapping_and_skipping_locked() {
 fn a_letter_on_a_sheet_with_nothing_to_choose_moves_nothing() {
     let mut locked = PopoverSheet::new(
         "Effort",
-        Scope::Saved,
+        ChoiceScope::Saved,
         Filtering::Off,
         vec![
-            Row::locked("a", "thinking").describe("no switch"),
-            Row::locked("b", "effort").describe("no levels"),
+            PopoverRow::locked("a", "thinking").describe("no switch"),
+            PopoverRow::locked("b", "effort").describe("no levels"),
         ],
     );
     let before = locked.focused().map(|row| row.id.clone());
@@ -160,7 +160,7 @@ fn a_letter_on_a_sheet_with_nothing_to_choose_moves_nothing() {
     assert_eq!(locked.visible().len(), 2, "and the list is whole");
     assert_eq!(locked.enter(), Answer::None);
 
-    let mut empty = PopoverSheet::new("Status", Scope::ReadOnly, Filtering::Off, Vec::new());
+    let mut empty = PopoverSheet::new("Status", ChoiceScope::ReadOnly, Filtering::Off, Vec::new());
     empty.type_char('s');
     empty.backspace();
     assert!(empty.focused().is_none());
@@ -171,12 +171,12 @@ fn a_letter_on_a_sheet_with_nothing_to_choose_moves_nothing() {
 fn repeating_a_letter_walks_the_rows_that_share_it() {
     let mut sheet = PopoverSheet::new(
         "Profile",
-        Scope::Saved,
+        ChoiceScope::Saved,
         Filtering::Off,
         vec![
-            Row::choice("a", "auto", true),
-            Row::choice("b", "claude", false),
-            Row::choice("c", "agents", false),
+            PopoverRow::choice("a", "auto", true),
+            PopoverRow::choice("b", "claude", false),
+            PopoverRow::choice("c", "agents", false),
         ],
     );
     sheet.type_char('a');
@@ -210,11 +210,11 @@ fn a_refresh_of_the_rows_keeps_the_focus_and_the_filter() {
 fn the_detail_line_is_the_focused_rows() {
     let mut sheet = PopoverSheet::new(
         "Mode",
-        Scope::Saved,
+        ChoiceScope::Saved,
         Filtering::Off,
         vec![
-            Row::choice("a", "a", true).detail("about a"),
-            Row::choice("b", "b", false),
+            PopoverRow::choice("a", "a", true).detail("about a"),
+            PopoverRow::choice("b", "b", false),
         ],
     );
     assert_eq!(sheet.detail(), Some("about a"));
@@ -232,11 +232,11 @@ fn the_detail_line_is_the_focused_rows() {
 fn a_fact_is_read_and_a_toggle_is_flipped_with_enter() {
     let mut sheet = PopoverSheet::new(
         "Status",
-        Scope::ReadOnly,
+        ChoiceScope::ReadOnly,
         Filtering::Off,
         vec![
-            Row::fact("a", "Git", "main"),
-            Row::toggle("b", "skill", false),
+            PopoverRow::fact("a", "Git", "main"),
+            PopoverRow::toggle("b", "skill", false),
         ],
     );
     assert_eq!(sheet.focused().unwrap().id, "a", "a fact has the cursor");
@@ -247,7 +247,7 @@ fn a_fact_is_read_and_a_toggle_is_flipped_with_enter() {
 
 #[test]
 fn the_scope_says_where_a_choice_applies() {
-    assert_eq!(Scope::Saved.words(), "saved in your config");
+    assert_eq!(ChoiceScope::Saved.words(), "saved in your config");
 }
 
 /// A quiet sheet shows no focus and `enter` does nothing until a key
@@ -256,12 +256,12 @@ fn the_scope_says_where_a_choice_applies() {
 fn a_quiet_sheet_shows_no_focus_until_one_is_picked() {
     let rows = || {
         vec![
-            Row::choice("a", "Add files", false),
-            Row::choice("b", "Add folder", false),
-            Row::choice("c", "Plugins", false),
+            PopoverRow::choice("a", "Add files", false),
+            PopoverRow::choice("b", "Add folder", false),
+            PopoverRow::choice("c", "Plugins", false),
         ]
     };
-    let quiet = || PopoverSheet::new("Add", Scope::Saved, Filtering::Off, rows()).quiet();
+    let quiet = || PopoverSheet::new("Add", ChoiceScope::Saved, Filtering::Off, rows()).quiet();
     let mut sheet = quiet();
     assert!(sheet.shown_focus().is_none());
     assert_eq!(sheet.enter(), Answer::None);
@@ -274,6 +274,6 @@ fn a_quiet_sheet_shows_no_focus_until_one_is_picked() {
     sheet.focus_on("b");
     assert_eq!(sheet.enter(), Answer::Choose { id: "b".into() });
     // A sheet that is not quiet shows its first row at once, as before.
-    let loud = PopoverSheet::new("Add", Scope::Saved, Filtering::Off, rows());
+    let loud = PopoverSheet::new("Add", ChoiceScope::Saved, Filtering::Off, rows());
     assert_eq!(loud.shown_focus().map(|row| row.id.as_str()), Some("a"));
 }

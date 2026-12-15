@@ -108,7 +108,7 @@ pub(crate) fn with_no_session_the_page_is_the_limits_alone(mut cx: HeadlessAppCo
 /// names for it is drawn, the boxes included.
 pub(crate) fn the_index_and_the_context_page_agree_with_a_session(mut cx: HeadlessAppContext) {
     use settings::index::{self, SettingsTarget};
-    use settings::kit::Part;
+    use settings::kit::PagePart;
     let (rig, backend) = rig(&mut cx, &Setup::REFERENCE);
     let registry = backend.integrations.clone().unwrap().registry;
     let settings = open(&mut cx, backend);
@@ -129,17 +129,19 @@ pub(crate) fn the_index_and_the_context_page_agree_with_a_session(mut cx: Headle
     );
     let rows: Vec<_> = all
         .iter()
-        .filter(|setting| setting.section == Section::Context)
+        .filter(|setting| setting.section == NavSection::Context)
         .filter_map(|setting| match &setting.show.place {
             SettingsTarget::Row(spot) => Some((setting, spot)),
             _ => None,
         })
         .collect();
     assert!(rows.len() >= 5, "{} rows", rows.len());
-    for part in drawn
-        .iter()
-        .filter(|part| matches!(part.part, Part::Row | Part::Field | Part::Heading))
-    {
+    for part in drawn.iter().filter(|part| {
+        matches!(
+            part.part,
+            PagePart::Row | PagePart::Field | PagePart::Heading
+        )
+    }) {
         assert!(
             rows.iter()
                 .any(|(setting, spot)| spot.id == part.id && setting.name == part.label),

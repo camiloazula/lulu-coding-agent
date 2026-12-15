@@ -44,7 +44,7 @@ use gpui_kit::ElementId;
 use super::{app_prefs, appearance, context, integrations, kit, plugins, skills, Show};
 use crate::facts::Facts;
 use crate::palette::SettingValues;
-use crate::sections::Section;
+use crate::sections::NavSection;
 
 /// Where `enter` on a setting goes in its section.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -57,14 +57,14 @@ pub enum SettingsTarget {
     /// MCP servers, on this server's form.
     Server(String),
     /// A row of the page, brought into view.
-    Row(Spot),
+    Row(PageRow),
 }
 
 /// A row of a page: the id the page gave it, the text box in it to give the
 /// keyboard to (the key of `SettingsSheet::fields`) where it has one, and what
 /// the page must be showing to draw it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Spot {
+pub struct PageRow {
     pub id: ElementId,
     pub field: Option<String>,
     pub needs: Needs,
@@ -151,7 +151,7 @@ pub type Value = fn(&SettingValues) -> String;
 /// One thing the sheet can take you to.
 #[derive(Debug, Clone)]
 pub struct Setting {
-    pub section: Section,
+    pub section: NavSection,
     /// The label the page shows.
     pub name: String,
     /// The page's description or note for it; empty when it has none.
@@ -164,7 +164,7 @@ pub struct Setting {
 }
 
 impl Setting {
-    fn new(section: Section, name: impl Into<String>, description: impl Into<String>) -> Self {
+    fn new(section: NavSection, name: impl Into<String>, description: impl Into<String>) -> Self {
         Self {
             section,
             name: name.into(),
@@ -176,7 +176,7 @@ impl Setting {
 
     /// It is the row of the page with this id.
     fn row(mut self, id: impl Into<ElementId>) -> Self {
-        self.show.place = SettingsTarget::Row(Spot {
+        self.show.place = SettingsTarget::Row(PageRow {
             id: id.into(),
             field: None,
             needs: Needs::Nothing,
@@ -258,7 +258,7 @@ pub fn settings(
 pub fn over_draft(settings: &mut Vec<Setting>, openai: bool) {
     settings.retain(|setting| match &setting.show.place {
         SettingsTarget::Provider(_) => false,
-        SettingsTarget::Row(Spot {
+        SettingsTarget::Row(PageRow {
             needs: Needs::Provider { openai: needed },
             ..
         }) => openai || !needed,
@@ -271,7 +271,7 @@ pub fn over_draft(settings: &mut Vec<Setting>, openai: bool) {
 #[must_use]
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub fn statics(home: &str) -> Vec<Setting> {
-    use Section::{
+    use NavSection::{
         Appearance, Capabilities, Context, Defaults, Editor, Effort, Logs, Mcp, Permissions,
         Plugins, Profiles, Providers, Security, Skills, WebSearch,
     };
@@ -534,7 +534,8 @@ fn mcp_form_rows() -> Vec<Setting> {
             .iter()
             .enumerate()
             .filter_map(|(at, field)| {
-                let named = |name: String| Setting::new(Section::Mcp, name, field.detail.clone());
+                let named =
+                    |name: String| Setting::new(NavSection::Mcp, name, field.detail.clone());
                 Some(match &field.kind {
                     ServerFormKind::Text { field: typed, .. } => named(field.label.clone())
                         .row(integrations::mcp_key(*typed))
@@ -583,7 +584,7 @@ fn mcp_form_rows() -> Vec<Setting> {
 fn provider_rows(config: &Config) -> impl Iterator<Item = Setting> {
     provider_summaries(config).into_iter().map(|provider| {
         Setting::new(
-            Section::Providers,
+            NavSection::Providers,
             provider.name.to_string(),
             provider.key_words(),
         )
@@ -595,7 +596,7 @@ fn provider_rows(config: &Config) -> impl Iterator<Item = Setting> {
 fn server_rows(global: &Config) -> impl Iterator<Item = Setting> + '_ {
     mcp_config::server_ids(global).into_iter().map(|id| {
         let state = mcp_config::server_state(&id, None, global);
-        Setting::new(Section::Mcp, id.clone(), state.describe()).at(SettingsTarget::Server(id))
+        Setting::new(NavSection::Mcp, id.clone(), state.describe()).at(SettingsTarget::Server(id))
     })
 }
 
@@ -609,7 +610,7 @@ fn skill_rows(found: &skills::FoundSkills) -> Vec<Setting> {
         .enumerate()
         .map(|(row, entry)| {
             Setting::new(
-                Section::Skills,
+                NavSection::Skills,
                 entry.skill.name.clone(),
                 entry.skill.description.clone(),
             )
@@ -617,7 +618,7 @@ fn skill_rows(found: &skills::FoundSkills) -> Vec<Setting> {
         })
         .collect();
     rows.extend(found.folders.iter().enumerate().map(|(row, folder)| {
-        Setting::new(Section::Skills, folder.label.clone(), folder.words())
+        Setting::new(NavSection::Skills, folder.label.clone(), folder.words())
             .row((skills::FOLDER_ID, row))
     }));
     rows
@@ -638,12 +639,12 @@ fn plugin_rows(found: &plugins::FoundPlugins) -> Vec<Setting> {
     .into_iter()
     .filter(|(scope, _, _)| found.entries.iter().any(|entry| entry.scope == *scope))
     .map(|(_, heading, what)| {
-        Setting::new(Section::Plugins, heading, what).row(kit::heading_id(heading))
+        Setting::new(NavSection::Plugins, heading, what).row(kit::heading_id(heading))
     });
     headings
         .chain(found.entries.iter().enumerate().map(|(row, entry)| {
             Setting::new(
-                Section::Plugins,
+                NavSection::Plugins,
                 entry.name.clone(),
                 entry.description.clone(),
             )
@@ -666,22 +667,24 @@ fn capability_rows(config: &Config, registry: &Registry) -> Vec<Setting> {
             Node::Capability { .. } => continue,
         };
         rows.push(
-            Setting::new(Section::Capabilities, name.clone(), description.clone())
+            Setting::new(NavSection::Capabilities, name.clone(), description.clone())
                 .row(("capability", at)),
         );
         // Compaction's switch is on the Context page too.
         if matches!(node, Node::Capability { level: 0, cap } if cap.id == context::COMPACTION) {
             rows.push(
-                Setting::new(Section::Context, name, description).row(context::COMPACTION_ID),
+                Setting::new(NavSection::Context, name, description).row(context::COMPACTION_ID),
             );
         }
         // The page offers a capability's settings, a locked one's too (io's
         // are the sandbox's switches).
         if let Node::Capability { level: 0, cap } = node {
             rows.extend(
-                setting_rows(Section::Capabilities, capability_page_fields(cap).0, |_| {
-                    cap.name.clone()
-                })
+                setting_rows(
+                    NavSection::Capabilities,
+                    capability_page_fields(cap).0,
+                    |_| cap.name.clone(),
+                )
                 .map(|setting| setting.needing(Needs::Expanded(cap.id.clone()))),
             );
             // The sandbox's switches are io's, and the Security page's.
@@ -690,7 +693,7 @@ fn capability_rows(config: &Config, registry: &Registry) -> Vec<Setting> {
                     .into_iter()
                     .filter(|field| SANDBOX_KEYS.contains(&field.key))
                     .collect();
-                rows.extend(setting_rows(Section::Security, sandbox, |field| {
+                rows.extend(setting_rows(NavSection::Security, sandbox, |field| {
                     sandbox_keys::description(field.key).to_string()
                 }));
             }
@@ -712,7 +715,7 @@ fn member_rows(
         .enumerate()
         .map(|(at, member)| {
             let said = format!("{}  ·  {}", member.description, member.aside());
-            Setting::new(Section::WebSearch, member.name, said).row(("web-search-provider", at))
+            Setting::new(NavSection::WebSearch, member.name, said).row(("web-search-provider", at))
         })
         .collect()
 }
@@ -728,7 +731,7 @@ pub fn setting_element(field: &SettingField) -> ElementId {
 /// the capability for its description, so two members' `API key` are told
 /// apart. A text box or secret has its box.
 fn setting_rows(
-    section: Section,
+    section: NavSection,
     fields: Vec<SettingField>,
     describe: impl Fn(&SettingField) -> String,
 ) -> impl Iterator<Item = Setting> {

@@ -17,7 +17,7 @@ use alacritty_terminal::tty;
 use alacritty_terminal::vte::ansi::Processor;
 use alacritty_terminal::vte::ansi::{CursorShape, CursorStyle};
 
-use super::frame::Size;
+use super::frame::GridSize;
 use crate::bridge::{channel, Receiver, Sender};
 
 /// What the emulator's thread lets the window know: its events, as they are.
@@ -52,13 +52,13 @@ struct Process {
 pub(super) struct Start {
     /// The folder the shell starts in.
     pub(super) folder: PathBuf,
-    pub(super) size: Size,
+    pub(super) size: GridSize,
     /// The pixels of a cell, which a program that asks is told.
     pub(super) cell: (u16, u16),
 }
 
 /// The window the PTY is told about: the grid and its cells.
-fn window_size(size: Size, cell: (u16, u16)) -> WindowSize {
+fn window_size(size: GridSize, cell: (u16, u16)) -> WindowSize {
     WindowSize {
         num_lines: u16::try_from(size.rows).unwrap_or(u16::MAX),
         num_cols: u16::try_from(size.columns).unwrap_or(u16::MAX),
@@ -121,7 +121,7 @@ impl Session {
     /// shell's output would be. For a scripted window (the Terminal board
     /// of `app.md` §11), whose grid must not depend on a shell; nothing
     /// production starts goes this way.
-    pub(super) fn fed(size: Size, bytes: &[u8]) -> Self {
+    pub(super) fn fed(size: GridSize, bytes: &[u8]) -> Self {
         // Nobody hears the emulator's answers, so the receiver is dropped.
         let (sender, _) = channel();
         // The shell's beam, held steady: a board is one frame, not a beat.
@@ -155,7 +155,7 @@ impl Session {
     }
 
     /// Tell the shell its window is now `size`, in cells of `cell` pixels.
-    pub(super) fn resize(&self, size: Size, cell: (u16, u16)) {
+    pub(super) fn resize(&self, size: GridSize, cell: (u16, u16)) {
         self.term.lock().resize(size);
         if let Some(process) = &self.process {
             let _ = process.writer.send(Msg::Resize(window_size(size, cell)));
@@ -163,7 +163,7 @@ impl Session {
     }
 
     /// The window as a program that asks is told it.
-    pub(super) fn window(size: Size, cell: (u16, u16)) -> WindowSize {
+    pub(super) fn window(size: GridSize, cell: (u16, u16)) -> WindowSize {
         window_size(size, cell)
     }
 }
@@ -202,7 +202,7 @@ mod tests {
 
     #[test]
     fn a_fed_session_holds_the_bytes_and_has_no_shell() {
-        let size = Size {
+        let size = GridSize {
             columns: 20,
             rows: 3,
         };
@@ -218,7 +218,7 @@ mod tests {
         assert!(!session.is_finished());
         assert!(session.write(b"x".to_vec()));
         session.resize(
-            Size {
+            GridSize {
                 columns: 30,
                 rows: 4,
             },

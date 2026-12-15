@@ -28,8 +28,8 @@ impl NavGroup {
     }
 
     /// The sections of the group, in order.
-    pub fn sections(self) -> impl Iterator<Item = Section> {
-        Section::ALL
+    pub fn sections(self) -> impl Iterator<Item = NavSection> {
+        NavSection::ALL
             .into_iter()
             .filter(move |section| section.group() == self)
     }
@@ -37,7 +37,7 @@ impl NavGroup {
 
 /// A section of the window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Section {
+pub enum NavSection {
     Providers,
     Defaults,
     Effort,
@@ -55,7 +55,7 @@ pub enum Section {
     Logs,
 }
 
-impl Section {
+impl NavSection {
     pub const ALL: [Self; 15] = [
         Self::Providers,
         Self::Defaults,
@@ -139,7 +139,7 @@ impl Section {
 /// Whether a command opens the Settings sheet.
 #[must_use]
 pub const fn opens_settings(builtin: Builtin) -> bool {
-    matches!(builtin, Builtin::Settings) || Section::opened_by(builtin).is_some()
+    matches!(builtin, Builtin::Settings) || NavSection::opened_by(builtin).is_some()
 }
 
 #[cfg(test)]

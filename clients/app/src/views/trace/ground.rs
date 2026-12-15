@@ -13,7 +13,7 @@ use gpui_kit::{
     Styled as _, Window,
 };
 
-use super::geometry::{self, Pan, Plane, Pt, Shown, TraceMetrics};
+use super::geometry::{self, Pan, Plane, Pt, TraceMetrics, VisibleNodes};
 use crate::icons::TraceNodeKind;
 use crate::theme::Tokens;
 
@@ -33,7 +33,7 @@ const SAMPLES: usize = 24;
 pub(super) struct Ground {
     pub plane: Rc<Plane>,
     /// What of it meets the view: only those edges are painted.
-    pub shown: Rc<Shown>,
+    pub shown: Rc<VisibleNodes>,
     pub t: Tokens,
     pub m: TraceMetrics,
     pub pan: Pan,
@@ -201,7 +201,7 @@ fn edges(ground: &Ground, bounds: Bounds<Pixels>, window: &mut Window) {
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn ports(
     plane: Rc<Plane>,
-    shown: Rc<Shown>,
+    shown: Rc<VisibleNodes>,
     turns: Vec<Rc<TraceTurn>>,
     t: &Tokens,
     m: TraceMetrics,

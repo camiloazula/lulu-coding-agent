@@ -10,14 +10,14 @@ use crate::theme::Tokens;
 
 /// A terminal of `columns` by `rows`, fed `bytes` as a shell would.
 fn fed(columns: usize, rows: usize, bytes: &[u8]) -> Term<VoidListener> {
-    let mut term = Term::new(Config::default(), &Size { columns, rows }, VoidListener);
+    let mut term = Term::new(Config::default(), &GridSize { columns, rows }, VoidListener);
     let mut parser: Processor = Processor::new();
     parser.advance(&mut term, bytes);
     term
 }
 
 /// The style of the span holding the byte at `at` of the row's text.
-fn style_at(row: &Row, at: usize) -> Style {
+fn style_at(row: &GridRow, at: usize) -> Style {
     let mut from = 0;
     for span in &row.spans {
         if at < from + span.len {
@@ -43,28 +43,28 @@ fn palette() -> Ansi {
 
 #[test]
 fn a_grid_is_as_many_cells_as_fit_and_never_less_than_two_by_one() {
-    let fit = |w, h| Size::fit(w, h, (8., 17.));
+    let fit = |w, h| GridSize::fit(w, h, (8., 17.));
     assert_eq!(
         fit(640., 340.),
-        Size {
+        GridSize {
             columns: 80,
             rows: 20
         }
     );
     assert_eq!(
         fit(647.9, 354.),
-        Size {
+        GridSize {
             columns: 80,
             rows: 20
         },
         "whole cells only"
     );
-    assert_eq!(fit(3., 3.), Size::LEAST);
-    assert_eq!(fit(0., 0.), Size::LEAST);
-    assert_eq!(fit(f32::NAN, -4.), Size::LEAST);
+    assert_eq!(fit(3., 3.), GridSize::LEAST);
+    assert_eq!(fit(0., 0.), GridSize::LEAST);
+    assert_eq!(fit(f32::NAN, -4.), GridSize::LEAST);
     assert_eq!(
-        Size::fit(100., 100., (0., 0.)),
-        Size::LEAST,
+        GridSize::fit(100., 100., (0., 0.)),
+        GridSize::LEAST,
         "a cell with no size"
     );
 }

@@ -12,7 +12,7 @@
 
 use gpui_kit::Hsla;
 
-use super::{Adjust, Colour, Hex, Palette};
+use super::{Adjust, Colour, Hex, ModeColours};
 
 /// How much lightness a colour is stepped by while it is made to read.
 const STEP: f32 = 0.005;
@@ -139,7 +139,7 @@ fn glint_of(colour: Colour, by: f32) -> Colour {
 ///    is not the preset's, `glint` is it lightened by 0.23 (dark) or 0.28.
 /// 5. With a background, each status colour is stepped to 3:1 on both.
 #[must_use]
-pub fn adjusted(palette: &Palette, adjust: &Adjust, dark: bool) -> Palette {
+pub fn adjusted(palette: &ModeColours, adjust: &Adjust, dark: bool) -> ModeColours {
     if *adjust == Adjust::default() {
         return *palette;
     }

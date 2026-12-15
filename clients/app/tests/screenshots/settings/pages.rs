@@ -8,7 +8,7 @@ pub(crate) fn the_macos_row_follows_what_macos_says(mut cx: HeadlessAppContext) 
     use lulu_app::authorization::{settle, Authorization};
     let dir = tempfile::tempdir().unwrap();
     let (backend, saver) = backend(&board_config(), dir.path());
-    let (handle, _settings) = open_settings(&mut cx, backend, Show::section(Section::Editor));
+    let (handle, _settings) = open_settings(&mut cx, backend, Show::section(NavSection::Editor));
     let pressable = |cx: &mut HeadlessAppContext| {
         frame(cx, handle);
         cx.update_window(handle.into(), |_, window, _| {
@@ -251,18 +251,18 @@ pub(crate) fn every_section_has_its_page(mut cx: HeadlessAppContext) {
     let (backend, _) = backend(&board_config(), dir.path());
     let (handle, settings) = open_settings(&mut cx, backend, Show::default());
     let pages = [
-        (Section::Providers, "providers"),
-        (Section::Defaults, "defaults"),
-        (Section::Effort, "effort"),
-        (Section::Permissions, "permissions"),
-        (Section::Security, "security"),
-        (Section::Profiles, "profiles"),
-        (Section::Capabilities, "capabilities"),
-        (Section::Mcp, "mcp"),
-        (Section::WebSearch, "web-search"),
-        (Section::Editor, "editor"),
-        (Section::Appearance, "appearance"),
-        (Section::Logs, "logs"),
+        (NavSection::Providers, "providers"),
+        (NavSection::Defaults, "defaults"),
+        (NavSection::Effort, "effort"),
+        (NavSection::Permissions, "permissions"),
+        (NavSection::Security, "security"),
+        (NavSection::Profiles, "profiles"),
+        (NavSection::Capabilities, "capabilities"),
+        (NavSection::Mcp, "mcp"),
+        (NavSection::WebSearch, "web-search"),
+        (NavSection::Editor, "editor"),
+        (NavSection::Appearance, "appearance"),
+        (NavSection::Logs, "logs"),
     ];
     for (section, page) in pages {
         frame(&mut cx, handle);
@@ -315,7 +315,7 @@ pub(crate) fn delete_asks_first(mut cx: HeadlessAppContext) {
 pub(crate) fn the_editor_is_saved(mut cx: HeadlessAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (backend, saver) = backend(&board_config(), dir.path());
-    let (handle, settings) = open_settings(&mut cx, backend, Show::section(Section::Editor));
+    let (handle, settings) = open_settings(&mut cx, backend, Show::section(NavSection::Editor));
     type_into(&mut cx, handle, &settings, "a.editor", "Zed");
     frame(&mut cx, handle);
     assert_eq!(saver.config().app.editor(), Some("Zed"));
@@ -342,7 +342,7 @@ pub(crate) fn the_editor_is_saved(mut cx: HeadlessAppContext) {
 pub(crate) fn the_log_level_is_a_select(mut cx: HeadlessAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (backend, saver) = backend(&board_config(), dir.path());
-    let (handle, _) = open_settings(&mut cx, backend, Show::section(Section::Logs));
+    let (handle, _) = open_settings(&mut cx, backend, Show::section(NavSection::Logs));
     frame(&mut cx, handle);
     assert_eq!(saver.config().logger.level(), "info");
     let below = |cx: &mut HeadlessAppContext| {
@@ -386,7 +386,7 @@ pub(crate) fn log_level_menu(mut cx: HeadlessAppContext, out: &Path, dark: bool)
     }
     let dir = tempfile::tempdir().unwrap();
     let (backend, _) = backend(&board_config(), dir.path());
-    let (handle, _) = open_settings(&mut cx, backend, Show::section(Section::Logs));
+    let (handle, _) = open_settings(&mut cx, backend, Show::section(NavSection::Logs));
     frame(&mut cx, handle);
     cx.update_window(handle.into(), |_, window, cx| {
         window.click("log-level-select", cx);
@@ -412,7 +412,7 @@ pub(crate) fn log_level_menu(mut cx: HeadlessAppContext, out: &Path, dark: bool)
 pub(crate) fn a_switch_row_has_no_word_and_names_itself(mut cx: HeadlessAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let (backend, saver) = backend(&board_config(), dir.path());
-    let (handle, _settings) = open_settings(&mut cx, backend, Show::section(Section::Editor));
+    let (handle, _settings) = open_settings(&mut cx, backend, Show::section(NavSection::Editor));
     frame(&mut cx, handle);
     let rows = [
         (
@@ -470,7 +470,7 @@ pub(crate) fn a_switch_row_has_no_word_and_names_itself(mut cx: HeadlessAppConte
     assert!(saver.config().app.sound());
     assert_eq!(checked(&mut cx, "editor-sound-switch"), Some(true));
     cx.update_window(handle.into(), |_, window, cx| {
-        window.click(("settings-section", Section::Logs as usize), cx);
+        window.click(("settings-section", NavSection::Logs as usize), cx);
     })
     .unwrap();
     frame(&mut cx, handle);
@@ -508,7 +508,7 @@ pub(crate) fn effort_and_thinking_are_two_rows(mut cx: HeadlessAppContext, out: 
     cfg.model = Some("llama:qwen3".parse().unwrap());
     cfg.set_effort(&name("llama"), "high");
     let (with_both, saver) = backend(&cfg, dir.path());
-    let (handle, _settings) = open_settings(&mut cx, with_both, Show::section(Section::Effort));
+    let (handle, _settings) = open_settings(&mut cx, with_both, Show::section(NavSection::Effort));
     let checked = |cx: &mut HeadlessAppContext| {
         frame(cx, handle);
         cx.update_window(handle.into(), |_, window, _| {
@@ -585,7 +585,7 @@ pub(crate) fn effort_and_thinking_are_two_rows(mut cx: HeadlessAppContext, out: 
     let mut cfg = board_config();
     cfg.model = Some("Local Ollama:qwen3-coder".parse().unwrap());
     let (neither, _) = backend(&cfg, dir.path());
-    let (handle, _settings) = open_settings(&mut cx, neither, Show::section(Section::Effort));
+    let (handle, _settings) = open_settings(&mut cx, neither, Show::section(NavSection::Effort));
     frame(&mut cx, handle);
     cx.update_window(handle.into(), |_, window, _| {
         assert_eq!(window.find("effort-thinking").label(), Some("Thinking"));

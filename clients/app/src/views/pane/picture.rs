@@ -11,7 +11,7 @@ use gpui_kit::{
     TestSupportExt as _,
 };
 
-use crate::pictures::{CachedPicture, Picture, Size};
+use crate::pictures::{CachedPicture, Picture, PictureSize};
 use crate::theme::{self, Tokens, Type as _};
 use crate::views::SessionView;
 
@@ -24,11 +24,9 @@ pub(super) fn tab(
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let t = *t;
-    let slot = ws
-        .transcript
-        .pictures()
-        .clone()
-        .update(cx, |pictures, cx| pictures.show(picture, Size::Full, cx));
+    let slot = ws.transcript.pictures().clone().update(cx, |pictures, cx| {
+        pictures.show(picture, PictureSize::Full, cx)
+    });
     let (state, shown): (String, AnyElement) = match slot {
         CachedPicture::Ready(decoded) => (
             format!("{}×{}", decoded.width, decoded.height),

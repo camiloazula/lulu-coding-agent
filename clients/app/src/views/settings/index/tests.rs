@@ -4,12 +4,12 @@ use super::*;
 
 #[test]
 fn every_section_has_a_headline_row_the_palette_lists() {
-    let headlines: Vec<Section> = statics("~/.lulu")
+    let headlines: Vec<NavSection> = statics("~/.lulu")
         .into_iter()
         .filter(|setting| setting.listed.is_some())
         .map(|setting| setting.section)
         .collect();
-    assert_eq!(headlines, Section::ALL, "one for each section, in order");
+    assert_eq!(headlines, NavSection::ALL, "one for each section, in order");
 }
 
 #[test]
@@ -28,7 +28,7 @@ fn a_row_with_a_text_box_names_a_key_the_pages_use() {
     assert!(keys.contains(&"i.mcp.primary".to_string()));
 }
 
-fn rows_named(all: &[Setting], name: &str) -> Vec<Spot> {
+fn rows_named(all: &[Setting], name: &str) -> Vec<PageRow> {
     all.iter()
         .filter(|setting| setting.name == name)
         .filter_map(|setting| match &setting.show.place {

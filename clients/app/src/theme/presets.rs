@@ -12,16 +12,16 @@
 
 use agent::config::ThemePreset;
 
-use super::{brand, Colour, Hex, Palette, Tokens};
+use super::{brand, Colour, Hex, ModeColours, Tokens};
 
 /// What one preset is: its name, its two sets and the accents it offers.
 struct PresetEntry {
     /// What the page calls it.
     name: &'static str,
     /// The dark set's colours.
-    dark: Palette,
+    dark: ModeColours,
     /// The light set's colours.
-    light: Palette,
+    light: ModeColours,
     /// The accents the page offers; the first is the preset's own.
     accents: &'static [Accent],
 }
@@ -58,7 +58,7 @@ const fn h(value: u32) -> Hex {
 /// Lulu's own colours: `app.md` §4's table, the Dark and Light columns.
 const LULU: PresetEntry = PresetEntry {
     name: "Lulu",
-    dark: Palette {
+    dark: ModeColours {
         bg: h(brand::INK),
         sunk: h(0x111214),
         surface: h(0x1c1d20),
@@ -79,7 +79,7 @@ const LULU: PresetEntry = PresetEntry {
         chip_image: h(0xf2c4a2),
         chip_paste: h(0x7fcfc8),
     },
-    light: Palette {
+    light: ModeColours {
         bg: h(0xfafafa),
         sunk: h(0xf2f2f3),
         surface: h(0xffffff),
@@ -128,7 +128,7 @@ const LULU: PresetEntry = PresetEntry {
 /// themes, the mapping of §1.3.
 const TOKYO_NIGHT: PresetEntry = PresetEntry {
     name: "Tokyo Night",
-    dark: Palette {
+    dark: ModeColours {
         bg: h(0x1a1b26),
         sunk: h(0x16161e),
         surface: h(0x202330),
@@ -149,7 +149,7 @@ const TOKYO_NIGHT: PresetEntry = PresetEntry {
         chip_image: h(0xff9e64),
         chip_paste: h(0x73daca),
     },
-    light: Palette {
+    light: ModeColours {
         bg: h(0xe6e7ed),
         sunk: h(0xd6d8df),
         surface: h(0xf3f3f6),
@@ -209,7 +209,7 @@ const TOKYO_NIGHT: PresetEntry = PresetEntry {
 /// marks them.
 const CATPPUCCIN: PresetEntry = PresetEntry {
     name: "Catppuccin",
-    dark: Palette {
+    dark: ModeColours {
         bg: h(0x1e1e2e),
         sunk: h(0x181825),
         surface: h(0x313244),
@@ -230,7 +230,7 @@ const CATPPUCCIN: PresetEntry = PresetEntry {
         chip_image: h(0xfab387),
         chip_paste: h(0x94e2d5),
     },
-    light: Palette {
+    light: ModeColours {
         bg: h(0xeff1f5),
         sunk: h(0xe6e9ef),
         surface: h(0xf7f8fa),
@@ -289,7 +289,7 @@ const CATPPUCCIN: PresetEntry = PresetEntry {
 /// Magenta is the accent because no role uses it.
 const FLEXOKI: PresetEntry = PresetEntry {
     name: "Flexoki",
-    dark: Palette {
+    dark: ModeColours {
         bg: h(0x100f0f),
         sunk: h(0x0c0c0c),
         surface: h(0x1c1b1a),
@@ -310,7 +310,7 @@ const FLEXOKI: PresetEntry = PresetEntry {
         chip_image: h(0xda702c),
         chip_paste: h(0x3aa99f),
     },
-    light: Palette {
+    light: ModeColours {
         bg: h(0xfffcf0),
         sunk: h(0xf2f0e5),
         surface: h(0xfffef8),
@@ -372,7 +372,7 @@ fn entry(preset: ThemePreset) -> &'static PresetEntry {
 
 /// The nineteen colours of `preset` in one mode.
 #[must_use]
-pub fn palette(preset: ThemePreset, dark: bool) -> Palette {
+pub fn palette(preset: ThemePreset, dark: bool) -> ModeColours {
     let entry = entry(preset);
     if dark {
         entry.dark

@@ -670,10 +670,10 @@ fn the_last_turn_opened_by_the_person_stays_open() {
 /// another.
 #[test]
 fn a_change_made_on_the_old_rows_gives_the_new() {
-    fn made(old: &[Row], new: &[Row]) {
+    fn made(old: &[PlanRow], new: &[PlanRow]) {
         let c = change(old, new);
         // A row the list measures anew is `None` until it is drawn.
-        let mut rows: Vec<Option<Row>> = old.iter().copied().map(Some).collect();
+        let mut rows: Vec<Option<PlanRow>> = old.iter().copied().map(Some).collect();
         for (range, count) in c.splices.iter().rev() {
             rows.splice(range.clone(), std::iter::repeat_n(None, *count));
         }
@@ -690,8 +690,8 @@ fn a_change_made_on_the_old_rows_gives_the_new() {
     let mut conversation = Conversation::default();
     conversation.begin("first".to_string());
     let mut frame = TranscriptFrame::default();
-    let mut shown: Vec<Row> = Vec::new();
-    let mut step = |conversation: &Conversation, opened: &Opened, shown: &mut Vec<Row>| {
+    let mut shown: Vec<PlanRow> = Vec::new();
+    let mut step = |conversation: &Conversation, opened: &Opened, shown: &mut Vec<PlanRow>| {
         frame.sync(&conversation.turns());
         let rows = plan(&frame, 0, opened);
         made(shown, &rows);

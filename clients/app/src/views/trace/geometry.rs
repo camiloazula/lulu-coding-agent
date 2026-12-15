@@ -375,7 +375,7 @@ impl FramePlace {
 /// What of a plane meets a view: each list's members by their place in the
 /// plane's list, in its order. Only these are built, or painted.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Shown {
+pub struct VisibleNodes {
     pub frames: Vec<usize>,
     pub nodes: Vec<usize>,
     pub edges: Vec<usize>,
@@ -455,13 +455,13 @@ pub struct Plane {
     /// view.
     pub bounds: Rect,
     /// Where each node drawn is, by its id: a card, or in a wait's chip.
-    pub index: HashMap<NodeId, Spot>,
+    pub index: HashMap<NodeId, NodeSpot>,
 }
 
 /// Where a node is drawn: its place in [`Plane::nodes`], [`Plane::waits`] or
 /// [`Plane::asides`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Spot {
+pub enum NodeSpot {
     Card(usize),
     Wait(usize),
     Aside(usize),
@@ -472,8 +472,8 @@ impl Plane {
     #[must_use]
     pub fn node(&self, id: NodeId) -> Option<&NodePlace> {
         match self.index.get(&id)? {
-            Spot::Card(at) => self.nodes.get(*at),
-            Spot::Wait(_) | Spot::Aside(_) => None,
+            NodeSpot::Card(at) => self.nodes.get(*at),
+            NodeSpot::Wait(_) | NodeSpot::Aside(_) => None,
         }
     }
 
@@ -482,9 +482,9 @@ impl Plane {
     #[must_use]
     pub fn rect_of(&self, id: NodeId) -> Option<Rect> {
         match self.index.get(&id)? {
-            Spot::Card(at) => self.nodes.get(*at).map(|node| node.rect),
-            Spot::Wait(at) => self.waits.get(*at).map(|chip| chip.rect),
-            Spot::Aside(at) => self.asides.get(*at).map(|chip| chip.rect),
+            NodeSpot::Card(at) => self.nodes.get(*at).map(|node| node.rect),
+            NodeSpot::Wait(at) => self.waits.get(*at).map(|chip| chip.rect),
+            NodeSpot::Aside(at) => self.asides.get(*at).map(|chip| chip.rect),
         }
     }
 
@@ -492,9 +492,9 @@ impl Plane {
     #[must_use]
     pub fn turn_of(&self, id: NodeId) -> Option<usize> {
         match self.index.get(&id)? {
-            Spot::Card(at) => self.nodes.get(*at).map(|node| node.turn),
-            Spot::Wait(at) => self.waits.get(*at).map(|chip| chip.turn),
-            Spot::Aside(at) => self.asides.get(*at).map(|chip| chip.turn),
+            NodeSpot::Card(at) => self.nodes.get(*at).map(|node| node.turn),
+            NodeSpot::Wait(at) => self.waits.get(*at).map(|chip| chip.turn),
+            NodeSpot::Aside(at) => self.asides.get(*at).map(|chip| chip.turn),
         }
     }
 
@@ -510,13 +510,13 @@ impl Plane {
     /// An edge's curve stays inside the box of its two ends (its control
     /// points are), so that box is what it is held against.
     #[must_use]
-    pub fn shown(&self, view: Rect, margin: f32) -> Shown {
+    pub fn shown(&self, view: Rect, margin: f32) -> VisibleNodes {
         let view = view.grown(margin);
-        let mut shown = Shown {
+        let mut shown = VisibleNodes {
             notices: (0..self.notices.len())
                 .filter(|at| self.notices[*at].meets(&view))
                 .collect(),
-            ..Shown::default()
+            ..VisibleNodes::default()
         };
         let first = self
             .frames
@@ -682,7 +682,7 @@ impl Plane {
             asides: from(self.asides.len(), layout.asides.len()),
         });
         for node in &layout.nodes {
-            self.index.insert(node.id, Spot::Card(self.nodes.len()));
+            self.index.insert(node.id, NodeSpot::Card(self.nodes.len()));
             self.nodes.push(NodePlace {
                 rect: node.rect.down(y),
                 ..node.clone()
@@ -695,7 +695,7 @@ impl Plane {
         }));
         for chip in &layout.waits {
             for id in &chip.ids {
-                self.index.insert(*id, Spot::Wait(self.waits.len()));
+                self.index.insert(*id, NodeSpot::Wait(self.waits.len()));
             }
             self.waits.push(ChipPlace {
                 centre: chip.centre.down(y),
@@ -705,7 +705,7 @@ impl Plane {
         }
         for chip in &layout.asides {
             for id in &chip.ids {
-                self.index.insert(*id, Spot::Aside(self.asides.len()));
+                self.index.insert(*id, NodeSpot::Aside(self.asides.len()));
             }
             self.asides.push(ChipPlace {
                 centre: chip.centre.down(y),
@@ -720,16 +720,16 @@ impl Plane {
     pub fn reindex(&mut self) {
         self.index.clear();
         for (at, node) in self.nodes.iter().enumerate() {
-            self.index.insert(node.id, Spot::Card(at));
+            self.index.insert(node.id, NodeSpot::Card(at));
         }
         for (at, chip) in self.waits.iter().enumerate() {
             for id in &chip.ids {
-                self.index.insert(*id, Spot::Wait(at));
+                self.index.insert(*id, NodeSpot::Wait(at));
             }
         }
         for (at, chip) in self.asides.iter().enumerate() {
             for id in &chip.ids {
-                self.index.insert(*id, Spot::Aside(at));
+                self.index.insert(*id, NodeSpot::Aside(at));
             }
         }
     }

@@ -26,7 +26,7 @@ use crate::theme::{space, Colour, TextRole, Tokens, Type as _};
 
 /// What a page draws that the search can take you to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Part {
+pub enum PagePart {
     Heading,
     Field,
     Row,
@@ -37,7 +37,7 @@ pub enum Part {
 /// the words it shows for it (a choice's label, a heading's text).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DrawnPart {
-    pub part: Part,
+    pub part: PagePart,
     pub id: ElementId,
     pub label: String,
 }
@@ -155,7 +155,7 @@ pub fn recording<R>(draw: impl FnOnce() -> R) -> (R, Vec<DrawnPart>) {
 pub(super) fn reach(
     element: Stateful<Div>,
     id: &ElementId,
-    part: Part,
+    part: PagePart,
     label: &str,
     t: &Tokens,
 ) -> Stateful<Div> {
@@ -174,7 +174,7 @@ pub(super) fn reach(
         return element;
     };
     let element = element.relative().child(aim.sense());
-    if part == Part::Choice {
+    if part == PagePart::Choice {
         return element;
     }
     // A bar of `accent` at the left and no fill, as the sidebar's current row
@@ -225,7 +225,7 @@ pub fn title(text: impl Into<SharedString>, t: &Tokens) -> impl IntoElement {
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn heading(text: &str, t: &Tokens) -> impl IntoElement {
     let id = heading_id(text);
-    reach(div().id(id.clone()), &id, Part::Heading, text, t)
+    reach(div().id(id.clone()), &id, PagePart::Heading, text, t)
         .pt(px(6.))
         .slot(TextRole::Meta, t)
         .strong()
@@ -277,7 +277,7 @@ pub fn field(
     t: &Tokens,
 ) -> AnyElement {
     let id = id.into();
-    reach(v_flex().id(id.clone()), &id, Part::Field, label, t)
+    reach(v_flex().id(id.clone()), &id, PagePart::Field, label, t)
         .test_support()
         .gap(px(6.))
         .pr(px(24.))
@@ -308,7 +308,7 @@ pub fn row(
     t: &Tokens,
 ) -> AnyElement {
     let id = id.into();
-    reach(h_flex().id(id.clone()), &id, Part::Row, label, t)
+    reach(h_flex().id(id.clone()), &id, PagePart::Row, label, t)
         .test_support()
         .items_center()
         .gap(px(16.))
@@ -589,7 +589,7 @@ pub fn choice(
 ) -> AnyElement {
     let raised = t.raised;
     let id = id.into();
-    reach(h_flex().id(id.clone()), &id, Part::Choice, label, t)
+    reach(h_flex().id(id.clone()), &id, PagePart::Choice, label, t)
         .test_support()
         .items_baseline()
         .gap(px(10.))

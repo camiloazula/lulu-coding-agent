@@ -30,7 +30,7 @@ pub(super) const LIST_SHOWN: usize = 8;
 
 /// A section of the box, by what it holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) enum Section {
+pub(super) enum PaneSection {
     Details,
     /// A fact's long list, by the fact's name (`Added`, `Calls`).
     List(&'static str),
@@ -38,7 +38,7 @@ pub(super) enum Section {
     Sent,
 }
 
-impl Section {
+impl PaneSection {
     /// Its id, as the tests find it: `pane-section-details`,
     /// `pane-section-list-added`.
     fn id(self) -> String {
@@ -54,7 +54,7 @@ impl Section {
 /// What the reader folded and opened, kept across steps.
 #[derive(Debug, Default)]
 pub(super) struct Folds {
-    folded: HashSet<Section>,
+    folded: HashSet<PaneSection>,
     /// The lists shown whole, by their fact's name.
     whole: HashSet<&'static str>,
     /// The tools of a Tools view that are open, by name.
@@ -62,11 +62,11 @@ pub(super) struct Folds {
 }
 
 impl Folds {
-    pub(super) fn folded(&self, section: Section) -> bool {
+    pub(super) fn folded(&self, section: PaneSection) -> bool {
         self.folded.contains(&section)
     }
 
-    fn toggle(&mut self, section: Section) {
+    fn toggle(&mut self, section: PaneSection) {
         if !self.folded.remove(&section) {
             self.folded.insert(section);
         }
@@ -101,7 +101,7 @@ pub(super) fn upper(
 
 /// What a section's header says and copies.
 pub(super) struct Head<'a> {
-    pub section: Section,
+    pub section: PaneSection,
     pub title: &'a str,
     /// What it holds, in `hint` beside its title.
     pub summary: Option<String>,
@@ -237,7 +237,7 @@ pub(super) fn list(
     let mut body = v_flex()
         .id(SharedString::from(format!(
             "pane-list-{}",
-            Section::List(name).id()
+            PaneSection::List(name).id()
         )))
         .test_support()
         .aria_label(SharedString::from(name))
@@ -298,7 +298,7 @@ pub(super) fn list(
             div()
                 .id(SharedString::from(format!(
                     "pane-list-all-{}",
-                    Section::List(name).id()
+                    PaneSection::List(name).id()
                 )))
                 .test_support()
                 .aria_label(SharedString::from(format!("Show all {}", fact.items.len())))

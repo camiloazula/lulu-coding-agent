@@ -31,8 +31,8 @@ use gpui_kit::{
 
 use super::archiving::closed_words;
 use super::starting::StartWith;
-use super::trees::{self, Pending, StartFolder};
-use super::{Shell, Starting};
+use super::trees::{self, PendingLeave, StartFolder};
+use super::{Shell, StartingAgent};
 use crate::directory::SessionActivity;
 use crate::icons::Glyph;
 use crate::theme::{tokens, TextRole, Tokens, Type as _};
@@ -58,7 +58,7 @@ pub(super) enum Closing {
     ArchiveAll(PathBuf),
     /// A session is leaving (archived or deleted) and its worktree has files
     /// not committed: Remove them with it, or Keep the files.
-    Tree(Pending),
+    Tree(PendingLeave),
 }
 
 impl Closing {
@@ -604,7 +604,7 @@ impl Shell {
     /// session while it has a workspace.
     fn start_empty_in(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let key = crate::directory::resolve(&path);
-        let marker = Starting::New(key.clone(), self.sessions.closes_of(&key));
+        let marker = StartingAgent::New(key.clone(), self.sessions.closes_of(&key));
         let with = StartWith::new_session(path, marker, StartFolder::Folder);
         self.start(with, window, cx);
     }

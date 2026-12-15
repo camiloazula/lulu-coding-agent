@@ -430,7 +430,7 @@ pub(crate) fn then_queue_a_revert_during_a_turn(live: &mut LiveWindow<'_>) {
             .unwrap();
     };
     cx.update(lulu_app::keymap::bind);
-    cx.update(|cx| lulu_app::views::help::open(lulu_app::help::Section::Keys, cx));
+    cx.update(|cx| lulu_app::views::help::open(lulu_app::help::HelpSection::Keys, cx));
     tick(cx);
     cx.update(|cx| assert!(lulu_app::views::help::current(cx).is_some(), "Help is up"));
     cx.update_window(handle, |_, window, cx| window.press("cmd-q", cx))

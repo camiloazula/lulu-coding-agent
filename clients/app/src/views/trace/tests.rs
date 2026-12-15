@@ -592,14 +592,14 @@ fn a_caption_goes_on_a_press_a_pan_or_a_zoom() {
     for act in acts {
         let mut state = TraceState::new();
         state.set_view(View::Trace);
-        state.hover.put(Target::Node(NodeId(1)), false);
+        state.hover.put(CaptionTarget::Node(NodeId(1)), false);
         act(&mut state);
         assert_eq!(state.caption(), None);
     }
     // A node folded away takes its caption with it.
     let conversation = session(1, 2, false);
     let mut state = drawn(&conversation, view(1_000., 700.));
-    state.hover.put(Target::Node(NodeId(9_999)), false);
+    state.hover.put(CaptionTarget::Node(NodeId(9_999)), false);
     state.touch();
     frame(&mut state, &conversation, view(1_000., 700.));
     assert_eq!(state.caption(), None);

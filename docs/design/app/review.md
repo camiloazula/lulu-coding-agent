@@ -311,7 +311,7 @@ a paste and the wheel, and nothing else of what a terminal application does.
   (`force_width`), so a character is a column wherever it stands, a wide one
   takes two and the mark that combines with a letter stays on it.
 - **Drawing** is one element in the tab's body (`terminal/mod.rs`): it
-  measures a cell, fits the grid to its box (`Size::fit`: whole cells, never
+  measures a cell, fits the grid to its box (`GridSize::fit`: whole cells, never
   under 2 columns by 1 row), tells the emulator and the PTY when the grid
   changed, reads the emulator's grid under its lock into a frame (`frame.rs`:
   rows of text, the styles that run along them, the fills behind them, the

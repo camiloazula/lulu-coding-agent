@@ -5,7 +5,7 @@
 //! is one row until the person opens it; the last turn's only once it ended
 //! without a problem, so what went wrong stays in view.
 //!
-//! Nothing here draws. A [`Row`] names a place in the [`TranscriptFrame`] and carries
+//! Nothing here draws. A [`PlanRow`] names a place in the [`TranscriptFrame`] and carries
 //! a stamp of what it shows, so the list can tell which rows to measure
 //! again after an event, and the spacing that goes above it.
 
@@ -64,7 +64,7 @@ pub(super) enum RowId {
 
 /// One row of the list.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct Row {
+pub(super) struct PlanRow {
     pub place: RowId,
     /// Of what it shows (the block's stamp, with what is open in it): the
     /// row is the same only if the stamp is.
@@ -112,16 +112,16 @@ pub(super) fn folded_work(
 }
 
 /// The rows of the list, top to bottom.
-pub(super) fn plan(frame: &TranscriptFrame, notices: usize, opened: &Opened) -> Vec<Row> {
-    let mut rows: Vec<Row> = Vec::new();
-    let push = |rows: &mut Vec<Row>,
+pub(super) fn plan(frame: &TranscriptFrame, notices: usize, opened: &Opened) -> Vec<PlanRow> {
+    let mut rows: Vec<PlanRow> = Vec::new();
+    let push = |rows: &mut Vec<PlanRow>,
                 place: RowId,
                 stamp: u64,
                 class: Class,
                 inside: bool,
                 prev: &mut Option<Class>| {
         let gap = prev.map_or(0., |prev| gap_between(prev, class));
-        rows.push(Row {
+        rows.push(PlanRow {
             place,
             stamp,
             gap,
@@ -272,7 +272,7 @@ pub(super) struct Change {
 /// not, so the answer of a turn that finishes, its work folding above it and
 /// its footer coming in below it in the same frame, is kept.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn change(old: &[Row], new: &[Row]) -> Change {
+pub(super) fn change(old: &[PlanRow], new: &[PlanRow]) -> Change {
     let prefix = old.iter().zip(new).take_while(|(a, b)| a == b).count();
     let suffix = old[prefix..]
         .iter()

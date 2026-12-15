@@ -5,7 +5,11 @@ use super::*;
 mod by_time;
 
 /// [`super::entries`] of a workspace whose folders have not been read.
-fn entries(saved: &[SessionRow], open: &[Open], front: Option<usize>) -> Vec<DirectoryEntry> {
+fn entries(
+    saved: &[SessionRow],
+    open: &[LiveSession],
+    front: Option<usize>,
+) -> Vec<DirectoryEntry> {
     super::entries(Path::new("/w"), &GitMap::new(), saved, open, front)
 }
 
@@ -39,8 +43,8 @@ fn saved_row(id: &str, title: &str, when: &str) -> SessionRow {
     row(id, title, when, "2026-10-20T10:00:00Z")
 }
 
-fn open(slot: usize, id: Option<&str>, title: &str, state: SessionActivity) -> Open {
-    Open {
+fn open(slot: usize, id: Option<&str>, title: &str, state: SessionActivity) -> LiveSession {
+    LiveSession {
         slot,
         id: id.map(str::to_string),
         title: title.to_string(),
@@ -368,7 +372,7 @@ fn group_entries(states: &[(&str, SessionActivity, &str)]) -> Vec<DirectoryEntry
         .iter()
         .map(|(title, _, saved)| row(title, title, "1h ago", saved))
         .collect();
-    let opens: Vec<Open> = states
+    let opens: Vec<LiveSession> = states
         .iter()
         .enumerate()
         .map(|(slot, (title, state, _))| open(slot, Some(title), title, *state))
@@ -715,7 +719,7 @@ fn a_pinned_session_moves_to_pinned_in_pin_order() {
         pinned_row("old", "2026-10-01T10:00:00Z", Some(1)),
     ];
     let coco_rows = [pinned_row("mid", "2026-10-20T09:00:00Z", Some(2))];
-    let open = [Open {
+    let open = [LiveSession {
         slot: 0,
         ..open(0, Some("new"), "new", SessionActivity::Waiting)
     }];

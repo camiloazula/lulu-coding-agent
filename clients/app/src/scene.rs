@@ -14,7 +14,7 @@
 //! The geometry is in the stage's units: the mark's own box is 560 by 440
 //! (from `-10, -10`), and the stage is 680 by 520 round it, so the critter
 //! never shifts when the phase changes and its props have room to reach out.
-//! Every layer is one colour ([`Paint`]) given a scale, a turn and a move
+//! Every layer is one colour ([`LayerPaint`]) given a scale, a turn and a move
 //! about its pivot, and an opacity: nothing else changes, no shape morphs.
 
 mod motion;
@@ -29,7 +29,7 @@ use agent::capabilities_core::RecoverPoisonedLock;
 use agent::turn::Phase;
 
 pub use motion::Affine;
-pub use rig::{Paint, RigLayer};
+pub use rig::{LayerPaint, RigLayer};
 pub use shape::{Poly, Seg, Shape};
 
 /// The stage every scene is drawn on: its left, top, width and height.

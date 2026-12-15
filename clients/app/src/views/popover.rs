@@ -15,10 +15,10 @@ use gpui_kit::{
 };
 
 use super::add_menu::{self, Submenu};
-use super::composer::{FactBounds, Open, Which};
+use super::composer::{FactBounds, OpenPopover, TrayFact};
 use super::SessionView;
 use crate::keymap::{Context as KeyContext, BINDINGS, POPOVER_LETTERS};
-use crate::popover::{Answer, PopoverRowKind, PopoverSheet, Row};
+use crate::popover::{Answer, PopoverRow, PopoverRowKind, PopoverSheet};
 use crate::popovers;
 use crate::theme::{mono, space, tokens, TextRole, Tokens, Type as _};
 
@@ -201,7 +201,7 @@ fn title_row(sheet: &PopoverSheet, t: &Tokens, cx: &mut Context<SessionView>) ->
 }
 
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn list(open: &Open, t: &Tokens, cx: &mut Context<SessionView>) -> impl IntoElement {
+fn list(open: &OpenPopover, t: &Tokens, cx: &mut Context<SessionView>) -> impl IntoElement {
     let sheet = &open.sheet;
     let focused = sheet.focused().map(|row| row.id.clone());
     let mut children: Vec<AnyElement> = Vec::new();
@@ -253,7 +253,7 @@ fn list(open: &Open, t: &Tokens, cx: &mut Context<SessionView>) -> impl IntoElem
 }
 
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn item(row: &Row, focused: bool, t: &Tokens, cx: &mut Context<SessionView>) -> AnyElement {
+fn item(row: &PopoverRow, focused: bool, t: &Tokens, cx: &mut Context<SessionView>) -> AnyElement {
     let id = row.id.clone();
     let actionable = row.actionable();
     let chosen = matches!(
@@ -400,16 +400,16 @@ pub(super) fn answer_of(sheet: &mut PopoverSheet, event: &KeyDownEvent) -> Answe
 /// popover the tray opens is a menu over its fact, and the composer's Add
 /// menu over its `+`; `/status` and `/clear` are not the tray's and stay
 /// centred.
-fn menu_fact(which: Which) -> Option<&'static [&'static str]> {
+fn menu_fact(which: TrayFact) -> Option<&'static [&'static str]> {
     match which {
-        Which::Mode => Some(&["fact-mode"]),
-        Which::Provider => Some(&["fact-provider", "fact-model"]),
-        Which::Model => Some(&["fact-model"]),
-        Which::Effort => Some(&["fact-reasoning", "fact-model"]),
-        Which::Profile => Some(&["fact-profile", "fact-mode"]),
-        Which::Add => Some(&[add_menu::BUTTON]),
-        Which::Workspace => Some(&[super::setup::FACT]),
-        Which::Status | Which::Clear => None,
+        TrayFact::Mode => Some(&["fact-mode"]),
+        TrayFact::Provider => Some(&["fact-provider", "fact-model"]),
+        TrayFact::Model => Some(&["fact-model"]),
+        TrayFact::Effort => Some(&["fact-reasoning", "fact-model"]),
+        TrayFact::Profile => Some(&["fact-profile", "fact-mode"]),
+        TrayFact::Add => Some(&[add_menu::BUTTON]),
+        TrayFact::Workspace => Some(&[super::setup::FACT]),
+        TrayFact::Status | TrayFact::Clear => None,
     }
 }
 
@@ -424,12 +424,12 @@ const SUBMENU_WIDTH: f32 = 240.;
 
 /// A menu's width: the model's names are long, a provider's shorter, a
 /// fixed choice's a word; the Add menu's rows carry a key too.
-const fn menu_width(which: Which) -> f32 {
+const fn menu_width(which: TrayFact) -> f32 {
     match which {
-        Which::Model => 320.,
-        Which::Add => 260.,
-        Which::Workspace => 300.,
-        Which::Provider => 240.,
+        TrayFact::Model => 320.,
+        TrayFact::Add => 260.,
+        TrayFact::Workspace => 300.,
+        TrayFact::Provider => 240.,
         _ => 220.,
     }
 }
@@ -437,7 +437,7 @@ const fn menu_width(which: Which) -> f32 {
 /// Which list a row is drawn in: a menu, or the Add menu's submenu.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum List {
-    Menu(Which),
+    Menu(TrayFact),
     Sub(Submenu),
 }
 
@@ -463,7 +463,7 @@ impl List {
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn menu(
     ws: &SessionView,
-    open: &Open,
+    open: &OpenPopover,
     fact: Option<&'static str>,
     window: &Window,
     t: &Tokens,
@@ -492,7 +492,7 @@ fn menu(
         .when(sheet.filterable(), |el| el.child(search_field(sheet, &t)))
         // The pointer over the Add menu moves its one highlight and opens or
         // keeps its submenu.
-        .when(which == Which::Add, |el| {
+        .when(which == TrayFact::Add, |el| {
             el.on_mouse_move(
                 cx.listener(|ws, event: &gpui_kit::MouseMoveEvent, window, cx| {
                     ws.add_pointer(event.position, window, cx);
@@ -635,14 +635,14 @@ fn natural_height(sheet: &PopoverSheet, t: &Tokens) -> f32 {
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn hang(
     ws: &SessionView,
-    open: &Open,
+    open: &OpenPopover,
     fact: Option<&'static str>,
     window: &Window,
     t: &Tokens,
 ) -> Hang {
     let drawn = ws.composer.fact_bounds.borrow();
     let over = match open.which {
-        Which::Add => drawn.get(add_menu::COMPOSER_BOX).copied(),
+        TrayFact::Add => drawn.get(add_menu::COMPOSER_BOX).copied(),
         _ => None,
     };
     let found = fact.and_then(|fact| drawn.get(fact).copied());
@@ -897,14 +897,16 @@ fn search_field(sheet: &PopoverSheet, t: &Tokens) -> impl IntoElement {
 /// The icon of an Add menu row: the paperclip, the folder, and the
 /// Commands, Skills and Plugins sections' own, in the row's colour.
 fn add_icon(id: &str, paint: crate::theme::Colour) -> Option<gpui_kit::component::Icon> {
-    use crate::icons::{Chrome, Page};
-    use crate::sections::Section;
+    use crate::icons::{Chrome, PageIcon};
+    use crate::sections::NavSection;
     match id {
         popovers::ADD_FILES => Some(Chrome::Attach.painted(paint)),
         popovers::ADD_FOLDER => Some(Chrome::Folder.painted(paint)),
-        popovers::ADD_COMMANDS => Some(Page::Help(crate::help::Section::Commands).painted(paint)),
-        popovers::ADD_SKILLS => Some(Page::Settings(Section::Skills).painted(paint)),
-        popovers::ADD_PLUGINS => Some(Page::Settings(Section::Plugins).painted(paint)),
+        popovers::ADD_COMMANDS => {
+            Some(PageIcon::Help(crate::help::HelpSection::Commands).painted(paint))
+        }
+        popovers::ADD_SKILLS => Some(PageIcon::Settings(NavSection::Skills).painted(paint)),
+        popovers::ADD_PLUGINS => Some(PageIcon::Settings(NavSection::Plugins).painted(paint)),
         _ => None,
     }
 }
@@ -943,7 +945,7 @@ fn switch_look(on: bool, t: &Tokens) -> impl IntoElement {
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn menu_item(
     list: List,
-    row: &Row,
+    row: &PopoverRow,
     focused: bool,
     sub_open: Option<Submenu>,
     bounds: &FactBounds,
@@ -956,8 +958,8 @@ fn menu_item(
         List::Menu(which) => Some(which),
         List::Sub(_) => None,
     };
-    let add = which == Some(Which::Add);
-    let workspace = which == Some(Which::Workspace);
+    let add = which == Some(TrayFact::Add);
+    let workspace = which == Some(TrayFact::Workspace);
     // The Add menu and its submenu show one highlight, the focus, which the
     // pointer moves; the other menus also light the row under the pointer.
     let follows_pointer = add || matches!(list, List::Sub(_));
@@ -978,18 +980,20 @@ fn menu_item(
     };
     // The model list's reason row shows its reason; the provider menu's link
     // shows its name.
-    let reason = link && which == Some(Which::Model);
+    let reason = link && which == Some(TrayFact::Model);
     let words = if reason {
         row.describe.clone()
     } else {
         row.label.clone()
     };
     let icon = match which {
-        Some(Which::Mode) => capability_permission::Mode::parse(&row.id)
+        Some(TrayFact::Mode) => capability_permission::Mode::parse(&row.id)
             .map(|mode| crate::icons::Glyph::Mode(mode).icon(&t)),
-        Some(Which::Provider) if link => Some(crate::icons::Chrome::Settings.painted(t.hint)),
-        Some(Which::Model) if reason && row.failing => Some(crate::icons::Glyph::Faulty.icon(&t)),
-        Some(Which::Add) => add_icon(&row.id, paint),
+        Some(TrayFact::Provider) if link => Some(crate::icons::Chrome::Settings.painted(t.hint)),
+        Some(TrayFact::Model) if reason && row.failing => {
+            Some(crate::icons::Glyph::Faulty.icon(&t))
+        }
+        Some(TrayFact::Add) => add_icon(&row.id, paint),
         None if link => Some(crate::icons::Chrome::Settings.painted(t.hint)),
         _ => None,
     };
@@ -999,7 +1003,7 @@ fn menu_item(
         "locked".into()
     } else if reason {
         row.value.clone().into()
-    } else if which == Some(Which::Provider) && !row.failing {
+    } else if which == Some(TrayFact::Provider) && !row.failing {
         SharedString::default()
     } else {
         row.describe.clone().into()
@@ -1079,7 +1083,7 @@ fn menu_item(
                         .when(!reason, gpui_kit::Styled::truncate)
                         .child(words),
                 )
-                .when(which == Some(Which::Provider) && row.failing, |el| {
+                .when(which == Some(TrayFact::Provider) && row.failing, |el| {
                     el.child(
                         div()
                             .id(SharedString::from(format!("popover-alert-{}", row.id)))

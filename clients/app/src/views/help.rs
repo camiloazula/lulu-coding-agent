@@ -24,8 +24,8 @@ use super::brand;
 use super::keycap::keycap;
 use super::shell::{self, Close, SECTIONS_WIDTH};
 use crate::catalog::Catalog;
-use crate::help::{self, Section};
-use crate::icons::Page;
+use crate::help::{self, HelpSection};
+use crate::icons::PageIcon;
 use crate::platform::Platform;
 use crate::theme::{mono, space, tokens, TextRole, Tokens, Type as _};
 
@@ -36,7 +36,7 @@ const KEY_WIDTH: f32 = 64.;
 /// Open the Help sheet on `section` over the main window, or show `section`
 /// in the one that is up (replacing Settings if it is the sheet up). Done once
 /// the update that asked is over: the asking may be the window's own.
-pub fn open(section: Section, cx: &mut App) {
+pub fn open(section: HelpSection, cx: &mut App) {
     cx.defer(move |cx| shell::open_help(section, cx));
 }
 
@@ -48,7 +48,7 @@ pub fn current(cx: &App) -> Option<Entity<HelpSheet>> {
 
 /// The Help page, drawn inside the sheet.
 pub struct HelpSheet {
-    section: Section,
+    section: HelpSection,
     search: Entity<InputState>,
     query: String,
     _subscription: Subscription,
@@ -57,7 +57,7 @@ pub struct HelpSheet {
 impl EventEmitter<Close> for HelpSheet {}
 
 impl HelpSheet {
-    pub fn new(section: Section, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(section: HelpSection, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
         let subscription = cx.observe(&search, |this, search, cx| {
             this.query = search.read(cx).value().to_string();
@@ -89,7 +89,7 @@ impl HelpSheet {
 
     /// Show `section`, with the search cleared. The search keeps the keyboard
     /// it took when the sheet opened: clicking a section does not move it.
-    pub fn show(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn show(&mut self, section: HelpSection, window: &mut Window, cx: &mut Context<Self>) {
         self.section = section;
         if !self.query.is_empty() {
             self.set_search("", window, cx);
@@ -127,7 +127,7 @@ impl HelpSheet {
 
     /// The section on show, for a test.
     #[must_use]
-    pub fn section(&self) -> Section {
+    pub fn section(&self) -> HelpSection {
         self.section
     }
 
@@ -364,9 +364,12 @@ fn found_rows(
 ) -> Vec<AnyElement> {
     let mut rows = Vec::new();
     for (section, found) in [
-        (Section::Keys, key_rows(query, t)),
-        (Section::Commands, command_rows(query, t)),
-        (Section::Tools, tool_rows(catalog, query, t, family.clone())),
+        (HelpSection::Keys, key_rows(query, t)),
+        (HelpSection::Commands, command_rows(query, t)),
+        (
+            HelpSection::Tools,
+            tool_rows(catalog, query, t, family.clone()),
+        ),
     ] {
         if !found.is_empty() {
             rows.push(found_heading(section.name(), t));
@@ -408,26 +411,25 @@ impl Render for HelpSheet {
             found_rows(&catalog, &self.query, &t, &family)
         } else {
             match section {
-                Section::Keys => key_rows("", &t),
-                Section::Commands => command_rows("", &t),
-                Section::Tools => tool_rows(&catalog, "", &t, family),
-                Section::About => vec![about(&t)],
+                HelpSection::Keys => key_rows("", &t),
+                HelpSection::Commands => command_rows("", &t),
+                HelpSection::Tools => tool_rows(&catalog, "", &t, family),
+                HelpSection::About => vec![about(&t)],
             }
         };
-        let sections = v_flex()
-            .id("help-sections")
-            .test_support()
-            .w(px(SECTIONS_WIDTH))
-            .flex_none()
-            .h_full()
-            .bg(t.sunk)
-            .border_r_1()
-            .border_color(t.line)
-            .child(shell::search_field("help-search", &self.search, &t))
-            .child(
-                v_flex()
-                    .py(px(10.))
-                    .children(Section::ALL.into_iter().enumerate().map(|(at, item)| {
+        let sections =
+            v_flex()
+                .id("help-sections")
+                .test_support()
+                .w(px(SECTIONS_WIDTH))
+                .flex_none()
+                .h_full()
+                .bg(t.sunk)
+                .border_r_1()
+                .border_color(t.line)
+                .child(shell::search_field("help-search", &self.search, &t))
+                .child(v_flex().py(px(10.)).children(
+                    HelpSection::ALL.into_iter().enumerate().map(|(at, item)| {
                         let current = item == section && !searching;
                         let paint = if current { t.text } else { t.muted };
                         h_flex()
@@ -442,13 +444,13 @@ impl Render for HelpSheet {
                             .border_l_2()
                             .border_color(if current { t.accent } else { t.clear() })
                             .when(current, |item| item.bg(t.raised))
-                            .child(Page::Help(item).painted(paint).flex_none())
+                            .child(PageIcon::Help(item).painted(paint).flex_none())
                             .child(div().min_w_0().truncate().child(item.name()))
                             .on_click(
                                 cx.listener(move |help, _, window, cx| help.show(item, window, cx)),
                             )
-                    })),
-            );
+                    }),
+                ));
         let panel = v_flex()
             .id("help-panel")
             .test_support()

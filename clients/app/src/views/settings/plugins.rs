@@ -63,7 +63,7 @@ use lulu_sdk::capabilities::plugins::{
     PluginsConfigExt as _, Roots, Scope, Source, DEFAULT_REGISTRY,
 };
 
-use super::kit::{self, ButtonPurpose, Part, Tone};
+use super::kit::{self, ButtonPurpose, PagePart, Tone};
 use super::skills::SkillsAt;
 use super::SettingsSheet;
 use crate::icons::{Chrome, Glyph};
@@ -130,7 +130,7 @@ impl Global for RegistryFeed {}
 
 /// What the page knows of the registry's index.
 #[derive(Debug, Default)]
-enum Registry {
+enum RegistryIndex {
     /// Not asked for: there is no feed, or the page was not shown yet.
     #[default]
     Off,
@@ -139,7 +139,7 @@ enum Registry {
     Failed(String),
 }
 
-impl Registry {
+impl RegistryIndex {
     fn of(answer: Result<Index, String>) -> Self {
         match answer {
             Ok(index) => Self::Ready(Rc::new(index)),
@@ -194,7 +194,7 @@ pub struct PluginsPageState {
     /// the next draw reads it again.
     fresh: bool,
     /// The registry's index, as last asked for.
-    registry: Registry,
+    registry: RegistryIndex,
     /// Which ask for the index is the latest: an older answer is dropped.
     epoch: u64,
     panel: Panel,
@@ -262,7 +262,7 @@ impl SettingsSheet {
     pub(super) fn plugins_enter(&mut self, cx: &mut Context<Self>) {
         self.plugins.forget();
         self.plugins.menu = false;
-        if matches!(self.plugins.registry, Registry::Off) {
+        if matches!(self.plugins.registry, RegistryIndex::Off) {
             self.registry_fetch(cx);
         }
     }
@@ -284,7 +284,7 @@ impl SettingsSheet {
             return;
         };
         if matches!(feed, RegistryFeed::Network)
-            && matches!(self.plugins.registry, Registry::Loading)
+            && matches!(self.plugins.registry, RegistryIndex::Loading)
         {
             return;
         }
@@ -292,10 +292,10 @@ impl SettingsSheet {
         let epoch = self.plugins.epoch;
         match feed {
             RegistryFeed::Fixed(answer) => {
-                self.plugins.registry = Registry::of((*answer).clone());
+                self.plugins.registry = RegistryIndex::of((*answer).clone());
             }
             RegistryFeed::Network => {
-                self.plugins.registry = Registry::Loading;
+                self.plugins.registry = RegistryIndex::Loading;
                 let roots = Roots::lulu(&self.skills_at(cx).folders);
                 let work = self
                     .backend
@@ -308,8 +308,8 @@ impl SettingsSheet {
                             return;
                         }
                         settings.plugins.registry = match outcome {
-                            Ok(answer) => Registry::of(answer),
-                            Err(failed) => Registry::Failed(failed.to_string()),
+                            Ok(answer) => RegistryIndex::of(answer),
+                            Err(failed) => RegistryIndex::Failed(failed.to_string()),
                         };
                         cx.notify();
                     });
@@ -482,7 +482,7 @@ impl SettingsSheet {
         if self.plugins.installing.is_some() {
             return;
         }
-        let Registry::Ready(index) = &self.plugins.registry else {
+        let RegistryIndex::Ready(index) = &self.plugins.registry else {
             return;
         };
         match index.source_of(name, None, &self.registry_url()) {
@@ -1007,22 +1007,22 @@ impl SettingsSheet {
     ) -> Vec<AnyElement> {
         let words = |id: &'static str, text: String, tone| vec![kit::note(id, text, tone, t)];
         match &self.plugins.registry {
-            Registry::Off => words(
+            RegistryIndex::Off => words(
                 "plugins-registry-off",
                 "The registry is not read here.".to_string(),
                 Tone::Hint,
             ),
-            Registry::Loading => words(
+            RegistryIndex::Loading => words(
                 "plugins-registry-loading",
                 sheet::REGISTRY_LOADING.to_string(),
                 Tone::Muted,
             ),
-            Registry::Failed(why) => words(
+            RegistryIndex::Failed(why) => words(
                 "plugins-registry-failed",
                 sheet::registry_failed(why),
                 Tone::Hint,
             ),
-            Registry::Ready(index) => {
+            RegistryIndex::Ready(index) => {
                 let offered = sheet::available(&found.entries, index);
                 if offered.is_empty() {
                     return words(
@@ -1155,7 +1155,7 @@ impl SettingsSheet {
         } else {
             t.text
         };
-        let header = kit::reach(h_flex().id(id.clone()), &id, Part::Row, &entry.name, t)
+        let header = kit::reach(h_flex().id(id.clone()), &id, PagePart::Row, &entry.name, t)
             .test_support()
             .items_center()
             .gap(px(space::M))

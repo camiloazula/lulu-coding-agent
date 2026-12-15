@@ -12,7 +12,7 @@ use gpui_kit::{
     Styled as _, TestSupportExt as _, Window,
 };
 
-use super::row_menu::{items, menu_height, menu_width, Item, Target, PADDING};
+use super::row_menu::{items, menu_height, menu_width, Item, MenuTarget, PADDING};
 use super::rows::EDGE;
 use super::Shell;
 use crate::icons::Chrome;
@@ -26,7 +26,7 @@ use crate::theme::{space, tokens, TextRole, TextSize, Tokens, Type as _};
 fn placed(
     at: Point<Pixels>,
     right: bool,
-    target: &Target,
+    target: &MenuTarget,
     bounds: Size<Pixels>,
     size: TextSize,
 ) -> Point<Pixels> {

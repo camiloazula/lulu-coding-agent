@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 
 use super::geometry::{ChipPlace, FramePlace, NodePlace, Pan, Rect, TraceMetrics, Zoom};
-use super::Target;
+use super::CaptionTarget;
 use crate::icons::{self, Glyph, TraceNodeKind};
 use crate::theme::{space, Colour, TextRole, Tokens, Type as _};
 use crate::views::SessionView;
@@ -86,7 +86,7 @@ impl PlaneLook {
     /// after a rest, and goes.
     pub(super) fn hover(
         &self,
-        target: Target,
+        target: CaptionTarget,
     ) -> impl Fn(&bool, &mut gpui_kit::Window, &mut gpui_kit::App) {
         let view = self.view.clone();
         move |on, _, cx| {
@@ -285,7 +285,7 @@ fn chip(look: &PlaneLook, turn: &TraceTurn, node: &TraceNode, placed: &NodePlace
         .cursor_pointer()
         .on_mouse_down(MouseButton::Left, look.hold())
         .on_click(look.press(node))
-        .on_hover(look.hover(Target::Node(node.id)))
+        .on_hover(look.hover(CaptionTarget::Node(node.id)))
         .children(edge)
         .child(tile(kind, m.tile, t))
         .child(
@@ -421,7 +421,7 @@ pub(super) fn card(
         // A press here that moves pans the plane; one that does not chooses.
         .on_mouse_down(MouseButton::Left, look.hold())
         .on_click(look.press(node))
-        .on_hover(look.hover(Target::Node(node.id)))
+        .on_hover(look.hover(CaptionTarget::Node(node.id)))
         .children(edge)
         .child(head)
         .child(line)
@@ -473,7 +473,7 @@ pub(super) fn wait(look: &PlaneLook, turn: &TraceTurn, placed: &ChipPlace) -> An
         .cursor_pointer()
         .on_mouse_down(MouseButton::Left, look.hold())
         .on_click(look.press(first))
-        .on_hover(look.hover(Target::Node(first.id)))
+        .on_hover(look.hover(CaptionTarget::Node(first.id)))
         .child(Glyph::Waiting.element(t))
         .when(words_shown, |chip| {
             chip.child(
@@ -520,7 +520,7 @@ pub(super) fn aside(
         .cursor_pointer()
         .on_mouse_down(MouseButton::Left, look.hold())
         .on_click(look.press(node))
-        .on_hover(look.hover(Target::Node(node.id)))
+        .on_hover(look.hover(CaptionTarget::Node(node.id)))
         .when(!chosen, |chip| {
             chip.hover(move |chip| chip.border_color(hint))
         })

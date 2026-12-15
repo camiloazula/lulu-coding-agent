@@ -14,14 +14,14 @@ use crate::menus;
 
 /// The sections on the left of the window, in order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Section {
+pub enum HelpSection {
     Keys,
     Commands,
     Tools,
     About,
 }
 
-impl Section {
+impl HelpSection {
     pub const ALL: [Self; 4] = [Self::Keys, Self::Commands, Self::Tools, Self::About];
 
     /// The name in the section list.

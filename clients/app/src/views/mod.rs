@@ -14,7 +14,7 @@ mod composer_list;
 pub use add_menu::Submenu;
 pub use attention::Attention;
 pub use commands::on_app_action;
-pub use composer::Which;
+pub use composer::TrayFact;
 mod empty;
 mod files;
 mod folders;
@@ -133,7 +133,7 @@ pub struct SessionView {
     /// [`palette_host`]).
     palette: PaletteHost,
     /// The image lightbox over the session, while it is open.
-    lightbox: Option<lightbox::Open>,
+    lightbox: Option<lightbox::OpenLightbox>,
     /// The window this session is one of, and what it is there.
     in_window: InWindow,
     /// Whether the person looks at it, and what ended while they did not

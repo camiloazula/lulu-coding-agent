@@ -20,7 +20,7 @@ use std::sync::Arc;
 use gpui_kit::{AppContext as _, Context, Entity, WeakEntity, Window};
 
 use super::trees::{self, StartFolder};
-use super::{Clock, Link, Resume, Shell, Started, Starting};
+use super::{Clock, Link, Resume, Shell, Started, StartingAgent};
 use crate::directory;
 use crate::starters;
 use crate::views::setup::{Folder, Setup};
@@ -39,14 +39,18 @@ pub(super) struct Carry {
 /// folder it runs in (`place`).
 pub(super) struct StartWith {
     pub(super) path: PathBuf,
-    pub(super) marker: Starting,
+    pub(super) marker: StartingAgent,
     pub(super) resume: Option<Resume>,
     pub(super) place: StartFolder,
 }
 
 impl StartWith {
     /// A start of a new session: nothing to resume.
-    pub(super) const fn new_session(path: PathBuf, marker: Starting, place: StartFolder) -> Self {
+    pub(super) const fn new_session(
+        path: PathBuf,
+        marker: StartingAgent,
+        place: StartFolder,
+    ) -> Self {
         Self {
             path,
             marker,
@@ -81,7 +85,7 @@ impl Shell {
         let id = id.to_string();
         // On its way already (a double click, a second press of the same
         // key): it comes to the front when it is there.
-        if self.sessions.is_starting(&Starting::Saved(id.clone())) {
+        if self.sessions.is_starting(&StartingAgent::Saved(id.clone())) {
             return;
         }
         // The folder it was saved in: a listed session says so (a session in a
@@ -103,7 +107,7 @@ impl Shell {
                 })
         });
         if let Some((path, place)) = known {
-            let marker = Starting::Saved(id.clone());
+            let marker = StartingAgent::Saved(id.clone());
             let resume = Some(Resume { id, find });
             self.start(
                 StartWith {
@@ -117,7 +121,7 @@ impl Shell {
             );
             return;
         }
-        self.sessions.begin_start(Starting::Saved(id.clone()));
+        self.sessions.begin_start(StartingAgent::Saved(id.clone()));
         let memory = Arc::clone(&env.memory);
         let wanted = id.clone();
         let meta = env
@@ -126,7 +130,7 @@ impl Shell {
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Some(meta)) = meta.await else {
                 let _ = this.update(cx, |shell, _| {
-                    shell.sessions.end_start(&Starting::Saved(id));
+                    shell.sessions.end_start(&StartingAgent::Saved(id));
                 });
                 return;
             };
@@ -138,7 +142,7 @@ impl Shell {
                     Some((workspace, _)) => (workspace, StartFolder::Tree(cwd)),
                     None => (cwd, StartFolder::Folder),
                 };
-                let marker = Starting::Saved(id.clone());
+                let marker = StartingAgent::Saved(id.clone());
                 // Counted already, above, while the folder was being found.
                 shell.sessions.end_start(&marker);
                 let resume = Some(Resume { id, find });
@@ -411,7 +415,7 @@ impl Shell {
             return;
         }
         slot.ws.clone().update(cx, |ws, cx| {
-            ws.open_popover(crate::views::composer::Which::Workspace, window, cx);
+            ws.open_popover(crate::views::composer::TrayFact::Workspace, window, cx);
         });
     }
 
@@ -452,7 +456,7 @@ impl Shell {
             return;
         }
         let key = self.lists.groups[group].key.clone();
-        let marker = Starting::New(key.clone(), self.sessions.closes_of(&key));
+        let marker = StartingAgent::New(key.clone(), self.sessions.closes_of(&key));
         self.start_carrying(path, marker, StartFolder::Folder, carry, window, cx);
     }
 
@@ -466,7 +470,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let key = directory::resolve(&path);
-        let marker = Starting::NewTree(key.clone(), self.sessions.closes_of(&key));
+        let marker = StartingAgent::NewTree(key.clone(), self.sessions.closes_of(&key));
         self.start_carrying(path, marker, StartFolder::New, carry, window, cx);
     }
 
@@ -477,7 +481,7 @@ impl Shell {
     fn start_carrying(
         &mut self,
         path: PathBuf,
-        marker: Starting,
+        marker: StartingAgent,
         place: StartFolder,
         carry: Option<Carry>,
         window: &mut Window,
@@ -622,7 +626,7 @@ fn turn_holding(messages: &[agent::model::Message], find: &str) -> Option<usize>
 /// same be asked for again.
 fn start_failed(
     this: &WeakEntity<Shell>,
-    marker: &Starting,
+    marker: &StartingAgent,
     why: String,
     cx: &mut gpui_kit::AsyncApp,
 ) {

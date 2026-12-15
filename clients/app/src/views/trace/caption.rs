@@ -18,7 +18,7 @@ use gpui_kit::{
 };
 
 use super::geometry::{self, Pan, Rect, TraceMetrics};
-use super::{LaidOutTrace, Target};
+use super::{CaptionTarget, LaidOutTrace};
 use crate::icons::TraceNodeKind;
 use crate::theme::{space, TextRole, Tokens, Type as _};
 use crate::views::pane::{fact_rows, kind_word};
@@ -84,7 +84,7 @@ pub(super) fn caption(
     let (rect, said, kind) = match target {
         // A stop with no card of its own (a thought, a folded call) is
         // captioned beside the card it rides in.
-        Target::Node(id) => {
+        CaptionTarget::Node(id) => {
             let anchor = ws.trace.choice.anchor(plane, id)?;
             let rect = plane.rect_of(anchor)?;
             let turn = drawn.turns.get(plane.turn_of(anchor)?)?;
@@ -95,7 +95,7 @@ pub(super) fn caption(
                 TraceNodeKind::of(&node.kind),
             )
         }
-        Target::Turn(at) => {
+        CaptionTarget::Turn(at) => {
             let frame = plane.frames.iter().find(|frame| frame.turn == at)?;
             let turn = drawn.turns.get(at)?;
             (

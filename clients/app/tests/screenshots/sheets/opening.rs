@@ -132,23 +132,23 @@ pub(super) fn one_sheet_at_a_time(mut cx: HeadlessAppContext) {
     assert!(rig.settings_up(&mut cx) && !rig.help_up(&mut cx));
     // Settings asked for again on another section shows that section.
     cx.update(|cx| {
-        settings::open(Show::section(Section::Appearance), cx);
+        settings::open(Show::section(NavSection::Appearance), cx);
     });
     rig.frame(&mut cx);
     cx.update(|cx| {
         assert_eq!(
             settings::current(cx).unwrap().read(cx).section(),
-            Section::Appearance
+            NavSection::Appearance
         );
     });
     cx.update(|cx| {
-        settings::open(Show::section(Section::Logs), cx);
+        settings::open(Show::section(NavSection::Logs), cx);
     });
     rig.frame(&mut cx);
     cx.update(|cx| {
         assert_eq!(
             settings::current(cx).unwrap().read(cx).section(),
-            Section::Logs
+            NavSection::Logs
         );
     });
     assert_eq!(Rig::windows(&mut cx), 1);
@@ -464,7 +464,7 @@ pub(super) fn a_rename_in_hand_does_not_take_the_keyboard_from_a_sheet(mut cx: H
 pub(super) fn a_field_in_hand_is_saved_when_the_sheet_closes(mut cx: HeadlessAppContext) {
     let rig = rig(&mut cx);
     let typed = |cx: &mut HeadlessAppContext, text: &str| {
-        cx.update(|cx| settings::open(Show::section(Section::Editor), cx));
+        cx.update(|cx| settings::open(Show::section(NavSection::Editor), cx));
         rig.frame(cx);
         let settings = cx.update(|cx| settings::current(cx)).expect("up");
         let input = cx

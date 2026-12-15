@@ -21,7 +21,7 @@ use agent::sheet::{self, Filtering, ListRow};
 
 /// What the popover's title row says about where a choice applies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Scope {
+pub enum ChoiceScope {
     /// Read only, nothing to choose.
     ReadOnly,
     /// Each choice is written to the config as it is made.
@@ -30,13 +30,13 @@ pub enum Scope {
     Asks,
 }
 
-impl Scope {
+impl ChoiceScope {
     /// The words after the title.
     pub const fn words(self) -> &'static str {
         match self {
-            Scope::ReadOnly => "read only",
-            Scope::Saved => "saved in your config",
-            Scope::Asks => "asks first",
+            ChoiceScope::ReadOnly => "read only",
+            ChoiceScope::Saved => "saved in your config",
+            ChoiceScope::Asks => "asks first",
         }
     }
 }
@@ -59,7 +59,7 @@ pub enum PopoverRowKind {
 
 /// One row of a popover.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Row {
+pub struct PopoverRow {
     /// What the sheet answers with.
     pub id: String,
     pub label: String,
@@ -76,7 +76,7 @@ pub struct Row {
     pub failing: bool,
 }
 
-impl Row {
+impl PopoverRow {
     fn new(id: &str, label: &str, kind: PopoverRowKind) -> Self {
         Self {
             id: id.to_string(),
@@ -152,7 +152,7 @@ impl Row {
 }
 
 /// What the SDK's list asks of a row (`agent::sheet`).
-impl ListRow for Row {
+impl ListRow for PopoverRow {
     fn id(&self) -> &str {
         &self.id
     }
@@ -201,7 +201,7 @@ pub enum Answer {
 #[derive(Clone, Debug)]
 pub struct PopoverSheet {
     pub title: String,
-    pub scope: Scope,
+    pub scope: ChoiceScope,
     /// The link in the title row's corner (`Providers…`), if the popover has
     /// one: its label and the id it follows.
     pub corner: Option<(String, String)>,
@@ -212,7 +212,7 @@ pub struct PopoverSheet {
     /// The rows, the filter and the focus, kept by the SDK's rules. Whether
     /// the sheet has a filter is set by the builder, never derived from the
     /// rows: only a list whose length is the user's data has one.
-    list: sheet::List<Row>,
+    list: sheet::List<PopoverRow>,
     /// The person moved the focus or typed: the rows no longer pull it back
     /// to the one in use.
     moved: bool,
@@ -223,7 +223,12 @@ pub struct PopoverSheet {
 }
 
 impl PopoverSheet {
-    pub fn new(title: &str, scope: Scope, filtering: Filtering, rows: Vec<Row>) -> Self {
+    pub fn new(
+        title: &str,
+        scope: ChoiceScope,
+        filtering: Filtering,
+        rows: Vec<PopoverRow>,
+    ) -> Self {
         let mut sheet = Self {
             title: title.to_string(),
             scope,
@@ -246,7 +251,7 @@ impl PopoverSheet {
     }
 
     /// The focused row as drawn: none on a quiet sheet nothing picked yet.
-    pub fn shown_focus(&self) -> Option<&Row> {
+    pub fn shown_focus(&self) -> Option<&PopoverRow> {
         if self.quiet && !self.moved {
             return None;
         }
@@ -274,13 +279,13 @@ impl PopoverSheet {
     }
 
     /// Every row, filtered or not.
-    pub fn rows(&self) -> &[Row] {
+    pub fn rows(&self) -> &[PopoverRow] {
         self.list.rows()
     }
 
     /// The rows the filter keeps, in order. The filter is matched trimmed,
     /// as the TUI's is: a space narrows only once a word follows it.
-    pub fn visible(&self) -> Vec<&Row> {
+    pub fn visible(&self) -> Vec<&PopoverRow> {
         self.list.shown()
     }
 
@@ -290,7 +295,7 @@ impl PopoverSheet {
     }
 
     /// The focused row, if the filter leaves any.
-    pub fn focused(&self) -> Option<&Row> {
+    pub fn focused(&self) -> Option<&PopoverRow> {
         self.list.focused()
     }
 
@@ -310,7 +315,7 @@ impl PopoverSheet {
 
     /// Replace the rows (a model list that arrived, a setting that moved):
     /// the focus and the filter stay where they were.
-    pub fn set_rows(&mut self, rows: Vec<Row>) {
+    pub fn set_rows(&mut self, rows: Vec<PopoverRow>) {
         self.list.set_rows(rows);
         if !self.moved {
             self.focus_chosen();

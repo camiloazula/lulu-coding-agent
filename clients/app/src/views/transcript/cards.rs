@@ -30,7 +30,7 @@ use gpui_kit::{AnyElement, App, Context, FocusHandle, SharedString, Window};
 
 use super::diff::EditFacts;
 use crate::theme::Tokens;
-use crate::views::{SessionView, Which};
+use crate::views::{SessionView, TrayFact};
 
 /// What the live area keeps between frames: the `!cmd` runs asking and saved,
 /// the aside, and who has the keyboard.
@@ -574,7 +574,7 @@ impl SessionView {
             Way::Resume => self.resume(cx),
             Way::TryAgain | Way::StartOver => self.retry(cx),
             Way::TryAnotherModel | Way::ChangeProvider | Way::CapWindow => {
-                self.open_popover(Which::Model, window, cx);
+                self.open_popover(TrayFact::Model, window, cx);
             }
             // Through the dispatcher, as the menu, the palette and a typed
             // `/compact` go: one implementation, one notice (the reducer's).

@@ -16,7 +16,7 @@ use gpui_kit::{
     WeakEntity, Window,
 };
 
-use super::appearance::{preview_look, Which};
+use super::appearance::{preview_look, AdjustedColour};
 use super::kit::Tone;
 use super::SettingsSheet;
 use crate::theme::picker::{self, Hsv};
@@ -59,13 +59,13 @@ pub(super) enum Surface {
 
 /// The picker while it is open: for which colour, in which mode, where its
 /// handles are, and what the keyboard can reach.
-pub(super) struct Open {
-    pub(super) which: Which,
+pub(super) struct OpenPicker {
+    pub(super) which: AdjustedColour,
     /// The mode on show when it opened; the picker is for that mode's colour,
     /// and goes when the mode changes.
     pub(super) dark: bool,
     /// Where the pointer or the keys took the colour. A background can only
-    /// be the nearest colour its mode serves ([`Open::shown`]); this keeps the
+    /// be the nearest colour its mode serves ([`OpenPicker::shown`]); this keeps the
     /// place that was asked for, so that a hue that serves it again gives it
     /// back, and is that colour once the drag is over.
     pub(super) hsv: Hsv,
@@ -85,10 +85,10 @@ pub(super) struct Open {
     pub(super) hue: FocusHandle,
 }
 
-impl Open {
+impl OpenPicker {
     /// The picker for `which` in `dark` mode, its handles on `hex`.
     pub(super) fn new(
-        which: Which,
+        which: AdjustedColour,
         dark: bool,
         hex: Hex,
         offset: Point<Pixels>,
@@ -111,7 +111,7 @@ impl Open {
     /// Where the handles are, and what is put in force: the picked place, or
     /// for a background the nearest place its mode serves.
     fn shown(&self) -> Hsv {
-        if self.which == Which::Background {
+        if self.which == AdjustedColour::Background {
             self.hsv.served(self.dark)
         } else {
             self.hsv
@@ -139,7 +139,7 @@ impl SettingsSheet {
     /// and what the one it leaves put in force is saved.
     pub(super) fn toggle_picker(
         &mut self,
-        which: Which,
+        which: AdjustedColour,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -160,7 +160,7 @@ impl SettingsSheet {
         // The picker that was open goes first, with what it put in force
         // saved, not dropped.
         self.close_picker(window, cx);
-        let open = Open::new(which, dark, hex, self.scroll.offset(), cx);
+        let open = OpenPicker::new(which, dark, hex, self.scroll.offset(), cx);
         window.focus(&open.square, cx);
         self.appearance.picker = Some(open);
         cx.notify();
@@ -404,7 +404,7 @@ impl SettingsSheet {
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn picker_panel(
         &self,
-        which: Which,
+        which: AdjustedColour,
         t: &Tokens,
         window: &Window,
         cx: &mut Context<Self>,
@@ -435,7 +435,7 @@ fn hangs_below(pill: Bounds<Pixels>, view: f32) -> bool {
 /// where the window has no room under (it never covers the pill).
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn panel(
-    open: &Open,
+    open: &OpenPicker,
     pill: Bounds<Pixels>,
     t: &Tokens,
     window: &Window,
@@ -505,7 +505,7 @@ fn panel(
 /// colour is.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn square(
-    open: &Open,
+    open: &OpenPicker,
     window: &Window,
     this: &WeakEntity<SettingsSheet>,
     cx: &mut Context<SettingsSheet>,
@@ -564,7 +564,7 @@ fn square(
 /// The hue strip, its handle at the picker's hue, filled with that hue.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn strip(
-    open: &Open,
+    open: &OpenPicker,
     window: &Window,
     this: &WeakEntity<SettingsSheet>,
     cx: &mut Context<SettingsSheet>,

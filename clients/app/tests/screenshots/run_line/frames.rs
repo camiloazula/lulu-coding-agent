@@ -239,7 +239,7 @@ fn mark(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
     shell: &Entity<Shell>,
-) -> Option<lulu_app::views::live_mark::Shown> {
+) -> Option<lulu_app::views::live_mark::ShownPose> {
     render(cx, handle);
     cx.update(|cx| shell.read(cx).views().live_mark().read(cx).shown().cloned())
 }

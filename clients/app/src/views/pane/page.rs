@@ -29,7 +29,7 @@ use gpui_kit::{
     TestSupportExt as _, Window,
 };
 
-use super::sections::{self, Section};
+use super::sections::{self, PaneSection};
 use super::{DrawnStep, StepKey};
 use crate::conversation::Conversation;
 use crate::icons::TraceNodeKind;
@@ -581,7 +581,7 @@ pub(super) fn fact_sections(
         out.push(sections::section(
             ws,
             sections::Head {
-                section: Section::Details,
+                section: PaneSection::Details,
                 title: present::DETAILS,
                 summary: None,
                 copy,
@@ -596,7 +596,7 @@ pub(super) fn fact_sections(
         out.push(sections::section(
             ws,
             sections::Head {
-                section: Section::List(fact.name),
+                section: PaneSection::List(fact.name),
                 title: fact.name,
                 summary: Some(sections::list_summary(fact)),
                 copy: fact.items.join("\n"),
@@ -1095,7 +1095,7 @@ pub(super) fn tab(
         parts.push(sections::section(
             ws,
             sections::Head {
-                section: Section::Shares,
+                section: PaneSection::Shares,
                 title: present::TIME_WENT,
                 summary: None,
                 copy,
@@ -1117,7 +1117,7 @@ pub(super) fn tab(
         parts.push(sections::section(
             ws,
             sections::Head {
-                section: Section::Sent,
+                section: PaneSection::Sent,
                 title: present::SENT_WITH,
                 summary: None,
                 copy,

@@ -13,7 +13,7 @@ use gpui_kit::{
     Styled as _, TestSupportExt as _, Window,
 };
 
-use super::geometry::{self, Pan, Shown};
+use super::geometry::{self, Pan, VisibleNodes};
 use super::{caption, ground, lanes, node, timeline, zoom, LaidOutTrace, BUILT_PAST};
 use crate::keymap;
 use crate::theme::{tokens, Tokens};
@@ -175,7 +175,7 @@ fn plane(
 fn cards(
     look: &node::PlaneLook,
     drawn: &LaidOutTrace,
-    shown: &Shown,
+    shown: &VisibleNodes,
     marked: Option<usize>,
 ) -> Div {
     let turns = &drawn.turns;

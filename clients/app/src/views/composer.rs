@@ -86,7 +86,7 @@ pub(super) type FactBounds = std::rc::Rc<
 
 /// The facts of the tray that open a popover.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Which {
+pub enum TrayFact {
     Mode,
     /// The provider whose models the model menu lists.
     Provider,
@@ -106,8 +106,8 @@ pub enum Which {
 }
 
 /// A popover that is open.
-pub(super) struct Open {
-    pub(super) which: Which,
+pub(super) struct OpenPopover {
+    pub(super) which: TrayFact,
     pub(super) sheet: PopoverSheet,
     /// The model lists the Model popover reads, fetched live; dropping them
     /// ends the fetches.
@@ -198,13 +198,13 @@ pub(super) struct Composer {
     pub(super) editor: Entity<EditorState>,
     decorations: TextDecorationCollection,
     held: ComposerHeld,
-    pub(super) open: Option<Open>,
+    pub(super) open: Option<OpenPopover>,
     /// Where each tray fact was drawn, by its id: a fixed-choice popover
     /// (mode, effort, profile) hangs from its fact as a menu.
     pub(super) fact_bounds: FactBounds,
     /// The fact a press outside the menu landed on as it closed the menu:
     /// that press's click does not open the menu again at once.
-    pub(super) shut_by_press: Option<Which>,
+    pub(super) shut_by_press: Option<TrayFact>,
     /// The meter's card (`views::meter`).
     pub(super) meter: MeterCard,
     /// The platform's file chooser is up for the Add menu, and what for.
@@ -288,7 +288,7 @@ impl Composer {
     }
 
     /// The fact whose popover is open.
-    pub(super) fn open_kind(&self) -> Option<Which> {
+    pub(super) fn open_kind(&self) -> Option<TrayFact> {
         self.open.as_ref().map(|open| open.which)
     }
 
@@ -935,7 +935,7 @@ impl SessionView {
     // -- popovers -------------------------------------------------------
 
     /// Open `which`'s popover over the session; it has the keyboard.
-    pub fn open_popover(&mut self, which: Which, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn open_popover(&mut self, which: TrayFact, window: &mut Window, cx: &mut Context<Self>) {
         let browsing = self.facts.provider().cloned();
         self.open_popover_on(which, browsing, Vec::new(), window, cx);
     }
@@ -948,7 +948,7 @@ impl SessionView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_popover_on(Which::Model, Some(provider), Vec::new(), window, cx);
+        self.open_popover_on(TrayFact::Model, Some(provider), Vec::new(), window, cx);
     }
 
     /// Open `which`'s popover, the Model popover on `browsing`'s models;
@@ -956,7 +956,7 @@ impl SessionView {
     /// provider and model popovers start their own.
     fn open_popover_on(
         &mut self,
-        which: Which,
+        which: TrayFact,
         browsing: Option<agent::ProviderName>,
         lists: Vec<ModelList>,
         window: &mut Window,
@@ -966,15 +966,15 @@ impl SessionView {
         self.close_lightbox_keeping_focus(cx);
         self.drop_files(cx);
         let sheet = match which {
-            Which::Mode => popovers::mode(self.facts.mode()),
-            Which::Profile => popovers::profile(self.facts.profile()),
-            Which::Effort => popovers::effort(&self.facts),
-            Which::Provider => {
+            TrayFact::Mode => popovers::mode(self.facts.mode()),
+            TrayFact::Profile => popovers::profile(self.facts.profile()),
+            TrayFact::Effort => popovers::effort(&self.facts),
+            TrayFact::Provider => {
                 popovers::provider(self.facts.config(), self.facts.provider(), |provider| {
                     self.facts.provider_problem(provider)
                 })
             }
-            Which::Model => popovers::model(
+            TrayFact::Model => popovers::model(
                 self.facts.config(),
                 self.facts.model_ref(),
                 browsing.as_ref(),
@@ -984,16 +984,16 @@ impl SessionView {
                     .and_then(|provider| self.facts.provider_problem(provider))
                     .as_ref(),
             ),
-            Which::Status => popovers::status_loading(),
-            Which::Clear => popovers::clear_ask(),
-            Which::Add => popovers::add(),
-            Which::Workspace => {
+            TrayFact::Status => popovers::status_loading(),
+            TrayFact::Clear => popovers::clear_ask(),
+            TrayFact::Add => popovers::add(),
+            TrayFact::Workspace => {
                 popovers::workspaces(&self.welcome.setup().menu_rows(), self.welcome.setup().at)
             }
         };
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        self.composer.open = Some(Open {
+        self.composer.open = Some(OpenPopover {
             which,
             sheet,
             lists: Vec::new(),
@@ -1002,7 +1002,7 @@ impl SessionView {
             scroll: ScrollHandle::new(),
             sub: None,
         });
-        if matches!(which, Which::Model | Which::Provider) {
+        if matches!(which, TrayFact::Model | TrayFact::Provider) {
             if lists.is_empty() {
                 self.start_model_lists(cx);
             } else {
@@ -1065,7 +1065,7 @@ impl SessionView {
             .composer
             .open
             .as_mut()
-            .filter(|open| matches!(open.which, Which::Model | Which::Provider))
+            .filter(|open| matches!(open.which, TrayFact::Model | TrayFact::Provider))
         else {
             return;
         };
@@ -1091,7 +1091,7 @@ impl SessionView {
             .composer
             .open
             .as_mut()
-            .filter(|open| matches!(open.which, Which::Model | Which::Provider))
+            .filter(|open| matches!(open.which, TrayFact::Model | TrayFact::Provider))
         else {
             return false;
         };
@@ -1106,7 +1106,7 @@ impl SessionView {
             }
         }
         let facts = &self.facts;
-        let sheet = if open.which == Which::Provider {
+        let sheet = if open.which == TrayFact::Provider {
             popovers::provider(facts.config(), facts.provider(), |provider| {
                 facts.provider_problem(provider)
             })
@@ -1193,7 +1193,7 @@ impl SessionView {
             .sheet
             .shown_focus()
             .and_then(|row| Submenu::of_row(&row.id))
-            .filter(|_| open.which == Which::Add && event.keystroke.key == "right");
+            .filter(|_| open.which == TrayFact::Add && event.keystroke.key == "right");
         if let Some(kind) = submenu {
             cx.stop_propagation();
             self.open_submenu(kind, true, window, cx);
@@ -1248,7 +1248,7 @@ impl SessionView {
                 self.close_popover(window, cx);
                 settings::open(
                     settings::Show {
-                        section: Some(crate::sections::Section::Providers),
+                        section: Some(crate::sections::NavSection::Providers),
                         place: popovers::provider_of(&id).map_or(
                             settings::SettingsTarget::Top,
                             settings::SettingsTarget::Provider,
@@ -1259,7 +1259,7 @@ impl SessionView {
             }
             // A provider chosen opens the Model popover on its models, with
             // the fetches the provider menu started.
-            Answer::Choose { id } if which == Which::Provider => {
+            Answer::Choose { id } if which == TrayFact::Provider => {
                 let lists = self
                     .composer
                     .open
@@ -1268,55 +1268,56 @@ impl SessionView {
                     .unwrap_or_default();
                 match popovers::provider_of(&id) {
                     Some(provider) => {
-                        self.open_popover_on(Which::Model, Some(provider), lists, window, cx);
+                        self.open_popover_on(TrayFact::Model, Some(provider), lists, window, cx);
                     }
                     None => self.composer_takes_keyboard(window, cx),
                 }
             }
             // Skills and Plugins open their submenu beside them, with the
             // keyboard; the Add menu stays.
-            Answer::Choose { id } if which == Which::Add && Submenu::of_row(&id).is_some() => {
+            Answer::Choose { id } if which == TrayFact::Add && Submenu::of_row(&id).is_some() => {
                 if let Some(kind) = Submenu::of_row(&id) {
                     self.open_submenu(kind, true, window, cx);
                 }
             }
-            Answer::Choose { id } if which == Which::Add => {
+            Answer::Choose { id } if which == TrayFact::Add => {
                 self.close_popover(window, cx);
                 self.add_chosen(&id, window, cx);
             }
-            Answer::Choose { id } if which == Which::Workspace => {
+            Answer::Choose { id } if which == TrayFact::Workspace => {
                 self.close_popover(window, cx);
                 self.workspace_chosen(&id, window, cx);
             }
             Answer::Choose { id } => {
                 self.close_popover(window, cx);
                 match which {
-                    Which::Mode => {
+                    TrayFact::Mode => {
                         if let Some(mode) = Mode::parse(&id) {
                             self.set_mode(mode, cx);
                         }
                     }
-                    Which::Profile => {
+                    TrayFact::Profile => {
                         if let Some(profile) = Profile::parse(&id) {
                             self.set_profile(profile, cx);
                         }
                     }
-                    Which::Effort => match id.strip_prefix(agent::choices::THINKING_ID) {
+                    TrayFact::Effort => match id.strip_prefix(agent::choices::THINKING_ID) {
                         Some(state) => self.set_thinking(state.to_string(), cx),
                         None => self.set_effort(id, cx),
                     },
-                    Which::Model => {
+                    TrayFact::Model => {
                         if let Some(model) = popovers::model_of(&id) {
                             self.set_model(model, cx);
                         }
                     }
-                    Which::Clear => {
+                    TrayFact::Clear => {
                         if id == popovers::CLEAR {
                             self.clear_now(cx);
                         }
                     }
                     // Facts to read; the Add menu is answered above.
-                    Which::Status | Which::Provider | Which::Add | Which::Workspace => {}
+                    TrayFact::Status | TrayFact::Provider | TrayFact::Add | TrayFact::Workspace => {
+                    }
                 }
             }
         }

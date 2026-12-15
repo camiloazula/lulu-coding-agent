@@ -21,7 +21,7 @@ use super::index::setting_element;
 use super::kit::{self, ButtonPurpose, Tone};
 use super::{SettingsSheet, Show};
 use crate::icons::Glyph;
-use crate::sections::Section;
+use crate::sections::NavSection;
 use crate::theme::{TextRole, Tokens, Type as _};
 
 /// What the integration pages keep between draws.
@@ -302,7 +302,7 @@ impl SettingsSheet {
                         ButtonPurpose::Plain,
                         t,
                         cx.listener(|settings, _, window, cx| {
-                            settings.show(&Show::section(Section::Security), window, cx);
+                            settings.show(&Show::section(NavSection::Security), window, cx);
                         }),
                     ))
                     .into_any_element(),

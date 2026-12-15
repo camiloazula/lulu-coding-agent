@@ -20,7 +20,7 @@ use gpui_kit::{
 };
 
 use super::button::{openable, Copier};
-use super::Paint;
+use super::RowPaint;
 use crate::icons::Glyph;
 use crate::platform::{run, Platform};
 use crate::theme::{TextRole, Tokens, Type as _};
@@ -40,7 +40,13 @@ pub(super) struct Linked {
 
 /// The answer, as Markdown.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn answer(p: &Paint, ix: usize, turn: usize, at: usize, linked: &Linked) -> AnyElement {
+pub(super) fn answer(
+    p: &RowPaint,
+    ix: usize,
+    turn: usize,
+    at: usize,
+    linked: &Linked,
+) -> AnyElement {
     let view = p.view.clone();
     let paths = linked.paths.clone();
     let group: SharedString = format!("answer-{ix}").into();
@@ -238,7 +244,7 @@ fn file_in<'a>(span: &'a str, workspace: &Path, known: &mut HashSet<String>) -> 
 /// `· 2 files changed` when the session's tools wrote any.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn footer(
-    p: &Paint,
+    p: &RowPaint,
     ix: usize,
     in_tok: u32,
     out_tok: u32,
@@ -298,7 +304,7 @@ pub(super) fn notice(glyph: Glyph, t: &Tokens, words: String, ix: usize) -> AnyE
 /// cause under it.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn problem(
-    p: &Paint,
+    p: &RowPaint,
     ix: usize,
     failed: bool,
     title: &str,
@@ -340,7 +346,7 @@ pub(super) fn problem(
 /// carries the buttons of its ways forward (`latest`).
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn aside(
-    p: &Paint,
+    p: &RowPaint,
     ix: usize,
     block: &Block,
     last_turn: bool,

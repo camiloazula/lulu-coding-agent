@@ -7,7 +7,7 @@ fn unshown(path: &str) -> Viewer {
     Viewer {
         path: path.to_string(),
         line: None,
-        shown: Shown::Problem {
+        shown: FileContent::Problem {
             why: "it is a test".to_string(),
             there: false,
         },

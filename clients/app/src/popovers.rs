@@ -19,7 +19,7 @@ use capability_skills::sheet::Entry as SkillEntry;
 use lulu_sdk::capabilities::plugins::sheet::Entry as PluginEntry;
 
 use crate::facts::Facts;
-use crate::popover::{PopoverSheet, Row, Scope};
+use crate::popover::{ChoiceScope, PopoverRow, PopoverSheet};
 
 /// What a model row's id starts with, then the model (`openai:gpt-4o`).
 pub const MODEL: &str = "model:";
@@ -35,10 +35,10 @@ pub fn mode(current: Mode) -> PopoverSheet {
     let rows = Mode::ALL
         .iter()
         .map(|mode| {
-            Row::choice(mode.as_str(), mode.title(), *mode == current).describe(mode.blurb())
+            PopoverRow::choice(mode.as_str(), mode.title(), *mode == current).describe(mode.blurb())
         })
         .collect();
-    PopoverSheet::new("Mode", Scope::Saved, Filtering::Off, rows)
+    PopoverSheet::new("Mode", ChoiceScope::Saved, Filtering::Off, rows)
 }
 
 /// `/profile`: the profiles, the one in use chosen, each saying what it reads.
@@ -46,12 +46,12 @@ pub fn profile(current: Profile) -> PopoverSheet {
     let rows = Profile::ALL
         .iter()
         .map(|profile| {
-            Row::choice(profile.as_str(), profile.title(), *profile == current)
+            PopoverRow::choice(profile.as_str(), profile.title(), *profile == current)
                 .describe(profile.description())
                 .detail(&choices::profile_reads(*profile))
         })
         .collect();
-    PopoverSheet::new("Profile", Scope::Saved, Filtering::Off, rows)
+    PopoverSheet::new("Profile", ChoiceScope::Saved, Filtering::Off, rows)
 }
 
 /// `/effort` and `/thinking`: the Effort tab's two groups for the model in
@@ -76,8 +76,8 @@ pub fn effort(facts: &Facts) -> PopoverSheet {
         .map(|choice| {
             let label = agent::present::effort_title(&choice.label);
             let row = match choice.locked {
-                Some(why) => Row::locked(&choice.id, &label).describe(why),
-                None => Row::choice(&choice.id, &label, choice.chosen),
+                Some(why) => PopoverRow::locked(&choice.id, &label).describe(why),
+                None => PopoverRow::choice(&choice.id, &label, choice.chosen),
             };
             if grouped {
                 row.in_group(choice.group)
@@ -86,7 +86,7 @@ pub fn effort(facts: &Facts) -> PopoverSheet {
             }
         })
         .collect();
-    PopoverSheet::new("Effort", Scope::Saved, Filtering::Off, rows)
+    PopoverSheet::new("Effort", ChoiceScope::Saved, Filtering::Off, rows)
         .with_note(choices::REASONING_NOTE)
         .with_empty("no model yet: choose one on the Model popover")
 }
@@ -107,13 +107,13 @@ pub fn model(
     remembered: Option<&ProviderProblem>,
 ) -> PopoverSheet {
     let Some(provider) = browsing else {
-        return PopoverSheet::new("Model", Scope::Saved, Filtering::Words, Vec::new())
+        return PopoverSheet::new("Model", ChoiceScope::Saved, Filtering::Words, Vec::new())
             .with_empty("no providers yet: add one in Providers");
     };
     let state = lists.iter().find(|list| &list.provider == provider);
     let state = state.map(|list| list.state.lock().recover_poisoned());
     let reason = |words: &str| {
-        Row::link(&provider_id(provider), "Provider")
+        PopoverRow::link(&provider_id(provider), "Provider")
             .describe(words)
             .value("fix in Providers")
             .detail(&provider_note(provider, cfg))
@@ -130,7 +130,7 @@ pub fn model(
             .map(|bare| {
                 let reference = ModelRef::new(provider.clone(), bare.clone());
                 let chosen = current == Some(&reference);
-                let row = Row::choice(&model_id(&reference), bare, chosen);
+                let row = PopoverRow::choice(&model_id(&reference), bare, chosen);
                 if chosen {
                     row.describe(&agent::present::model_fact_summary(&ModelFacts::for_model(
                         &reference, cfg,
@@ -146,7 +146,7 @@ pub fn model(
             vec![reason("loading models…")]
         }
     };
-    PopoverSheet::new("Model", Scope::Saved, Filtering::Words, rows)
+    PopoverSheet::new("Model", ChoiceScope::Saved, Filtering::Words, rows)
         .with_corner("Providers…", PROVIDERS_LINK)
         .with_empty("no models")
 }
@@ -160,19 +160,19 @@ pub fn provider(
     current: Option<&ProviderName>,
     problem: impl Fn(&ProviderName) -> Option<ProviderProblem>,
 ) -> PopoverSheet {
-    let mut rows: Vec<Row> = cfg
+    let mut rows: Vec<PopoverRow> = cfg
         .provider_names()
         .iter()
         .map(|name| {
-            let row = Row::choice(&provider_id(name), name.as_str(), current == Some(name));
+            let row = PopoverRow::choice(&provider_id(name), name.as_str(), current == Some(name));
             match problem(name) {
                 Some(why) => row.describe(&why.summary).failing(),
                 None => row.describe(&group_title(name, cfg)),
             }
         })
         .collect();
-    rows.push(Row::link(PROVIDERS_LINK, "Providers…").in_group(PROVIDERS_LINK));
-    PopoverSheet::new("Provider", Scope::Saved, Filtering::Off, rows)
+    rows.push(PopoverRow::link(PROVIDERS_LINK, "Providers…").in_group(PROVIDERS_LINK));
+    PopoverSheet::new("Provider", ChoiceScope::Saved, Filtering::Off, rows)
 }
 
 /// The model a row names, if it is a model row.
@@ -232,11 +232,11 @@ pub const KEEP: &str = "keep";
 /// and the safe row, keep, has the focus.
 pub fn clear_ask() -> PopoverSheet {
     let rows = vec![
-        Row::choice(KEEP, "Keep the conversation", false).describe("The turn goes on"),
-        Row::choice(CLEAR, "Clear the conversation", false)
+        PopoverRow::choice(KEEP, "Keep the conversation", false).describe("The turn goes on"),
+        PopoverRow::choice(CLEAR, "Clear the conversation", false)
             .describe("Stops the turn and starts a new conversation"),
     ];
-    let mut sheet = PopoverSheet::new("Clear", Scope::Asks, Filtering::Off, rows);
+    let mut sheet = PopoverSheet::new("Clear", ChoiceScope::Asks, Filtering::Off, rows);
     sheet.focus_on(KEEP);
     sheet
 }
@@ -271,11 +271,11 @@ pub fn workspace_of(id: &str) -> Option<&str> {
 /// branch on the right (`rows` are name, folder and branch), the one the
 /// session is in chosen, and under a rule Open project… with its key.
 pub fn workspaces(rows: &[(String, String, Option<String>)], at: Option<usize>) -> PopoverSheet {
-    let mut list: Vec<Row> = rows
+    let mut list: Vec<PopoverRow> = rows
         .iter()
         .enumerate()
         .map(|(place, (name, folder, branch))| {
-            Row::choice(&format!("{WORKSPACE}{folder}"), name, Some(place) == at)
+            PopoverRow::choice(&format!("{WORKSPACE}{folder}"), name, Some(place) == at)
                 .describe(folder)
                 .value(branch.as_deref().unwrap_or_default())
         })
@@ -284,11 +284,11 @@ pub fn workspaces(rows: &[(String, String, Option<String>)], at: Option<usize>) 
         .map(crate::keymap::Binding::label)
         .unwrap_or_default();
     list.push(
-        Row::choice(OPEN_FOLDER, "Open project…", false)
+        PopoverRow::choice(OPEN_FOLDER, "Open project…", false)
             .value(&key)
             .in_group(OPEN_FOLDER),
     );
-    PopoverSheet::new("Project", Scope::Saved, Filtering::Off, list)
+    PopoverSheet::new("Project", ChoiceScope::Saved, Filtering::Off, list)
 }
 
 /// The composer's Add menu: files or photos (with their key), a folder, the
@@ -298,35 +298,35 @@ pub fn add() -> PopoverSheet {
         .map(crate::keymap::Binding::label)
         .unwrap_or_default();
     let rows = vec![
-        Row::choice(ADD_FILES, "Add files or photos", false).value(&files_key),
-        Row::choice(ADD_FOLDER, "Add folder", false),
-        Row::choice(ADD_COMMANDS, "Slash commands", false),
-        Row::choice(ADD_SKILLS, "Skills", false),
-        Row::choice(ADD_PLUGINS, "Plugins", false),
+        PopoverRow::choice(ADD_FILES, "Add files or photos", false).value(&files_key),
+        PopoverRow::choice(ADD_FOLDER, "Add folder", false),
+        PopoverRow::choice(ADD_COMMANDS, "Slash commands", false),
+        PopoverRow::choice(ADD_SKILLS, "Skills", false),
+        PopoverRow::choice(ADD_PLUGINS, "Plugins", false),
     ];
-    PopoverSheet::new("Add", Scope::Saved, Filtering::Off, rows).quiet()
+    PopoverSheet::new("Add", ChoiceScope::Saved, Filtering::Off, rows).quiet()
 }
 
 /// The Add menu's Plugins submenu: a switch for each plugin the session
 /// finds (one that cannot be switched is locked, its state its tooltip),
 /// then the way to Settings › Plugins under a rule.
 pub fn plugins(entries: &[PluginEntry]) -> PopoverSheet {
-    let mut rows: Vec<Row> = entries
+    let mut rows: Vec<PopoverRow> = entries
         .iter()
         .map(|entry| {
             let id = plugin_id(&entry.dir);
             if entry.can_switch {
-                Row::toggle(&id, &entry.name, entry.on).describe(&entry.description)
+                PopoverRow::toggle(&id, &entry.name, entry.on).describe(&entry.description)
             } else {
-                Row::locked(&id, &entry.name).describe(&entry.state_words())
+                PopoverRow::locked(&id, &entry.name).describe(&entry.state_words())
             }
         })
         .collect();
     if rows.is_empty() {
-        rows.push(Row::locked(NO_PLUGINS, "No plugins"));
+        rows.push(PopoverRow::locked(NO_PLUGINS, "No plugins"));
     }
-    rows.push(Row::link(PLUGINS_LINK, "Manage plugins…").in_group(PLUGINS_LINK));
-    PopoverSheet::new("Plugins", Scope::Saved, Filtering::Off, rows).quiet()
+    rows.push(PopoverRow::link(PLUGINS_LINK, "Manage plugins…").in_group(PLUGINS_LINK));
+    PopoverSheet::new("Plugins", ChoiceScope::Saved, Filtering::Off, rows).quiet()
 }
 
 /// A plugin row's id: its folder, which no two plugins share.
@@ -345,18 +345,18 @@ pub const NO_SKILLS: &str = "no-skills";
 /// project ones first as Settings › Skills lists them, what it does its
 /// tooltip, then the way to Settings › Skills under a rule.
 pub fn skills(entries: &[SkillEntry]) -> PopoverSheet {
-    let mut rows: Vec<Row> = entries
+    let mut rows: Vec<PopoverRow> = entries
         .iter()
         .map(|entry| {
-            Row::toggle(&skill_id(entry), &entry.skill.name, entry.on)
+            PopoverRow::toggle(&skill_id(entry), &entry.skill.name, entry.on)
                 .describe(&entry.skill.description)
         })
         .collect();
     if rows.is_empty() {
-        rows.push(Row::locked(NO_SKILLS, "No skills"));
+        rows.push(PopoverRow::locked(NO_SKILLS, "No skills"));
     }
-    rows.push(Row::link(SKILLS_LINK, "Manage skills…").in_group(SKILLS_LINK));
-    PopoverSheet::new("Skills", Scope::Saved, Filtering::Off, rows).quiet()
+    rows.push(PopoverRow::link(SKILLS_LINK, "Manage skills…").in_group(SKILLS_LINK));
+    PopoverSheet::new("Skills", ChoiceScope::Saved, Filtering::Off, rows).quiet()
 }
 
 /// A skill row's id: its root and its name, which no two skills share.
@@ -366,13 +366,13 @@ pub fn skill_id(entry: &SkillEntry) -> String {
 
 /// `/status` before the agent has answered.
 pub fn status_loading() -> PopoverSheet {
-    PopoverSheet::new("Status", Scope::ReadOnly, Filtering::Off, Vec::new())
+    PopoverSheet::new("Status", ChoiceScope::ReadOnly, Filtering::Off, Vec::new())
         .with_empty("reading the status…")
 }
 
 /// `/status` with no report: `why` says so, in the SDK's words.
 pub fn status_unavailable(why: &str) -> PopoverSheet {
-    PopoverSheet::new("Status", Scope::ReadOnly, Filtering::Off, Vec::new()).with_empty(why)
+    PopoverSheet::new("Status", ChoiceScope::ReadOnly, Filtering::Off, Vec::new()).with_empty(why)
 }
 
 /// `/status`: the report's groups, each fact a labelled row, then the
@@ -381,7 +381,7 @@ pub fn status(report: &StatusReport) -> PopoverSheet {
     let mut rows = Vec::new();
     for (group, facts) in report.groups() {
         rows.extend(facts.iter().map(|fact| {
-            Row::fact(
+            PopoverRow::fact(
                 &format!("{group}/{}", fact.field),
                 &agent::text::label(&fact.field),
                 &fact.value,
@@ -390,12 +390,12 @@ pub fn status(report: &StatusReport) -> PopoverSheet {
         }));
     }
     rows.extend(report.warnings.iter().enumerate().map(|(at, warning)| {
-        Row::fact(&format!("warning/{at}"), "Warning", warning)
+        PopoverRow::fact(&format!("warning/{at}"), "Warning", warning)
             .failing()
             .in_group("Warnings")
     }));
-    let mut sheet =
-        PopoverSheet::new("Status", Scope::ReadOnly, Filtering::Off, rows).with_note(report.note());
+    let mut sheet = PopoverSheet::new("Status", ChoiceScope::ReadOnly, Filtering::Off, rows)
+        .with_note(report.note());
     sheet.focus_on("warning/0");
     sheet
 }

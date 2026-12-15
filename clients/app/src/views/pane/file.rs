@@ -136,10 +136,10 @@ pub(super) struct Viewer {
     path: String,
     /// The line the link named, from 1.
     line: Option<usize>,
-    shown: Shown,
+    shown: FileContent,
 }
 
-enum Shown {
+enum FileContent {
     Code {
         editor: Entity<EditorState>,
         /// Where the linked line is in bringing it into view.
@@ -183,7 +183,7 @@ impl Viewer {
         cx: &mut Context<SessionView>,
     ) -> Self {
         let shown = match read(workspace, path) {
-            Read::Problem { why, there } => Shown::Problem { why, there },
+            Read::Problem { why, there } => FileContent::Problem { why, there },
             Read::Text { text, lines } => {
                 let language = language_of(path);
                 let start = line
@@ -199,7 +199,7 @@ impl Viewer {
                     state.set_value(text, window, cx);
                     state
                 });
-                Shown::Code {
+                FileContent::Code {
                     editor,
                     reveal: start.map(Reveal::Caret),
                 }
@@ -398,10 +398,10 @@ impl SessionView {
             .front_file()
             .filter(|_| self.pane.open && self.pane.tab == Tab::Files)?;
         let (lines, problem) = match &viewer.shown {
-            Shown::Code { editor, .. } => {
+            FileContent::Code { editor, .. } => {
                 (Some(editor.read(cx).value().lines().count().max(1)), None)
             }
-            Shown::Problem { why, .. } => (None, Some(why.clone())),
+            FileContent::Problem { why, .. } => (None, Some(why.clone())),
         };
         Some(ShownFile {
             path: viewer.path.clone(),
@@ -426,8 +426,8 @@ impl SessionView {
     #[must_use]
     pub fn pane_file_editor(&self) -> Option<Entity<EditorState>> {
         match &self.pane.files.front_file()?.shown {
-            Shown::Code { editor, .. } => Some(editor.clone()),
-            Shown::Problem { .. } => None,
+            FileContent::Code { editor, .. } => Some(editor.clone()),
+            FileContent::Problem { .. } => None,
         }
     }
 
@@ -683,8 +683,8 @@ pub(super) fn tab(
         return strip;
     };
     let there = match &viewer.shown {
-        Shown::Code { .. } => true,
-        Shown::Problem { there, .. } => *there,
+        FileContent::Code { .. } => true,
+        FileContent::Problem { there, .. } => *there,
     };
     // `clients / app / src / bridge.rs`: the folders `muted`, the name `text`.
     let parts: Vec<&str> = viewer
@@ -740,7 +740,7 @@ pub(super) fn tab(
             ))
         });
     let body: AnyElement = match &mut viewer.shown {
-        Shown::Problem { why, .. } => div()
+        FileContent::Problem { why, .. } => div()
             .id("pane-file-state")
             .test_support()
             .aria_value(why.clone())
@@ -751,7 +751,7 @@ pub(super) fn tab(
                 "This file can't be shown: {why}"
             )))
             .into_any_element(),
-        Shown::Code { editor, reveal } => {
+        FileContent::Code { editor, reveal } => {
             if let Some(step) = *reveal {
                 *reveal = reveal_step(editor, step, t.size, cx);
                 if reveal.is_some() {

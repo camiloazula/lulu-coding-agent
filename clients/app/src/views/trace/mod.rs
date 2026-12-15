@@ -62,7 +62,7 @@ use gpui_kit::{
 
 pub(in crate::views) use self::caption::card_look;
 use self::choice::Choice;
-use self::geometry::{Anchor, Dir, Pan, Plane, Shown, TraceMetrics, Zoom};
+use self::geometry::{Anchor, Dir, Pan, Plane, TraceMetrics, VisibleNodes, Zoom};
 use self::gestures::Gestures;
 use self::hover::Hover;
 pub(super) use self::node::tile;
@@ -101,7 +101,7 @@ const BUILT_PAST: f32 = 64.;
 /// Where the plane goes at the next frame, once it is laid out at the step
 /// just taken.
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Pending {
+enum PendingPan {
     /// The same place of the same turn where it was in the view.
     Keep(Anchor),
     /// Turn `0` fitted: in the middle of the view.
@@ -113,7 +113,7 @@ enum Pending {
 
 /// What a caption is about: a node, or a turn by its block at Far.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Target {
+pub enum CaptionTarget {
     Node(NodeId),
     Turn(usize),
 }
@@ -155,7 +155,7 @@ pub struct TraceState {
     /// A turn to bring into view at the next frame (a search hit).
     reveal: Option<usize>,
     /// Where to place the plane at the next frame, after a step of zoom.
-    pending: Option<Pending>,
+    pending: Option<PendingPan>,
     /// The `Follow` chip was pressed: the newest comes into view at the
     /// next frame.
     follow_now: bool,
@@ -173,7 +173,7 @@ pub struct TraceState {
     /// The plane's `Search nodes` field, made the first time it is drawn.
     find: Option<PlaneFind>,
     /// The timeline over the plane: its lanes and a drag of its window.
-    strip: timeline::Strip,
+    strip: timeline::TimelineStrip,
 }
 
 impl Default for TraceState {
@@ -201,7 +201,7 @@ impl TraceState {
             keys: None,
             hover: Hover::new(),
             find: None,
-            strip: timeline::Strip::default(),
+            strip: timeline::TimelineStrip::default(),
         }
     }
 
@@ -298,7 +298,7 @@ impl TraceState {
 
     /// The caption shown, if any.
     #[must_use]
-    pub const fn caption(&self) -> Option<Target> {
+    pub const fn caption(&self) -> Option<CaptionTarget> {
         self.hover.caption()
     }
 
@@ -328,7 +328,7 @@ impl TraceState {
 
     /// What of the plane was on screen when it was last drawn: what is built.
     #[must_use]
-    pub fn shown(&self) -> Option<Shown> {
+    pub fn shown(&self) -> Option<VisibleNodes> {
         let (drawn, pan, view) = (self.placing.drawn()?, self.pan?, self.placing.seen()?);
         Some(drawn.plane.shown(geometry::visible(pan, view), BUILT_PAST))
     }
@@ -387,9 +387,9 @@ impl TraceState {
         self.choice.choose_stop(stop);
         if caption {
             let target = if self.zoom.draws_nodes() {
-                Target::Node(stop.node)
+                CaptionTarget::Node(stop.node)
             } else {
-                Target::Turn(stop.turn)
+                CaptionTarget::Turn(stop.turn)
             };
             self.hover.put(target, false);
         } else {
@@ -417,7 +417,7 @@ impl TraceState {
             _ => None,
         };
         self.zoom = next;
-        self.pending = anchor.map(Pending::Keep);
+        self.pending = anchor.map(PendingPan::Keep);
         self.gestures.let_go();
         self.hover.hide();
         true
@@ -442,7 +442,7 @@ impl TraceState {
         let near = TraceMetrics::at(Zoom::Near, size);
         let frame = geometry::lay_out_turn(turn, read, &near).frame;
         self.zoom = geometry::fit_step(frame, geometry::fit_room(view, &near));
-        self.pending = Some(Pending::Fit(turn));
+        self.pending = Some(PendingPan::Fit(turn));
         self.following = false;
         self.placing.set_placed(Placed::Moved);
         self.gestures.let_go();
@@ -503,7 +503,7 @@ impl TraceState {
             return;
         };
         self.zoom = zoom;
-        self.pending = Some(Pending::Span(top, foot));
+        self.pending = Some(PendingPan::Span(top, foot));
         self.following = false;
         self.placing.set_placed(Placed::Moved);
         self.gestures.let_go();
@@ -601,10 +601,12 @@ impl TraceState {
         }
         // So is a caption on it: the node, or its turn's block, is gone.
         let gone = match self.hover.caption() {
-            Some(Target::Node(id)) => {
+            Some(CaptionTarget::Node(id)) => {
                 !self.zoom.draws_nodes() || self.choice.anchor(&plane, id).is_none()
             }
-            Some(Target::Turn(turn)) => self.zoom.draws_nodes() || turn >= plane.frames.len(),
+            Some(CaptionTarget::Turn(turn)) => {
+                self.zoom.draws_nodes() || turn >= plane.frames.len()
+            }
             None => false,
         };
         if gone {
@@ -674,18 +676,18 @@ impl TraceState {
         if let Some(pending) = self.pending.take() {
             let placed = match pending {
                 // The whole session in view: all of it, from its top.
-                Pending::Keep(_) if geometry::fits(&plane, &metrics, view) => {
+                PendingPan::Keep(_) if geometry::fits(&plane, &metrics, view) => {
                     Some(geometry::opening(&plane, &metrics, view))
                 }
-                Pending::Keep(anchor) => {
+                PendingPan::Keep(anchor) => {
                     let chosen = self.choice.chosen().and_then(|id| plane.rect_of(id));
                     geometry::anchored(&plane, anchor).map(|kept| match chosen {
                         Some(rect) => geometry::keep_rect_in_view(kept, rect, view, safe),
                         None => kept,
                     })
                 }
-                Pending::Fit(turn) => geometry::centring(&plane, &metrics, turn, view),
-                Pending::Span(top, foot) => Some(geometry::spanning(&metrics, top, foot, view)),
+                PendingPan::Fit(turn) => geometry::centring(&plane, &metrics, turn, view),
+                PendingPan::Span(top, foot) => Some(geometry::spanning(&metrics, top, foot, view)),
             };
             if let Some(placed) = placed {
                 pan = placed;
@@ -960,7 +962,7 @@ impl SessionView {
         self.trace.choose_turn(Some(turn));
         self.trace.hover.hide();
         if replaces {
-            self.trace.hover.put(Target::Turn(turn), false);
+            self.trace.hover.put(CaptionTarget::Turn(turn), false);
             self.hold_turn_page(turn);
         } else {
             self.show_turn_page(turn, cx);
@@ -989,7 +991,7 @@ impl SessionView {
     /// The pointer came onto `target` (`on`), or left it: resting there for
     /// [`CAPTION_DELAY`] shows its caption, and leaving puts it away. A press
     /// held (a pan) shows none.
-    pub(super) fn trace_hover(&mut self, target: Target, on: bool, cx: &mut Context<Self>) {
+    pub(super) fn trace_hover(&mut self, target: CaptionTarget, on: bool, cx: &mut Context<Self>) {
         if on {
             if !self.trace.hover.point_at(target) {
                 return;
@@ -1013,7 +1015,7 @@ impl SessionView {
 
     /// Show the caption of `target` now, as the keyboard arriving on it
     /// does; for a scripted window too.
-    pub fn show_trace_caption(&mut self, target: Target, cx: &mut Context<Self>) {
+    pub fn show_trace_caption(&mut self, target: CaptionTarget, cx: &mut Context<Self>) {
         self.trace.hover.put(target, false);
         cx.notify();
     }
@@ -1084,7 +1086,7 @@ impl SessionView {
             return;
         }
         self.trace.choose_turn(Some(turn));
-        self.trace.hover.put(Target::Turn(turn), false);
+        self.trace.hover.put(CaptionTarget::Turn(turn), false);
         self.trace.choice.show();
         if pane == Showing::Show {
             self.show_turn_page(turn, cx);

@@ -45,7 +45,7 @@ pub(super) fn plugins_are_managed_in_settings(mut cx: HeadlessAppContext) {
     assert!(rig.settings_up(&mut cx), "/plugins opens Settings");
     assert_eq!(
         cx.update(|cx| settings::current(cx).unwrap().read(cx).section()),
-        Section::Plugins
+        NavSection::Plugins
     );
     // Every project plugin is listed, closed; a click on its row opens it,
     // and none of them is trusted yet, so each has its Trust and, beside its
@@ -537,7 +537,7 @@ pub(crate) fn mcp_reads_a_plugins_servers_by_the_name_the_model_is_shown(
         Ok(lulu_sdk::capabilities::plugins::registry::Index::default()),
     );
     let rig = rig(&mut cx);
-    cx.update(|cx| settings::open(Show::section(Section::Mcp), cx));
+    cx.update(|cx| settings::open(Show::section(NavSection::Mcp), cx));
     rig.frame(&mut cx);
     rig.frame(&mut cx);
     let row = |cx: &mut HeadlessAppContext, at: usize| label_of(cx, rig.handle, ("mcp-server", at));
@@ -572,7 +572,7 @@ pub(crate) fn mcp_reads_a_plugins_servers_by_the_name_the_model_is_shown(
         )
         .unwrap();
     });
-    cx.update(|cx| settings::open(Show::section(Section::Mcp), cx));
+    cx.update(|cx| settings::open(Show::section(NavSection::Mcp), cx));
     rig.frame(&mut cx);
     rig.frame(&mut cx);
     assert_eq!(row(&mut cx, 0), "lulu-exa", "the user's server");

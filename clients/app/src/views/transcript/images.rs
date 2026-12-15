@@ -11,8 +11,8 @@ use gpui_kit::{
     StyledImage as _, TestSupportExt as _,
 };
 
-use super::Paint;
-use crate::pictures::{CachedPicture, Picture, Size};
+use super::RowPaint;
+use crate::pictures::{CachedPicture, Picture, PictureSize};
 use crate::theme::{self, Type as _};
 
 /// The box a thumbnail is drawn in.
@@ -21,7 +21,7 @@ pub(super) const BOX: (f32, f32) = (144., 96.);
 /// The thumbnails of turn `turn`'s message, drawn in row `ix`.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn row(
-    p: &Paint,
+    p: &RowPaint,
     ix: usize,
     turn: usize,
     pictures: &[Picture],
@@ -35,9 +35,9 @@ pub(super) fn row(
         .gap(px(8.))
         .mt(px(8.))
         .children(pictures.iter().enumerate().map(|(n, picture)| {
-            let slot = p
-                .pictures
-                .update(cx, |pictures, cx| pictures.show(picture, Size::Thumb, cx));
+            let slot = p.pictures.update(cx, |pictures, cx| {
+                pictures.show(picture, PictureSize::Thumb, cx)
+            });
             let state = match &slot {
                 CachedPicture::Decoding => "decoding".to_string(),
                 CachedPicture::Ready(decoded) => format!("{}×{}", decoded.width, decoded.height),

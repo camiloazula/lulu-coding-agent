@@ -11,7 +11,7 @@ use super::shape::{Seg, Shape};
 
 /// One colour a layer is drawn in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Paint {
+pub enum LayerPaint {
     /// The brand's orange: the critter, its hands and what it throws.
     Orange,
     /// The ground the line is on: the eyes, and what is cut out of a prop.
@@ -30,7 +30,7 @@ pub struct RigLayer {
     /// `tool:Search`.
     pub name: &'static str,
     pub shapes: &'static [Shape],
-    pub paint: Paint,
+    pub paint: LayerPaint,
     pub at: Affine,
     /// How opaque, over 0.
     pub opacity: f32,
@@ -103,7 +103,7 @@ impl Whole {
 pub(super) fn put(
     name: &'static str,
     shapes: &'static [Shape],
-    paint: Paint,
+    paint: LayerPaint,
     pivot: [f32; 2],
     by: Move,
     whole: Option<Whole>,
@@ -321,7 +321,7 @@ impl Rigged {
         put(
             name,
             HAND,
-            Paint::Orange,
+            LayerPaint::Orange,
             [0., 0.],
             Move {
                 x: at[0],
@@ -368,7 +368,7 @@ pub(super) fn rig(body: &Body) -> Rigged {
         limbs.extend(put(
             limb.name(),
             limb.shapes(),
-            Paint::Orange,
+            LayerPaint::Orange,
             a,
             Move {
                 x: root[0] - a[0],
@@ -394,11 +394,18 @@ pub(super) fn rig(body: &Body) -> Rigged {
         sy,
         ..Move::REST
     };
-    layers.extend(put("soma", SOMA, Paint::Orange, BASE, squash, Some(whole)));
+    layers.extend(put(
+        "soma",
+        SOMA,
+        LayerPaint::Orange,
+        BASE,
+        squash,
+        Some(whole),
+    ));
     layers.extend(put(
         "eyes",
         EYES,
-        Paint::Ground,
+        LayerPaint::Ground,
         BASE,
         Move {
             o: if body.shut { 0. } else { 1. },
@@ -409,7 +416,7 @@ pub(super) fn rig(body: &Body) -> Rigged {
     layers.extend(put(
         "lids",
         LIDS,
-        Paint::Ground,
+        LayerPaint::Ground,
         BASE,
         Move {
             o: if body.shut { 1. } else { 0. },

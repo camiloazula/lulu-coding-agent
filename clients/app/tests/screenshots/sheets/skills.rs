@@ -49,7 +49,7 @@ pub(super) fn skills_are_managed_in_settings(mut cx: HeadlessAppContext) {
     assert!(rig.settings_up(&mut cx), "/skills opens Settings");
     assert_eq!(
         cx.update(|cx| settings::current(cx).unwrap().read(cx).section()),
-        Section::Skills
+        NavSection::Skills
     );
     // Project skills come first: lulu's own, then the convention's.
     assert!(found(&mut cx, ("skill", 0)), "mine is listed");

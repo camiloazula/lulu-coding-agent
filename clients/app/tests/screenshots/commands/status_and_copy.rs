@@ -12,7 +12,7 @@ pub(super) fn status(mut cx: HeadlessAppContext) {
         cx.update(|cx| {
             assert_eq!(
                 ws.read(cx).open_popover_kind(),
-                Some(Which::Status),
+                Some(TrayFact::Status),
                 "{route:?}"
             );
         });
@@ -75,7 +75,7 @@ pub(super) fn status(mut cx: HeadlessAppContext) {
         assert!(has(&mut cx, handle, "popover-row-Project/cwd"), "{route:?}");
         // Read only: `enter` on a fact does nothing, `esc` closes.
         press(&mut cx, handle, "enter");
-        cx.update(|cx| assert_eq!(ws.read(cx).open_popover_kind(), Some(Which::Status)));
+        cx.update(|cx| assert_eq!(ws.read(cx).open_popover_kind(), Some(TrayFact::Status)));
         press(&mut cx, handle, "escape");
         cx.update(|cx| assert_eq!(ws.read(cx).open_popover_kind(), None));
     }

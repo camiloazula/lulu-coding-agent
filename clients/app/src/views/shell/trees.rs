@@ -106,7 +106,7 @@ pub(super) struct Removal {
 
 /// A session leaving, waiting for your word about its worktree.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Pending {
+pub(super) struct PendingLeave {
     pub id: String,
     pub how: Departure,
     pub workspace: PathBuf,
@@ -306,7 +306,7 @@ impl Shell {
             let used = in_use(memory.as_ref(), &open, &wanted, &called, &leaving).await;
             tokio::task::spawn_blocking(move || agent::worktree::plan(&wanted, &called, used)).await
         });
-        let pending = Pending {
+        let pending = PendingLeave {
             id: id.to_string(),
             how,
             workspace,
@@ -329,13 +329,13 @@ impl Shell {
     /// `pending.id`.
     fn tree_decided(
         &mut self,
-        pending: Pending,
+        pending: PendingLeave,
         planned: agent::worktree::Plan,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         use agent::worktree::{LeaveOutcome, Plan};
-        let silent = |pending: Pending| Removal {
+        let silent = |pending: PendingLeave| Removal {
             workspace: pending.workspace,
             name: pending.name,
             force: false,
@@ -382,7 +382,7 @@ impl Shell {
     /// leaves either way.
     pub(super) fn answer_tree(
         &mut self,
-        pending: Pending,
+        pending: PendingLeave,
         remove: bool,
         window: &mut Window,
         cx: &mut Context<Self>,

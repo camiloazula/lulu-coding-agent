@@ -17,10 +17,10 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, TestSupportExt as _, Window,
 };
 
-use super::composer::{FactBounds, Which};
+use super::composer::{FactBounds, TrayFact};
 use super::SessionView;
-use crate::icons::{self, Chrome, Glyph, Page};
-use crate::sections::Section;
+use crate::icons::{self, Chrome, Glyph, PageIcon};
+use crate::sections::NavSection;
 use crate::theme::{tokens, TextRole, Tokens, Type as _};
 
 /// The centre column under this width drops the profile from the tray, and
@@ -139,7 +139,7 @@ fn facts_row(
     ws: &SessionView,
     t: &Tokens,
     centre: f32,
-    open: Option<Which>,
+    open: Option<TrayFact>,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let facts = &ws.facts;
@@ -156,7 +156,7 @@ fn facts_row(
     let bounds = ws.composer.fact_bounds.clone();
     let chevron = || Glyph::Unfolded.icon(t).into_any_element();
 
-    let mut items: Vec<AnyElement> = vec![fact("fact-mode", Which::Mode, open, &bounds, t, cx)
+    let mut items: Vec<AnyElement> = vec![fact("fact-mode", TrayFact::Mode, open, &bounds, t, cx)
         .text_color(mode_colour)
         .gap(px(5.))
         .tooltip(|window, cx| {
@@ -175,7 +175,7 @@ fn facts_row(
             // Why it does not work, else its name whole.
             let tip = problem.unwrap_or_else(|| name.clone());
             items.push(
-                fact("fact-provider", Which::Provider, open, &bounds, t, cx)
+                fact("fact-provider", TrayFact::Provider, open, &bounds, t, cx)
                     .flex_shrink(1.)
                     .min_w(px(least(if failing { 2 } else { 1 })))
                     .max_w(px(PROVIDER_WIDEST))
@@ -215,7 +215,7 @@ fn facts_row(
         }
     }
     items.push(
-        fact("fact-model", Which::Model, open, &bounds, t, cx)
+        fact("fact-model", TrayFact::Model, open, &bounds, t, cx)
             .flex_shrink(MODEL_GIVES)
             .min_w(px(least(1)))
             .max_w(px(MODEL_WIDEST))
@@ -238,7 +238,7 @@ fn facts_row(
     if !reasoning.is_empty() {
         let sentence = facts.reasoning();
         items.push(
-            fact("fact-reasoning", Which::Effort, open, &bounds, t, cx)
+            fact("fact-reasoning", TrayFact::Effort, open, &bounds, t, cx)
                 .gap(px(5.))
                 .text_color(t.muted)
                 .tooltip(move |window, cx| {
@@ -258,14 +258,14 @@ fn facts_row(
             agent::choices::profile_reads(profile)
         );
         items.push(
-            fact("fact-profile", Which::Profile, open, &bounds, t, cx)
+            fact("fact-profile", TrayFact::Profile, open, &bounds, t, cx)
                 .gap(px(5.))
                 .text_color(t.muted)
                 .tooltip(move |window, cx| {
                     gpui_kit::component::tooltip::Tooltip::new(profile_tip.clone())
                         .build(window, cx)
                 })
-                .child(Page::Settings(Section::Profiles).painted(t.muted))
+                .child(PageIcon::Settings(NavSection::Profiles).painted(t.muted))
                 .child(profile.title())
                 .into_any_element(),
         );
@@ -287,8 +287,8 @@ fn facts_row(
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn fact(
     id: &'static str,
-    which: Which,
-    open: Option<Which>,
+    which: TrayFact,
+    open: Option<TrayFact>,
     bounds: &FactBounds,
     t: &Tokens,
     cx: &mut Context<SessionView>,

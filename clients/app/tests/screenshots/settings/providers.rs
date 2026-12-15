@@ -35,7 +35,7 @@ fn defaults_window(
     let (backend, saver) = backend(cfg, dir.path());
     let (handle, settings) = open_settings(cx, backend, Show::default());
     cx.update(|cx| settings.update(cx, |settings, cx| settings.set_model_lists(lists, cx)));
-    open_section(cx, handle, Section::Defaults);
+    open_section(cx, handle, NavSection::Defaults);
     (handle, settings, saver, dir)
 }
 
@@ -205,8 +205,8 @@ pub(crate) fn choosing_a_provider_saves_nothing_until_a_model_is_chosen(
     press(&mut cx, handle, "enter");
     frame(&mut cx, handle);
     assert_ne!(shown(&mut cx, &settings).0, Some(next.to_string()));
-    open_section(&mut cx, handle, Section::Permissions);
-    open_section(&mut cx, handle, Section::Defaults);
+    open_section(&mut cx, handle, NavSection::Permissions);
+    open_section(&mut cx, handle, NavSection::Defaults);
     assert_eq!(
         shown(&mut cx, &settings),
         (Some(next.to_string()), Some(saved.id)),
@@ -356,20 +356,20 @@ pub(crate) fn a_provider_that_fails_shows_a_pill_and_its_details_when_asked(
     frame(&mut cx, handle);
     assert_eq!(
         cx.update(|cx| settings.read(cx).section()),
-        Section::Providers
+        NavSection::Providers
     );
     assert_eq!(value_of(&mut cx, &settings, "p.name"), "Groq");
-    open_section(&mut cx, handle, Section::Defaults);
+    open_section(&mut cx, handle, NavSection::Defaults);
 
     // Fix in Providers lands on that provider's form.
     click(&mut cx, handle, "default-fix");
     frame(&mut cx, handle);
     assert_eq!(
         cx.update(|cx| settings.read(cx).section()),
-        Section::Providers
+        NavSection::Providers
     );
     assert_eq!(value_of(&mut cx, &settings, "p.name"), "Local Ollama");
-    open_section(&mut cx, handle, Section::Defaults);
+    open_section(&mut cx, handle, NavSection::Defaults);
 
     // Browsing a provider with nothing more to say than its words: a pill that
     // does not open. One that lists no model, or is loading, has no pill.
@@ -596,7 +596,8 @@ pub(crate) fn esc_in_the_font_menu_shuts_the_menu_and_not_the_sheet(mut cx: Head
     cx.update(lulu_app::keymap::bind);
     let dir = tempfile::tempdir().unwrap();
     let (backend, _) = backend(&board_config(), dir.path());
-    let (handle, _settings) = open_settings(&mut cx, backend, Show::section(Section::Appearance));
+    let (handle, _settings) =
+        open_settings(&mut cx, backend, Show::section(NavSection::Appearance));
     frame(&mut cx, handle);
     click(&mut cx, handle, "appearance-font-select");
     cx.update_window(handle.into(), |_, window, _| {
