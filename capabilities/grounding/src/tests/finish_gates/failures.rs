@@ -14,7 +14,9 @@ async fn a_failure_of_code_that_has_since_changed_is_not_told() {
         heard(&cap, "edit", json!({"path": "main.py"}), OK).await;
         ran(&cap, command, 0).await;
         match verdict(&cap, "All tests pass.").await {
-            OutputVerdict::Retry(text) => assert_eq!(text, r6c("pytest"), "{command}"),
+            OutputVerdict::Retry(text) => {
+                assert_eq!(text, failed_check_changed_since("pytest"), "{command}");
+            }
             OutputVerdict::Accept => panic!("accepted after {command}"),
         }
         // The same answer goes through once the check passes.
@@ -66,7 +68,7 @@ async fn a_failure_of_code_that_has_since_changed_is_not_told() {
     ran(&cap, "sed -i 's/a/b/' main.py", 0).await;
     ran(&cap, "python3 main.py", 0).await;
     match verdict(&cap, "It works now.").await {
-        OutputVerdict::Retry(text) => assert_eq!(text, r6c("pytest")),
+        OutputVerdict::Retry(text) => assert_eq!(text, failed_check_changed_since("pytest")),
         OutputVerdict::Accept => panic!("the check has not run again"),
     }
     ran(&cap, "pytest", 0).await;

@@ -10,7 +10,7 @@ async fn a_shell_line_that_only_writes_a_file_is_a_change_not_a_run() {
     ran(&cap, "python3 check.py", 0).await;
     ran(&cap, "cat > check.py << 'EOF'\nprint('hi')\nEOF", 0).await;
     match verdict(&cap, "It works now.").await {
-        OutputVerdict::Retry(text) => assert_eq!(text, R6A),
+        OutputVerdict::Retry(text) => assert_eq!(text, UNVERIFIED_CHANGE),
         OutputVerdict::Accept => panic!("the program was rewritten after its run"),
     }
     // The change made through a heredoc is a change even with no `write`.
@@ -95,7 +95,7 @@ async fn the_last_check_failing_is_told_with_its_command_and_diagnostic() {
     // A change after the failing run: it is the check that must run again.
     heard(&cap, "edit", json!({"path": "a.rs"}), OK).await;
     match verdict(&cap, "All tests pass now.").await {
-        OutputVerdict::Retry(text) => assert_eq!(text, r6c(&shown)),
+        OutputVerdict::Retry(text) => assert_eq!(text, failed_check_changed_since(&shown)),
         OutputVerdict::Accept => panic!("bounced"),
     }
 }
@@ -267,7 +267,7 @@ async fn an_in_place_edit_is_a_change_and_a_clean_up_is_not() {
         );
         ran(&cap, command, 0).await;
         match verdict(&cap, "It works now.").await {
-            OutputVerdict::Retry(text) => assert_eq!(text, R6A, "{command}"),
+            OutputVerdict::Retry(text) => assert_eq!(text, UNVERIFIED_CHANGE, "{command}"),
             OutputVerdict::Accept => panic!("an in-place edit is unchecked: {command}"),
         }
     }
@@ -344,7 +344,9 @@ async fn a_failed_gradle_wrapper_is_an_outstanding_failure() {
         heard(&cap, "edit", json!({"path": "src.kt"}), OK).await;
         ran(&cap, "echo ok", 0).await;
         match verdict(&cap, "All tests pass.").await {
-            OutputVerdict::Retry(text) => assert_eq!(text, r6c(failing), "{failing}"),
+            OutputVerdict::Retry(text) => {
+                assert_eq!(text, failed_check_changed_since(failing), "{failing}");
+            }
             OutputVerdict::Accept => panic!("{failing} was not recognised as a check"),
         }
         // Its own tool passing it, through the same wrapper or not.
@@ -391,7 +393,9 @@ async fn a_command_that_only_mentions_a_runner_is_not_that_runner() {
         // With a change after it, the check is to run again.
         heard(&cap, "edit", json!({"path": "main.py"}), OK).await;
         match verdict(&cap, "The tests pass.").await {
-            OutputVerdict::Retry(text) => assert_eq!(text, r6c("pytest"), "{command}"),
+            OutputVerdict::Retry(text) => {
+                assert_eq!(text, failed_check_changed_since("pytest"), "{command}");
+            }
             OutputVerdict::Accept => panic!("{command} passed the failed pytest"),
         }
     }
@@ -427,7 +431,7 @@ async fn a_failed_check_is_answered_only_by_a_check_of_its_kind() {
     heard(&cap, "edit", json!({"path": "src.rs"}), OK).await;
     ran(&cap, "cargo build", 0).await;
     match verdict(&cap, "All tests pass.").await {
-        OutputVerdict::Retry(text) => assert_eq!(text, r6c("cargo test")),
+        OutputVerdict::Retry(text) => assert_eq!(text, failed_check_changed_since("cargo test")),
         OutputVerdict::Accept => panic!("a build is not the test"),
     }
     // Still R6b when the code did not change since: the build is no answer.
@@ -462,7 +466,10 @@ async fn a_failed_check_is_answered_only_by_a_check_of_its_kind() {
     heard(&cap, "edit", json!({"path": "src.rs"}), OK).await;
     ran(&cap, "cargo test", 0).await;
     match verdict(&cap, "All tests pass.").await {
-        OutputVerdict::Retry(text) => assert_eq!(text, r6c("cargo build && cargo test")),
+        OutputVerdict::Retry(text) => assert_eq!(
+            text,
+            failed_check_changed_since("cargo build && cargo test")
+        ),
         OutputVerdict::Accept => panic!("the build is still outstanding"),
     }
     ran(&cap, "cargo build && cargo test", 0).await;
@@ -500,7 +507,7 @@ async fn a_failed_check_is_answered_only_by_a_check_of_its_kind() {
     heard(&cap, "edit", json!({"path": "src.rs"}), OK).await;
     ran(&cap, "pytest", 0).await;
     match verdict(&cap, "All tests pass.").await {
-        OutputVerdict::Retry(text) => assert_eq!(text, r6c("cargo test")),
+        OutputVerdict::Retry(text) => assert_eq!(text, failed_check_changed_since("cargo test")),
         OutputVerdict::Accept => panic!("pytest is not cargo test"),
     }
     ran(&cap, "pytest", 1).await;

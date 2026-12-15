@@ -1,8 +1,8 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-use super::r11::{r11_layout, spill_workspace};
+use super::unread_spill::{spill_layout, spill_workspace};
 use super::*;
 use crate::feedback::extract_target;
-use crate::r11::{R11_MAX_SPANS, R11_MIN_SPAN_CHARS};
+use crate::rules::unread_spill::{MAX_QUOTED_SPANS, MIN_QUOTED_SPAN_CHARS};
 use serde_json::json;
 
 #[test]
@@ -17,9 +17,9 @@ fn verbatim_spans_extracts_code_shapes_only() {
     assert_eq!(spans.len(), 2, "{spans:?}");
     assert!(spans[0].contains("block_body_is_long_enough"));
     assert_eq!(spans[1], long_inline);
-    // Caps at R11_MAX_SPANS.
-    let many = format!("`{}` ", "y".repeat(R11_MIN_SPAN_CHARS)).repeat(10);
-    assert_eq!(verbatim_spans(&many).len(), R11_MAX_SPANS);
+    // Caps at MAX_QUOTED_SPANS.
+    let many = format!("`{}` ", "y".repeat(MIN_QUOTED_SPAN_CHARS)).repeat(10);
+    assert_eq!(verbatim_spans(&many).len(), MAX_QUOTED_SPANS);
 }
 
 #[test]
@@ -47,10 +47,10 @@ fn read_excerpt_evidence_keeps_display_and_exact_source_lines() {
 #[tokio::test]
 async fn manifest_entry_keys_reads_parsed_entries() {
     let (ws, _rel) = spill_workspace(&"x".repeat(500), 100, 50);
-    let keys = manifest_entry_keys(ws.path(), &r11_layout()).await;
+    let keys = manifest_entry_keys(ws.path(), &spill_layout()).await;
     assert!(keys.contains("record-r11"));
     let bare = tempfile::TempDir::new().unwrap();
-    assert!(manifest_entry_keys(bare.path(), &r11_layout())
+    assert!(manifest_entry_keys(bare.path(), &spill_layout())
         .await
         .is_empty());
 }

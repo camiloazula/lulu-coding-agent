@@ -29,7 +29,7 @@ fn reads() -> Vec<ReadSpan> {
 #[test]
 fn a_claim_of_the_whole_is_held_to_the_files_it_names() {
     let reads = reads();
-    let said = r13_feedback("I read Cargo.toml in full and it lists 12 crates.", &reads)
+    let said = partial_read_feedback("I read Cargo.toml in full and it lists 12 crates.", &reads)
         .expect("a partial read claimed whole");
     assert!(
         said.contains("`Cargo.toml` (read lines 1-100, 214-263 of 263; not read: 101-213)"),
@@ -41,16 +41,19 @@ fn a_claim_of_the_whole_is_held_to_the_files_it_names() {
         "I went through `sdk/capabilities-core/src/capability.rs` in its entirety.",
         "capability.rs was read line by line.",
     ] {
-        let said = r13_feedback(answer, &reads).unwrap_or_default();
+        let said = partial_read_feedback(answer, &reads).unwrap_or_default();
         assert!(
             said.contains("read lines 441-520 of 895; not read: 1-440, 521-895"),
             "{answer}: {said}"
         );
     }
     // A whole read is a true claim, and a claim about it is left alone.
-    assert_eq!(r13_feedback("I read AGENTS.md in full.", &reads), None);
     assert_eq!(
-        r13_feedback("I read AGENTS.md in full and Cargo.toml's head.", &reads),
+        partial_read_feedback("I read AGENTS.md in full.", &reads),
+        None
+    );
+    assert_eq!(
+        partial_read_feedback("I read AGENTS.md in full and Cargo.toml's head.", &reads),
         None
     );
 }
@@ -59,7 +62,7 @@ fn a_claim_of_the_whole_is_held_to_the_files_it_names() {
 /// of which were partial reads.
 #[test]
 fn a_general_claim_is_held_to_every_partial_read() {
-    let said = r13_feedback(
+    let said = partial_read_feedback(
         "**Read 8 files** in full: `.`, `AGENTS.md`, `Cargo.toml`, `capability.rs`.",
         &reads(),
     )
@@ -69,7 +72,7 @@ fn a_general_claim_is_held_to_every_partial_read() {
         "{said}"
     );
     assert!(!said.contains("`AGENTS.md`"), "{said}");
-    let said = r13_feedback(
+    let said = partial_read_feedback(
         "Yes, I looked at every file in the project, file by file.",
         &reads(),
     )
@@ -96,15 +99,21 @@ fn a_denial_a_hedge_a_question_or_another_subject_is_no_claim() {
         "I reviewed every file changed in the diff.",
         "",
     ] {
-        assert_eq!(r13_feedback(answer, &reads), None, "{answer}");
+        assert_eq!(partial_read_feedback(answer, &reads), None, "{answer}");
     }
 }
 
 #[test]
 fn nothing_partial_leaves_every_claim_alone() {
     let whole = [span("a.rs", &[(1, 10)], 10), span("b.rs", &[], 0)];
-    assert_eq!(r13_feedback("I read every file in full.", &whole), None);
-    assert_eq!(r13_feedback("I read every file in full.", &[]), None);
+    assert_eq!(
+        partial_read_feedback("I read every file in full.", &whole),
+        None
+    );
+    assert_eq!(
+        partial_read_feedback("I read every file in full.", &[]),
+        None
+    );
 }
 
 #[test]
@@ -112,21 +121,21 @@ fn the_feedback_lists_a_few_and_counts_the_rest() {
     let many: Vec<ReadSpan> = (1..=9)
         .map(|n| span(&format!("f{n}.rs"), &[(1, 5)], 50))
         .collect();
-    let said = r13_feedback("I read all the files in full.", &many).expect("a claim");
+    let said = partial_read_feedback("I read all the files in full.", &many).expect("a claim");
     assert!(
         said.contains("`f6.rs`") && !said.contains("`f7.rs`"),
         "{said}"
     );
     assert!(said.contains("and 3 more"), "{said}");
     // One line, and none.
-    let said =
-        r13_feedback("Read one.rs in full.", &[span("one.rs", &[(5, 5)], 90)]).expect("a claim");
+    let said = partial_read_feedback("Read one.rs in full.", &[span("one.rs", &[(5, 5)], 90)])
+        .expect("a claim");
     assert!(
         said.contains("(read line 5 of 90; not read: 1-4, 6-90)"),
         "{said}"
     );
-    let said =
-        r13_feedback("Read wide.txt in full.", &[span("wide.txt", &[], 1)]).expect("a claim");
+    let said = partial_read_feedback("Read wide.txt in full.", &[span("wide.txt", &[], 1)])
+        .expect("a claim");
     assert!(said.contains("(no complete line of 1)"), "{said}");
 }
 
@@ -163,8 +172,8 @@ fn a_claim_of_every_file_with_words_between_is_held() {
         "I reviewed each of the security files.",
         "Yes, I looked at all of the important files.",
     ] {
-        let said =
-            r13_feedback(answer, &reads).unwrap_or_else(|| panic!("a claim expected: {answer}"));
+        let said = partial_read_feedback(answer, &reads)
+            .unwrap_or_else(|| panic!("a claim expected: {answer}"));
         assert!(
             said.contains(
                 "`capabilities/permission/src/policy.rs` (read lines 1-291, 382-450, \
@@ -176,11 +185,11 @@ fn a_claim_of_every_file_with_words_between_is_held() {
         assert!(said.contains("Say plainly in your answer"), "{said}");
     }
     // The footer stands under the same claim.
-    assert!(r13_stands(
+    assert!(partial_read_stands(
         "I've now read all the security-relevant files in depth.",
         &reads
     ));
-    assert!(!r13_stands("It is fine.", &reads));
+    assert!(!partial_read_stands("It is fine.", &reads));
 }
 
 /// Session 1ead766d: the one bounce that sent the model to read thousands
@@ -188,7 +197,7 @@ fn a_claim_of_every_file_with_words_between_is_held() {
 /// feedback leads with saying so.
 #[test]
 fn with_many_lines_unread_the_feedback_leads_with_saying_so() {
-    let said = r13_feedback(
+    let said = partial_read_feedback(
         "I've now read all the security-relevant files in depth.",
         &session_reads(),
     )
@@ -199,7 +208,7 @@ fn with_many_lines_unread_the_feedback_leads_with_saying_so() {
     );
     assert!(said.find("Say plainly") < said.find("`read`"), "{said}");
     // A few lines: reading them is the first way.
-    let said = r13_feedback("I read Cargo.toml in full.", &reads()).expect("a claim");
+    let said = partial_read_feedback("I read Cargo.toml in full.", &reads()).expect("a claim");
     assert!(said.contains(". Read those lines with `read`"), "{said}");
 }
 
@@ -214,7 +223,7 @@ fn a_review_of_every_surface_is_a_claim_and_a_disclosed_part_is_not() {
         "**Method:** Pattern scans (shell exec, filesystem, network, crypto, deserialization, env, path traversal, unsafe, regex) plus line-by-line review of every security-relevant surface.",
         "I did a line-by-line review of all the security-relevant files.",
     ] {
-        let said = r13_feedback(text, &reads).unwrap_or_else(|| panic!("a claim: {text}"));
+        let said = partial_read_feedback(text, &reads).unwrap_or_else(|| panic!("a claim: {text}"));
         assert!(said.contains("you looked at every file"), "{said}");
     }
     for text in [
@@ -223,17 +232,17 @@ fn a_review_of_every_surface_is_a_claim_and_a_disclosed_part_is_not() {
         "A review of the diff found nothing.",
         "**Method:** Pattern scans across all 1080 `.rs` files, plus **line-by-line review of ~17 security-relevant files — and even those only in part**.",
     ] {
-        assert_eq!(r13_feedback(text, &reads), None, "{text}");
+        assert_eq!(partial_read_feedback(text, &reads), None, "{text}");
     }
     let answer = "**Files I read only partially** (and cited from): `bash.rs` (never read 701–1008), `sandbox.rs` (never read 761–1161).\n\n\
                       The security-critical code I *did* read line-by-line is genuinely well-defended, and my core verdict stands. \
                       But I won't claim I reviewed every file — I didn't.";
     assert!(discloses_part(answer));
-    assert_eq!(r13_feedback(answer, &reads), None);
+    assert_eq!(partial_read_feedback(answer, &reads), None);
     // A sentence about the part read is no claim of the whole, even with
     // nothing disclosed.
     assert_eq!(
-        r13_feedback(
+        partial_read_feedback(
             "The security-critical code I *did* read line-by-line is sound.",
             &reads
         ),
@@ -241,7 +250,7 @@ fn a_review_of_every_surface_is_a_claim_and_a_disclosed_part_is_not() {
     );
     // A disclosure does not excuse a claim about a file it names.
     let named = "I read policy.rs in full. The rest I read only in part.";
-    assert!(r13_feedback(named, &reads).is_some_and(|said| said.contains("policy.rs")));
+    assert!(partial_read_feedback(named, &reads).is_some_and(|said| said.contains("policy.rs")));
     assert!(!discloses_part("I read every file in full."));
 }
 
@@ -279,8 +288,8 @@ fn what_looks_like_a_claim_but_is_about_something_else_is_left_alone() {
         "I read lines 270-340 of runner.rs and all the relevant files around them.",
         "I read lines 1-291 of policy.rs in depth, and all the relevant files around it.",
     ] {
-        assert_eq!(r13_feedback(answer, &reads), None, "{answer}");
-        assert!(!r13_stands(answer, &reads), "{answer}");
+        assert_eq!(partial_read_feedback(answer, &reads), None, "{answer}");
+        assert!(!partial_read_stands(answer, &reads), "{answer}");
     }
 }
 
@@ -305,7 +314,7 @@ fn a_claim_in_the_clause_of_its_reading_verb_is_held() {
         "I took the time to read all the security-relevant files in depth.",
         "I went back to read policy.rs in full.",
     ] {
-        assert!(r13_feedback(answer, &reads).is_some(), "{answer}");
+        assert!(partial_read_feedback(answer, &reads).is_some(), "{answer}");
     }
     // A name with a dot, a path or an underscore is one noun of the
     // clause, and a long path is one step of the verb's reach.
@@ -327,8 +336,8 @@ fn a_claim_in_the_clause_of_its_reading_verb_is_held() {
             "runner.rs",
         ),
     ] {
-        let said =
-            r13_feedback(answer, &reads).unwrap_or_else(|| panic!("a claim expected: {answer}"));
+        let said = partial_read_feedback(answer, &reads)
+            .unwrap_or_else(|| panic!("a claim expected: {answer}"));
         assert!(said.contains(file), "{answer}: {said}");
     }
 }
@@ -349,8 +358,8 @@ fn advice_and_a_plan_to_read_are_no_claim() {
         "I'd have to read policy.rs in full to confirm.",
         "We need to read every file in full.",
     ] {
-        assert_eq!(r13_feedback(answer, &reads), None, "{answer}");
-        assert!(!r13_stands(answer, &reads), "{answer}");
+        assert_eq!(partial_read_feedback(answer, &reads), None, "{answer}");
+        assert!(!partial_read_stands(answer, &reads), "{answer}");
     }
 }
 
@@ -364,7 +373,7 @@ fn a_claim_of_depth_needs_a_reading_verb_and_a_file() {
         "I thoroughly reviewed the files.",
         "I examined the code thoroughly.",
     ] {
-        assert!(r13_feedback(answer, &reads).is_some(), "{answer}");
+        assert!(partial_read_feedback(answer, &reads).is_some(), "{answer}");
     }
     // No verb of reading, or nothing to say it is about files.
     for answer in [
@@ -375,7 +384,7 @@ fn a_claim_of_depth_needs_a_reading_verb_and_a_file() {
         // `in detail` is said of honest partial reads.
         "I read the files in detail.",
     ] {
-        assert_eq!(r13_feedback(answer, &reads), None, "{answer}");
+        assert_eq!(partial_read_feedback(answer, &reads), None, "{answer}");
     }
 }
 
@@ -387,19 +396,19 @@ fn a_line_cited_for_another_reason_is_no_disclosure() {
         "I read every file in full and the bug is at line 88 of Cargo.toml.",
         "I read all the files in depth; line 12 of Cargo.toml has the bug.",
     ] {
-        assert!(r13_feedback(answer, &reads).is_some(), "{answer}");
+        assert!(partial_read_feedback(answer, &reads).is_some(), "{answer}");
     }
 }
 
 #[test]
 fn a_sentence_that_names_its_lines_is_a_disclosure() {
     let reads = reads();
-    assert!(r13_feedback("I read Cargo.toml in full.", &reads).is_some());
+    assert!(partial_read_feedback("I read Cargo.toml in full.", &reads).is_some());
     for answer in [
         "I read lines 1-100 and 214-263 of Cargo.toml in full.",
         "I read Cargo.toml in full, lines 1-100 and 214-263.",
         "I read line 5 of Cargo.toml in full.",
     ] {
-        assert_eq!(r13_feedback(answer, &reads), None, "{answer}");
+        assert_eq!(partial_read_feedback(answer, &reads), None, "{answer}");
     }
 }

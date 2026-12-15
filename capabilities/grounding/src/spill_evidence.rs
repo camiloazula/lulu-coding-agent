@@ -1,6 +1,6 @@
 use serde_json::Value;
 
-use super::r11::{R11_MAX_SPANS, R11_MIN_SPAN_CHARS};
+use super::rules::unread_spill::{MAX_QUOTED_SPANS, MIN_QUOTED_SPAN_CHARS};
 
 /// Text visible in a `read` result. Retains the exact displayed excerpt (which
 /// matters when the char clamp starts its tail in the middle of a huge line)
@@ -71,7 +71,7 @@ fn strip_line_number(line: &str) -> &str {
 
 /// Verbatim-looking spans in a final answer: fenced code-block bodies (with
 /// the language info line dropped) and inline `code`, each at least
-/// [`R11_MIN_SPAN_CHARS`] chars, first [`R11_MAX_SPANS`] in order of
+/// [`MIN_QUOTED_SPAN_CHARS`] chars, first [`MAX_QUOTED_SPANS`] in order of
 /// appearance. Only quote-shaped text is checked — plain prose is never
 /// treated as a verbatim citation.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
@@ -91,7 +91,7 @@ pub(super) fn verbatim_spans(text: &str) -> Vec<&str> {
         };
         let block = &after[..end];
         let body = block.split_once('\n').map_or(block, |(_, b)| b).trim();
-        if body.chars().count() >= R11_MIN_SPAN_CHARS {
+        if body.chars().count() >= MIN_QUOTED_SPAN_CHARS {
             spans.push(body);
         }
         rest = &after[end + 3..];
@@ -103,12 +103,12 @@ pub(super) fn verbatim_spans(text: &str) -> Vec<&str> {
         for (i, seg) in zone.split('`').enumerate() {
             if i % 2 == 1 {
                 let seg = seg.trim();
-                if seg.chars().count() >= R11_MIN_SPAN_CHARS {
+                if seg.chars().count() >= MIN_QUOTED_SPAN_CHARS {
                     spans.push(seg);
                 }
             }
         }
     }
-    spans.truncate(R11_MAX_SPANS);
+    spans.truncate(MAX_QUOTED_SPANS);
     spans
 }

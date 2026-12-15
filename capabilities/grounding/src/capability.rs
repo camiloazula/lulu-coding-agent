@@ -23,11 +23,11 @@ use crate::private_registry::{
     system_config_files, Places, CONFIG_READ_LIMIT,
 };
 use crate::prose::{is_prose, snapshot};
-use crate::r11::norm_at;
 use crate::registry::{HttpRegistry, PackageRegistry};
 use crate::result_parse::{
     envelope_ok, parse_bash_output, parse_read_coverage, parse_tool_response,
 };
+use crate::rules::unread_spill::norm_at;
 use crate::shown::{
     key_at, note_shown, numbered_lines, numbered_search_file, printed_file, repo_map_places,
     shown_in,

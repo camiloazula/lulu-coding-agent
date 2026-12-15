@@ -32,7 +32,7 @@
 //! The bounce is once a turn. An answer that keeps the claim after it is
 //! accepted all the same, and then the coverage footer says under it, in
 //! lulu's own words, which files were read only in part (the `finish_note`
-//! hook, [`r13_stands`]).
+//! hook, [`partial_read_stands`]).
 
 use super::ledger::ReadSpan;
 
@@ -401,13 +401,13 @@ pub(super) struct Claim<'a> {
 
 /// The feedback for the first sentence of `answer` that claims more than the
 /// reads in `spans` cover, or `None`.
-pub(super) fn r13_feedback(answer: &str, spans: &[ReadSpan]) -> Option<String> {
+pub(super) fn partial_read_feedback(answer: &str, spans: &[ReadSpan]) -> Option<String> {
     claim(answer, spans, discloses_part(answer)).map(|claim| feedback(claim.what, &claim.held))
 }
 
 /// Whether `answer` still claims more than the reads in `spans` cover: what
 /// the coverage footer is put under it for.
-pub(super) fn r13_stands(answer: &str, spans: &[ReadSpan]) -> bool {
+pub(super) fn partial_read_stands(answer: &str, spans: &[ReadSpan]) -> bool {
     claim(answer, spans, discloses_part(answer)).is_some()
 }
 

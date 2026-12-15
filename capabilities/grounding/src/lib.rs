@@ -165,11 +165,10 @@ mod ledger;
 mod limits;
 mod private_registry;
 mod prose;
-mod r11;
-mod r12;
 mod read_claims;
 mod registry;
 mod result_parse;
+mod rules;
 mod shell_looked;
 mod shell_search;
 mod shown;
@@ -191,9 +190,9 @@ use ledger::{Observation, ShellEffect};
 #[cfg(test)]
 use model::StopReason;
 #[cfg(test)]
-use r11::{manifest_entry_keys, r11_feedback};
-#[cfg(test)]
 use result_parse::{envelope_ok, parse_bash};
+#[cfg(test)]
+use rules::unread_spill::{manifest_entry_keys, unread_spill_feedback};
 #[cfg(test)]
 use spill_evidence::{read_excerpt_evidence, verbatim_spans};
 

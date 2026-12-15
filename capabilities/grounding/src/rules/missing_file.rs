@@ -3,26 +3,26 @@ use std::path::Path;
 use capabilities_core::ToolCode;
 use serde_json::Value;
 
-use super::feedback::program_of;
-use super::ledger::{Miss, MissPart};
-use super::limits::shown_name;
-use super::r11::{norm_at, strip_line_suffix};
-use super::result_parse::parse_tool_response;
+use crate::feedback::program_of;
+use crate::ledger::{Miss, MissPart};
+use crate::limits::shown_name;
+use crate::result_parse::parse_tool_response;
+use crate::rules::unread_spill::{norm_at, strip_line_suffix};
 use capabilities_core::ShellLine;
 
 /// What a `read` that failed as not found says about the files that are
 /// there, from its error text.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub(super) struct NotFound {
+pub(crate) struct NotFound {
     /// Paths the error suggested: close names, or the module it names.
-    pub(super) suggested: Vec<String>,
+    pub(crate) suggested: Vec<String>,
     /// The folder the error listed, if it listed one.
-    pub(super) folder: Option<String>,
+    pub(crate) folder: Option<String>,
 }
 
 /// The not-found result of a `read`: the error envelope with summary `file
 /// not found`, and what its `error` offers. `None` for any other result.
-pub(super) fn parse_not_found(result: &str) -> Option<NotFound> {
+pub(crate) fn parse_not_found(result: &str) -> Option<NotFound> {
     let envelope = parse_tool_response(result)?;
     if envelope.code != ToolCode::Error || !envelope.summary.eq_ignore_ascii_case("file not found")
     {
@@ -54,7 +54,7 @@ pub(super) fn parse_not_found(result: &str) -> Option<NotFound> {
 
 /// The `data.path` of a successful `read` result: the file actually read,
 /// which is not the asked one when a missing module's twin was read.
-pub(super) fn read_path(result: &str) -> Option<String> {
+pub(crate) fn read_path(result: &str) -> Option<String> {
     let value: Value = serde_json::from_str(result).ok()?;
     value
         .get("data")?
@@ -134,7 +134,7 @@ const SAYS_MISSING: [&str; 29] = [
 
 /// Whether `text` says a file is not there: "not found", "does not exist",
 /// "there is no", "is missing", "was renamed" and the like.
-pub(super) fn says_missing(text: &str) -> bool {
+pub(crate) fn says_missing(text: &str) -> bool {
     let text = text.to_lowercase().replace(['\u{2019}', '\u{2018}'], "'");
     SAYS_MISSING.iter().any(|phrase| text.contains(phrase))
 }
@@ -268,7 +268,7 @@ fn mentions<'a>(sentence: &'a str, normalized: &str, workspace: &Path) -> Vec<Me
 /// `There is no src/views.rs` and `Create src/views.rs` do not; `src/views.rs
 /// defines render` does.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn describes(sentence: &str, normalized: &str, workspace: &Path) -> bool {
+pub(crate) fn describes(sentence: &str, normalized: &str, workspace: &Path) -> bool {
     let mentions = mentions(sentence, normalized, workspace);
     if mentions.is_empty() || says_missing(sentence) || proposes_creation(sentence) {
         return false;
@@ -291,12 +291,12 @@ fn proposes_making(answer: &str, miss: &Miss, workspace: &Path) -> bool {
 
 /// A folder that a shell line lists, as the line spells it.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) struct Listed {
+pub(crate) struct Listed {
     /// The folder, absolute and normalized.
-    pub(super) folder: String,
+    pub(crate) folder: String,
     /// Whether the listing goes into the folders below it (`find`, `tree`,
     /// `fd`, `ls -R`).
-    pub(super) recursive: bool,
+    pub(crate) recursive: bool,
 }
 
 /// The folders the `bash` line `command` lists, when run in `cwd`: a simple
@@ -305,7 +305,7 @@ pub(super) struct Listed {
 /// tokenizer does not model lists nothing, and after a `cd` only an absolute
 /// operand counts: a relative one is no longer relative to `cwd`.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn listed_folders(command: &str, cwd: &Path) -> Vec<Listed> {
+pub(crate) fn listed_folders(command: &str, cwd: &Path) -> Vec<Listed> {
     let line = ShellLine::parse(command);
     if line.unmodelled {
         return Vec::new();
@@ -361,12 +361,12 @@ pub(super) fn listed_folders(command: &str, cwd: &Path) -> Vec<Listed> {
 
 /// What R12 sends back, and the part of the miss it counts as answered once
 /// sent.
-pub(super) struct Bounce {
+pub(crate) struct Bounce {
     /// The feedback to the model.
-    pub(super) feedback: String,
+    pub(crate) feedback: String,
     /// The normalized path of the miss and the part that bounced: each part
     /// bounces once per miss and no more.
-    pub(super) bounced: (String, MissPart),
+    pub(crate) bounced: (String, MissPart),
 }
 
 /// The R12 check of `answer` against the reads this turn found missing.
@@ -383,7 +383,7 @@ pub(super) struct Bounce {
 /// question the model must not be sent into.
 /// (b) An answer that names a file whose read found nothing in a sentence that
 /// presents it as there ([`describes`]) and no read of it has succeeded since.
-pub(super) async fn r12_feedback(
+pub(crate) async fn missing_file_feedback(
     answer: &str,
     misses: &[Miss],
     workspace: &Path,
