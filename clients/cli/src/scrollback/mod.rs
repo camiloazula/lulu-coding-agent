@@ -363,7 +363,7 @@ where
 fn append_cell(
     cache: &mut crate::turn::RenderCache,
     folds: &resume::Folds,
-    cell: &agent::turn::Cell,
+    cell: &agent::turn::TakenBlock,
     width: usize,
     combined: &mut Vec<Line<'static>>,
     last_blank: &mut bool,

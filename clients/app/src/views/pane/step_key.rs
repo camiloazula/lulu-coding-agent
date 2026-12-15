@@ -2,7 +2,7 @@
 //! the conversation grows: what the pane shows, and what the walk and the
 //! trace name it by.
 
-use agent::turn::trace::{Opens, StepRef, Stop};
+use agent::turn::trace::{Opens, StepRef, WalkStop};
 
 /// A step, by something that does not change as the conversation grows: a
 /// tool call by what no other call shares (its turn, its id and how many of
@@ -54,7 +54,7 @@ impl StepKey {
 
     /// What the pane shows for `stop`.
     #[must_use]
-    pub fn of_stop(stop: &Stop) -> Self {
+    pub fn of_stop(stop: &WalkStop) -> Self {
         match &stop.opens {
             Opens::Step(StepRef::Call(call)) => Self::Call(call.clone()),
             Opens::Step(StepRef::Block { turn, at }) => Self::Block(*turn, *at),
@@ -67,7 +67,7 @@ impl StepKey {
     }
 
     /// Whether this is what `stop` opens.
-    pub(super) fn is(&self, stop: &Stop) -> bool {
+    pub(super) fn is(&self, stop: &WalkStop) -> bool {
         match (self, &stop.opens) {
             (Self::Call(call), Opens::Step(StepRef::Call(other))) => call == other,
             (Self::Block(turn, at), Opens::Step(StepRef::Block { turn: of, at: was })) => {

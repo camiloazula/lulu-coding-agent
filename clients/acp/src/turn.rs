@@ -11,7 +11,7 @@ use tokio::sync::futures::Notified;
 use tokio::sync::Notify;
 
 use agent::shell::{Ended, Runs};
-use agent::turn::{Block, Transcript, Unfinished, Unstarted};
+use agent::turn::{Block, Transcript, UnfinishedStep, Unstarted};
 use agent::{first_line, present, IncompleteReason};
 
 use super::{
@@ -1432,7 +1432,7 @@ pub(super) fn advertise_live_commands(
 pub(super) fn settle_answer(turn: &mut Transcript, call_id: &str, answer: ApprovalAnswer) {
     turn.answered(call_id, answer);
     if answer == ApprovalAnswer::Deny {
-        turn.settle_unfinished(call_id, Unfinished::Denied, None);
+        turn.settle_unfinished(call_id, UnfinishedStep::Denied, None);
     }
 }
 

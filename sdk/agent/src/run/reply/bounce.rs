@@ -68,7 +68,7 @@ pub(in crate::run) const LEFT_OUT_NOTE: &str = "Note from lulu: this answer repl
 /// How the answer sent back is given again: as text, or as a call of the
 /// structured run's finish tool.
 #[derive(Debug, Clone, Copy)]
-pub(in crate::run) enum Rewrite<'a> {
+pub(in crate::run) enum BounceForm<'a> {
     Text,
     Call(&'a str),
 }
@@ -80,7 +80,7 @@ impl FinishVeto {
     /// Send the model this veto's note ([`note`]) as lulu's own, under its
     /// label. Every sent-back answer, whatever check sent it, goes to the
     /// model through this.
-    pub(in crate::run) fn send_back(&self, history: &mut RunHistory, rewrite: Rewrite<'_>) {
+    pub(in crate::run) fn send_back(&self, history: &mut RunHistory, rewrite: BounceForm<'_>) {
         history.push_notice(SENT_BACK_KIND, &note(&self.feedback, rewrite));
     }
 }
@@ -89,12 +89,12 @@ impl FinishVeto {
 /// check's own words, in lulu's frame. A structured answer is a call, and a
 /// call carries all of it: a check that says "continue" (an output cut at the
 /// length limit) is answered by a whole call, not a second part.
-pub(in crate::run) fn note(feedback: &str, rewrite: Rewrite<'_>) -> String {
+pub(in crate::run) fn note(feedback: &str, rewrite: BounceForm<'_>) -> String {
     let again = match rewrite {
-        Rewrite::Text => "write the complete answer again with this fixed: everything it \
+        BounceForm::Text => "write the complete answer again with this fixed: everything it \
                           should say, not only the fix"
             .to_string(),
-        Rewrite::Call(tool) => format!(
+        BounceForm::Call(tool) => format!(
             "call `{tool}` again with the whole answer, with this fixed: one call carries all \
              of it, not a continuation and not only the fix"
         ),

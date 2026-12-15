@@ -15,7 +15,7 @@ use std::rc::Rc;
 use agent::capabilities_core::ToolIdentity;
 use agent::model::LabelTarget;
 use agent::present;
-use agent::turn::detail::{self, Content, Tone};
+use agent::turn::detail::{self, Content, PieceTone};
 use agent::turn::diff::Extent;
 use agent::turn::job::JobLink;
 use agent::turn::{Block, ToolStatus};
@@ -232,10 +232,10 @@ pub(super) fn content(pane: &mut Pane, t: &Tokens, cx: &mut Context<SessionView>
                 }
                 _ => {
                     let colour = match row.tone {
-                        Tone::Text | Tone::Strong => t.text,
-                        Tone::Muted => t.muted,
-                        Tone::Hint => t.hint,
-                        Tone::Err => t.err,
+                        PieceTone::Text | PieceTone::Strong => t.text,
+                        PieceTone::Muted => t.muted,
+                        PieceTone::Hint => t.hint,
+                        PieceTone::Err => t.err,
                     };
                     div()
                         .id(("pane-row", ix))
@@ -243,7 +243,7 @@ pub(super) fn content(pane: &mut Pane, t: &Tokens, cx: &mut Context<SessionView>
                         .aria_label(row.text.clone())
                         .min_h(px(row_height(t.size)))
                         .text_color(colour)
-                        .when(row.tone == Tone::Strong, Type::strong)
+                        .when(row.tone == PieceTone::Strong, Type::strong)
                         .child(StyledText::new(row.text.clone()).with_highlights(marks))
                         .into_any_element()
                 }
@@ -338,7 +338,7 @@ const COPY_ROOM: f32 = 20.;
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn fold_head(
     ix: usize,
-    row: &detail::Row,
+    row: &detail::DetailRow,
     marks: Vec<(Range<usize>, HighlightStyle)>,
     open: bool,
     summary: &str,
@@ -397,7 +397,7 @@ fn fold_head(
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn group_head(
     ix: usize,
-    row: &detail::Row,
+    row: &detail::DetailRow,
     names: Vec<String>,
     all_open: bool,
     t: &Tokens,
@@ -735,7 +735,7 @@ fn head(
 /// starts two chars in; a tab in it is the four spaces the block draws.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn diff_marks(
-    lines: &[detail::Row],
+    lines: &[detail::DetailRow],
     block: &DiffBlock,
     found: &[(usize, usize)],
     current: Option<usize>,
@@ -815,16 +815,16 @@ fn marks_in(
 /// `lines`, then what the record of a turn read back did not keep of the
 /// step, each in a hint under a blank row.
 fn kept_lines(
-    mut lines: Vec<detail::Row>,
+    mut lines: Vec<detail::DetailRow>,
     not_kept: Option<&agent::turn::trace::NotKept>,
-) -> Vec<detail::Row> {
+) -> Vec<detail::DetailRow> {
     let said = not_kept.map(detail::not_kept).unwrap_or_default();
     if !said.is_empty() {
-        lines.push(detail::Row {
+        lines.push(detail::DetailRow {
             text: String::new(),
-            tone: Tone::Hint,
+            tone: PieceTone::Hint,
         });
-        lines.extend(said.into_iter().map(|piece| detail::Row {
+        lines.extend(said.into_iter().map(|piece| detail::DetailRow {
             text: piece.text,
             tone: piece.tone,
         }));

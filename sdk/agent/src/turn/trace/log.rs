@@ -7,7 +7,7 @@ use std::time::Instant;
 use model::{StopReason, ToolLabel, Usage};
 use serde::{Deserialize, Serialize};
 
-use super::changes::{Change, ContextAside, NudgeFacts, Rewrite};
+use super::changes::{Change, ContextAside, NudgeFacts, RewrittenCall};
 use super::sent_ledger::SentRefs;
 use super::{NodeId, NodeStatus, PromptFacts};
 use crate::{RequestEnding, StreamBreak};
@@ -101,7 +101,7 @@ pub(super) struct CallLog<T = Instant> {
     /// The size its result reports (`112 lines`), once it has ended.
     pub(super) size: String,
     /// What the model sent, when a hook rewrote it before it ran.
-    pub(super) rewrite: Option<Rewrite>,
+    pub(super) rewrite: Option<RewrittenCall>,
     /// The guard of lulu's that refused to run it, when one did. Its
     /// `status` is then `Failed` (what a record without this field reads
     /// as), and the node says [`NodeStatus::Held`].

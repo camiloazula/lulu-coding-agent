@@ -29,7 +29,7 @@ use std::time::Instant;
 use agent::model::{Message, Part, Role};
 use agent::present;
 use agent::turn::trace::Recorded;
-use agent::turn::{saved, Block, ToolStatus, Transcript, Unfinished};
+use agent::turn::{saved, Block, ToolStatus, Transcript, UnfinishedStep};
 
 use super::server::text_chunk;
 use super::turn::{agent_gone_problem, call_start, Wire};
@@ -160,7 +160,7 @@ fn recorded_turn(mut blocks: Vec<Block>, prefix: &str, cwd: Option<&Path>) -> Ve
         // as running still ends, as a live turn's left running does.
         if *status == ToolStatus::Running {
             *status = ToolStatus::Error;
-            *result = Some(present::unfinished_step(Unfinished::Stopped.words()));
+            *result = Some(present::unfinished_step(UnfinishedStep::Stopped.words()));
         }
         calls += 1;
         *call_id = format!("{prefix}-call-{calls}");

@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use agent::turn::Stop;
+use agent::turn::TurnStop;
 
 /// A backend with a screen size that keeps what is written to it and draws
 /// nothing: enough to drive the viewport's bookkeeping in tests.

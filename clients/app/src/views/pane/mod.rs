@@ -53,7 +53,7 @@ pub(super) use widgets::{search_box, Named};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use agent::turn::detail::{self, Row, Search};
+use agent::turn::detail::{self, DetailRow, Search};
 use agent::turn::Block;
 use gpui_kit::base::InteractiveElementExt as _;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -109,7 +109,7 @@ struct Drawn {
     /// `wait` or a `stop` (it opens on the job's command).
     link: Option<agent::turn::job::JobLink>,
     dark: bool,
-    lines: Rc<Vec<Row>>,
+    lines: Rc<Vec<DetailRow>>,
     diff: Option<Rc<DiffBlock>>,
     /// The view of its page it was drawn from, when the page has views.
     tab: Option<agent::turn::trace::PageTab>,
@@ -501,7 +501,7 @@ impl Pane {
     }
 
     /// The lines of the step shown, for the search to look in.
-    fn shown_lines(&self) -> Rc<Vec<Row>> {
+    fn shown_lines(&self) -> Rc<Vec<DetailRow>> {
         self.drawn
             .as_ref()
             .map(|drawn| drawn.lines.clone())
@@ -893,7 +893,7 @@ impl SessionView {
     /// The rows of the step or page shown, or of the view of its page shown:
     /// what the search looks in and `y` copies.
     #[must_use]
-    pub fn pane_lines(&self) -> Rc<Vec<Row>> {
+    pub fn pane_lines(&self) -> Rc<Vec<DetailRow>> {
         self.pane.shown_lines()
     }
 

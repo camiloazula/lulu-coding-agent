@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use super::support::*;
-use crate::turn::{Activity, Signal, Signaller, Stop, UserMessage, FAILED_FOR};
+use crate::turn::{Activity, Signal, Signaller, TurnStop, UserMessage, FAILED_FOR};
 use crate::{AgentErrorSource, AgentEvent, IncompleteReason, TurnIncomplete};
 
 fn incomplete() -> AgentEvent {
@@ -39,11 +39,11 @@ fn a_fresh_conversation_is_idle_and_a_running_turn_works() {
 #[test]
 fn each_ending_gives_its_stop() {
     let cases = [
-        (error(AgentErrorSource::Run), Stop::Failed),
-        (error(AgentErrorSource::OutOfMemory), Stop::Failed),
-        (error(AgentErrorSource::Agent), Stop::Failed),
-        (incomplete(), Stop::Failed),
-        (stopped(), Stop::ByYou),
+        (error(AgentErrorSource::Run), TurnStop::Failed),
+        (error(AgentErrorSource::OutOfMemory), TurnStop::Failed),
+        (error(AgentErrorSource::Agent), TurnStop::Failed),
+        (incomplete(), TurnStop::Failed),
+        (stopped(), TurnStop::ByYou),
     ];
     for (event, stop) in cases {
         let mut turn = turn();
@@ -58,7 +58,7 @@ fn each_ending_gives_its_stop() {
 fn the_agent_going_away_is_a_failure() {
     let mut turn = turn();
     turn.agent_gone();
-    assert_eq!(turn.activity(false), Activity::Stopped(Stop::Failed));
+    assert_eq!(turn.activity(false), Activity::Stopped(TurnStop::Failed));
 }
 
 /// The turn's end keeps how it stopped; the next turn, or a new session,
@@ -69,7 +69,7 @@ fn a_stop_survives_finish_and_is_cleared_by_begin_and_clear() {
     turn.apply(&error(AgentErrorSource::Run));
     assert!(!turn.live.streaming);
     turn.finish();
-    assert_eq!(turn.live.stopped, Some(Stop::Failed));
+    assert_eq!(turn.live.stopped, Some(TurnStop::Failed));
 
     turn.begin(Some(UserMessage {
         text: "again".to_string(),
@@ -79,7 +79,7 @@ fn a_stop_survives_finish_and_is_cleared_by_begin_and_clear() {
     assert_eq!(turn.activity(false), Activity::Working);
 
     turn.apply(&stopped());
-    assert_eq!(turn.live.stopped, Some(Stop::ByYou));
+    assert_eq!(turn.live.stopped, Some(TurnStop::ByYou));
     turn.clear();
     assert_eq!(turn.live.stopped, None);
     assert_eq!(turn.activity(false), Activity::Idle);
@@ -99,7 +99,7 @@ fn a_question_beats_a_running_turn() {
 fn a_card_left_open_after_its_turn_ended_is_not_waiting() {
     let mut turn = turn();
     turn.apply(&error(AgentErrorSource::Run));
-    assert_eq!(turn.activity(true), Activity::Stopped(Stop::Failed));
+    assert_eq!(turn.activity(true), Activity::Stopped(TurnStop::Failed));
     turn.clear();
     assert_eq!(turn.activity(true), Activity::Idle);
     let turn = idle();
@@ -119,8 +119,8 @@ fn each_activity_has_its_signal() {
         (Activity::Idle, Signal::Off),
         (Activity::Working, Signal::Working),
         (Activity::Waiting, Signal::Waiting),
-        (Activity::Stopped(Stop::ByYou), Signal::Off),
-        (Activity::Stopped(Stop::Failed), Signal::Failed),
+        (Activity::Stopped(TurnStop::ByYou), Signal::Off),
+        (Activity::Stopped(TurnStop::Failed), Signal::Failed),
     ] {
         assert_eq!(
             Signaller::default().next(activity, now),
@@ -136,7 +136,7 @@ fn each_activity_has_its_signal() {
 fn a_failure_shows_red_for_five_seconds_from_first_sight_then_never_again() {
     let mut rule = Signaller::default();
     let start = Instant::now();
-    let failed = Activity::Stopped(Stop::Failed);
+    let failed = Activity::Stopped(TurnStop::Failed);
     assert_eq!(rule.next(Activity::Working, start), Signal::Working);
     assert_eq!(rule.goes_out_at(), None);
     assert_eq!(rule.next(failed, start + secs(1)), Signal::Failed);
@@ -167,12 +167,12 @@ fn a_failure_shows_red_for_five_seconds_from_first_sight_then_never_again() {
 /// Any other activity forgets the failure: the next one gets its own 5 s.
 #[test]
 fn other_activity_clears_a_failure_and_a_new_one_gets_its_own_five_seconds() {
-    let failed = Activity::Stopped(Stop::Failed);
+    let failed = Activity::Stopped(TurnStop::Failed);
     for between in [
         Activity::Working,
         Activity::Waiting,
         Activity::Idle,
-        Activity::Stopped(Stop::ByYou),
+        Activity::Stopped(TurnStop::ByYou),
     ] {
         let mut rule = Signaller::default();
         let start = Instant::now();
@@ -192,7 +192,7 @@ fn other_activity_clears_a_failure_and_a_new_one_gets_its_own_five_seconds() {
 /// seen reads the same as `next` would.
 #[test]
 fn reading_the_rule_sees_nothing_new() {
-    let failed = Activity::Stopped(Stop::Failed);
+    let failed = Activity::Stopped(TurnStop::Failed);
     let start = Instant::now();
     let mut rule = Signaller::default();
     assert_eq!(rule.at(failed, start), Signal::Off, "a failure never seen");

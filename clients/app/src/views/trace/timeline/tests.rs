@@ -89,7 +89,7 @@ fn bar(track: Track, node: u64, began_ms: u64, took_ms: u64) -> agent::turn::tra
         node: NodeId(node),
         began_ms,
         took_ms,
-        tone: Tone::Writing,
+        tone: BarTone::Writing,
     }
 }
 

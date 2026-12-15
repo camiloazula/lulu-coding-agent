@@ -44,7 +44,7 @@ pub struct SavedTurn {
 
 /// A user message taken apart.
 #[derive(Debug, Clone, Default)]
-pub struct Said {
+pub struct UserMessageParts {
     /// The words typed, as many text parts as there were, one to a line.
     pub words: String,
     /// Its image parts.
@@ -53,7 +53,7 @@ pub struct Said {
     pub runs: Vec<SavedRun>,
 }
 
-impl Said {
+impl UserMessageParts {
     /// Whether the message holds nothing a turn would show: no words, no
     /// image and no run.
     #[must_use]
@@ -64,8 +64,8 @@ impl Said {
 
 /// The words, images and runs of `parts`, a user message's.
 #[must_use]
-pub fn said(parts: &[Part]) -> Said {
-    let mut said = Said::default();
+pub fn said(parts: &[Part]) -> UserMessageParts {
+    let mut said = UserMessageParts::default();
     let mut words: Vec<&str> = Vec::new();
     for part in parts {
         match part {

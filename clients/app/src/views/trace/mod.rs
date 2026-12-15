@@ -53,7 +53,7 @@ pub mod zoom;
 use std::rc::Rc;
 
 use agent::turn::detail::Search;
-use agent::turn::trace::{NodeId, Stop, TraceTurn};
+use agent::turn::trace::{NodeId, TraceTurn, WalkStop};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
     px, AppContext as _, Context, Entity, FocusHandle, KeyDownEvent, MouseButton, PinchEvent,
@@ -305,7 +305,7 @@ impl TraceState {
     /// The stop of node `id` as last read: what a choice of it opens in the
     /// pane (`TraceTurn::opens`) and the card drawn for it.
     #[must_use]
-    pub fn stop_of(&self, id: NodeId) -> Option<Stop> {
+    pub fn stop_of(&self, id: NodeId) -> Option<WalkStop> {
         let turn = self.turn_of(id)?;
         let read = self.placing.drawn()?.turns.get(turn)?;
         read.stop(read.node(id)?)
@@ -383,7 +383,7 @@ impl TraceState {
     /// safe part of the view at the next frame; with `caption`, the caption
     /// names the stop itself beside its card (at Far, its turn's).
     /// [`SessionView::choose_stop`] is the one caller.
-    pub(in crate::views) fn choose_stop(&mut self, stop: &Stop, caption: bool) {
+    pub(in crate::views) fn choose_stop(&mut self, stop: &WalkStop, caption: bool) {
         self.choice.choose_stop(stop);
         if caption {
             let target = if self.zoom.draws_nodes() {

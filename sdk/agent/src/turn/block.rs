@@ -28,7 +28,7 @@ pub enum ToolStatus {
 /// [`crate::present`]'s (`STEP_DENIED`, `STEP_STOPPED`, `STEP_NO_RESULT`);
 /// what the reducer decides from it keys on this, never on the words.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Unfinished {
+pub enum UnfinishedStep {
     /// You denied the call.
     Denied,
     /// The turn stopped (a cancel, a deny's stop, a failed run) while it
@@ -39,7 +39,7 @@ pub enum Unfinished {
     NoResult,
 }
 
-impl Unfinished {
+impl UnfinishedStep {
     /// The words a step settled this way says.
     #[must_use]
     pub const fn words(self) -> &'static str {
@@ -232,7 +232,7 @@ impl Block {
 /// other taken block shares, so a frontend can keep what it made of it (a
 /// rendering cache) without comparing blocks.
 #[derive(Debug, Clone)]
-pub struct Cell {
+pub struct TakenBlock {
     pub id: u64,
     pub block: Block,
 }

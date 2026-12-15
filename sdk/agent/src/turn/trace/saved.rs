@@ -15,7 +15,7 @@
 //!   transcript's, never written twice;
 //! - text, a thought and a rejected draft keep their first lines; those a
 //!   request whose stream broke during a call wrote keep their last too
-//!   ([`Tail`]), since the end of what it wrote is what says whether it was
+//!   ([`BodyTail`]), since the end of what it wrote is what says whether it was
 //!   whole;
 //! - a call's arguments are kept up to [`ARGS_BYTES`](super::ARGS_BYTES),
 //!   its result as its envelope with each text cut to its first lines (its
@@ -34,8 +34,8 @@ use serde_json::Value;
 
 use super::record::{AsideLog, ChangeLog, PartKind, PartLog, Placed, TraceLog};
 use super::record_body::{
-    call_block, call_rec, ends, head, joined, ms, AfterBody, BlockRec, LineCount, NotKept,
-    Recorded, Restored, RunRef, StatsRec, Tail, TurnBody, PIECE_BYTES, RECORD_SCHEMA,
+    call_block, call_rec, ends, head, joined, ms, AfterBody, BlockRec, BodyTail, LineCount,
+    NotKept, Recorded, Restored, RunRef, StatsRec, TurnBody, PIECE_BYTES, RECORD_SCHEMA,
     SHRINK_STAGES, TURN_MAX_BYTES,
 };
 use super::sent_store::Kept;
@@ -595,7 +595,7 @@ impl Transcript {
         let mut calls: Vec<NotKept> = Vec::new();
         let mut answer = Some(answer);
         let text = |text: String,
-                    tail: Option<Tail>,
+                    tail: Option<BodyTail>,
                     was_cut: bool,
                     at: usize,
                     cut: &mut Vec<(usize, NotKept)>| {
@@ -725,7 +725,7 @@ impl Transcript {
         let first = self.pending_blocks.len();
         self.pending_blocks.extend(blocks);
         let closed_at = Some(self.stream_len().saturating_sub(after_end));
-        self.marks.push(super::super::transcript::Mark {
+        self.marks.push(super::super::transcript::TurnBegin {
             start,
             message: message.filter(|_| body.message),
             began,

@@ -14,7 +14,7 @@ use std::ops::Range;
 use similar::ChangeTag;
 
 pub use hunks::first_n_lines;
-use hunks::Row;
+use hunks::HunkRow;
 
 use crate::present::FACT_SEPARATOR;
 
@@ -72,7 +72,7 @@ pub enum Sign {
 
 /// One line of code in the plan.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Line {
+pub struct DiffLine {
     pub sign: Sign,
     /// 1-based numbers in the old and in the new text.
     pub old: Option<usize>,
@@ -82,7 +82,7 @@ pub struct Line {
     pub words: Vec<Range<usize>>,
 }
 
-impl Line {
+impl DiffLine {
     /// The number the row shows: the new text's, or the old one's for a
     /// removed row.
     #[must_use]
@@ -97,7 +97,7 @@ pub enum Item {
     /// The words of a hunk header, without the `⋯` a frontend puts before
     /// them: `fn client · lines 38–43`.
     Header(String),
-    Line(Line),
+    Line(DiffLine),
 }
 
 /// A diff, ready to draw.
@@ -188,7 +188,7 @@ fn edit(before: &str, after: &str, extent: Extent) -> DiffPlan {
             Slot::Header(hunk) => Item::Header(header(&rows, hunk.clone(), &after_lines)),
             Slot::Code(at) => {
                 let row = &rows[*at];
-                Item::Line(Line {
+                Item::Line(DiffLine {
                     sign: match row.tag {
                         ChangeTag::Insert => Sign::Added,
                         ChangeTag::Delete => Sign::Removed,
@@ -208,7 +208,7 @@ fn edit(before: &str, after: &str, extent: Extent) -> DiffPlan {
         removed,
         items,
         hidden,
-        largest_number: rows.iter().filter_map(Row::number).max(),
+        largest_number: rows.iter().filter_map(HunkRow::number).max(),
         old_end: drawn
             .iter()
             .filter_map(|at| rows[*at].old)
@@ -239,7 +239,7 @@ fn hidden_lines(slots: &mut Vec<Slot>, fold_after: usize) -> usize {
 
 /// The first and last line of a hunk, in the new text (the old text's for a
 /// hunk that is all removals).
-fn hunk_lines(rows: &[Row], hunk: Range<usize>) -> (usize, usize) {
+fn hunk_lines(rows: &[HunkRow], hunk: Range<usize>) -> (usize, usize) {
     let rows = &rows[hunk];
     let numbers: Vec<usize> = if rows.iter().any(|row| row.new.is_some()) {
         rows.iter().filter_map(|row| row.new).collect()
@@ -253,7 +253,7 @@ fn hunk_lines(rows: &[Row], hunk: Range<usize>) -> (usize, usize) {
 }
 
 /// `fn client · lines 38–43`.
-fn header(rows: &[Row], hunk: Range<usize>, after_lines: &[&str]) -> String {
+fn header(rows: &[HunkRow], hunk: Range<usize>, after_lines: &[&str]) -> String {
     let (first, last) = hunk_lines(rows, hunk.clone());
     let at = rows[hunk]
         .iter()
@@ -277,7 +277,7 @@ fn new_file(after: &str, extent: Extent) -> DiffPlan {
         .take(shown)
         .enumerate()
         .map(|(at, text)| {
-            Item::Line(Line {
+            Item::Line(DiffLine {
                 sign: Sign::Added,
                 old: None,
                 new: Some(at + 1),

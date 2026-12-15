@@ -1,5 +1,5 @@
 //! Where everything of the Trace plane sits (`app.md` §16): the SDK's cells
-//! (`agent::turn::trace::Cell`) turned into rectangles on the plane, in the
+//! (`agent::turn::trace::NodeCell`) turned into rectangles on the plane, in the
 //! plane's own pixels, with the spine at `x = 0` and the first frame's top at
 //! `y = 0`. Nothing here reads a window, so the layout is tested as numbers.
 //!

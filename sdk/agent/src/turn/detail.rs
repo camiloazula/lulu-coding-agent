@@ -7,7 +7,7 @@
 //! of reads ([`Block::Steps`]) is each of its reads. A step's [`Content`] is
 //! what a person reads under its row: a diff unfolded, what a command printed,
 //! what a read returned, the reasoning, a rejected draft. A frontend draws it
-//! in its own cells or pixels, colouring each [`Piece`] by its [`Tone`].
+//! in its own cells or pixels, colouring each [`Piece`] by its [`PieceTone`].
 
 use capabilities_core::ToolIdentity;
 use serde_json::Value;
@@ -73,7 +73,7 @@ pub fn neighbour(step: usize, count: usize, next: bool) -> usize {
 
 /// How a [`Piece`] reads, for a frontend to colour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Tone {
+pub enum PieceTone {
     Text,
     /// A step's summary beside its output.
     Muted,
@@ -90,11 +90,11 @@ pub enum Tone {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Piece {
     pub text: String,
-    pub tone: Tone,
+    pub tone: PieceTone,
 }
 
 impl Piece {
-    fn new(text: impl Into<String>, tone: Tone) -> Self {
+    fn new(text: impl Into<String>, tone: PieceTone) -> Self {
         Self {
             text: text.into(),
             tone,
@@ -102,7 +102,7 @@ impl Piece {
     }
 
     fn blank() -> Self {
-        Self::new("", Tone::Text)
+        Self::new("", PieceTone::Text)
     }
 }
 
@@ -132,16 +132,16 @@ pub enum Content {
 pub fn not_kept(kept: &super::trace::NotKept) -> Vec<Piece> {
     let mut out = Vec::new();
     if kept.text {
-        out.push(Piece::new(present::TEXT_NOT_KEPT, Tone::Hint));
+        out.push(Piece::new(present::TEXT_NOT_KEPT, PieceTone::Hint));
     }
     if kept.args {
-        out.push(Piece::new(present::ARGS_NOT_KEPT, Tone::Hint));
+        out.push(Piece::new(present::ARGS_NOT_KEPT, PieceTone::Hint));
     }
     if kept.output {
-        out.push(Piece::new(present::OUTPUT_NOT_KEPT, Tone::Hint));
+        out.push(Piece::new(present::OUTPUT_NOT_KEPT, PieceTone::Hint));
     }
     if let Some(path) = &kept.spill {
-        out.push(Piece::new(present::output_saved_at(path), Tone::Hint));
+        out.push(Piece::new(present::output_saved_at(path), PieceTone::Hint));
     }
     out
 }
@@ -198,7 +198,7 @@ fn tool(
         .filter(|_| Verb::of(name) == Some(Verb::Run))
         .or(jobs_command(name, job));
     if let Some(command) = command {
-        out.push(Piece::new(format!("$ {command}"), Tone::Strong));
+        out.push(Piece::new(format!("$ {command}"), PieceTone::Strong));
         out.push(Piece::blank());
     }
     // A running command shows the lines it has printed so far; the result
@@ -209,19 +209,19 @@ fn tool(
         if lines.trim().is_empty() {
             out.extend(returned(name, status, result));
         } else {
-            out.push(Piece::new(lines, Tone::Text));
+            out.push(Piece::new(lines, PieceTone::Text));
         }
         // Past the budget nothing more shows until it ends: say so, or a long
         // run looks frozen.
         if progress.spent {
-            out.push(Piece::new(present::OUTPUT_AT_END, Tone::Hint));
+            out.push(Piece::new(present::OUTPUT_AT_END, PieceTone::Hint));
         }
     } else {
         out.extend(returned(name, status, result));
         if !lines.trim().is_empty() {
             out.push(Piece::blank());
-            out.push(Piece::new(present::PARTIAL_OUTPUT, Tone::Hint));
-            out.push(Piece::new(lines, Tone::Text));
+            out.push(Piece::new(present::PARTIAL_OUTPUT, PieceTone::Hint));
+            out.push(Piece::new(lines, PieceTone::Text));
         }
     }
     Content::Pieces(out)
@@ -261,13 +261,13 @@ fn returned(name: &str, status: ToolStatus, result: Option<&str>) -> Vec<Piece> 
     // What lulu did and why, for the person; the result is the guard's text
     // for the model.
     if let ToolStatus::Held(held) = status {
-        return vec![Piece::new(held.notice(), Tone::Muted)];
+        return vec![Piece::new(held.notice(), PieceTone::Muted)];
     }
     let Some(raw) = result.filter(|_| status != ToolStatus::Running) else {
-        return vec![Piece::new("No output yet", Tone::Hint)];
+        return vec![Piece::new("No output yet", PieceTone::Hint)];
     };
     let Ok(parsed) = serde_json::from_str::<Value>(raw) else {
-        return vec![Piece::new(raw, Tone::Text)];
+        return vec![Piece::new(raw, PieceTone::Text)];
     };
     let field = |key: &str| {
         parsed
@@ -303,13 +303,13 @@ fn returned(name: &str, status: ToolStatus, result: Option<&str>) -> Vec<Piece> 
     let mut out = Vec::new();
     // The user's own `!cmd` keeps what it printed as its summary.
     let summary_tone = if output.is_some() || name != LOCAL_RUN {
-        Tone::Muted
+        PieceTone::Muted
     } else {
-        Tone::Text
+        PieceTone::Text
     };
     if status == ToolStatus::Error {
         let error = field("error").or_else(|| field("summary"));
-        out.extend(error.map(|error| Piece::new(error, Tone::Err)));
+        out.extend(error.map(|error| Piece::new(error, PieceTone::Err)));
     } else {
         out.extend(field("summary").map(|summary| Piece::new(summary, summary_tone)));
     }
@@ -317,23 +317,23 @@ fn returned(name: &str, status: ToolStatus, result: Option<&str>) -> Vec<Piece> 
         if !out.is_empty() {
             out.push(Piece::blank());
         }
-        out.push(Piece::new(output, Tone::Text));
+        out.push(Piece::new(output, PieceTone::Text));
     }
     if out.is_empty() {
-        out.push(Piece::new("No output", Tone::Hint));
+        out.push(Piece::new("No output", PieceTone::Hint));
     }
     out
 }
 
 /// One logical line of a step's content, with the tone it reads in.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Row {
+pub struct DetailRow {
     pub text: String,
-    pub tone: Tone,
+    pub tone: PieceTone,
 }
 
-impl Row {
-    fn new(text: impl Into<String>, tone: Tone) -> Self {
+impl DetailRow {
+    fn new(text: impl Into<String>, tone: PieceTone) -> Self {
         Self {
             text: text.into(),
             tone,
@@ -342,41 +342,43 @@ impl Row {
 }
 
 /// `text` as rows of `tone`, one per line; empty text is one blank row.
-fn split(text: &str, tone: Tone) -> impl Iterator<Item = Row> + '_ {
-    text.split('\n').map(move |line| Row::new(line, tone))
+fn split(text: &str, tone: PieceTone) -> impl Iterator<Item = DetailRow> + '_ {
+    text.split('\n').map(move |line| DetailRow::new(line, tone))
 }
 
 impl Content {
-    /// The content as logical text lines, one [`Row`] per line, for a
+    /// The content as logical text lines, one [`DetailRow`] per line, for a
     /// frontend that does not wrap by cells (and to search over). A diff is
     /// its hunk headers (`⋯ words`, a hint) and a line per row, `<sign>
     /// <text>` with a space, `+` or `−` for the sign; a thought is muted; a
     /// draft is its reason (muted), a blank row and the text; each piece is
     /// its lines in its tone.
     #[must_use]
-    pub fn lines(&self) -> Vec<Row> {
+    pub fn lines(&self) -> Vec<DetailRow> {
         match self {
             Self::Diff(change) => {
                 let plan = diff::plan(change.before.as_deref(), &change.after, Extent::Whole);
                 plan.items
                     .iter()
                     .map(|item| match item {
-                        Item::Header(words) => Row::new(format!("⋯ {words}"), Tone::Hint),
+                        Item::Header(words) => {
+                            DetailRow::new(format!("⋯ {words}"), PieceTone::Hint)
+                        }
                         Item::Line(line) => {
                             let sign = match line.sign {
                                 Sign::Context => ' ',
                                 Sign::Added => '+',
                                 Sign::Removed => '−',
                             };
-                            Row::new(format!("{sign} {}", line.text), Tone::Text)
+                            DetailRow::new(format!("{sign} {}", line.text), PieceTone::Text)
                         }
                     })
                     .collect()
             }
-            Self::Markdown(text) => split(text, Tone::Muted).collect(),
-            Self::Draft { reason, text } => split(reason, Tone::Muted)
-                .chain(std::iter::once(Row::new("", Tone::Text)))
-                .chain(split(text, Tone::Text))
+            Self::Markdown(text) => split(text, PieceTone::Muted).collect(),
+            Self::Draft { reason, text } => split(reason, PieceTone::Muted)
+                .chain(std::iter::once(DetailRow::new("", PieceTone::Text)))
+                .chain(split(text, PieceTone::Text))
                 .collect(),
             Self::Pieces(pieces) => pieces
                 .iter()

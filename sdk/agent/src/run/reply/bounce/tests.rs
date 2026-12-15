@@ -194,7 +194,7 @@ fn the_bar_is_the_longest_answer_sent_back_since_the_work() {
 fn the_note_frames_the_feedback_as_lulus() {
     let feedback = "Your answer quotes `Command::new(program)` at \
                     `capabilities/mcp/src/transport.rs:112`, but no call of it is on those lines.";
-    let note = note(feedback, Rewrite::Text);
+    let note = note(feedback, BounceForm::Text);
     assert!(note.starts_with("Note from lulu (the program running you), not from the user."));
     assert!(note.contains(&format!("\n\n{feedback}\n\n")));
     assert!(note.contains("The user has not seen that answer"));
@@ -204,7 +204,7 @@ fn the_note_frames_the_feedback_as_lulus() {
     let cut = super::note(
         "Your previous answer was cut off at the token limit — it is incomplete. Continue and \
          finish it; do not claim completion until it is done.",
-        Rewrite::Call("_return_output"),
+        BounceForm::Call("_return_output"),
     );
     assert!(
         cut.contains(

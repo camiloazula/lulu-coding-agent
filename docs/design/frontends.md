@@ -132,7 +132,7 @@ a rule it wants changed is changed there (below).
   `NodeStatus::words`); one turn reads alone (`Transcript::trace_turn_at`),
   so a drawing keeps the turns that ended and reads again the one that
   runs. A turn in one line, without its nodes, is `Transcript::turn_summary`:
-  where it stands (`Standing`: quiet, running, waiting on you, failed, with
+  where it stands (`TurnStanding`: quiet, running, waiting on you, failed, with
   its `words`), its frame's title and the first line of your message. Every
   place a reader can land on is one sequence, the walk (`Trace::walk`,
   `TraceTurn::walk`): your message, a Prompt node before its request, each
@@ -382,7 +382,7 @@ from a string:
 | `Nudge` | `Nudged` (a guard's own message to the model, by its `NudgeKind`) | `Lulu asked again` and why: `Announced an action, made no call`; what lulu sent, as the model was sent it |
 | `Setting` | `ModelChanged`, `ToolsChanged`, `SessionSettingChanged`, `SessionSettingKept` | `Model changed`, `Mode changed`, `Tool removed`, `Tools added`, `Mode kept`; was and is |
 | `Unplaced` | what the reducer could not place, counted by kind | `2 events could not be placed`, the kinds on its page |
-| `End` | the turn's last block: `Block::Stats`, `Block::Cancelled`, `Block::Incomplete`, `Block::Failed`, `Block::AgentGone` | How the turn ended (`Outcome`) |
+| `End` | the turn's last block: `Block::Stats`, `Block::Cancelled`, `Block::Incomplete`, `Block::Failed`, `Block::AgentGone` | How the turn ended (`TurnOutcome`) |
 
 What the trace holds that the transcript alone does not:
 

@@ -22,7 +22,7 @@ use super::sent_store::{Kept, SentStore};
 use super::{Fact, FactTone, NodeId};
 use crate::conversation::sent::{RequestSent, Source, Version};
 use crate::present::{self, FileChange};
-use crate::turn::detail::Tone;
+use crate::turn::detail::PieceTone;
 use crate::turn::Transcript;
 
 /// A block by who added it, its version and its size.
@@ -329,7 +329,7 @@ impl SentLedger {
 
 /// What [`Transcript::take_sent`] gives the request's record: what it was
 /// sent, and its Prompt node when it makes one.
-pub(in crate::turn) struct Taken {
+pub(in crate::turn) struct TakenSent {
     pub(super) refs: SentRefs,
     pub(super) prompt: Option<TakenPrompt>,
 }
@@ -356,7 +356,7 @@ impl Transcript {
     /// when a turn is open and it is the conversation's first request, or
     /// its system prompt, tool set or blocks differ from the request
     /// before.
-    pub(in crate::turn) fn take_sent(&mut self, n: u32, sent: &RequestSent) -> Taken {
+    pub(in crate::turn) fn take_sent(&mut self, n: u32, sent: &RequestSent) -> TakenSent {
         let turn = self
             .marks
             .len()
@@ -443,7 +443,7 @@ impl Transcript {
         });
         self.sent.store.bound(first_tick);
         self.sent.last = Some((refs.clone(), turn, n));
-        Taken { refs, prompt }
+        TakenSent { refs, prompt }
     }
 
     /// What request `n`'s Prompt node says, its pieces `refs` against the
@@ -545,8 +545,8 @@ impl Transcript {
         Some(match tab {
             PageTab::Diff => self.prompt_diff(prompt),
             PageTab::SystemPrompt => PageRead::rows(match store.text(refs.system.0) {
-                Some(text) => text_rows(text, Tone::Text),
-                None => vec![row(present::SENT_NOT_KEPT, Tone::Hint)],
+                Some(text) => text_rows(text, PieceTone::Text),
+                None => vec![row(present::SENT_NOT_KEPT, PieceTone::Hint)],
             }),
             PageTab::Tools => tools_read(store, &refs.tools),
             PageTab::Context => {
@@ -561,7 +561,7 @@ impl Transcript {
     /// changed, against the request before.
     fn prompt_diff(&self, prompt: &super::record::PromptLog) -> PageRead {
         let Some(before) = &prompt.before else {
-            return PageRead::rows(vec![row(present::NOTHING_BEFORE, Tone::Hint)]);
+            return PageRead::rows(vec![row(present::NOTHING_BEFORE, PieceTone::Hint)]);
         };
         let store = &self.sent.store;
         let refs = &prompt.refs;

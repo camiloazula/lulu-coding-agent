@@ -16,7 +16,7 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use agent::turn::trace::{Lanes, NodeId, Outcome, Tone, TraceTurn, Track};
+use agent::turn::trace::{BarTone, Lanes, NodeId, TraceTurn, Track, TurnOutcome};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -660,7 +660,7 @@ fn name(turn: &TraceTurn, w: f32) -> String {
     }
     match (turn.saved, turn.outcome) {
         (true, _) => format!("Turn {}", turn.n),
-        (false, Outcome::Running) => format!("Turn {} · running", turn.n),
+        (false, TurnOutcome::Running) => format!("Turn {} · running", turn.n),
         (false, _) => format!(
             "Turn {} · {}",
             turn.n,
@@ -730,7 +730,7 @@ pub(super) fn render(ws: &mut SessionView, cx: &mut Context<SessionView>) -> Opt
         .zip(&laid.blocks)
         .enumerate()
         .map(|(at, (turn, block))| {
-            let colour = if turn.outcome == Outcome::Running {
+            let colour = if turn.outcome == TurnOutcome::Running {
                 t.accent
             } else if current == Some(at) {
                 t.text
@@ -838,7 +838,7 @@ pub(super) fn render(ws: &mut SessionView, cx: &mut Context<SessionView>) -> Opt
                 }
                 let id = bar.node;
                 let caption_turn = turn.clone();
-                let mark = matches!(bar.tone, Tone::Nudge | Tone::Machinery);
+                let mark = matches!(bar.tone, BarTone::Nudge | BarTone::Machinery);
                 if picked {
                     let drawn_w = if mark { BAR_FLOOR } else { w };
                     match picked_at.iter_mut().find(|(on, ..)| *on == track) {

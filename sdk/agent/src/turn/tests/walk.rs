@@ -5,7 +5,7 @@ use super::support::{
     ask_bash, done, draft_rejected, end_ok, request_end, request_start, start_bash, start_read,
     text_delta, thinking, Held,
 };
-use crate::turn::trace::{stop_place, CallRef, NodeKind, Opens, StepRef, Stop, TraceTurn};
+use crate::turn::trace::{stop_place, CallRef, NodeKind, Opens, StepRef, TraceTurn, WalkStop};
 use crate::AgentEvent;
 
 fn idle() -> AgentEvent {
@@ -17,7 +17,7 @@ fn read(turn: &TraceTurn) -> Vec<String> {
     turn.walk().iter().map(|stop| said(turn, stop)).collect()
 }
 
-fn said(turn: &TraceTurn, stop: &Stop) -> String {
+fn said(turn: &TraceTurn, stop: &WalkStop) -> String {
     let node = turn.node(stop.node).expect("a node of the turn");
     let call_of = |id| match turn.node(id).map(|node| &node.kind) {
         Some(NodeKind::Tool(facts)) => facts.call.id.clone(),
@@ -43,7 +43,7 @@ fn said(turn: &TraceTurn, stop: &Stop) -> String {
 }
 
 /// The stop of `turn` that `word` says (as [`said`] reads it).
-fn stop<'a>(turn: &TraceTurn, walk: &'a [Stop], word: &str) -> &'a Stop {
+fn stop<'a>(turn: &TraceTurn, walk: &'a [WalkStop], word: &str) -> &'a WalkStop {
     walk.iter()
         .find(|stop| said(turn, stop) == word)
         .unwrap_or_else(|| panic!("{word}: {walk:#?}"))
@@ -366,7 +366,7 @@ fn the_order_holds_as_a_running_turn_grows() {
 /// Whether `before`'s stops are, in their order, among `after`'s: each the
 /// same node opening the same thing (a call that folded is drawn as its
 /// fold now).
-fn kept_in_order(before: &[Stop], after: &[Stop]) -> bool {
+fn kept_in_order(before: &[WalkStop], after: &[WalkStop]) -> bool {
     let mut rest = after.iter();
     before
         .iter()
