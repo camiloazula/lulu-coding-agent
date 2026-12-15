@@ -17,7 +17,7 @@
 mod language;
 mod query;
 mod searcher;
-mod text_search;
+mod text_matches;
 
 pub(crate) use language::{
     default_languages, detect_from_path, parse_language, short_name, unknown_language_message,
@@ -25,11 +25,11 @@ pub(crate) use language::{
 };
 pub(crate) use query::Query;
 pub(crate) use searcher::{search, search_all, strip_base, SearchOptions, SearchOutcome};
-pub(crate) use text_search::{text_search, ContextLine, TextSearchOptions, TextSearchOutcome};
+pub(crate) use text_matches::{text_search, ContextLine, TextSearchOptions, TextSearchOutcome};
 // The hit types are constructed directly only in the tool formatters' unit
 // tests (to assert the `in_test` annotation); re-export them under cfg(test) so
 // the non-test build doesn't carry an unused import.
 #[cfg(test)]
 pub(crate) use searcher::Hit;
 #[cfg(test)]
-pub(crate) use text_search::TextSearchHit;
+pub(crate) use text_matches::TextSearchHit;

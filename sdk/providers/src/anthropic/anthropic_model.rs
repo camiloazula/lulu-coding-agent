@@ -250,7 +250,7 @@ impl model::Model for AnthropicModel {
                 attempt,
             ).await?;
 
-            let decoded = super::stream_decoder::decode(resp);
+            let decoded = super::anthropic_stream::decode(resp);
             let mut decoded = std::pin::pin!(decoded);
             while let Some(event) = decoded.next().await {
                 yield event?;

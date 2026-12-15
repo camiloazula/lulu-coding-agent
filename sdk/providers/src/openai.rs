@@ -10,8 +10,8 @@ use serde_json::{json, Value};
 /// Sent verbatim.
 pub(crate) const OPENAI_EFFORTS: &[&str] = &["none", "low", "medium", "high", "xhigh"];
 
+mod openai_stream;
 pub(crate) mod request;
-mod stream_decoder;
 mod strict_schema;
 pub(crate) mod thinking_split;
 
@@ -320,7 +320,7 @@ impl OpenAIModel {
     }
 }
 
-mod model_impl;
+mod openai_model;
 #[cfg(test)]
 mod stream_tests;
 #[cfg(test)]

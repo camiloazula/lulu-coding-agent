@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 /// `xhigh`/`max` are Anthropic-only. Sent verbatim.
 pub(crate) const ANTHROPIC_EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
 
-mod stream_decoder;
+mod anthropic_stream;
 
 pub struct AnthropicModel {
     client: reqwest::Client,
@@ -340,7 +340,7 @@ fn has_prompt_usage(usage: &Usage) -> bool {
     usage.input_tokens > 0 || usage.cache_read_tokens > 0 || usage.cache_creation_tokens > 0
 }
 
-mod model_impl;
+mod anthropic_model;
 #[cfg(test)]
 mod stream_tests;
 #[cfg(test)]

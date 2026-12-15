@@ -233,7 +233,7 @@ impl model::Model for OpenAIModel {
                 attempt,
             ).await?;
 
-            let decoded = super::stream_decoder::decode(resp, thinking_active);
+            let decoded = super::openai_stream::decode(resp, thinking_active);
             let mut decoded = std::pin::pin!(decoded);
             while let Some(event) = decoded.next().await {
                 yield event?;
