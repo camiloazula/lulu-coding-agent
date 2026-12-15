@@ -102,38 +102,38 @@ impl std::fmt::Debug for RedactedValue<'_> {
 }
 
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn fmt_config(config: &Config, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+pub(super) fn fmt_config(cfg: &Config, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
     // Capability `configurations` are free-form JSON that can hold secrets
     // (e.g. an `api_key`); redact them. Providers self-redact via
     // ProviderConfig's Debug impl.
-    let capabilities: BTreeMap<&String, RedactedCapability<'_>> = config
+    let capabilities: BTreeMap<&String, RedactedCapability<'_>> = cfg
         .capabilities
         .iter()
         .map(|(name, entry)| (name, RedactedCapability::new(entry)))
         .collect();
 
     f.debug_struct("Config")
-        .field("model", &config.model)
-        .field("profile", &config.profile)
-        .field("key_store", &config.key_store)
-        .field("providers", &config.providers)
+        .field("model", &cfg.model)
+        .field("profile", &cfg.profile)
+        .field("key_store", &cfg.key_store)
+        .field("providers", &cfg.providers)
         // The keys this process holds are never printed: only whose they are.
         .field(
             "resolved_keys",
-            &config.resolved_key_names().collect::<Vec<_>>(),
+            &cfg.resolved_key_names().collect::<Vec<_>>(),
         )
-        .field("logger", &config.logger)
-        .field("telemetry", &config.telemetry)
-        .field("ui", &config.ui)
-        .field("app", &config.app)
-        .field("agent", &config.agent)
-        .field("capabilities_active", &config.capabilities_active)
+        .field("logger", &cfg.logger)
+        .field("telemetry", &cfg.telemetry)
+        .field("ui", &cfg.ui)
+        .field("app", &cfg.app)
+        .field("agent", &cfg.agent)
+        .field("capabilities_active", &cfg.capabilities_active)
         .field("capabilities", &capabilities)
-        .field("capability_slots", &config.capability_slots)
-        .field("tools", &config.tools)
-        .field("instructions", &config.instructions)
-        .field("system_prompt", &config.system_prompt)
-        .field("project_instructions", &config.project_instructions)
-        .field("projects", &config.projects)
+        .field("capability_slots", &cfg.capability_slots)
+        .field("tools", &cfg.tools)
+        .field("instructions", &cfg.instructions)
+        .field("system_prompt", &cfg.system_prompt)
+        .field("project_instructions", &cfg.project_instructions)
+        .field("projects", &cfg.projects)
         .finish()
 }

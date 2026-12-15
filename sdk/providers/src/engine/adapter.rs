@@ -51,7 +51,7 @@ pub(crate) struct Server<'a> {
 
 impl<'a> Server<'a> {
     pub(crate) fn new(
-        provider: BackendProtocol,
+        protocol: BackendProtocol,
         base_url: &str,
         api_key: Option<&'a SecretString>,
     ) -> Self {
@@ -62,7 +62,7 @@ impl<'a> Server<'a> {
             .to_string();
         Self {
             root,
-            provider,
+            provider: protocol,
             api_key,
             client: crate::http::build_client(),
             log: None,
@@ -286,19 +286,19 @@ impl<'a> Server<'a> {
 /// Apply protocol authentication consistently. An absent or empty key sends
 /// no credential; Anthropic's version header is protocol metadata, not auth.
 pub(crate) fn authorize(
-    provider: BackendProtocol,
+    protocol: BackendProtocol,
     request: reqwest::RequestBuilder,
     api_key: Option<&SecretString>,
 ) -> reqwest::RequestBuilder {
     let request = match (
-        provider,
+        protocol,
         api_key.filter(|key| !key.expose_secret().is_empty()),
     ) {
         (BackendProtocol::Anthropic, Some(key)) => request.header("x-api-key", key.expose_secret()),
         (BackendProtocol::OpenAi, Some(key)) => request.bearer_auth(key.expose_secret()),
         (_, None) => request,
     };
-    match provider {
+    match protocol {
         BackendProtocol::Anthropic => request.header("anthropic-version", "2023-06-01"),
         BackendProtocol::OpenAi => request,
     }
@@ -671,10 +671,10 @@ const MESSAGES_COUNT: CountEndpoint = CountEndpoint {
 };
 
 /// The endpoint, under the server's root, that counts a whole request in
-/// `provider`'s protocol, if `engine` has one. `OpenRouter` has none that is
+/// `protocol`, if `engine` has one. `OpenRouter` has none that is
 /// exact; the `OpenAI` cloud's counts the Responses shape only.
-pub(crate) fn count_endpoint(engine: Engine, provider: BackendProtocol) -> Option<CountEndpoint> {
-    match (engine, provider) {
+pub(crate) fn count_endpoint(engine: Engine, protocol: BackendProtocol) -> Option<CountEndpoint> {
+    match (engine, protocol) {
         (
             Engine::Omlx
             | Engine::LlamaCpp

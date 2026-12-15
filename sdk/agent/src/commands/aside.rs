@@ -60,15 +60,18 @@ pub fn question_pair(
 }
 
 /// Everything of the side agent but its model: `cfg`'s providers and settings
-/// with the aside's prompt, no tools, and the client's `sanitizer`
+/// with the aside's prompt, no tools, and the client's `sanitizer_capability`
 /// (`capability_sanitizer::register()`) so the answer is cleaned like a
 /// turn's. The sanitizer is a capability, which the SDK may not depend on, so
 /// each client hands it in; taking it here means no aside is built without
 /// one.
-pub fn builder(cfg: &Config, sanitizer: Arc<dyn capabilities_core::Capability>) -> AgentBuilder {
+pub fn builder(
+    cfg: &Config,
+    sanitizer_capability: Arc<dyn capabilities_core::Capability>,
+) -> AgentBuilder {
     Agent::builder()
         .config(aside_config(cfg))
-        .capability_arc(sanitizer)
+        .capability_arc(sanitizer_capability)
 }
 
 /// `cfg` with the aside's prompt in place of the agent's definition and

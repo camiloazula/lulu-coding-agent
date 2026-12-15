@@ -145,13 +145,13 @@ pub fn hydrate_keys(cfg: &mut Config, store: &dyn CredentialStore) -> Hydration 
     hydrate_keys_for(cfg, store, None)
 }
 
-/// [`hydrate_keys`] where `selected` is the model the run uses when it is not
+/// [`hydrate_keys`] where `selected_model` is the model the run uses when it is not
 /// the config's own (`--model` on the command line): it decides whether the
 /// keyring is probed (see [`Config::keyring_unavailable`]).
 pub fn hydrate_keys_for(
     cfg: &mut Config,
     store: &dyn CredentialStore,
-    selected: Option<&model::ModelRef>,
+    selected_model: Option<&model::ModelRef>,
 ) -> Hydration {
     let mut outcome = Hydration::default();
     cfg.keyring_service = store.keyring_service().map(str::to_string);
@@ -199,23 +199,23 @@ pub fn hydrate_keys_for(
     cfg.set_keyring_unavailable(
         cfg.keyring_unavailable()
             || outcome.unavailable.is_some()
-            || (selection_needs_key(cfg, selected) && !store.is_available()),
+            || (selection_needs_key(cfg, selected_model) && !store.is_available()),
     );
     outcome
 }
 
-/// The key inside `stored`, when it was entered for the address `name` has in
+/// The key inside `stored`, when it was entered for the address `provider` has in
 /// `cfg`.
 fn unbind(
     cfg: &Config,
-    name: &ProviderName,
+    provider: &ProviderName,
     stored: &SecretString,
 ) -> Result<SecretString, KeyRefusal> {
     let bound = BoundKey::decode(stored).map_err(|error| match error {
         BindError::NewerVersion => KeyRefusal::NewerLulu,
         _ => KeyRefusal::Unreadable,
     })?;
-    match key_address(cfg, name) {
+    match key_address(cfg, provider) {
         Some(current) if same_key_address(bound.address(), &current) => Ok(bound.into_key()),
         _ => Err(KeyRefusal::OtherAddress),
     }
@@ -223,11 +223,13 @@ fn unbind(
 
 /// Whether the selected model's provider cannot run yet for want of a key: the
 /// official cloud (no `base_url`) with none held or in the environment.
-fn selection_needs_key(cfg: &Config, selected: Option<&model::ModelRef>) -> bool {
-    selected.or(cfg.model.as_ref()).is_some_and(|selected| {
-        cfg.provider_base_url(&selected.provider).is_none()
-            && cfg.api_key(&selected.provider).is_none()
-    })
+fn selection_needs_key(cfg: &Config, selected_model: Option<&model::ModelRef>) -> bool {
+    selected_model
+        .or(cfg.model.as_ref())
+        .is_some_and(|selected_model| {
+            cfg.provider_base_url(&selected_model.provider).is_none()
+                && cfg.api_key(&selected_model.provider).is_none()
+        })
 }
 
 /// Hydrate the merged runtime config and the user-global one from ONE round
@@ -235,28 +237,30 @@ fn selection_needs_key(cfg: &Config, selected: Option<&model::ModelRef>) -> bool
 /// (a project file's are ignored by the merge), and the merged config takes the
 /// keys the global one fetched.
 pub fn hydrate_pair(
-    merged: &mut Config,
-    global: &mut Config,
+    merged_cfg: &mut Config,
+    global_cfg: &mut Config,
     store: &dyn CredentialStore,
 ) -> Hydration {
-    hydrate_pair_for(merged, global, store, None)
+    hydrate_pair_for(merged_cfg, global_cfg, store, None)
 }
 
 /// [`hydrate_pair`] with the run's own selection ([`hydrate_keys_for`]).
 pub fn hydrate_pair_for(
-    merged: &mut Config,
-    global: &mut Config,
+    merged_cfg: &mut Config,
+    global_cfg: &mut Config,
     store: &dyn CredentialStore,
-    selected: Option<&model::ModelRef>,
+    selected_model: Option<&model::ModelRef>,
 ) -> Hydration {
-    let held_before: Vec<ProviderName> = global.resolved_keys.keys().cloned().collect();
-    let outcome = hydrate_keys_for(global, store, selected);
-    merged.keyring_service.clone_from(&global.keyring_service);
-    let fetched: Vec<(ProviderName, SecretString)> = global
+    let held_before: Vec<ProviderName> = global_cfg.resolved_keys.keys().cloned().collect();
+    let outcome = hydrate_keys_for(global_cfg, store, selected_model);
+    merged_cfg
+        .keyring_service
+        .clone_from(&global_cfg.keyring_service);
+    let fetched: Vec<(ProviderName, SecretString)> = global_cfg
         .resolved_keys
         .iter()
         .filter(|(name, _)| {
-            merged
+            merged_cfg
                 .providers
                 .get(*name)
                 .is_some_and(|section| section.has_keyring_secret)
@@ -268,8 +272,8 @@ pub fn hydrate_pair_for(
         // failed delete, the form's warning, the flag at the saved address).
         .filter(|(name, _)| {
             held_before.contains(name)
-                || merged.key_withheld(name).is_some()
-                || same_route(global, merged, name)
+                || merged_cfg.key_withheld(name).is_some()
+                || same_route(global_cfg, merged_cfg, name)
         })
         .map(|(name, key)| {
             (
@@ -281,28 +285,28 @@ pub fn hydrate_pair_for(
     for (name, key) in fetched {
         // A key the merged config already holds (an old project file's, a
         // host's) wins, as `hydrate_keys` documents.
-        if !merged.resolved_keys.contains_key(&name) {
-            merged.set_resolved_key(&name, Some(key));
+        if !merged_cfg.resolved_keys.contains_key(&name) {
+            merged_cfg.set_resolved_key(&name, Some(key));
         }
     }
-    for (name, refusal) in &global.refused_keys {
-        if merged.providers.contains_key(name) && !merged.resolved_keys.contains_key(name) {
-            merged.refused_keys.insert(name.clone(), *refusal);
+    for (name, refusal) in &global_cfg.refused_keys {
+        if merged_cfg.providers.contains_key(name) && !merged_cfg.resolved_keys.contains_key(name) {
+            merged_cfg.refused_keys.insert(name.clone(), *refusal);
         }
     }
     // The merged selection may differ from the global one (a project's model).
-    merged.set_keyring_unavailable(
-        merged.keyring_unavailable()
-            || global.keyring_unavailable()
-            || (selection_needs_key(merged, selected) && !store.is_available()),
+    merged_cfg.set_keyring_unavailable(
+        merged_cfg.keyring_unavailable()
+            || global_cfg.keyring_unavailable()
+            || (selection_needs_key(merged_cfg, selected_model) && !store.is_available()),
     );
     outcome
 }
 
-/// Whether `name` has the same address in `a` and `b`.
+/// Whether `provider` has the same address in `a` and `b`.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn same_route(a: &Config, b: &Config, name: &ProviderName) -> bool {
-    match (key_address(a, name), key_address(b, name)) {
+fn same_route(a: &Config, b: &Config, provider: &ProviderName) -> bool {
+    match (key_address(a, provider), key_address(b, provider)) {
         (Some(a), Some(b)) => same_key_address(&a, &b),
         _ => false,
     }

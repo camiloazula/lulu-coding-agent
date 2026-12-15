@@ -267,8 +267,8 @@ impl OpenAIModel {
     /// (the chosen reasoning effort) follows its name. Driven from config via
     /// `resolve_model`.
     #[must_use]
-    pub fn with_provider_name(mut self, name: model::ProviderName) -> Self {
-        self.provider_name = Some(name);
+    pub fn with_provider_name(mut self, provider: model::ProviderName) -> Self {
+        self.provider_name = Some(provider);
         self
     }
 

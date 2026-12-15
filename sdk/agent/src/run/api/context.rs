@@ -108,7 +108,7 @@ pub(in crate::run) fn caller_run_id<D: Deps>(runner: &RunnerCore<D>, deps: &D) -
 /// name it has at home, which a plugin's hook is asked about too.
 pub(in crate::run) fn bind_tool<D>(
     runner: &RunnerCore<D>,
-    context: &mut CapabilityContext,
+    ctx: &mut CapabilityContext,
     name: &str,
 ) {
     let def = runner
@@ -116,8 +116,8 @@ pub(in crate::run) fn bind_tool<D>(
         .iter()
         .find(|tool| tool.def.name.as_str() == name)
         .map(|tool| &tool.def);
-    context.call.owner = def.and_then(|def| def.owner.clone());
-    context.call.home = def.and_then(|def| def.home_name.clone());
+    ctx.call.owner = def.and_then(|def| def.owner.clone());
+    ctx.call.home = def.and_then(|def| def.home_name.clone());
 }
 
 /// Build a per-fire [`CapabilityContext`] for a lifecycle hook from the

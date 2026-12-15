@@ -159,24 +159,24 @@ impl RunEvents {
 /// usage, and the streamed answer. `FinalOutput` / `Done` / `Error` are not
 /// forwarded — they are consumed by `Runner::run_request`'s return value
 /// (the assembled output, the usage, and any error).
-pub(crate) async fn forward_agent_events(events: impl Into<RunEvents>, tx: impl EventOut) {
+pub(crate) async fn forward_agent_events(events: impl Into<RunEvents>, event_tx: impl EventOut) {
     let mut events = events.into();
     // Weak local models sometimes leak `<thinking>` / `</thinking>` / tool-call
     // markers as raw text; strip them from what reaches the screen.
     let mut filter = ShownText::new();
     while let Some(event) = events.next().await {
-        let Some(event) = forward_text(event, &mut filter, &tx).await else {
+        let Some(event) = forward_text(event, &mut filter, &event_tx).await else {
             continue;
         };
-        let Some(event) = forward_tool(event, &mut filter, &tx).await else {
+        let Some(event) = forward_tool(event, &mut filter, &event_tx).await else {
             continue;
         };
-        let Some(event) = forward_request(event, &tx).await else {
+        let Some(event) = forward_request(event, &event_tx).await else {
             continue;
         };
-        forward_notice(event, &mut filter, &tx).await;
+        forward_notice(event, &mut filter, &event_tx).await;
     }
-    flush_text(&mut filter, &tx).await;
+    flush_text(&mut filter, &event_tx).await;
 }
 
 /// The streamed text and thinking: the answer through the leak filter, the
@@ -185,29 +185,33 @@ pub(crate) async fn forward_agent_events(events: impl Into<RunEvents>, tx: impl 
 async fn forward_text(
     event: RunEvent<String>,
     filter: &mut ShownText,
-    tx: &impl EventOut,
+    event_tx: &impl EventOut,
 ) -> Option<RunEvent<String>> {
     match event {
         RunEvent::TextDelta(delta) => {
             let safe = filter.push(&delta);
             if !safe.is_empty() {
-                let _ = tx.send(AgentEvent::TextDelta { data: safe }).await;
+                let _ = event_tx.send(AgentEvent::TextDelta { data: safe }).await;
             }
         }
         RunEvent::ThinkingDelta(delta) => {
-            let _ = tx.send(AgentEvent::ThinkingDelta { data: delta }).await;
+            let _ = event_tx
+                .send(AgentEvent::ThinkingDelta { data: delta })
+                .await;
         }
         RunEvent::StreamQuiet { quiet_ms } => {
-            let _ = tx.send(AgentEvent::StreamQuiet { quiet_ms }).await;
+            let _ = event_tx.send(AgentEvent::StreamQuiet { quiet_ms }).await;
         }
         // The run counts the loop in the bytes of the raw stream; the
         // frontends hold the filtered text, so the count is translated.
         RunEvent::RepeatCut { dropped, bytes } => {
             let (unsent, bytes) = filter.cut(bytes);
             if !unsent.is_empty() {
-                let _ = tx.send(AgentEvent::TextDelta { data: unsent }).await;
+                let _ = event_tx.send(AgentEvent::TextDelta { data: unsent }).await;
             }
-            let _ = tx.send(AgentEvent::RepeatCut { dropped, bytes }).await;
+            let _ = event_tx
+                .send(AgentEvent::RepeatCut { dropped, bytes })
+                .await;
         }
         other => return Some(other),
     }
@@ -220,7 +224,7 @@ async fn forward_text(
 async fn forward_tool(
     event: RunEvent<String>,
     filter: &mut ShownText,
-    tx: &impl EventOut,
+    event_tx: &impl EventOut,
 ) -> Option<RunEvent<String>> {
     match event {
         RunEvent::ToolStart {
@@ -232,8 +236,8 @@ async fn forward_tool(
             // The response that made the call is over: whatever the filter
             // holds (a mention of a tag that never closed) is let go now, not
             // carried into the next response.
-            flush_text(filter, tx).await;
-            let _ = tx
+            flush_text(filter, event_tx).await;
+            let _ = event_tx
                 .send(AgentEvent::ToolStart {
                     name,
                     label,
@@ -247,7 +251,7 @@ async fn forward_tool(
             label,
             args,
         } => {
-            let _ = tx
+            let _ = event_tx
                 .send(AgentEvent::ToolArgsRewritten {
                     call_id,
                     label,
@@ -258,18 +262,18 @@ async fn forward_tool(
         // The call's text is the model's too: what the filter holds is
         // let go first, so the answer before the call stays whole.
         RunEvent::ToolCalling { verb } => {
-            flush_text(filter, tx).await;
-            let _ = tx.send(AgentEvent::ToolCalling { verb }).await;
+            flush_text(filter, event_tx).await;
+            let _ = event_tx.send(AgentEvent::ToolCalling { verb }).await;
         }
         RunEvent::HookRunning { label } => {
-            let _ = tx.send(AgentEvent::HookRunning { label }).await;
+            let _ = event_tx.send(AgentEvent::HookRunning { label }).await;
         }
         RunEvent::ToolProgress {
             call_id,
             chunk,
             spent,
         } => {
-            let _ = tx
+            let _ = event_tx
                 .send(AgentEvent::ToolProgress {
                     call_id,
                     chunk,
@@ -282,7 +286,7 @@ async fn forward_tool(
             result,
             held,
         } => {
-            let _ = tx
+            let _ = event_tx
                 .send(AgentEvent::ToolEnd {
                     call_id,
                     result,
@@ -298,13 +302,18 @@ async fn forward_tool(
 /// A request's boundaries, its usage, its size against the window, and the
 /// history cut or compacted to fit. Gives back an event that is not one of
 /// these.
-async fn forward_request(event: RunEvent<String>, tx: &impl EventOut) -> Option<RunEvent<String>> {
+async fn forward_request(
+    event: RunEvent<String>,
+    event_tx: &impl EventOut,
+) -> Option<RunEvent<String>> {
     match event {
         // A request's boundaries, for the trace (`crate::turn`). The
         // filter's held text is left as it is: the stream that follows
         // it is the same as before these events existed.
         RunEvent::RequestStart { n, model, sent } => {
-            let _ = tx.send(AgentEvent::RequestStart { n, model, sent }).await;
+            let _ = event_tx
+                .send(AgentEvent::RequestStart { n, model, sent })
+                .await;
         }
         RunEvent::RequestEnd {
             n,
@@ -316,7 +325,7 @@ async fn forward_request(event: RunEvent<String>, tx: &impl EventOut) -> Option<
             stop,
             broke,
         } => {
-            let _ = tx
+            let _ = event_tx
                 .send(AgentEvent::RequestEnd {
                     n,
                     ending,
@@ -330,7 +339,7 @@ async fn forward_request(event: RunEvent<String>, tx: &impl EventOut) -> Option<
                 .await;
         }
         RunEvent::UsageUpdate { input, output } => {
-            let _ = tx
+            let _ = event_tx
                 .send(AgentEvent::UsageUpdate {
                     input_tokens: input,
                     output_tokens: output,
@@ -343,7 +352,7 @@ async fn forward_request(event: RunEvent<String>, tx: &impl EventOut) -> Option<
             window,
             split,
         } => {
-            let _ = tx
+            let _ = event_tx
                 .send(AgentEvent::ContextUsage {
                     used_tokens: tokens,
                     window_tokens: window,
@@ -352,10 +361,12 @@ async fn forward_request(event: RunEvent<String>, tx: &impl EventOut) -> Option<
                 .await;
         }
         RunEvent::PromptCut { expected, reported } => {
-            let _ = tx.send(AgentEvent::PromptCut { expected, reported }).await;
+            let _ = event_tx
+                .send(AgentEvent::PromptCut { expected, reported })
+                .await;
         }
         RunEvent::Compacting => {
-            let _ = tx.send(AgentEvent::Compacting).await;
+            let _ = event_tx.send(AgentEvent::Compacting).await;
         }
         // Compacted inside the turn: reported as a compaction after one
         // is, so every frontend says it the same way.
@@ -364,7 +375,7 @@ async fn forward_request(event: RunEvent<String>, tx: &impl EventOut) -> Option<
             after,
             summary,
         } => {
-            let _ = tx
+            let _ = event_tx
                 .send(AgentEvent::Compacted {
                     before,
                     after,
@@ -381,7 +392,7 @@ async fn forward_request(event: RunEvent<String>, tx: &impl EventOut) -> Option<
             tokens,
             calls,
         } => {
-            let _ = tx
+            let _ = event_tx
                 .send(AgentEvent::Shed {
                     n,
                     results,
@@ -398,14 +409,14 @@ async fn forward_request(event: RunEvent<String>, tx: &impl EventOut) -> Option<
 /// The notices: lulu's nudges to the model, a stopped thinking, a rejected
 /// finish, and a turn that ended without its answer. Every other event is
 /// not forwarded.
-async fn forward_notice(event: RunEvent<String>, filter: &mut ShownText, tx: &impl EventOut) {
+async fn forward_notice(event: RunEvent<String>, filter: &mut ShownText, event_tx: &impl EventOut) {
     match event {
         RunEvent::ThinkingCut {
             thought,
             limit,
             recovery,
         } => {
-            let _ = tx
+            let _ = event_tx
                 .send(AgentEvent::ThinkingCut {
                     thought,
                     limit,
@@ -418,7 +429,7 @@ async fn forward_notice(event: RunEvent<String>, filter: &mut ShownText, tx: &im
             looped,
             recovery,
         } => {
-            let _ = tx
+            let _ = event_tx
                 .send(AgentEvent::ThinkingRepeat {
                     thought,
                     looped,
@@ -429,7 +440,9 @@ async fn forward_notice(event: RunEvent<String>, filter: &mut ShownText, tx: &im
         // Lulu's own message to the model: for the trace. The filter's
         // held text is left as it is, as for a request's boundaries.
         RunEvent::Nudged { kind, text, calls } => {
-            let _ = tx.send(AgentEvent::Nudged { kind, text, calls }).await;
+            let _ = event_tx
+                .send(AgentEvent::Nudged { kind, text, calls })
+                .await;
         }
         RunEvent::FinishRejected {
             capability,
@@ -444,7 +457,9 @@ async fn forward_notice(event: RunEvent<String>, filter: &mut ShownText, tx: &im
             let draft_solid_bytes = if let Some(raw) = draft_bytes {
                 let (remainder, solid) = filter.reject(raw);
                 if !remainder.is_empty() {
-                    let _ = tx.send(AgentEvent::TextDelta { data: remainder }).await;
+                    let _ = event_tx
+                        .send(AgentEvent::TextDelta { data: remainder })
+                        .await;
                 }
                 // The filter let none of the stopped stream through (it was
                 // a leaked marker): nothing was shown that is a draft.
@@ -453,10 +468,10 @@ async fn forward_notice(event: RunEvent<String>, filter: &mut ShownText, tx: &im
                 }
                 Some(solid)
             } else {
-                flush_text(filter, tx).await;
+                flush_text(filter, event_tx).await;
                 None
             };
-            let _ = tx
+            let _ = event_tx
                 .send(AgentEvent::DraftRejected {
                     capability,
                     reason,
@@ -466,8 +481,8 @@ async fn forward_notice(event: RunEvent<String>, filter: &mut ShownText, tx: &im
         }
         RunEvent::TurnIncomplete(ending) => {
             // The narration is whole before the notice that replaces it.
-            flush_text(filter, tx).await;
-            let _ = tx.send(AgentEvent::TurnIncomplete { ending }).await;
+            flush_text(filter, event_tx).await;
+            let _ = event_tx.send(AgentEvent::TurnIncomplete { ending }).await;
         }
         _ => {}
     }
@@ -568,10 +583,12 @@ impl ShownText {
 }
 
 /// Send whatever text `filter` still holds back.
-async fn flush_text(filter: &mut ShownText, tx: &impl EventOut) {
+async fn flush_text(filter: &mut ShownText, event_tx: &impl EventOut) {
     let remainder = filter.flush();
     if !remainder.is_empty() {
-        let _ = tx.send(AgentEvent::TextDelta { data: remainder }).await;
+        let _ = event_tx
+            .send(AgentEvent::TextDelta { data: remainder })
+            .await;
     }
 }
 

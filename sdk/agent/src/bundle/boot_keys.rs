@@ -155,8 +155,8 @@ impl KeySource {
     /// Say which model this run uses when it is not the config's: it decides
     /// whether the keyring is probed.
     #[must_use]
-    pub fn selecting(mut self, selected: Option<crate::ModelRef>) -> Self {
-        self.selected = selected;
+    pub fn selecting(mut self, selected_model: Option<crate::ModelRef>) -> Self {
+        self.selected = selected_model;
         self
     }
 
@@ -326,14 +326,18 @@ pub fn ignored_key_notices(ignored: &[IgnoredApiKeys]) -> Vec<String> {
 /// sends its key, or which variable becomes it: `Config::withheld_keys_in_use`)
 /// and that had a key to take, one for a project's `api_key_env` that lulu
 /// ignored without taking a key, and one for an `api_key_env` that is no valid
-/// variable name; except those `known` (the config in force before a reload)
+/// variable name; except those `known_cfg` (the config in force before a reload)
 /// already had. The text holds a path from a project file, so it passes through
 /// the sanitiser; provider names are validated `ProviderName`s and a variable
 /// name from a file is never shown.
-pub fn withheld_key_notices(cfg: &Config, global: &Config, known: Option<&Config>) -> Vec<String> {
-    let mut notices = withheld_notices(cfg, global, known);
-    notices.extend(key_variable_notices(cfg, global, known));
-    notices.extend(refused_key_notices(cfg, known));
+pub fn withheld_key_notices(
+    cfg: &Config,
+    global_cfg: &Config,
+    known_cfg: Option<&Config>,
+) -> Vec<String> {
+    let mut notices = withheld_notices(cfg, global_cfg, known_cfg);
+    notices.extend(key_variable_notices(cfg, global_cfg, known_cfg));
+    notices.extend(refused_key_notices(cfg, known_cfg));
     notices
 }
 
@@ -351,10 +355,10 @@ pub fn settings_words(changed: &[&str]) -> String {
 /// says when a key is saved for a provider whose key is withheld.
 pub fn withheld_key_notice_for(
     cfg: &Config,
-    global: &Config,
+    global_cfg: &Config,
     provider: &ProviderName,
 ) -> Option<String> {
-    withheld_entries(cfg, global, None)
+    withheld_entries(cfg, global_cfg, None)
         .into_iter()
         .find_map(|(name, notice)| (name == provider).then_some(notice))
 }
@@ -362,7 +366,7 @@ pub fn withheld_key_notice_for(
 /// The notices of saved keys that were found and not used: the entry in the
 /// keyring says the key was entered for another address than the provider has
 /// now, or is not in the format lulu writes (`Config::refused_keys`). Said once
-/// for each provider, except those `known` (the config in force before a reload)
+/// for each provider, except those `known_cfg` (the config in force before a reload)
 /// already refused. A refusal is the keyring entry against the user's own file
 /// ([`hydrate_pair_for`] checks the global document), so it is never a project's
 /// doing, and a withheld notice cannot name a provider that has no saved entry
@@ -372,11 +376,11 @@ pub fn withheld_key_notice_for(
 /// withheld by a project: two different keys, and both notices are true. The key and what the entry holds are never
 /// shown; the provider's name is a validated `ProviderName`, and the text still
 /// passes through the sanitiser.
-fn refused_key_notices(cfg: &Config, known: Option<&Config>) -> Vec<String> {
+fn refused_key_notices(cfg: &Config, known_cfg: Option<&Config>) -> Vec<String> {
     cfg.refused_keys
         .iter()
         .filter(|(name, refusal)| {
-            known.is_none_or(|known| known.refused_keys.get(*name) != Some(*refusal))
+            known_cfg.is_none_or(|known_cfg| known_cfg.refused_keys.get(*name) != Some(*refusal))
         })
         .map(|(name, refusal)| {
             let why = match refusal {
@@ -395,26 +399,28 @@ fn refused_key_notices(cfg: &Config, known: Option<&Config>) -> Vec<String> {
 }
 
 /// [`withheld_key_notices`]'s notices of withheld keys.
-fn withheld_notices(cfg: &Config, global: &Config, known: Option<&Config>) -> Vec<String> {
-    withheld_entries(cfg, global, known)
+fn withheld_notices(cfg: &Config, global_cfg: &Config, known_cfg: Option<&Config>) -> Vec<String> {
+    withheld_entries(cfg, global_cfg, known_cfg)
         .into_iter()
         .map(|(_, notice)| notice)
         .collect()
 }
 
-/// Each withheld provider that had a key to lose (and `known` did not already
+/// Each withheld provider that had a key to lose (and `known_cfg` did not already
 /// have withheld), with its notice.
 fn withheld_entries<'a>(
     cfg: &'a Config,
-    global: &Config,
-    known: Option<&Config>,
+    global_cfg: &Config,
+    known_cfg: Option<&Config>,
 ) -> Vec<(&'a ProviderName, String)> {
-    cfg.withheld_keys_in_use(global)
+    cfg.withheld_keys_in_use(global_cfg)
         .into_iter()
         // A key withheld from a flag's address (no file) is for the flag's
         // caller to say.
         .filter(|(_, withheld)| !withheld.file.as_os_str().is_empty())
-        .filter(|(name, _)| known.is_none_or(|known| known.key_withheld(name).is_none()))
+        .filter(|(name, _)| {
+            known_cfg.is_none_or(|known_cfg| known_cfg.key_withheld(name).is_none())
+        })
         .map(|(name, withheld)| {
             let notice = format!(
                 "{} changes the {} of {name}, so the key held for {name} was not used. Set them \
@@ -431,37 +437,41 @@ fn withheld_entries<'a>(
 /// project's setting lulu ignores (never honoured: it would read a variable of
 /// the user's environment into a key sent where the project chose), and a name
 /// in the user's own config that is no environment variable name.
-fn key_variable_notices(cfg: &Config, global: &Config, known: Option<&Config>) -> Vec<String> {
-    let asked_before = |name: &ProviderName, text: &str| {
-        known.is_some_and(|known| {
-            known
+fn key_variable_notices(
+    cfg: &Config,
+    global_cfg: &Config,
+    known_cfg: Option<&Config>,
+) -> Vec<String> {
+    let asked_before = |provider: &ProviderName, text: &str| {
+        known_cfg.is_some_and(|known_cfg| {
+            known_cfg
                 .providers
-                .get(name)
+                .get(provider)
                 .and_then(|section| section.project_api_key_env.as_ref())
                 .is_some_and(|asked| asked.name == text)
         })
     };
     let ignored = cfg
-        .ignored_project_key_variables(global)
+        .ignored_project_key_variables(global_cfg)
         .into_iter()
-        .filter(|(name, asked)| !asked_before(name, &asked.name))
-        .map(|(name, asked)| {
+        .filter(|(provider, asked)| !asked_before(provider, &asked.name))
+        .map(|(provider, asked)| {
             let whose = asked.file.as_ref().map_or_else(
                 || "A project config".to_string(),
                 |file| crate::present::text::path_text(file),
             );
             format!(
-                "{whose} sets api_key_env for {name}, which lulu ignores: which environment \
+                "{whose} sets api_key_env for {provider}, which lulu ignores: which environment \
                  variable becomes a key is set in your own config file only."
             )
         });
     let invalid = cfg
         .invalid_key_variables()
         .into_iter()
-        .filter(|name| known.is_none_or(|known| !known.invalid_key_variables().contains(name)))
-        .map(|name| {
+        .filter(|provider| known_cfg.is_none_or(|known_cfg| !known_cfg.invalid_key_variables().contains(provider)))
+        .map(|provider| {
             format!(
-                "api_key_env of {name} is not an environment variable name (letters, digits and \
+                "api_key_env of {provider} is not an environment variable name (letters, digits and \
                  `_`, not starting with a digit, and not a system variable such as PATH or HOME), \
                  so it is ignored."
             )
@@ -473,11 +483,16 @@ fn key_variable_notices(cfg: &Config, global: &Config, known: Option<&Config>) -
 }
 
 /// Fetch the keys of the providers the global file marks into `cfg` (the merged
-/// runtime config) and `global`, and no others. It writes nothing: no config
+/// runtime config) and `global_cfg`, and no others. It writes nothing: no config
 /// file, no keyring entry.
-pub fn prepare(cfg: &mut Config, global: &mut Config, source: &KeySource) {
-    stamp(cfg, global, source);
-    let outcome = hydrate_pair_for(cfg, global, source.store.as_ref(), source.selected.as_ref());
+pub fn prepare(cfg: &mut Config, global_cfg: &mut Config, source: &KeySource) {
+    stamp(cfg, global_cfg, source);
+    let outcome = hydrate_pair_for(
+        cfg,
+        global_cfg,
+        source.store.as_ref(),
+        source.selected.as_ref(),
+    );
     if !outcome.is_complete() {
         tracing::warn!(?outcome, "some provider keys could not be fetched");
     }
@@ -488,8 +503,8 @@ pub fn prepare(cfg: &mut Config, global: &mut Config, source: &KeySource) {
 /// frontend's words read the same flag as for a keyring that cannot be reached,
 /// and `Config::keys_in_force` tells the two apart. Memory mode sets no flag
 /// (nothing says the keyring is missing). Nothing here touches the store.
-fn stamp(cfg: &mut Config, global: &mut Config, source: &KeySource) {
-    for config in [cfg, global] {
+fn stamp(cfg: &mut Config, global_cfg: &mut Config, source: &KeySource) {
+    for config in [cfg, global_cfg] {
         config.set_keys_in_force(source.in_force());
         if source.in_force().env_only() {
             config.set_keyring_unavailable(true);
@@ -515,14 +530,14 @@ pub const HEADLESS_WAIT: std::time::Duration = std::time::Duration::from_secs(15
 /// took its key from ([`withheld_key_notices`]), and the timeout.
 pub async fn prepare_off_thread(
     cfg: Config,
-    global: Config,
+    global_cfg: Config,
     source: KeySource,
     ignored: &[IgnoredApiKeys],
     wait: Option<std::time::Duration>,
 ) -> Result<(Config, Config, Vec<String>), String> {
     let mut notices: Vec<String> = source.warnings.clone();
     notices.extend(ignored_key_notices(ignored));
-    let fallback = wait.map(|_| (cfg.clone(), global.clone()));
+    let fallback = wait.map(|_| (cfg.clone(), global_cfg.clone()));
     // The thread takes the source: remember the service its store keeps keys
     // in, for the configs the timeout returns.
     let service = source.store.keyring_service().map(str::to_string);
@@ -531,39 +546,39 @@ pub async fn prepare_off_thread(
     std::thread::Builder::new()
         .name("lulu-boot-keys".to_string())
         .spawn(move || {
-            let (mut cfg, mut global) = (cfg, global);
-            prepare(&mut cfg, &mut global, &source);
-            let _ = reply.send((cfg, global));
+            let (mut cfg, mut global_cfg) = (cfg, global_cfg);
+            prepare(&mut cfg, &mut global_cfg, &source);
+            let _ = reply.send((cfg, global_cfg));
         })
         .map_err(|error| format!("could not start the key boot thread: {error}"))?;
     let stopped = || "fetching provider keys failed unexpectedly".to_string();
     let Some(limit) = wait else {
-        let (cfg, global) = result.await.map_err(|_| stopped())?;
-        notices.extend(withheld_key_notices(&cfg, &global, None));
-        return Ok((cfg, global, notices));
+        let (cfg, global_cfg) = result.await.map_err(|_| stopped())?;
+        notices.extend(withheld_key_notices(&cfg, &global_cfg, None));
+        return Ok((cfg, global_cfg, notices));
     };
     if let Ok(outcome) = tokio::time::timeout(limit, result).await {
-        let (cfg, global) = outcome.map_err(|_| stopped())?;
-        notices.extend(withheld_key_notices(&cfg, &global, None));
-        return Ok((cfg, global, notices));
+        let (cfg, global_cfg) = outcome.map_err(|_| stopped())?;
+        notices.extend(withheld_key_notices(&cfg, &global_cfg, None));
+        return Ok((cfg, global_cfg, notices));
     }
-    let (mut cfg, mut global) = fallback.ok_or_else(stopped)?;
-    for config in [&mut cfg, &mut global] {
+    let (mut cfg, mut global_cfg) = fallback.ok_or_else(stopped)?;
+    for config in [&mut cfg, &mut global_cfg] {
         config.set_keys_in_force(in_force);
         config.set_keyring_unavailable(true);
     }
     cfg.keyring_service.clone_from(&service);
-    global.keyring_service = service;
+    global_cfg.keyring_service = service;
     notices.push(format!(
         "The OS keyring did not answer within {} s; keys come from the environment \
          this time.",
         limit.as_secs()
     ));
-    notices.extend(withheld_key_notices(&cfg, &global, None));
-    Ok((cfg, global, notices))
+    notices.extend(withheld_key_notices(&cfg, &global_cfg, None));
+    Ok((cfg, global_cfg, notices))
 }
 
-/// Fetch the keys of the providers the user's own config (`global`) marks into
+/// Fetch the keys of the providers the user's own config (`global_cfg`) marks into
 /// it and into `cfg`, the merged view, on an OS thread, for at most `wait`
 /// (`lulu engine check`: a non-interactive command that must not hang on a
 /// keyring that never answers). A key was entered for the address of the user's
@@ -572,30 +587,30 @@ pub async fn prepare_off_thread(
 /// keys, the keyring marked unavailable.
 pub async fn hydrate_pair_off_thread(
     cfg: Config,
-    global: Config,
+    global_cfg: Config,
     source: KeySource,
     wait: std::time::Duration,
 ) -> Result<(Config, Config), String> {
-    let fallback = (cfg.clone(), global.clone());
+    let fallback = (cfg.clone(), global_cfg.clone());
     let in_force = source.in_force();
     let (reply, result) = tokio::sync::oneshot::channel();
     std::thread::Builder::new()
         .name("lulu-engine-keys".to_string())
         .spawn(move || {
-            let (mut cfg, mut global) = (cfg, global);
-            prepare(&mut cfg, &mut global, &source);
-            let _ = reply.send((cfg, global));
+            let (mut cfg, mut global_cfg) = (cfg, global_cfg);
+            prepare(&mut cfg, &mut global_cfg, &source);
+            let _ = reply.send((cfg, global_cfg));
         })
         .map_err(|error| format!("could not start the key thread: {error}"))?;
     if let Ok(outcome) = tokio::time::timeout(wait, result).await {
         return outcome.map_err(|_| "fetching provider keys failed unexpectedly".to_string());
     }
-    let (mut cfg, mut global) = fallback;
-    for config in [&mut cfg, &mut global] {
+    let (mut cfg, mut global_cfg) = fallback;
+    for config in [&mut cfg, &mut global_cfg] {
         config.set_keys_in_force(in_force);
         config.set_keyring_unavailable(true);
     }
-    Ok((cfg, global))
+    Ok((cfg, global_cfg))
 }
 
 #[cfg(test)]

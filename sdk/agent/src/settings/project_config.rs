@@ -26,13 +26,13 @@ pub struct FolderProject {
     pub notices: Vec<String>,
 }
 
-/// Read the project config of `folder` over `global` (the user's own config,
+/// Read the project config of `folder` over `global_cfg` (the user's own config,
 /// keys included). Reads files: call it off a window's thread.
 ///
 /// A file that cannot be read or parsed is logged and ignored, as the
-/// loader's lenient pass does: the folder runs on `global`.
+/// loader's lenient pass does: the folder runs on `global_cfg`.
 #[must_use]
-pub fn read_folder(folder: &Path, global: &Config) -> FolderProject {
+pub fn read_folder(folder: &Path, global_cfg: &Config) -> FolderProject {
     let file = match ProjectFile::find(folder) {
         Ok(file) => file,
         Err(error) => {
@@ -43,22 +43,22 @@ pub fn read_folder(folder: &Path, global: &Config) -> FolderProject {
     let Some(file) = file else {
         return FolderProject {
             file: None,
-            config: global.clone(),
+            config: global_cfg.clone(),
             notices: Vec::new(),
         };
     };
-    let config = match file.over(global) {
+    let config = match file.over(global_cfg) {
         Ok(config) => config,
         Err(error) => {
             tracing::error!(%error, path = %file.path().display(), "failed to merge the project config; ignoring it");
             return FolderProject {
                 file: None,
-                config: global.clone(),
+                config: global_cfg.clone(),
                 notices: Vec::new(),
             };
         }
     };
-    let notices = notices(&file, global, &config);
+    let notices = notices(&file, global_cfg, &config);
     FolderProject {
         file: Some(file),
         config,
@@ -69,12 +69,16 @@ pub fn read_folder(folder: &Path, global: &Config) -> FolderProject {
 /// The notices of `file`, in the order the TUI gives them: the `api_key` line,
 /// a key the file took away, then what it set that only the user's config may,
 /// each naming the file and never a value.
-fn notices(file: &ProjectFile, global: &Config, merged: &Config) -> Vec<String> {
-    let ignored = file.ignored(global, merged);
+fn notices(file: &ProjectFile, global_cfg: &Config, merged_cfg: &Config) -> Vec<String> {
+    let ignored = file.ignored(global_cfg, merged_cfg);
     let mut notices = ignored_key_notices(&ignored.api_keys.into_iter().collect::<Vec<_>>());
     // The config before the file had its say is the one already known, so
     // only what this file did is new.
-    notices.extend(withheld_key_notices(merged, global, Some(global)));
+    notices.extend(withheld_key_notices(
+        merged_cfg,
+        global_cfg,
+        Some(global_cfg),
+    ));
     let path = path_text(file.path());
     notices.extend(ignored.telemetry.map(|found| found.notice_naming(&path)));
     notices.extend(ignored.settings.map(|found| found.notice_naming(&path)));

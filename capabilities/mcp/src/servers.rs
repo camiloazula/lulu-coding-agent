@@ -180,8 +180,8 @@ impl McpServers {
         *self.plugin_servers.write().recover_poisoned() = servers;
     }
 
-    /// Every server to run: the ones in `user`, the config the user wrote, and
-    /// the ones plugins add under `applied`, the config being applied (a
+    /// Every server to run: the ones in `user_cfg`, the config the user wrote, and
+    /// the ones plugins add under `applied_cfg`, the config being applied (a
     /// switch or a trust reaches the servers in the rebuild that carries it).
     /// A plugin's server is keyed `<plugin>/<server>`; a user server's name
     /// holds no `/`, so the two never share a key, and what the model calls
@@ -191,19 +191,19 @@ impl McpServers {
     /// user stored under the key (`mcp:<key>:<VAR>`) is never handed to it.
     pub(super) fn server_configs(
         &self,
-        user: &config::Config,
-        applied: &config::Config,
+        user_cfg: &config::Config,
+        applied_cfg: &config::Config,
     ) -> BTreeMap<String, ServerConfig> {
-        let mut servers = parse_server_configs(user);
-        if !user.capability_enabled(crate::ID) {
+        let mut servers = parse_server_configs(user_cfg);
+        if !user_cfg.capability_enabled(crate::ID) {
             return servers;
         }
         // Read from the user's own config, which a project never reaches.
-        let secret_env = capabilities_core::SecretEnv::of_config(user);
+        let secret_env = capabilities_core::SecretEnv::of_config(user_cfg);
         let provider = self.plugin_servers.read().recover_poisoned().clone();
         for server in provider
             .iter()
-            .flat_map(|plugins| plugins.mcp_servers(applied))
+            .flat_map(|plugins| plugins.mcp_servers(applied_cfg))
         {
             let id = server.id();
             if let Some(existing) = servers.get_mut(&id) {
@@ -917,16 +917,16 @@ pub(super) fn configure_mcp_state(
 }
 
 /// [`configure_mcp_state`] for servers written in `user` and plugins' servers
-/// decided by `applied`, the config the rebuild applies.
+/// decided by `applied_cfg`, the config the rebuild applies.
 pub(super) fn configure_mcp_state_applying(
-    applied: &config::Config,
+    applied_cfg: &config::Config,
     cfg: &config::Config,
     manager: Arc<McpServers>,
     state_store: Arc<RwLock<McpState>>,
     force: bool,
 ) {
     if cfg.capability_enabled(crate::ID) {
-        let servers = manager.server_configs(cfg, applied);
+        let servers = manager.server_configs(cfg, applied_cfg);
         schedule_refresh(manager, state_store, servers, true, force);
     } else {
         schedule_refresh(manager, state_store, BTreeMap::new(), false, force);

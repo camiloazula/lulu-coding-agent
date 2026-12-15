@@ -123,7 +123,7 @@ struct MenuLine {
 fn menu_item(
     at: usize,
     line: MenuLine,
-    look: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
     let MenuLine {
@@ -133,8 +133,13 @@ fn menu_item(
         checked,
         why_not,
     } = line;
-    let (raised, err, muted, text, hint) =
-        (look.raised, look.err, look.muted, look.text, look.hint);
+    let (raised, err, muted, text, hint) = (
+        tokens.raised,
+        tokens.err,
+        tokens.muted,
+        tokens.text,
+        tokens.hint,
+    );
     let paint = if why_not.is_some() {
         muted
     } else if item.danger() {
@@ -149,7 +154,7 @@ fn menu_item(
             Some(why) => format!("{label}, disabled: {why}"),
             None => label.clone(),
         }))
-        .h(px(space::control(look.size)))
+        .h(px(space::control(tokens.size)))
         .px(px(9.))
         .gap(px(9.))
         .items_center()
@@ -173,12 +178,12 @@ fn menu_item(
             div()
                 .id(("menu-why", at))
                 .test_support()
-                .slot(TextRole::Meta, look)
+                .slot(TextRole::Meta, tokens)
                 .text_color(hint)
                 .child(why)
         }))
         .when(checked, |row| {
-            row.child(Chrome::Checked.painted(look.accent))
+            row.child(Chrome::Checked.painted(tokens.accent))
         })
         .on_click(cx.listener(move |shell, _, window, cx| {
             cx.stop_propagation();

@@ -23,15 +23,15 @@ impl Address {
         })
     }
 
-    /// The address `name` has in `config` now.
-    pub(crate) fn of(config: &Config, name: &ProviderName) -> Self {
+    /// The address `provider` has in `cfg` now.
+    pub(crate) fn of(cfg: &Config, provider: &ProviderName) -> Self {
         Self {
-            base_url: config
+            base_url: cfg
                 .providers
-                .get(name)
+                .get(provider)
                 .and_then(|section| section.base_url.as_deref())
                 .map(crate::loader::address_spelling),
-            protocol: config.protocol_of(name),
+            protocol: cfg.protocol_of(provider),
         }
     }
 }
@@ -104,13 +104,13 @@ impl Settlement {
     /// modification time and inode) as the save found it (under its lock, of
     /// the version it read) and as it left it (of the version it wrote).
     pub(crate) fn of(
-        written: &Config,
+        written_cfg: &Config,
         merged: crate::loader::Merged,
         merged_over: Option<FileStamp>,
         left: Option<FileStamp>,
     ) -> Self {
         Self {
-            marks: written
+            marks: written_cfg
                 .providers
                 .iter()
                 .map(|(name, section)| (name.clone(), section.has_keyring_secret))
@@ -119,7 +119,7 @@ impl Settlement {
             recreated: merged.recreated.into_iter().collect(),
             merged_over,
             written: left,
-            key_store: written.key_store.clone(),
+            key_store: written_cfg.key_store.clone(),
         }
     }
 

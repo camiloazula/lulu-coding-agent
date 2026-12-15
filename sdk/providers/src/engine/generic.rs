@@ -273,7 +273,7 @@ pub(crate) fn overflow_window(body: &str) -> Option<usize> {
 /// next request is budgeted against it even where nothing advertised one
 /// (a proxy that relays an engine's error, such as Jan's or `LocalAI`'s).
 pub(crate) fn learn_from_error(
-    provider: model::BackendProtocol,
+    protocol: model::BackendProtocol,
     endpoint: &str,
     model_id: &str,
     error: &model::ModelError,
@@ -282,8 +282,9 @@ pub(crate) fn learn_from_error(
         window: Some(window),
     } = error
     {
-        tracing::info!(%provider, endpoint, model_id, window, "learned the window from an overflow");
-        crate::context_window::remember_context_window(provider, endpoint, model_id, *window);
+        // The log field stays `provider`: a log label is read outside the code.
+        tracing::info!(provider = %protocol, endpoint, model_id, window, "learned the window from an overflow");
+        crate::context_window::remember_context_window(protocol, endpoint, model_id, *window);
     }
 }
 

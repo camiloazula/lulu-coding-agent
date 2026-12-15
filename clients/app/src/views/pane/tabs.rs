@@ -26,31 +26,31 @@ use crate::views::SessionView;
 pub(super) fn toolbar(
     session_view: &SessionView,
     around: Option<(bool, bool)>,
-    look: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
     if session_view.pane.tab == Tab::Terminal {
         return None;
     }
     if session_view.pane.tab == Tab::Files {
-        return file_toolbar(session_view, look, cx);
+        return file_toolbar(session_view, tokens, cx);
     }
     if session_view.pane.tab == Tab::Changes {
-        let buttons = changes::toolbar_buttons(session_view, look, cx);
-        return (!buttons.is_empty()).then(|| widgets::toolbar(buttons, look).into_any_element());
+        let buttons = changes::toolbar_buttons(session_view, tokens, cx);
+        return (!buttons.is_empty()).then(|| widgets::toolbar(buttons, tokens).into_any_element());
     }
     if session_view.pane.picture.is_some() {
         let back = widgets::tool_with_words(
             "pane-back",
             Chrome::Back,
             "Back to steps",
-            look,
+            tokens,
             cx.listener(|session_view, _, _, cx| {
                 session_view.pane.back_to_steps();
                 cx.notify();
             }),
         );
-        return Some(widgets::toolbar(vec![back], look).into_any_element());
+        return Some(widgets::toolbar(vec![back], tokens).into_any_element());
     }
     // Whether there is a stop before and after in the walk, and a text to
     // search and copy: a page of the Trace view may hold none.
@@ -75,7 +75,7 @@ pub(super) fn toolbar(
                 &find.input,
                 find.search.query.to_string(),
                 holds_words.then(|| find.search.place(found.len())),
-                look,
+                tokens,
                 cx.listener(|session_view, _: &Escape, window, cx| {
                     session_view.pane.close_find(window, cx);
                 }),
@@ -91,7 +91,7 @@ pub(super) fn toolbar(
             "Copy this step",
             text,
             false,
-            look,
+            tokens,
             cx.listener(|session_view, _, _, cx| session_view.copy_step(cx)),
         ),
         widgets::tool(
@@ -100,7 +100,7 @@ pub(super) fn toolbar(
             "Previous step",
             before,
             false,
-            look,
+            tokens,
             cx.listener(|session_view, _, _, cx| session_view.step_by(false, cx)),
         ),
         widgets::tool(
@@ -109,18 +109,18 @@ pub(super) fn toolbar(
             "Next step",
             after,
             false,
-            look,
+            tokens,
             cx.listener(|session_view, _, _, cx| session_view.step_by(true, cx)),
         ),
     ];
-    Some(widgets::toolbar(controls, look).into_any_element())
+    Some(widgets::toolbar(controls, tokens).into_any_element())
 }
 
 /// The Files tab's toolbar, as the Steps tab's: the search field for the
 /// file shown, copy it, and the previous and the next file.
 fn file_toolbar(
     session_view: &SessionView,
-    look: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
     let at = session_view.pane.files.front()?;
@@ -135,7 +135,7 @@ fn file_toolbar(
             &find.input,
             find.query.clone(),
             session_view.file_place(cx),
-            look,
+            tokens,
             cx.listener(|session_view, _: &Escape, window, cx| {
                 session_view.close_file_find(window, cx);
             }),
@@ -150,7 +150,7 @@ fn file_toolbar(
             "Copy this file",
             session_view.pane_file_editor().is_some(),
             false,
-            look,
+            tokens,
             cx.listener(|session_view, _, _, cx| session_view.copy_file(cx)),
         ),
         widgets::tool(
@@ -159,7 +159,7 @@ fn file_toolbar(
             "Previous file",
             at > 0,
             false,
-            look,
+            tokens,
             cx.listener(|session_view, _, window, cx| session_view.file_by(false, window, cx)),
         ),
         widgets::tool(
@@ -168,11 +168,11 @@ fn file_toolbar(
             "Next file",
             at + 1 < count,
             false,
-            look,
+            tokens,
             cx.listener(|session_view, _, window, cx| session_view.file_by(true, window, cx)),
         ),
     ];
-    Some(widgets::toolbar(controls, look).into_any_element())
+    Some(widgets::toolbar(controls, tokens).into_any_element())
 }
 
 /// How much of the tab strip is drawn, the first of these that fits the pane
@@ -256,11 +256,11 @@ pub(super) fn tabs(
     current: Tab,
     counts: [usize; 3],
     room: f32,
-    look: &Tokens,
+    tokens: &Tokens,
     window: &Window,
     cx: &mut Context<SessionView>,
 ) -> impl IntoElement {
-    let look = *look;
+    let tokens = *tokens;
     let [steps, changes, files] = counts;
     let all: [(&'static str, &'static str, Option<usize>, Tab); 4] = [
         ("tab-steps", "Steps", Some(steps), Tab::Steps),
@@ -272,7 +272,7 @@ pub(super) fn tabs(
         .iter()
         .map(|(_, label, count, _)| {
             let width =
-                |text: &str, strong| text_width_in(text, TextRole::Ui, strong, &look, window, cx);
+                |text: &str, strong| text_width_in(text, TextRole::Ui, strong, &tokens, window, cx);
             (
                 width(label, true),
                 count.map(|count| width(&count.to_string(), false)),
@@ -298,9 +298,9 @@ pub(super) fn tabs(
             .mb(px(-1.))
             .cursor_pointer()
             .border_b_2()
-            .border_color(if active { look.accent } else { look.sunk })
-            .slot(TextRole::Ui, &look)
-            .text_color(if active { look.text } else { look.muted })
+            .border_color(if active { tokens.accent } else { tokens.sunk })
+            .slot(TextRole::Ui, &tokens)
+            .text_color(if active { tokens.text } else { tokens.muted })
             .emphasis(active)
             .on_click(cx.listener(move |session_view, _, window, cx| match which {
                 Tab::Steps => {
@@ -315,7 +315,7 @@ pub(super) fn tabs(
             .children(count.filter(|_| form.counts()).map(|count| {
                 div()
                     .flex_none()
-                    .text_color(look.hint)
+                    .text_color(tokens.hint)
                     .regular()
                     .child(count.to_string())
             }))
@@ -328,7 +328,7 @@ pub(super) fn tabs(
         .px(px(space::L))
         .pt(px(space::S))
         .border_b_1()
-        .border_color(look.line)
+        .border_color(tokens.line)
         .children(all.map(tab))
 }
 

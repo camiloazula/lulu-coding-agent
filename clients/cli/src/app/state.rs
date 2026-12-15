@@ -270,9 +270,9 @@ impl App {
     /// launch — `build_bundle` reads `config.model`, and a missing model
     /// drops the agent onto the bare-model code path (wrong `base_url`, etc.).
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub(crate) fn persist_model(&mut self, resolved: &agent::ModelRef) {
-        let resolved = resolved.clone();
-        self.persist_config("model selection", move |c| c.model = Some(resolved.clone()));
+    pub(crate) fn persist_model(&mut self, model: &agent::ModelRef) {
+        let model = model.clone();
+        self.persist_config("model selection", move |c| c.model = Some(model.clone()));
     }
 
     /// Mark a turn as actively streaming and reset the per-turn counters.

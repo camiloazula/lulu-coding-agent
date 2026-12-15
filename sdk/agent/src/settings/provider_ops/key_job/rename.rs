@@ -21,7 +21,7 @@ use crate::settings::config_writer::{ConfigWriter, FlushError};
 /// the key in a rename and would not take it back.
 pub(super) const LOST_KEY: &str = " The OS keyring lost its key: enter it again in /provider.";
 
-/// The keyring half of a rename: copy the entry of `old` under `new` and read it
+/// The keyring half of a rename: copy the entry of `old_provider` under `new_provider` and read it
 /// back. `held` (the key this session holds, bound to the address the section
 /// has, as an entry) stands in for an entry the keyring has none of.
 ///
@@ -43,12 +43,12 @@ pub(super) const LOST_KEY: &str = " The OS keyring lost its key: enter it again 
 /// rename that only changes case.
 pub(super) fn copy_entry(
     store: &dyn CredentialStore,
-    old: &ProviderName,
-    new: &ProviderName,
+    old_provider: &ProviderName,
+    new_provider: &ProviderName,
     held: Option<&SecretString>,
 ) -> KeyAnswer {
-    let old_account = provider_account(old.as_str());
-    let new_account = provider_account(new.as_str());
+    let old_account = provider_account(old_provider.as_str());
+    let new_account = provider_account(new_provider.as_str());
     // Reading changes nothing, so a store that blows up here has done no harm.
     let read = crate::panics::catch(|| store.get(&old_account));
     let key = match read {
@@ -56,13 +56,19 @@ pub(super) fn copy_entry(
         Ok(Ok(None)) => held.map(copy),
         Ok(Err(error)) => {
             return KeyAnswer::Refused(format!(
-                "Could not read the key of {old} from the OS keyring: {error}. \
+                "Could not read the key of {old_provider} from the OS keyring: {error}. \
                  It was not renamed."
             ));
         }
-        Err(_) => return KeyAnswer::Refused(unexpected_words(old)),
+        Err(_) => return KeyAnswer::Refused(unexpected_words(old_provider)),
     };
-    if let Some(words) = occupied(store, old, new, &new_account, key.as_ref()) {
+    if let Some(words) = occupied(
+        store,
+        old_provider,
+        new_provider,
+        &new_account,
+        key.as_ref(),
+    ) {
         return KeyAnswer::Refused(words);
     }
     // No key to copy: the config alone is renamed.
@@ -72,7 +78,7 @@ pub(super) fn copy_entry(
     // A store that blows up after it took the write may hold the copy: it is
     // taken out again before the answer, as a copy that does not read back is.
     if let Ok(answer) =
-        crate::panics::catch(|| write_copy(store, old, &old_account, &new_account, &key))
+        crate::panics::catch(|| write_copy(store, old_provider, &old_account, &new_account, &key))
     {
         return answer;
     }
@@ -81,19 +87,19 @@ pub(super) fn copy_entry(
     })
     .unwrap_or(true);
     KeyAnswer::Refused(format!(
-        "{COPY_FAILED} {old} was not renamed.{}",
+        "{COPY_FAILED} {old_provider} was not renamed.{}",
         if lost { LOST_KEY } else { "" }
     ))
 }
 
-/// Why the rename of `old` to `new` cannot go on, when the account of `new`
+/// Why the rename of `old_provider` to `new_provider` cannot go on, when the account of `new_provider`
 /// holds an entry that is not `key` (the key being copied; none when there is
 /// nothing to copy, and then any entry is another's), or cannot be looked at.
 /// A refusal changes nothing: the entry is left as it is.
 fn occupied(
     store: &dyn CredentialStore,
-    old: &ProviderName,
-    new: &ProviderName,
+    old_provider: &ProviderName,
+    new_provider: &ProviderName,
     new_account: &str,
     key: Option<&SecretString>,
 ) -> Option<String> {
@@ -105,16 +111,16 @@ fn occupied(
             None
         }
         Ok(Ok(Some(_))) => Some(format!(
-            "The OS keyring already holds a key under {new} that is not this provider's. \
-             {old} was not renamed; remove that entry first (lulu keys forget \"{new}\")."
+            "The OS keyring already holds a key under {new_provider} that is not this provider's. \
+             {old_provider} was not renamed; remove that entry first (lulu keys forget \"{new_provider}\")."
         )),
         Ok(Err(error)) => Some(format!(
-            "Could not check the OS keyring for a key under {new}: {error}. \
-             {old} was not renamed."
+            "Could not check the OS keyring for a key under {new_provider}: {error}. \
+             {old_provider} was not renamed."
         )),
         Err(_) => Some(format!(
-            "The OS keyring failed unexpectedly while checking for a key under {new}. \
-             {old} was not renamed."
+            "The OS keyring failed unexpectedly while checking for a key under {new_provider}. \
+             {old_provider} was not renamed."
         )),
     }
 }
@@ -122,16 +128,16 @@ fn occupied(
 const COPY_FAILED: &str =
     "The OS keyring failed unexpectedly while copying its key under the new name.";
 
-fn unexpected_words(old: &ProviderName) -> String {
+fn unexpected_words(old_provider: &ProviderName) -> String {
     format!(
-        "The OS keyring failed unexpectedly while reading the key of {old}. It was not renamed."
+        "The OS keyring failed unexpectedly while reading the key of {old_provider}. It was not renamed."
     )
 }
 
 /// Write `key` under `new_account` and read it back.
 fn write_copy(
     store: &dyn CredentialStore,
-    old: &ProviderName,
+    old_provider: &ProviderName,
     old_account: &str,
     new_account: &str,
     key: &SecretString,
@@ -141,13 +147,13 @@ fn write_copy(
     // would delete the key's only copy.
     if store.set(new_account, key).is_err() {
         return KeyAnswer::Refused(format!(
-            "Could not copy its key to the OS keyring under the new name. {old} was not renamed."
+            "Could not copy its key to the OS keyring under the new name. {old_provider} was not renamed."
         ));
     }
     if !holds(store, new_account, key) {
         let lost = discard_bad_copy(store, new_account, old_account, key) == Dropped::KeyLost;
         return KeyAnswer::Refused(format!(
-            "Could not copy its key to the OS keyring under the new name. {old} was not \
+            "Could not copy its key to the OS keyring under the new name. {old_provider} was not \
              renamed.{}",
             if lost { LOST_KEY } else { "" }
         ));
@@ -155,19 +161,19 @@ fn write_copy(
     KeyAnswer::Copied(Some(copy(key)))
 }
 
-/// The keyring answered the copy of a rename of `old` to `new`: write the
+/// The keyring answered the copy of a rename of `old_provider` to `new_provider`: write the
 /// config, or say why not. With a key copied, the next step (the old entry
 /// going, or the new one when the write failed) is a job of its own.
 pub(super) fn after_copy(
-    old: ProviderName,
-    new: ProviderName,
+    old_provider: ProviderName,
+    new_provider: ProviderName,
     answer: Result<KeyAnswer, crate::credentials::CredentialError>,
     cfg: &mut Arc<Config>,
     global_cfg: &mut Arc<Config>,
     writer: &ConfigWriter,
 ) -> Finished {
     let refused = |words: String| Finished {
-        settled: KeyJobEnd::new(old.clone(), false, false),
+        settled: KeyJobEnd::new(old_provider.clone(), false, false),
         next: Next::Refused(words),
     };
     let moved = match answer {
@@ -175,66 +181,71 @@ pub(super) fn after_copy(
         Ok(KeyAnswer::Refused(words)) => return refused(words),
         Ok(_) => {
             return refused(format!(
-                "Could not copy its key to the OS keyring under the new name. {old} was not \
+                "Could not copy its key to the OS keyring under the new name. {old_provider} was not \
                  renamed."
             ));
         }
         Err(error) => {
             return refused(format!(
-                "Could not copy its key to the OS keyring under the new name: {error}. {old} was \
+                "Could not copy its key to the OS keyring under the new name: {error}. {old_provider} was \
                  not renamed."
             ));
         }
     };
     // What the copy was made for must still be true when the config is written:
     // the old provider is there and the new name free (`commit_rename` checks).
-    match (commit_rename(&old, &new, cfg, global_cfg, writer), moved) {
+    match (
+        commit_rename(&old_provider, &new_provider, cfg, global_cfg, writer),
+        moved,
+    ) {
         // The write may still land: neither entry is touched.
-        (Err(error @ FlushError::TimedOut(_)), _) => refused(timed_out_words(&old, &error)),
+        (Err(error @ FlushError::TimedOut(_)), _) => {
+            refused(timed_out_words(&old_provider, &error))
+        }
         // The file still has the old provider: the new entry goes.
         (Err(error), Some(key)) => {
-            let done = failed_words(&old, &error);
+            let done = failed_words(&old_provider, &error);
             Finished {
-                settled: KeyJobEnd::new(old.clone(), false, false),
+                settled: KeyJobEnd::new(old_provider.clone(), false, false),
                 next: Next::Step(KeyJob {
-                    provider: old.clone(),
+                    provider: old_provider.clone(),
                     op: KeyringAction::Drop {
-                        drop: provider_account(new.as_str()),
-                        keep: provider_account(old.as_str()),
+                        drop: provider_account(new_provider.as_str()),
+                        keep: provider_account(old_provider.as_str()),
                         key,
                     },
                     then: Then::Undo(done.clone(), format!("{done}{LOST_KEY}")),
                 }),
             }
         }
-        (Err(error), None) => refused(failed_words(&old, &error)),
+        (Err(error), None) => refused(failed_words(&old_provider, &error)),
         // The file has the new name: the old entry goes last. The form follows
         // the name now and says `saving…` until that ends.
         (Ok(()), Some(key)) => Finished {
             settled: KeyJobEnd {
-                renamed_to: Some(new.clone()),
+                renamed_to: Some(new_provider.clone()),
                 step_left: true,
-                ..KeyJobEnd::new(old.clone(), false, false)
+                ..KeyJobEnd::new(old_provider.clone(), false, false)
             },
             next: Next::Step(KeyJob {
-                provider: new.clone(),
+                provider: new_provider.clone(),
                 op: KeyringAction::Drop {
-                    drop: provider_account(old.as_str()),
-                    keep: provider_account(new.as_str()),
+                    drop: provider_account(old_provider.as_str()),
+                    keep: provider_account(new_provider.as_str()),
                     key,
                 },
-                then: Then::Renamed { from: old },
+                then: Then::Renamed { from: old_provider },
             }),
         },
         (Ok(()), None) => Finished {
             settled: KeyJobEnd {
-                renamed_to: Some(new.clone()),
-                ..KeyJobEnd::new(old.clone(), false, false)
+                renamed_to: Some(new_provider.clone()),
+                ..KeyJobEnd::new(old_provider.clone(), false, false)
             },
             next: Next::Renamed {
-                message: renamed_words(&old, &new),
-                from: old,
-                to: new,
+                message: renamed_words(&old_provider, &new_provider),
+                from: old_provider,
+                to: new_provider,
             },
         },
     }
@@ -242,11 +253,11 @@ pub(super) fn after_copy(
 
 /// The old entry's removal ended as `answer` says: the rename is done.
 pub(super) fn after_cleanup(
-    from: ProviderName,
-    to: ProviderName,
+    from_provider: ProviderName,
+    to_provider: ProviderName,
     answer: &Result<KeyAnswer, crate::credentials::CredentialError>,
 ) -> Finished {
-    let mut message = renamed_words(&from, &to);
+    let mut message = renamed_words(&from_provider, &to_provider);
     match answer {
         Ok(KeyAnswer::Dropped(Dropped::Done)) => {}
         Ok(KeyAnswer::Dropped(Dropped::KeyLost)) => message.push_str(LOST_KEY),
@@ -254,48 +265,54 @@ pub(super) fn after_cleanup(
     }
     Finished {
         settled: KeyJobEnd {
-            renamed_to: Some(to.clone()),
-            ..KeyJobEnd::new(from.clone(), false, false)
+            renamed_to: Some(to_provider.clone()),
+            ..KeyJobEnd::new(from_provider.clone(), false, false)
         },
-        next: Next::Renamed { from, to, message },
+        next: Next::Renamed {
+            from: from_provider,
+            to: to_provider,
+            message,
+        },
     }
 }
 
-pub(crate) fn renamed_words(old: &ProviderName, new: &ProviderName) -> String {
-    format!("Renamed provider {old} to {new}.")
+pub(crate) fn renamed_words(old_provider: &ProviderName, new_provider: &ProviderName) -> String {
+    format!("Renamed provider {old_provider} to {new_provider}.")
 }
 
 /// A save that did not finish: it may still land.
-pub(crate) fn timed_out_words(old: &ProviderName, error: &FlushError) -> String {
+pub(crate) fn timed_out_words(old_provider: &ProviderName, error: &FlushError) -> String {
     format!(
-        "The save of the rename of {old} did not finish ({error}). It may or may not have been \
+        "The save of the rename of {old_provider} did not finish ({error}). It may or may not have been \
          renamed; if its key is missing, enter it again in /provider."
     )
 }
 
 /// A save that failed: the file still has the old provider.
-pub(crate) fn failed_words(old: &ProviderName, error: &FlushError) -> String {
-    format!("Could not save the rename of {old}: {error}. It was not renamed.")
+pub(crate) fn failed_words(old_provider: &ProviderName, error: &FlushError) -> String {
+    format!("Could not save the rename of {old_provider}: {error}. It was not renamed.")
 }
 
-/// Rename `old` to `new` in the runtime and global configs (the model in use,
+/// Rename `old_provider` to `new_provider` in the runtime and global configs (the model in use,
 /// the saved effort and thinking go with it) and write the file. The one write
 /// a rename waits for: the configs only change when the file did. The error is
 /// the writer's.
 pub(crate) fn commit_rename(
-    old: &ProviderName,
-    new: &ProviderName,
+    old_provider: &ProviderName,
+    new_provider: &ProviderName,
     cfg: &mut Arc<Config>,
     global_cfg: &mut Arc<Config>,
     writer: &ConfigWriter,
 ) -> Result<(), FlushError> {
-    // A document that no longer has `old`, or already has `new`, is not renamed:
+    // A document that no longer has `old_provider`, or already has `new_provider`, is not renamed:
     // saving it as if it were would leave the file with neither name.
     let mut new_cfg = (**cfg).clone();
     let mut new_global = (**global_cfg).clone();
-    if !new_cfg.rename_provider(old, new) || !new_global.rename_provider(old, new) {
+    if !new_cfg.rename_provider(old_provider, new_provider)
+        || !new_global.rename_provider(old_provider, new_provider)
+    {
         return Err(FlushError::Failed(format!(
-            "{old} or {new} changed meanwhile"
+            "{old_provider} or {new_provider} changed meanwhile"
         )));
     }
     writer.save_removing(new_global.clone(), Removal::NONE);

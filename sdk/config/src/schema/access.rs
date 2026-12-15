@@ -33,14 +33,14 @@ impl Config {
         self.set_capability_config_str(EFFORT_SECTION, provider.as_str(), level);
     }
 
-    /// Move the saved default reasoning effort of `old` to `new`.
-    pub fn move_effort(&mut self, old: &ProviderName, new: &ProviderName) {
+    /// Move the saved default reasoning effort of `old_provider` to `new_provider`.
+    pub fn move_effort(&mut self, old_provider: &ProviderName, new_provider: &ProviderName) {
         if let Some(effort) = self
-            .capability_config_value(EFFORT_SECTION, old.as_str())
+            .capability_config_value(EFFORT_SECTION, old_provider.as_str())
             .cloned()
         {
-            self.set_capability_config_value(EFFORT_SECTION, new.as_str(), effort);
-            self.clear_effort(old);
+            self.set_capability_config_value(EFFORT_SECTION, new_provider.as_str(), effort);
+            self.clear_effort(old_provider);
         }
     }
 
@@ -58,14 +58,14 @@ impl Config {
         self.set_capability_config_str(THINKING_SECTION, provider.as_str(), state);
     }
 
-    /// Move the saved thinking default of `old` to `new`.
-    pub fn move_thinking(&mut self, old: &ProviderName, new: &ProviderName) {
+    /// Move the saved thinking default of `old_provider` to `new_provider`.
+    pub fn move_thinking(&mut self, old_provider: &ProviderName, new_provider: &ProviderName) {
         if let Some(state) = self
-            .capability_config_value(THINKING_SECTION, old.as_str())
+            .capability_config_value(THINKING_SECTION, old_provider.as_str())
             .cloned()
         {
-            self.set_capability_config_value(THINKING_SECTION, new.as_str(), state);
-            self.clear_thinking(old);
+            self.set_capability_config_value(THINKING_SECTION, new_provider.as_str(), state);
+            self.clear_thinking(old_provider);
         }
     }
 

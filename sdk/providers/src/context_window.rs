@@ -49,9 +49,9 @@ fn normalized_endpoint(endpoint: &str) -> String {
     endpoint.trim_end_matches('/').to_string()
 }
 
-fn key(provider: BackendProtocol, endpoint: &str, model_id: &str) -> CacheKey {
+fn key(protocol: BackendProtocol, endpoint: &str, model_id: &str) -> CacheKey {
     (
-        provider,
+        protocol,
         normalized_endpoint(endpoint),
         model_id.to_string(),
     )
@@ -62,7 +62,7 @@ fn key(provider: BackendProtocol, endpoint: &str, model_id: &str) -> CacheKey {
 /// source replaces the older one (a server restarted with another window is
 /// learned again). The new limits go first in the merge for that reason.
 pub(crate) fn remember_limits(
-    provider: BackendProtocol,
+    protocol: BackendProtocol,
     endpoint: &str,
     model_id: &str,
     limits: ModelLimits,
@@ -72,7 +72,7 @@ pub(crate) fn remember_limits(
     }
     if let Ok(mut guard) = cache().write() {
         let entry = guard
-            .entry(key(provider, endpoint, model_id))
+            .entry(key(protocol, endpoint, model_id))
             .or_insert(ModelLimits::UNKNOWN);
         *entry = limits.merged(*entry);
     }
@@ -92,7 +92,7 @@ fn listed() -> &'static RwLock<HashMap<CacheKey, usize>> {
 /// holds the listed number as the engine's own: a window measured since (an
 /// overflow that named another number) is kept.
 pub(crate) fn relabel_listed_windows(
-    provider: BackendProtocol,
+    protocol: BackendProtocol,
     endpoint: &str,
     source: LimitSource,
 ) {
@@ -104,7 +104,7 @@ pub(crate) fn relabel_listed_windows(
         return;
     };
     for (listed_key, tokens) in listed.iter() {
-        if listed_key.0 != provider || listed_key.1 != endpoint {
+        if listed_key.0 != protocol || listed_key.1 != endpoint {
             continue;
         }
         if let Some(entry) = cache.get_mut(listed_key) {
@@ -119,7 +119,7 @@ pub(crate) fn relabel_listed_windows(
 /// server's own window (`LimitSource::Engine`); telling a training maximum
 /// apart is the engine adapters' job (`docs/design/engines.md`).
 pub(crate) fn remember_context_window(
-    provider: BackendProtocol,
+    protocol: BackendProtocol,
     endpoint: &str,
     model_id: &str,
     window: usize,
@@ -128,7 +128,7 @@ pub(crate) fn remember_context_window(
         return;
     }
     remember_limits(
-        provider,
+        protocol,
         endpoint,
         model_id,
         ModelLimits::with_window(window, LimitSource::Engine),
@@ -140,20 +140,20 @@ pub(crate) fn remember_context_window(
 /// labelled advertised (`engine::listed_source`); before that, each is kept
 /// aside to be relabelled when it is ([`relabel_listed_windows`]).
 pub(crate) fn remember_model_infos(
-    provider: BackendProtocol,
+    protocol: BackendProtocol,
     endpoint: &str,
     infos: &[ListedModel],
 ) {
     for info in infos {
         if let Some(window) = info.context_window {
-            let source = crate::engine::listed_source(provider, endpoint, window.source);
+            let source = crate::engine::listed_source(protocol, endpoint, window.source);
             if source == LimitSource::Engine {
                 if let Ok(mut listed) = listed().write() {
-                    listed.insert(key(provider, endpoint, &info.id), window.tokens);
+                    listed.insert(key(protocol, endpoint, &info.id), window.tokens);
                 }
             }
             remember_limits(
-                provider,
+                protocol,
                 endpoint,
                 &info.id,
                 ModelLimits {
@@ -167,23 +167,23 @@ pub(crate) fn remember_model_infos(
 
 /// Everything learned about a model's limits, if anything.
 pub(crate) fn cached_limits(
-    provider: BackendProtocol,
+    protocol: BackendProtocol,
     endpoint: &str,
     model_id: &str,
 ) -> Option<ModelLimits> {
     cache()
         .read()
         .ok()
-        .and_then(|guard| guard.get(&key(provider, endpoint, model_id)).copied())
+        .and_then(|guard| guard.get(&key(protocol, endpoint, model_id)).copied())
 }
 
 /// The window learned for a model, if any.
 pub(crate) fn cached_context_window(
-    provider: BackendProtocol,
+    protocol: BackendProtocol,
     endpoint: &str,
     model_id: &str,
 ) -> Option<usize> {
-    cached_limits(provider, endpoint, model_id)
+    cached_limits(protocol, endpoint, model_id)
         .and_then(|limits| limits.window)
         .map(|window| window.tokens)
 }
@@ -194,7 +194,7 @@ pub(crate) fn cached_context_window(
 /// for any other endpoint). A configured
 /// value has to be plausible, as a discovered one always has.
 pub(crate) fn resolve_limits(
-    provider: BackendProtocol,
+    protocol: BackendProtocol,
     endpoint: &str,
     model_id: &str,
     settings: &model::ModelSettings,
@@ -220,10 +220,10 @@ pub(crate) fn resolve_limits(
             .map(|tokens| Limit::new(tokens, LimitSource::Configured)),
         training_max: None,
     };
-    let discovered = cached_limits(provider, endpoint, model_id).unwrap_or(ModelLimits::UNKNOWN);
+    let discovered = cached_limits(protocol, endpoint, model_id).unwrap_or(ModelLimits::UNKNOWN);
     with_memory_limit(
         configured.merged(discovered).merged(cloud),
-        memory_limit(provider, endpoint, model_id),
+        memory_limit(protocol, endpoint, model_id),
     )
 }
 
@@ -240,13 +240,13 @@ fn memory() -> &'static RwLock<HashMap<CacheKey, usize>> {
 /// Learn (`Some`) or forget (`None`) a model's input limit from a refusal
 /// for memory.
 pub(crate) fn remember_memory_limit(
-    provider: BackendProtocol,
+    protocol: BackendProtocol,
     endpoint: &str,
     model_id: &str,
     tokens: Option<usize>,
 ) {
     if let Ok(mut guard) = memory().write() {
-        let key = key(provider, endpoint, model_id);
+        let key = key(protocol, endpoint, model_id);
         match tokens.filter(|tokens| *tokens > 0) {
             Some(tokens) => {
                 guard.insert(key, tokens);
@@ -258,11 +258,11 @@ pub(crate) fn remember_memory_limit(
     }
 }
 
-fn memory_limit(provider: BackendProtocol, endpoint: &str, model_id: &str) -> Option<usize> {
+fn memory_limit(protocol: BackendProtocol, endpoint: &str, model_id: &str) -> Option<usize> {
     memory()
         .read()
         .ok()
-        .and_then(|guard| guard.get(&key(provider, endpoint, model_id)).copied())
+        .and_then(|guard| guard.get(&key(protocol, endpoint, model_id)).copied())
 }
 
 /// `limits` with a learned memory limit as its input limit, where that is

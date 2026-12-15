@@ -221,8 +221,8 @@ pub(crate) struct GlobalConfig {
 }
 
 impl GlobalConfig {
-    pub(crate) const fn new(config: Arc<Config>, file: std::path::PathBuf) -> Self {
-        Self { config, file }
+    pub(crate) const fn new(cfg: Arc<Config>, file: std::path::PathBuf) -> Self {
+        Self { config: cfg, file }
     }
 }
 
@@ -232,7 +232,7 @@ impl AcpState {
         op_tx: mpsc::Sender<AgentOp>,
         event_rx: mpsc::Receiver<AgentEvent>,
         model: Option<ModelRef>,
-        config: Arc<Config>,
+        cfg: Arc<Config>,
         global_config: GlobalConfig,
         memory: Arc<dyn agent::capabilities_core::SessionMemory>,
         registry: Arc<agent::Registry>,
@@ -269,7 +269,7 @@ impl AcpState {
                 workspace_dirs: StdMutex::new(Vec::new()),
                 memory,
                 registry,
-                config: StdMutex::new((*config).clone()),
+                config: StdMutex::new((*cfg).clone()),
                 global_config: StdMutex::new((*global_config.config).clone()),
                 config_file: global_config.file,
                 cancel_signal: tokio::sync::Notify::new(),

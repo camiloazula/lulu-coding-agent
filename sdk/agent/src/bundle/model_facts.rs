@@ -34,7 +34,7 @@ impl EngineFound {
         }
     }
 
-    /// The same, as seen over `protocol` for `reference`: a thinking switch
+    /// The same, as seen over `protocol` for `model`: a thinking switch
     /// only where the engine's adapter writes the off instruction on that
     /// API, and for the clouds whose control is per model, the control the
     /// endpoint's model list published for that model.
@@ -42,16 +42,16 @@ impl EngineFound {
     pub fn profile_for(
         self,
         protocol: BackendProtocol,
-        reference: &ModelRef,
+        model: &ModelRef,
         cfg: &Config,
     ) -> model::EngineProfile {
         self.engine()
             .map_or(model::EngineProfile::UNKNOWN, |engine| {
                 providers::engine::profile_for(
                     protocol,
-                    &providers::resolver::resolved_base_url(&reference.provider, cfg),
+                    &providers::resolver::resolved_base_url(&model.provider, cfg),
                     engine,
-                    &reference.id,
+                    &model.id,
                 )
             })
     }
@@ -91,12 +91,12 @@ impl ModelFacts {
             .filter(|_| raisable)
     }
 
-    /// The facts for `reference` under `cfg`.
+    /// The facts for `model` under `cfg`.
     #[must_use]
-    pub fn for_model(reference: &ModelRef, cfg: &Config) -> Self {
-        let engine = Self::engine_of(reference, cfg);
-        let limits = providers::model_limits(reference, cfg);
-        let plan = WindowPlan::compute(&limits, &Self::profile_of(reference, cfg));
+    pub fn for_model(model: &ModelRef, cfg: &Config) -> Self {
+        let engine = Self::engine_of(model, cfg);
+        let limits = providers::model_limits(model, cfg);
+        let plan = WindowPlan::compute(&limits, &Self::profile_of(model, cfg));
         let input_budget = plan.is_bounded().then_some(plan.usable_input);
         let knob = Self::knob_for(engine, &limits);
         Self {
@@ -108,7 +108,7 @@ impl ModelFacts {
         }
     }
 
-    /// The profile of the engine behind `reference`, as the model the agent
+    /// The profile of the engine behind `model`, as the model the agent
     /// runs reports it (`Model::engine_profile`): the engine as seen over the
     /// API the provider speaks, `UNKNOWN` while the engine is not known. The
     /// one place the gauge, the plan and the thinking switch read the profile
@@ -117,20 +117,20 @@ impl ModelFacts {
     /// model reads the endpoint cache, and building it settles in that cache
     /// what config names (`providers::resolver::resolve_model`).
     #[must_use]
-    pub fn profile_of(reference: &ModelRef, cfg: &Config) -> model::EngineProfile {
-        cfg.protocol_of(&reference.provider)
+    pub fn profile_of(model: &ModelRef, cfg: &Config) -> model::EngineProfile {
+        cfg.protocol_of(&model.provider)
             .map_or(model::EngineProfile::UNKNOWN, |protocol| {
-                Self::engine_of(reference, cfg).profile_for(protocol, reference, cfg)
+                Self::engine_of(model, cfg).profile_for(protocol, model, cfg)
             })
     }
 
-    /// Whether the engine behind `reference` has an independent thinking
+    /// Whether the engine behind `model` has an independent thinking
     /// switch its profile records (an off switch beside the effort), so that
     /// thinking can be turned on and off apart from the effort level. Unknown
     /// is not a switch.
     #[must_use]
-    pub fn has_thinking_switch(reference: &ModelRef, cfg: &Config) -> bool {
-        Self::profile_of(reference, cfg).thinking.has_off_switch()
+    pub fn has_thinking_switch(model: &ModelRef, cfg: &Config) -> bool {
+        Self::profile_of(model, cfg).thinking.has_off_switch()
     }
 
     /// The plan a frontend's context gauge draws against a `window` the agent
@@ -140,8 +140,8 @@ impl ModelFacts {
     /// thresholds are where the agent acts. `window` 0 is unknown. One copy
     /// for the TUI's gauge and the app's meter.
     #[must_use]
-    pub fn gauge_plan(reference: Option<&ModelRef>, cfg: &Config, window: usize) -> WindowPlan {
-        let mut limits = reference.map_or(ModelLimits::UNKNOWN, |model| {
+    pub fn gauge_plan(model: Option<&ModelRef>, cfg: &Config, window: usize) -> WindowPlan {
+        let mut limits = model.map_or(ModelLimits::UNKNOWN, |model| {
             providers::model_limits(model, cfg)
         });
         limits.window = (window > 0).then(|| {
@@ -150,16 +150,16 @@ impl ModelFacts {
                 .map_or(LimitSource::Engine, |limit| limit.source);
             model::Limit::new(window, source)
         });
-        let profile = reference.map_or(model::EngineProfile::UNKNOWN, |model| {
+        let profile = model.map_or(model::EngineProfile::UNKNOWN, |model| {
             Self::profile_of(model, cfg)
         });
         WindowPlan::compute(&limits, &profile)
     }
 
-    /// How the engine behind `reference`'s endpoint is known.
+    /// How the engine behind `model`'s endpoint is known.
     #[must_use]
-    pub fn engine_of(reference: &ModelRef, cfg: &Config) -> EngineFound {
-        let provider = &reference.provider;
+    pub fn engine_of(model: &ModelRef, cfg: &Config) -> EngineFound {
+        let provider = &model.provider;
         if let Some(engine) = cfg.provider_engine(provider).named() {
             EngineFound::Configured(engine)
         } else if let Some(protocol) = cfg.protocol_of(provider) {

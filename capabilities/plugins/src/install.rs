@@ -757,7 +757,7 @@ fn remove_data(data_root: &Path, name: &str) -> Result<bool, String> {
     })
 }
 
-/// Write `changes` into the user-global config `global` (and `save` it) when they would change
+/// Write `changes` into the user-global config `global_cfg` (and `save` it) when they would change
 /// it (a plugin that was never switched off or pinned leaves the file alone).
 ///
 /// # Errors
@@ -765,11 +765,11 @@ fn remove_data(data_root: &Path, name: &str) -> Result<bool, String> {
 /// The config cannot be saved.
 pub fn apply_removal_changes(
     changes: &[Change],
-    global: &mut Config,
+    global_cfg: &mut Config,
     save: impl FnOnce(&Config) -> Result<(), String>,
 ) -> Result<(), String> {
-    let off: HashSet<String> = global.plugins_off();
-    let pins = global.plugins_trusted_pins();
+    let off: HashSet<String> = global_cfg.plugins_off();
+    let pins = global_cfg.plugins_trusted_pins();
     let needed = changes.iter().any(|change| match change {
         Change::On { key } => off.contains(key),
         Change::Unpin { key } => pins.contains_key(key),
@@ -779,9 +779,9 @@ pub fn apply_removal_changes(
         return Ok(());
     }
     for change in changes {
-        change.apply(global);
+        change.apply(global_cfg);
     }
-    save(global)
+    save(global_cfg)
 }
 
 /// The plugins found, one block each: what `/status` says of the plugin,

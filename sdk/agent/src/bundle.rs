@@ -678,7 +678,7 @@ impl AgentBundle {
     /// resource, the same refusal [`build_bundle`] makes.
     pub fn new(
         runner: Arc<Runner<CapabilityContext, String>>,
-        config: Arc<Config>,
+        cfg: Arc<Config>,
         model: Option<ModelRef>,
         registry: Option<Arc<Registry>>,
         workspace_dirs: Vec<std::path::PathBuf>,
@@ -692,7 +692,7 @@ impl AgentBundle {
 
         Ok(Self {
             runner,
-            config,
+            config: cfg,
             model,
             registry: registry.unwrap_or_default(),
             storage: None,

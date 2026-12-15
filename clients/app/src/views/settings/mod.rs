@@ -121,12 +121,12 @@ impl SettingsBackend {
     }
 
     /// Hand the session in front the config that was just saved.
-    fn config_saved(&self, config: &agent::Config, cx: &mut App) {
-        crate::settings::Editor::remember(config, cx);
+    fn config_saved(&self, cfg: &agent::Config, cx: &mut App) {
+        crate::settings::Editor::remember(cfg, cx);
         if let Some(workspace) = &self.workspace {
-            let config = config.clone();
+            let cfg = cfg.clone();
             let _ = workspace.update(cx, |session_view, cx| {
-                session_view.facts.set_config(config);
+                session_view.facts.set_config(cfg);
                 cx.notify();
             });
         }

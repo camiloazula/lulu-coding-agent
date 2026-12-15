@@ -111,18 +111,18 @@ enum CheckStage {
     Overflow,
 }
 
-/// Check the server at `base_url` for `model`, speaking `provider`'s
+/// Check the server at `base_url` for `model`, speaking `protocol`'s
 /// protocol. `choice` is the provider section's `engine`; `official_cloud`
 /// says the endpoint is the vendor's own.
 pub async fn check_engine(
-    provider: BackendProtocol,
+    protocol: BackendProtocol,
     base_url: &str,
     api_key: impl Into<Option<&SecretString>>,
     model: &str,
     choice: EngineChoice,
     official_cloud: bool,
 ) -> EngineReport {
-    let server = Server::new(provider, base_url, api_key.into()).recording();
+    let server = Server::new(protocol, base_url, api_key.into()).recording();
     let local = may_probe(base_url);
     let mut recorded = Vec::new();
     let mut taken = 0;
@@ -132,7 +132,7 @@ pub async fn check_engine(
         (engine, EngineFound::Configured)
     } else if official_cloud {
         let _ = server.get("v1/models", &[]).await;
-        let engine = match provider {
+        let engine = match protocol {
             BackendProtocol::Anthropic => Engine::Anthropic,
             BackendProtocol::OpenAi => Engine::OpenAi,
         };
@@ -142,17 +142,17 @@ pub async fn check_engine(
         (engine, EngineFound::Detected)
     };
     if how == EngineFound::Detected {
-        remember_detected(provider, base_url, engine);
+        remember_detected(protocol, base_url, engine);
     } else {
-        remember_engine(provider, base_url, engine);
+        remember_engine(protocol, base_url, engine);
     }
-    let names = Names::new(engine, provider);
+    let names = Names::new(engine, protocol);
     let version = version(engine, &server, local).await;
     let adapter_limits = adapter::limits(engine, &server, model, local).await;
     names.take(&server, &mut taken, CheckStage::Read, &mut recorded);
     let limits = adapter_limits.or_else(|| listed_limits(&recorded, model));
 
-    let count = match adapter::count_endpoint(engine, provider) {
+    let count = match adapter::count_endpoint(engine, protocol) {
         None => CountCheck::NoEndpoint,
         Some(endpoint) => {
             let answer = server
@@ -180,7 +180,7 @@ pub async fn check_engine(
     let window = limits.and_then(|limits| limits.window);
     let forwards = gateway::lists_advertised_windows(engine);
     let overflow = match overflow_target(local, forwards, window) {
-        Ok(window) => overflow(&server, provider, model, window).await,
+        Ok(window) => overflow(&server, protocol, model, window).await,
         Err(reason) => OverflowCheck::Skipped(reason),
     };
     names.take(&server, &mut taken, CheckStage::Overflow, &mut recorded);
@@ -262,14 +262,14 @@ fn overflow_target(
 /// template's own) asking for one token back, and read the answer.
 async fn overflow(
     server: &Server<'_>,
-    provider: BackendProtocol,
+    protocol: BackendProtocol,
     model: &str,
     window: usize,
 ) -> OverflowCheck {
     let words = window.saturating_add(1);
     let prompt = "a ".repeat(words);
     let messages = json!([{ "role": "user", "content": prompt }]);
-    let (path, body) = match provider {
+    let (path, body) = match protocol {
         BackendProtocol::Anthropic => (
             "v1/messages",
             json!({ "model": model, "max_tokens": 1, "messages": messages }),
@@ -317,9 +317,9 @@ struct Names {
 }
 
 impl Names {
-    fn new(engine: Engine, provider: BackendProtocol) -> Self {
+    fn new(engine: Engine, protocol: BackendProtocol) -> Self {
         let anthropic_native = matches!(engine, Engine::Omlx | Engine::Anthropic);
-        let answers = if provider == BackendProtocol::Anthropic && !anthropic_native {
+        let answers = if protocol == BackendProtocol::Anthropic && !anthropic_native {
             "-anthropic"
         } else {
             ""

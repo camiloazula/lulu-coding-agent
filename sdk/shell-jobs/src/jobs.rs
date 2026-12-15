@@ -358,13 +358,13 @@ impl ShellProcess {
     }
 
     /// Show the output to a call that did not start the run (`wait`): what the
-    /// streams wrote from `from` on is given to `sink` at once, and what they
+    /// streams wrote from `from_cursor` on is given to `sink` at once, and what they
     /// write after that as it comes, until [`Self::detach`] or the end of the
     /// run. A run that is over gives what is left and finishes `sink`. A sink
     /// already attached is finished first.
-    pub fn attach(&self, mut sink: Box<dyn Sink>, mut from: Cursor) {
+    pub fn attach(&self, mut sink: Box<dyn Sink>, mut from_cursor: Cursor) {
         let mut slot = self.0.shared.sink.lock().recover_poisoned();
-        let seen = self.output_since(&mut from);
+        let seen = self.output_since(&mut from_cursor);
         if !seen.stdout.is_empty() {
             sink.bytes(Stream::Out, &seen.stdout);
         }

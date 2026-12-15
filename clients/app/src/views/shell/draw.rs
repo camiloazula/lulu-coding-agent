@@ -156,7 +156,7 @@ fn tree(
 fn centre(
     shell: &Shell,
     parts: Centre,
-    look: &Tokens,
+    tokens: &Tokens,
     window: &Window,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
@@ -189,7 +189,7 @@ fn centre(
                     Some(front) => front
                         .cached(StyleRefinement::default().size_full())
                         .into_any_element(),
-                    None => nothing_open(look).into_any_element(),
+                    None => nothing_open(tokens).into_any_element(),
                 })
                 // Over the session, the critter on the running line: its
                 // own view, painted into the slot the session lays out
@@ -201,7 +201,7 @@ fn centre(
 }
 
 /// What the window says when every workspace has been closed.
-fn nothing_open(look: &Tokens) -> impl IntoElement {
+fn nothing_open(tokens: &Tokens) -> impl IntoElement {
     gpui_kit::component::v_flex()
         .id("no-workspace")
         .test_support()
@@ -209,12 +209,12 @@ fn nothing_open(look: &Tokens) -> impl IntoElement {
         .items_center()
         .justify_center()
         .gap(gpui_kit::px(8.))
-        .slot(TextRole::Ui, look)
-        .text_color(look.muted)
+        .slot(TextRole::Ui, tokens)
+        .text_color(tokens.muted)
         .child("No project is open")
         .child({
             use gpui_kit::StatefulInteractiveElement as _;
-            let (raised, text) = (look.raised, look.text);
+            let (raised, text) = (tokens.raised, tokens.text);
             gpui_kit::component::h_flex()
                 .id("no-workspace-open")
                 .test_support()
@@ -225,11 +225,11 @@ fn nothing_open(look: &Tokens) -> impl IntoElement {
                 .px(gpui_kit::px(12.))
                 .rounded(gpui_kit::px(6.))
                 .border_1()
-                .border_color(look.line)
-                .bg(look.surface)
+                .border_color(tokens.line)
+                .bg(tokens.surface)
                 .cursor_pointer()
                 .hover(move |button| button.bg(raised))
-                .slot(TextRole::Ui, look)
+                .slot(TextRole::Ui, tokens)
                 .text_color(text)
                 .child(crate::icons::Chrome::OpenWorkspace.icon())
                 .child(Act::OpenWorkspace.name())

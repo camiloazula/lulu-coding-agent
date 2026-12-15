@@ -40,11 +40,11 @@ fn with_agent_defaults(mut settings: ModelSettings) -> ModelSettings {
 /// `stream_watchdog` folded in under the model's field by field (the model's
 /// set fields win), and lulu's agentic defaults on top. The agent reads the
 /// stream watchdog from the model's settings alone.
-fn effective_settings(reference: &ModelRef, cfg: &Config) -> ModelSettings {
-    let mut settings = cfg.model_settings(reference);
+fn effective_settings(chosen_model: &ModelRef, cfg: &Config) -> ModelSettings {
+    let mut settings = cfg.model_settings(chosen_model);
     settings.stream_watchdog = match (
         settings.stream_watchdog,
-        cfg.provider_stream_watchdog(&reference.provider),
+        cfg.provider_stream_watchdog(&chosen_model.provider),
     ) {
         (Some(model), Some(provider)) => Some(model.or(provider)),
         (model, provider) => model.or(provider),
@@ -171,8 +171,8 @@ pub fn normalize_openai_base_url(url: String) -> String {
 /// completion updates the dynamic cache and triggers fresh agent accounting.
 /// Failure is non-fatal; official providers use their known model-family facts,
 /// while an undiscovered custom endpoint remains unknown.
-pub async fn preload_model_metadata(reference: &ModelRef, cfg: &Config) -> Option<usize> {
-    let (provider, model_name) = (&reference.provider, reference.id.as_str());
+pub async fn preload_model_metadata(chosen_model: &ModelRef, cfg: &Config) -> Option<usize> {
+    let (provider, model_name) = (&chosen_model.provider, chosen_model.id.as_str());
     let Ok(protocol) = protocol_for(provider, cfg) else {
         return None;
     };
@@ -185,7 +185,7 @@ pub async fn preload_model_metadata(reference: &ModelRef, cfg: &Config) -> Optio
     // value `Model::limits` would reject, and the two disagreed
     // about the same config key.
     if let Some(window) = cfg
-        .model_settings(reference)
+        .model_settings(chosen_model)
         .context_window
         .and_then(crate::context_window::plausible_context_window)
     {
@@ -254,8 +254,8 @@ pub async fn preload_model_metadata(reference: &ModelRef, cfg: &Config) -> Optio
 /// failure leaves it `Generic`, and the only wait on it is the agent's first
 /// turn after a load, bounded. `None` when the
 /// provider's configured transport is refused.
-pub async fn detect_model_engine(reference: &ModelRef, cfg: &Config) -> Option<Engine> {
-    let provider = &reference.provider;
+pub async fn detect_model_engine(model: &ModelRef, cfg: &Config) -> Option<Engine> {
+    let provider = &model.provider;
     let protocol = protocol_for(provider, cfg).ok()?;
     if let Err(error) = check_configured_transport(provider, cfg) {
         tracing::debug!(%provider, %error, "engine detection skipped");
@@ -280,8 +280,8 @@ pub async fn detect_model_engine(reference: &ModelRef, cfg: &Config) -> Option<E
 /// engine is known ([`detect_model_engine`]): where an engine keeps the
 /// window it enforces (Ollama's loaded `num_ctx`, LM Studio's loaded length,
 /// a llama.cpp slot's `n_ctx`). Returns the window when one was learned.
-pub async fn read_model_engine_limits(reference: &ModelRef, cfg: &Config) -> Option<usize> {
-    let provider = &reference.provider;
+pub async fn read_model_engine_limits(model: &ModelRef, cfg: &Config) -> Option<usize> {
+    let provider = &model.provider;
     let protocol = protocol_for(provider, cfg).ok()?;
     check_configured_transport(provider, cfg).ok()?;
     if api_key_missing(provider, cfg) {
@@ -289,28 +289,28 @@ pub async fn read_model_engine_limits(reference: &ModelRef, cfg: &Config) -> Opt
     }
     let api_key = cfg.api_key(provider);
     let base_url = resolved_base_url(provider, cfg);
-    crate::engine::read_engine_limits(protocol, &base_url, api_key.as_ref(), &reference.id)
+    crate::engine::read_engine_limits(protocol, &base_url, api_key.as_ref(), &model.id)
         .await?
         .window
         .map(|window| window.tokens)
 }
 
-/// `reference`'s limits as its model reports them ([`model::Model::limits`]),
+/// `model`'s limits as its model reports them ([`model::Model::limits`]),
 /// from config alone: what the person configured, then what lulu has
 /// learned of the endpoint (its engine's reading, an overflow), then the
 /// official cloud's published facts. For a frontend that shows the limits
 /// without holding the live model (`/model`, ACP's `/settings`).
 #[must_use]
-pub fn model_limits(reference: &ModelRef, cfg: &Config) -> model::ModelLimits {
-    let provider = &reference.provider;
+pub fn model_limits(model: &ModelRef, cfg: &Config) -> model::ModelLimits {
+    let provider = &model.provider;
     let Ok(protocol) = protocol_for(provider, cfg) else {
         return model::ModelLimits::UNKNOWN;
     };
     let base_url = resolved_base_url(provider, cfg);
     let cloud = if cfg.provider_base_url(provider).is_none() {
         match protocol {
-            BackendProtocol::Anthropic => crate::engine::cloud::anthropic_facts(&reference.id),
-            BackendProtocol::OpenAi => crate::engine::cloud::openai_facts(&reference.id),
+            BackendProtocol::Anthropic => crate::engine::cloud::anthropic_facts(&model.id),
+            BackendProtocol::OpenAi => crate::engine::cloud::openai_facts(&model.id),
         }
     } else {
         model::ModelLimits::UNKNOWN
@@ -318,8 +318,8 @@ pub fn model_limits(reference: &ModelRef, cfg: &Config) -> model::ModelLimits {
     crate::context_window::resolve_limits(
         protocol,
         &base_url,
-        &reference.id,
-        &cfg.model_settings(reference),
+        &model.id,
+        &cfg.model_settings(model),
         cloud,
     )
 }
@@ -334,7 +334,7 @@ pub fn api_key_missing(provider: &ProviderName, cfg: &Config) -> bool {
     cfg.provider_base_url(provider).is_none() && cfg.api_key(provider).is_none()
 }
 
-/// Check the server behind `reference`'s provider (`lulu engine check`):
+/// Check the server behind `model`'s provider (`lulu engine check`):
 /// detect its engine afresh, read its limits, try its count endpoint and, on a
 /// local server, send one request over its window. The provider section's
 /// `base_url`, key and `engine` are used as for a turn; an insecure
@@ -345,10 +345,10 @@ pub fn api_key_missing(provider: &ProviderName, cfg: &Config) -> bool {
 /// The official cloud has no API key, or the configured `base_url` is not one
 /// lulu may send the key to.
 pub async fn check_model_engine(
-    reference: &ModelRef,
+    model: &ModelRef,
     cfg: &Config,
 ) -> Result<crate::engine::check::EngineReport, String> {
-    let provider = &reference.provider;
+    let provider = &model.provider;
     let protocol = protocol_for(provider, cfg)?;
     check_configured_transport(provider, cfg)?;
     if api_key_missing(provider, cfg) {
@@ -363,7 +363,7 @@ pub async fn check_model_engine(
         protocol,
         &base_url,
         api_key.as_ref(),
-        &reference.id,
+        &model.id,
         cfg.provider_engine(provider),
         cfg.provider_base_url(provider).is_none(),
     )
@@ -371,7 +371,7 @@ pub async fn check_model_engine(
 }
 
 /// The effort-level sweep (`lulu engine check --efforts`) of the server behind
-/// `reference`'s provider, after the engine check `report`: one fixed prompt at
+/// `model`'s provider, after the engine check `report`: one fixed prompt at
 /// every level, sent straight to the server with the provider section's
 /// `base_url` and key, checked as for a turn.
 ///
@@ -379,11 +379,11 @@ pub async fn check_model_engine(
 ///
 /// The same as [`check_model_engine`].
 pub async fn sweep_model_efforts(
-    reference: &ModelRef,
+    model: &ModelRef,
     cfg: &Config,
     report: &crate::engine::check::EngineReport,
 ) -> Result<crate::engine::effort_sweep::EffortSweep, String> {
-    let provider = &reference.provider;
+    let provider = &model.provider;
     let protocol = protocol_for(provider, cfg)?;
     check_configured_transport(provider, cfg)?;
     if api_key_missing(provider, cfg) {
@@ -398,7 +398,7 @@ pub async fn sweep_model_efforts(
         protocol,
         &base_url,
         api_key.as_ref(),
-        &reference.id,
+        &model.id,
         cfg.provider_base_url(provider).is_none(),
         report,
     )
@@ -550,9 +550,9 @@ pub(crate) async fn fetch_model_ids(
 /// a named one it no longer names is dropped), so the model reports that
 /// engine's profile from its first request, as a frontend reading config
 /// does. No network.
-pub fn resolve_model(reference: &ModelRef, cfg: &Config) -> Arc<dyn Model> {
-    let model_name = reference.id.as_str();
-    let provider = &reference.provider;
+pub fn resolve_model(chosen_model: &ModelRef, cfg: &Config) -> Arc<dyn Model> {
+    let model_name = chosen_model.id.as_str();
+    let provider = &chosen_model.provider;
     let protocol = match protocol_for(provider, cfg) {
         Ok(protocol) => protocol,
         Err(error) => return crate::unconfigured::misconfigured_model(error),
@@ -585,7 +585,7 @@ pub fn resolve_model(reference: &ModelRef, cfg: &Config) -> Arc<dyn Model> {
                     .with_provider_name(provider.clone())
                     .with_keyring_note(cfg.keyring_missing_note())
                     .with_declared_effort_levels(cfg.provider_effort_levels(provider))
-                    .with_settings(effective_settings(reference, cfg)),
+                    .with_settings(effective_settings(chosen_model, cfg)),
             )
         }
         BackendProtocol::OpenAi => {
@@ -606,7 +606,7 @@ pub fn resolve_model(reference: &ModelRef, cfg: &Config) -> Arc<dyn Model> {
             );
             let model = OpenAIProvider::with_optional_api_key(base_url, api_key, official_cloud)
                 .model(model_name);
-            let settings = effective_settings(reference, cfg);
+            let settings = effective_settings(chosen_model, cfg);
             wrap(
                 model
                     .with_provider_name(provider.clone())

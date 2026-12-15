@@ -96,19 +96,19 @@ pub enum ProjectAnswer {
     Refused(String),
 }
 
-/// Do `request` for the session that runs in `cwd` against `config` (the
+/// Do `request` for the session that runs in `cwd` against `cfg` (the
 /// user's own, which holds the projects), `in_effect` being the folders the
 /// session started with, `home` shortening the paths shown. The config is
 /// changed only when the outcome is [`ProjectAnswer::Saved`].
 pub fn run(
-    config: &mut Config,
+    cfg: &mut Config,
     cwd: &Path,
     in_effect: &[PathBuf],
     home: Option<&Path>,
     request: ProjectRequest,
 ) -> ProjectAnswer {
     let primary = owning_primary(cwd);
-    let project = Project::find(config, &primary);
+    let project = Project::find(cfg, &primary);
     let mut folders = project.folders.clone();
     let record = match request {
         ProjectRequest::Show => {
@@ -171,10 +171,10 @@ pub fn run(
     let name = record.name.trim().to_string();
     // A copy to try the change on: `set` leaves the config as it was when
     // it refuses, but a client reads "saved" off the outcome alone.
-    let mut changed = config.clone();
+    let mut changed = cfg.clone();
     match set(&mut changed, record) {
         Ok(()) => {
-            *config = changed;
+            *cfg = changed;
             ProjectAnswer::Saved {
                 words: present::project_saved_restart(&name),
             }

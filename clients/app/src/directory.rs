@@ -109,10 +109,10 @@ pub struct WorkspaceGroup {
 }
 
 impl WorkspaceGroup {
-    /// The workspace of `path`, named as `config`'s projects name it.
+    /// The workspace of `path`, named as `cfg`'s projects name it.
     #[must_use]
-    pub fn new(path: PathBuf, config: &agent::Config) -> Self {
-        let project = agent::project::Project::find(config, &path);
+    pub fn new(path: PathBuf, cfg: &agent::Config) -> Self {
+        let project = agent::project::Project::find(cfg, &path);
         Self {
             key: resolve(&path),
             name: project.name,
@@ -149,13 +149,13 @@ impl WorkspaceGroup {
     }
 }
 
-/// What a workspace in `folder` is called: the name of the project `config`
+/// What a workspace in `folder` is called: the name of the project `cfg`
 /// has for it, else the folder's own (`agent::project::Project::find`). It
 /// may ask the file system, so it is called as the lists are read, never
 /// while drawing.
 #[must_use]
-pub fn project_name(config: &agent::Config, folder: &Path) -> String {
-    agent::project::Project::find(config, folder).name
+pub fn project_name(cfg: &agent::Config, folder: &Path) -> String {
+    agent::project::Project::find(cfg, folder).name
 }
 
 /// A session the app has open: its agent's state.

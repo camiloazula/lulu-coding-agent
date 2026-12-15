@@ -108,14 +108,14 @@ impl SettingsSheet {
     /// The session in front: the mode it runs in now (its own choice, not the
     /// saved default) and the folder it works in. With none in front, the
     /// saved default mode and no folder.
-    fn security_at(&self, config: &Config, cx: &gpui_kit::App) -> At {
+    fn security_at(&self, cfg: &Config, cx: &gpui_kit::App) -> At {
         self.backend
             .workspace
             .as_ref()
             .and_then(gpui_kit::WeakEntity::upgrade)
             .map_or_else(
                 || At {
-                    mode: config.default_permission_mode(),
+                    mode: cfg.default_permission_mode(),
                     folder: None,
                 },
                 |session_view| {

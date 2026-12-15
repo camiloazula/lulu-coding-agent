@@ -54,9 +54,9 @@ impl ConfigEdit {
         Self(Arc::new(change))
     }
 
-    /// Make the change in `config`.
-    pub fn apply(&self, config: &mut Config) {
-        (self.0)(config);
+    /// Make the change in `cfg`.
+    pub fn apply(&self, cfg: &mut Config) {
+        (self.0)(cfg);
     }
 }
 
@@ -296,18 +296,22 @@ impl KeyJob {
         }
     }
 
-    /// Rename `old`, which has a saved key, to `new`: copy the key's entry
+    /// Rename `old_provider`, which has a saved key, to `new_provider`: copy the key's entry
     /// under the new name, then write the config. `held` is the key this
     /// session holds, bound to the address the section has, as an entry: it
     /// stands in for an entry the keyring has none of.
-    pub fn rename(old: ProviderName, new: ProviderName, held: Option<SecretString>) -> Self {
+    pub fn rename(
+        old_provider: ProviderName,
+        new_provider: ProviderName,
+        held: Option<SecretString>,
+    ) -> Self {
         Self {
-            provider: old,
+            provider: old_provider,
             op: KeyringAction::Copy {
-                new: new.clone(),
+                new: new_provider.clone(),
                 held,
             },
-            then: Then::Rename { new },
+            then: Then::Rename { new: new_provider },
         }
     }
 

@@ -161,7 +161,7 @@ pub(crate) mod test_support {
                 stop_reason: self.stop_reason.clone(),
             })
         }
-        fn stream(&self, _req: CompletionRequest) -> model::BoxStream {
+        fn stream(&self, _request: CompletionRequest) -> model::BoxStream {
             unreachable!("the vision call never streams")
         }
     }

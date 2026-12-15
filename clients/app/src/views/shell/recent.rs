@@ -247,25 +247,25 @@ impl Shell {
 
 /// The chooser's rows: for each session in the order of the cycle, its
 /// title, its workspace and its state, and which one the cycle stands on.
-fn chooser_rows(shell_view: &Shell, cx: &gpui_kit::App) -> Option<(Vec<RecentRow>, usize)> {
-    let cycle = shell_view.history.cycle()?;
+fn chooser_rows(shell: &Shell, cx: &gpui_kit::App) -> Option<(Vec<RecentRow>, usize)> {
+    let cycle = shell.history.cycle()?;
     let rows = cycle
         .order
         .iter()
         .filter_map(|key| {
-            let at = shell_view.sessions.of_key(*key)?;
-            let slot = &shell_view.sessions.open[at];
+            let at = shell.sessions.of_key(*key)?;
+            let slot = &shell.sessions.open[at];
             let session_view = slot.session_view.read(cx);
             // The folder it works in: its worktree, else its workspace.
             let folder = slot.tree.as_ref().map_or_else(
-                || shell_view.lists.groups[slot.group].path.as_path(),
+                || shell.lists.groups[slot.group].path.as_path(),
                 |tree| tree.folder.as_path(),
             );
             Some(RecentRow {
-                title: shell_view.sessions.title_of(at, &shell_view.lists, cx),
-                workspace: shell_view.lists.groups[slot.group].name.clone(),
+                title: shell.sessions.title_of(at, &shell.lists, cx),
+                workspace: shell.lists.groups[slot.group].name.clone(),
                 state: session_view.state(),
-                git: shell_view.git.states().get(folder).cloned(),
+                git: shell.git.states().get(folder).cloned(),
             })
         })
         .collect();
@@ -300,11 +300,11 @@ impl RecentRow {
 /// front.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(in crate::views) fn chooser(
-    shell_view: &Shell,
+    root_shell: &Shell,
     window: &Window,
     cx: &mut Context<Shell>,
 ) -> Option<AnyElement> {
-    let (rows, current) = chooser_rows(shell_view, cx)?;
+    let (rows, current) = chooser_rows(root_shell, cx)?;
     let t = *tokens(cx);
     let list = rows.iter().enumerate().map(|(at, row)| {
         let on = at == current;

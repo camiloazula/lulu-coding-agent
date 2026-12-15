@@ -236,12 +236,12 @@ impl SettingsSheet {
     fn listing_of(
         &self,
         provider: Option<&ProviderName>,
-        config: &agent::Config,
+        cfg: &agent::Config,
     ) -> (ModelListing, Option<ProviderProblem>) {
         let Some(provider) = provider else {
             return (ModelListing::Empty, None);
         };
-        if let Some(problem) = problem_in(&self.models.lists, provider, config, ActionWords::App) {
+        if let Some(problem) = problem_in(&self.models.lists, provider, cfg, ActionWords::App) {
             return (ModelListing::Failed, Some(problem));
         }
         let list = self
@@ -429,7 +429,7 @@ impl SettingsSheet {
 
     /// The Provider select for `names`, made the first time and kept after:
     /// its items are made again when the providers, which of them fail, or the
-    /// colour they fail in changed, and it shows `want` (the provider browsed)
+    /// colour they fail in changed, and it shows `wanted_provider` (the provider browsed)
     /// whatever it showed.
     #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
@@ -437,7 +437,7 @@ impl SettingsSheet {
         &mut self,
         names: &[ProviderName],
         failing: Vec<bool>,
-        want: Option<&ProviderName>,
+        wanted_provider: Option<&ProviderName>,
         t: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -469,15 +469,16 @@ impl SettingsSheet {
             }
             // The committed provider, not the menu's cursor, which the arrows
             // move while it is open.
-            if renamed || state.read(cx).selected_value() != want {
-                state.update(cx, |state, cx| match want {
+            if renamed || state.read(cx).selected_value() != wanted_provider {
+                state.update(cx, |state, cx| match wanted_provider {
                     Some(provider) => state.set_selected_value(provider, window, cx),
                     None => state.set_selected_index(None, window, cx),
                 });
             }
             return state;
         }
-        let at = want.and_then(|want| names.iter().position(|name| name == want));
+        let at = wanted_provider
+            .and_then(|wanted_provider| names.iter().position(|name| name == wanted_provider));
         let list = items(names, &failing);
         let state = cx.new(|cx| SelectState::new(list, at.map(IndexPath::new), window, cx));
         let changed = cx.subscribe_in(

@@ -294,33 +294,34 @@ pub(crate) fn move_session_reasoning(
     states.move_live_settings(&moves);
 }
 
-/// The renames `(old, new)` that stand in `config`: those whose new name is
+/// The renames `(old, new)` that stand in `cfg`: those whose new name is
 /// configured there. One whose new name is gone again (renamed, then deleted
 /// before the agent heard of either) moved nothing: the old name is a deletion.
 pub(crate) fn renames_in(
-    config: &Config,
+    cfg: &Config,
     renames: &[(ProviderName, ProviderName)],
 ) -> Vec<(ProviderName, ProviderName)> {
     renames
         .iter()
-        .filter(|(_, to)| config.providers.contains_key(to))
+        .filter(|(_, to)| cfg.providers.contains_key(to))
         .cloned()
         .collect()
 }
 
-/// The providers `old` configures that `new` does not and no rename `(old, new)`
+/// The providers `old_cfg` configures that `new_cfg` does not and no rename `(old, new)`
 /// moved (see [`renames_in`]): deleted (or renamed by hand in the YAML), so their
 /// session levels go.
 pub(crate) fn removed_providers(
-    old: &Config,
-    new: &Config,
+    old_cfg: &Config,
+    new_cfg: &Config,
     renames: &[(ProviderName, ProviderName)],
 ) -> Vec<ProviderName> {
-    let moved = renames_in(new, renames);
-    old.providers
+    let moved = renames_in(new_cfg, renames);
+    old_cfg
+        .providers
         .keys()
         .filter(|name| {
-            !new.providers.contains_key(*name) && !moved.iter().any(|(from, _)| from == *name)
+            !new_cfg.providers.contains_key(*name) && !moved.iter().any(|(from, _)| from == *name)
         })
         .cloned()
         .collect()

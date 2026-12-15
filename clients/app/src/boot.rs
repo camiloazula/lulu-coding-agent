@@ -136,7 +136,7 @@ pub async fn boot_in(keys: KeySource, workspace: PathBuf) -> anyhow::Result<Boot
 async fn boot_from(
     keys: KeySource,
     workspace: PathBuf,
-    global: Option<Config>,
+    global_cfg: Option<Config>,
 ) -> anyhow::Result<Booted> {
     let credentials = keys.run_store();
     let storage = StorageDirs::lulu_home();
@@ -151,11 +151,11 @@ async fn boot_from(
 
     let folder = workspace.clone();
     let start_storage = storage.clone();
-    let (cfg, global, ignored, services) = tokio::task::spawn_blocking(move || {
-        let global = global.unwrap_or_else(agent::config::load_global_config);
+    let (cfg, global_cfg, ignored, services) = tokio::task::spawn_blocking(move || {
+        let global_cfg = global_cfg.unwrap_or_else(agent::config::load_global_config);
         // The project config of the workspace itself, not of the folder the
         // process happens to run in (the Finder starts an app in `/`).
-        let read = agent::project_config::read_folder(&folder, &global);
+        let read = agent::project_config::read_folder(&folder, &global_cfg);
         // The `api_key:` lines to say are the user's file's and the
         // workspace's own, not the working directory's.
         let mut ignored: Vec<_> = agent::config::ignored_api_keys()
@@ -165,26 +165,26 @@ async fn boot_from(
         ignored.extend(
             read.file
                 .as_ref()
-                .and_then(|file| file.ignored(&global, &read.config).api_keys),
+                .and_then(|file| file.ignored(&global_cfg, &read.config).api_keys),
         );
         let cfg = read.config;
         // The logs, then the capture switches the user saved, as the TUI's
         // start applies them.
         let services = lulu_sdk::boot::services(&start_storage, &cfg);
-        (cfg, global, ignored, services)
+        (cfg, global_cfg, ignored, services)
     })
     .await?;
     let telemetry = services
         .map_err(|error| anyhow::anyhow!("logging: {error}"))?
         .telemetry;
-    let (cfg, global, key_notices) =
-        agent::boot_keys::prepare_off_thread(cfg, global, keys, &ignored, None)
+    let (cfg, global_cfg, key_notices) =
+        agent::boot_keys::prepare_off_thread(cfg, global_cfg, keys, &ignored, None)
             .await
             .map_err(|error| anyhow::anyhow!(error))?;
     let facts = StartFacts {
         // The workspace's project file, not the working directory's.
         folder: workspace.clone(),
-        global: global.clone(),
+        global: global_cfg.clone(),
         merged: cfg.clone(),
         key_notices,
         export_notice: telemetry.export_notice().map(str::to_string),
@@ -196,8 +196,8 @@ async fn boot_from(
     // capability's factory; the step is best-effort, so a panic in one is
     // logged and the start goes on with the config as it was.
     let registry = Arc::clone(&integrations.registry);
-    let global = tokio::task::spawn_blocking(move || {
-        let mut written = global.clone();
+    let global_cfg = tokio::task::spawn_blocking(move || {
+        let mut written = global_cfg.clone();
         let caught = agent::panics::catch(|| {
             lulu_sdk::boot::write_capability_defaults(
                 &mut written,
@@ -213,7 +213,7 @@ async fn boot_from(
                     panic = %crate::bridge::panic_message(payload.as_ref()),
                     "writing the capabilities' defaults panicked; the config is left as it was"
                 );
-                global
+                global_cfg
             }
         }
     })
@@ -221,7 +221,7 @@ async fn boot_from(
     let file = agent::config::user_config_path();
     let mut writer = agent::config_writer::ConfigWriter::new(file.clone());
     writer.set_credentials(credentials);
-    let saver = Arc::new(Saver::new(cfg, global, writer).reading(file));
+    let saver = Arc::new(Saver::new(cfg, global_cfg, writer).reading(file));
 
     let fleet = Fleet::new(
         memory_capability.clone(),

@@ -138,13 +138,13 @@ impl Place<'_> {
         found
     }
 
-    /// The names of the skills the session reads under `config`; `None`
+    /// The names of the skills the session reads under `cfg`; `None`
     /// when the client counts no skills.
-    fn skill_names(&self, config: &Config) -> Option<HashSet<String>> {
+    fn skill_names(&self, cfg: &Config) -> Option<HashSet<String>> {
         let count = self.skill_names?;
-        let roots = session_skill_roots(config, self.workspace_dirs);
+        let roots = session_skill_roots(cfg, self.workspace_dirs);
         Some(
-            count(config, self.profile, self.workspace_dirs, &roots)
+            count(cfg, self.profile, self.workspace_dirs, &roots)
                 .into_iter()
                 .collect(),
         )

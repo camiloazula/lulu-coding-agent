@@ -49,7 +49,7 @@ pub struct ProjectKeyVariable {
 impl Config {
     /// Bring the withheld mark of `provider` in line with the route test after an
     /// in-session edit: the test the loader applies at the next start
-    /// (`key_route::changed_route`), between the user's own config `global` (as it
+    /// (`key_route::changed_route`), between the user's own config `global_cfg` (as it
     /// stands now) and this merged one. A route that differs withholds the key
     /// (the file is the one the loader named, else the working directory's
     /// project config); one that no longer differs clears the mark. `true` when
@@ -59,9 +59,10 @@ impl Config {
     /// once an edit had given the user's file a section for it, be sent a key (or
     /// a variable's value) for the rest of the session that the next start
     /// withholds.
-    pub fn withhold_by_route(&mut self, global: &Config, provider: &ProviderName) -> bool {
-        let changed = crate::loader::key_route::changed_route(global, self, provider);
-        let had_key = self.key_source(provider).is_some() || global.key_source(provider).is_some();
+    pub fn withhold_by_route(&mut self, global_cfg: &Config, provider: &ProviderName) -> bool {
+        let changed = crate::loader::key_route::changed_route(global_cfg, self, provider);
+        let had_key =
+            self.key_source(provider).is_some() || global_cfg.key_source(provider).is_some();
         let Some(section) = self.providers.get_mut(provider) else {
             return false;
         };
@@ -114,35 +115,35 @@ impl Config {
     /// The withheld providers that HAD a key to lose: the ones worth a notice.
     /// A provider counts when the key it would have used ([`Config::key_source`]:
     /// held, or in the variable its name and protocol read) exists in the user's
-    /// own config `global` (the baseline: where the key was meant to go) or in
+    /// own config `global_cfg` (the baseline: where the key was meant to go) or in
     /// this merged one. A legacy name whose protocol the project changed reads no
-    /// variable in this config any more, but `global` still does, so the env key
+    /// variable in this config any more, but `global_cfg` still does, so the env key
     /// the project took is announced; a name already on the other protocol in
-    /// `global` never read it, so nothing was lost. A provider with no key (a
+    /// `global_cfg` never read it, so nothing was lost. A provider with no key (a
     /// local server) loses nothing.
     #[must_use]
-    pub fn withheld_keys_in_use(&self, global: &Config) -> Vec<(&ProviderName, &WithheldKey)> {
+    pub fn withheld_keys_in_use(&self, global_cfg: &Config) -> Vec<(&ProviderName, &WithheldKey)> {
         self.providers
             .iter()
             .filter_map(|(name, section)| Some((name, section.key_withheld.as_ref()?)))
             .filter(|(name, _)| {
-                self.key_source(name).is_some() || global.key_source(name).is_some()
+                self.key_source(name).is_some() || global_cfg.key_source(name).is_some()
             })
             .collect()
     }
 
     /// The providers a project config asked an `api_key_env` for that lulu
     /// ignored without saying so through a withheld key: the user's own config
-    /// (`global`) does not name that variable, and the provider has no key the
+    /// (`global_cfg`) does not name that variable, and the provider has no key the
     /// withheld notice already announces (a provider the project added, or one
     /// with no key). The setting itself is never honoured.
     #[must_use]
     pub fn ignored_project_key_variables(
         &self,
-        global: &Config,
+        global_cfg: &Config,
     ) -> Vec<(&ProviderName, &ProjectKeyVariable)> {
         let announced: Vec<&ProviderName> = self
-            .withheld_keys_in_use(global)
+            .withheld_keys_in_use(global_cfg)
             .into_iter()
             .filter(|(_, withheld)| withheld.changed.contains(&"api_key_env"))
             .map(|(name, _)| name)
@@ -151,7 +152,7 @@ impl Config {
             .iter()
             .filter_map(|(name, section)| Some((name, section.project_api_key_env.as_ref()?)))
             .filter(|(name, asked)| {
-                let own = global
+                let own = global_cfg
                     .providers
                     .get(*name)
                     .and_then(|section| section.api_key_env.as_deref());
