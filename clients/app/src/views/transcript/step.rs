@@ -28,22 +28,20 @@ use crate::theme::{TextRole, Type as _};
 use crate::views::pane::StepKey;
 
 /// The icon of a step in `status`, painted in its token (§5).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn state_icon(p: &RowPaint, status: ToolStatus) -> AnyElement {
-    let t = p.t;
+fn state_icon(paint: &RowPaint, status: ToolStatus) -> AnyElement {
+    let tokens = paint.tokens;
     match status {
-        ToolStatus::Running => icons::ring(&t, p.tick),
-        ToolStatus::Done => Glyph::Done.element(&t),
-        ToolStatus::Error => Glyph::Failed.element(&t),
+        ToolStatus::Running => icons::ring(&tokens, paint.tick),
+        ToolStatus::Done => Glyph::Done.element(&tokens),
+        ToolStatus::Error => Glyph::Failed.element(&tokens),
         // Held by lulu: a notice, in the notice's muted token, never the cross.
-        ToolStatus::Held(_) => Glyph::Notice.element(&t),
+        ToolStatus::Held(_) => Glyph::Notice.element(&tokens),
     }
 }
 
 /// The words on the right of a settled or running step: `+1 −1 · 12ms`,
 /// `112 lines · 12ms`, `running 14s · output in the pane`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn meta_text(p: &RowPaint, block: &Block, edit: Option<&EditFacts>) -> String {
+fn meta_text(paint: &RowPaint, block: &Block, edit: Option<&EditFacts>) -> String {
     let Block::ToolCall {
         call_id,
         name,
@@ -58,7 +56,7 @@ fn meta_text(p: &RowPaint, block: &Block, edit: Option<&EditFacts>) -> String {
     if *status == ToolStatus::Running {
         let mut words = format!(
             "running {}",
-            present::whole_seconds(p.running.get(call_id).copied().unwrap_or_default() / 1_000)
+            present::whole_seconds(paint.running.get(call_id).copied().unwrap_or_default() / 1_000)
         );
         // A `wait` streams its job's lines to the pane as a Run does its own.
         if Verb::of(name) == Some(Verb::Run)
@@ -106,13 +104,12 @@ fn verb_of(
 }
 
 /// [`meta_text`], with an edit's added and removed lines in their tokens.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn meta(p: &RowPaint, block: &Block, edit: Option<&EditFacts>) -> AnyElement {
-    let t = p.t;
+fn meta(paint: &RowPaint, block: &Block, edit: Option<&EditFacts>) -> AnyElement {
+    let tokens = paint.tokens;
     let Some(edit) = edit else {
         return div()
-            .text_color(t.hint)
-            .child(meta_text(p, block, None))
+            .text_color(tokens.hint)
+            .child(meta_text(paint, block, None))
             .into_any_element();
     };
     let time = match block {
@@ -121,10 +118,18 @@ fn meta(p: &RowPaint, block: &Block, edit: Option<&EditFacts>) -> AnyElement {
     };
     h_flex()
         .gap(px(6.))
-        .text_color(t.hint)
-        .child(div().text_color(t.ok).child(format!("+{}", edit.added)))
+        .text_color(tokens.hint)
+        .child(
+            div()
+                .text_color(tokens.ok)
+                .child(format!("+{}", edit.added)),
+        )
         .when(!edit.created, |row| {
-            row.child(div().text_color(t.err).child(format!("−{}", edit.removed)))
+            row.child(
+                div()
+                    .text_color(tokens.err)
+                    .child(format!("−{}", edit.removed)),
+            )
         })
         .children(time.map(|time| format!("{}{time}", present::FACT_SEPARATOR.trim_start())))
         .into_any_element()
@@ -140,9 +145,8 @@ fn path_opens(status: ToolStatus) -> bool {
 
 /// The target, with a path as a link: it opens the file in the pane. A path
 /// of a failed call is plain code (see [`path_opens`]).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn target(p: &RowPaint, row_index: usize, block: &Block) -> AnyElement {
-    let t = p.t;
+fn target(paint: &RowPaint, row_index: usize, block: &Block) -> AnyElement {
+    let tokens = paint.tokens;
     let Block::ToolCall {
         label,
         name,
@@ -163,23 +167,23 @@ fn target(p: &RowPaint, row_index: usize, block: &Block) -> AnyElement {
             .child(
                 div()
                     .truncate()
-                    .code(TextRole::Ui, &p.t, p.mono.clone())
+                    .code(TextRole::Ui, &paint.tokens, paint.mono.clone())
                     .child(job.to_string()),
             )
             .into_any_element();
     }
     match &label.target {
         LabelTarget::Path(path) if path_opens(*status) => {
-            let (view, path) = (p.view.clone(), path.clone());
+            let (view, path) = (paint.view.clone(), path.clone());
             div()
                 .id(("link", row_index))
                 .test_support()
                 .cursor_pointer()
-                .code(TextRole::Ui, &p.t, p.mono.clone())
+                .code(TextRole::Ui, &paint.tokens, paint.mono.clone())
                 .truncate()
                 .underline()
-                .text_decoration_color(t.hint)
-                .hover(move |link| link.text_color(t.text))
+                .text_decoration_color(tokens.hint)
+                .hover(move |link| link.text_color(tokens.text))
                 .on_click(move |_, window, cx| {
                     cx.stop_propagation();
                     let _ = view.update(cx, |session_view, cx| {
@@ -193,7 +197,7 @@ fn target(p: &RowPaint, row_index: usize, block: &Block) -> AnyElement {
             .truncate()
             .when(
                 command || matches!(target, LabelTarget::Path(_)),
-                |target| target.code(TextRole::Ui, &p.t, p.mono.clone()),
+                |target| target.code(TextRole::Ui, &paint.tokens, paint.mono.clone()),
             )
             .child(words)
             .into_any_element(),
@@ -208,9 +212,8 @@ fn job_words<'a>(name: &str, label: &'a agent::ToolLabel) -> Option<(&'static st
 
 /// The small tag a `bash` step that started a background job wears after its
 /// command (§9.6).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn background_tag(p: &RowPaint, row_index: usize) -> AnyElement {
-    let t = p.t;
+fn background_tag(paint: &RowPaint, row_index: usize) -> AnyElement {
+    let tokens = paint.tokens;
     div()
         .id(("background-tag", row_index))
         .test_support()
@@ -219,9 +222,9 @@ fn background_tag(p: &RowPaint, row_index: usize) -> AnyElement {
         .px(px(6.))
         .rounded(px(4.))
         .border_1()
-        .border_color(t.line)
-        .slot(TextRole::Meta, &t)
-        .text_color(t.hint)
+        .border_color(tokens.line)
+        .slot(TextRole::Meta, &tokens)
+        .text_color(tokens.hint)
         .aria_label(present::BACKGROUND)
         .child(present::BACKGROUND)
         .into_any_element()
@@ -232,9 +235,8 @@ fn background_tag(p: &RowPaint, row_index: usize) -> AnyElement {
 /// (the path, or a command, §15). Keys for them arrive with the keymap
 /// (#461); until then they are the pointer's.
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn hover_actions(
-    p: &RowPaint,
+    paint: &RowPaint,
     row_index: usize,
     key: SharedString,
     group: &SharedString,
@@ -242,8 +244,8 @@ fn hover_actions(
     path: bool,
     opens: bool,
 ) -> AnyElement {
-    let t = p.t;
-    let (workspace, open_path) = (p.workspace.clone(), target.to_string());
+    let tokens = paint.tokens;
+    let (workspace, open_path) = (paint.workspace.clone(), target.to_string());
     h_flex()
         .flex_none()
         .gap(px(2.))
@@ -257,7 +259,7 @@ fn hover_actions(
                         ("open", row_index),
                         Chrome::OpenInEditor.icon(),
                         "Open in editor",
-                        &t,
+                        &tokens,
                         move |_, _, cx| {
                             cx.stop_propagation();
                             open_in_editor(&workspace, &open_path, cx);
@@ -265,7 +267,7 @@ fn hover_actions(
                     )),
             )
         })
-        .child(p.copier().control(
+        .child(paint.copier().control(
             group.clone(),
             key,
             if path { "Copy path" } else { "Copy" },
@@ -276,9 +278,8 @@ fn hover_actions(
 
 /// The reasons under a failed step, or the output of your own `!cmd`: each
 /// row behind a 2 px `line` rule (§5, `└`).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn output_rows(p: &RowPaint, row_index: usize, block: &Block) -> Option<AnyElement> {
-    let t = p.t;
+fn output_rows(paint: &RowPaint, row_index: usize, block: &Block) -> Option<AnyElement> {
+    let tokens = paint.tokens;
     let Block::ToolCall {
         name,
         status,
@@ -305,11 +306,11 @@ fn output_rows(p: &RowPaint, row_index: usize, block: &Block) -> Option<AnyEleme
             .ml(px(6.))
             .pl(px(14.))
             .border_l_2()
-            .border_color(t.line)
-            .text_color(t.hint)
+            .border_color(tokens.line)
+            .text_color(tokens.hint)
             .children(rows.into_iter().map(|(text, error)| {
                 div()
-                    .text_color(if error { t.err } else { t.hint })
+                    .text_color(if error { tokens.err } else { tokens.hint })
                     .child(if text.is_empty() {
                         " ".to_string()
                     } else {
@@ -323,15 +324,14 @@ fn output_rows(p: &RowPaint, row_index: usize, block: &Block) -> Option<AnyEleme
 /// A single step's row, the call `call`, with its diff and its output under
 /// it. `nested`: it sits inside an unfolded run of reads, one level in.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn step_row(
-    p: &RowPaint,
+    paint: &RowPaint,
     row_index: usize,
     call: &CallRef,
     block: &Block,
     nested: bool,
 ) -> AnyElement {
-    let t = p.t;
+    let tokens = paint.tokens;
     let turn = call.turn;
     let Block::ToolCall {
         call_id,
@@ -345,11 +345,12 @@ pub(super) fn step_row(
         return div().into_any_element();
     };
     // The call a question is about says so, where its ring would turn.
-    let waits = *status == ToolStatus::Running && p.waiting.as_deref() == Some(call_id.as_str());
+    let waits =
+        *status == ToolStatus::Running && paint.waiting.as_deref() == Some(call_id.as_str());
     let edit = (*status == ToolStatus::Done)
-        .then(|| p.edit(call, name, result.as_deref()))
+        .then(|| paint.edit(call, name, result.as_deref()))
         .flatten();
-    let diff_open = edit.is_some() && p.opened.diffs.contains(call);
+    let diff_open = edit.is_some() && paint.opened.diffs.contains(call);
     let verb = verb_of(name, label, edit.as_deref(), result.as_deref());
     let group: SharedString = format!("step-{row_index}").into();
     let path = matches!(label.target, LabelTarget::Path(_));
@@ -357,16 +358,16 @@ pub(super) fn step_row(
         || target_words(&label.target),
         |(_, command)| command.to_string(),
     );
-    let started = matches!(p.frame.jobs.of(call), Some(JobLink::Started { .. }));
+    let started = matches!(paint.frame.jobs.of(call), Some(JobLink::Started { .. }));
     let copy_key: SharedString = format!("copy-step-{turn}-{call_id}-{}", call.nth).into();
     let toggle = edit.is_some().then(|| {
         let call = call.clone();
-        p.act(move |state| state.toggle_diff(&call))
+        paint.act(move |state| state.toggle_diff(&call))
     });
     // A click on the row opens the step in the pane (§9.6); the chevron at
     // its end alone shows or hides the diff under it.
     let step_key = StepKey::Call(call.clone());
-    let in_pane = p.pane_shown.as_ref() == Some(&step_key);
+    let in_pane = paint.pane_shown.as_ref() == Some(&step_key);
     let row = h_flex()
         .id(("step", row_index))
         .test_support()
@@ -375,7 +376,7 @@ pub(super) fn step_row(
         .aria_value(if waits {
             present::WAITING_ON_YOU.to_string()
         } else {
-            meta_text(p, block, edit.as_deref())
+            meta_text(paint, block, edit.as_deref())
         })
         .aria_expanded(in_pane)
         .items_center()
@@ -383,35 +384,35 @@ pub(super) fn step_row(
         .mx(px(-8.))
         .px(px(8.))
         .rounded(px(4.))
-        .slot(TextRole::Ui, &p.t)
+        .slot(TextRole::Ui, &paint.tokens)
         .when(nested, |row| row.ml(px(18.)))
-        .hover(move |row| row.bg(t.raised))
-        .when(in_pane, |row| row.bg(t.raised))
+        .hover(move |row| row.bg(tokens.raised))
+        .when(in_pane, |row| row.bg(tokens.raised))
         .cursor_pointer()
-        .on_click(p.open_step(step_key))
+        .on_click(paint.open_step(step_key))
         .child(div().w(px(14.)).flex_none().child(if waits {
-            Glyph::Waiting.element(&t)
+            Glyph::Waiting.element(&tokens)
         } else {
-            state_icon(p, *status)
+            state_icon(paint, *status)
         }))
         .child(
             div()
                 .min_w(px(64.))
                 .flex_none()
                 .strong()
-                .text_color(t.text)
+                .text_color(tokens.text)
                 .child(verb),
         )
         .child(
             h_flex()
                 .flex_1()
                 .min_w_0()
-                .text_color(t.muted)
-                .child(target(p, row_index, block))
-                .when(started, |row| row.child(background_tag(p, row_index)))
+                .text_color(tokens.muted)
+                .child(target(paint, row_index, block))
+                .when(started, |row| row.child(background_tag(paint, row_index)))
                 .when(!words.trim().is_empty(), |row| {
                     row.child(hover_actions(
-                        p,
+                        paint,
                         row_index,
                         copy_key,
                         &group,
@@ -424,14 +425,14 @@ pub(super) fn step_row(
         .child(
             div()
                 .flex_none()
-                .slot(TextRole::Meta, &p.t)
+                .slot(TextRole::Meta, &paint.tokens)
                 .child(if waits {
                     div()
-                        .text_color(t.warn)
+                        .text_color(tokens.warn)
                         .child(present::WAITING_ON_YOU)
                         .into_any_element()
                 } else {
-                    meta(p, block, edit.as_deref())
+                    meta(paint, block, edit.as_deref())
                 }),
         )
         .when_some(toggle, |row, toggle| {
@@ -443,30 +444,30 @@ pub(super) fn step_row(
                     .aria_expanded(diff_open)
                     .flex_none()
                     .rounded(px(4.))
-                    .hover(move |chevron| chevron.bg(t.raised))
+                    .hover(move |chevron| chevron.bg(tokens.raised))
                     .on_click(move |event, window, cx| {
                         cx.stop_propagation();
                         toggle(event, window, cx);
                     })
-                    .child(Glyph::fold(diff_open).icon(&t)),
+                    .child(Glyph::fold(diff_open).icon(&tokens)),
             )
         });
     let mut column = v_flex().gap(px(4.)).child(row);
     if diff_open {
         if let Some(edit) = &edit {
-            let whole = p.opened.whole_diffs.contains(call);
-            let shown = edit.block(whole, &p.highlight, &t);
+            let whole = paint.opened.whole_diffs.contains(call);
+            let shown = edit.block(whole, &paint.highlight, &tokens);
             let id = call.clone();
             column = column.child(diff::render(
                 ("diff", row_index),
                 &shown,
-                &t,
-                &p.mono,
-                p.act(move |state| state.open_whole_diff(&id)),
+                &tokens,
+                &paint.mono,
+                paint.act(move |state| state.open_whole_diff(&id)),
             ));
         }
     }
-    if let Some(rows) = output_rows(p, row_index, block) {
+    if let Some(rows) = output_rows(paint, row_index, block) {
         column = column.child(rows);
     }
     column
@@ -476,16 +477,15 @@ pub(super) fn step_row(
 
 /// Three or more reads in a row, folded into one (§9.6): `✓ Read 3 files ▸
 /// 31ms`; a click unfolds them.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn fold_row(
-    p: &RowPaint,
+    paint: &RowPaint,
     row_index: usize,
     turn: usize,
     at: usize,
     members: &[Block],
 ) -> AnyElement {
-    let t = p.t;
-    let open = p.opened.folds.contains(&(turn, at));
+    let tokens = paint.tokens;
+    let open = paint.opened.folds.contains(&(turn, at));
     let verb = members.first().and_then(|first| match first {
         Block::ToolCall { label, name, .. } => Some((label.verb.clone(), Verb::of(name))),
         _ => None,
@@ -516,21 +516,21 @@ pub(super) fn fold_row(
         .mx(px(-8.))
         .px(px(8.))
         .rounded(px(4.))
-        .slot(TextRole::Ui, &p.t)
-        .hover(move |row| row.bg(t.raised))
-        .on_click(p.act(move |state| state.toggle_fold(turn, at)))
+        .slot(TextRole::Ui, &paint.tokens)
+        .hover(move |row| row.bg(tokens.raised))
+        .on_click(paint.act(move |state| state.toggle_fold(turn, at)))
         .child(
             div()
                 .w(px(14.))
                 .flex_none()
-                .child(state_icon(p, ToolStatus::Done)),
+                .child(state_icon(paint, ToolStatus::Done)),
         )
         .child(
             div()
                 .min_w(px(64.))
                 .flex_none()
                 .strong()
-                .text_color(t.text)
+                .text_color(tokens.text)
                 .child(word),
         )
         .child(
@@ -538,15 +538,15 @@ pub(super) fn fold_row(
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .text_color(t.muted)
+                .text_color(tokens.muted)
                 .child(noun),
         )
         .child(
             h_flex()
                 .flex_none()
                 .gap(px(6.))
-                .text_color(t.hint)
-                .child(Glyph::fold(open).icon(&t))
+                .text_color(tokens.hint)
+                .child(Glyph::fold(open).icon(&tokens))
                 .child(present::duration(total)),
         )
         .into_any_element()
@@ -554,18 +554,17 @@ pub(super) fn fold_row(
 
 /// `◇ Thought for 3s ▸` in hint; while it streams, `◇ Thinking…` and its
 /// last three rows (§9.5). A click reads all of it in the pane.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn thought_row(
-    p: &RowPaint,
+    paint: &RowPaint,
     row_index: usize,
     turn: usize,
     at: usize,
     text: &str,
     elapsed_ms: Option<u64>,
 ) -> AnyElement {
-    let t = p.t;
+    let tokens = paint.tokens;
     let key = StepKey::Block(turn, at);
-    let in_pane = p.pane_shown.as_ref() == Some(&key);
+    let in_pane = paint.pane_shown.as_ref() == Some(&key);
     let words = elapsed_ms.map_or_else(
         || "Thinking…".to_string(),
         |ms| format!("Thought for {}", present::duration(ms)),
@@ -595,21 +594,21 @@ pub(super) fn thought_row(
                 .mx(px(-8.))
                 .px(px(8.))
                 .rounded(px(4.))
-                .slot(TextRole::Ui, &p.t)
-                .text_color(t.hint)
-                .hover(move |row| row.bg(t.raised))
-                .when(in_pane, |row| row.bg(t.raised))
-                .on_click(p.open_step(key))
+                .slot(TextRole::Ui, &paint.tokens)
+                .text_color(tokens.hint)
+                .hover(move |row| row.bg(tokens.raised))
+                .when(in_pane, |row| row.bg(tokens.raised))
+                .on_click(paint.open_step(key))
                 .child(
                     div()
                         .w(px(14.))
                         .flex_none()
-                        .child(Glyph::Reasoning.icon(&t)),
+                        .child(Glyph::Reasoning.icon(&tokens)),
                 )
                 .child(words)
-                .child(Glyph::Folded.icon(&t))
+                .child(Glyph::Folded.icon(&tokens))
                 .when(!text.trim().is_empty(), |row| {
-                    row.child(p.copier().control(
+                    row.child(paint.copier().control(
                         group.clone(),
                         format!("copy-thought-{turn}-{at}").into(),
                         "Copy the reasoning",
@@ -623,9 +622,9 @@ pub(super) fn thought_row(
                     .ml(px(6.))
                     .pl(px(14.))
                     .border_l_2()
-                    .border_color(t.line)
-                    .slot(TextRole::Ui, &p.t)
-                    .text_color(t.hint)
+                    .border_color(tokens.line)
+                    .slot(TextRole::Ui, &paint.tokens)
+                    .text_color(tokens.hint)
                     .children(shown.iter().map(|line| div().child((*line).to_string()))),
             )
         })

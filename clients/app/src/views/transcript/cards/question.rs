@@ -66,10 +66,9 @@ pub(super) fn preview_of(prompt: &Prompt) -> Option<Rc<EditFacts>> {
 }
 
 /// `why am I asked?`, opened: the reason, said as a sentence.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn why_words(reason: &str) -> String {
     let mut chars = reason.chars();
-    let first = chars.next().map(|c| c.to_uppercase().collect::<String>());
+    let first = chars.next().map(|ch| ch.to_uppercase().collect::<String>());
     format!(
         "{}{}. Change the mode in the tray to be asked less, or more.",
         first.unwrap_or_default(),
@@ -78,7 +77,6 @@ fn why_words(reason: &str) -> String {
 }
 
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn card(
     prompt: &Prompt,
     focus: &FocusHandle,
@@ -86,11 +84,11 @@ pub(super) fn card(
     preview: Option<Rc<EditFacts>>,
     whole: bool,
     mode: Mode,
-    t: &Tokens,
+    tokens: &Tokens,
     mono: &SharedString,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
-    let t = *t;
+    let tokens = *tokens;
     let title = prompt.title();
     let reason = prompt.reason(gate(mode));
     v_flex()
@@ -107,20 +105,20 @@ pub(super) fn card(
         .gap(px(10.))
         .px(px(14.))
         .py(px(12.))
-        .bg(t.surface)
+        .bg(tokens.surface)
         .border_1()
-        .border_color(t.warn)
+        .border_color(tokens.warn)
         .rounded(px(10.))
-        .slot(TextRole::Body, &t)
-        .text_color(t.text)
-        .child(head(&title, reason.as_deref(), &t, cx))
+        .slot(TextRole::Body, &tokens)
+        .text_color(tokens.text)
+        .child(head(&title, reason.as_deref(), &tokens, cx))
         .when_some(reason.filter(|_| why), |card, reason| {
             card.child(
                 div()
                     .id("why-words")
                     .test_support()
-                    .slot(TextRole::Meta, &t)
-                    .text_color(t.muted)
+                    .slot(TextRole::Meta, &tokens)
+                    .text_color(tokens.muted)
                     .child(why_words(&reason)),
             )
         })
@@ -132,8 +130,8 @@ pub(super) fn card(
                     .id("question-reading")
                     .test_support()
                     .aria_label(prompt.reading_rows().join("\n"))
-                    .code(TextRole::Meta, &t, mono.clone())
-                    .text_color(t.hint)
+                    .code(TextRole::Meta, &tokens, mono.clone())
+                    .text_color(tokens.hint)
                     .children(
                         prompt
                             .reading_rows()
@@ -142,20 +140,19 @@ pub(super) fn card(
                     ),
             )
         })
-        .child(body(prompt, preview, whole, &t, mono, cx))
-        .child(choices(prompt, &t, cx))
+        .child(body(prompt, preview, whole, &tokens, mono, cx))
+        .child(choices(prompt, &tokens, cx))
         .into_any_element()
 }
 
 /// `⊘ Edit a file?` in `warn`, and on the right what asks and why.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn head(
     title: &str,
     reason: Option<&str>,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> impl gpui_kit::IntoElement {
-    let t = *t;
+    let tokens = *tokens;
     h_flex()
         .items_baseline()
         .justify_between()
@@ -163,17 +160,17 @@ fn head(
         .child(
             h_flex()
                 .gap(px(8.))
-                .text_color(t.warn)
+                .text_color(tokens.warn)
                 .strong()
-                .child(Glyph::Waiting.icon(&t))
+                .child(Glyph::Waiting.icon(&tokens))
                 .child(title.to_string()),
         )
         .when_some(reason, |row, reason| {
             row.child(
                 h_flex()
                     .gap(px(4.))
-                    .slot(TextRole::Meta, &t)
-                    .text_color(t.hint)
+                    .slot(TextRole::Meta, &tokens)
+                    .text_color(tokens.hint)
                     .child(format!("{reason} ·"))
                     .child(
                         div()
@@ -181,7 +178,7 @@ fn head(
                             .test_support()
                             .cursor_pointer()
                             .aria_label("Why am I asked?")
-                            .hover(move |link| link.text_color(t.text))
+                            .hover(move |link| link.text_color(tokens.text))
                             .on_click(cx.listener(|session_view, _, _, cx| {
                                 session_view.transcript.cards.why =
                                     !session_view.transcript.cards.why;
@@ -194,25 +191,24 @@ fn head(
 }
 
 /// What the call would do.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn body(
     prompt: &Prompt,
     preview: Option<Rc<EditFacts>>,
     whole: bool,
-    t: &Tokens,
+    tokens: &Tokens,
     mono: &SharedString,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
-    let t = *t;
+    let tokens = *tokens;
     match &prompt.preview {
         Preview::File { .. } => match preview {
             Some(info) => {
                 let theme = highlight_theme(cx);
-                let shown = info.block(whole, &theme, &t);
+                let shown = info.block(whole, &theme, &tokens);
                 diff::render(
                     "question-diff",
                     &shown,
-                    &t,
+                    &tokens,
                     mono,
                     cx.listener(|session_view, _, _, cx| {
                         session_view.transcript.cards.whole = true;
@@ -225,7 +221,7 @@ fn body(
         Preview::Command { lines, dir } => v_flex()
             .id("question-command")
             .test_support()
-            .code(TextRole::Body, &t, mono.clone())
+            .code(TextRole::Body, &tokens, mono.clone())
             .children(
                 lines
                     .iter()
@@ -234,26 +230,26 @@ fn body(
                     .map(|(at, line)| {
                         h_flex()
                             .gap(px(8.))
-                            .child(
-                                div()
-                                    .text_color(t.muted)
-                                    .child(if at == 0 { "$" } else { " " }),
-                            )
-                            .child(div().strong().text_color(t.text).child(line.clone()))
+                            .child(div().text_color(tokens.muted).child(if at == 0 {
+                                "$"
+                            } else {
+                                " "
+                            }))
+                            .child(div().strong().text_color(tokens.text).child(line.clone()))
                     }),
             )
             .when(lines.len() > COMMAND_ROWS, |col| {
                 col.child(
                     div()
                         .pl(px(16.))
-                        .text_color(t.hint)
+                        .text_color(tokens.hint)
                         .child(format!("… {} more lines", lines.len() - COMMAND_ROWS)),
                 )
             })
             .child(
                 div()
                     .pl(px(16.))
-                    .text_color(t.hint)
+                    .text_color(tokens.hint)
                     .child(format!("in {dir}")),
             )
             // What made the gate judge the line risky, one row each.
@@ -263,15 +259,15 @@ fn body(
                     .test_support()
                     .aria_label(row.clone())
                     .pl(px(16.))
-                    .text_color(t.warn)
+                    .text_color(tokens.warn)
                     .child(row)
             }))
             .into_any_element(),
         Preview::Summary(words) => div()
             .id("question-summary")
             .test_support()
-            .slot(TextRole::Body, &t)
-            .text_color(t.muted)
+            .slot(TextRole::Body, &tokens)
+            .text_color(tokens.muted)
             .child(words.clone())
             .into_any_element(),
     }
@@ -279,13 +275,12 @@ fn body(
 
 /// The choices, one under the other: the label, its letter on the right, the
 /// focused one bold on `raised`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn choices(
     prompt: &Prompt,
-    t: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> impl gpui_kit::IntoElement {
-    let t = *t;
+    let tokens = *tokens;
     let focused = prompt.focused();
     v_flex()
         .id("choices")
@@ -315,13 +310,18 @@ fn choices(
                         .py(px(6.))
                         .rounded(px(4.))
                         .cursor_pointer()
-                        .when(current, |row| row.bg(t.raised).strong())
-                        .hover(move |row| row.bg(t.raised))
+                        .when(current, |row| row.bg(tokens.raised).strong())
+                        .hover(move |row| row.bg(tokens.raised))
                         .on_click(cx.listener(move |session_view, _, window, cx| {
                             session_view.answer_question(choice, window, cx);
                         }))
                         .child(label)
-                        .child(div().text_color(t.hint).regular().child(letter(choice)))
+                        .child(
+                            div()
+                                .text_color(tokens.hint)
+                                .regular()
+                                .child(letter(choice)),
+                        )
                 }),
         )
 }

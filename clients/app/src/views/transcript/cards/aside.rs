@@ -20,14 +20,13 @@ use crate::views::SessionView;
 /// `Aside` and, on the right, what it is not.
 const NOT_SAVED: &str = "not saved";
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn card(
     card: &Card,
-    t: &Tokens,
+    tokens: &Tokens,
     still: bool,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
-    let t = *t;
+    let tokens = *tokens;
     let answered = card.answer().is_some();
     v_flex()
         .id("aside-card")
@@ -36,12 +35,12 @@ pub(super) fn card(
         .aria_label(present::ASIDE)
         .px(px(14.))
         .py(px(12.))
-        .bg(t.surface)
+        .bg(tokens.surface)
         .border_1()
-        .border_color(t.line)
+        .border_color(tokens.line)
         .rounded(px(10.))
-        .slot(TextRole::Ui, &t)
-        .text_color(t.text)
+        .slot(TextRole::Ui, &tokens)
+        .text_color(tokens.text)
         .child(
             h_flex()
                 .items_baseline()
@@ -50,8 +49,8 @@ pub(super) fn card(
                 .child(div().strong().child(present::ASIDE))
                 .child(
                     div()
-                        .slot(TextRole::Meta, &t)
-                        .text_color(t.hint)
+                        .slot(TextRole::Meta, &tokens)
+                        .text_color(tokens.hint)
                         .child(NOT_SAVED),
                 ),
         )
@@ -59,11 +58,11 @@ pub(super) fn card(
             div()
                 .id("aside-question")
                 .test_support()
-                .slot(TextRole::Body, &t)
-                .text_color(t.muted)
+                .slot(TextRole::Body, &tokens)
+                .text_color(tokens.muted)
                 .child(card.question.replace('\n', " ")),
         )
-        .child(body(card, &t, still, cx))
+        .child(body(card, &tokens, still, cx))
         .child(
             h_flex()
                 .gap(px(8.))
@@ -72,7 +71,7 @@ pub(super) fn card(
                         "keep-aside",
                         "Keep in the conversation",
                         false,
-                        &t,
+                        &tokens,
                         cx.listener(|session_view, _, _, cx| session_view.keep_aside(cx)),
                     ))
                 })
@@ -80,7 +79,7 @@ pub(super) fn card(
                     "dismiss-aside",
                     "Dismiss",
                     false,
-                    &t,
+                    &tokens,
                     cx.listener(|session_view, _, _, cx| session_view.dismiss_aside(cx)),
                 )),
         )
@@ -88,22 +87,21 @@ pub(super) fn card(
 }
 
 /// The answer, or `Thinking`, or why there is none.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn body(card: &Card, t: &Tokens, still: bool, cx: &mut Context<SessionView>) -> AnyElement {
-    let t = *t;
+fn body(card: &Card, tokens: &Tokens, still: bool, cx: &mut Context<SessionView>) -> AnyElement {
+    let tokens = *tokens;
     match &card.status {
         AsideStatus::Waiting => h_flex()
             .id("aside-thinking")
             .test_support()
             .gap(px(8.))
-            .text_color(t.muted)
-            .child(Glyph::Running.icon(&t))
+            .text_color(tokens.muted)
+            .child(Glyph::Running.icon(&tokens))
             .child(if still { "Thinking" } else { "Thinking…" })
             .into_any_element(),
         AsideStatus::Answered(answer) => div()
             .id("aside-answer")
             .test_support()
-            .slot(TextRole::Body, &t)
+            .slot(TextRole::Body, &tokens)
             .child(
                 TextView::markdown(
                     SharedString::from(format!("aside-{}", card.id)),
@@ -117,8 +115,8 @@ fn body(card: &Card, t: &Tokens, still: bool, cx: &mut Context<SessionView>) -> 
             .id("aside-failed")
             .test_support()
             .gap(px(8.))
-            .text_color(t.muted)
-            .child(Glyph::Failed.icon(&t))
+            .text_color(tokens.muted)
+            .child(Glyph::Failed.icon(&tokens))
             .child(reason.clone())
             .into_any_element(),
     }
