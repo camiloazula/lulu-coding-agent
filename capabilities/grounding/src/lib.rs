@@ -169,6 +169,7 @@ mod read_claims;
 mod registry;
 mod result_parse;
 mod rules;
+mod shell_line;
 mod shell_looked;
 mod shell_search;
 mod shown;
