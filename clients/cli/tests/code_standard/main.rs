@@ -27,6 +27,7 @@
 //! | `vague-name`: a name that says nothing (`names.rs`): the file's module named in `VAGUE_MODULES` (`utils.rs`), and an inline one; a type ending in a word of `VAGUE_TYPE_ENDS` (`JobInfo`) or named `Base`; a function in `VAGUE_FUNCTIONS`, beginning `handle_` or `do_`, or ending `_inner`, `_impl`, `_helper` or `_2`; also in a function body, but not in a macro's | file | names |
 //! | `short-name`: an identifier that is one of `names::SHORT_FORMS` (`ws`, `cap`, `fx`), but after `.` (a field or method) or `::` (a path); tests and macro bodies included | file | uses |
 //! | `param-name`: a function's parameter whose type, read through `&`, `&mut`, `Option`, `Arc`, `Box`, `impl` and `dyn`, is one of `names::PARAM_WORDS` and whose name is not the type's word and does not end in `_<word>`; tests included | file | parameters |
+//! | `bool-literals`: a call or method call with two or more arguments that are the bare literal `true` or `false` (a parenthesis after a name that is no keyword); tests and macro bodies included, a macro's own arguments not | file | calls |
 //! | `expect-<lint>`: a limit silenced with an `expect` or `allow` (also inside `cfg_attr`) | file | lints |
 //!
 //! `foreign-impl`, `duplicate-*`, `string-error`, `raw-key`,

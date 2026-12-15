@@ -110,3 +110,19 @@ fn finds_a_parameter_of_a_tabled_type_not_named_its_word() {
                 _: &Config, formatter: &mut Formatter) {}\n";
     assert!(found("param-name", &[("p/src/a.rs", near)]).is_empty());
 }
+
+#[test]
+fn finds_a_call_with_two_bare_bools() {
+    let source = "fn f() { archive(id, true, false); let _ = x.fold(true, false); }\n\
+                  fn g() { let _ = vec![Self(false, true, 1)]; }\n";
+    assert_eq!(
+        found("bool-literals", &[("p/src/tests.rs", source)]),
+        one("p/src/tests.rs", 3)
+    );
+    // One bare `bool`, a macro's own arguments, a tuple, a match arm's tuple
+    // and named values are not counted.
+    let near = "fn f() { set(true); assert_eq!(a, true); f(true, x); let pair = (true, false); \
+                match pair { (true, false) => (false, true), _ => return (true, true) }; \
+                set(Archive::Yes, Keep::No); }\n";
+    assert!(found("bool-literals", &[("p/src/a.rs", near)]).is_empty());
+}
