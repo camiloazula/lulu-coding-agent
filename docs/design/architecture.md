@@ -63,14 +63,16 @@ The seam to understand first is **agent -> capabilities**.
     `agent::Agent` takes `AgentOp`s in and emits `AgentEvent`s out: the op
     queue in front of one bundle (cancel, inline approvals, model switching,
     shutdown). Its op loop (`serve`) takes one op at a time (`next_op`) and
-    serves it in `serve_op`, which calls one method for each op; an op that
-    arrives while a turn, a compaction, a revert or a shell run waits is
-    answered by `serve_busy_op`, and `Cancel`, `CancelDenied`, `NewSession` and
-    `Shutdown` stop that work as an `Interrupted`. Both tables are in
-    `session/serving.rs`. It holds no session and no
-    conversation: every op that touches a conversation names it by session id,
-    and the bundle derives that session's capability context from the id
-    (`AgentBundle::session_context`) and loads and saves its transcript.
+    serves it in `serve_op`, which calls one method for each op (`Compact`,
+    `RevertChange`, `RunShell` and `Slash` go whole to theirs, which takes the
+    op apart); an op that arrives while a turn, a compaction, a revert or a
+    shell run waits is answered by `serve_busy_op`, and `Cancel`,
+    `CancelDenied`, `NewSession` and `Shutdown` stop that work as an
+    `Interrupted`. Both tables are in `session/serving.rs`. It holds no
+    session and no conversation: every op that touches a conversation names
+    it by session id, and the bundle derives that session's capability
+    context from the id (`AgentBundle::session_context`) and loads and saves
+    its transcript.
   - `conversation.rs` - the bundle's conversation layer: it loads a session's
     transcript, runs a turn over it (`AgentBundle::run_turn`), records the
     durable pair (`record_turn`, `save_turn`), measures the context gauge, and

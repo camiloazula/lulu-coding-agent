@@ -75,8 +75,7 @@ pub struct Agent {
     /// the agent is busy, but must NOT be dropped — e.g. a `/clear`
     /// (`NewSession`) typed during a streaming turn. The outer loop
     /// drains this before reading the channel, so a deferred op is
-    /// applied through its normal handler at the next safe boundary
-    /// (M1).
+    /// applied through its normal handler at the next safe boundary.
     deferred: VecDeque<AgentOp>,
     /// Generation and tracked task for optional model metadata discovery.
     /// Discovery never blocks construction; completion comes back through the

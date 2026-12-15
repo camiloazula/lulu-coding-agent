@@ -107,7 +107,7 @@ impl Agent {
     /// session memory: a turn saves its pair only after it settles, and the
     /// store replaces a transcript atomically, so a compaction in flight is
     /// seen either before or after its rewrite. Answering inline keeps
-    /// `/context` responsive instead of dropping the reply (M1).
+    /// `/context` responsive instead of dropping the reply.
     async fn context_report(&self, session_id: &str, reply: oneshot::Sender<ContextBreakdown>) {
         let _ = reply.send(self.bundle.context_breakdown(session_id).await);
     }
@@ -369,7 +369,7 @@ impl Agent {
     /// `ApprovalResponse` the in-flight work is blocked awaiting is always
     /// routed through before the future is re-polled — the work can't finish
     /// until we answer, so prioritising the op side keeps the approval
-    /// handshake from wedging under event backpressure (H1). Reply-bearing
+    /// handshake from wedging under event backpressure. Reply-bearing
     /// mutations retain their sender in the deferred FIFO rather than being
     /// dropped or spuriously rejected. Keeping this in exactly one place is
     /// what stops the turn and compaction loops drifting apart.
