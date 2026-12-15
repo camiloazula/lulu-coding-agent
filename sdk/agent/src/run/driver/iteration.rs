@@ -7,18 +7,18 @@ use tracing_opentelemetry::OpenTelemetrySpanExt;
 use capabilities_core::budget::Observed;
 use model::LimitSource;
 
-use super::close::LoopStep;
-use super::open_run::OpenRun;
-use super::reply::quoted_call::took_text_for_a_call;
-use super::reply::Reply;
-use super::request::in_turn_compaction::compact_in_turn;
-use super::request::request_cycle::{build_iteration_request, RequestBuildAbort};
-use super::request::request_floor_tokens;
-use super::request::sent::Parts;
-use super::run_state::Advertised;
-use super::stream::thinking_stop::{thinking_guard, ThinkingFacts};
-use super::stream::{consume_stream, StreamAsk, StreamOutcome};
-use super::{Deps, RunEvent, RunnerCore, StreamBreak};
+use crate::run::close::LoopStep;
+use crate::run::open::open_run::OpenRun;
+use crate::run::reply::quoted_call::took_text_for_a_call;
+use crate::run::reply::Reply;
+use crate::run::request::in_turn_compaction::compact_in_turn;
+use crate::run::request::request_cycle::{build_iteration_request, RequestBuildAbort};
+use crate::run::request::request_floor_tokens;
+use crate::run::request::sent::Parts;
+use crate::run::run_state::Advertised;
+use crate::run::stream::thinking_stop::{thinking_guard, ThinkingFacts};
+use crate::run::stream::{consume_stream, StreamAsk, StreamOutcome};
+use crate::run::{Deps, RunEvent, RunnerCore, StreamBreak};
 
 /// Ask for this iteration's reply: build and send the request and read its
 /// stream (see [`process_iteration`] and [`consume_stream`]).
@@ -180,7 +180,7 @@ async fn read_reply<D: Deps>(
         .await;
     // How long the stream may be silent: the model's setting, the first
     // output's allowance growing with what the engine has to read.
-    let budget = super::stream::stream_watch::StreamBudget::of(
+    let budget = crate::run::stream::stream_watch::StreamBudget::of(
         &runner.model.settings(),
         run.state
             .sent
@@ -203,7 +203,7 @@ async fn read_reply<D: Deps>(
     // trace keeps the evidence of a stream the run goes on to read as an
     // answer.
     let broke = StreamBreak::of(&stream.result, &stream.calls)
-        .or_else(|| super::stream::cut_reply::held_cut(&stream));
+        .or_else(|| crate::run::stream::cut_reply::held_cut(&stream));
     // The server took quoted text for a call (`quoted_call`): its text is
     // the answer, the calls it delivered put back in it, and the request
     // ended well, as the rest of this method and the run loop read it.
@@ -219,7 +219,7 @@ async fn read_reply<D: Deps>(
             code = broke.as_ref().and_then(|held| held.code.as_deref()),
             "the server took quoted text for a tool call; keeping the reply as the answer"
         );
-        super::reply::quoted_call::restore_quoted_calls(&mut stream);
+        crate::run::reply::quoted_call::restore_quoted_calls(&mut stream);
     }
     (stream, broke)
 }
@@ -284,11 +284,11 @@ async fn account_reply<D: Deps>(
         });
     }
     let ending = if stream.result.is_err() {
-        super::RequestEnding::Failed
+        crate::run::RequestEnding::Failed
     } else if stream.stopped() {
-        super::RequestEnding::Stopped
+        crate::run::RequestEnding::Stopped
     } else {
-        super::RequestEnding::Answered
+        crate::run::RequestEnding::Answered
     };
     run.events
         .send(RunEvent::RequestEnd {

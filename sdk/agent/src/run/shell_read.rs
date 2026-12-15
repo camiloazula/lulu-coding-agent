@@ -10,7 +10,7 @@ use capabilities_core::workspace_fs::{resolve_existing, tool_path, ToolSpelling}
 use capabilities_core::{ShellScope, ToolIdentity};
 
 use super::context::tool_hooks_skip;
-use super::open_run::OpenRun;
+use super::open::open_run::OpenRun;
 use super::run_state::Advertised;
 use super::{is_gathering_call, Deps, RunnerCore};
 

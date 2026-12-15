@@ -19,7 +19,7 @@ use model::{Message, Part, Role, ToolChoice};
 
 use super::log_incomplete;
 use crate::run::close::{Ending, LoopStep};
-use crate::run::open_run::OpenRun;
+use crate::run::open::open_run::OpenRun;
 use crate::run::reply::incomplete::{IncompleteReason, TurnIncomplete};
 use crate::run::reply::Reply;
 use crate::run::request::build_assistant_message;

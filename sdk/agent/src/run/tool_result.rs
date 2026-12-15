@@ -4,7 +4,7 @@ use capabilities_core::{history, ToolIdentity};
 
 use super::context::bind_tool;
 use super::lifecycle::append_history_event;
-use super::open_run::OpenRun;
+use super::open::open_run::OpenRun;
 use super::tool_dispatch::PreparedCall;
 use super::{Deps, RunEvent, RunnerCore};
 

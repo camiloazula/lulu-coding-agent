@@ -73,7 +73,7 @@ doc); `Engine::Anthropic` and `Engine::OpenAi`, also provider names.
 
 **event**: a value the agent sends a frontend: `AgentEvent`
 (`sdk/agent/src/session/events.rs`).
-Also used for: `RunEvent` (`sdk/agent/src/run.rs`); `StreamEvent`
+Also used for: `RunEvent` (`sdk/agent/src/run/event.rs`); `StreamEvent`
 (`sdk/model/src/stream.rs`); a line of `events.jsonl` (`docs/design/sessions.md`
 "What a turn did is kept beside the transcript"); a plugin hook point, as in
 `HookMode`.
@@ -161,7 +161,7 @@ a `Step` (`capabilities/skills/src/ops.rs`); `model_ops`
 (`sdk/agent/src/session/serving.rs`); an op that arrives while a turn, a
 compaction, a revert or a shell run waits is answered by
 `Agent::serve_busy_op`, in the same file. It is not the run loop, which
-drives one run (`sdk/agent/src/run/run_loop.rs`).
+drives one run (`sdk/agent/src/run/driver.rs`).
 
 **permission**: the policy that decides whether a call runs:
 `PermissionCapability` (`capabilities/permission/src/capability.rs`) fills the

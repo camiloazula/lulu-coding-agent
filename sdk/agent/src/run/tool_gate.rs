@@ -1,6 +1,6 @@
 use super::capability_set::{GateCall, GateOutcome};
 use super::context::bind_tool;
-use super::open_run::OpenRun;
+use super::open::open_run::OpenRun;
 use super::tool_dispatch::{tool_label, PreparedCall};
 use super::{Deps, RunEvent};
 

@@ -4,7 +4,7 @@ use capabilities_core::{CapabilityContext, RequestEdit};
 use model::{Message, StopReason, ToolDef, ToolLabel, Usage};
 
 use super::capability_set::FinishVeto;
-use super::open_run::OpenRun;
+use super::open::open_run::OpenRun;
 use super::request::{fold_system_suffix, request_messages};
 use super::tool_dispatch::tool_label;
 use super::{Deps, Runner, RunnerCore, TypedOutput};

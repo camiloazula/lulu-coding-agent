@@ -7,16 +7,18 @@ use capabilities_core::jobs::JobBoard;
 use capabilities_core::CapabilityContext;
 use model::{CallDecision, Message, Part, ToolDef};
 
-use super::close::{close, RunOutcome};
-use super::context::{all_tool_defs, caller_run_id, hook_ctx, last_sent_for, request_count_for};
-use super::event_sink::Events;
-use super::lifecycle::AfterTurnGuard;
-use super::output_spec::OutputSpec;
-use super::resume::{plan_resume, ResumePlan};
-use super::run_state::{Advertised, RunState};
-use super::turn_history::TurnHistory;
-use super::turn_start::{start_turn, TurnOpening, TurnStart};
-use super::{AgentError, Deps, RunnerCore};
+use super::{start_turn, TurnOpening, TurnStart};
+use crate::run::close::{close, RunOutcome};
+use crate::run::context::{
+    all_tool_defs, caller_run_id, hook_ctx, last_sent_for, request_count_for,
+};
+use crate::run::event::sink::Events;
+use crate::run::lifecycle::AfterTurnGuard;
+use crate::run::output_spec::OutputSpec;
+use crate::run::resume::{plan_resume, ResumePlan};
+use crate::run::run_state::{Advertised, RunState};
+use crate::run::turn_history::TurnHistory;
+use crate::run::{AgentError, Deps, RunnerCore};
 
 /// One run, open: what the loop and its stages share.
 ///
@@ -24,34 +26,34 @@ use super::{AgentError, Deps, RunnerCore};
 /// run dropped before its end (cancelled) drops its after-turn guard while
 /// the event channel and the deps are still alive, as when they were the
 /// loop's parameters.
-pub(super) struct OpenRun<'r, D> {
+pub(in crate::run) struct OpenRun<'r, D> {
     /// The capabilities' `after_turn`, run once when the run ends.
-    pub(super) teardown: AfterTurnGuard,
-    pub(super) runner: &'r RunnerCore<D>,
-    pub(super) deps: D,
-    pub(super) events: Events,
-    pub(super) state: RunState,
-    pub(super) history: TurnHistory,
+    pub(in crate::run) teardown: AfterTurnGuard,
+    pub(in crate::run) runner: &'r RunnerCore<D>,
+    pub(in crate::run) deps: D,
+    pub(in crate::run) events: Events,
+    pub(in crate::run) state: RunState,
+    pub(in crate::run) history: TurnHistory,
     /// Fixed for the run: the tool definitions, their size in tokens, the
     /// output spec.
-    pub(super) tools: RunTools,
+    pub(in crate::run) tools: RunTools,
 }
 
 /// What a run offers the model, fixed for the run.
-pub(super) struct RunTools {
-    pub(super) defs: Vec<ToolDef>,
+pub(in crate::run) struct RunTools {
+    pub(in crate::run) defs: Vec<ToolDef>,
     /// The definitions' size in tokens, computed once: the proactive budget
     /// check re-estimates the request on every iteration (and possibly
     /// several times per iteration while shedding), and re-serializing every
     /// tool's JSON schema each time was the dominant cost of that check.
-    pub(super) tokens: usize,
-    pub(super) output: OutputSpec,
+    pub(in crate::run) tokens: usize,
+    pub(in crate::run) output: OutputSpec,
 }
 
 impl<D: Deps> OpenRun<'_, D> {
     /// The hook context of this moment: the session, the run, the iteration
     /// and the usage so far.
-    pub(super) fn hook_ctx(&self) -> Option<CapabilityContext> {
+    pub(in crate::run) fn hook_ctx(&self) -> Option<CapabilityContext> {
         hook_ctx(
             self.runner,
             &self.deps,
@@ -63,7 +65,7 @@ impl<D: Deps> OpenRun<'_, D> {
 
     /// The session's job board, once it has had a job. A run with no
     /// capabilities has none.
-    pub(super) fn job_board(&self) -> Option<Arc<JobBoard>> {
+    pub(in crate::run) fn job_board(&self) -> Option<Arc<JobBoard>> {
         let context = self.hook_ctx()?;
         JobBoard::existing(&context.session.state)
     }
@@ -71,16 +73,16 @@ impl<D: Deps> OpenRun<'_, D> {
 
 /// What a run starts from: the caller's deps, what it is asked, the
 /// conversation it continues, where its events go and what its output is.
-pub(super) struct RunStart<D> {
-    pub(super) deps: D,
-    pub(super) input: RunInput,
-    pub(super) history: Vec<Message>,
-    pub(super) events: Events,
-    pub(super) output: OutputSpec,
+pub(in crate::run) struct RunStart<D> {
+    pub(in crate::run) deps: D,
+    pub(in crate::run) input: RunInput,
+    pub(in crate::run) history: Vec<Message>,
+    pub(in crate::run) events: Events,
+    pub(in crate::run) output: OutputSpec,
 }
 
 /// A run as [`open`] leaves it.
-pub(super) enum Opened<'r, D> {
+pub(in crate::run) enum Opened<'r, D> {
     /// Open, with the deferred calls a resumed run runs before its first
     /// request.
     Started(Box<OpenRun<'r, D>>, Option<ResumePlan>),
@@ -93,7 +95,7 @@ pub(super) enum Opened<'r, D> {
 /// start the turn (journal its opening, arm the teardown, fire
 /// `before_turn`) and fix the tools it offers. An invalid resume is an
 /// error before anything starts: it fires no hook and appends nothing.
-pub(super) async fn open<D: Deps>(
+pub(in crate::run) async fn open<D: Deps>(
     runner: &RunnerCore<D>,
     start: RunStart<D>,
 ) -> Result<Opened<'_, D>, AgentError> {
@@ -232,7 +234,7 @@ pub(crate) struct Recovery {
 
 /// What a run is asked to do.
 #[derive(Debug)]
-pub(super) enum RunInput {
+pub(in crate::run) enum RunInput {
     /// Answer a new user message, resuming an unfinished turn when
     /// `recovery` says so.
     Prompt {
@@ -241,6 +243,6 @@ pub(super) enum RunInput {
         recovery: Option<Recovery>,
     },
     /// Resume the deferred tool calls the history ends on, with the caller's
-    /// decisions (see [`super::resume`]).
+    /// decisions (see [`crate::run::resume`]).
     Resume(Vec<CallDecision>),
 }

@@ -8,7 +8,7 @@ use super::capability_set::FinishVeto;
 use super::close::{AnsweredBy, Ending, FailedAt, LoopStep};
 use super::context::run_before_finish;
 use super::lifecycle::{append_history_event, truncate_for_history};
-use super::open_run::OpenRun;
+use super::open::open_run::OpenRun;
 use super::output_spec::output_parse;
 use super::reply::bounce;
 use super::reply::incomplete::{first_line, TurnIncomplete};

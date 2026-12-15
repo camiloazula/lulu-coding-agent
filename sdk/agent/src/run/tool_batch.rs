@@ -10,7 +10,7 @@ use model::{DeferredCall, Message, Part, Role};
 use super::call_guards::{no_progress_notice, READS_SHED_NOTICE};
 use super::close::{Ending, LoopStep};
 use super::finish::final_report::{begin_report, ReportFor};
-use super::open_run::OpenRun;
+use super::open::open_run::OpenRun;
 use super::tool_dispatch::{resolve_tool_name, tool_label};
 use super::{Deps, RunEvent, REFUSED_CALL_STREAK_LIMIT};
 

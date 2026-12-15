@@ -4,7 +4,7 @@
 use capabilities_core::ToolIdentity;
 
 use super::gathering::Call;
-use super::open_run::OpenRun;
+use super::open::open_run::OpenRun;
 use super::tool_batch::CallRefusal;
 use super::tool_calls::CallFacts;
 use super::tool_dispatch::{error_result, PreparedCall};

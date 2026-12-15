@@ -5,9 +5,9 @@ use capabilities_core::{job_label, ToolIdentity, ToolProgress};
 use model::{Decision, ToolLabel, ToolTarget};
 
 use super::capability_set::GateOutcome;
-use super::event_sink::Events;
+use super::event::sink::Events;
 use super::hook_guard::panic_message;
-use super::open_run::OpenRun;
+use super::open::open_run::OpenRun;
 use super::run_state::Advertised;
 use super::tool_gate::authorize_tool_call;
 use super::tool_recovery::tool_alias;

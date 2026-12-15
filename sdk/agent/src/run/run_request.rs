@@ -4,7 +4,7 @@ use tokio::sync::mpsc;
 
 use model::{CallDecision, Message, Part};
 
-use super::open_run::{Recovery, RunInput};
+use super::open::open_run::{Recovery, RunInput};
 use super::RunEvent;
 
 /// What one run is asked to do: answer a prompt ([`Self::prompt`]) or resume

@@ -18,7 +18,7 @@ use std::fmt::Write as _;
 use serde_json::Value;
 
 use super::Reply;
-use crate::run::open_run::OpenRun;
+use crate::run::open::open_run::OpenRun;
 use crate::run::stream::{StreamOutcome, StreamedCall};
 use crate::run::tool_dispatch::resolve_tool_name;
 use crate::run::tool_recovery::recover_tool_call;
