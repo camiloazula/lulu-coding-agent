@@ -9,8 +9,8 @@
 //! its next request.
 
 use agent::{
-    AgentError, AgentResult, CallDecision, DeferredCall, IncompleteReason, Message, RunEnd,
-    RunEvent, Usage,
+    CallDecision, DeferredCall, IncompleteReason, Message, RunEnd, RunError, RunEvent, RunResult,
+    Usage,
 };
 use serde::{Deserialize, Serialize};
 
@@ -288,9 +288,9 @@ impl Frame {
 
     /// The terminal frame for a finished run.
     #[must_use]
-    pub fn terminal(result: Result<AgentResult<String>, AgentError>) -> Self {
+    pub fn terminal(result: Result<RunResult<String>, RunError>) -> Self {
         match result {
-            Ok(AgentResult {
+            Ok(RunResult {
                 end: RunEnd::Output(text),
                 messages,
                 usage,
@@ -300,7 +300,7 @@ impl Frame {
                 history: messages,
                 usage,
             },
-            Ok(AgentResult {
+            Ok(RunResult {
                 end: RunEnd::Deferred(calls),
                 messages,
                 usage,
@@ -310,7 +310,7 @@ impl Frame {
                 history: messages,
                 usage,
             },
-            Ok(AgentResult {
+            Ok(RunResult {
                 end: RunEnd::Incomplete(ending),
                 messages,
                 usage,

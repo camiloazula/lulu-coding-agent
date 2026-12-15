@@ -16,9 +16,9 @@ use crate::run::api::resume::{plan_resume, ResumePlan};
 use crate::run::close::{close, RunOutcome};
 use crate::run::event::sink::Events;
 use crate::run::hooks::lifecycle::AfterTurnGuard;
-use crate::run::run_history::TurnHistory;
+use crate::run::run_history::RunHistory;
 use crate::run::state::{Advertised, RunState};
-use crate::run::{AgentError, Deps, RunnerCore};
+use crate::run::{Deps, RunError, RunnerCore};
 
 /// One run, open: what the loop and its stages share.
 ///
@@ -33,7 +33,7 @@ pub(in crate::run) struct OpenRun<'r, D> {
     pub(in crate::run) deps: D,
     pub(in crate::run) events: Events,
     pub(in crate::run) state: RunState,
-    pub(in crate::run) history: TurnHistory,
+    pub(in crate::run) history: RunHistory,
     /// Fixed for the run: the tool definitions, their size in tokens, the
     /// output spec.
     pub(in crate::run) tools: RunTools,
@@ -88,7 +88,7 @@ pub(in crate::run) enum Opened<'r, D> {
     Started(Box<OpenRun<'r, D>>, Option<ResumePlan>),
     /// Ended before its first request (a capability refused to start the
     /// turn): `close` ran, and this is the run's result.
-    Ended(Result<RunOutcome, AgentError>),
+    Ended(Result<RunOutcome, RunError>),
 }
 
 /// Open a run: check a resume against the history, set up the run's state,
@@ -98,7 +98,7 @@ pub(in crate::run) enum Opened<'r, D> {
 pub(in crate::run) async fn open<D: Deps>(
     runner: &RunnerCore<D>,
     start: RunStart<D>,
-) -> Result<Opened<'_, D>, AgentError> {
+) -> Result<Opened<'_, D>, RunError> {
     let RunStart {
         deps,
         input,

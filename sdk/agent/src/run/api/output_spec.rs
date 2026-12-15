@@ -3,7 +3,7 @@
 
 use model::ToolDef;
 
-use crate::run::{AgentError, TypedOutput};
+use crate::run::{RunError, TypedOutput};
 
 /// What the run loop needs of its output type `O`, worked out once per run.
 /// The loop holds the output as JSON; the caller's sink decodes it.
@@ -50,8 +50,8 @@ fn decodes_as<O: TypedOutput>(value: &serde_json::Value) -> Result<(), serde_jso
 /// The error of an output that did not decode as the run's output type, with
 /// the decode's text: the one error every decode of the output fails with,
 /// the run's check and the caller's alike.
-pub(in crate::run) fn output_parse(error: &serde_json::Error) -> AgentError {
-    AgentError::OutputParse(format!("output parse: {error}"))
+pub(in crate::run) fn output_parse(error: &serde_json::Error) -> RunError {
+    RunError::OutputParse(format!("output parse: {error}"))
 }
 
 impl FinishTool {

@@ -23,7 +23,7 @@ pub const FAILED_EDIT_LIMIT: u32 = 2;
 /// How many consecutive iterations may consist solely of tool calls a guard
 /// refused (the repeat guard; a gathering call after the stop) before the run
 /// stops with
-/// [`AgentError::RepeatLoop`](super::AgentError::RepeatLoop). The guard's error result is meant to change
+/// [`RunError::RepeatLoop`](super::RunError::RepeatLoop). The guard's error result is meant to change
 /// the model's next move; a model decoding greedily gets the same context back
 /// and emits the same call again, forever. Three refused turns in a row is
 /// that loop, not a model thinking — stop there instead of at the iteration

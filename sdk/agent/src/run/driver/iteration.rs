@@ -249,7 +249,7 @@ async fn account_reply<D: Deps>(
     let reported = stream.usage_delta.input_tokens;
     if matches!(
         stream.result,
-        Err(crate::AgentError::Model(
+        Err(crate::RunError::Model(
             model::ModelError::ServerOutOfMemory { .. }
         ))
     ) {

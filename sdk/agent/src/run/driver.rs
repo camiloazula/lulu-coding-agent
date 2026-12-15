@@ -16,7 +16,7 @@ use super::stream::cut_reply::settle_cut;
 use super::stream::thinking_stop::recover_thinking;
 use super::stream::truncated::{settle_error, settle_truncated};
 use super::tools::tool_calls::run_calls;
-use super::{AgentError, Deps, RunnerCore};
+use super::{Deps, RunError, RunnerCore};
 use iteration::request_reply;
 
 mod iteration;
@@ -27,7 +27,7 @@ mod iteration;
 pub(super) async fn drive<D: Deps>(
     runner: &RunnerCore<D>,
     start: RunStart<D>,
-) -> Result<RunOutcome, AgentError> {
+) -> Result<RunOutcome, RunError> {
     let (mut run, mut resumed) = match open(runner, start).await? {
         Opened::Started(run, resumed) => (*run, resumed),
         // A capability refused to start the turn: `close` already ran.

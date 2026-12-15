@@ -12,7 +12,7 @@ use super::stream::StreamedCall;
 /// Every message appended to the tail is stamped with this run's id and, when
 /// the run belongs to a conversation, that conversation's id. The prefix is
 /// left exactly as the caller supplied it.
-pub(super) struct TurnHistory {
+pub(super) struct RunHistory {
     prefix: Arc<[Message]>,
     tail: Vec<Message>,
     run_id: Arc<str>,
@@ -27,7 +27,7 @@ pub(super) struct RunMessages {
     pub(super) new: Vec<Message>,
 }
 
-impl TurnHistory {
+impl RunHistory {
     pub(super) fn new(prefix: Vec<Message>, run_id: &str, conversation_id: Option<&str>) -> Self {
         Self {
             prefix: Arc::from(prefix),
@@ -183,7 +183,7 @@ impl TurnHistory {
 /// content, so the normal terminal turn (which has answer text) is untouched.
 /// Shared by every terminal-retry path (structured-no-call repair, empty-turn
 /// nudge, `before_finish` veto).
-pub(super) fn backfill_placeholder(history: &mut TurnHistory) {
+pub(super) fn backfill_placeholder(history: &mut RunHistory) {
     if let Some(last) = history.last_mut() {
         if last.parts.is_empty() {
             last.parts.push(Part::Text {

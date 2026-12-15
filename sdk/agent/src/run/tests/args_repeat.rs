@@ -33,7 +33,7 @@ fn stub(name: &str, calls: &Arc<AtomicUsize>) -> Tool<CapabilityContext> {
 }
 
 struct Run {
-    result: AgentResult<String>,
+    result: RunResult<String>,
     events: Vec<RunEvent<String>>,
     pulled: usize,
     bash: usize,

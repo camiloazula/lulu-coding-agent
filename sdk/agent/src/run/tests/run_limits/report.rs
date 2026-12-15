@@ -163,7 +163,7 @@ async fn report_run(
     report: Vec<StreamEvent>,
     rest: Vec<Vec<StreamEvent>>,
     silent: bool,
-) -> (AgentResult<String>, Vec<CompletionRequest>) {
+) -> (RunResult<String>, Vec<CompletionRequest>) {
     use std::sync::atomic::AtomicU32;
     let noop = fixed_tool(
         "noop",

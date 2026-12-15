@@ -28,7 +28,7 @@ fn user_tool_result(call_id: &str, content: &str) -> Message {
 #[test]
 fn turn_history_shed_can_only_mutate_tail() {
     let prefix = vec![user_tool_result("prefix", "PREFIX-UNCHANGED")];
-    let mut history = TurnHistory::new(prefix.clone(), "test-run", None);
+    let mut history = RunHistory::new(prefix.clone(), "test-run", None);
     history.push(user_tool_result("tail-1", &"x".repeat(5000)));
     history.push(user_tool_result("tail-2", &"y".repeat(5000)));
 
@@ -273,7 +273,7 @@ async fn invalid_output_with_zero_budget_preserves_output_parse_error() {
 
     let result = agent.run_request((), RunRequest::prompt("go")).await;
     match result {
-        Err(AgentError::OutputParse(_)) => {}
+        Err(RunError::OutputParse(_)) => {}
         Ok(_) => panic!("invalid output with no budget must error, not succeed"),
         Err(other) => panic!("expected OutputParse, got {other:?}"),
     }

@@ -22,13 +22,13 @@
 //! # A stateless host
 //!
 //! Each run takes a fresh [`AgentBundle::stateless_context`] and the history
-//! the caller sent, and returns an [`AgentResult`]:
+//! the caller sent, and returns a [`RunResult`]:
 //!
-//! - [`AgentResult::end`] is [`RunEnd::Output`] (the final text),
+//! - [`RunResult::end`] is [`RunEnd::Output`] (the final text),
 //!   [`RunEnd::Deferred`] (the tool calls that need a decision), or
 //!   [`RunEnd::Incomplete`] (the model stopped before finishing; no answer).
-//! - [`AgentResult::messages`] is the caller's history followed by what the
-//!   run appended ([`AgentResult::new_messages`]). Hand it back unchanged:
+//! - [`RunResult::messages`] is the caller's history followed by what the
+//!   run appended ([`RunResult::new_messages`]). Hand it back unchanged:
 //!   the next run takes it as its history.
 //! - Live progress arrives as [`RunEvent`]s on the optional sender. A run
 //!   error is the `Err` return, never an event.
@@ -186,10 +186,13 @@ pub use model::{
     ToolTarget,
 };
 pub use run::{
-    first_line, AgentError, AgentResult, BrokenCall, CapabilitySet, Deps, IncompleteReason,
-    RequestEnding, RunEnd, RunEvent, RunRequest, Runner, RunnerBuildError, ShutdownBoundary,
-    StreamBreak, ThinkingRecovery, TurnIncomplete, TypedOutput,
+    first_line, BrokenCall, CapabilitySet, Deps, IncompleteReason, RequestEnding, RunEnd, RunError,
+    RunEvent, RunRequest, RunResult, Runner, RunnerBuildError, ShutdownBoundary, StreamBreak,
+    ThinkingRecovery, TurnIncomplete, TypedOutput,
 };
+// The names `RunError` and `RunResult` had before, kept for one release.
+#[expect(deprecated, reason = "the old names stay exported for one release")]
+pub use run::{AgentError, AgentResult};
 pub use status_report::{StatusReport, StatusRow};
 pub use stream_filter::StreamFilter;
 

@@ -50,7 +50,7 @@ use model::{CompletionRequest, Part, Role, StreamEvent, ToolDef};
 #[cfg(test)]
 use request::append_transient_user_context;
 #[cfg(test)]
-use run_history::TurnHistory;
+use run_history::RunHistory;
 #[cfg(test)]
 use tools::tool_recovery::{
     announces_action, balanced_object, infer_json_value, looks_like_tool_call, recover_tool_call,
@@ -96,7 +96,7 @@ pub enum RunEnd<O> {
     Output(O),
     /// The run stopped on tool calls that need the caller's decision. Answer
     /// them with a [`RunRequest::resume`] over this run's
-    /// [`AgentResult::messages`], given to [`Runner::run_request`]: the
+    /// [`RunResult::messages`], given to [`Runner::run_request`]: the
     /// unanswered tool calls at the end of that history are exactly these.
     Deferred(Vec<DeferredCall>),
     /// The model stopped before finishing, after the loop's one retry for
@@ -104,11 +104,11 @@ pub enum RunEnd<O> {
     /// cut off at the length limit, its stream broke during a tool call, or
     /// lulu stopped it twice in a row (a silent stream, a looping call).
     /// There is no answer; the last assistant message in
-    /// [`AgentResult::new_messages`] holds whatever text it wrote.
+    /// [`RunResult::new_messages`] holds whatever text it wrote.
     Incomplete(TurnIncomplete),
 }
 
-pub struct AgentResult<O> {
+pub struct RunResult<O> {
     pub end: RunEnd<O>,
     /// The whole conversation the run ended with: the caller's history
     /// followed by [`Self::new_messages`].
@@ -121,7 +121,11 @@ pub struct AgentResult<O> {
     pub usage: Usage,
 }
 
-impl<O> AgentResult<O> {
+/// The name [`RunResult`] had before it was the run's.
+#[deprecated(since = "0.1.0", note = "renamed `RunResult`")]
+pub type AgentResult<O> = RunResult<O>;
+
+impl<O> RunResult<O> {
     /// The final output, or `None` when the run ended deferred or incomplete.
     pub fn output(&self) -> Option<&O> {
         match &self.end {
@@ -155,12 +159,14 @@ impl<O> AgentResult<O> {
 
 pub type RunStream<O> = (
     mpsc::Receiver<RunEvent<O>>,
-    tokio::task::JoinHandle<Result<Vec<Message>, AgentError>>,
+    tokio::task::JoinHandle<Result<Vec<Message>, RunError>>,
 );
 
 pub use api::bounds::{Deps, TypedOutput};
 pub use api::run_request::RunRequest;
-pub use error::{AgentError, RunnerBuildError};
+#[expect(deprecated, reason = "the old name stays exported for one release")]
+pub use error::AgentError;
+pub use error::{RunError, RunnerBuildError};
 pub use event::{RequestEnding, RunEvent};
 pub(crate) use hooks::lifecycle::truncate_job_command;
 pub(crate) use hooks::{tools_generation_of, GateOutcome};

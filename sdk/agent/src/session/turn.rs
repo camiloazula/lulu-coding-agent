@@ -12,7 +12,7 @@ use super::record::{EventOut, EventSink};
 use std::sync::Arc;
 
 use crate::{
-    AgentBundle, AgentError, RunEvent, SettledTurn, StreamFilter, TurnEnd, TurnError, TurnRequest,
+    AgentBundle, RunError, RunEvent, SettledTurn, StreamFilter, TurnEnd, TurnError, TurnRequest,
 };
 use tokio::sync::{mpsc, oneshot};
 
@@ -68,7 +68,7 @@ impl AgentTurn {
             // The agent answers approvals inline: the channel it installs
             // allows or denies, never defers. Approvals as data belong to a
             // host that resumes them with `RunRequest::resume` itself.
-            TurnEnd::Deferred(calls) => Err(TurnError::Agent(AgentError::Capability(format!(
+            TurnEnd::Deferred(calls) => Err(TurnError::Agent(RunError::Capability(format!(
                 "the run deferred {} tool call(s) for a decision; this frontend \
                  answers approvals inline and cannot resume them",
                 calls.len()

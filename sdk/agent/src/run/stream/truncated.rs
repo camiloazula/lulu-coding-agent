@@ -10,15 +10,15 @@ use crate::run::reply::incomplete::{IncompleteReason, TurnIncomplete};
 use crate::run::reply::Reply;
 use crate::run::request::build_assistant_message;
 use crate::run::run_history::backfill_placeholder;
-use crate::run::{AgentError, Deps, RunEvent, RUN_LOOP_NAME, TRUNCATED_RESEND_LIMIT};
+use crate::run::{Deps, RunError, RunEvent, RUN_LOOP_NAME, TRUNCATED_RESEND_LIMIT};
 
 /// Whether a stream ended because it broke in the middle of a tool call: it
 /// stopped before the call's arguments were whole, or the server said the
 /// call did not parse.
-fn is_truncated(result: &Result<(), AgentError>) -> bool {
+fn is_truncated(result: &Result<(), RunError>) -> bool {
     matches!(
         result,
-        Err(AgentError::Model(model::ModelError::Stream {
+        Err(RunError::Model(model::ModelError::Stream {
             kind: model::StreamErrorKind::Truncated | model::StreamErrorKind::BrokenCall,
             ..
         }))
@@ -106,8 +106,8 @@ pub(in crate::run) fn settle_error<D: Deps>(
         // An overflow that ends the turn after a pass ran says what
         // became of the pass, as a refusal before sending does.
         let error = match (&error, run.state.in_turn_pass.refusal_words()) {
-            (AgentError::Model(model::ModelError::ContextOverflow { .. }), Some(pass)) => {
-                AgentError::Budget(crate::run::request::request_cycle::overflow_after_pass(
+            (RunError::Model(model::ModelError::ContextOverflow { .. }), Some(pass)) => {
+                RunError::Budget(crate::run::request::request_cycle::overflow_after_pass(
                     pass,
                 ))
             }

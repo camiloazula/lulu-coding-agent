@@ -9,7 +9,7 @@ use super::open::open_run::OpenRun;
 use super::reply::incomplete::TurnIncomplete;
 use super::run_history::RunMessages;
 use super::tools::job_news::end_one_shot_job;
-use super::{AgentError, Deps, RunEnd, RunEvent};
+use super::{Deps, RunEnd, RunError, RunEvent};
 
 pub(super) mod shutdown_boundary;
 
@@ -28,7 +28,7 @@ pub(super) enum Ending {
     /// The run failed `at` some point; `journal` is the line the failure
     /// leaves, if any.
     Failed {
-        error: AgentError,
+        error: RunError,
         at: FailedAt,
         journal: Option<JournalLine>,
     },
@@ -88,7 +88,7 @@ pub(super) struct JournalLine {
 impl Ending {
     /// The run failed `at` some point with `error`, which is its journal
     /// line too.
-    pub(super) fn failed(error: AgentError, at: FailedAt) -> Self {
+    pub(super) fn failed(error: RunError, at: FailedAt) -> Self {
         let journal = JournalLine {
             kind: history::HistoryKind::TurnErrored,
             summary: error.to_string(),
@@ -152,7 +152,7 @@ impl FailedAt {
 pub(super) async fn close<D: Deps>(
     mut run: OpenRun<'_, D>,
     ending: Ending,
-) -> Result<RunOutcome, AgentError> {
+) -> Result<RunOutcome, RunError> {
     let journal = ending.journal_line();
     let usage = run.state.total_usage.clone();
     let end = send_terminal_events(&run, ending, &usage).await;
@@ -179,7 +179,7 @@ async fn send_terminal_events<D: Deps>(
     run: &OpenRun<'_, D>,
     ending: Ending,
     usage: &Usage,
-) -> Result<RunEnd<serde_json::Value>, AgentError> {
+) -> Result<RunEnd<serde_json::Value>, RunError> {
     let (last, end) = match ending {
         Ending::Answered { output, .. } => (
             RunEvent::FinalOutput(output.clone()),

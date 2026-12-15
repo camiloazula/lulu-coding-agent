@@ -445,7 +445,7 @@ async fn run_with_events_waits_for_error_teardown_and_journal() {
         panic!("before_turn failure should surface as the existing error");
     };
     assert!(
-        matches!(&err, AgentError::Capability(message) if message.contains("capability 'failing-start' could not start the turn: start failed")),
+        matches!(&err, RunError::Capability(message) if message.contains("capability 'failing-start' could not start the turn: start failed")),
         "unexpected error: {err}"
     );
     assert!(

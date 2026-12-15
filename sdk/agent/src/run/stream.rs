@@ -12,7 +12,7 @@ use model::{CompletionRequest, StopReason, StreamEvent, Usage};
 
 use super::event::sink::Events;
 use super::tools::tool_dispatch::{calling_verb, resolve_tool_name};
-use super::{AgentError, Deps, RunEvent, RunnerCore};
+use super::{Deps, RunError, RunEvent, RunnerCore};
 use args_repeat::ArgsRepeatWatch;
 use cut_reply::RunCut;
 use repetition::RepeatWatch;
@@ -34,7 +34,7 @@ pub(super) mod truncated;
 pub(super) struct StreamOutcome {
     /// Result of consuming the stream. `Err` propagates a model/stream error
     /// (after the loop's reactive-overflow retry check).
-    pub(super) result: Result<(), AgentError>,
+    pub(super) result: Result<(), RunError>,
     /// Accumulated free-text deltas (the assistant's prose answer).
     pub(super) text_buf: String,
     /// Completed `(content, signature)` thinking blocks, in order.
@@ -224,7 +224,7 @@ pub(super) async fn consume_stream<D: Deps>(
     let mut read = StreamReader::new(think_limit, prior);
     let mut first_token: Option<std::time::Duration> = None;
 
-    let result: Result<(), AgentError> = async {
+    let result: Result<(), RunError> = async {
         let sent = std::time::Instant::now();
         let mut watch = StreamWatch::new(budget, tokio::time::Instant::now());
         let mut stream = runner.model.stream(req);
@@ -261,7 +261,7 @@ pub(super) async fn consume_stream<D: Deps>(
                     }));
                     break;
                 }
-                event => event.map_err(AgentError::Model)?,
+                event => event.map_err(RunError::Model)?,
             };
             if event.is_output() {
                 if first_token.is_none() {
@@ -533,7 +533,7 @@ impl<'a> StreamReader<'a> {
     /// how long the model took to begin answering).
     fn finish(
         mut self,
-        result: Result<(), AgentError>,
+        result: Result<(), RunError>,
         first_token: Option<std::time::Duration>,
     ) -> StreamOutcome {
         // Fallback for a stream that ends without a terminal `Done` (a custom

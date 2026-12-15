@@ -37,7 +37,7 @@ async fn a_server_out_of_memory_is_neither_shed_nor_sent_again() {
     assert!(
         matches!(
             error,
-            AgentError::Model(model::ModelError::ServerOutOfMemory { .. })
+            RunError::Model(model::ModelError::ServerOutOfMemory { .. })
         ),
         "{error:?}"
     );

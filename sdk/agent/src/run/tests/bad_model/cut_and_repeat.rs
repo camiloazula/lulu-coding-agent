@@ -50,7 +50,7 @@ async fn a_reply_cut_off_at_the_length_limit_is_continued_once() {
 /// Run `turns` at effort `high` and return the result and every request.
 async fn run_reasoning(
     turns: Vec<Vec<StreamEvent>>,
-) -> (AgentResult<String>, Vec<CompletionRequest>) {
+) -> (RunResult<String>, Vec<CompletionRequest>) {
     run_reasoning_on(ScriptedModel::new(turns)).await
 }
 

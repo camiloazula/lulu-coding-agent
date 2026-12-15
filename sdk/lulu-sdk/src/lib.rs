@@ -78,10 +78,13 @@ pub use tool_macro::{tool, ToolArgs, ToolResult};
 // Running a turn: on the runner (the caller keeps the conversation), or
 // through the op queue (`Agent`, `AgentOp` in, `AgentEvent` out).
 pub use agent::{
-    AgentError, AgentEvent, AgentOp, AgentResult, ApprovalAnswer, CallDecision, Decision,
-    DeferredCall, IncompleteReason, Message, Part, Role, RunEnd, RunEvent, RunRequest, Runner,
-    TurnIncomplete, Usage,
+    AgentEvent, AgentOp, ApprovalAnswer, CallDecision, Decision, DeferredCall, IncompleteReason,
+    Message, Part, Role, RunEnd, RunError, RunEvent, RunRequest, RunResult, Runner, TurnIncomplete,
+    Usage,
 };
+// The names `RunError` and `RunResult` had before, kept for one release.
+#[expect(deprecated, reason = "the old names stay exported for one release")]
+pub use agent::{AgentError, AgentResult};
 
 pub mod boot;
 pub mod capabilities;

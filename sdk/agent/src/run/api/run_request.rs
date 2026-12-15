@@ -47,7 +47,7 @@ impl<'a, O> RunRequest<'a, O> {
     }
 
     /// Resume a run that ended [`crate::run::RunEnd::Deferred`]: the history
-    /// ([`Self::history`]) is that run's [`crate::run::AgentResult::messages`] (or
+    /// ([`Self::history`]) is that run's [`crate::run::RunResult::messages`] (or
     /// the same conversation reloaded from anywhere, since nothing is kept in
     /// process), and `decisions` answer some or all of the deferred calls by
     /// their original ids.
@@ -56,7 +56,7 @@ impl<'a, O> RunRequest<'a, O> {
     /// the same gates as any call: the approval gate honours a decision, and
     /// a call left without one is gated again (and may defer again). Their
     /// results are appended as a new message, then the model loop continues.
-    /// The run fails with [`crate::run::AgentError::Resume`], before any hook
+    /// The run fails with [`crate::run::RunError::Resume`], before any hook
     /// fires, when the history does not end on unanswered tool calls or a
     /// decision names another call.
     pub fn resume(decisions: Vec<CallDecision>) -> Self {

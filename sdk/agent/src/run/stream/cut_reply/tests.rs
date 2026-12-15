@@ -2,8 +2,8 @@
 
 use super::*;
 
-fn dropped_stream() -> Result<(), AgentError> {
-    Err(AgentError::Model(model::ModelError::stream(
+fn dropped_stream() -> Result<(), RunError> {
+    Err(RunError::Model(model::ModelError::stream(
         model::StreamErrorKind::Truncated,
         "broke",
         false,
@@ -22,7 +22,7 @@ fn each_way_a_reply_is_cut_has_its_kind() {
         bytes: 600,
     });
     let of =
-        |result: &Result<(), AgentError>, stop, cut, calls| CutKind::of(result, stop, cut, calls);
+        |result: &Result<(), RunError>, stop, cut, calls| CutKind::of(result, stop, cut, calls);
     assert_eq!(
         of(&Ok(()), Some(&StopReason::MaxTokens), None, true),
         Some(CutKind::Length)
@@ -51,7 +51,7 @@ fn each_way_a_reply_is_cut_has_its_kind() {
         of(&Ok(()), None, Some(&looped), true),
         Some(CutKind::Looped { id: "c1".into() })
     );
-    let broken = Err(AgentError::Model(model::ModelError::stream(
+    let broken = Err(RunError::Model(model::ModelError::stream(
         model::StreamErrorKind::BrokenCall,
         "bad call",
         true,

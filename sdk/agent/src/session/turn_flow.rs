@@ -597,7 +597,7 @@ impl Agent {
             TurnError::Load(_) => (AgentErrorSource::Agent, error.to_string()),
             // A server out of memory names its own problem, with the
             // server's words as the cause (they say what to free).
-            TurnError::Agent(crate::AgentError::Model(model::ModelError::ServerOutOfMemory {
+            TurnError::Agent(crate::RunError::Model(model::ModelError::ServerOutOfMemory {
                 message,
                 ..
             })) => (

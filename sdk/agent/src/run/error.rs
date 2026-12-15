@@ -1,4 +1,4 @@
-//! How a run fails: [`AgentError`], and [`RunnerBuildError`] before one can start.
+//! How a run fails: [`RunError`], and [`RunnerBuildError`] before one can start.
 
 use thiserror::Error;
 
@@ -13,7 +13,7 @@ pub enum RunnerBuildError {
 /// while their display strings remain the user-facing messages the UI already
 /// rendered.
 #[derive(Debug, Clone, Error)]
-pub enum AgentError {
+pub enum RunError {
     #[error("model: {0}")]
     Model(#[from] model::ModelError),
     #[error("{0}")]
@@ -35,3 +35,7 @@ pub enum AgentError {
     #[error("resume: {0}")]
     Resume(String),
 }
+
+/// The name [`RunError`] had before it was the run's.
+#[deprecated(since = "0.1.0", note = "renamed `RunError`")]
+pub type AgentError = RunError;

@@ -9,8 +9,8 @@ use super::api::context::hook_ctx;
 use super::close::{Ending, FailedAt, JournalLine};
 use super::hooks::lifecycle::{append_history_event, truncate_for_history, AfterTurnGuard};
 use super::hooks::BeforeTurnAbort;
-use super::run_history::TurnHistory;
-use super::{AgentError, Deps, RunnerCore};
+use super::run_history::RunHistory;
+use super::{Deps, RunError, RunnerCore};
 use open_run::Recovery;
 
 pub(super) mod open_run;
@@ -32,13 +32,13 @@ pub(super) enum TurnOpening<'a> {
 
 pub(super) enum TurnStart {
     Started {
-        history: TurnHistory,
+        history: RunHistory,
         after_turn_guard: AfterTurnGuard,
     },
     /// A capability refused to start the turn: the run ends on `ending`
     /// at once, its teardown still to run.
     Aborted {
-        history: TurnHistory,
+        history: RunHistory,
         after_turn_guard: AfterTurnGuard,
         ending: Ending,
     },
@@ -56,11 +56,11 @@ pub(super) async fn start_turn<D: Deps>(
     let conversation_id = hook_ctx(runner, deps, 0, &Usage::default(), run_id)
         .map(|ctx| ctx.session.id)
         .filter(|id| !id.is_empty());
-    let mut history = TurnHistory::new(history, run_id, conversation_id.as_deref());
+    let mut history = RunHistory::new(history, run_id, conversation_id.as_deref());
     // Append the user message. The caller-supplied prefix is frozen inside
-    // `TurnHistory`; this turn can only append to or rewrite its own tail.
+    // `RunHistory`; this turn can only append to or rewrite its own tail.
     // The base system prompt is injected per-request (see
-    // [`TurnHistory::request_messages`]) and deliberately NOT stored in
+    // [`RunHistory::request_messages`]) and deliberately NOT stored in
     // history.
     // `user_with_images` is byte-identical to `Message::user` when there
     // are no images, so the text-only path is unchanged.
@@ -130,7 +130,7 @@ pub(super) async fn start_turn<D: Deps>(
         if let Err(BeforeTurnAbort { capability, reason }) =
             runner.capabilities.before_turn(&ctx).await
         {
-            let error = AgentError::Capability(format!(
+            let error = RunError::Capability(format!(
                 "capability '{capability}' could not start the turn: {reason}"
             ));
             let journal = JournalLine {
