@@ -16,7 +16,7 @@ pub mod guard_paths;
 pub mod held;
 mod hook_status;
 mod hook_traits;
-mod hooks;
+mod hook_values;
 mod instruction;
 mod lifecycle;
 mod permission_facts;
@@ -55,7 +55,7 @@ pub use hook_status::{HookStatus, HookStatusGuard, SHOW_AFTER};
 pub use hook_traits::{
     FinishHooks, Hooks, RequestHooks, ToolGates, ToolResultHooks, TurnAbort, TurnHooks,
 };
-pub use hooks::{
+pub use hook_values::{
     DeferredApproval, DeniedApproval, OutputVerdict, RequestEdit, ToolGate, TAIL_CONTEXT_CLOSE,
     TAIL_CONTEXT_OPEN,
 };

@@ -12,7 +12,7 @@ use capabilities_core::{PluginMcpServer, PluginMcpTransport};
 use config::StorageDirs;
 
 use crate::hooks::{
-    is_gate, parse_hooks, parse_hooks_text, EgressStanza, GateRefusals, Hooks, GATES,
+    is_gate, parse_hooks, parse_hooks_text, EgressStanza, GateRefusals, PluginHooks, GATES,
 };
 use crate::manifest::{is_namespace_like, Manifest, LULU_NAMESPACE, MAX_MANIFEST_BYTES};
 use crate::mcp;
@@ -272,7 +272,7 @@ fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) -> Outcome {
                 .to_owned(),
         );
     }
-    let parsed: Option<Result<Hooks, String>> = if manifest.lulu_extension_ignored {
+    let parsed: Option<Result<PluginHooks, String>> = if manifest.lulu_extension_ignored {
         // `extensions` was ignored whole, and it held lulu's own namespace: a
         // declaration nobody can read may have held gates.
         Some(Err(
@@ -305,7 +305,7 @@ fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) -> Outcome {
             None => Ok(loaded),
         })
     });
-    let mut hooks = Hooks::default();
+    let mut hooks = PluginHooks::default();
     let mut gate_refusals = GateRefusals::default();
     match parsed {
         None => {}
@@ -499,7 +499,7 @@ fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) -> Outcome {
 /// a remote one (lulu sets a secret in the environment of a program it
 /// spawns), or a variable that server's `env` already sets, or the one its
 /// `egress_proxy` sets.
-fn secrets_problem(hooks: &Hooks, servers: &[PluginMcpServer]) -> Option<String> {
+fn secrets_problem(hooks: &PluginHooks, servers: &[PluginMcpServer]) -> Option<String> {
     hooks.secrets.iter().find_map(|declared| {
         let name = &declared.server;
         match servers.iter().find(|server| &server.name == name) {

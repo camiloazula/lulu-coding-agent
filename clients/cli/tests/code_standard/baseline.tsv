@@ -2032,7 +2032,7 @@ word-collision	flow	2
 word-collision	frontend	1
 word-collision	gate	3
 word-collision	guard	2
-word-collision	hook	2
+word-collision	hook	1
 word-collision	memory	2
 word-collision	mode	3
 word-collision	model	1

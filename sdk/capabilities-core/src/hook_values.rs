@@ -1,8 +1,7 @@
-//! Capability lifecycle-hook surface: the types a capability uses to
-//! participate in a turn beyond contributing static tools. The hooks
+//! The values hooks pass: what a capability and the agent's run loop
+//! exchange at a hook, beyond the capability's static tools. The hooks
 //! themselves are the methods of the hook traits a capability names in
-//! [`crate::Hooks`]; this module defines the values they exchange with the
-//! agent run loop.
+//! [`crate::Hooks`] (`hook_traits.rs`); this module holds only the values.
 //!
 //! The run loop fires these at fixed points in a turn, in the order and with
 //! the combining rules tabled under "Hook ordering" on [`crate::Hooks`].

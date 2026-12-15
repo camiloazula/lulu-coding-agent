@@ -100,7 +100,7 @@ one-shot (`sdk/agent/src/present/provider.rs`).
 
 **gate**: the check a tool call passes before it runs: a `ToolGates` hook
 (`sdk/capabilities-core/src/hook_traits.rs`), which answers a `ToolGate`
-(`sdk/capabilities-core/src/hooks.rs`).
+(`sdk/capabilities-core/src/hook_values.rs`).
 Also used for: the permission mode, `input::question::Gate`
 (`sdk/agent/src/input/question.rs`); grounding as a draft gate on answer text
 (`docs/design/acp.md`, its opening section); `just verify` (`CONTRIBUTING.md`
@@ -115,10 +115,9 @@ Also used for: a structural fix in the harness for a weak model
 **hook**: a point where a capability acts on the run (`before_turn`,
 `before_tool`, `after_tool`): a method of a hook trait the capability names
 in `Capability::hooks` (`Hooks`, `sdk/capabilities-core/src/hook_traits.rs`).
-Also used for: a plugin's hook, a program run at those points, `HookSpec`
-(`capabilities/plugins/src/hooks.rs`); and the plugins crate's own `Hooks`, a
-plugin's parsed hooks declaration (`capabilities/plugins/src/hooks.rs`), not
-the core's `Hooks`.
+Also used for: a plugin's hook, a program run at those points, `HookSpec`,
+which a plugin declares in its `PluginHooks`
+(`capabilities/plugins/src/hooks.rs`).
 
 **job**: a shell command that outlives its call, kept on the session's
 `JobBoard` (`sdk/shell-jobs/src/jobs.rs`); a step names its job with
