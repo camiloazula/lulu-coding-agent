@@ -1,10 +1,12 @@
 //! The naming rules (GUIDELINES.md, "Code standard"), read from a file's
-//! items: how many child modules a module has, and whether two of them
-//! share a meaning.
+//! items: how many child modules a module has, whether two of them share a
+//! meaning, and the names that say nothing. Every item is walked with
+//! `syn`'s visitor, also in a function body; a macro's body is not read.
 
 use std::collections::BTreeSet;
 
-use syn::Item;
+use syn::visit::{self, Visit};
+use syn::{Attribute, ImplItem, Item, Signature, TraitItem};
 
 use super::items::is_cfg_test;
 use super::module_folder;
@@ -23,6 +25,26 @@ const SYNONYMS: &[&[&str]] = &[
     &["build", "make", "create"],
 ];
 
+/// Module names that say nothing of what the module holds.
+const VAGUE_MODULES: &[&str] = &[
+    "util", "utils", "helper", "helpers", "misc", "common", "support", "types", "manager",
+    "handlers", "base", "stuff",
+];
+
+/// Type-name endings that say a type exists, not what it is.
+const VAGUE_TYPE_ENDS: &[&str] = &[
+    "Manager", "Helper", "Util", "Utils", "Info", "Handler", "Wrapper", "Impl",
+];
+
+/// Function names that are a verb with no object.
+const VAGUE_FUNCTIONS: &[&str] = &[
+    "handle", "process", "execute", "perform", "go", "work", "run_with", "do_it",
+];
+
+/// Function-name beginnings and endings that say nothing of what it does.
+const VAGUE_FUNCTION_STARTS: &[&str] = &["handle_", "do_"];
+const VAGUE_FUNCTION_ENDS: &[&str] = &["_inner", "_impl", "_helper", "_2"];
+
 /// The rows the naming rules find in one file, each `(rule, key, count)`.
 /// `test_file` makes the whole file test code, which the production rules
 /// do not read.
@@ -37,15 +59,167 @@ pub(crate) fn rows(
     } else {
         child_modules(&syntax.items)
     };
+    let mut walk = Walk {
+        in_test,
+        ..Walk::default()
+    };
+    walk.visit_file(syntax);
     let mut rows = Vec::new();
+    let mut row = |rule: &str, key: String, count: usize| {
+        if count > 0 {
+            rows.push((rule.to_string(), key, count));
+        }
+    };
+    let stem = module_name(path);
+    let vague_stem = !in_test && VAGUE_MODULES.contains(&stem);
+    row(
+        "vague-name",
+        path.to_string(),
+        walk.vague + usize::from(vague_stem),
+    );
     if children.len() > MAX_CHILD_MODULES {
-        rows.push(("wide-module".to_string(), path.to_string(), children.len()));
+        row("wide-module", path.to_string(), children.len());
     }
     for pair in sibling_pairs(&children) {
-        let key = format!("{}::{pair}", module_folder(path));
-        rows.push(("sibling-names".to_string(), key, 1));
+        row(
+            "sibling-names",
+            format!("{}::{pair}", module_folder(path)),
+            1,
+        );
     }
     rows
+}
+
+/// The name of the module a file holds: its stem, or its folder's name for a
+/// `mod.rs`.
+fn module_name(path: &str) -> &str {
+    let mut parts = path.rsplit('/');
+    let file = parts.next().unwrap_or_default();
+    match file {
+        "mod.rs" => parts.next().unwrap_or_default(),
+        _ => file.strip_suffix(".rs").unwrap_or(file),
+    }
+}
+
+/// What a walk over every item of a file counts.
+#[derive(Default)]
+struct Walk {
+    /// Within test code: a test file, or a `#[cfg(test)]` item.
+    in_test: bool,
+    /// Production names on the lists of names that say nothing.
+    vague: usize,
+}
+
+impl Walk {
+    /// Walks what `attributes` mark, as test code when they hold
+    /// `#[cfg(test)]`.
+    fn within(&mut self, attributes: &[Attribute], walk: impl FnOnce(&mut Self)) {
+        let outer = self.in_test;
+        self.in_test |= is_cfg_test(attributes);
+        walk(self);
+        self.in_test = outer;
+    }
+}
+
+impl<'ast> Visit<'ast> for Walk {
+    fn visit_item(&mut self, item: &'ast Item) {
+        self.within(item_attributes(item), |walk| {
+            if !walk.in_test && vague_item(item) {
+                walk.vague += 1;
+            }
+            visit::visit_item(walk, item);
+        });
+    }
+
+    fn visit_impl_item(&mut self, item: &'ast ImplItem) {
+        let attributes = match item {
+            ImplItem::Const(item) => &item.attrs[..],
+            ImplItem::Fn(item) => &item.attrs,
+            ImplItem::Type(item) => &item.attrs,
+            ImplItem::Macro(item) => &item.attrs,
+            _ => &[],
+        };
+        self.within(attributes, |walk| visit::visit_impl_item(walk, item));
+    }
+
+    fn visit_trait_item(&mut self, item: &'ast TraitItem) {
+        let attributes = match item {
+            TraitItem::Const(item) => &item.attrs[..],
+            TraitItem::Fn(item) => &item.attrs,
+            TraitItem::Type(item) => &item.attrs,
+            TraitItem::Macro(item) => &item.attrs,
+            _ => &[],
+        };
+        self.within(attributes, |walk| visit::visit_trait_item(walk, item));
+    }
+
+    fn visit_signature(&mut self, signature: &'ast Signature) {
+        if !self.in_test && vague_function(&signature.ident.to_string()) {
+            self.vague += 1;
+        }
+        visit::visit_signature(self, signature);
+    }
+}
+
+/// An item's own attributes.
+fn item_attributes(item: &Item) -> &[Attribute] {
+    match item {
+        Item::Const(item) => &item.attrs,
+        Item::Enum(item) => &item.attrs,
+        Item::ExternCrate(item) => &item.attrs,
+        Item::Fn(item) => &item.attrs,
+        Item::ForeignMod(item) => &item.attrs,
+        Item::Impl(item) => &item.attrs,
+        Item::Macro(item) => &item.attrs,
+        Item::Mod(item) => &item.attrs,
+        Item::Static(item) => &item.attrs,
+        Item::Struct(item) => &item.attrs,
+        Item::Trait(item) => &item.attrs,
+        Item::TraitAlias(item) => &item.attrs,
+        Item::Type(item) => &item.attrs,
+        Item::Union(item) => &item.attrs,
+        Item::Use(item) => &item.attrs,
+        _ => &[],
+    }
+}
+
+/// A type named for being a type ([`VAGUE_TYPE_ENDS`], or `Base`), or an
+/// inline module named in [`VAGUE_MODULES`]; a function is read by its
+/// signature.
+fn vague_item(item: &Item) -> bool {
+    let type_name = match item {
+        Item::Struct(item) => &item.ident,
+        Item::Enum(item) => &item.ident,
+        Item::Union(item) => &item.ident,
+        Item::Trait(item) => &item.ident,
+        Item::Type(item) => &item.ident,
+        Item::Mod(item) => {
+            return item.content.is_some()
+                && VAGUE_MODULES.contains(&item.ident.to_string().as_str());
+        }
+        _ => return false,
+    };
+    vague_type(&type_name.to_string())
+}
+
+/// `Base`, or a name whose last word (from its last capital) is one of
+/// [`VAGUE_TYPE_ENDS`]: `JobInfo`, `McpManager`.
+fn vague_type(name: &str) -> bool {
+    let last_word = name
+        .rfind(|letter: char| letter.is_ascii_uppercase())
+        .map_or(name, |at| &name[at..]);
+    name == "Base" || VAGUE_TYPE_ENDS.contains(&last_word)
+}
+
+/// A function named a verb with no object ([`VAGUE_FUNCTIONS`]), or
+/// beginning or ending in a word that says nothing (`handle_key`,
+/// `load_inner`).
+fn vague_function(name: &str) -> bool {
+    VAGUE_FUNCTIONS.contains(&name)
+        || VAGUE_FUNCTION_STARTS
+            .iter()
+            .any(|start| name.starts_with(start))
+        || VAGUE_FUNCTION_ENDS.iter().any(|end| name.ends_with(end))
 }
 
 /// Each pair of `children` one of which is the other with an `s`, or both of

@@ -24,10 +24,12 @@
 //! | `inline-tests`: an inline `#[cfg(test)]` module over 80 lines, from `mod` to its closing brace, also one in a function body; a module the scan cannot read fails it, and one in a macro's body is not read | file | modules |
 //! | `wide-module`: a module with more than 20 child modules (`mod x;` and `mod x { }` at the top of its file, but a `#[cfg(test)]` one) | file | child modules |
 //! | `sibling-names`: two child modules of one module whose names are one word: one is the other with an `s`, or both are in one group of `names::SYNONYMS` | `folder::a+b` | 1 |
+//! | `vague-name`: a name that says nothing (`names.rs`): the file's module named in `VAGUE_MODULES` (`utils.rs`), and an inline one; a type ending in a word of `VAGUE_TYPE_ENDS` (`JobInfo`) or named `Base`; a function in `VAGUE_FUNCTIONS`, beginning `handle_` or `do_`, or ending `_inner`, `_impl`, `_helper` or `_2`; also in a function body, but not in a macro's | file | names |
 //! | `expect-<lint>`: a limit silenced with an `expect` or `allow` (also inside `cfg_attr`) | file | lints |
 //!
 //! `foreign-impl`, `duplicate-*`, `string-error`, `raw-key`,
-//! `mutable-draw`, `wide-module` and `sibling-names` read production code only: not a test file and not a
+//! `mutable-draw`, `wide-module`, `sibling-names` and `vague-name` read
+//! production code only: not a test file and not a
 //! `#[cfg(test)]` item (`test` also within a `cfg`'s `all` or `any`);
 //! `inline-tests` reads the `#[cfg(test)]` modules of production files. A test file is one the source scans' rule names
 //! (`src/source_scan.rs`: `tests.rs`, `*_tests.rs`, under a `tests` or
@@ -104,6 +106,7 @@ const PRODUCTION_RULES: &[&str] = &[
     "inline-tests",
     "wide-module",
     "sibling-names",
+    "vague-name",
 ];
 
 /// What one file counts: its own rows, and what the package-wide rules and
