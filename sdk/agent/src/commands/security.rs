@@ -129,7 +129,7 @@ pub const KEYS_NOTE: &str = "Where provider keys are kept; saved to your own con
 /// is on ([`SecurityRow::dormant`]).
 pub const DORMANT_NOTE: &str = "Applies when Sandbox is on.";
 
-/// What a row that is [dormant](Row::dormant) says after its value where there
+/// What a row that is [dormant](SecurityRow::dormant) says after its value where there
 /// is no dimming to say it (an editor's Markdown, `/sandbox network off`'s
 /// reply).
 pub const DORMANT_SUFFIX: &str = "(applies when Sandbox is on)";
@@ -227,7 +227,7 @@ pub struct SecurityGroup {
     pub note: Option<String>,
     pub rows: Vec<SecurityRow>,
     /// A sentence after the rows, where some of them are
-    /// [dormant](Row::dormant) ([`DORMANT_NOTE`]).
+    /// [dormant](SecurityRow::dormant) ([`DORMANT_NOTE`]).
     pub footnote: Option<&'static str>,
 }
 
