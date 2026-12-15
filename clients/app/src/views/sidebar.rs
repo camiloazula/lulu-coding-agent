@@ -1114,6 +1114,16 @@ fn back_row(
         .on_click(cx.listener(|shell, _, _, cx| shell.leave_archived(cx)))
 }
 
+/// The 3 px mark at a row's left end: the accent on the current session's
+/// row, clear on any other, so every title starts at one place.
+fn current_mark(current: bool, tokens: &Tokens) -> gpui_kit::Div {
+    div().w(px(3.)).h(px(16.)).rounded(px(2.)).bg(if current {
+        tokens.accent
+    } else {
+        tokens.clear()
+    })
+}
+
 /// One archived session's row: 30 px as every row, its title, its workspace's
 /// name and an empty slot at the right end (every row of the view is archived,
 /// so no icon says it), which under the pointer or with the keyboard on the row
@@ -1220,7 +1230,7 @@ fn archived_row(
             .absolute()
             .size_full(),
         )
-        .child(div().w(px(3.)).h(px(16.)).rounded(px(2.)).bg(t.clear()))
+        .child(current_mark(false, t))
         .child(
             div()
                 .id(("archived-title", number))
@@ -1667,13 +1677,7 @@ fn session(
             .absolute()
             .size_full(),
         )
-        .child(
-            div()
-                .w(px(3.))
-                .h(px(16.))
-                .rounded(px(2.))
-                .bg(if entry.current { t.accent } else { t.clear() }),
-        )
+        .child(current_mark(entry.current, t))
         .child(title)
         .children(
             entry
