@@ -655,34 +655,32 @@ impl Shell {
 
 /// The card, centred in the window on the scrim every overlay has; a press
 /// on the scrim keeps, as `esc` does.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
     shell: &Shell,
     window: &Window,
     cx: &mut Context<Shell>,
 ) -> Option<AnyElement> {
     let ask = shell.closing.ask().cloned()?;
-    let t = *tokens(cx);
+    let tokens = *tokens(cx);
     let entity = cx.entity();
     let (yes, no) = (entity.clone(), entity);
     Some(overlay(
         "close-ask",
         PanelAnchor::Centre,
-        card(&ask, &t, yes, no),
-        &t,
+        card(&ask, &tokens, yes, no),
+        &tokens,
         window,
         cx.listener(|shell, _: &MouseDownEvent, window, cx| shell.answer_close(false, window, cx)),
     ))
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn card(
     ask: &Ask,
-    t: &Tokens,
+    tokens: &Tokens,
     yes: gpui_kit::Entity<Shell>,
     no: gpui_kit::Entity<Shell>,
 ) -> impl IntoElement {
-    let paint = Glyph::Waiting.paint(t);
+    let paint = Glyph::Waiting.paint(tokens);
     v_flex()
         .id("close-ask")
         .test_support()
@@ -693,10 +691,10 @@ fn card(
         .py(px(12.))
         .rounded(px(10.))
         .border_1()
-        .border_color(t.warn)
-        .bg(t.surface)
+        .border_color(tokens.warn)
+        .bg(tokens.surface)
         .shadow(vec![BoxShadow {
-            color: t.shadow,
+            color: tokens.shadow,
             offset: point(px(0.), px(16.)),
             blur_radius: px(40.),
             spread_radius: px(0.),
@@ -706,10 +704,10 @@ fn card(
             h_flex()
                 .gap(px(8.))
                 .items_center()
-                .slot(TextRole::Ui, t)
+                .slot(TextRole::Ui, tokens)
                 .strong()
                 .text_color(paint)
-                .child(Glyph::Waiting.icon(t))
+                .child(Glyph::Waiting.icon(tokens))
                 .child(
                     div()
                         .min_w_0()
@@ -719,20 +717,20 @@ fn card(
         )
         .child(
             div()
-                .slot(TextRole::Ui, t)
-                .text_color(t.muted)
+                .slot(TextRole::Ui, tokens)
+                .text_color(tokens.muted)
                 .child(SharedString::from(ask.body.clone())),
         )
         .child(
             h_flex()
                 .gap(px(8.))
                 .items_center()
-                .child(pill("close-ask-yes", ask.yes, true, t, {
+                .child(pill("close-ask-yes", ask.yes, true, tokens, {
                     move |_, window, app| {
                         yes.update(app, |shell, cx| shell.answer_close(true, window, cx));
                     }
                 }))
-                .child(pill("close-ask-no", ask.no, false, t, {
+                .child(pill("close-ask-no", ask.no, false, tokens, {
                     move |_, window, app| {
                         no.update(app, |shell, cx| shell.answer_close(false, window, cx));
                     }

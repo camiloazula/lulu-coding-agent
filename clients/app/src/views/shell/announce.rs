@@ -402,7 +402,6 @@ impl Shell {
     /// Announce every question that waits in a session nobody is looking at
     /// and has no notice yet: one asked while its session was in front and
     /// then left, or while the window was behind.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn announce_waiting(&mut self, cx: &mut Context<Self>) {
         let waiting: Vec<(usize, u64)> = self
             .sessions
@@ -416,7 +415,7 @@ impl Shell {
                     .conversation
                     .question
                     .as_ref()
-                    .map(|q| (at, q.approval_id))
+                    .map(|question| (at, question.approval_id))
             })
             .filter(|(at, approval_id)| {
                 let tag = notify::tag(
@@ -434,7 +433,6 @@ impl Shell {
     }
 
     /// The window came to the front, or went behind.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn activation(&mut self, active: bool, cx: &mut Context<Self>) {
         if !self.announcements.set_active(active) {
             return;
@@ -473,7 +471,7 @@ impl Shell {
                         .conversation
                         .question
                         .as_ref()
-                        .map(|q| (at, q.approval_id))
+                        .map(|question| (at, question.approval_id))
                 })
                 .collect();
             for (at, approval_id) in waiting {
@@ -497,7 +495,6 @@ impl Shell {
     /// The person pressed `action` on a notice about `session`. Allow once
     /// and Deny answer the question it was about, and only if that question
     /// still waits; Open switches to the session.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn respond(
         &mut self,
         session: u64,
@@ -526,7 +523,7 @@ impl Shell {
                     .conversation
                     .question
                     .as_ref()
-                    .is_some_and(|q| q.approval_id == approval_id);
+                    .is_some_and(|question| question.approval_id == approval_id);
                 if waits {
                     session_view.update(cx, |session_view, cx| {
                         session_view.answer_question_from_afar(choice, cx);
