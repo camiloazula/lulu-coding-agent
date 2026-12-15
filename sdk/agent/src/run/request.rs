@@ -1,6 +1,16 @@
+//! A request, from the history to what is sent: building each iteration's
+//! request, what the run takes of it as sent, what shedding took, the exact
+//! counts near a threshold, and compaction inside a turn when it is too big.
+
 use model::{Message, Part, Role, ToolDef};
 
 use super::stream::StreamedCall;
+
+pub(crate) mod exact_count;
+pub(super) mod in_turn_compaction;
+pub(super) mod request_cycle;
+pub(super) mod sent;
+pub(super) mod shed_report;
 
 /// Append a capability-contributed `before_request` system suffix to the working
 /// copy's system message (always at index 0; see [`request_messages`]). The

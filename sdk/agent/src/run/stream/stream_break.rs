@@ -6,8 +6,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::stream::StreamedCall;
-use super::AgentError;
+use super::StreamedCall;
+use crate::run::AgentError;
 
 /// The most bytes of a call's arguments kept (the record's bound for a
 /// call's arguments).
@@ -47,7 +47,7 @@ pub struct BrokenCall {
 }
 
 /// What a broken stream held, sent with the end of its request
-/// ([`super::RunEvent::RequestEnd`]).
+/// ([`crate::run::RunEvent::RequestEnd`]).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StreamBreak {
     /// The server's own code for the error (oMLX's `invalid_tool_call`),
@@ -67,7 +67,10 @@ impl StreamBreak {
     /// `calls` are the calls in the order they began. Everything is redacted
     /// and bounded here: the server's words and the model's arguments are
     /// both data.
-    pub(super) fn of(result: &Result<(), AgentError>, calls: &[StreamedCall]) -> Option<Self> {
+    pub(in crate::run) fn of(
+        result: &Result<(), AgentError>,
+        calls: &[StreamedCall],
+    ) -> Option<Self> {
         let Err(AgentError::Model(model::ModelError::Stream {
             kind: model::StreamErrorKind::Truncated | model::StreamErrorKind::BrokenCall,
             message,

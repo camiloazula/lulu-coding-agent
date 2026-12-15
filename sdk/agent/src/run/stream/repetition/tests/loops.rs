@@ -202,11 +202,11 @@ fn the_repositorys_own_prose_is_never_a_loop() {
 // names, in the voice of a weak local model. The one recorded reply (a
 // real one, kept on 2026-10-08) is a shape the watch does not read; it is
 // pinned as a blind spot in `tests/recorded_loop.rs`.
-const UNBROKEN: &str = include_str!("../../tests/looping_replies/unbroken_line.txt");
+const UNBROKEN: &str = include_str!("../../../tests/looping_replies/unbroken_line.txt");
 
-const SHORT_LINES: &str = include_str!("../../tests/looping_replies/short_lines.txt");
+const SHORT_LINES: &str = include_str!("../../../tests/looping_replies/short_lines.txt");
 
-const FENCED_BLOCK: &str = include_str!("../../tests/looping_replies/fenced_block.txt");
+const FENCED_BLOCK: &str = include_str!("../../../tests/looping_replies/fenced_block.txt");
 
 /// One line that never ends, whose sentence comes round again and again, is
 /// a loop; what is kept is the reply with the sentence once.

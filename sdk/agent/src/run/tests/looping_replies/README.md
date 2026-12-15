@@ -1,6 +1,6 @@
 # Looping replies
 
-Fixtures for the repeat watch (`run/repetition.rs`).
+Fixtures for the repeat watch (`run/stream/repetition.rs`).
 
 `fenced_block.txt`, `fenced_call.txt`, `short_lines.txt`, `straddle.txt` and
 `unbroken_line.txt` are written by hand, to the shapes of looping replies, in the

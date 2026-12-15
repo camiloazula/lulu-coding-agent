@@ -24,12 +24,12 @@ use capabilities_core::{
 };
 use model::Model;
 
-use super::ending::LoopStep;
-use super::open_run::OpenRun;
-use super::reply::Reply;
-use super::run_state::InTurnPass;
-use super::turn_history::{without_runs, TurnHistory};
-use super::{AgentError, Deps, RunEvent};
+use crate::run::ending::LoopStep;
+use crate::run::open_run::OpenRun;
+use crate::run::reply::Reply;
+use crate::run::run_state::InTurnPass;
+use crate::run::turn_history::{without_runs, TurnHistory};
+use crate::run::{AgentError, Deps, RunEvent};
 
 /// Whether `ctx` can compact the saved conversation: a session with a
 /// memory store and a history maintainer.
@@ -130,7 +130,7 @@ impl Pass {
 /// module's head): the notice, the pass, and its result. `true` when
 /// the conversation was compacted. Spends the turn's one pass
 /// whether or not it helped.
-pub(super) async fn compact_in_turn<D: Deps>(run: &mut OpenRun<'_, D>) -> bool {
+pub(in crate::run) async fn compact_in_turn<D: Deps>(run: &mut OpenRun<'_, D>) -> bool {
     run.state.in_turn_pass = InTurnPass::Spent;
     let ctx = run.hook_ctx();
     let pass = match ctx {
@@ -160,7 +160,7 @@ pub(super) async fn compact_in_turn<D: Deps>(run: &mut OpenRun<'_, D>) -> bool {
 /// The server refused the request for its length: shed the stale tool
 /// results and go again, or compact the saved conversation once and go
 /// again. Past that the reply goes on, and its error ends the run.
-pub(super) async fn recover_overflow<D: Deps>(
+pub(in crate::run) async fn recover_overflow<D: Deps>(
     run: &mut OpenRun<'_, D>,
     reply: Reply,
 ) -> ControlFlow<LoopStep, Reply> {

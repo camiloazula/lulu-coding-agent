@@ -157,7 +157,7 @@ The run reads them one way:
     Go on from there.` or `... Go on from where you stopped, and keep it
     short.`
   The bad-model suite pins the texts (`bad_model/cut_replies.rs`,
-  `bad_model/nudges.rs`, `run/cut_reply.rs`).
+  `bad_model/nudges.rs`, `run/stream/cut_reply.rs`).
 - **With no whole call**, the reply is recorded without its calls (a
   placeholder if it held nothing), the note is sent, and the next request is
   asked as this one was (the same tool choice, and without reasoning where

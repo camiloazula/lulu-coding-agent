@@ -186,7 +186,7 @@ pub(super) struct NextRequest {
     pub(super) last_once_ceiling: Ceiling,
     /// What the run does if the request just sent has its thinking stopped
     /// (`thinking_guard`): ask again without reasoning, or tell the model.
-    pub(super) last_thinking_recovery: super::thinking_stop::ThinkingRecovery,
+    pub(super) last_thinking_recovery: super::stream::thinking_stop::ThinkingRecovery,
     /// How far the next request alone lowers its reasoning: `Off` after a
     /// reply was cut off at the length limit with nothing but reasoning in it
     /// (asking again at the same effort spends the same budget on the same
@@ -230,7 +230,7 @@ pub(super) struct SessionSent {
     /// The versions this run's session last sent: the session's, or a
     /// run-local one for a run with no session (see
     /// [`super::Runner::last_sent_for`]).
-    pub(super) last_sent: Arc<std::sync::Mutex<super::sent::LastSent>>,
+    pub(super) last_sent: Arc<std::sync::Mutex<super::request::sent::LastSent>>,
 }
 
 /// The turn's final report: whether the model is being asked for it, and the
@@ -265,7 +265,8 @@ impl RunState {
                 tool_choice: ToolChoice::Auto,
                 last_tool_choice: ToolChoice::Auto,
                 last_once_ceiling: Ceiling::Unlowered,
-                last_thinking_recovery: super::thinking_stop::ThinkingRecovery::ReasoningOff,
+                last_thinking_recovery:
+                    super::stream::thinking_stop::ThinkingRecovery::ReasoningOff,
                 once_ceiling: Ceiling::Unlowered,
                 thinking_ceiling: Ceiling::Unlowered,
             },
@@ -337,7 +338,7 @@ pub(super) struct RetryBudgets {
     /// Times a request was sent again after its stream broke in a tool call.
     pub(super) truncated_resends: u32,
     /// Replies in a row cut while a call was being written and gone on from
-    /// ([`super::cut_reply`]); reset by a request that ended uncut.
+    /// ([`super::stream::cut_reply`]); reset by a request that ended uncut.
     pub(super) cuts_in_a_row: u32,
     /// Streams stopped for their thinking whose recovery lowered the reasoning
     /// (a level down, or off): never reset in a turn, since each one was

@@ -166,7 +166,7 @@ pub(super) struct CallMemory {
     /// (`RunEvent::Shed`): a request built again from the history sheds
     /// them again, and that is no news. Kept across changes of the
     /// workspace.
-    pub(super) shed_said: super::shed_report::ShedSaid,
+    pub(super) shed_said: super::request::shed_report::ShedSaid,
     /// A request went without the result of a gathering call of this run: the
     /// window is what ends the turn's reading, and the model is told once
     /// ([`Self::take_reads_shed`]).
@@ -202,7 +202,7 @@ impl CallMemory {
             settled: HashMap::new(),
             shed_once: HashSet::new(),
             shed_results: HashMap::new(),
-            shed_said: super::shed_report::ShedSaid::new(),
+            shed_said: super::request::shed_report::ShedSaid::new(),
             reads_shed: false,
             reads_shed_said: false,
             forgotten: Vec::new(),

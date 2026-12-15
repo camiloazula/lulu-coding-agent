@@ -375,7 +375,7 @@ impl AgentBundle {
         }
         let result = result?;
         // A turn may compact the saved conversation inside itself (see
-        // `run::in_turn_compaction`): it is recorded onto what is saved
+        // `run::request::in_turn_compaction`): it is recorded onto what is saved
         // now, not onto the copy loaded before the run. Nothing else writes
         // the store meanwhile: the op loop is serial and `/compact` waits for
         // an idle session.

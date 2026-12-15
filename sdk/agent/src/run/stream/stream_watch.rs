@@ -26,12 +26,12 @@ use model::{
 use tokio::time::Instant;
 
 use super::cut_reply::RunCut;
-use super::QUIET_NOTICE_AFTER;
+use crate::run::QUIET_NOTICE_AFTER;
 
 /// How long one request's stream may be silent: once output has started, and
 /// before it does. `None`: never cut for silence (the model's setting is `0`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct StreamBudget {
+pub(in crate::run) struct StreamBudget {
     /// The silence allowed after the last output.
     pub(super) silence: Option<Duration>,
     /// The silence allowed before the first output.
@@ -50,7 +50,7 @@ impl StreamBudget {
     /// [`FIRST_OUTPUT_SECS_PER_1K_TOKENS`] seconds for each 1,000 tokens of
     /// the prompt, up to the hard limit (never less than the silence limit
     /// itself); a hard limit of `0` sets no ceiling.
-    pub(super) fn of(settings: &ModelSettings, prompt_tokens: usize) -> Self {
+    pub(in crate::run) fn of(settings: &ModelSettings, prompt_tokens: usize) -> Self {
         let watchdog = settings.stream_watchdog.unwrap_or_default();
         let silence = watchdog.silence_secs.unwrap_or(DEFAULT_SILENCE_SECS);
         if silence == 0 {
