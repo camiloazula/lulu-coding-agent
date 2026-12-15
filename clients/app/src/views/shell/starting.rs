@@ -202,12 +202,15 @@ impl Shell {
                 let carry = shell.sessions.take_carry(&marker);
                 let front = shell.front_to_keep(carry.as_ref(), cx);
                 if shell.sessions.closes_of(&key) == closes {
-                    if let Some(ws) = shell.adopt_started(started, path, resume, window, cx) {
+                    if let Some(session_view) =
+                        shell.adopt_started(started, path, resume, window, cx)
+                    {
                         if let Some(note) = note {
-                            ws.update(cx, |ws, cx| ws.notice(note, cx));
+                            session_view
+                                .update(cx, |session_view, cx| session_view.notice(note, cx));
                         }
                         if let Some(carry) = carry {
-                            shell.carry_over(&ws, carry, window, cx);
+                            shell.carry_over(&session_view, carry, window, cx);
                         }
                         if let Some(front) = front {
                             shell.keep_front(front, window, cx);
@@ -252,31 +255,32 @@ impl Shell {
         };
         let clock = self.clock;
         let resuming = resume.as_ref().map(|resume| resume.id.clone());
-        let ws = cx.new(|cx| {
-            let mut ws = SessionView::new(Some(link), Some(events), facts, workspace, window, cx);
+        let session_view = cx.new(|cx| {
+            let mut session_view =
+                SessionView::new(Some(link), Some(events), facts, workspace, window, cx);
             if clock == Clock::Still {
-                ws.hold_clock_still();
+                session_view.hold_clock_still();
             }
             // Its session from the first moment, not once the transcript has
             // been read: asking for the session meanwhile finds this one.
-            ws.current = resuming;
+            session_view.current = resuming;
             // What the folder's project config may not set, said once, as at
             // the TUI's start.
-            ws.notices = notices;
-            ws.set_run_folders(folders);
-            ws
+            session_view.notices = notices;
+            session_view.set_run_folders(folders);
+            session_view
         });
-        self.adopt(ws.clone(), path.clone(), window, cx);
+        self.adopt(session_view.clone(), path.clone(), window, cx);
         match resume {
-            Some(resume) => self.load(&ws, resume, cx),
-            None => self.gather_starters(&ws, path, cx),
+            Some(resume) => self.load(&session_view, resume, cx),
+            None => self.gather_starters(&session_view, path, cx),
         }
-        Some(ws)
+        Some(session_view)
     }
 
-    /// Put the saved turns of `resume.id` into `ws`, and bring the one with
+    /// Put the saved turns of `resume.id` into `session_view`, and bring the one with
     /// `resume.find` into view.
-    fn load(&mut self, ws: &Entity<SessionView>, resume: Resume, cx: &mut Context<Self>) {
+    fn load(&mut self, session_view: &Entity<SessionView>, resume: Resume, cx: &mut Context<Self>) {
         let Some(env) = self.env.clone() else {
             return;
         };
@@ -293,21 +297,21 @@ impl Shell {
             let recorded = agent::turn::trace::Recorded::read(&memory.load_trace(&wanted).await);
             Ok::<_, String>((messages, recorded))
         });
-        let ws = ws.downgrade();
+        let session_view = session_view.downgrade();
         cx.spawn(async move |_, cx| {
             let (messages, recorded) = match loaded.await {
                 Ok(Ok(loaded)) => loaded,
-                Ok(Err(why)) => return fail_in(&ws, why, cx),
-                Err(failed) => return fail_in(&ws, failed.to_string(), cx),
+                Ok(Err(why)) => return fail_in(&session_view, why, cx),
+                Err(failed) => return fail_in(&session_view, failed.to_string(), cx),
             };
             let turn = resume
                 .find
                 .as_deref()
                 .and_then(|find| turn_holding(&messages, find));
-            let _ = ws.update(cx, |ws, cx| {
-                ws.resume_saved(resume.id, &messages, &recorded, cx);
+            let _ = session_view.update(cx, |session_view, cx| {
+                session_view.resume_saved(resume.id, &messages, &recorded, cx);
                 if let Some(turn) = turn {
-                    ws.reveal_turn(turn);
+                    session_view.reveal_turn(turn);
                 }
                 cx.notify();
             });
@@ -315,12 +319,12 @@ impl Shell {
         .detach();
     }
 
-    /// Read what the empty session of `ws` offers, off the window's thread:
+    /// Read what the empty session of `session_view` offers, off the window's thread:
     /// the workspace's saved sessions are listed there, after they have been
     /// read, so the last one's record is found.
     pub(super) fn gather_starters(
         &mut self,
-        ws: &Entity<SessionView>,
+        session_view: &Entity<SessionView>,
         path: PathBuf,
         cx: &mut Context<Self>,
     ) {
@@ -329,10 +333,12 @@ impl Shell {
         };
         let memory = Arc::clone(&env.memory);
         let gathered = env.bridge.run(starters::gather(path, memory));
-        let ws = ws.downgrade();
+        let session_view = session_view.downgrade();
         cx.spawn(async move |_, cx| {
             if let Ok(starters) = gathered.await {
-                let _ = ws.update(cx, |ws, cx| ws.set_starters(starters, cx));
+                let _ = session_view.update(cx, |session_view, cx| {
+                    session_view.set_starters(starters, cx);
+                });
             }
         })
         .detach();
@@ -344,7 +350,7 @@ impl Shell {
             return;
         };
         let (Some(id), find) = (
-            self.sessions.open[at].ws.read(cx).current.clone(),
+            self.sessions.open[at].session_view.read(cx).current.clone(),
             find.to_string(),
         ) else {
             return;
@@ -353,12 +359,12 @@ impl Shell {
         let loaded = env
             .bridge
             .run(async move { memory.load_transcript(&id).await.ok() });
-        let ws = self.sessions.open[at].ws.downgrade();
+        let session_view = self.sessions.open[at].session_view.downgrade();
         cx.spawn(async move |_, cx| {
             if let Ok(Some(messages)) = loaded.await {
                 if let Some(turn) = turn_holding(&messages, &find) {
-                    let _ = ws.update(cx, |ws, cx| {
-                        ws.reveal_turn(turn);
+                    let _ = session_view.update(cx, |session_view, cx| {
+                        session_view.reveal_turn(turn);
                         cx.notify();
                     });
                 }
@@ -414,8 +420,8 @@ impl Shell {
         if !self.still_empty(slot.key, cx) {
             return;
         }
-        slot.ws.clone().update(cx, |ws, cx| {
-            ws.open_popover(crate::views::composer::TrayFact::Workspace, window, cx);
+        slot.session_view.clone().update(cx, |session_view, cx| {
+            session_view.open_popover(crate::views::composer::TrayFact::Workspace, window, cx);
         });
     }
 
@@ -439,19 +445,19 @@ impl Shell {
         let group = self.lists.group_index(&path, self.env.as_ref());
         let left = carry.as_ref().map(|carry| carry.left);
         let empty = self.sessions.open.iter().position(|slot| {
-            let ws = slot.ws.read(cx);
+            let session_view = slot.session_view.read(cx);
             slot.group == group
                 && slot.tree.is_none()
                 && Some(slot.key) != left
-                && ws.is_empty()
-                && ws.current.is_none()
-                && ws.draft(cx).is_empty()
+                && session_view.is_empty()
+                && session_view.current.is_none()
+                && session_view.draft(cx).is_empty()
         });
         if let Some(at) = empty {
             self.switch_to(at, window, cx);
             if let Some(carry) = carry {
-                let ws = self.sessions.open[at].ws.clone();
-                self.carry_over(&ws, carry, window, cx);
+                let session_view = self.sessions.open[at].session_view.clone();
+                self.carry_over(&session_view, carry, window, cx);
             }
             return;
         }
@@ -507,7 +513,12 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(left) = self.sessions.open.iter().find(|slot| &slot.ws == from) else {
+        let Some(left) = self
+            .sessions
+            .open
+            .iter()
+            .find(|slot| &slot.session_view == from)
+        else {
             return;
         };
         if self.moving(left.key) {
@@ -525,7 +536,7 @@ impl Shell {
     /// said nothing and nothing was saved from it.
     pub(super) fn still_empty(&self, key: u64, cx: &Context<Self>) -> bool {
         self.sessions.of_key(key).is_some_and(|at| {
-            let behind = self.sessions.open[at].ws.read(cx);
+            let behind = self.sessions.open[at].session_view.read(cx);
             crate::views::empty::applies(behind) && behind.current.is_none()
         })
     }
@@ -547,14 +558,14 @@ impl Shell {
         }
     }
 
-    /// The session `ws` has come in place of the empty one `carry` names: it
+    /// The session `session_view` has come in place of the empty one `carry` names: it
     /// takes what that session's composer holds now (the text and what its
     /// chips stand for), and the empty one is closed. One that has been used
     /// since is left as it is, and nothing is taken from it: the new session
     /// stays empty beside it.
     pub(super) fn carry_over(
         &mut self,
-        ws: &Entity<SessionView>,
+        session_view: &Entity<SessionView>,
         carry: Carry,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -566,9 +577,11 @@ impl Shell {
         let Some(at) = self.sessions.of_key(left) else {
             return;
         };
-        let (text, carried) = self.sessions.open[at].ws.read(cx).drafted(cx);
+        let (text, carried) = self.sessions.open[at].session_view.read(cx).drafted(cx);
         if !text.is_empty() {
-            ws.update(cx, |ws, cx| ws.take_up(&text, carried, window, cx));
+            session_view.update(cx, |session_view, cx| {
+                session_view.take_up(&text, carried, window, cx);
+            });
         }
         self.drop_session(left, window, cx);
     }
@@ -637,8 +650,8 @@ fn start_failed(
     });
 }
 
-fn fail_in(ws: &WeakEntity<SessionView>, why: String, cx: &mut gpui_kit::AsyncApp) {
-    let _ = ws.update(cx, |ws, cx| ws.notice(why, cx));
+fn fail_in(session_view: &WeakEntity<SessionView>, why: String, cx: &mut gpui_kit::AsyncApp) {
+    let _ = session_view.update(cx, |session_view, cx| session_view.notice(why, cx));
 }
 
 #[cfg(test)]

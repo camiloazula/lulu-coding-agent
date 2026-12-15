@@ -216,7 +216,7 @@ impl Opened {
                 .sessions
                 .open
                 .iter()
-                .map(|slot| slot.ws.clone())
+                .map(|slot| slot.session_view.clone())
                 .collect()
         });
         open.iter()

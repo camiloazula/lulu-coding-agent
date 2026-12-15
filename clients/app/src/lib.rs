@@ -228,11 +228,11 @@ pub fn run() -> anyhow::Result<()> {
                 theme::watch_system(window);
                 let folder = workspace.clone();
                 let first = cx.new(|cx| {
-                    let mut ws =
+                    let mut session_view =
                         SessionView::new(Some(link), Some(events), facts, workspace, window, cx);
-                    ws.notices = notices;
-                    ws.set_run_folders(folders);
-                    ws
+                    session_view.notices = notices;
+                    session_view.set_run_folders(folders);
+                    session_view
                 });
                 let shell = cx.new(|cx| {
                     let mut shell = Shell::new(Some(env), kept, window, cx);

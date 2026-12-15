@@ -112,12 +112,12 @@ struct Losses {
 }
 
 impl Losses {
-    fn of(ws: &SessionView, cx: &gpui_kit::App) -> Self {
+    fn of(session_view: &SessionView, cx: &gpui_kit::App) -> Self {
         Self {
-            queued: ws.queued_messages().len(),
-            drafts: usize::from(!ws.draft(cx).trim().is_empty()),
-            terminals: usize::from(ws.terminal_running(cx)),
-            held: ws.queued_run().into_iter().collect(),
+            queued: session_view.queued_messages().len(),
+            drafts: usize::from(!session_view.draft(cx).trim().is_empty()),
+            terminals: usize::from(session_view.terminal_running(cx)),
+            held: session_view.queued_run().into_iter().collect(),
         }
     }
 
@@ -272,9 +272,9 @@ impl Shell {
             return;
         };
         let key = slot.key;
-        let ws = slot.ws.read(cx);
-        let state = ws.state();
-        let mut losses = Losses::of(ws, cx);
+        let session_view = slot.session_view.read(cx);
+        let state = session_view.state();
+        let mut losses = Losses::of(session_view, cx);
         let why = match reason(state) {
             Some(why) => why,
             // Nothing is going on in the session, but a shell is running in
@@ -304,9 +304,9 @@ impl Shell {
     /// is the only one and has said nothing, the window.
     pub fn close_front_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let alone_and_silent = self.sessions.open.len() == 1
-            && self.sessions.front().is_some_and(|ws| {
-                let ws = ws.read(cx);
-                ws.is_empty() && ws.current.is_none()
+            && self.sessions.front().is_some_and(|session_view| {
+                let session_view = session_view.read(cx);
+                session_view.is_empty() && session_view.current.is_none()
             });
         if alone_and_silent || self.sessions.open.is_empty() {
             window.remove_window();
@@ -358,7 +358,7 @@ impl Shell {
             .open
             .iter()
             .filter(|slot| slot.group == group)
-            .map(|slot| slot.ws.read(cx).state())
+            .map(|slot| slot.session_view.read(cx).state())
             .collect();
         let busy = here
             .iter()
@@ -375,7 +375,7 @@ impl Shell {
             held: Vec::new(),
         };
         for slot in self.sessions.open.iter().filter(|slot| slot.group == group) {
-            losses.add(Losses::of(slot.ws.read(cx), cx));
+            losses.add(Losses::of(slot.session_view.read(cx), cx));
         }
         if busy + waiting + losses.terminals == 0 {
             self.drop_workspace(&key, window, cx);
@@ -500,13 +500,13 @@ impl Shell {
             if let Some(tree) = slot
                 .tree
                 .as_ref()
-                .filter(|_| slot.ws.read(cx).current.is_none())
+                .filter(|_| slot.session_view.read(cx).current.is_none())
             {
                 if let Some(found) = agent::worktree::of_cwd(&tree.folder) {
                     self.sessions.abandon(found);
                 }
             }
-            if let Some(link) = slot.ws.read(cx).link() {
+            if let Some(link) = slot.session_view.read(cx).link() {
                 stops.push(link.op_tx.clone());
             }
             gone.push(slot.key);
@@ -639,7 +639,7 @@ impl Shell {
             else {
                 continue;
             };
-            if slot.ws.read(cx).state().busy() {
+            if slot.session_view.read(cx).state().busy() {
                 staying += 1;
             } else {
                 keys.push(slot.key);

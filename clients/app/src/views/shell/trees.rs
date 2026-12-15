@@ -206,7 +206,7 @@ impl Shell {
             .sessions
             .open
             .iter()
-            .find(|slot| slot.ws.read(cx).current.as_deref() == Some(id))
+            .find(|slot| slot.session_view.read(cx).current.as_deref() == Some(id))
             .and_then(|slot| slot.tree.as_ref());
         let saved = || {
             self.lists
@@ -255,7 +255,7 @@ impl Shell {
             let Some((workspace, name)) = slot
                 .tree
                 .as_ref()
-                .filter(|_| slot.ws.read(cx).current.is_none())
+                .filter(|_| slot.session_view.read(cx).current.is_none())
                 .and_then(|tree| agent::worktree::of_cwd(&tree.folder))
             else {
                 continue;

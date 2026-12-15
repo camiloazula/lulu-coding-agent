@@ -305,7 +305,7 @@ impl Shell {
             .sessions
             .open
             .iter()
-            .position(|slot| slot.ws.entity_id() == session)
+            .position(|slot| slot.session_view.entity_id() == session)
         {
             self.refresh_git_of_open_session(at, cx);
         }

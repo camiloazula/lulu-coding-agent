@@ -59,8 +59,8 @@ fn tree(
     // after the strip and its rule: 2 px over the rule and the row above
     // it. Its own view, drawn from its cache when the shell is.
     let viewport = window.viewport_size().width.as_f32();
-    let line = front.as_ref().map(|ws| {
-        let column = ws.read(cx).column_width(viewport);
+    let line = front.as_ref().map(|session_view| {
+        let column = session_view.read(cx).column_width(viewport);
         shell.views.cached_line(column)
     });
     // The resting cells and the light over them are two views side by
@@ -71,8 +71,8 @@ fn tree(
     // it, so their quiet middle is where the welcome's block is.
     let neurons = front
         .as_ref()
-        .filter(|ws| super::super::neurons::shows(ws.read(cx)))
-        .map(|ws| ws.read(cx).column_width(viewport));
+        .filter(|session_view| super::super::neurons::shows(session_view.read(cx)))
+        .map(|session_view| session_view.read(cx).column_width(viewport));
     let neurons = neurons.map(|column| shell.views.cached_neurons(column, cx));
     let mark = front.as_ref().map(|_| shell.views.cached_mark());
     let sheet = sheet::render(shell, window, cx);

@@ -118,7 +118,7 @@ impl Shell {
         if view == SidebarList::Workspaces && self.lists.view() != SidebarList::Workspaces {
             let front = self.sessions.in_front();
             let pinned = front
-                .and_then(|slot| slot.ws.read(cx).current.clone())
+                .and_then(|slot| slot.session_view.read(cx).current.clone())
                 .is_some_and(|id| self.lists.is_pinned(&id));
             // A pinned session's row is in Pinned, not in its workspace.
             if let Some(group) = front.map(|slot| slot.group).filter(|_| !pinned) {
@@ -149,7 +149,7 @@ impl Shell {
         let id = self
             .sessions
             .front()
-            .and_then(|ws| ws.read(cx).current.clone());
+            .and_then(|session_view| session_view.read(cx).current.clone());
         match id {
             Some(id) => self.archive_session(&id, window, cx),
             // Nothing is saved to put away yet: the SDK's words.

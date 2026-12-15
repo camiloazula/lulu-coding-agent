@@ -220,7 +220,7 @@ impl Shell {
                 cx.notify();
             }
         }
-        let now = Glance::of(self.sessions.open[at].ws.read(cx));
+        let now = Glance::of(self.sessions.open[at].session_view.read(cx));
         let before = std::mem::replace(&mut self.sessions.open[at].last, now.clone());
         if now == before {
             return;
@@ -242,7 +242,7 @@ impl Shell {
             // The agent's session, for a config handed to it from Settings.
             if let (Some(id), Some(link), Some(_)) = (
                 &now.id,
-                self.sessions.open[at].ws.read(cx).link(),
+                self.sessions.open[at].session_view.read(cx).link(),
                 &self.env,
             ) {
                 link.saver.set_agent_session(&link.op_tx, id);
@@ -277,12 +277,16 @@ impl Shell {
     /// its letters, none otherwise (no turn, a question waiting, the light at
     /// rest, a held clock).
     fn glow_of(&self, at: usize, cx: &App) -> Option<usize> {
-        let ws = self.sessions.open[at].ws.read(cx);
-        if ws.state() != SessionActivity::Running {
+        let session_view = self.sessions.open[at].session_view.read(cx);
+        if session_view.state() != SessionActivity::Running {
             return None;
         }
         let letters = self.sessions.title_of(at, &self.lists, cx).chars().count();
-        let head = glint::head(u64::from(ws.ticker().light()?), letters, GLINT_REST);
+        let head = glint::head(
+            u64::from(session_view.ticker().light()?),
+            letters,
+            GLINT_REST,
+        );
         glint::on_text(head, letters).then_some(head)
     }
 
@@ -314,14 +318,14 @@ impl Shell {
 
     /// The workspace and the session's name, for a notice's title.
     fn name_of(&self, at: usize, cx: &App) -> String {
-        let ws = self.sessions.open[at].ws.read(cx);
+        let session_view = self.sessions.open[at].session_view.read(cx);
         // The workspace's name, also for a session in one of its worktrees.
         let folder = self
             .lists
             .groups
             .get(self.sessions.open[at].group)
             .map_or_else(String::new, |group| group.name.clone());
-        let name = ws
+        let name = session_view
             .current
             .as_deref()
             .and_then(|id| {
@@ -332,7 +336,7 @@ impl Shell {
                     .find(|row| row.id == id)
                     .map(|row| row.title.clone())
             })
-            .unwrap_or_else(|| ws.title());
+            .unwrap_or_else(|| session_view.title());
         format!("{folder} · {name}")
     }
 
@@ -342,7 +346,7 @@ impl Shell {
             return;
         }
         let Some(prompt) = self.sessions.open[at]
-            .ws
+            .session_view
             .read(cx)
             .conversation
             .question
@@ -365,9 +369,9 @@ impl Shell {
         if !self.notifying() {
             return;
         }
-        let ws = self.sessions.open[at].ws.read(cx);
-        let stopped = ws.state() == SessionActivity::Stopped;
-        let body = ws
+        let session_view = self.sessions.open[at].session_view.read(cx);
+        let stopped = session_view.state() == SessionActivity::Stopped;
+        let body = session_view
             .conversation
             .turns()
             .last()
@@ -402,7 +406,7 @@ impl Shell {
             .enumerate()
             .filter(|(at, _)| !(*at == self.sessions.front_index() && self.window_in_front()))
             .filter_map(|(at, slot)| {
-                slot.ws
+                slot.session_view
                     .read(cx)
                     .conversation
                     .question
@@ -447,7 +451,8 @@ impl Shell {
                         .iter()
                         .position(|slot| slot.key == notice.session)
                         .is_some_and(|at| {
-                            at != front && open[at].ws.read(cx).state() == SessionActivity::Done
+                            at != front
+                                && open[at].session_view.read(cx).state() == SessionActivity::Done
                         })
             });
             let front_key = self.sessions.in_front().map(|slot| slot.key);
@@ -458,7 +463,7 @@ impl Shell {
                 .enumerate()
                 .filter(|(_, slot)| Some(slot.key) != front_key)
                 .filter_map(|(at, slot)| {
-                    slot.ws
+                    slot.session_view
                         .read(cx)
                         .conversation
                         .question
@@ -510,15 +515,17 @@ impl Shell {
                 } else {
                     ApprovalChoice::AllowOnce
                 };
-                let ws = self.sessions.open[at].ws.clone();
-                let waits = ws
+                let session_view = self.sessions.open[at].session_view.clone();
+                let waits = session_view
                     .read(cx)
                     .conversation
                     .question
                     .as_ref()
                     .is_some_and(|q| q.approval_id == approval_id);
                 if waits {
-                    ws.update(cx, |ws, cx| ws.answer_question_from_afar(choice, cx));
+                    session_view.update(cx, |session_view, cx| {
+                        session_view.answer_question_from_afar(choice, cx);
+                    });
                 }
                 self.announcements.take_back(session, kind, cx);
             }

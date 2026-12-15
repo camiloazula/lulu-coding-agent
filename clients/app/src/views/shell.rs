@@ -285,8 +285,11 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Self {
         let mut this = Self::new(None, WindowState::default(), window, cx);
-        let (path, rows) = workspace.read_with(cx, |ws, _| {
-            (ws.folder().to_path_buf(), ws.scripted_rows().to_vec())
+        let (path, rows) = workspace.read_with(cx, |session_view, _| {
+            (
+                session_view.folder().to_path_buf(),
+                session_view.scripted_rows().to_vec(),
+            )
         });
         this.lists.group_at(&path, this.env.as_ref()).saved = rows;
         this.adopt(workspace, path, window, cx);
@@ -442,13 +445,15 @@ impl Shell {
     /// The pane of the session in front opens on its Changes tab.
     pub(super) fn open_front_changes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(front) = self.sessions.front().cloned() {
-            front.update(cx, |ws, cx| ws.open_changes(window, cx));
+            front.update(cx, |session_view, cx| session_view.open_changes(window, cx));
         }
     }
 
     fn say(&mut self, text: &str, cx: &mut Context<Self>) {
         if let Some(front) = self.sessions.front().cloned() {
-            front.update(cx, |ws, cx| ws.notice(text.to_string(), cx));
+            front.update(cx, |session_view, cx| {
+                session_view.notice(text.to_string(), cx);
+            });
         }
     }
 
@@ -622,7 +627,9 @@ impl Shell {
                     return false;
                 };
                 window.defer(cx, move |window, cx| {
-                    front.update(cx, |ws, cx| ws.run(Act::CloseTop, window, cx));
+                    front.update(cx, |session_view, cx| {
+                        session_view.run(Act::CloseTop, window, cx);
+                    });
                 });
             }
             Act::ArchiveSession => self.archive_front(window, cx),
@@ -649,7 +656,7 @@ impl Shell {
                 let Some(front) = self.sessions.front().cloned() else {
                     return false;
                 };
-                front.update(cx, |ws, cx| ws.run(other, window, cx));
+                front.update(cx, |session_view, cx| session_view.run(other, window, cx));
             }
         }
         true
@@ -700,15 +707,15 @@ impl Shell {
             // What its welcome's setup row says of where it is, read here
             // because the session cannot read the others while it draws.
             let setup = self.setup();
-            front.update(cx, |ws, cx| {
+            front.update(cx, |session_view, cx| {
                 // The session is drawn from its own cache (`draw.rs`): what the
                 // shell hands it draws it again only when it changes.
-                if ws.welcome.set_setup(setup) {
+                if session_view.welcome.set_setup(setup) {
                     cx.notify();
                 }
-                ws.set_sidebar_width(width, cx);
+                session_view.set_sidebar_width(width, cx);
                 if refocus {
-                    ws.composer_takes_keyboard(window, cx);
+                    session_view.composer_takes_keyboard(window, cx);
                 }
             });
         }

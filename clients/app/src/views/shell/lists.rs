@@ -662,7 +662,7 @@ impl Shell {
         let id = self
             .sessions
             .front()
-            .and_then(|ws| ws.read(cx).current.clone());
+            .and_then(|session_view| session_view.read(cx).current.clone());
         match id {
             Some(id) => self.pin_session(&id, pinned, cx),
             None => self.say(agent::present::PIN_NOTHING_SAVED, cx),
@@ -673,9 +673,10 @@ impl Shell {
     /// what its palette offers (Pin, Unpin, or nothing before it is saved).
     pub(in crate::views) fn share_pins(&self, cx: &mut Context<Self>) {
         for slot in &self.sessions.open {
-            let id = slot.ws.read(cx).current.clone();
+            let id = slot.session_view.read(cx).current.clone();
             let pinned = id.and_then(|id| self.lists.pin_state(&id));
-            slot.ws.update(cx, |ws, cx| ws.set_pinned(pinned, cx));
+            slot.session_view
+                .update(cx, |session_view, cx| session_view.set_pinned(pinned, cx));
         }
     }
 }

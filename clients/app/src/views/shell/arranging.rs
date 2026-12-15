@@ -233,9 +233,9 @@ impl Shell {
         let pane = self
             .sessions
             .front()
-            .map(|ws| ws.read(cx))
-            .filter(|ws| ws.pane_beside())
-            .map_or(0., |ws| ws.pane_shown_width(viewport));
+            .map(|session_view| session_view.read(cx))
+            .filter(|session_view| session_view.pane_beside())
+            .map_or(0., |session_view| session_view.pane_shown_width(viewport));
         Dock::room(viewport, pane)
     }
 

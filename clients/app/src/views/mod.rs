@@ -167,7 +167,7 @@ impl SessionView {
                 while let Some(first) = events.next().await {
                     let batch = drain_ready(first, &mut events);
                     if this
-                        .update(cx, |ws, cx| ws.apply_events(batch, cx))
+                        .update(cx, |session_view, cx| session_view.apply_events(batch, cx))
                         .is_err()
                     {
                         break;
@@ -408,8 +408,10 @@ impl SessionView {
         }
         cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(TICK).await;
-            let go = this.update(cx, |ws, cx| {
-                let running = ws.ticker.step(ws.conversation.running());
+            let go = this.update(cx, |session_view, cx| {
+                let running = session_view
+                    .ticker
+                    .step(session_view.conversation.running());
                 cx.notify();
                 running
             });
@@ -640,14 +642,14 @@ impl SessionView {
                         // record any earlier watch was on, so follow the
                         // loaded session's again. Opening an archived
                         // session took it out of the archive: say so.
-                        let shell = this.update(cx, |ws, cx| {
-                            ws.pane.unfollow();
-                            ws.follow_changes(cx);
+                        let shell = this.update(cx, |session_view, cx| {
+                            session_view.pane.unfollow();
+                            session_view.follow_changes(cx);
                             let restored_now = restored.is_some();
                             if let Some(said) = restored {
-                                ws.say(said, cx);
+                                session_view.say(said, cx);
                             }
-                            ws.in_window.weak_shell().filter(|_| restored_now)
+                            session_view.in_window.weak_shell().filter(|_| restored_now)
                         });
                         // It is in its workspace's list again, out of Archived.
                         if let Ok(Some(shell)) = shell {
@@ -658,7 +660,7 @@ impl SessionView {
                     Ok(Err(why)) => why,
                     Err(failed) => failed.to_string(),
                 };
-                let _ = this.update(cx, |ws, cx| ws.notice(why, cx));
+                let _ = this.update(cx, |session_view, cx| session_view.notice(why, cx));
             })
             .detach();
         }
@@ -747,14 +749,16 @@ impl Render for SessionView {
             .capture_key_down(cx.listener(Self::on_key))
             .on_mouse_move(cx.listener(Self::drag_pane_edge))
             // A scrub of the turn rail goes on past the rail.
-            .on_mouse_move(cx.listener(|ws, event: &gpui_kit::MouseMoveEvent, _, cx| {
-                ws.rail_scrub(event, cx);
-            }))
+            .on_mouse_move(
+                cx.listener(|session_view, event: &gpui_kit::MouseMoveEvent, _, cx| {
+                    session_view.rail_scrub(event, cx);
+                }),
+            )
             .on_mouse_up(
                 gpui_kit::MouseButton::Left,
-                cx.listener(|ws, _, _, cx| {
-                    ws.rail.release();
-                    ws.drop_pane_edge(cx);
+                cx.listener(|session_view, _, _, cx| {
+                    session_view.rail.release();
+                    session_view.drop_pane_edge(cx);
                 }),
             )
             .child(centre)

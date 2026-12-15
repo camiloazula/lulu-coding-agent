@@ -305,7 +305,9 @@ impl Shell {
         // The project dialog is cancelled, as `esc` cancels it.
         self.project_dialog.close();
         if let Some(front) = self.sessions.front().cloned() {
-            front.update(cx, |ws, cx| ws.close_overlays(window, cx));
+            front.update(cx, |session_view, cx| {
+                session_view.close_overlays(window, cx);
+            });
         }
     }
 

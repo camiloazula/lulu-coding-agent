@@ -255,7 +255,7 @@ fn chooser_rows(shell_view: &Shell, cx: &gpui_kit::App) -> Option<(Vec<RecentRow
         .filter_map(|key| {
             let at = shell_view.sessions.of_key(*key)?;
             let slot = &shell_view.sessions.open[at];
-            let ws = slot.ws.read(cx);
+            let session_view = slot.session_view.read(cx);
             // The folder it works in: its worktree, else its workspace.
             let folder = slot.tree.as_ref().map_or_else(
                 || shell_view.lists.groups[slot.group].path.as_path(),
@@ -264,7 +264,7 @@ fn chooser_rows(shell_view: &Shell, cx: &gpui_kit::App) -> Option<(Vec<RecentRow
             Some(RecentRow {
                 title: shell_view.sessions.title_of(at, &shell_view.lists, cx),
                 workspace: shell_view.lists.groups[slot.group].name.clone(),
-                state: ws.state(),
+                state: session_view.state(),
                 git: shell_view.git.states().get(folder).cloned(),
             })
         })

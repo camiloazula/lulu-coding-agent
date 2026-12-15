@@ -950,7 +950,7 @@ impl Shell {
     pub(super) fn session_in_use(&self, id: &str, cx: &App) -> bool {
         self.sessions
             .of_id(id, cx)
-            .is_some_and(|at| self.sessions.open[at].ws.read(cx).state().busy())
+            .is_some_and(|at| self.sessions.open[at].session_view.read(cx).state().busy())
     }
 
     /// The answer was Delete: stop the session's agent if it is open (so
