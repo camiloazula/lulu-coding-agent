@@ -12,7 +12,7 @@ fn fleet(first: &std::path::Path) -> Fleet {
     ));
     Fleet::new(
         Arc::new(capability_memory::MemoryCapability::in_storage(&storage)),
-        capability_mcp::register(),
+        capability_mcp::McpCapability::shared(),
         saver,
         storage,
         first,
@@ -77,7 +77,7 @@ fn an_agent_in_a_projects_primary_works_in_every_source() {
     ));
     let fleet = Fleet::new(
         Arc::new(capability_memory::MemoryCapability::in_storage(&storage)),
-        capability_mcp::register(),
+        capability_mcp::McpCapability::shared(),
         saver,
         storage,
         &a,
@@ -116,7 +116,7 @@ fn only_the_first_folder_runs_on_the_project_config() {
     ));
     let _fleet = Fleet::new(
         Arc::new(capability_memory::MemoryCapability::in_storage(&storage)),
-        capability_mcp::register(),
+        capability_mcp::McpCapability::shared(),
         Arc::clone(&saver),
         storage,
         &a,
@@ -162,7 +162,7 @@ fn closing_an_agent_stops_it_and_leaves_the_shared_capabilities_running() {
     ));
     let fleet = Fleet::new(
         Arc::new(capability_memory::MemoryCapability::in_storage(&storage)),
-        capability_mcp::register(),
+        capability_mcp::McpCapability::shared(),
         saver,
         storage,
         &a,
@@ -248,7 +248,7 @@ fn a_second_folder_runs_on_its_own_project_config() {
     ));
     let fleet = Fleet::new(
         Arc::new(capability_memory::MemoryCapability::in_storage(&storage)),
-        capability_mcp::register(),
+        capability_mcp::McpCapability::shared(),
         Arc::clone(&saver),
         storage,
         &a,
@@ -369,7 +369,7 @@ fn a_folder_is_forgotten_only_when_no_agent_is_left_in_it() {
     ));
     let fleet = Fleet::new(
         Arc::new(capability_memory::MemoryCapability::in_storage(&storage)),
-        capability_mcp::register(),
+        capability_mcp::McpCapability::shared(),
         Arc::clone(&saver),
         storage,
         &a,
@@ -466,7 +466,7 @@ fn a_worktrees_folder_is_forgotten_with_its_last_agent() {
     ));
     let fleet = Fleet::new(
         Arc::new(capability_memory::MemoryCapability::in_storage(&storage)),
-        capability_mcp::register(),
+        capability_mcp::McpCapability::shared(),
         Arc::clone(&saver),
         storage,
         &a,

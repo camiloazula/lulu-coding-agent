@@ -12,7 +12,7 @@ fn registry() -> Arc<Registry> {
 
 fn page(cfg: &Config) -> IntegrationsSheet {
     IntegrationsSheet::new(
-        capability_mcp::register(),
+        capability_mcp::McpCapability::shared(),
         registry(),
         Arc::from([]),
         cfg,
@@ -88,7 +88,7 @@ fn the_page_links_every_integration_and_says_when_no_search_plugin_is_installed(
     );
     // A registry without the plugins capability says the same.
     let bare = IntegrationsSheet::new(
-        capability_mcp::register(),
+        capability_mcp::McpCapability::shared(),
         Arc::default(),
         Arc::from([]),
         &cfg,
@@ -236,7 +236,7 @@ fn the_page_lists_the_search_plugins_and_enter_switches_them() {
     registry.register(move |_| Arc::clone(&plugins));
     let mut cfg = Arc::new(Config::default());
     let mut page = IntegrationsSheet::new(
-        capability_mcp::register(),
+        capability_mcp::McpCapability::shared(),
         Arc::new(registry),
         Arc::from([]),
         &cfg,
@@ -305,7 +305,7 @@ async fn ctrl_e_on_a_keyed_search_plugin_opens_its_key_row() {
     let book = KeyBook::inline(store.clone());
     let mut cfg = Arc::new(Config::default());
     let mut page = IntegrationsSheet::new(
-        capability_mcp::register(),
+        capability_mcp::McpCapability::shared(),
         Arc::new(registry),
         Arc::from([]),
         &cfg,

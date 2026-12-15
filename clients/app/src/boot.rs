@@ -141,7 +141,7 @@ async fn boot_from(
     let credentials = keys.run_store();
     let storage = StorageDirs::lulu_home();
     let memory_capability = Arc::new(capability_memory::MemoryCapability::in_storage(&storage));
-    let mcp = capability_mcp::register();
+    let mcp = capability_mcp::McpCapability::shared();
     let shared: [Arc<dyn Capability>; 2] = [memory_capability.clone(), mcp.clone()];
     let registry = Arc::new(lulu_sdk::capabilities::registry(shared));
     let integrations = Integrations {

@@ -120,7 +120,7 @@ impl Fx {
             plugins: Arc::new(
                 PluginsCapability::with_storage(StorageDirs::at(home.path())).without_sandbox(),
             ),
-            mcp: capability_mcp::register(),
+            mcp: McpCapability::shared(),
             io: Arc::new(io),
             home,
             workspace,

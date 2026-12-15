@@ -45,7 +45,7 @@ pub(crate) async fn load(
         hard_exit(signal.exit_code());
     }
 
-    let mcp_capability = capability_mcp::register();
+    let mcp_capability = capability_mcp::McpCapability::shared();
 
     // Build lulu's capability registry before the agent: there is no
     // process-global one, so this registry goes to the agent and to the

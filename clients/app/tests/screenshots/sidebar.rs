@@ -416,7 +416,7 @@ fn memory_with(extra: usize) -> Memory {
     ));
     let fleet = lulu_app::fleet::Fleet::new(
         capability,
-        capability_mcp::register(),
+        capability_mcp::McpCapability::shared(),
         Arc::clone(&saver),
         agent::StorageDirs::at(store.path()),
         &worktree,

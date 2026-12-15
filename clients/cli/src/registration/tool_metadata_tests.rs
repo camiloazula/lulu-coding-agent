@@ -104,7 +104,7 @@ fn seen_tools() -> Vec<Seen> {
     // Registered with no server configured the management tools are all
     // deferred and unlisted; with one, two are advertised.
     seen.extend(
-        capability_mcp::register()
+        capability_mcp::McpCapability::shared()
             .management_tools(true)
             .into_iter()
             .map(|tool| Seen {

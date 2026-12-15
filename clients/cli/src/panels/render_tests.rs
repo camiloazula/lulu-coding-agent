@@ -260,7 +260,7 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
             .render(frame, area, true);
         }),
         Box::new(|frame, area| {
-            McpSheet::new(capability_mcp::register(), &cfg)
+            McpSheet::new(capability_mcp::McpCapability::shared(), &cfg)
                 .sheet()
                 .render(frame, area, true);
         }),

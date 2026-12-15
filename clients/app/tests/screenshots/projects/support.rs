@@ -97,7 +97,7 @@ pub(super) fn live(cx: &mut HeadlessAppContext, lulu: &Path, store: &Path, file:
     let memory_capability = Arc::new(capability_memory::MemoryCapability::in_storage(&storage));
     let fleet = lulu_app::fleet::Fleet::new(
         Arc::clone(&memory_capability),
-        capability_mcp::register(),
+        capability_mcp::McpCapability::shared(),
         Arc::clone(&saver),
         storage,
         lulu,

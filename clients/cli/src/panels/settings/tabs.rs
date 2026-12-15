@@ -105,7 +105,7 @@ impl SettingsContext {
     pub(crate) fn for_test() -> Self {
         Self {
             registry: Arc::default(),
-            mcp: capability_mcp::register(),
+            mcp: capability_mcp::McpCapability::shared(),
             mode: Mode::Manual,
             profile: Profile::default(),
             effort_levels: agent::providers::effort_level_names(agent::BackendProtocol::OpenAi),

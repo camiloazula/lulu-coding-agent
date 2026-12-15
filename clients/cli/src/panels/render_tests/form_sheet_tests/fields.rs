@@ -77,7 +77,7 @@ fn an_http_servers_form_draws_the_bearer_token_masked() {
         .expect("the search server")
         .insert("bearer_token".to_string(), "coco_do_not_draw".into());
     let cfg = Arc::new(cfg);
-    let mut sheet = McpSheet::new(capability_mcp::register(), &cfg);
+    let mut sheet = McpSheet::new(capability_mcp::McpCapability::shared(), &cfg);
     sheet.sheet_mut().set_focus("server:search");
     press(&mut sheet, &cfg, KeyEvent::from(KeyCode::Enter));
     sheet.sheet_mut().set_focus("token");

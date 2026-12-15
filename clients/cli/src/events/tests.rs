@@ -117,7 +117,11 @@ fn app_with_memory(memory: Arc<dyn agent::capabilities_core::SessionMemory>) -> 
         None,
         vec![],
         Arc::from([]),
-        crate::app::CapabilityHandles::new(capability_mcp::register(), memory, Arc::default()),
+        crate::app::CapabilityHandles::new(
+            capability_mcp::McpCapability::shared(),
+            memory,
+            Arc::default(),
+        ),
     )
 }
 
@@ -204,7 +208,11 @@ fn app_in(memory: Arc<dyn agent::capabilities_core::SessionMemory>, here: &std::
         None,
         vec![],
         Arc::from([here.to_path_buf()]),
-        crate::app::CapabilityHandles::new(capability_mcp::register(), memory, Arc::default()),
+        crate::app::CapabilityHandles::new(
+            capability_mcp::McpCapability::shared(),
+            memory,
+            Arc::default(),
+        ),
     )
 }
 

@@ -166,7 +166,7 @@ impl Default for CapabilityHandles {
     /// the user's `~/.lulu/sessions`: a test turn reserves a session id.
     fn default() -> Self {
         Self::new(
-            capability_mcp::register(),
+            capability_mcp::McpCapability::shared(),
             capability_memory::MemoryCapability::with_file_backend(
                 std::env::temp_dir().join(format!("lulu-cli-test-sessions-{}", std::process::id())),
             )

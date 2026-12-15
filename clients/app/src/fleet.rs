@@ -248,7 +248,7 @@ impl Fleet {
         if let Some(shared) = folders.iter().find(|shared| shared.key == key) {
             return pick(shared);
         }
-        let shared = Shared::new(key.to_path_buf(), capability_mcp::register());
+        let shared = Shared::new(key.to_path_buf(), capability_mcp::McpCapability::shared());
         let picked = pick(&shared);
         folders.push(shared);
         picked
