@@ -6,7 +6,7 @@
 //! `ctrl+k` opens it with every group and its own filter
 //! ([`PaletteSheet`]). `/` at the start of the input opens the commands
 //! and skills, narrowed by what follows the slash while the input keeps
-//! the keyboard (`tui::palette` draws it from [`matching`]).
+//! the keyboard (`tui::palette_list` draws it from [`matching`]).
 
 use std::sync::Arc;
 

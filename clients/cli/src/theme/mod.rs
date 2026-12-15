@@ -3,8 +3,8 @@
 //! outside this module constructs a `Color::Rgb` or `Color::Indexed`; a test
 //! fails if anything does (the screenshot rasteriser is the one exception).
 
+mod colours;
 mod detect;
-mod palette;
 #[cfg(test)]
 mod tests;
 
@@ -124,9 +124,9 @@ pub(crate) enum Depth {
 impl Theme {
     pub(crate) fn new(mode: Mode, depth: Depth, diffs: DiffPalette) -> Self {
         let accent_rgb =
-            (depth != Depth::None).then(|| palette::swatch(mode, diffs, Token::Accent).rgb);
+            (depth != Depth::None).then(|| colours::swatch(mode, diffs, Token::Accent).rgb);
         Self::from_fn(
-            |token| palette::swatch(mode, diffs, token).resolve(depth),
+            |token| colours::swatch(mode, diffs, token).resolve(depth),
             accent_rgb,
         )
     }

@@ -18,7 +18,7 @@ use ratatui::layout::Rect;
 
 use super::*;
 use crate::events::key_action::dispatch_panel_action;
-use crate::events::keys::{press_key, KeyAction};
+use crate::events::key_events::{press_key, KeyAction};
 use crate::events::pending_reply::off_loop::tests::{BlockingStore, Waits, WAIT};
 use crate::events::pending_reply::settle_pending_reply;
 use crate::panels::{ActivePanel, PanelAction, ProvidersSheet};

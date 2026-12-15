@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use agent::config::DiffPalette;
 
-use super::palette::swatch;
+use super::colours::swatch;
 use super::{theme, with_theme, Depth, Mode, Theme, Token};
 use crate::source_scan::{is_test_file, production_lines, rust_files};
 

@@ -11,7 +11,7 @@ use std::sync::Arc;
 use tokio::sync::mpsc;
 
 use super::dispatch::apply_outcome;
-use super::session::{delete_session, remove_worktree};
+use super::session_commands::{delete_session, remove_worktree};
 
 fn write_project_skill(workspace: &std::path::Path, name: &str, description: &str) {
     let dir = workspace.join(".agents/skills").join(name);

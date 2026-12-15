@@ -41,13 +41,13 @@ pub(crate) struct PendingMsg {
     pub(crate) images: Vec<Part>,
 }
 
-pub(crate) mod aside;
-pub(crate) mod detail;
+pub(crate) mod aside_run;
+pub(crate) mod detail_view;
 
 pub(crate) mod question;
 pub(crate) mod shell;
 pub(crate) use agent::turn::Phase;
-pub(crate) use detail::DetailView;
+pub(crate) use detail_view::DetailView;
 pub(crate) use question::{ApprovalPrompt, Confirmation};
 pub(crate) mod reflow;
 pub(crate) mod state;
@@ -354,7 +354,7 @@ pub(crate) struct App {
     /// The side question on screen (§9.17), if any. It is never part of the
     /// conversation.
     pub(crate) aside: agent::aside::Asides,
-    /// The answer's rows as `tui::aside` last wrapped them, with the width
+    /// The answer's rows as `tui::aside_card` last wrapped them, with the width
     /// they were wrapped at: the card is measured and drawn every frame.
     pub(crate) aside_rows: std::cell::RefCell<Option<(usize, Vec<ratatui::text::Line<'static>>)>>,
     /// Finished `!cmd` runs waiting on save or skip, and the saved ones

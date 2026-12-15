@@ -227,11 +227,11 @@ fn a_model_list_that_comes_in_later_is_drawn_sized_and_chosen() {
     // in (under Anthropic's row, still loading) and use its second model.
     let mut app = loading_app();
     models_arrive(&app);
-    crate::events::keys::press_key(&mut app, KeyEvent::from(KeyCode::Down));
-    crate::events::keys::press_key(&mut app, KeyEvent::from(KeyCode::Down));
-    let action = crate::events::keys::press_key(&mut app, KeyEvent::from(KeyCode::Enter));
+    crate::events::key_events::press_key(&mut app, KeyEvent::from(KeyCode::Down));
+    crate::events::key_events::press_key(&mut app, KeyEvent::from(KeyCode::Down));
+    let action = crate::events::key_events::press_key(&mut app, KeyEvent::from(KeyCode::Enter));
     assert!(
-        matches!(&action, crate::events::keys::KeyAction::Panel(PanelAction::SwapModel(model))
+        matches!(&action, crate::events::key_events::KeyAction::Panel(PanelAction::SwapModel(model))
             if model.to_string() == "openai:qwen2.5-coder:14b"),
         "{action:?}"
     );
@@ -262,9 +262,9 @@ fn the_model_sheet_follows_the_model_in_use_between_frames() {
 
     // The key, with no frame since: the link now names the Anthropic model,
     // and `enter` opens that model's settings, not the old one's.
-    let action = crate::events::keys::press_key(&mut app, KeyEvent::from(KeyCode::Enter));
+    let action = crate::events::key_events::press_key(&mut app, KeyEvent::from(KeyCode::Enter));
     assert!(
-        matches!(&action, crate::events::keys::KeyAction::None),
+        matches!(&action, crate::events::key_events::KeyAction::None),
         "{action:?}"
     );
     let screen = draw_sized(WIDTH, 40, |frame, _| crate::tui::render(&mut app, frame));
@@ -274,7 +274,7 @@ fn the_model_sheet_follows_the_model_in_use_between_frames() {
             .any(|row| row.contains("Settings  ›  Model  ›  claude-sonnet-4-5 settings")),
         "{screen:#?}"
     );
-    crate::events::keys::press_key(&mut app, KeyEvent::from(KeyCode::Esc));
+    crate::events::key_events::press_key(&mut app, KeyEvent::from(KeyCode::Esc));
     let screen = draw_sized(WIDTH, 40, |frame, _| crate::tui::render(&mut app, frame));
     let in_use = screen
         .iter()
@@ -368,7 +368,7 @@ fn every_form_scrolls_on_a_24_row_terminal_with_the_cursor_in_its_field() {
         let (cfg, panel, keys) = open();
         let mut app = crowded_app(cfg, panel);
         for key in keys {
-            crate::events::keys::press_key(&mut app, key);
+            crate::events::key_events::press_key(&mut app, key);
         }
         let rows: Vec<crate::panels::sheet::Row> = app
             .panel
@@ -415,12 +415,12 @@ fn every_form_scrolls_on_a_24_row_terminal_with_the_cursor_in_its_field() {
             }
             // Edit the value: clear it, type `7`, and find the cursor on
             // the field, just after the `7` (or its mask).
-            crate::events::keys::press_key(&mut app, KeyEvent::from(KeyCode::Enter));
-            crate::events::keys::press_key(
+            crate::events::key_events::press_key(&mut app, KeyEvent::from(KeyCode::Enter));
+            crate::events::key_events::press_key(
                 &mut app,
                 KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL),
             );
-            crate::events::keys::press_key(&mut app, KeyEvent::from(KeyCode::Char('7')));
+            crate::events::key_events::press_key(&mut app, KeyEvent::from(KeyCode::Char('7')));
             let (screen, cursor) = draw_terminal(&mut app);
             let cursor = cursor.unwrap_or_else(|| panic!("{name}: no cursor on {}", row.id));
             let line = &screen[usize::from(cursor.y)];
@@ -436,7 +436,7 @@ fn every_form_scrolls_on_a_24_row_terminal_with_the_cursor_in_its_field() {
                 .collect();
             let typed = if row.secret { "•" } else { "7" };
             assert_eq!(before, typed, "{name}: {} at {cursor:?}: `{line}`", row.id);
-            crate::events::keys::press_key(&mut app, KeyEvent::from(KeyCode::Esc));
+            crate::events::key_events::press_key(&mut app, KeyEvent::from(KeyCode::Esc));
         }
         assert!(
             hidden,

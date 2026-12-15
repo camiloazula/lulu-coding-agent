@@ -163,7 +163,7 @@ fn moving_the_focus_moves_the_raised_row() {
     let theme = Theme::default();
     with_theme(theme, || {
         let mut app = asking(run_tests());
-        crate::events::keys::press_key(
+        crate::events::key_events::press_key(
             &mut app,
             crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Down),
         );

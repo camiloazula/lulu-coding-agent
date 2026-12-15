@@ -155,23 +155,24 @@ async fn session_panel_delete_leaves_no_workspace_directory() {
 
     // A bare `d` filters the list (§6.1); `ctrl+d` asks first, and only
     // the answer, `enter`, deletes.
-    let action = super::keys::press_key(
+    let action = super::key_events::press_key(
         &mut app,
         KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL),
     );
     assert!(
-        matches!(action, crate::events::keys::KeyAction::None),
+        matches!(action, crate::events::key_events::KeyAction::None),
         "`ctrl+d` only asks: {action:?}"
     );
     assert_eq!(memory.list_sessions(10).await.len(), 1);
-    let action = super::keys::press_key(&mut app, KeyEvent::from(KeyCode::Enter));
-    let crate::events::keys::KeyAction::Panel(crate::panels::PanelAction::DeleteSession(deleted)) =
-        action
+    let action = super::key_events::press_key(&mut app, KeyEvent::from(KeyCode::Enter));
+    let crate::events::key_events::KeyAction::Panel(crate::panels::PanelAction::DeleteSession(
+        deleted,
+    )) = action
     else {
         panic!("`enter` answers the question: delete the selected session: {action:?}");
     };
     assert_eq!(deleted, id);
-    crate::slash::session::delete_session(&mut app, &op_tx, &deleted).await;
+    crate::slash::session_commands::delete_session(&mut app, &op_tx, &deleted).await;
 
     assert!(memory.list_sessions(10).await.is_empty());
     assert!(!home.path().join(format!("{id}.jsonl")).exists());
@@ -325,10 +326,10 @@ async fn delete_after_confirming(
         "nothing deleted yet"
     );
     let enter = crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Enter);
-    match crate::events::keys::press_key(app, enter) {
-        super::keys::KeyAction::Confirm(crate::app::question::Confirmed::DeleteSession(
+    match crate::events::key_events::press_key(app, enter) {
+        super::key_events::KeyAction::Confirm(crate::app::question::Confirmed::DeleteSession(
             confirmed,
-        )) => crate::slash::session::delete_session(app, op_tx, &confirmed).await,
+        )) => crate::slash::session_commands::delete_session(app, op_tx, &confirmed).await,
         other => panic!("enter confirms the delete, got {other:?}"),
     }
     assert!(app.confirmation.is_none());
@@ -355,8 +356,8 @@ async fn a_session_delete_asks_and_esc_keeps_it() {
     assert!(app.confirmation.is_some(), "a delete asks first");
     let esc = crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Esc);
     assert!(matches!(
-        crate::events::keys::press_key(&mut app, esc),
-        super::keys::KeyAction::None
+        crate::events::key_events::press_key(&mut app, esc),
+        super::key_events::KeyAction::None
     ));
     assert!(app.confirmation.is_none());
     assert!(memory.load_transcript(&id).await.is_ok(), "kept");
@@ -418,7 +419,7 @@ async fn deleting_the_session_being_loaded_is_refused() {
     assert!(message.contains("is being loaded"), "{message}");
 
     // A session the load is not switching to is not held by it.
-    crate::slash::session::delete_session(&mut app, &op_tx, "20260101-someone-else").await;
+    crate::slash::session_commands::delete_session(&mut app, &op_tx, "20260101-someone-else").await;
     let (_, message) = last_command_row(&app);
     assert!(message.contains("not found"), "{message}");
 
@@ -479,28 +480,28 @@ async fn the_picker_drops_a_row_only_when_its_session_is_gone() {
     };
 
     let press_delete = |app: &mut App| {
-        super::keys::press_key(
+        super::key_events::press_key(
             app,
             KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL),
         );
-        match super::keys::press_key(app, KeyEvent::from(KeyCode::Enter)) {
-            crate::events::keys::KeyAction::Panel(crate::panels::PanelAction::DeleteSession(
-                deleted,
-            )) => deleted,
+        match super::key_events::press_key(app, KeyEvent::from(KeyCode::Enter)) {
+            crate::events::key_events::KeyAction::Panel(
+                crate::panels::PanelAction::DeleteSession(deleted),
+            ) => deleted,
             action => panic!("`ctrl+d enter` deletes the selected session: {action:?}"),
         }
     };
 
     // Refused mid-turn: the session and its row both stay.
     let deleted = press_delete(&mut app);
-    crate::slash::session::delete_session(&mut app, &op_tx, &deleted).await;
+    crate::slash::session_commands::delete_session(&mut app, &op_tx, &deleted).await;
     assert_eq!(picker_ids(&app), std::slice::from_ref(&id));
     assert!(memory.load_transcript(&id).await.is_ok());
 
     // Once the turn is over the same key deletes it, and the row goes.
     app.turn.is_streaming = false;
     let deleted = press_delete(&mut app);
-    crate::slash::session::delete_session(&mut app, &op_tx, &deleted).await;
+    crate::slash::session_commands::delete_session(&mut app, &op_tx, &deleted).await;
     assert!(picker_ids(&app).is_empty());
     assert!(memory.list_sessions(10).await.is_empty());
 }
@@ -515,8 +516,8 @@ fn the_detail_view_leaves_the_inline_viewport_intact() {
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use ratatui::layout::Rect;
 
-    use super::keys::press_key;
-    use crate::app::detail::tests::run;
+    use super::key_events::press_key;
+    use crate::app::detail_view::tests::run;
     use crate::runtime::terminal::{tests::CaptureBackend, InlineTerminal};
 
     let mut terminal = InlineTerminal::with_options(CaptureBackend::new(80, 30)).unwrap();
@@ -587,8 +588,8 @@ async fn expand_leaves_the_inline_viewport_intact() {
     use crossterm::event::{KeyCode, KeyEvent};
     use ratatui::layout::Rect;
 
-    use super::keys::press_key;
-    use crate::app::detail::tests::run;
+    use super::key_events::press_key;
+    use crate::app::detail_view::tests::run;
     use crate::runtime::terminal::{tests::CaptureBackend, InlineTerminal};
 
     let mut terminal = InlineTerminal::with_options(CaptureBackend::new(80, 30)).unwrap();
@@ -640,7 +641,7 @@ fn an_idle_prompt_writes_nothing_between_ticks() {
     use crossterm::event::{KeyCode, KeyEvent};
     use ratatui::layout::Rect;
 
-    use super::keys::press_key;
+    use super::key_events::press_key;
     use crate::runtime::terminal::{
         tests::{CaptureBackend, CursorCall},
         InlineTerminal,

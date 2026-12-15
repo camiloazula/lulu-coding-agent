@@ -45,7 +45,7 @@ fn printed(app: &mut App) -> Vec<String> {
 
 /// What the live area draws above the live line, as text.
 fn live(app: &App) -> Vec<String> {
-    text(&crate::tui::active::active_lines(app, 60))
+    text(&crate::tui::active_rows::active_lines(app, 60))
 }
 
 async fn start(app: &mut App, id: &str, name: &str, args: serde_json::Value) {

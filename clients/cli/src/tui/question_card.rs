@@ -108,7 +108,7 @@ impl KeptQuestionRows {
 
 /// Draw the open question into `area` (its section).
 pub(crate) fn render(app: &App, frame: &mut Frame, area: Rect) {
-    let keymap = crate::events::keys::keymap(app);
+    let keymap = crate::events::key_events::keymap(app);
     let kept = KeptQuestionRows::within(app, area.height);
     let keys_below = kept.keys > 0;
     let card_rows = area

@@ -449,7 +449,7 @@ fn the_status_slot_offers_ctrl_o_expand_once_there_is_a_step() {
     app.conversation
         .transcript
         .pending_blocks
-        .push(crate::app::detail::tests::run("cargo test", 3));
+        .push(crate::app::detail_view::tests::run("cargo test", 3));
     let status = slot(&mut app);
     assert!(status.ends_with("ctrl+o expand  ◑ 42%"), "{status}");
     assert!(!status.contains("? keys"), "{status}");

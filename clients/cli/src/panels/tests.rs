@@ -62,7 +62,7 @@ fn no_panel_keeps_its_own_edit_buffer_or_scroller() {
     assert!(!panels.join("chrome").exists());
     let sheet = |path: &std::path::Path| {
         path == panels.join("sheet.rs")
-            || path == panels.join("sheet/render.rs")
+            || path == panels.join("sheet/sheet_rows.rs")
             || path == panels.join("layout.rs")
             || path == panels.join("edit.rs")
             || is_test_file(path.strip_prefix(&panels).unwrap())

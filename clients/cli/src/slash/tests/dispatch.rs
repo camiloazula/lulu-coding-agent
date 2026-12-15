@@ -215,7 +215,7 @@ async fn clear_preserves_authoritative_model_reply_but_invalidates_session_reply
         .begin_agent_reply(crate::app::PendingAgentReplyKind::ModelChange)
         .unwrap();
     let (op_tx, mut op_rx) = mpsc::channel(2);
-    session::clear(&mut model_app, &op_tx).await;
+    session_commands::clear(&mut model_app, &op_tx).await;
     assert!(matches!(op_rx.try_recv(), Ok(AgentOp::NewSession)));
     assert!(model_app
         .pending_reply
@@ -232,7 +232,7 @@ async fn clear_preserves_authoritative_model_reply_but_invalidates_session_reply
     let generation = session_app
         .begin_agent_reply(crate::app::PendingAgentReplyKind::SessionLoad)
         .unwrap();
-    session::clear(&mut session_app, &op_tx).await;
+    session_commands::clear(&mut session_app, &op_tx).await;
     assert!(session_app
         .pending_reply
         .pending

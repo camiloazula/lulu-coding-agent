@@ -22,8 +22,8 @@ use agent::config_writer::ConfigWriter;
 use agent::field::{FieldEdit, TextField};
 use agent::sheet::{Filtering, List, ListRow};
 
-mod render;
-pub(crate) use render::MAX_LABEL;
+mod sheet_rows;
+pub(crate) use sheet_rows::MAX_LABEL;
 #[cfg(test)]
 mod tests;
 

@@ -33,7 +33,7 @@ pub(crate) enum PanelAction {
     /// agent and writes the config.
     SetPermissionMode { mode: capability_permission::Mode },
     /// Switch the session's convention profile and make it the configured
-    /// default. The CLI routes this through `slash::profile::set_profile`, as
+    /// default. The CLI routes this through `slash::profile_command::set_profile`, as
     /// `/profile` does.
     SetProfile { profile: agent::config::Profile },
     /// Tell the agent that `app.settings.config` was mutated and persisted — it

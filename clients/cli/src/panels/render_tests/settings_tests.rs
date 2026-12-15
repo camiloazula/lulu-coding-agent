@@ -172,8 +172,8 @@ fn the_form_mockup_states_its_trail() {
                 crate::app::App::new(None, Arc::clone(&cfg), Arc::clone(&cfg), None, Vec::new());
             app.panel = integrations(&cfg, "mcp");
             let enter = KeyEvent::from(KeyCode::Enter);
-            crate::events::keys::press_key(&mut app, enter);
-            crate::events::keys::press_key(&mut app, enter);
+            crate::events::key_events::press_key(&mut app, enter);
+            crate::events::key_events::press_key(&mut app, enter);
             let (buffer, rows) = drawn(&app.panel);
             let title = &rows[1];
             assert!(

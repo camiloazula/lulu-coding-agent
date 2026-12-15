@@ -28,7 +28,7 @@ use agent::config_writer::ConfigWriter;
 use agent::model_ops::{problem_of, provider_note, sync_lists, ModelList, ModelListState};
 use agent::present::Frontend;
 
-mod settings;
+mod sampling;
 
 /// A model row's id starts with this, then the model (`openai:gpt-4o`).
 const MODEL: &str = "model:";
@@ -266,7 +266,7 @@ impl ModelSheet {
             }
         }
         if let Some(model) = &cfg.model {
-            for row in settings::rows(model, cfg) {
+            for row in sampling::rows(model, cfg) {
                 let id = format!("{SETTINGS}/{}", row.id);
                 rows.push(Row { id, ..row }.describe(&model.id));
             }
@@ -303,7 +303,7 @@ impl ModelSheet {
     fn open_settings(&mut self, cfg: &Config) {
         if let Some(model) = cfg.model.clone() {
             let title = format!("{} settings", model.id);
-            let sheet = Sheet::new(&title, Scope::Saved, settings::rows(&model, cfg)).going_back();
+            let sheet = Sheet::new(&title, Scope::Saved, sampling::rows(&model, cfg)).going_back();
             self.sub = Some(ModelSubScreen::Settings(model, sheet));
         }
     }
@@ -429,7 +429,7 @@ impl SheetOwner for ModelSheet {
         match &mut self.sub {
             Some(ModelSubScreen::Provider(form)) => form.refresh(cfg),
             Some(ModelSubScreen::Settings(model, sheet)) => {
-                sheet.set_rows(settings::rows(model, cfg));
+                sheet.set_rows(sampling::rows(model, cfg));
             }
             // The facts are the model in use's now, so the title names it too.
             Some(ModelSubScreen::Limits(sheet, None)) => {
@@ -488,7 +488,7 @@ impl SheetOwner for ModelSheet {
                 PanelAction::None
             }
             (Some(ModelSubScreen::Settings(model, _)), SheetEvent::Save { row, value }) => {
-                settings::save(&model.clone(), &row, &value, cfg, global_cfg, writer)
+                sampling::save(&model.clone(), &row, &value, cfg, global_cfg, writer)
             }
             (None, SheetEvent::Choose(row)) => row
                 .strip_prefix(MODEL)

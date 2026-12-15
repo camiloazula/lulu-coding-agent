@@ -877,7 +877,7 @@ impl Screen {
                 let mut buffer = Buffer::empty(Rect::new(0, 0, size.width, size.height));
                 let cursor = {
                     let mut frame = Frame::for_test(&mut buffer);
-                    crate::tui::detail::render(&mut app, &mut frame);
+                    crate::tui::detail_rows::render(&mut app, &mut frame);
                     frame.cursor_position()
                 };
                 (buffer, cursor)
@@ -945,7 +945,7 @@ fn type_text(app: &mut App, text: &str) {
 
 /// Press `code` as the run loop would.
 fn press(app: &mut App, code: KeyCode) {
-    crate::events::keys::press_key(app, KeyEvent::from(code));
+    crate::events::key_events::press_key(app, KeyEvent::from(code));
 }
 
 /// `app` on a terminal of `size`: `history` and then the app's pending

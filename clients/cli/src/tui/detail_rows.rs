@@ -22,7 +22,7 @@ use ratatui::{
     widgets::{Clear, Paragraph},
 };
 
-use crate::app::detail::COUNTER_GAP;
+use crate::app::detail_view::COUNTER_GAP;
 use crate::app::App;
 use crate::glyph::Glyph;
 use crate::runtime::terminal::Frame;
@@ -121,12 +121,12 @@ pub(crate) fn render(app: &mut App, frame: &mut Frame) {
     }
 
     // ── the keys, and the status row ──
-    let hints = crate::events::keys::keymap(app).hint_line(usize::from(field.width));
+    let hints = crate::events::key_events::keymap(app).hint_line(usize::from(field.width));
     frame.render_widget(
         Paragraph::new(hints),
         inner(area.bottom().saturating_sub(2)),
     );
-    crate::tui::status::render_status_bar(app, frame, row_at(bottom));
+    crate::tui::status_row::render_status_bar(app, frame, row_at(bottom));
 }
 
 /// The step's row (drawn as wide as the counter leaves it) with `step 3 of

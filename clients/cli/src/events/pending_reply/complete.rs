@@ -232,7 +232,7 @@ async fn complete(
                     .await;
             }
             let reset = app.settings.session_profile.is_none();
-            crate::slash::profile::after_boundary(app, op_tx, had_profile && reset).await;
+            crate::slash::profile_command::after_boundary(app, op_tx, had_profile && reset).await;
         }
         PendingReplyPayload::Compact { result } => {
             report_command_result(

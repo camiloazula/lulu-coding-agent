@@ -1,6 +1,6 @@
 //! Render the active-region content: the in-flight block.
 //!
-//! The slash-command palette is rendered separately by `tui::palette` in
+//! The slash-command palette is rendered separately by `tui::palette_list` in
 //! its own dedicated layout slot below the input row.
 
 use ratatui::{

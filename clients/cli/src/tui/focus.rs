@@ -29,8 +29,8 @@ pub(crate) enum Focus {
 impl Focus {
     /// The box holding the keyboard, from the context whose keymap answers.
     pub(crate) fn of(app: &App) -> Self {
-        match crate::events::keys::keymap(app).context() {
-            Context::Input if crate::events::keys::commands_open(app) => Self::List,
+        match crate::events::key_events::keymap(app).context() {
+            Context::Input if crate::events::key_events::commands_open(app) => Self::List,
             Context::Input => Self::Input,
             Context::FilePicker => Self::List,
             Context::Sheet => Self::Sheet,

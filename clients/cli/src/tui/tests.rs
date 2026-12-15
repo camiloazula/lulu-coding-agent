@@ -322,7 +322,7 @@ fn a_short_screen_keeps_a_questions_title_and_choices() {
         serde_json::json!({ "command": "cargo test" }),
     ));
     let layout = compute_chrome(&app, 4, 0, 0);
-    let least = question::least_height(&app);
+    let least = question_card::least_height(&app);
     assert_eq!(least, 2 + 1 + 3, "borders, title, three choices");
     let heights = layout.heights_within(3 + 1 + least);
     let at = |section: Section| {
@@ -627,14 +627,14 @@ fn an_aside_goes_under_a_question() {
 
 /// On a short screen the card gives up its answer's rows after the blank rows
 /// and the rule, before the live line and the input, and keeps its
-/// borders, its keys row and its question (`aside::least_height`).
+/// borders, its keys row and its question (`aside_card::least_height`).
 #[test]
 fn a_short_screen_keeps_the_asides_question() {
     let mut app = test_app();
     app.start_stream();
     app.open_aside("why?");
     let layout = compute_chrome(&app, 1, 0, 8);
-    let least = aside::least_height(&app);
+    let least = aside_card::least_height(&app);
     assert_eq!(least, 4, "borders, keys row, the question");
     let wanted = layout.total;
     // The two blank rows, the rule and four of the card's eight: seven rows
@@ -670,7 +670,7 @@ fn the_reasoning_tail_gives_up_its_rows_before_the_thinking_row() {
         elapsed_ms: None,
     });
     let lines = active_lines(&app, 40);
-    let tail = active::tail_rows(&app, 40);
+    let tail = active_rows::tail_rows(&app, 40);
     assert_eq!(tail, 3);
     assert_eq!(lines.len(), 4);
 

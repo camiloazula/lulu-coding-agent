@@ -3,8 +3,8 @@
 //! What an aside is (one card, replaced by the next question, an answer to a
 //! gone card dropped, keeping it as a notice and assistant text) is
 //! `agent::aside::Asides`, the same in every frontend. What stays here is the
-//! terminal's: the answer's rows as `tui::aside` last wrapped them, and where
-//! a kept card is printed. `tui::aside` draws the card above the input, and
+//! terminal's: the answer's rows as `tui::aside_card` last wrapped them, and where
+//! a kept card is printed. `tui::aside_card` draws the card above the input, and
 //! `esc` dismisses it (the esc ladder, §6.2).
 
 use super::App;

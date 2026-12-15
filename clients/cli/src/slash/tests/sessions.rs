@@ -251,7 +251,7 @@ async fn the_palette_leaves_archived_sessions_out() {
         app_with_sessions(&home, None, &[("kept", "keptwords"), ("away", "awaywords")]).await;
     agent::sessions::archive(memory.as_ref(), "away", true, false).await;
     for (typed, loads) in [("awaywords", false), ("keptwords", true)] {
-        session::open_palette(&mut app).await;
+        session_commands::open_palette(&mut app).await;
         let (mut cfg, mut global) = (
             app.settings.config.clone(),
             app.settings.global_config.clone(),

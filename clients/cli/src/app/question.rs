@@ -1,6 +1,6 @@
 //! The questions the TUI asks (design spec §9.11): an approval a running
 //! turn waits on, and a confirmation before a destructive action.
-//! `tui::question` draws them as the question card.
+//! `tui::question_card` draws them as the question card.
 //!
 //! What an approval is (its choices, the safe one, its title and reason, its
 //! preview, what a deny settles) is `agent::question`'s, the same in every

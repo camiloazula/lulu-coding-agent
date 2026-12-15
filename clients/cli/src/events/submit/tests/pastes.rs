@@ -95,7 +95,7 @@ async fn chat_turns_name_one_reserved_session_until_cleared() {
 /// and no row is printed.
 #[tokio::test]
 async fn expand_opens_the_detail_view_on_the_last_step() {
-    use crate::app::detail::tests::run;
+    use crate::app::detail_view::tests::run;
     let mut app = test_app();
     app.conversation
         .transcript
@@ -131,7 +131,7 @@ async fn expand_opens_the_detail_view_on_the_last_step() {
 
     // `ctrl+o` opens the same view on the same step.
     app.detail = None;
-    crate::events::keys::press_key(
+    crate::events::key_events::press_key(
         &mut app,
         crossterm::event::KeyEvent::new(
             crossterm::event::KeyCode::Char('o'),
@@ -146,7 +146,7 @@ async fn expand_opens_the_detail_view_on_the_last_step() {
 /// submission, never queued as a message for after the turn.
 #[tokio::test]
 async fn expand_mid_turn_opens_at_once() {
-    use crate::app::detail::tests::run;
+    use crate::app::detail_view::tests::run;
     let mut app = test_app();
     app.conversation
         .transcript
@@ -322,8 +322,8 @@ async fn pid_in(file: &Path) -> String {
     .expect("the command never wrote its pid")
 }
 
-fn esc(app: &mut App) -> crate::events::keys::KeyAction {
-    crate::events::keys::press_key(
+fn esc(app: &mut App) -> crate::events::key_events::KeyAction {
+    crate::events::key_events::press_key(
         app,
         crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Esc),
     )
@@ -335,7 +335,7 @@ fn esc(app: &mut App) -> crate::events::keys::KeyAction {
 /// goes on, and only the next `esc` stops it.
 #[tokio::test]
 async fn esc_stops_a_running_command_and_then_the_turn() {
-    use crate::events::keys::{escape_step, Escape, KeyAction};
+    use crate::events::key_events::{escape_step, Escape, KeyAction};
     for turn_running in [false, true] {
         let folder = tempfile::tempdir().unwrap();
         let mut app = test_app();

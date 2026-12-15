@@ -287,14 +287,14 @@ async fn a_denied_call_settles_in_either_order() {
             apply_agent_event(&mut app, start_bash("c1")).await;
         }
         apply_agent_event(&mut app, ask_bash("c1")).await;
-        let action = crate::events::keys::press_key(
+        let action = crate::events::key_events::press_key(
             &mut app,
             crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Esc),
         );
         assert!(
             matches!(
                 action,
-                crate::events::keys::KeyAction::RespondApproval { .. }
+                crate::events::key_events::KeyAction::RespondApproval { .. }
             ),
             "esc on the card denies"
         );

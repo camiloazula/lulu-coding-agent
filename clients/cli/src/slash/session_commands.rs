@@ -118,7 +118,7 @@ async fn start_new_session(app: &mut App, op_tx: &mpsc::Sender<AgentOp>) -> bool
     app.clear_conversation_view();
     app.session_id = None;
     if reset_sent {
-        super::profile::after_boundary(app, op_tx, had_profile).await;
+        super::profile_command::after_boundary(app, op_tx, had_profile).await;
     } else {
         app.turn.suppress_agent_events_until_session_cleared = false;
         app.finish_stream();

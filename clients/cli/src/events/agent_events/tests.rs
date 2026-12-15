@@ -63,7 +63,7 @@ fn row_texts(lines: &[ratatui::text::Line<'_>]) -> Vec<String> {
 
 /// What the live area draws above the live line.
 fn live(app: &App) -> Vec<String> {
-    row_texts(&crate::tui::active::active_lines(app, 80))
+    row_texts(&crate::tui::active_rows::active_lines(app, 80))
 }
 
 /// What one run-loop flush prints into scrollback.

@@ -120,13 +120,13 @@ pub(crate) fn desired_chrome_height(app: &mut App, width: u16) -> u16 {
     // same struct to lay out chunks inside the viewport we size here. The
     // composer's height depends on how many visual rows it soft-wraps to at
     // this width, so the viewport grows/shrinks in lock-step with the input.
-    let active_rows =
-        u16::try_from(tui::active::active_lines(app, width as usize).len()).unwrap_or(u16::MAX);
+    let active_rows = u16::try_from(tui::active_rows::active_lines(app, width as usize).len())
+        .unwrap_or(u16::MAX);
     tui::compute_chrome(
         app,
-        tui::input::visual_row_count(app, width),
+        tui::input_box::visual_row_count(app, width),
         active_rows,
-        tui::aside::height(app, width as usize),
+        tui::aside_card::height(app, width as usize),
     )
     .total
 }

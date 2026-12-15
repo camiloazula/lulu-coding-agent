@@ -4,7 +4,7 @@ This is the design the `lulu` terminal UI follows: the rules every screen
 keeps. Code comments cite it by section ("design spec §9.12"). Where the
 code is the authority it is named: colours in `clients/cli/src/theme/`,
 glyphs in `glyph.rs`, value formats in `format.rs`, keys, hint rows and the
-status row's slot in `keymap.rs`, the status row in `tui/status.rs`, the one list component in `panels/sheet.rs`. Every screen of
+status row's slot in `keymap.rs`, the status row in `tui/status_row.rs`, the one list component in `panels/sheet.rs`. Every screen of
 §11 has a golden render test (`panels/render_tests/screens_tests.rs`); a
 change to what the TUI draws changes this file, the code and those goldens
 together. Paths below are under `clients/cli/src/`. How an editor sees the
@@ -54,7 +54,7 @@ focus, so folding in place is the detail view's job.
 
 Every colour is a token of `theme/`; nothing else constructs a
 `Color::Rgb` or `Color::Indexed` (a test enforces it; the screenshot
-rasteriser is the one exception). `theme/palette.rs` holds each token's
+rasteriser is the one exception). `theme/colours.rs` holds each token's
 value, dark and light, 24-bit and 256-colour, and the colour-blind diff set.
 
 | Token | Role |
@@ -217,7 +217,7 @@ so bare letters act there and nowhere else. The detail view: `↑↓` scroll,
 
 ### 6.2 The esc ladder
 
-`esc` does the first of these that applies (`events::keys::escape_step`):
+`esc` does the first of these that applies (`events::key_events::escape_step`):
 
 1. Cancel the field being edited.
 2. Close the detail view, the file picker, the palette or the sheet (one
@@ -840,7 +840,7 @@ Each a block of its own (`turn/render/problem.rs`):
 
 ### 9.11 Question card
 
-Approvals and confirmations (`tui/question.rs`), in the content column.
+Approvals and confirmations (`tui/question_card.rs`), in the content column.
 Rounded border in `warn`; title by verb (`⊘ Run a command?`, `Edit a
 file?`, `Create a file?`, `Use a skill?`, else the step's own words
 (§9.6) as a question, `Describe shot.png?`, warn bold) with the mode's reason
@@ -861,7 +861,7 @@ Confirmations (`⊘ Delete session 3fa2c1?` with its title in muted) carry
 ### 9.12 Sheet
 
 The one component for every setting, picker and list (`panels/sheet.rs`,
-drawn by `panels/sheet/render.rs`). A panel builds the rows and answers
+drawn by `panels/sheet/sheet_rows.rs`). A panel builds the rows and answers
 `SheetEvent`s; the sheet owns focus, filter, the field editor, scrolling
 and questions. Its rows, filter and focus are an `agent::input::sheet::List`,
 where the filter's matching and the focus's rules are written. An open
@@ -1313,7 +1313,7 @@ until the text moves on (`enter` adds the space that ends it).
 
 ### 9.15 Detail view
 
-The alternate screen (`tui/detail.rs`, state in `app/detail.rs`), on the
+The alternate screen (`tui/detail_rows.rs`, state in `app/detail_view.rs`), on the
 last step, opened by `ctrl+o` or `/expand`, at once even while a turn runs;
 with no step yet `/expand` says `→ No step to open yet` instead. Title
 row: the step row (a thought or a draft with `▾`) and `step 3 of 7` on the
@@ -1449,7 +1449,7 @@ no saved folder; it runs here, in <folder>.`).
 ### 9.17 Aside
 
 `/aside <question>`: a side question, answered once without touching the
-conversation (`tui/aside.rs`, state in `app/aside.rs`). It is for "what does
+conversation (`tui/aside_card.rs`, state in `app/aside_run.rs`). It is for "what does
 this flag do?" while a turn runs. The card is live-area only: it is never
 printed into scrollback, so it leaves nothing behind when it closes.
 
@@ -1533,7 +1533,7 @@ asking about earlier runs closes first (`esc` skips them), then the command
 stops. Each run that ends by itself
 ends with a choice, made with its output in front of you: `enter` saves it into the
 conversation, `esc` skips it. Save is the default (`app/shell.rs`,
-`tui/shell.rs`).
+`tui/shell_card.rs`).
 
 ```
   ╭ Shell ─────────────────────────────── goes with your next message ╮

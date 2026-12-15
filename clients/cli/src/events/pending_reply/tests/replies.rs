@@ -29,7 +29,7 @@ async fn active_reply_applies_continuation() {
 /// the sheet opened with; with no model at first, it lists some at all.
 #[tokio::test]
 async fn a_model_swap_in_the_settings_sheet_changes_the_effort_tab() {
-    use crate::events::keys::press_key;
+    use crate::events::key_events::press_key;
     use crate::panels::SettingsTab;
     use agent::providers::effort_level_names;
     use agent::BackendProtocol;

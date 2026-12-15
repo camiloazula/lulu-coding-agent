@@ -23,10 +23,10 @@ mod panel;
 mod paste;
 mod permission;
 mod profile;
-mod session;
+mod session_id;
 #[cfg(test)]
-pub(crate) use session::answering_agent;
-pub(crate) use session::reserve_session_id;
+pub(crate) use session_id::answering_agent;
+pub(crate) use session_id::reserve_session_id;
 mod stream;
 
 impl App {

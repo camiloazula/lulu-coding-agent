@@ -260,8 +260,8 @@ fn telemetry() -> ActivePanel {
 /// with `typed` in its search field when there is one.
 fn detail_app(typed: Option<&str>) -> App {
     let mut app = test_app();
-    app.push_transcript_cell(crate::app::detail::tests::run("first", 2));
-    app.push_transcript_cell(crate::app::detail::tests::run("second", 60));
+    app.push_transcript_cell(crate::app::detail_view::tests::run("first", 2));
+    app.push_transcript_cell(crate::app::detail_view::tests::run("second", 60));
     type_text(&mut app, "draft");
     assert!(matches!(press_key(&mut app, ctrl('o')), KeyAction::None));
     assert!(app.detail.is_some());
@@ -291,7 +291,7 @@ fn states() -> Vec<Setup> {
             app.conversation
                 .transcript
                 .pending_blocks
-                .push(crate::app::detail::tests::run("cargo test", 3));
+                .push(crate::app::detail_view::tests::run("cargo test", 3));
             app
         }),
         ("input, text, running, a step", || {
@@ -299,7 +299,7 @@ fn states() -> Vec<Setup> {
             app.conversation
                 .transcript
                 .pending_blocks
-                .push(crate::app::detail::tests::run("cargo test", 3));
+                .push(crate::app::detail_view::tests::run("cargo test", 3));
             type_text(&mut app, "draft");
             app.start_stream();
             app
@@ -309,7 +309,7 @@ fn states() -> Vec<Setup> {
             app.conversation
                 .transcript
                 .pending_blocks
-                .push(crate::app::detail::tests::run("cargo test", 3));
+                .push(crate::app::detail_view::tests::run("cargo test", 3));
             type_text(&mut app, "/");
             app
         }),
@@ -353,7 +353,7 @@ fn states() -> Vec<Setup> {
             app.conversation
                 .transcript
                 .pending_blocks
-                .push(crate::app::detail::tests::run("cargo test", 3));
+                .push(crate::app::detail_view::tests::run("cargo test", 3));
             index_files(&mut app);
             type_text(&mut app, "@");
             app

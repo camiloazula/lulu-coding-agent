@@ -328,8 +328,8 @@ fn a_message_sent_during_a_turn_is_queued_above_the_input() {
     assert_eq!(top + 4, buffer.area.height - 1, "nothing under the box");
 
     // `enter` hands the text over; the run loop parks it while the turn runs.
-    let crate::events::keys::KeyAction::Submit(text) =
-        crate::events::keys::press_key(&mut app, KeyEvent::from(KeyCode::Enter))
+    let crate::events::key_events::KeyAction::Submit(text) =
+        crate::events::key_events::press_key(&mut app, KeyEvent::from(KeyCode::Enter))
     else {
         panic!("enter did not send");
     };

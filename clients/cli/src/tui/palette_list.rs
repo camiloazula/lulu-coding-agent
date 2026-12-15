@@ -62,7 +62,7 @@ pub(crate) fn render_palette(
         sheet.render_with(
             frame,
             area,
-            &crate::events::keys::input_keymap(app),
+            &crate::events::key_events::input_keymap(app),
             has_keyboard,
         );
     }

@@ -21,7 +21,7 @@ use crate::tui;
 pub(crate) mod agent_events;
 mod config_reload;
 pub(crate) mod key_action;
-pub(crate) mod keys;
+pub(crate) mod key_events;
 pub(crate) mod pending_reply;
 pub(crate) mod submit;
 pub(crate) mod viewport;
@@ -29,7 +29,7 @@ pub(crate) mod viewport;
 use agent_events::{apply_agent_event, settle_agent_gone};
 use config_reload::maybe_reload_config;
 use key_action::{dispatch_key_action, settle_operation, OperationResult};
-use keys::press_key;
+use key_events::press_key;
 use pending_reply::settle_pending_reply;
 use submit::submit_input;
 use viewport::{resize_viewport, schedule_reflow_if_needed};
@@ -415,7 +415,7 @@ where
     );
     if app.detail.is_some() {
         terminal.show_alternate_screen()?;
-        terminal.draw(|f| tui::detail::render(app, f))?;
+        terminal.draw(|f| tui::detail_rows::render(app, f))?;
         return Ok(());
     }
     terminal.leave_alternate_screen()?;

@@ -198,8 +198,8 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
         }
     }
     let screens: [Screen<'_>; 23] = [
-        Box::new(|frame, _| crate::tui::detail::render(&mut detail.borrow_mut(), frame)),
-        Box::new(|frame, _| crate::tui::detail::render(&mut searching.borrow_mut(), frame)),
+        Box::new(|frame, _| crate::tui::detail_rows::render(&mut detail.borrow_mut(), frame)),
+        Box::new(|frame, _| crate::tui::detail_rows::render(&mut searching.borrow_mut(), frame)),
         Box::new(|frame, _| crate::tui::render(&mut slash.borrow_mut(), frame)),
         Box::new(|frame, area| everything.panel.render(frame, area, true)),
         Box::new(|frame, _| crate::tui::render(&mut picking.borrow_mut(), frame)),
@@ -288,7 +288,7 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
         }),
         Box::new(|frame, area| {
             let row = Rect::new(area.x, area.y, area.width, 1);
-            crate::tui::status::render_status_bar(&app, frame, row);
+            crate::tui::status_row::render_status_bar(&app, frame, row);
         }),
         Box::new(|frame, _| crate::tui::render(&mut typing.borrow_mut(), frame)),
         Box::new(|frame, _| crate::tui::render(&mut approving.borrow_mut(), frame)),

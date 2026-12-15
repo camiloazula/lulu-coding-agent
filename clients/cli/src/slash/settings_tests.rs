@@ -155,9 +155,9 @@ async fn settings_opens_on_the_tab_last_used() {
     assert_eq!(app.panel.settings_tab(), Some(SettingsTab::Logs));
 
     // `←` from Logs is Integrations, then the sheet closes.
-    crate::events::keys::press_key(&mut app, KeyEvent::from(KeyCode::Left));
+    crate::events::key_events::press_key(&mut app, KeyEvent::from(KeyCode::Left));
     assert_eq!(app.panel.settings_tab(), Some(SettingsTab::Integrations));
-    crate::events::keys::press_key(&mut app, KeyEvent::from(KeyCode::Esc));
+    crate::events::key_events::press_key(&mut app, KeyEvent::from(KeyCode::Esc));
     assert!(!app.panel.is_open());
     run(&mut app, "/settings").await;
     assert_eq!(app.panel.settings_tab(), Some(SettingsTab::Integrations));

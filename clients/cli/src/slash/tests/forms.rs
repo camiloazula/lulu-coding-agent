@@ -133,12 +133,12 @@ async fn skills_remove_asks_first_and_never_for_another_agents_skill() {
     let (op_tx, _op_rx) = mpsc::channel(4);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    skills::skills(&mut app, &op_tx, &pending_tx, "remove theirs").await;
+    skills_command::skills(&mut app, &op_tx, &pending_tx, "remove theirs").await;
     assert!(app.confirmation.is_none(), "refused, not asked");
     assert!(said(&app).is_empty());
     assert!(workspace.path().join(".agents/skills/theirs").exists());
 
-    skills::skills(&mut app, &op_tx, &pending_tx, "remove mine").await;
+    skills_command::skills(&mut app, &op_tx, &pending_tx, "remove mine").await;
     let asked = app.confirmation.clone().expect("a question");
     assert_eq!(asked.question, "Remove skill mine? Its folder is deleted.");
     assert_eq!(asked.detail, ".lulu/skills");
@@ -147,10 +147,10 @@ async fn skills_remove_asks_first_and_never_for_another_agents_skill() {
         panic!("the question removes a skill");
     };
     assert_eq!(removal.dir, mine, "the skill asked about, by its folder");
-    skills::remove(&mut app, &op_tx, &pending_tx, &removal).await;
+    skills_command::remove(&mut app, &op_tx, &pending_tx, &removal).await;
     assert!(!mine.exists());
 
-    skills::skills(&mut app, &op_tx, &pending_tx, "off theirs").await;
+    skills_command::skills(&mut app, &op_tx, &pending_tx, "off theirs").await;
     let theirs = workspace.path().join(".agents/skills/theirs");
     assert!(app
         .settings
@@ -192,7 +192,7 @@ async fn skills_folder_forms_save_and_reload_or_refuse_in_words() {
     };
 
     // Save: the config holds the folder, and the agent is handed it.
-    skills::skills(&mut app, &op_tx, &pending_tx, "folder add ./tools/").await;
+    skills_command::skills(&mut app, &op_tx, &pending_tx, "folder add ./tools/").await;
     let kept = |app: &App| -> Vec<(String, bool)> {
         app.settings
             .config
@@ -219,7 +219,7 @@ async fn skills_folder_forms_save_and_reload_or_refuse_in_words() {
         ("folder on nowhere/else", "not a listed skills folder"),
         ("folder add", "Usage: /skills"),
     ] {
-        skills::skills(&mut app, &op_tx, &pending_tx, form).await;
+        skills_command::skills(&mut app, &op_tx, &pending_tx, form).await;
         let said = errors(&app).pop().unwrap_or_default();
         assert!(said.contains(words), "{form}: {said}");
         assert_eq!(kept(&app), [("tools".to_string(), true)], "{form}");
@@ -292,26 +292,26 @@ async fn plugins_forms_write_the_config_and_remove_asks_first() {
     let (op_tx, _op_rx) = mpsc::channel(8);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
-    plugins::plugins(&mut app, &op_tx, &pending_tx, "trust cli-proj").await;
+    plugins_command::plugins(&mut app, &op_tx, &pending_tx, "trust cli-proj").await;
     let pins = app.settings.config.plugins_trusted_pins();
     assert_eq!(
         pins.keys().collect::<Vec<_>>(),
         [&format!("{}:cli-proj", workspace.path().display())]
     );
 
-    plugins::plugins(&mut app, &op_tx, &pending_tx, "off cli-proj").await;
+    plugins_command::plugins(&mut app, &op_tx, &pending_tx, "off cli-proj").await;
     assert_eq!(
         app.settings.config.plugins_off(),
         [plugin.display().to_string()].into()
     );
 
-    plugins::plugins(&mut app, &op_tx, &pending_tx, "remove missing").await;
+    plugins_command::plugins(&mut app, &op_tx, &pending_tx, "remove missing").await;
     assert!(
         app.confirmation.is_none(),
         "an unknown name is refused, not asked"
     );
 
-    plugins::plugins(&mut app, &op_tx, &pending_tx, "remove cli-proj").await;
+    plugins_command::plugins(&mut app, &op_tx, &pending_tx, "remove cli-proj").await;
     let asked = app.confirmation.clone().expect("a question");
     assert!(
         asked.question.starts_with("Remove plugin cli-proj?"),
@@ -324,7 +324,7 @@ async fn plugins_forms_write_the_config_and_remove_asks_first() {
         panic!("the question removes a plugin");
     };
     assert_eq!(removal.dir, plugin, "the plugin asked about, by its folder");
-    plugins::remove(&mut app, &op_tx, &pending_tx, &removal).await;
+    plugins_command::remove(&mut app, &op_tx, &pending_tx, &removal).await;
     assert!(!plugin.exists());
     assert!(app.settings.config.plugins_off().is_empty());
     assert!(app.settings.config.plugins_trusted_pins().is_empty());

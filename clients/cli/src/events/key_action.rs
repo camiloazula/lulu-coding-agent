@@ -18,7 +18,7 @@ use crate::panels::PanelAction;
 use crate::runtime::terminal::InlineTerminal;
 use crate::slash::{error_msg, outcome, sys_msg, SlashAction};
 
-use super::keys::KeyAction;
+use super::key_events::KeyAction;
 use super::pending_reply::{self, PendingReplySender};
 use super::submit::{is_local_submission, submit_input};
 
@@ -128,13 +128,13 @@ pub(crate) async fn dispatch_key_action(
             terminal.clear_and_anchor_top()?;
         }
         KeyAction::OpenPalette => {
-            crate::slash::session::open_palette(app).await;
+            crate::slash::session_commands::open_palette(app).await;
         }
         KeyAction::CopyStep(text) => {
             // Scrubbed as `/copy` scrubs: the view drew no control
             // character, and the clipboard gets none.
             let text = crate::sanitize::sanitize_text(&text).into_owned();
-            let notice = match crate::slash::session::copy_to_clipboard(&text) {
+            let notice = match crate::slash::session_commands::copy_to_clipboard(&text) {
                 Ok(()) => (format!("Copied {} characters", text.chars().count()), false),
                 Err(error) => (format!("Copy failed: {error}"), true),
             };
@@ -151,16 +151,16 @@ pub(crate) async fn dispatch_key_action(
             }
         }
         KeyAction::Confirm(crate::app::question::Confirmed::DeleteSession(session_id)) => {
-            crate::slash::session::delete_session(app, op_tx, &session_id).await;
+            crate::slash::session_commands::delete_session(app, op_tx, &session_id).await;
         }
         KeyAction::Confirm(crate::app::question::Confirmed::RemoveWorktree { workspace, name }) => {
-            crate::slash::session::remove_worktree(app, workspace, name).await;
+            crate::slash::session_commands::remove_worktree(app, workspace, name).await;
         }
         KeyAction::Confirm(crate::app::question::Confirmed::RemoveSkill(removal)) => {
-            crate::slash::skills::remove(app, op_tx, pending_tx, &removal).await;
+            crate::slash::skills_command::remove(app, op_tx, pending_tx, &removal).await;
         }
         KeyAction::Confirm(crate::app::question::Confirmed::RemovePlugin(removal)) => {
-            crate::slash::plugins::remove(app, op_tx, pending_tx, &removal).await;
+            crate::slash::plugins_command::remove(app, op_tx, pending_tx, &removal).await;
         }
         KeyAction::None => {}
     }
@@ -236,7 +236,7 @@ pub(super) async fn dispatch_panel_action(
         | PanelAction::OpenSettings { .. }
         | PanelAction::CompleteInput(_) => {}
         PanelAction::DeleteSession(session_id) => {
-            crate::slash::session::delete_session(app, op_tx, &session_id).await;
+            crate::slash::session_commands::delete_session(app, op_tx, &session_id).await;
         }
         PanelAction::LoadSession(session_id) => {
             // Close the panel, then dispatch the load as a pending reply. The
@@ -269,7 +269,7 @@ pub(super) async fn dispatch_panel_action(
         PanelAction::SetProfile { profile } => {
             // Picking a profile in the panel IS `/profile <profile>`.
             app.panel = crate::panels::ActivePanel::None;
-            crate::slash::profile::set_profile(app, op_tx, profile).await;
+            crate::slash::profile_command::set_profile(app, op_tx, profile).await;
         }
         PanelAction::ReloadConfig => {
             // The panel just persisted a config change (api_key,

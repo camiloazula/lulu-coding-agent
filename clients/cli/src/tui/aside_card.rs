@@ -210,7 +210,7 @@ pub(crate) fn render(app: &App, frame: &mut Frame, area: Rect) {
     // sheet, a list or a question is over the card. With the shell card up
     // `esc` reaches it first (§6.2): its keys row says `esc skip`, so this
     // one does not say it again.
-    let keymap = crate::events::keys::keymap(app);
+    let keymap = crate::events::key_events::keymap(app);
     let bindings: Vec<Binding> = keymap
         .binding(Action::KeepAnswer)
         .into_iter()

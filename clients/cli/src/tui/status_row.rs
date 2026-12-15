@@ -13,7 +13,7 @@ use ratatui::{
     widgets::Paragraph,
 };
 
-use super::input::BOX_SIDE;
+use super::input_box::BOX_SIDE;
 use super::WidthTier;
 use crate::app::App;
 use crate::glyph::Glyph;
@@ -206,7 +206,7 @@ const MIN_METER_CELLS: usize = 4;
 fn status_content(app: &App, width: usize) -> (Line<'static>, Line<'static>) {
     let inner = width.saturating_sub(2 * usize::from(BOX_SIDE));
     let armed = armed_notice(app);
-    let keymap = crate::events::keys::keymap(app);
+    let keymap = crate::events::key_events::keymap(app);
     let slot = keymap.slot(armed, app.turn.is_streaming);
     let meter = context_usage_spans(app);
     let right_of = |kept: KeptStatus| {

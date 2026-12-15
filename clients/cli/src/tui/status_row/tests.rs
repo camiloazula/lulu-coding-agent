@@ -405,7 +405,7 @@ fn the_slot_does_not_repeat_the_live_lines_esc_stop() {
     let mut app = test_app(Some("openai:gpt".parse().unwrap()));
     app.turn.is_streaming = true;
     assert_eq!(
-        crate::events::keys::keymap(&app)
+        crate::events::key_events::keymap(&app)
             .binding(Action::Stop)
             .map(crate::keymap::Binding::label),
         Some("esc".to_string())

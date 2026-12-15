@@ -12,7 +12,7 @@
 //! The tests are `#[ignore]`d so a plain `cargo test` never touches `docs/`.
 //!
 //! How it works: a scripted session drives the real TUI — the composer through
-//! `events::keys::press_key`, a prompt through `events::submit::submit_input`,
+//! `events::key_events::press_key`, a prompt through `events::submit::submit_input`,
 //! the model's turn through `events::agent_events::apply_agent_event` with
 //! hand-written [`AgentEvent`]s (there is no model behind it), and every frame
 //! through `tui::render` into a `Frame::for_test` buffer. Scrollback is the
@@ -44,7 +44,7 @@ use tokio::sync::mpsc;
 
 use crate::app::App;
 use crate::events::agent_events::apply_agent_event;
-use crate::events::keys::{press_key, KeyAction};
+use crate::events::key_events::{press_key, KeyAction};
 use crate::events::pending_reply::PendingReplyEvent;
 use crate::events::submit::submit_input;
 use crate::panels::{ActivePanel, ModelSheet};
@@ -120,13 +120,13 @@ impl Screen {
         // share of them (§9.12).
         app.screen_rows = Some(ROWS);
 
-        let active_rows =
-            u16::try_from(tui::active::active_lines(app, COLS as usize).len()).unwrap_or(u16::MAX);
+        let active_rows = u16::try_from(tui::active_rows::active_lines(app, COLS as usize).len())
+            .unwrap_or(u16::MAX);
         let chrome = tui::compute_chrome(
             app,
-            tui::input::visual_row_count(app, COLS),
+            tui::input_box::visual_row_count(app, COLS),
             active_rows,
-            tui::aside::height(app, COLS as usize),
+            tui::aside_card::height(app, COLS as usize),
         )
         .total
         .clamp(1, ROWS);

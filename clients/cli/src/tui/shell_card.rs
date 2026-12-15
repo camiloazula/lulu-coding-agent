@@ -186,7 +186,7 @@ pub(crate) fn render(app: &App, frame: &mut Frame, area: Rect) {
     // `enter save` while the input binds it (an empty input), and what `esc`
     // does now: skip, or the ladder's earlier step while a sheet, a
     // list or a question is over the card.
-    let keymap = crate::events::keys::keymap(app);
+    let keymap = crate::events::key_events::keymap(app);
     let bindings: Vec<Binding> = keymap
         .binding(Action::SaveRun)
         .into_iter()
