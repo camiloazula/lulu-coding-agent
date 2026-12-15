@@ -1,3 +1,7 @@
+//! What a caller of the run loop holds: [`Runner`](super::Runner)'s methods, its
+//! builder, a [`RunRequest`](super::RunRequest) and a resumed one, the preview of
+//! a request, and the bounds its types meet.
+
 use std::sync::Arc;
 use tokio::sync::mpsc;
 use tracing::Instrument;
@@ -8,12 +12,19 @@ use super::close::RunOutcome;
 use super::driver::drive;
 use super::event::sink::Events;
 use super::open::open_run::{RunInput, RunStart};
-use super::output_spec::{output_parse, OutputSpec};
-use super::run_request::RunRequest;
 use super::{
     AgentError, AgentResult, CapabilitySet, Deps, RunEnd, RunEvent, RunStream, Runner,
     RunnerBuilder, TypedOutput,
 };
+use output_spec::{output_parse, OutputSpec};
+use run_request::RunRequest;
+
+pub(super) mod bounds;
+mod builder;
+pub(super) mod context;
+pub(super) mod output_spec;
+pub(super) mod resume;
+pub(super) mod run_request;
 
 impl<D: Deps, O: TypedOutput> Runner<D, O> {
     pub fn builder() -> RunnerBuilder<D, O> {

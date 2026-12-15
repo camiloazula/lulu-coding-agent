@@ -20,17 +20,17 @@ use std::ops::ControlFlow;
 
 use model::{CallDecision, Decision, Message, Part, Role};
 
-use super::close::LoopStep;
-use super::open::open_run::OpenRun;
-use super::stream::StreamedCall;
-use super::tool_batch::settle_batch;
-use super::tool_calls::run_tool_calls;
-use super::{AgentError, Deps};
+use crate::run::close::LoopStep;
+use crate::run::open::open_run::OpenRun;
+use crate::run::stream::StreamedCall;
+use crate::run::tools::tool_batch::settle_batch;
+use crate::run::tools::tool_calls::run_tool_calls;
+use crate::run::{AgentError, Deps};
 
 /// One unanswered tool call at the end of a history.
 #[derive(Debug, Clone, PartialEq)]
-pub(super) struct PendingCall {
-    pub(super) id: String,
+pub(in crate::run) struct PendingCall {
+    pub(in crate::run) id: String,
     pub(super) name: String,
     pub(super) args: serde_json::Value,
 }
@@ -38,16 +38,16 @@ pub(super) struct PendingCall {
 /// A validated resume: the calls to run, in the model's order, and the
 /// caller's decision for each call it answered.
 #[derive(Debug)]
-pub(super) struct ResumePlan {
-    pub(super) calls: Vec<PendingCall>,
-    pub(super) decisions: HashMap<String, Decision>,
+pub(in crate::run) struct ResumePlan {
+    pub(in crate::run) calls: Vec<PendingCall>,
+    pub(in crate::run) decisions: HashMap<String, Decision>,
 }
 
 /// The tool calls of the history's last assistant message that no later
 /// message answers, in order. Only tool-result messages may follow that
 /// assistant message; anything else means the conversation moved on and
 /// nothing is pending.
-pub(super) fn pending_calls(history: &[Message]) -> Vec<PendingCall> {
+pub(in crate::run) fn pending_calls(history: &[Message]) -> Vec<PendingCall> {
     let mut answered: HashSet<&str> = HashSet::new();
     for message in history.iter().rev() {
         match message.role {
@@ -84,7 +84,7 @@ pub(super) fn pending_calls(history: &[Message]) -> Vec<PendingCall> {
 /// Check `decisions` against the history's pending calls. Every decision
 /// must name a pending call, at most once. A pending call without a decision
 /// is allowed: it goes through the gates again (and may defer again).
-pub(super) fn plan_resume(
+pub(in crate::run) fn plan_resume(
     history: &[Message],
     decisions: Vec<CallDecision>,
 ) -> Result<ResumePlan, AgentError> {
@@ -117,7 +117,7 @@ pub(super) fn plan_resume(
 /// decisions exactly as the loop runs a model's batch, then settle it
 /// (results, guards, a further deferral), and go round again unless that
 /// ended the run.
-pub(super) async fn run_resumed_calls<D: Deps>(
+pub(in crate::run) async fn run_resumed_calls<D: Deps>(
     run: &mut OpenRun<'_, D>,
     plan: &ResumePlan,
 ) -> LoopStep {

@@ -38,8 +38,8 @@ use crate::run::reply::incomplete::{IncompleteReason, TurnIncomplete};
 use crate::run::reply::quoted_call::names_a_real_tool;
 use crate::run::reply::Reply;
 use crate::run::request::build_assistant_message;
-use crate::run::tool_dispatch::resolve_tool_name;
-use crate::run::turn_history::backfill_placeholder;
+use crate::run::run_history::backfill_placeholder;
+use crate::run::tools::tool_dispatch::resolve_tool_name;
 use crate::run::{AgentError, Deps, CUT_REPLY_LIMIT};
 
 /// Why the run itself stopped a stream.

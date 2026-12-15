@@ -3,11 +3,11 @@ use std::sync::Arc;
 use capabilities_core::{CapabilityContext, RequestEdit};
 use model::{Message, StopReason, ToolDef, ToolLabel, Usage};
 
-use super::capability_set::FinishVeto;
-use super::open::open_run::OpenRun;
-use super::request::{fold_system_suffix, request_messages};
-use super::tool_dispatch::tool_label;
-use super::{Deps, Runner, RunnerCore, TypedOutput};
+use crate::run::hooks::FinishVeto;
+use crate::run::open::open_run::OpenRun;
+use crate::run::request::{fold_system_suffix, request_messages};
+use crate::run::tools::tool_dispatch::tool_label;
+use crate::run::{Deps, Runner, RunnerCore, TypedOutput};
 
 impl<D: Deps, O: TypedOutput> Runner<D, O> {
     /// The tool schemas shipped with every request (the registered tools),
@@ -60,7 +60,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                 tool_defs: &mut tools,
             };
             // Nothing of who added what is kept for a preview.
-            let mut added = super::request::sent::Added::default();
+            let mut added = crate::run::request::sent::Added::default();
             self.core
                 .capabilities
                 .before_request(ctx, &mut edit, &mut added)
@@ -82,7 +82,10 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
 /// The registered tools' definitions, and `finish` (a structured run's
 /// finish tool) after them.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn all_tool_defs<D>(runner: &RunnerCore<D>, finish: Option<&ToolDef>) -> Vec<ToolDef> {
+pub(in crate::run) fn all_tool_defs<D>(
+    runner: &RunnerCore<D>,
+    finish: Option<&ToolDef>,
+) -> Vec<ToolDef> {
     let mut defs: Vec<ToolDef> = runner.tools.iter().map(|t| t.def.clone()).collect();
     if let Some(finish) = finish {
         defs.push(finish.clone());
@@ -94,7 +97,7 @@ pub(super) fn all_tool_defs<D>(runner: &RunnerCore<D>, finish: Option<&ToolDef>)
 /// frontend that may cancel the run picks the id up front so it can
 /// record the cancelled turn under it; an empty id (the default) means
 /// the run makes its own.
-pub(super) fn caller_run_id<D: Deps>(runner: &RunnerCore<D>, deps: &D) -> Option<String> {
+pub(in crate::run) fn caller_run_id<D: Deps>(runner: &RunnerCore<D>, deps: &D) -> Option<String> {
     let adapter = runner.capability_adapter.as_ref()?;
     let run_id = (adapter.hook_context)(deps).run.id;
     (!run_id.is_empty()).then(|| run_id.to_string())
@@ -103,7 +106,11 @@ pub(super) fn caller_run_id<D: Deps>(runner: &RunnerCore<D>, deps: &D) -> Option
 /// What the tool of the call named `name` declared for the capabilities'
 /// hooks: what it belongs to, which a session rule is bound to, and the
 /// name it has at home, which a plugin's hook is asked about too.
-pub(super) fn bind_tool<D>(runner: &RunnerCore<D>, context: &mut CapabilityContext, name: &str) {
+pub(in crate::run) fn bind_tool<D>(
+    runner: &RunnerCore<D>,
+    context: &mut CapabilityContext,
+    name: &str,
+) {
     let def = runner
         .tools
         .iter()
@@ -131,7 +138,7 @@ pub(super) fn bind_tool<D>(runner: &RunnerCore<D>, context: &mut CapabilityConte
 /// instead. `AfterTurnGuard::new` and the `before_tool`/`after_tool` hook
 /// loops already no-op correctly on an empty capability list, so this
 /// changes no other behavior.
-pub(super) fn hook_ctx<D: Deps>(
+pub(in crate::run) fn hook_ctx<D: Deps>(
     runner: &RunnerCore<D>,
     deps: &D,
     step: u32,
@@ -165,7 +172,7 @@ pub(super) fn hook_ctx<D: Deps>(
 /// The counter that sizes this run's requests: the session's, so what
 /// one turn learned corrects the next, or a fresh one when the run has no
 /// session (a generic runner).
-pub(super) fn request_count_for<D: Deps>(
+pub(in crate::run) fn request_count_for<D: Deps>(
     runner: &RunnerCore<D>,
     deps: &D,
 ) -> Arc<capabilities_core::budget::RequestCount> {
@@ -182,15 +189,17 @@ pub(super) fn request_count_for<D: Deps>(
 /// The versions this run's requests are compared with: the session's,
 /// so a turn sends again only what changed since the last one, or a
 /// fresh set when the run has no session (a generic runner).
-pub(super) fn last_sent_for<D: Deps>(
+pub(in crate::run) fn last_sent_for<D: Deps>(
     runner: &RunnerCore<D>,
     deps: &D,
-) -> Arc<std::sync::Mutex<super::request::sent::LastSent>> {
+) -> Arc<std::sync::Mutex<crate::run::request::sent::LastSent>> {
     runner
         .capability_adapter
         .as_ref()
         .map_or_else(Arc::default, |adapter| {
-            super::request::sent::LastSent::for_session(&(adapter.hook_context)(deps).session.state)
+            crate::run::request::sent::LastSent::for_session(
+                &(adapter.hook_context)(deps).session.state,
+            )
         })
 }
 
@@ -198,7 +207,11 @@ pub(super) fn last_sent_for<D: Deps>(
 /// the tool `from` would miss a tool hook the call as made would meet
 /// ([`ToolGates::tool_hooks_skip`](capabilities_core::ToolGates::tool_hooks_skip)).
 /// With no capabilities there is no hook to miss.
-pub(super) async fn tool_hooks_skip<D: Deps>(run: &OpenRun<'_, D>, from: &str, to: &str) -> bool {
+pub(in crate::run) async fn tool_hooks_skip<D: Deps>(
+    run: &OpenRun<'_, D>,
+    from: &str,
+    to: &str,
+) -> bool {
     match run.hook_ctx() {
         Some(ctx) => {
             run.runner
@@ -220,7 +233,7 @@ pub(super) async fn tool_hooks_skip<D: Deps>(run: &OpenRun<'_, D>, from: &str, t
 /// capability's finish-time verdict can't silently vanish depending on
 /// whether the run emits free text or a typed output. A panicking validator
 /// falls back to Accept (the turn completes).
-pub(super) async fn run_before_finish<D: Deps>(
+pub(in crate::run) async fn run_before_finish<D: Deps>(
     run: &OpenRun<'_, D>,
     stop: Option<StopReason>,
     output: &str,
@@ -234,7 +247,7 @@ pub(super) async fn run_before_finish<D: Deps>(
 /// letting each tidy it in place. Runs only once the stall checks and
 /// every `before_finish` have seen the raw reply. Without capabilities
 /// the answer is left as it is.
-pub(super) async fn run_after_finish<D: Deps>(run: &OpenRun<'_, D>, answer: &mut String) {
+pub(in crate::run) async fn run_after_finish<D: Deps>(run: &OpenRun<'_, D>, answer: &mut String) {
     if let Some(ctx) = run.hook_ctx() {
         run.runner.capabilities.after_finish(&ctx, answer).await;
     }
@@ -243,7 +256,10 @@ pub(super) async fn run_after_finish<D: Deps>(run: &OpenRun<'_, D>, answer: &mut
 /// Fire `finish_note` over every capability on an accepted text answer
 /// (after [`run_after_finish`] has tidied it): the notes to add
 /// under it, in registration order.
-pub(super) async fn run_finish_notes<D: Deps>(run: &OpenRun<'_, D>, answer: &str) -> Vec<String> {
+pub(in crate::run) async fn run_finish_notes<D: Deps>(
+    run: &OpenRun<'_, D>,
+    answer: &str,
+) -> Vec<String> {
     match run.hook_ctx() {
         Some(ctx) => run.runner.capabilities.finish_notes(&ctx, answer).await,
         None => Vec::new(),

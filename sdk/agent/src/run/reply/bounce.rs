@@ -28,8 +28,8 @@
 //! problem in it, the user would get it unchecked, and every frontend
 //! already shows it as a rejected draft.
 
-use crate::run::capability_set::FinishVeto;
-use crate::run::turn_history::TurnHistory;
+use crate::run::hooks::FinishVeto;
+use crate::run::run_history::TurnHistory;
 
 /// An answer sent back is substantial from this many characters: a shorter
 /// one has little to lose, and a rewrite may well be shorter.

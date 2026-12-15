@@ -9,7 +9,7 @@ use crate::run::open::open_run::OpenRun;
 use crate::run::reply::incomplete::{IncompleteReason, TurnIncomplete};
 use crate::run::reply::Reply;
 use crate::run::request::build_assistant_message;
-use crate::run::turn_history::backfill_placeholder;
+use crate::run::run_history::backfill_placeholder;
 use crate::run::{AgentError, Deps, RunEvent, RUN_LOOP_NAME, TRUNCATED_RESEND_LIMIT};
 
 /// Whether a stream ended because it broke in the middle of a tool call: it

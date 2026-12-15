@@ -3,6 +3,7 @@
 
 use std::ops::ControlFlow;
 
+use super::api::resume::run_resumed_calls;
 use super::close::{close, LoopStep, RunOutcome};
 use super::finish::final_report::{check_iteration_budget, take_report};
 use super::finish::finish_structured;
@@ -11,11 +12,10 @@ use super::reply::quoted_call::recover_text_call;
 use super::reply::text_finish::finish_text;
 use super::reply::{record_reply, ReplyKind};
 use super::request::in_turn_compaction::recover_overflow;
-use super::resume::run_resumed_calls;
 use super::stream::cut_reply::settle_cut;
 use super::stream::thinking_stop::recover_thinking;
 use super::stream::truncated::{settle_error, settle_truncated};
-use super::tool_calls::run_calls;
+use super::tools::tool_calls::run_calls;
 use super::{AgentError, Deps, RunnerCore};
 use iteration::request_reply;
 

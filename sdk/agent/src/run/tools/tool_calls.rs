@@ -7,24 +7,24 @@ use std::path::PathBuf;
 use capabilities_core::{with_note, ShellScope, ToolIdentity};
 use model::{Decision, DeferredCall};
 
-use super::call_guards::{refusal_before_dispatch, unchanged_result};
 use super::call_memory::{CallMemory, SameBody, Settling};
-use super::close::{Ending, LoopStep};
-use super::finish::log_incomplete;
-use super::gathering::Call;
 use super::job_news::jobs_ended;
-use super::open::open_run::OpenRun;
-use super::reply::Reply;
 use super::shell_read::{gathers, read_tool, shell_read, workspace_place};
-use super::stream::cut_reply::CutEnding;
-use super::stream::StreamedCall;
 use super::tool_batch::{settle_batch, CallRefusal, ToolBatch};
 use super::tool_dispatch::{
     dispatch_tool_call, error_result, resolve_tool_name, CallOutcome, PreparedCall,
 };
 use super::work_ledger::canonical_json;
+use crate::run::close::{Ending, LoopStep};
+use crate::run::finish::log_incomplete;
+use crate::run::guards::call_guards::{refusal_before_dispatch, unchanged_result};
+use crate::run::guards::gathering::Call;
+use crate::run::open::open_run::OpenRun;
+use crate::run::reply::Reply;
+use crate::run::stream::cut_reply::CutEnding;
+use crate::run::stream::StreamedCall;
 
-use super::{Deps, REDUNDANT_RESULT_LIMIT, REDUNDANT_RESULT_MIN_BYTES};
+use crate::run::{Deps, REDUNDANT_RESULT_LIMIT, REDUNDANT_RESULT_MIN_BYTES};
 
 /// What a result that came back byte for byte the same after the workspace
 /// changed says of itself.
@@ -56,7 +56,7 @@ fn is_job_status(result: &str) -> bool {
 /// capture is on, and then the text after the mandatory redaction pass, so
 /// neither the JSON log file nor an OTLP sink ever receives a raw secret.
 /// Sizes are recorded separately and unconditionally.
-pub(super) fn span_payload(text: &str) -> Option<String> {
+pub(in crate::run) fn span_payload(text: &str) -> Option<String> {
     if !providers::trace_payloads_enabled() {
         return None;
     }
@@ -97,7 +97,7 @@ pub(super) fn span_payload(text: &str) -> Option<String> {
 /// prompt, an egress check, an Auto-mode classifier request) to calls that
 /// may run in this round. The listed arguments of a later call are
 /// therefore the ones before any pure-gate rewrite.
-pub(super) async fn run_tool_calls<D: Deps>(
+pub(in crate::run) async fn run_tool_calls<D: Deps>(
     run: &mut OpenRun<'_, D>,
     calls: &[StreamedCall],
     decisions: &HashMap<String, Decision>,
@@ -673,27 +673,27 @@ async fn prepare_call<'c, D: Deps>(
 /// key a call on. Worked out only for a call that is up for dispatch (none
 /// behind a deferred call): asking the job board whether a job runs retires
 /// one that ended.
-pub(super) struct CallFacts {
+pub(in crate::run) struct CallFacts {
     /// The call's signature for the repeat guard and the call memory: its
     /// tool and its canonical arguments.
-    pub(super) sig: String,
-    pub(super) identity: Option<ToolIdentity>,
+    pub(in crate::run) sig: String,
+    pub(in crate::run) identity: Option<ToolIdentity>,
     /// Whether the call gathers ([`gathers`]).
-    pub(super) gathers: bool,
+    pub(in crate::run) gathers: bool,
     /// Whether the call is one the run waits on (a `wait` while a job runs
     /// or its result waits, the read the retry guard asks for): no repeat
     /// and no redundant result.
-    pub(super) awaited: bool,
+    pub(in crate::run) awaited: bool,
     /// The workspace's roots and the shell's folder, for a gathering `read`
     /// or `bash` call (empty for any other).
-    pub(super) roots: Vec<PathBuf>,
-    pub(super) cwd: Option<PathBuf>,
+    pub(in crate::run) roots: Vec<PathBuf>,
+    pub(in crate::run) cwd: Option<PathBuf>,
 }
 
 /// The [`CallFacts`] of `call`.
 fn call_facts<D: Deps>(run: &OpenRun<'_, D>, call: &PreparedCall<'_>) -> CallFacts {
     let name = call.name;
-    // The repeat guard's key ([`super::call_guards`]).
+    // The repeat guard's key ([`crate::run::guards::call_guards`]).
     // Keyed on the PARSED arguments re-serialized, not on the raw
     // text: `{"command": "ls"}` and `{"command":"ls"}` are the same
     // call, and a weak model varies whitespace freely between them.
@@ -752,7 +752,7 @@ fn call_facts<D: Deps>(run: &OpenRun<'_, D>, call: &PreparedCall<'_>) -> CallFac
 /// whole of a cut reply have then run and their results are in: now the
 /// model is told what was cut, or, for the second cut in a row, the turn
 /// ends incomplete with those results kept.
-pub(super) async fn run_calls<D: Deps>(run: &mut OpenRun<'_, D>, reply: Reply) -> LoopStep {
+pub(in crate::run) async fn run_calls<D: Deps>(run: &mut OpenRun<'_, D>, reply: Reply) -> LoopStep {
     let Reply {
         span: iter_span,
         calls,
@@ -779,7 +779,7 @@ pub(super) async fn run_calls<D: Deps>(run: &mut OpenRun<'_, D>, reply: Reply) -
             return LoopStep::End(Ending::Incomplete(log_incomplete(run, ending)));
         }
         if run.state.report.reporting.is_none() {
-            super::finish::nudge(run, crate::NudgeKind::CallCut, note).await;
+            crate::run::finish::nudge(run, crate::NudgeKind::CallCut, note).await;
         }
     }
     LoopStep::Again

@@ -1,6 +1,6 @@
 use capabilities_core::{history, CapabilityContext};
 
-use super::CapabilitySet;
+use crate::run::CapabilitySet;
 
 /// The longest job command the journal's cancelled line keeps.
 const JOB_COMMAND_CHARS: usize = 200;
@@ -19,19 +19,19 @@ pub(crate) fn truncate_job_command(command: &str) -> String {
 /// cleanup tracker. The agent awaits that tracker before its next boundary or
 /// capability shutdown. Disarmed (empty) when no typed capability adapter was
 /// installed, so generic test agents incur nothing.
-pub(super) struct AfterTurnGuard {
+pub(in crate::run) struct AfterTurnGuard {
     /// Boxed: the context is large, and the guard travels inside the
     /// turn-start result by value.
     state: Option<Box<(CapabilitySet, CapabilityContext)>>,
 }
 
 impl AfterTurnGuard {
-    pub(super) fn new(caps: CapabilitySet, ctx: CapabilityContext) -> Self {
+    pub(in crate::run) fn new(caps: CapabilitySet, ctx: CapabilityContext) -> Self {
         let state = (!caps.is_empty()).then(|| Box::new((caps, ctx)));
         Self { state }
     }
 
-    pub(super) fn disarmed() -> Self {
+    pub(in crate::run) fn disarmed() -> Self {
         Self { state: None }
     }
 
@@ -39,7 +39,7 @@ impl AfterTurnGuard {
     /// [`CapabilitySet`]) and disarm, so a later `Drop` does nothing. A no-op
     /// if already run or disarmed. A panicking teardown is isolated (logged) so
     /// one bad capability can't unwind the run-loop task.
-    pub(super) async fn run(&mut self) {
+    pub(in crate::run) async fn run(&mut self) {
         if let Some(state) = self.state.take() {
             let (caps, ctx) = *state;
             let tracker = ctx.cleanup_tracker();
@@ -101,7 +101,10 @@ impl Drop for AfterTurnGuard {
 /// Append `event` to the session's events journal, where the session-memory
 /// resource lays it out. Skipped without a session, a memory resource, or a
 /// workspace.
-pub(super) async fn append_history_event(ctx: &CapabilityContext, event: history::HistoryEvent) {
+pub(in crate::run) async fn append_history_event(
+    ctx: &CapabilityContext,
+    event: history::HistoryEvent,
+) {
     let Some(layout) = ctx.session_layout() else {
         return;
     };
@@ -116,7 +119,7 @@ pub(super) async fn append_history_event(ctx: &CapabilityContext, event: history
     .await;
 }
 
-pub(super) fn truncate_for_history(text: &str, max: usize) -> String {
+pub(in crate::run) fn truncate_for_history(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
         return text.to_string();
     }

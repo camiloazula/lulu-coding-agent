@@ -27,8 +27,8 @@ use model::Model;
 use crate::run::close::LoopStep;
 use crate::run::open::open_run::OpenRun;
 use crate::run::reply::Reply;
-use crate::run::run_state::InTurnPass;
-use crate::run::turn_history::{without_runs, TurnHistory};
+use crate::run::run_history::{without_runs, TurnHistory};
+use crate::run::state::InTurnPass;
 use crate::run::{AgentError, Deps, RunEvent};
 
 /// Whether `ctx` can compact the saved conversation: a session with a

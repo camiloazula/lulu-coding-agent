@@ -3,25 +3,25 @@
 
 use model::ToolDef;
 
-use super::{AgentError, TypedOutput};
+use crate::run::{AgentError, TypedOutput};
 
 /// What the run loop needs of its output type `O`, worked out once per run.
 /// The loop holds the output as JSON; the caller's sink decodes it.
-pub(super) struct OutputSpec {
+pub(in crate::run) struct OutputSpec {
     /// `Some` for a structured run (`O` is not `String`): the finish tool it
     /// advertises, and the schema its arguments are coerced to.
-    pub(super) finish: Option<FinishTool>,
+    pub(in crate::run) finish: Option<FinishTool>,
     check: fn(&serde_json::Value) -> Result<(), serde_json::Error>,
 }
 
 /// The synthetic tool a structured run finishes with (`_return_output`).
-pub(super) struct FinishTool {
+pub(in crate::run) struct FinishTool {
     /// The tool as the model is offered it.
-    pub(super) def: ToolDef,
+    pub(in crate::run) def: ToolDef,
     /// The output's JSON schema, which a weak model's loose finish-call
     /// arguments are coerced to before the strict decode; `None` when the
     /// schema does not serialize (the tool then offers a bare object).
-    pub(super) schema: Option<serde_json::Value>,
+    pub(in crate::run) schema: Option<serde_json::Value>,
 }
 
 impl OutputSpec {
@@ -36,7 +36,7 @@ impl OutputSpec {
     }
 
     /// Whether `value` is an output, and the decode's error when it is not.
-    pub(super) fn check(&self, value: &serde_json::Value) -> Result<(), serde_json::Error> {
+    pub(in crate::run) fn check(&self, value: &serde_json::Value) -> Result<(), serde_json::Error> {
         (self.check)(value)
     }
 }
@@ -50,7 +50,7 @@ fn decodes_as<O: TypedOutput>(value: &serde_json::Value) -> Result<(), serde_jso
 /// The error of an output that did not decode as the run's output type, with
 /// the decode's text: the one error every decode of the output fails with,
 /// the run's check and the caller's alike.
-pub(super) fn output_parse(error: &serde_json::Error) -> AgentError {
+pub(in crate::run) fn output_parse(error: &serde_json::Error) -> AgentError {
     AgentError::OutputParse(format!("output parse: {error}"))
 }
 

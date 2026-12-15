@@ -7,10 +7,10 @@ use model::{ToolChoice, ToolDef, Usage};
 
 use crate::effort::Ceiling;
 
-use super::call_memory::CallMemory;
-use super::gathering::Gathering;
-use super::poison::EditStreaks;
+use super::guards::gathering::Gathering;
+use super::guards::poison::EditStreaks;
 use super::reply::incomplete::IncompleteReason;
+use super::tools::call_memory::CallMemory;
 
 /// The meta-tool that loads the tools a request does not advertise.
 const TOOL_SEARCH: &str = "search_tools";
@@ -166,7 +166,7 @@ pub(super) struct RunState {
     /// The last tool the model called, for the log line at the step limit.
     pub(super) last_tool: String,
     /// The model's answer was held once for a job it never waited on
-    /// ([`super::job_news`]).
+    /// ([`super::tools::job_news`]).
     pub(super) job_answer_held: bool,
     /// The turn's final report, when the model is asked for one.
     pub(super) report: FinalReport,

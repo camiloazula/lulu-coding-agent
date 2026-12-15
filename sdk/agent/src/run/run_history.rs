@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use model::{Message, Part, Role};
 
-use super::poison::{self, Resolve};
+use super::guards::poison::{self, Resolve};
 use super::request::{request_messages, shed_for_send};
 use super::stream::StreamedCall;
 
@@ -160,7 +160,7 @@ impl TurnHistory {
     /// Stub the bodies of the turn's tool results but the newest `keep_recent`:
     /// the results newly shed. `kind_of` chooses each one's stub, and is where
     /// the caller forgets the call, since the stub invites a re-run
-    /// ([`CallMemory::on_shed`](super::call_memory::CallMemory::on_shed)).
+    /// ([`CallMemory::on_shed`](super::tools::call_memory::CallMemory::on_shed)).
     pub(super) fn shed_tail_tool_results(
         &mut self,
         keep_recent: usize,

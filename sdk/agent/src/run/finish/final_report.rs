@@ -23,9 +23,9 @@ use crate::run::open::open_run::OpenRun;
 use crate::run::reply::incomplete::{IncompleteReason, TurnIncomplete};
 use crate::run::reply::Reply;
 use crate::run::request::build_assistant_message;
+use crate::run::run_history::backfill_placeholder;
 use crate::run::stream::cut_reply::{split_whole_calls, CutKind};
 use crate::run::stream::StreamedCall;
-use crate::run::turn_history::backfill_placeholder;
 use crate::run::{Deps, RunEvent};
 
 /// How many requests the report may take: the one, and one more after a call
@@ -96,7 +96,7 @@ pub(super) fn held_results(calls: &[StreamedCall], why: ReportFor) -> Message {
         .iter()
         .map(|call| Part::ToolResult {
             call_id: call.id.clone(),
-            content: crate::run::tool_dispatch::error_result(held_result(why)).into(),
+            content: crate::run::tools::tool_dispatch::error_result(held_result(why)).into(),
         })
         .collect();
     Message::new(Role::User, parts)

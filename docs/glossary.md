@@ -44,7 +44,7 @@ Also used for: the macOS app, `Lulu.app` ("The app bundle",
 **capability**: a feature plugged into the agent: a `capability-*` crate
 implementing `Capability` (`sdk/capabilities-core/src/capability.rs`), which
 offers the others its resources (`provide`) and names its hooks (`hooks`);
-the loaded set is `CapabilitySet` (`sdk/agent/src/run/capability_set.rs`).
+the loaded set is `CapabilitySet` (`sdk/agent/src/run/hooks.rs`).
 Also used for: `CapabilityContext`, the run's context, which is not a
 capability (`sdk/capabilities-core/src/context.rs`).
 

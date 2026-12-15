@@ -11,7 +11,7 @@ use capabilities_core::ToolIdentity;
 use model::{CompletionRequest, StopReason, StreamEvent, Usage};
 
 use super::event::sink::Events;
-use super::tool_dispatch::{calling_verb, resolve_tool_name};
+use super::tools::tool_dispatch::{calling_verb, resolve_tool_name};
 use super::{AgentError, Deps, RunEvent, RunnerCore};
 use args_repeat::ArgsRepeatWatch;
 use cut_reply::RunCut;

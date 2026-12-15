@@ -64,7 +64,7 @@ async fn a_job_an_earlier_run_started_is_no_news_to_a_later_answer() {
     let ended = JobBoard::existing(&ctx.session.state)
         .and_then(|board| board.last_finished())
         .expect("the job ended");
-    let logged = job_news::ended_log(std::slice::from_ref(&ended));
+    let logged = tools::job_news::ended_log(std::slice::from_ref(&ended));
     assert_eq!(
         logged,
         format!(

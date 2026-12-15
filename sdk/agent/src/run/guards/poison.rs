@@ -16,7 +16,7 @@ use model::{Message, Part, Role};
 
 /// How a call's raw name (the model's, an alias included) resolves to the
 /// tool that runs: the run loop's `resolve_tool_name`, then its identity.
-pub(super) type Resolve<'a> = &'a dyn Fn(&str) -> Option<ToolIdentity>;
+pub(in crate::run) type Resolve<'a> = &'a dyn Fn(&str) -> Option<ToolIdentity>;
 
 /// The path a `read`, `write` or `edit` call names: the key it is compared
 /// by (`./src/../a.rs` is `a.rs`) and the spelling the model used.
@@ -129,7 +129,7 @@ fn landed(result: &str) -> bool {
 /// that changed it. Only the body changes, so every call keeps its result.
 /// A read made after the change is the file as it is, and stays. Returns
 /// whether anything was stubbed.
-pub(super) fn supersede_reads(messages: &mut [Message], resolve: Resolve<'_>) -> bool {
+pub(in crate::run) fn supersede_reads(messages: &mut [Message], resolve: Resolve<'_>) -> bool {
     let calls = file_calls(messages, resolve);
     let mut reads: HashMap<&str, Vec<(usize, usize)>> = HashMap::new();
     let mut stubs: Vec<(usize, usize, String)> = Vec::new();
@@ -171,7 +171,7 @@ pub(super) fn supersede_reads(messages: &mut [Message], resolve: Resolve<'_>) ->
 /// is output of something that ran (a build's or a test run's, from a
 /// command that exited non-zero), which the model works from over several
 /// steps, not only why the call failed. Returns whether anything was cut.
-pub(super) fn cut_failures(messages: &mut [Message], keep_newest: bool) -> bool {
+pub(in crate::run) fn cut_failures(messages: &mut [Message], keep_newest: bool) -> bool {
     let newest = keep_newest
         .then(|| {
             messages.iter().rposition(|message| {
@@ -236,7 +236,7 @@ fn repeated_stub(name: &str) -> String {
 /// that checks on a job eighty-six times does not keep eighty-six copies of
 /// what it saw. The newest copy stays whole, and only the body changes, so
 /// every call keeps its result. Returns whether anything was stubbed.
-pub(super) fn supersede_repeats(messages: &mut [Message]) -> bool {
+pub(in crate::run) fn supersede_repeats(messages: &mut [Message]) -> bool {
     // The latest assistant call of each id before the result that answers it:
     // a provider may reuse an id in every response.
     let mut calls: HashMap<String, (String, String)> = HashMap::new();
@@ -247,8 +247,10 @@ pub(super) fn supersede_repeats(messages: &mut [Message]) -> bool {
         for (pi, part) in message.parts.iter().enumerate() {
             match part {
                 Part::ToolCall { id, name, args } => {
-                    let signature =
-                        format!("{name}\u{0}{}", super::work_ledger::canonical_json(args));
+                    let signature = format!(
+                        "{name}\u{0}{}",
+                        crate::run::tools::work_ledger::canonical_json(args)
+                    );
                     calls.insert(id.clone(), (name.clone(), signature));
                 }
                 Part::ToolResult { call_id, content } => {
@@ -291,19 +293,19 @@ pub(super) fn supersede_repeats(messages: &mut [Message]) -> bool {
 /// every read a later change superseded and every result a later result of
 /// the same call repeats. Returns whether anything changed;
 /// when nothing did, the caller sheds the oldest bodies as before.
-pub(super) fn shed_poisoned(messages: &mut [Message], resolve: Resolve<'_>) -> bool {
+pub(in crate::run) fn shed_poisoned(messages: &mut [Message], resolve: Resolve<'_>) -> bool {
     let superseded = supersede_reads(messages, resolve) | supersede_repeats(messages);
     cut_failures(messages, false) | superseded
 }
 
 /// The retry guard: per path, how many `edit` or `write` calls of it failed
-/// in a row with no `read` of it between. At [`super::FAILED_EDIT_LIMIT`]
+/// in a row with no `read` of it between. At [`crate::run::FAILED_EDIT_LIMIT`]
 /// the next one is refused: a model that keeps missing its `old_str` is
 /// editing from lines it no longer has, and only a fresh read gives them
 /// back. A read of the path lifts the refusal; a change that lands resets
 /// the count.
 #[derive(Default)]
-pub(super) struct EditStreaks {
+pub(in crate::run) struct EditStreaks {
     failed: HashMap<String, u32>,
 }
 
@@ -319,7 +321,7 @@ impl EditStreaks {
             return None;
         }
         let (key, shown) = file_path(args)?;
-        (self.failed.get(&key).copied().unwrap_or(0) >= super::FAILED_EDIT_LIMIT).then(|| {
+        (self.failed.get(&key).copied().unwrap_or(0) >= crate::run::FAILED_EDIT_LIMIT).then(|| {
             format!("read {shown} before editing it again: your last two edits of it failed")
         })
     }
@@ -329,10 +331,14 @@ impl EditStreaks {
     /// repeat, redundant-result or gathering guards would refuse it: those
     /// reason that the file has not changed, and its lines are what the
     /// model has lost.
-    pub(super) fn awaits_read(&self, tool: Option<ToolIdentity>, args: &serde_json::Value) -> bool {
+    pub(in crate::run) fn awaits_read(
+        &self,
+        tool: Option<ToolIdentity>,
+        args: &serde_json::Value,
+    ) -> bool {
         tool == Some(ToolIdentity::Read)
             && file_path(args).is_some_and(|(key, _)| {
-                self.failed.get(&key).copied().unwrap_or(0) >= super::FAILED_EDIT_LIMIT
+                self.failed.get(&key).copied().unwrap_or(0) >= crate::run::FAILED_EDIT_LIMIT
             })
     }
 
@@ -340,7 +346,7 @@ impl EditStreaks {
     /// it found (a missing file is news too); an `edit` or `write` that
     /// failed adds to its count, and one that landed resets it. A call the
     /// person denied is no failure of the model's.
-    pub(super) fn record(
+    pub(in crate::run) fn record(
         &mut self,
         tool: Option<ToolIdentity>,
         args: &serde_json::Value,

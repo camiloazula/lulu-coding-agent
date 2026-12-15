@@ -7,7 +7,7 @@ use capabilities_core::ToolIdentity;
 /// args_json)` ONLY when the parsed name is a KNOWN tool — a strong signal it's a
 /// real call, not prose — so it won't hijack a legitimate answer. `args_json` is
 /// a JSON string the normal dispatch path parses (`"{}"` if none).
-pub(super) fn recover_tool_call(
+pub(in crate::run) fn recover_tool_call(
     text: &str,
     valid: &std::collections::HashSet<String>,
 ) -> Option<(String, String)> {
@@ -28,7 +28,7 @@ pub(super) fn recover_tool_call(
 /// Curated aliases for tool names weak models hallucinate from training priors,
 /// mapped to lulu's real tools. Only well-known, unambiguous names — the caller
 /// applies a mapping only when the target tool actually exists.
-pub(super) fn tool_alias(name: &str) -> Option<ToolIdentity> {
+pub(in crate::run) fn tool_alias(name: &str) -> Option<ToolIdentity> {
     Some(match name {
         "str_replace_editor"
         | "str_replace"
@@ -147,7 +147,7 @@ fn canon_recovered_name(name: &str, valid: &std::collections::HashSet<String>) -
 /// [`recover_tool_call`] failed to extract a real one): the tool-call markup tags
 /// (strong signal), or a message that is essentially a bare JSON tool-call object.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn looks_like_tool_call(text: &str) -> bool {
+pub(in crate::run) fn looks_like_tool_call(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     if lower.contains("<function")
         || lower.contains("<tool_call")
@@ -181,7 +181,7 @@ pub(super) fn looks_like_tool_call(text: &str) -> bool {
 /// The run loop nudges on any of them (see [`announces_action`] and
 /// `STALL_NUDGE_LIMIT`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum StallSignal {
+pub(in crate::run) enum StallSignal {
     /// The trimmed reply ends with `:`, introducing something that never came.
     EndsWithColon,
     /// A short last line starts with an intent ("Let me …", "I'll …").
@@ -194,7 +194,7 @@ pub(super) enum StallSignal {
 
 impl StallSignal {
     /// The stable name the log and the journal record.
-    pub(super) fn as_str(self) -> &'static str {
+    pub(in crate::run) fn as_str(self) -> &'static str {
         match self {
             Self::EndsWithColon => "ends_with_colon",
             Self::IntentLine => "intent_line",
@@ -205,7 +205,7 @@ impl StallSignal {
 
     /// What the trace calls the nudge this signal sends: one kind for each
     /// signal, so a new signal is named before it is said.
-    pub(super) const fn nudge_kind(self) -> crate::NudgeKind {
+    pub(in crate::run) const fn nudge_kind(self) -> crate::NudgeKind {
         match self {
             Self::EndsWithColon => crate::NudgeKind::EndsWithColon,
             Self::IntentLine => crate::NudgeKind::Announced,
@@ -215,7 +215,7 @@ impl StallSignal {
     }
 
     /// The one short nudge sent back to the model for this signal.
-    pub(super) fn nudge(self) -> &'static str {
+    pub(in crate::run) fn nudge(self) -> &'static str {
         match self {
             Self::ToolUseWithoutCall => {
                 "Your last reply stopped to call a tool, but no tool call arrived, so \
@@ -228,7 +228,7 @@ impl StallSignal {
 
 /// Blank lines in a row, between two lines of text, that mark a stall: the
 /// newlines a model writes before a tool call, with no call after them.
-pub(super) const STALL_BLANK_RUN: usize = 10;
+pub(in crate::run) const STALL_BLANK_RUN: usize = 10;
 
 /// The longest last line, in characters, that the intent rule reads: an
 /// announcement is one short sentence, a real closing paragraph is longer.
@@ -247,7 +247,7 @@ const INTENT_OPENERS: [&str; 4] = ["let me ", "i'll ", "i will ", "now i'll "];
 ///    text.
 ///
 /// A list introduced by a colon ends with the list, so it never fires rule 1.
-pub(super) fn announces_action(text: &str) -> Option<StallSignal> {
+pub(in crate::run) fn announces_action(text: &str) -> Option<StallSignal> {
     let trimmed = text.trim();
     if trimmed.is_empty() {
         return None;
@@ -295,7 +295,7 @@ fn has_inner_blank_run(trimmed: &str) -> bool {
 /// against typed tool args: bool, integer, float, or (stripping surrounding
 /// quotes) the string.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn infer_json_value(s: &str) -> serde_json::Value {
+pub(in crate::run) fn infer_json_value(s: &str) -> serde_json::Value {
     let t = s.trim();
     match t.to_ascii_lowercase().as_str() {
         "true" => return serde_json::Value::Bool(true),
@@ -395,7 +395,7 @@ fn fenced_block(text: &str) -> Option<&str> {
 /// The first balanced `{…}` object substring (string-aware brace matching), or
 /// `None` if there isn't a complete one.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn balanced_object(text: &str) -> Option<&str> {
+pub(in crate::run) fn balanced_object(text: &str) -> Option<&str> {
     let start = text.find('{')?;
     let bytes = text.as_bytes();
     let mut depth = 0usize;

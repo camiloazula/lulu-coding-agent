@@ -1,11 +1,11 @@
-use super::capability_set::{GateCall, GateOutcome};
-use super::context::bind_tool;
-use super::open::open_run::OpenRun;
 use super::tool_dispatch::{tool_label, PreparedCall};
-use super::{Deps, RunEvent};
+use crate::run::api::context::bind_tool;
+use crate::run::hooks::{GateCall, GateOutcome};
+use crate::run::open::open_run::OpenRun;
+use crate::run::{Deps, RunEvent};
 
 /// Authorize one tool call through the capability gate phases (see
-/// [`super::CapabilitySet`]'s `gate`). `decision` is the caller's answer
+/// [`crate::run::CapabilitySet`]'s `gate`). `decision` is the caller's answer
 /// for this call in a resumed run; it rides on the gate context as
 /// `call.decision` so the approval gate can honour it. Without a
 /// capability context no gate can run, so a writable call is denied
@@ -110,7 +110,7 @@ pub(super) async fn authorize_tool_call<D: Deps>(
 /// arguments ([`super::tool_calls::span_payload`]): recorded only when
 /// `payloads` says payload capture is on, and then after the mandatory
 /// redaction pass.
-pub(super) fn span_findings(
+pub(in crate::run) fn span_findings(
     risks: &[model::RiskFinding],
     payloads: bool,
 ) -> Option<(String, Option<String>)> {

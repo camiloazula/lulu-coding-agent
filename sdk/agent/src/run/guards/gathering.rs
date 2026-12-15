@@ -28,7 +28,7 @@ use capabilities_core::workspace_fs::tool_path;
 use capabilities_core::{ShellLine, ToolIdentity};
 use serde_json::Value;
 
-use super::{NO_PROGRESS_LIMIT, NO_PROGRESS_NOTICE_AT, NO_PROGRESS_STOP};
+use crate::run::{NO_PROGRESS_LIMIT, NO_PROGRESS_NOTICE_AT, NO_PROGRESS_STOP};
 
 /// The fields of a result's `data` that hold what the call found, in the
 /// tools' own words: a command's `output`, a search's `hits`, a map, a page's
@@ -51,17 +51,17 @@ type Stamp = (u64, Option<SystemTime>);
 
 /// A gathering call, as the gathering state reads it.
 #[derive(Clone, Copy)]
-pub(super) struct Call<'a> {
+pub(in crate::run) struct Call<'a> {
     /// The tool that runs, whatever name the model gave it.
-    pub(super) tool: Option<ToolIdentity>,
-    pub(super) args: &'a Value,
+    pub(in crate::run) tool: Option<ToolIdentity>,
+    pub(in crate::run) args: &'a Value,
     /// The workspace's roots, so an absolute path and a relative one are one
     /// file. `read` starts a relative path at the first.
-    pub(super) roots: &'a [PathBuf],
+    pub(in crate::run) roots: &'a [PathBuf],
     /// The folder the shell's next command runs in: where a relative path of
     /// a `bash` line starts. `None` before its first command, when it is the
     /// first root.
-    pub(super) cwd: Option<&'a Path>,
+    pub(in crate::run) cwd: Option<&'a Path>,
 }
 
 impl Call<'_> {
@@ -156,7 +156,7 @@ type Owner = u64;
 /// Gathering in one run: the streak of calls that brought nothing, and what
 /// the turn has seen.
 #[derive(Debug, Default)]
-pub(super) struct Gathering {
+pub(in crate::run) struct Gathering {
     /// Gathering calls in a row that brought nothing new (a refused one
     /// counts: it was one).
     streak: u32,
@@ -184,13 +184,13 @@ impl Gathering {
     /// gathering tools and no gathering call runs until the workspace
     /// changes (a call that runs brings progress or adds to the streak, and
     /// none runs).
-    pub(super) fn stopped(&self) -> bool {
+    pub(in crate::run) fn stopped(&self) -> bool {
         self.streak >= NO_PROGRESS_STOP
     }
 
     /// A gathering call that ran, and what it returned. Progress ends the
     /// streak. The owner returned names the call's result, to forget it by.
-    pub(super) fn observe(&mut self, call: Call<'_>, result: &str) -> Owner {
+    pub(in crate::run) fn observe(&mut self, call: Call<'_>, result: &str) -> Owner {
         self.observed += 1;
         if self.seen.take_in(call, result, self.observed) {
             self.streak = 0;
@@ -206,7 +206,7 @@ impl Gathering {
     /// re-run the stub invites brings something new. Only what that result
     /// was the last to return goes: a line a later result returned again is
     /// still in the request, and sheds go oldest first.
-    pub(super) fn forget(&mut self, owner: Owner) {
+    pub(in crate::run) fn forget(&mut self, owner: Owner) {
         self.seen.forget(owner);
     }
 
@@ -218,7 +218,7 @@ impl Gathering {
 
     /// The workspace changed: nothing the turn saw is known to hold, and the
     /// streak starts over, with its notice.
-    pub(super) fn restart(&mut self) {
+    pub(in crate::run) fn restart(&mut self) {
         *self = Self::default();
     }
 
@@ -226,7 +226,7 @@ impl Gathering {
     /// new and the calls like them that will still run, when the streak has
     /// reached [`NO_PROGRESS_NOTICE_AT`] and not the limit (a batch that
     /// jumps past it is not told of a limit that is passed).
-    pub(super) fn notice(&mut self) -> Option<(u32, u32)> {
+    pub(in crate::run) fn notice(&mut self) -> Option<(u32, u32)> {
         if self.noticed || self.streak < NO_PROGRESS_NOTICE_AT || self.streak >= NO_PROGRESS_LIMIT {
             return None;
         }

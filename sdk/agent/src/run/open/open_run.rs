@@ -8,16 +8,16 @@ use capabilities_core::CapabilityContext;
 use model::{CallDecision, Message, Part, ToolDef};
 
 use super::{start_turn, TurnOpening, TurnStart};
-use crate::run::close::{close, RunOutcome};
-use crate::run::context::{
+use crate::run::api::context::{
     all_tool_defs, caller_run_id, hook_ctx, last_sent_for, request_count_for,
 };
+use crate::run::api::output_spec::OutputSpec;
+use crate::run::api::resume::{plan_resume, ResumePlan};
+use crate::run::close::{close, RunOutcome};
 use crate::run::event::sink::Events;
-use crate::run::lifecycle::AfterTurnGuard;
-use crate::run::output_spec::OutputSpec;
-use crate::run::resume::{plan_resume, ResumePlan};
-use crate::run::run_state::{Advertised, RunState};
-use crate::run::turn_history::TurnHistory;
+use crate::run::hooks::lifecycle::AfterTurnGuard;
+use crate::run::run_history::TurnHistory;
+use crate::run::state::{Advertised, RunState};
 use crate::run::{AgentError, Deps, RunnerCore};
 
 /// One run, open: what the loop and its stages share.
@@ -243,6 +243,6 @@ pub(in crate::run) enum RunInput {
         recovery: Option<Recovery>,
     },
     /// Resume the deferred tool calls the history ends on, with the caller's
-    /// decisions (see [`crate::run::resume`]).
+    /// decisions (see [`crate::run::api::resume`]).
     Resume(Vec<CallDecision>),
 }

@@ -97,7 +97,7 @@ fn gathering_call_filter_comes_from_tool_identity_enum() {
 /// spelling for the repeat guard's signature and the ledger's key.
 #[test]
 fn a_calls_arguments_have_one_spelling_whatever_the_key_order() {
-    use super::work_ledger::canonical_json;
+    use super::tools::work_ledger::canonical_json;
     let a: serde_json::Value =
         serde_json::from_str(r#"{"path":"a","start_line":1,"opts":{"x":1,"y":[{"b":2,"a":1}]}}"#)
             .unwrap();
