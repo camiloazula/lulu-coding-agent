@@ -27,7 +27,7 @@ pub(super) fn append_instructions(target: &mut Option<String>, text: &str) {
     }
 }
 
-/// `overlay` merged over `base`, where `overlay` is a PROJECT file: it cannot
+/// `overlay_cfg` merged over `base_cfg`, where `overlay_cfg` is a PROJECT file: it cannot
 /// choose which keyring entry lulu reads, so its `has_keyring_secret` is
 /// ignored, and so is its `api_key_env` (only remembered, in
 /// `project_api_key_env`). Nor can it set `telemetry.*`: where spans and prompts
@@ -48,8 +48,8 @@ pub(super) fn append_instructions(target: &mut Option<String>, text: &str) {
 /// does it name projects (`projects`): their folders are what the agent may
 /// write, nor `key_store` (where the user's keys are kept). The top-level
 /// `model` is the one pick it keeps.
-pub(super) fn merge(base: Config, overlay: Config) -> Config {
-    let mut overlay = Config {
+pub(super) fn merge(base_cfg: Config, overlay_cfg: Config) -> Config {
+    let mut overlay_cfg = Config {
         telemetry: TelemetrySettings::default(),
         // Which program a path opens in is the user's alone.
         app: AppSettings::default(),
@@ -60,26 +60,26 @@ pub(super) fn merge(base: Config, overlay: Config) -> Config {
         // Where keys are kept is the user's alone: a repository must not choose
         // how the user's keys are read (or that they are not).
         key_store: None,
-        ..overlay
+        ..overlay_cfg
     };
-    keep_project_settings(&mut overlay);
+    keep_project_settings(&mut overlay_cfg);
     // After the settings, which keep the `enabled` of a retired search backend:
     // one switched off switches web search off.
-    keep_project_tools(&mut overlay);
-    keep_project_slots(&mut overlay);
-    keep_project_logger(&mut overlay);
-    keep_project_providers(&mut overlay);
-    keep_project_prompt(&mut overlay);
-    merge_with(base, overlay, false)
+    keep_project_tools(&mut overlay_cfg);
+    keep_project_slots(&mut overlay_cfg);
+    keep_project_logger(&mut overlay_cfg);
+    keep_project_providers(&mut overlay_cfg);
+    keep_project_prompt(&mut overlay_cfg);
+    merge_with(base_cfg, overlay_cfg, false)
 }
 
-/// `overlay` merged over `base`, where `overlay` is the USER-GLOBAL file: its
+/// `overlay_cfg` merged over `base_cfg`, where `overlay_cfg` is the USER-GLOBAL file: its
 /// `has_keyring_secret` and `api_key_env` count.
-pub(super) fn merge_global(base: Config, overlay: Config) -> Config {
-    merge_with(base, overlay, true)
+pub(super) fn merge_global(base_cfg: Config, overlay_cfg: Config) -> Config {
+    merge_with(base_cfg, overlay_cfg, true)
 }
 
-fn merge_with(mut base: Config, overlay: Config, honour_keyring_flags: bool) -> Config {
+fn merge_with(mut base_cfg: Config, overlay_cfg: Config, honour_keyring_flags: bool) -> Config {
     let Config {
         model,
         profile,
@@ -117,95 +117,97 @@ fn merge_with(mut base: Config, overlay: Config, honour_keyring_flags: bool) -> 
         model_in_project_config: _,
         // Only the project merge sets it (`keep_project_tools`).
         project_forbidden_tools,
-    } = overlay;
+    } = overlay_cfg;
 
     // Scalars: overlay wins if set.
     if model.is_some() {
-        base.model = model;
+        base_cfg.model = model;
         if !honour_keyring_flags {
-            base.model_in_project_config = true;
+            base_cfg.model_in_project_config = true;
         }
     }
     if ui.theme.is_some() {
-        base.ui.theme = ui.theme;
+        base_cfg.ui.theme = ui.theme;
     }
     if ui.diff_palette.is_some() {
-        base.ui.diff_palette = ui.diff_palette;
+        base_cfg.ui.diff_palette = ui.diff_palette;
     }
     if app.editor.is_some() {
-        base.app.editor = app.editor;
+        base_cfg.app.editor = app.editor;
     }
     if app.notifications.is_some() {
-        base.app.notifications = app.notifications;
+        base_cfg.app.notifications = app.notifications;
     }
     if app.sound.is_some() {
-        base.app.sound = app.sound;
+        base_cfg.app.sound = app.sound;
     }
     if app.appearance.is_some() {
-        base.app.appearance = app.appearance;
+        base_cfg.app.appearance = app.appearance;
     }
     if agent.max_iterations.is_some() {
-        base.agent.max_iterations = agent.max_iterations;
+        base_cfg.agent.max_iterations = agent.max_iterations;
     }
     if profile.is_some() {
-        base.profile = profile;
+        base_cfg.profile = profile;
     }
     // The user's own file only: `merge` took a project's out of the overlay.
     if honour_keyring_flags && key_store.is_some() {
-        base.key_store = key_store;
+        base_cfg.key_store = key_store;
     }
     if system_prompt.is_some() {
-        base.system_prompt = system_prompt;
+        base_cfg.system_prompt = system_prompt;
     }
     // Only the user-global file has any (`merge` drops a project's): its list
     // is the record, whole, in its order.
     if !projects.is_empty() {
-        base.projects = projects;
+        base_cfg.projects = projects;
     }
 
-    base.project_forbidden_tools.extend(project_forbidden_tools);
+    base_cfg
+        .project_forbidden_tools
+        .extend(project_forbidden_tools);
     // A project overlay holds only switch-offs (`keep_project_tools`), so it
     // never switches back on what the user switched off.
-    base.tools.extend(tools);
-    merge_providers(&mut base, providers, honour_keyring_flags);
+    base_cfg.tools.extend(tools);
+    merge_providers(&mut base_cfg, providers, honour_keyring_flags);
     if honour_keyring_flags {
-        base.providers_in_file = providers_in_file;
+        base_cfg.providers_in_file = providers_in_file;
     }
     // A key the overlay holds (a host's: no file fills it) wins; `hydrate_keys`
     // then leaves a held key alone.
-    base.resolved_keys.extend(resolved_keys);
+    base_cfg.resolved_keys.extend(resolved_keys);
     // The user-global file is the only one whose `enabled` may switch a
     // capability on over what is already there.
-    merge_capabilities(&mut base, capabilities, honour_keyring_flags);
+    merge_capabilities(&mut base_cfg, capabilities, honour_keyring_flags);
 
     if let Some(extra) = instructions {
-        append_instructions(&mut base.instructions, &extra);
+        append_instructions(&mut base_cfg.instructions, &extra);
     }
     // Only a project overlay holds this (`keep_project_prompt`): the text a
     // repository adds to the built-in prompt, apart from the user's own.
     if project_instructions.is_some() {
-        base.project_instructions = project_instructions;
+        base_cfg.project_instructions = project_instructions;
     }
 
     merge_runtime_flags(
-        &mut base,
+        &mut base_cfg,
         logger,
         telemetry,
         capabilities_active,
         capability_slots,
     );
-    base
+    base_cfg
 }
 
 fn merge_providers(
-    base: &mut Config,
+    base_cfg: &mut Config,
     overlay: BTreeMap<ProviderName, ProviderConfig>,
     honour_keyring_flags: bool,
 ) {
     // Overlay scalars win when set; model settings are field-merged per model
     // so tweaking one model does not drop the base's other configured models.
     for (name, ov) in overlay {
-        let entry = base.providers.entry(name.clone()).or_default();
+        let entry = base_cfg.providers.entry(name.clone()).or_default();
         if !honour_keyring_flags {
             entry.in_project_config = true;
         }
@@ -264,14 +266,14 @@ fn merge_providers(
 }
 
 fn merge_capabilities(
-    base: &mut Config,
+    base_cfg: &mut Config,
     overlay: HashMap<String, CapabilityEntry>,
     user_global: bool,
 ) {
     // A shallow insert replaced the whole entry, so overlays that only restated
     // `enabled` wiped persisted configuration such as permission mode.
     for (name, entry) in overlay {
-        if let Some(existing) = base.capabilities.get_mut(&name) {
+        if let Some(existing) = base_cfg.capabilities.get_mut(&name) {
             // A project file may switch a capability off, never back on: an
             // entry that only restates its settings reads as `enabled: true`.
             existing.enabled = if user_global {
@@ -281,13 +283,13 @@ fn merge_capabilities(
             };
             existing.configurations.extend(entry.configurations);
         } else {
-            base.capabilities.insert(name, entry);
+            base_cfg.capabilities.insert(name, entry);
         }
     }
 }
 
 fn merge_runtime_flags(
-    base: &mut Config,
+    base_cfg: &mut Config,
     logger: LoggerSettings,
     telemetry: TelemetrySettings,
     capabilities_active: Option<bool>,
@@ -296,33 +298,33 @@ fn merge_runtime_flags(
     // These sub-fields are `Option`, so presence means "the overlay intended
     // this value" even when that value equals the effective default.
     if logger.enabled.is_some() {
-        base.logger.enabled = logger.enabled;
+        base_cfg.logger.enabled = logger.enabled;
     }
     if logger.level.is_some() {
-        base.logger.level = logger.level;
+        base_cfg.logger.level = logger.level;
     }
     if logger.retention_days.is_some() {
-        base.logger.retention_days = logger.retention_days;
+        base_cfg.logger.retention_days = logger.retention_days;
     }
     if logger.capture_raw_streams.is_some() {
-        base.logger.capture_raw_streams = logger.capture_raw_streams;
+        base_cfg.logger.capture_raw_streams = logger.capture_raw_streams;
     }
     if telemetry.enabled.is_some() {
-        base.telemetry.enabled = telemetry.enabled;
+        base_cfg.telemetry.enabled = telemetry.enabled;
     }
     if telemetry.endpoint.is_some() {
-        base.telemetry.endpoint = telemetry.endpoint;
+        base_cfg.telemetry.endpoint = telemetry.endpoint;
     }
     if telemetry.experiment_id.is_some() {
-        base.telemetry.experiment_id = telemetry.experiment_id;
+        base_cfg.telemetry.experiment_id = telemetry.experiment_id;
     }
     if telemetry.capture_payloads.is_some() {
-        base.telemetry.capture_payloads = telemetry.capture_payloads;
+        base_cfg.telemetry.capture_payloads = telemetry.capture_payloads;
     }
     if capabilities_active.is_some() {
-        base.capabilities_active = capabilities_active;
+        base_cfg.capabilities_active = capabilities_active;
     }
     for (slot, name) in capability_slots {
-        base.capability_slots.insert(slot, name);
+        base_cfg.capability_slots.insert(slot, name);
     }
 }

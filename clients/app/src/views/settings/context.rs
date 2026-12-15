@@ -360,7 +360,7 @@ impl SettingsSheet {
         &mut self,
         front: &FrontContext,
         report: Option<&ContextBreakdown>,
-        config: &Config,
+        cfg: &Config,
         t: &Tokens,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
@@ -369,7 +369,7 @@ impl SettingsSheet {
             headline(&front.card, t),
         ];
         if let Some(model) = &front.model {
-            let facts = agent::model_facts::ModelFacts::for_model(model, config);
+            let facts = agent::model_facts::ModelFacts::for_model(model, cfg);
             out.push(line(
                 "context-window-known",
                 agent::present::window_line(facts.limits.window),
@@ -459,7 +459,7 @@ impl SettingsSheet {
         &mut self,
         model: Option<&ModelRef>,
         from_session: bool,
-        config: &Config,
+        cfg: &Config,
         t: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -480,10 +480,10 @@ impl SettingsSheet {
             Tone::Muted,
             t,
         ));
-        let stored = config.model_settings(model);
+        let stored = cfg.model_settings(model);
         for limit in LIMITS {
             // What blank gives this field, the others as configured.
-            let automatic = model_settings::automatic(model, config, limit.field);
+            let automatic = model_settings::automatic(model, cfg, limit.field);
             let title = limit.field.label();
             let value = limit.field.stored(&stored).unwrap_or_default();
             let placeholder = agent::present::limit_placeholder(limit.field, &automatic);
@@ -507,14 +507,14 @@ impl SettingsSheet {
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn compaction_row(
         &mut self,
-        config: &Config,
+        cfg: &Config,
         t: &Tokens,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let Some(integ) = self.backend.integrations.clone() else {
             return Vec::new();
         };
-        let found = build_rows(config, &integ.registry)
+        let found = build_rows(cfg, &integ.registry)
             .into_iter()
             .find_map(|node| match node {
                 CapabilityRow::Capability {

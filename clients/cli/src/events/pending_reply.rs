@@ -100,10 +100,14 @@ pub(crate) struct ConfigCommit {
 impl ConfigCommit {
     /// Documents read from disk when the config writer had been handed
     /// `saves_at_read` saves (`ConfigWriter::saves`).
-    pub(crate) fn new(runtime: agent::Config, global: agent::Config, saves_at_read: u64) -> Self {
+    pub(crate) fn new(
+        runtime_cfg: agent::Config,
+        global_cfg: agent::Config,
+        saves_at_read: u64,
+    ) -> Self {
         Self {
-            runtime,
-            global,
+            runtime: runtime_cfg,
+            global: global_cfg,
             saves_at_read,
         }
     }

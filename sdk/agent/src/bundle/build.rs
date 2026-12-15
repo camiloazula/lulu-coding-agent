@@ -576,12 +576,12 @@ fn bind_and_configure(
 }
 
 /// The runner: the composed system prompt, `model`, the capabilities, the
-/// live reasoning settings of `reference`'s provider, the iteration limit and the
+/// live reasoning settings of `chosen_model`'s provider, the iteration limit and the
 /// tools.
 fn assemble_runner(
     cfg: &Config,
     model: Arc<dyn Model>,
-    reference: Option<&ModelRef>,
+    chosen_model: Option<&ModelRef>,
     loaded_caps: Vec<Arc<dyn Capability>>,
     tools: Vec<Tool<CapabilityContext>>,
 ) -> Result<Arc<Runner<CapabilityContext, String>>, BundleBuildError> {
@@ -614,12 +614,12 @@ fn assemble_runner(
     // name: with no provider, or one whose protocol is unresolved, there is no
     // level to send.
     if let Some(setting) =
-        reference.and_then(|reference| crate::effort_setting(cfg, &reference.provider))
+        chosen_model.and_then(|chosen_model| crate::effort_setting(cfg, &chosen_model.provider))
     {
         builder = builder.effort(setting);
     }
     if let Some(setting) =
-        reference.and_then(|reference| crate::thinking_setting(cfg, &reference.provider))
+        chosen_model.and_then(|chosen_model| crate::thinking_setting(cfg, &chosen_model.provider))
     {
         builder = builder.thinking(setting);
     }

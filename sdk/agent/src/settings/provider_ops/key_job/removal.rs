@@ -218,17 +218,17 @@ pub(crate) fn commit_deletion(
     global_cfg: &mut Arc<Config>,
     writer: &ConfigWriter,
 ) -> Result<bool, FlushError> {
-    let forget = |config: &mut Config| {
-        config.remove_provider(provider);
-        config.set_resolved_key(provider, None);
-        config.clear_effort(provider);
-        config.clear_thinking(provider);
-        if config
+    let forget = |edited_cfg: &mut Config| {
+        edited_cfg.remove_provider(provider);
+        edited_cfg.set_resolved_key(provider, None);
+        edited_cfg.clear_effort(provider);
+        edited_cfg.clear_thinking(provider);
+        if edited_cfg
             .model
             .as_ref()
             .is_some_and(|model| model.provider == *provider)
         {
-            config.model = None;
+            edited_cfg.model = None;
         }
     };
     let mut new_cfg = (**cfg).clone();

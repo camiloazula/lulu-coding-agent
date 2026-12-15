@@ -102,9 +102,9 @@ pub(crate) async fn run(
 /// the key is not sent there (the rule of a project config, `Config::key_for_route`).
 /// The address is the user's, the saved one comes from a file: both pass through
 /// the sanitiser.
-fn key_not_sent_notice(reference: &ModelRef, global: &agent::Config, url: &str) -> String {
-    let provider = &reference.provider;
-    let notice = match global.provider_base_url(provider) {
+fn key_not_sent_notice(model: &ModelRef, global_cfg: &agent::Config, url: &str) -> String {
+    let provider = &model.provider;
+    let notice = match global_cfg.provider_base_url(provider) {
         Some(saved) => format!(
             "The key held for {provider} was given for {saved}, so it is not sent to {url}. \
              Run the check with --base-url {saved} to send it, or save {provider} with the \
@@ -123,7 +123,7 @@ fn key_not_sent_notice(reference: &ModelRef, global: &agent::Config, url: &str) 
 
 /// The report, one line per finding; `protocol` is the one the provider speaks.
 fn report_lines(
-    reference: &ModelRef,
+    model: &ModelRef,
     protocol: &str,
     endpoint: &str,
     report: &EngineReport,
@@ -184,7 +184,7 @@ fn report_lines(
             "  engine     {} ({how}), version {version}",
             report.engine.label()
         ),
-        format!("  model      {}", reference.id),
+        format!("  model      {}", model.id),
         format!("  window     {}", limit(limits.window)),
         format!("  input      {}", limit(limits.input)),
         format!("  output cap {}", limit(limits.output_cap)),

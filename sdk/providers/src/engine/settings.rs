@@ -6,11 +6,11 @@
 
 use model::{BackendProtocol, Engine};
 
-/// The `base_url` an engine listens on by default for `provider`'s protocol,
+/// The `base_url` an engine listens on by default for `protocol`,
 /// if it serves that protocol and has a usual address. The official clouds
 /// have none: their endpoint is the provider's own, with `base_url` unset.
 #[must_use]
-pub fn preset_base_url(engine: Engine, provider: BackendProtocol) -> Option<&'static str> {
+pub fn preset_base_url(engine: Engine, protocol: BackendProtocol) -> Option<&'static str> {
     let (openai, anthropic) = match engine {
         Engine::Omlx => ("http://localhost:8000/v1", Some("http://localhost:8000")),
         Engine::Ollama => ("http://localhost:11434/v1", Some("http://localhost:11434")),
@@ -26,20 +26,20 @@ pub fn preset_base_url(engine: Engine, provider: BackendProtocol) -> Option<&'st
         ),
         Engine::Generic | Engine::Anthropic | Engine::OpenAi => return None,
     };
-    match provider {
+    match protocol {
         BackendProtocol::OpenAi => Some(openai),
         BackendProtocol::Anthropic => anthropic,
     }
 }
 
-/// Whether `engine` serves `provider`'s protocol: each cloud speaks its
+/// Whether `engine` speaks `protocol`: each cloud speaks its
 /// own, and `mlx_lm.server` serves no Anthropic Messages.
 #[must_use]
-pub fn serves(engine: Engine, provider: BackendProtocol) -> bool {
+pub fn serves(engine: Engine, protocol: BackendProtocol) -> bool {
     match engine {
-        Engine::Anthropic => provider == BackendProtocol::Anthropic,
-        Engine::OpenAi => provider == BackendProtocol::OpenAi,
-        Engine::MlxLm => provider == BackendProtocol::OpenAi,
+        Engine::Anthropic => protocol == BackendProtocol::Anthropic,
+        Engine::OpenAi => protocol == BackendProtocol::OpenAi,
+        Engine::MlxLm => protocol == BackendProtocol::OpenAi,
         _ => true,
     }
 }

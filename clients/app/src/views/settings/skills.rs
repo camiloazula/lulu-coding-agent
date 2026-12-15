@@ -100,12 +100,12 @@ pub struct FoundSkills {
 }
 
 impl FoundSkills {
-    /// Read the skills and folders `at` finds under `config`.
+    /// Read the skills and folders `at` finds under `cfg`.
     #[must_use]
-    pub fn read(config: &agent::Config, at: SkillsAt) -> Self {
-        let plugin_roots = session_skill_roots(config, &at.folders);
-        let skills = sheet::entries(config, at.profile, &at.folders, &plugin_roots);
-        let folders = sheet::folder_rows(config, at.profile, &at.folders, &plugin_roots, &skills);
+    pub fn read(cfg: &agent::Config, at: SkillsAt) -> Self {
+        let plugin_roots = session_skill_roots(cfg, &at.folders);
+        let skills = sheet::entries(cfg, at.profile, &at.folders, &plugin_roots);
+        let folders = sheet::folder_rows(cfg, at.profile, &at.folders, &plugin_roots, &skills);
         Self {
             at,
             skills,

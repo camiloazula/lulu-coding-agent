@@ -145,22 +145,22 @@ pub(super) fn finish(
     }
 }
 
-/// Add the provider `name` (and the mark of `key`, when it has one) to the
+/// Add the provider `provider` (and the mark of `key`, when it has one) to the
 /// runtime and global configs and write the file. The one write a creation
 /// waits for: a provider that did not reach the file must not look created,
 /// so the configs only change when it did. The error is the writer's.
 pub(crate) fn commit_creation(
-    name: &ProviderName,
+    provider: &ProviderName,
     section: &ProviderConfig,
     key: Option<&SecretString>,
     cfg: &mut Arc<Config>,
     global_cfg: &mut Arc<Config>,
     writer: &ConfigWriter,
 ) -> Result<(), String> {
-    let add = |config: &mut Config| {
-        config.add_provider(name.clone(), section.clone());
+    let add = |edited_cfg: &mut Config| {
+        edited_cfg.add_provider(provider.clone(), section.clone());
         if let Some(key) = key {
-            config.apply_key_change(name, Some(copy(key)));
+            edited_cfg.apply_key_change(provider, Some(copy(key)));
         }
     };
     let mut new_cfg = (**cfg).clone();

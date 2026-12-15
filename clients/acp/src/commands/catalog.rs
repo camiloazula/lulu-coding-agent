@@ -143,17 +143,17 @@ impl AcpState {
 
     pub(crate) fn activate_session(
         &self,
-        id: SessionId,
+        session_id: SessionId,
         cwd: std::path::PathBuf,
         client: ConnectionTo<Client>,
     ) {
         if let Ok(mut folders) = self.thread_folders.lock() {
-            folders.insert(id.0.to_string(), cwd.clone());
+            folders.insert(session_id.0.to_string(), cwd.clone());
         }
         if let Ok(mut active) = self.active_session.lock() {
-            let conversation = id.0.to_string();
+            let conversation = session_id.0.to_string();
             *active = Some(ActiveSession {
-                id,
+                id: session_id,
                 client,
                 conversation,
                 cwd,

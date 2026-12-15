@@ -448,14 +448,14 @@ fn protocol_choice_id(protocol: BackendProtocol) -> String {
 }
 
 /// The protocol picker: every protocol, each with what speaks it.
-fn protocol_rows(chosen: Option<BackendProtocol>) -> Vec<Row> {
+fn protocol_rows(chosen_protocol: Option<BackendProtocol>) -> Vec<Row> {
     BackendProtocol::ALL
         .into_iter()
         .map(|protocol| {
             Row::choice(
                 &protocol_choice_id(protocol),
                 protocol.config_str(),
-                chosen == Some(protocol),
+                chosen_protocol == Some(protocol),
             )
             .detail(protocol_detail(protocol))
         })

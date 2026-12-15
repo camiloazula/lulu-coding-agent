@@ -35,22 +35,22 @@ pub struct Ignored {
 
 impl Ignored {
     /// What the project config at or above `folder` sets that lulu ignores,
-    /// nothing when there is none. `global` is the user's own config;
-    /// `merged` is the config the folder runs on.
+    /// nothing when there is none. `global_cfg` is the user's own config;
+    /// `merged_cfg` is the config the folder runs on.
     ///
     /// Each part is read as [`ProjectFile::ignored`] reads it, but from the
     /// file as it stands, not through [`ProjectFile::find`]: a file that is
     /// YAML but not a valid config still names the settings it ignores.
     #[must_use]
-    pub fn in_folder(folder: &Path, global: &Config, merged: &Config) -> Self {
+    pub fn in_folder(folder: &Path, global_cfg: &Config, merged_cfg: &Config) -> Self {
         let Some(path) = find_project_config(folder) else {
             return Self::default();
         };
         Self {
             api_keys: super::api_keys_in_file(&path, false),
             telemetry: project_telemetry::project_telemetry_in(path.clone()),
-            settings: project_overrides::project_settings_in(path.clone(), global),
-            forbids: project_overrides::project_forbids_in(merged, path),
+            settings: project_overrides::project_settings_in(path.clone(), global_cfg),
+            forbids: project_overrides::project_forbids_in(merged_cfg, path),
         }
     }
 }
@@ -79,14 +79,14 @@ impl ProjectFile {
         &self.path
     }
 
-    /// `global` with this file merged over it, as the loader merges the
+    /// `global_cfg` with this file merged over it, as the loader merges the
     /// working directory's (the loader calls this): refused when the result has a provider with no
     /// protocol, and a provider whose route the file moves loses its key.
-    pub fn over(&self, global: &Config) -> Result<Config, ConfigError> {
-        let mut merged = merge(global.clone(), self.doc.clone());
+    pub fn over(&self, global_cfg: &Config) -> Result<Config, ConfigError> {
+        let mut merged = merge(global_cfg.clone(), self.doc.clone());
         super::check_protocols(&self.path, &merged)?;
         // A project that moves where a provider sends its key does not get the key.
-        key_route::withhold_keys(global, &mut merged, &self.path);
+        key_route::withhold_keys(global_cfg, &mut merged, &self.path);
         Ok(merged)
     }
 
@@ -101,15 +101,15 @@ impl ProjectFile {
         kept.model_settings(model)
     }
 
-    /// What this file set that lulu ignores. `global` is the user's own
-    /// config; `merged` is the config [`Self::over`] made of it.
+    /// What this file set that lulu ignores. `global_cfg` is the user's own
+    /// config; `merged_cfg` is the config [`Self::over`] made of it.
     #[must_use]
-    pub fn ignored(&self, global: &Config, merged: &Config) -> Ignored {
+    pub fn ignored(&self, global_cfg: &Config, merged_cfg: &Config) -> Ignored {
         Ignored {
             api_keys: super::api_keys_in_file(&self.path, false),
             telemetry: project_telemetry::project_telemetry_in(self.path.clone()),
-            settings: project_overrides::project_settings_in(self.path.clone(), global),
-            forbids: project_overrides::project_forbids_in(merged, self.path.clone()),
+            settings: project_overrides::project_settings_in(self.path.clone(), global_cfg),
+            forbids: project_overrides::project_forbids_in(merged_cfg, self.path.clone()),
         }
     }
 }

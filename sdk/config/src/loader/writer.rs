@@ -343,7 +343,7 @@ pub(super) fn save_reading(
     Ok(Settlement::of(&out, merged, merged_over, written))
 }
 
-/// The providers `out` (a copy of the caller's document) holds that another
+/// The providers `out_cfg` (a copy of the caller's document) holds that another
 /// process deleted or renamed away: the file lacks them now, the document had
 /// them when it was read from the file or last saved to it
 /// ([`Config::providers_in_file`]), and this process has not changed them since
@@ -356,19 +356,20 @@ pub(super) fn save_reading(
 /// there is no file, or when the file has no provider at all: an emptied file is
 /// lost state, not a deletion (a save restores the providers, as the fail-safes
 /// above do for a wipe), and an unknown base never costs a section.
-fn deleted_elsewhere(out: &Config, disk: &Config, disk_exists: bool) -> Vec<ProviderName> {
-    let Some(read) = &out.providers_in_file else {
+fn deleted_elsewhere(out_cfg: &Config, disk_cfg: &Config, disk_exists: bool) -> Vec<ProviderName> {
+    let Some(read) = &out_cfg.providers_in_file else {
         return Vec::new();
     };
-    if !disk_exists || disk.providers.is_empty() {
+    if !disk_exists || disk_cfg.providers.is_empty() {
         return Vec::new();
     }
-    let changes = &out.changed_this_session;
-    out.providers
+    let changes = &out_cfg.changed_this_session;
+    out_cfg
+        .providers
         .keys()
         .filter(|name| {
             read.contains(*name)
-                && !disk.providers.contains_key(*name)
+                && !disk_cfg.providers.contains_key(*name)
                 && !changes.key_marks.contains_key(*name)
                 && !changes.entered.contains(*name)
                 // Deleted here and back again: created here, whatever the way.
@@ -394,57 +395,62 @@ pub(crate) struct Merged {
 /// until this process claims it or the document is reloaded: [`Merged`] says
 /// which were taken, for the document to remember.
 fn take_recreated(
-    out: &mut Config,
-    disk: &Config,
+    out_cfg: &mut Config,
+    disk_cfg: &Config,
     changes: &crate::schema::SessionChanges,
 ) -> Vec<ProviderName> {
     let mut taken = Vec::new();
-    for name in &out.providers_deleted_elsewhere.clone() {
+    for name in &out_cfg.providers_deleted_elsewhere.clone() {
         if let (Some(section), true) = (
-            disk.providers.get(name),
-            out.providers.contains_key(name)
+            disk_cfg.providers.get(name),
+            out_cfg.providers.contains_key(name)
                 && !changes.key_marks.contains_key(name)
                 && !changes.entered.contains(name)
                 && !changes.removed_providers.contains(name),
         ) {
-            out.providers.insert(name.clone(), section.clone());
+            out_cfg.providers.insert(name.clone(), section.clone());
             taken.push(name.clone());
         }
     }
     taken
 }
 
-/// Take from `disk` what another process wrote that `out` (a copy of the
+/// Take from `disk_cfg` what another process wrote that `out_cfg` (a copy of the
 /// caller's document) does not say this process changed; see
 /// [`save_config_to_path`], "Another process's writes". Says which providers it
 /// left out because another process deleted them, and which of those it took
 /// back, whole, from the file.
 fn keep_other_writers_changes(
-    out: &mut Config,
-    disk: &Config,
+    out_cfg: &mut Config,
+    disk_cfg: &Config,
     disk_exists: bool,
     removal: Removal,
 ) -> Merged {
-    let mut merged = out.clone();
-    let result = merge_over(&mut merged, disk, disk_exists, true);
+    let mut merged = out_cfg.clone();
+    let result = merge_over(&mut merged, disk_cfg, disk_exists, true);
     // The fail-safes above looked at the document BEFORE the merge. A deletion
     // by another process is not the user's leave to empty the file: where it
     // (with this process's own deletions) would, none of them is applied, and
     // the providers come back as they did before the merge knew deletions.
-    if !removal.every_provider && !disk.providers.is_empty() && merged.providers.is_empty() {
-        return merge_over(out, disk, disk_exists, false);
+    if !removal.every_provider && !disk_cfg.providers.is_empty() && merged.providers.is_empty() {
+        return merge_over(out_cfg, disk_cfg, disk_exists, false);
     }
-    *out = merged;
+    *out_cfg = merged;
     result
 }
 
 /// [`keep_other_writers_changes`] with the deletions by other processes applied
 /// or not (`apply_deletions`).
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn merge_over(out: &mut Config, disk: &Config, disk_exists: bool, apply_deletions: bool) -> Merged {
-    let changes = out.changed_this_session.clone();
+fn merge_over(
+    out_cfg: &mut Config,
+    disk_cfg: &Config,
+    disk_exists: bool,
+    apply_deletions: bool,
+) -> Merged {
+    let changes = out_cfg.changed_this_session.clone();
     let mut deleted = if apply_deletions {
-        deleted_elsewhere(out, disk, disk_exists)
+        deleted_elsewhere(out_cfg, disk_cfg, disk_exists)
     } else {
         Vec::new()
     };
@@ -453,30 +459,30 @@ fn merge_over(out: &mut Config, disk: &Config, disk_exists: bool, apply_deletion
     // file's provider will exist. A provider that resolves without a section
     // (`anthropic`, `openai`) keeps the selection. Otherwise the selection is
     // this process's own change and the provider stays.
-    if let Some(model) = out.model.clone() {
+    if let Some(model) = out_cfg.model.clone() {
         if deleted.contains(&model.provider) && model.provider.legacy_protocol().is_none() {
-            let exists_after = |name: &ProviderName| {
-                name.legacy_protocol().is_some()
-                    || (out.providers.contains_key(name) && !deleted.contains(name))
-                    || (disk.providers.contains_key(name)
-                        && !changes.removed_providers.contains(name))
+            let exists_after = |provider: &ProviderName| {
+                provider.legacy_protocol().is_some()
+                    || (out_cfg.providers.contains_key(provider) && !deleted.contains(provider))
+                    || (disk_cfg.providers.contains_key(provider)
+                        && !changes.removed_providers.contains(provider))
             };
-            if disk
+            if disk_cfg
                 .model
                 .as_ref()
                 .is_some_and(|m| exists_after(&m.provider))
             {
-                out.model.clone_from(&disk.model);
+                out_cfg.model.clone_from(&disk_cfg.model);
             } else {
-                deleted.retain(|name| *name != model.provider);
+                deleted.retain(|provider| *provider != model.provider);
             }
         }
     }
-    for name in &deleted {
-        out.providers.remove(name);
+    for provider in &deleted {
+        out_cfg.providers.remove(provider);
     }
     let recreated = if apply_deletions {
-        take_recreated(out, disk, &changes)
+        take_recreated(out_cfg, disk_cfg, &changes)
     } else {
         Vec::new()
     };
@@ -485,21 +491,24 @@ fn merge_over(out: &mut Config, disk: &Config, disk_exists: bool, apply_deletion
     // save of an unrelated setting must not turn that choice back into the OS
     // keyring. (A file that does not exist yet has no choice to keep.)
     if disk_exists && !changes.key_store {
-        out.key_store.clone_from(&disk.key_store);
+        out_cfg.key_store.clone_from(&disk_cfg.key_store);
     }
-    let names: Vec<_> = out.providers.keys().cloned().collect();
-    for name in names {
-        let entered = changes.entered.contains(&name);
-        let given = changes.key_marks.get(&name);
-        let (ours, theirs) = (Address::of(out, &name), Address::of(disk, &name));
-        let Some(section) = out.providers.get_mut(&name) else {
+    let names: Vec<_> = out_cfg.providers.keys().cloned().collect();
+    for provider in names {
+        let entered = changes.entered.contains(&provider);
+        let given = changes.key_marks.get(&provider);
+        let (ours, theirs) = (
+            Address::of(out_cfg, &provider),
+            Address::of(disk_cfg, &provider),
+        );
+        let Some(section) = out_cfg.providers.get_mut(&provider) else {
             continue;
         };
         // A key belongs to the address it was entered for: a key sent to a
         // server it was not entered for cannot be taken back, a dropped mark
         // costs entering the key again. So no mark is written that the file's
         // state does not confirm, except for a key this process entered itself.
-        let Some(on_disk) = disk.providers.get(&name) else {
+        let Some(on_disk) = disk_cfg.providers.get(&provider) else {
             // The file lacks the section (another process deleted or renamed it
             // away, taking its key): what sits under the name in the keyring is
             // not this document's unless it entered the key just now.
@@ -532,9 +541,11 @@ fn merge_over(out: &mut Config, disk: &Config, disk_exists: bool, apply_deletion
             section.has_keyring_secret = on_disk.has_keyring_secret && theirs == ours;
         }
     }
-    for (name, section) in &disk.providers {
-        if !out.providers.contains_key(name) && !changes.removed_providers.contains(name) {
-            out.providers.insert(name.clone(), section.clone());
+    for (provider, section) in &disk_cfg.providers {
+        if !out_cfg.providers.contains_key(provider)
+            && !changes.removed_providers.contains(provider)
+        {
+            out_cfg.providers.insert(provider.clone(), section.clone());
         }
     }
     Merged { deleted, recreated }

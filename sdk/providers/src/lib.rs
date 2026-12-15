@@ -52,8 +52,8 @@ use model::{BackendProtocol, Part, StopReason};
 /// provider's own list, the same one `Model::effort_levels` returns. Thinking
 /// off is not a level (a separate setting); a provider's own `none` is.
 #[must_use]
-pub fn effort_levels(provider: BackendProtocol) -> &'static [&'static str] {
-    match provider {
+pub fn effort_levels(protocol: BackendProtocol) -> &'static [&'static str] {
+    match protocol {
         BackendProtocol::Anthropic => anthropic::ANTHROPIC_EFFORTS,
         BackendProtocol::OpenAi => openai::OPENAI_EFFORTS,
     }
@@ -62,8 +62,8 @@ pub fn effort_levels(provider: BackendProtocol) -> &'static [&'static str] {
 /// The reasoning-effort level names the effort picker shows for a provider, in
 /// display order: the provider's own supported efforts, nothing else.
 #[must_use]
-pub fn effort_level_names(provider: BackendProtocol) -> Vec<&'static str> {
-    effort_levels(provider).to_vec()
+pub fn effort_level_names(protocol: BackendProtocol) -> Vec<&'static str> {
+    effort_levels(protocol).to_vec()
 }
 
 /// The error for an official-cloud provider with no key. When the OS keyring

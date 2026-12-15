@@ -421,16 +421,16 @@ impl App {
     #[cfg(test)]
     pub(crate) fn new(
         model: Option<agent::ModelRef>,
-        config: Arc<Config>,
-        global_config: Arc<Config>,
+        cfg: Arc<Config>,
+        global_cfg: Arc<Config>,
         session_id: Option<String>,
         slash_commands: Vec<SlashCommandSpec>,
     ) -> Self {
         let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
         Self::new_with_workspace_dirs(
             model,
-            config,
-            global_config,
+            cfg,
+            global_cfg,
             session_id,
             slash_commands,
             Arc::from(vec![cwd]),
@@ -440,16 +440,16 @@ impl App {
     #[cfg(test)]
     pub(crate) fn new_with_workspace_dirs(
         model: Option<agent::ModelRef>,
-        config: Arc<Config>,
-        global_config: Arc<Config>,
+        cfg: Arc<Config>,
+        global_cfg: Arc<Config>,
         session_id: Option<String>,
         slash_commands: Vec<SlashCommandSpec>,
         workspace_dirs: Arc<[PathBuf]>,
     ) -> Self {
         Self::new_with_runtime_capabilities(
             model,
-            config,
-            global_config,
+            cfg,
+            global_cfg,
             session_id,
             slash_commands,
             workspace_dirs,
@@ -460,8 +460,8 @@ impl App {
     #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
     pub(crate) fn new_with_runtime_capabilities(
         model: Option<agent::ModelRef>,
-        config: Arc<Config>,
-        global_config: Arc<Config>,
+        cfg: Arc<Config>,
+        global_cfg: Arc<Config>,
         session_id: Option<String>,
         slash_commands: Vec<SlashCommandSpec>,
         workspace_dirs: Arc<[PathBuf]>,
@@ -522,9 +522,9 @@ impl App {
             },
             settings: ConfigState {
                 model,
-                agent_providers: config.providers.keys().cloned().collect(),
-                config,
-                global_config,
+                agent_providers: cfg.providers.keys().cloned().collect(),
+                config: cfg,
+                global_config: global_cfg,
                 workspace_dirs,
                 capabilities,
                 #[cfg(not(test))]

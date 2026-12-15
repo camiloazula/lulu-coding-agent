@@ -25,10 +25,10 @@ pub struct Editor(pub Option<String>);
 impl Global for Editor {}
 
 impl Editor {
-    /// The editor `config` names.
+    /// The editor `cfg` names.
     #[must_use]
-    pub fn of(config: &Config) -> Self {
-        Self(config.app.editor().map(str::to_string))
+    pub fn of(cfg: &Config) -> Self {
+        Self(cfg.app.editor().map(str::to_string))
     }
 
     /// The editor paths open in now, `None` for the default text editor.
@@ -37,9 +37,9 @@ impl Editor {
         cx.try_global::<Self>().and_then(|editor| editor.0.clone())
     }
 
-    /// Take `config`'s editor as the one paths open in.
-    pub fn remember(config: &Config, cx: &mut App) {
-        cx.set_global(Self::of(config));
+    /// Take `cfg`'s editor as the one paths open in.
+    pub fn remember(cfg: &Config, cx: &mut App) {
+        cx.set_global(Self::of(cfg));
     }
 }
 
@@ -133,12 +133,12 @@ impl std::fmt::Debug for Saver {
 }
 
 impl Saver {
-    pub fn new(runtime: Config, global: Config, writer: ConfigWriter) -> Self {
+    pub fn new(runtime_cfg: Config, global_cfg: Config, writer: ConfigWriter) -> Self {
         Self {
             writer,
             docs: Mutex::new(Docs {
-                runtime: Arc::new(runtime),
-                global: Arc::new(global),
+                runtime: Arc::new(runtime_cfg),
+                global: Arc::new(global_cfg),
             }),
             keying: Mutex::new(None),
             agents: Mutex::new(Vec::new()),

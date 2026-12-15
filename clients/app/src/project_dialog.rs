@@ -35,15 +35,15 @@ pub struct Draft {
 }
 
 impl Draft {
-    /// The project of `folder` as `config` has it: its record to edit, or,
+    /// The project of `folder` as `cfg` has it: its record to edit, or,
     /// for a folder no project has, a new one with the folder as its primary
     /// and the folder's name. A worktree is its primary's session: the dialog
     /// is the primary's, never the worktree folder's own.
     #[must_use]
-    pub fn of(config: &Config, folder: &Path) -> Self {
+    pub fn of(cfg: &Config, folder: &Path) -> Self {
         let owner = agent::project::owning_primary(folder);
         let folder = owner.as_path();
-        let project = Project::find(config, folder);
+        let project = Project::find(cfg, folder);
         let folders = if project.defined {
             project.folders
         } else {
@@ -116,15 +116,15 @@ impl Draft {
     }
 
     /// Add `folder`, chosen with Add folder…. The first is the primary: the
-    /// dialog becomes that folder's project as `config` has it (its record,
+    /// dialog becomes that folder's project as `cfg` has it (its record,
     /// when it has one), keeping a name already typed for a new one. A folder
     /// already listed is not listed twice.
-    pub fn add(&mut self, config: &Config, folder: PathBuf) {
+    pub fn add(&mut self, cfg: &Config, folder: PathBuf) {
         self.error = None;
         if self.folders.is_empty() {
             let typed = std::mem::take(&mut self.name);
             let opening = self.opening;
-            *self = Self::of(config, &folder);
+            *self = Self::of(cfg, &folder);
             self.opening = opening;
             if !self.editing && !typed.trim().is_empty() {
                 self.name = typed;
@@ -139,15 +139,15 @@ impl Draft {
     /// `folder`, chosen with Choose… as the main folder of Open project: the
     /// first one fills the dialog in as [`Self::add`] does; a later one
     /// replaces the main folder, and the dialog becomes that folder's project
-    /// as `config` has it, the other folders and the name of the one before
+    /// as `cfg` has it, the other folders and the name of the one before
     /// left behind.
-    pub fn choose_main(&mut self, config: &Config, folder: PathBuf) {
+    pub fn choose_main(&mut self, cfg: &Config, folder: PathBuf) {
         if self.folders.is_empty() {
-            self.add(config, folder);
+            self.add(cfg, folder);
             return;
         }
         let opening = self.opening;
-        *self = Self::of(config, &folder);
+        *self = Self::of(cfg, &folder);
         self.opening = opening;
     }
 

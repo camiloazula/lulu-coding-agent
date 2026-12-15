@@ -285,10 +285,10 @@ impl ConfigWriter {
     /// Single use: what a write settled is taken, so a later flush that wrote
     /// nothing (a panel key, a reload in between) settles nothing, and never
     /// puts an old write's marks over a document read from disk since.
-    pub fn settle_documents(&self, global: &mut Arc<Config>, runtime: &mut Arc<Config>) {
+    pub fn settle_documents(&self, global_cfg: &mut Arc<Config>, runtime_cfg: &mut Arc<Config>) {
         if let Some(settled) = self.take_settlement() {
-            Arc::make_mut(global).settle(&settled);
-            Arc::make_mut(runtime).settle(&settled);
+            Arc::make_mut(global_cfg).settle(&settled);
+            Arc::make_mut(runtime_cfg).settle(&settled);
         }
     }
 
@@ -297,9 +297,9 @@ impl ConfigWriter {
     /// claims they hold would license a mark the file may not confirm. They
     /// end here: the next save then writes the file's marks, where the address
     /// is the file's, and no other (a dropped mark is the fail-safe).
-    pub fn abandon_claims(&self, global: &mut Arc<Config>, runtime: &mut Arc<Config>) {
+    pub fn abandon_claims(&self, global_cfg: &mut Arc<Config>, runtime_cfg: &mut Arc<Config>) {
         let _ = self.take_settlement();
-        for document in [global, runtime] {
+        for document in [global_cfg, runtime_cfg] {
             if document.changed_this_session != SessionChanges::default() {
                 Arc::make_mut(document).changed_this_session = SessionChanges::default();
             }

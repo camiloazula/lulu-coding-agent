@@ -109,14 +109,14 @@ fn spawn_startup_build(
 }
 
 /// The io capability for a session that runs in `cwd`: its project's sources
-/// (`global`'s record), `cwd` first, as the desktop app builds it. A folder
+/// (`global_cfg`'s record), `cwd` first, as the desktop app builds it. A folder
 /// with no project gets `cwd` alone, which is what the registry's own entry
 /// builds. `None` only for a list with no folder, which a project never gives.
 fn project_io(
-    global: &agent::Config,
+    global_cfg: &agent::Config,
     cwd: &std::path::Path,
 ) -> Option<std::sync::Arc<dyn agent::Capability>> {
-    let sources = agent::project::Project::find(global, cwd).sources(cwd);
+    let sources = agent::project::Project::find(global_cfg, cwd).sources(cwd);
     let io = capability_io::LocalIo::with_workspace(sources).ok()?;
     Some(std::sync::Arc::new(io))
 }

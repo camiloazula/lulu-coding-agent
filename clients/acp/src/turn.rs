@@ -1547,10 +1547,10 @@ pub(super) fn is_turn_event(event: &AgentEvent) -> bool {
     }
 }
 
-/// After a turn's `terminal` event, read up to its `TurnIdle`: an `Error` is
+/// After a turn's `terminal_event` event, read up to its `TurnIdle`: an `Error` is
 /// followed by the turn's `TurnIdle`, which must not reach the next prompt.
-async fn await_idle(terminal: AgentEvent, rx: &mut mpsc::Receiver<AgentEvent>) {
-    if matches!(terminal, AgentEvent::TurnIdle) {
+async fn await_idle(terminal_event: AgentEvent, rx: &mut mpsc::Receiver<AgentEvent>) {
+    if matches!(terminal_event, AgentEvent::TurnIdle) {
         return;
     }
     while let Some(event) = rx.recv().await {

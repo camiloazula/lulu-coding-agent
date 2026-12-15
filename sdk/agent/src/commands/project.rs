@@ -43,18 +43,18 @@ pub struct Project {
 
 impl Project {
     /// The project of `folder`, an absolute path: the usable entry of
-    /// `config` whose primary is `folder`, or whose primary owns the worktree
+    /// `cfg` whose primary is `folder`, or whose primary owns the worktree
     /// `folder` is (`<primary>/.lulu/worktrees/<name>`, the worktree's own
     /// folder), a worktree of a worktree included, up to the primary it was
     /// first made from; else the implicit project of `folder`. An entry
     /// [`unusable`] names is never found, and a relative `folder` finds none
     /// (it would be compared through the process's working directory).
     #[must_use]
-    pub fn find(config: &Config, folder: &Path) -> Self {
+    pub fn find(cfg: &Config, folder: &Path) -> Self {
         if !folder.is_absolute() {
             return Self::implicit(folder);
         }
-        let entries: Vec<&ProjectConfig> = usable(config).collect();
+        let entries: Vec<&ProjectConfig> = usable(cfg).collect();
         let candidates = std::iter::once(folder.to_path_buf()).chain(worktree_owners(folder));
         for candidate in candidates {
             if let Some(entry) = entries
@@ -188,19 +188,18 @@ fn shape_problem(entry: &ProjectConfig) -> Option<ProjectError> {
         .map(|folder| ProjectError::RelativeFolder(folder.clone()))
 }
 
-/// The entries of `config` the SDK uses, in order: each with a name and
+/// The entries of `cfg` the SDK uses, in order: each with a name and
 /// absolute folders that do not overlap, and a primary no earlier usable entry has.
-fn usable(config: &Config) -> impl Iterator<Item = &ProjectConfig> {
-    checked(config)
+fn usable(cfg: &Config) -> impl Iterator<Item = &ProjectConfig> {
+    checked(cfg)
         .into_iter()
         .filter_map(|(entry, problem)| problem.is_none().then_some(entry))
 }
 
-/// Every entry of `config` with why it is skipped, if it is.
-fn checked(config: &Config) -> Vec<(&ProjectConfig, Option<String>)> {
+/// Every entry of `cfg` with why it is skipped, if it is.
+fn checked(cfg: &Config) -> Vec<(&ProjectConfig, Option<String>)> {
     let mut kept: Vec<(usize, &ProjectConfig)> = Vec::new();
-    config
-        .projects
+    cfg.projects
         .iter()
         .enumerate()
         .map(|(index, entry)| {
@@ -220,8 +219,8 @@ fn checked(config: &Config) -> Vec<(&ProjectConfig, Option<String>)> {
 /// show what a project file may not set. The words hold names and paths from
 /// a file, so a client passes them through its sanitiser.
 #[must_use]
-pub fn unusable(config: &Config) -> Vec<String> {
-    checked(config)
+pub fn unusable(cfg: &Config) -> Vec<String> {
+    checked(cfg)
         .into_iter()
         .enumerate()
         .filter_map(|(index, (entry, why))| {
@@ -342,7 +341,7 @@ impl std::error::Error for ProjectError {}
 /// source is allowed: only the primary finds a project. An entry whose
 /// primary is not absolute is never matched (it would be compared through the
 /// process's working directory).
-pub fn set(config: &mut Config, project: ProjectConfig) -> Result<(), ProjectError> {
+pub fn set(cfg: &mut Config, project: ProjectConfig) -> Result<(), ProjectError> {
     if let Some(problem) = shape_problem(&project) {
         return Err(problem);
     }
@@ -354,7 +353,7 @@ pub fn set(config: &mut Config, project: ProjectConfig) -> Result<(), ProjectErr
     }
     let primary = project.folders[0].clone();
     let mut project = Some(project);
-    config.projects = std::mem::take(&mut config.projects)
+    cfg.projects = std::mem::take(&mut cfg.projects)
         .into_iter()
         .filter_map(|entry| {
             if !has_primary(&entry, &primary) {
@@ -369,7 +368,7 @@ pub fn set(config: &mut Config, project: ProjectConfig) -> Result<(), ProjectErr
         })
         .collect();
     if let Some(project) = project {
-        config.projects.push(ProjectConfig {
+        cfg.projects.push(ProjectConfig {
             name: project.name.trim().to_string(),
             ..project
         });
@@ -433,12 +432,12 @@ fn inside(inner: &Path, outer: &Path) -> bool {
 /// Remove the project whose primary folder is `primary` (every entry with it:
 /// a later one would otherwise become the folder's project). Refused when no
 /// entry has it; a relative `primary` matches none.
-pub fn remove(config: &mut Config, primary: &Path) -> Result<(), ProjectError> {
-    let before = config.projects.len();
+pub fn remove(cfg: &mut Config, primary: &Path) -> Result<(), ProjectError> {
+    let before = cfg.projects.len();
     if primary.is_absolute() {
-        config.projects.retain(|entry| !has_primary(entry, primary));
+        cfg.projects.retain(|entry| !has_primary(entry, primary));
     }
-    if config.projects.len() == before {
+    if cfg.projects.len() == before {
         return Err(ProjectError::NotFound(primary.to_path_buf()));
     }
     Ok(())

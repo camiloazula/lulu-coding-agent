@@ -175,10 +175,10 @@ pub struct FoundPlugins {
 }
 
 impl FoundPlugins {
-    /// Read the plugins `at` finds under `config`.
+    /// Read the plugins `at` finds under `cfg`.
     #[must_use]
-    pub fn read(config: &agent::Config, at: SkillsAt) -> Self {
-        let entries = sheet::entries(config, &at.folders);
+    pub fn read(cfg: &agent::Config, at: SkillsAt) -> Self {
+        let entries = sheet::entries(cfg, &at.folders);
         Self { at, entries }
     }
 }

@@ -366,7 +366,7 @@ impl AcpState {
     pub(super) fn configured_models(
         &self,
         cfg: &Config,
-        current: Option<&ModelRef>,
+        current_model: Option<&ModelRef>,
     ) -> Vec<ModelRef> {
         let mut models: Vec<ModelRef> = cfg
             .providers
@@ -386,8 +386,8 @@ impl AcpState {
                 );
             }
         }
-        if let Some(current) = current {
-            models.push(current.clone());
+        if let Some(current_model) = current_model {
+            models.push(current_model.clone());
         }
         models.sort_by(|a, b| {
             (a.provider.as_str(), a.id.as_str()).cmp(&(b.provider.as_str(), b.id.as_str()))
@@ -539,13 +539,13 @@ impl AcpState {
 
     pub(super) async fn switch_model(
         &self,
-        requested: ModelRef,
+        requested_model: ModelRef,
     ) -> std::result::Result<String, String> {
         let _settings = self.settings.lock().await;
         let (tx, rx) = oneshot::channel();
         self.op_tx
             .send(AgentOp::SetModel {
-                model: requested.clone(),
+                model: requested_model.clone(),
                 // Carry ACP's current runtime state so permission/profile/
                 // thinking changes are not reset by the rebuild.
                 cfg: Some(self.current_config()),
@@ -559,10 +559,10 @@ impl AcpState {
         let resolved = rx
             .await
             .map_err(|_| "agent dropped the reply".to_string())??
-            .unwrap_or_else(|| requested.clone());
+            .unwrap_or_else(|| requested_model.clone());
 
         // Store what the agent ADOPTED, not what we asked for. Storing
-        // `requested` while returning `resolved` let the two diverge silently:
+        // `requested_model` while returning `resolved` let the two diverge silently:
         // the reply is the agent's authority on which bundle is live, so
         // persisting anything else would leave ACP's state, the config on disk
         // and the running agent disagreeing.

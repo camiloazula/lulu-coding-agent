@@ -241,12 +241,12 @@ fn cards(
         .children(asides)
 }
 
-/// The plane's box, in `theme`: it takes the keyboard (`keys`) and hears
+/// The plane's box, in `tokens`: it takes the keyboard (`keys`) and hears
 /// the pointer, a press and a drag on the ground, the wheel and a pinch,
 /// and `⌘` let go.
 fn listening(
     keys: &FocusHandle,
-    theme: &Tokens,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> impl IntoElement + gpui_kit::ParentElement {
     div()
@@ -272,7 +272,7 @@ fn listening(
         .min_h_0()
         .w_full()
         .overflow_hidden()
-        .bg(theme.bg)
+        .bg(tokens.bg)
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(

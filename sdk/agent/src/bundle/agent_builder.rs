@@ -79,10 +79,10 @@ impl AgentBuilder {
         self
     }
 
-    /// Use `config` as the whole configuration, replacing what earlier calls
+    /// Use `cfg` as the whole configuration, replacing what earlier calls
     /// set (including [`Self::provider`]).
-    pub fn config(mut self, config: Config) -> Self {
-        self.config = Some(config);
+    pub fn config(mut self, cfg: Config) -> Self {
+        self.config = Some(cfg);
         self
     }
 

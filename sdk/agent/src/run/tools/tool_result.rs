@@ -165,7 +165,7 @@ fn display_only_keys<D: Deps>(runner: &RunnerCore<D>, name: &str) -> Vec<&'stati
 /// session's tool cache is never looked up.
 fn reads_external_spill<D: Deps>(
     runner: &RunnerCore<D>,
-    context: &capabilities_core::CapabilityContext,
+    ctx: &capabilities_core::CapabilityContext,
     name: &str,
     args: &serde_json::Value,
 ) -> bool {
@@ -180,8 +180,8 @@ fn reads_external_spill<D: Deps>(
     };
     let path = Path::new(path);
     let (Some(layout), Some(workspace), Some(file)) = (
-        context.session_layout(),
-        context.session.workspace_dirs.first(),
+        ctx.session_layout(),
+        ctx.session.workspace_dirs.first(),
         path.file_name(),
     ) else {
         return false;

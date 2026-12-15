@@ -425,7 +425,7 @@ impl SettingsSheet {
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn provider_form(
         &mut self,
-        config: &agent::Config,
+        cfg: &agent::Config,
         t: &Tokens,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -435,11 +435,11 @@ impl SettingsSheet {
         };
         let creating = form.provider().is_none();
         let title = form.title();
-        let view = form.view(config);
+        let view = form.view(cfg);
         // `saving…` while this provider's key is written, by this window or a
         // closed one: the saver holds the slot until the job ends.
         let writing = form.saving || self.backend.saver.key_busy() == form.named();
-        let key = provider_form::key_field(&view, config, writing);
+        let key = provider_form::key_field(&view, cfg, writing);
         let variable = variable_field(&view);
         let (engine_detail, engine_fails) = engine_field(&view);
         let test = form.test.standing();
@@ -452,7 +452,7 @@ impl SettingsSheet {
         let is_openai = view.is_openai();
         let consequence = form
             .provider()
-            .map(|provider| delete_consequence(provider, config))
+            .map(|provider| delete_consequence(provider, cfg))
             .unwrap_or_default();
         let named = form.provider().cloned();
         let mono = mono(cx);

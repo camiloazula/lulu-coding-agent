@@ -151,9 +151,9 @@ impl NewProvider {
 
     /// The section the provider is created with. The two names with an
     /// official cloud need no address; every other needs one.
-    fn section(&self, name: &ProviderName) -> Result<ProviderConfig, String> {
+    fn section(&self, provider: &ProviderName) -> Result<ProviderConfig, String> {
         let base_url = self.address();
-        if base_url.is_none() && name.legacy_protocol() != Some(self.protocol) {
+        if base_url.is_none() && provider.legacy_protocol() != Some(self.protocol) {
             return Err(
                 "A base URL is needed: the server this provider talks to (or pick an \
                         engine with a usual address)."
@@ -193,11 +193,11 @@ pub enum NameCheck {
     Refused(String),
 }
 
-/// Check a name typed for a provider. `current` is the provider being edited
+/// Check a name typed for a provider. `current_provider` is the provider being edited
 /// (`None` for a new one).
 pub fn check_name(
     value: &str,
-    current: Option<&ProviderName>,
+    current_provider: Option<&ProviderName>,
     cfg: &Config,
     global_cfg: &Config,
 ) -> NameCheck {
@@ -206,7 +206,7 @@ pub fn check_name(
         Err(error) => return NameCheck::Refused(format!("Provider name: {error}.")),
     };
     if cfg.providers.contains_key(&name) || global_cfg.providers.contains_key(&name) {
-        if current == Some(&name) {
+        if current_provider == Some(&name) {
             return NameCheck::Same;
         }
         return NameCheck::Refused(format!("A provider named {name} already exists."));
@@ -290,54 +290,58 @@ pub fn delete_consequence(provider: &ProviderName, cfg: &Config) -> String {
     .to_string()
 }
 
-/// Rename `old` to `new`: the keyring entry moves first (copied, read back),
+/// Rename `old_provider` to `new_provider`: the keyring entry moves first (copied, read back),
 /// then the config (the provider, the model in use, the saved effort) is
 /// written; the old keyring entry goes last. Any step that fails puts the
 /// earlier ones back and says so. A provider with a saved key does it as a
 /// key write, off the event loop ([`KeyJob::rename`], with the order kept);
 /// one without a key touches no keyring, and is renamed at once.
 pub fn rename_provider(
-    old: &ProviderName,
-    new: ProviderName,
+    old_provider: &ProviderName,
+    new_provider: ProviderName,
     cfg: &mut Arc<Config>,
     global_cfg: &mut Arc<Config>,
     writer: &ConfigWriter,
 ) -> Effect {
-    let Some(section) = global_cfg.providers.get(old) else {
+    let Some(section) = global_cfg.providers.get(old_provider) else {
         return Effect::Say(format!(
-            "{old} comes from this project's config; rename it there."
+            "{old_provider} comes from this project's config; rename it there."
         ));
     };
     // A project that also sets this provider (or the model on it) keeps the
     // old name there: renaming here would leave it pointing at nothing.
-    if project_scope::project_sets_provider(cfg, global_cfg, old) {
+    if project_scope::project_sets_provider(cfg, global_cfg, old_provider) {
         return Effect::Say(format!(
-            "{old} is also set in this project's config: rename it there first."
+            "{old_provider} is also set in this project's config: rename it there first."
         ));
     }
     if section.has_keyring_secret {
         // The session's copy of the key, as an entry bound to the address the
         // section has: what stands in for one the keyring has none of.
-        let held = global_cfg.resolved_keys.get(old).and_then(|held| {
+        let held = global_cfg.resolved_keys.get(old_provider).and_then(|held| {
             let held = SecretString::from(held.expose_secret().to_string());
-            bound_key(global_cfg, old, held)
+            bound_key(global_cfg, old_provider, held)
                 .ok()
                 .and_then(|bound| bound.encode().ok())
         });
-        return Effect::WriteKey(Box::new(KeyJob::rename(old.clone(), new, held)));
+        return Effect::WriteKey(Box::new(KeyJob::rename(
+            old_provider.clone(),
+            new_provider,
+            held,
+        )));
     }
-    match commit_rename(old, &new, cfg, global_cfg, writer) {
+    match commit_rename(old_provider, &new_provider, cfg, global_cfg, writer) {
         Ok(()) => {}
         // The write may still land: the file may name either provider.
         Err(error @ FlushError::TimedOut(_)) => {
-            return Effect::Say(timed_out_words(old, &error));
+            return Effect::Say(timed_out_words(old_provider, &error));
         }
-        Err(error) => return Effect::Say(failed_words(old, &error)),
+        Err(error) => return Effect::Say(failed_words(old_provider, &error)),
     }
-    let message = renamed_words(old, &new);
+    let message = renamed_words(old_provider, &new_provider);
     Effect::Renamed {
-        from: old.clone(),
-        to: new,
+        from: old_provider.clone(),
+        to: new_provider,
         message,
     }
 }
@@ -498,12 +502,12 @@ pub fn strict_tools(provider: &ProviderName, cfg: &Config) -> bool {
         .unwrap_or_else(|| providers::strict_tools_default(custom_endpoint))
 }
 
-/// A base URL typed for a provider (`named`; `None` for a new one not named
+/// A base URL typed for a provider (`named_provider`; `None` for a new one not named
 /// yet): refused here with the words the resolver would use at the first
 /// request (a plain `http` URL outside the local network). An empty value is
 /// no address and is always fine.
 pub fn check_base_url(
-    named: Option<&ProviderName>,
+    named_provider: Option<&ProviderName>,
     value: &str,
     cfg: &Config,
 ) -> Result<(), String> {
@@ -511,7 +515,7 @@ pub fn check_base_url(
         return Ok(());
     }
     let stand_in = ProviderName::new("new provider").ok();
-    let Some(provider) = named.or(stand_in.as_ref()) else {
+    let Some(provider) = named_provider.or(stand_in.as_ref()) else {
         return Ok(());
     };
     let allow = cfg.allow_insecure_http(provider);
@@ -555,10 +559,10 @@ pub fn set_base_url(
 /// The words of a key typed while nothing can keep it: the keyring is known to
 /// be unreachable or off, or the person has chosen `key_store: env` in this run
 /// (the choice applies from the next start, and until then a key must not go to
-/// the keyring they said lulu is to leave alone). `named` is the provider
+/// the keyring they said lulu is to leave alone). `named_provider` is the provider
 /// (`None`: not named yet).
-pub fn keyring_refusal(named: Option<&ProviderName>, cfg: &Config) -> Option<String> {
-    let for_note = named
+pub fn keyring_refusal(named_provider: Option<&ProviderName>, cfg: &Config) -> Option<String> {
+    let for_note = named_provider
         .cloned()
         .or_else(|| ProviderName::new("this provider").ok());
     if cfg.keyring_unavailable() {

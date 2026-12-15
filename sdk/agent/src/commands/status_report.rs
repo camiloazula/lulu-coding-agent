@@ -38,7 +38,7 @@ pub struct StatusReport {
 
 pub async fn format_status_report(
     cfg: &Config,
-    selected: Option<&ModelRef>,
+    selected_model: Option<&ModelRef>,
     loaded_capabilities: usize,
     capability_rows: Vec<StatusRow>,
     code_intelligence: Option<Arc<dyn CodeIntelligence>>,
@@ -46,7 +46,7 @@ pub async fn format_status_report(
 ) -> String {
     status_report(
         cfg,
-        selected,
+        selected_model,
         loaded_capabilities,
         capability_rows,
         code_intelligence,
@@ -118,21 +118,21 @@ pub(crate) fn keyring_service_label(cfg: &Config) -> String {
 
 pub async fn status_report(
     cfg: &Config,
-    selected: Option<&ModelRef>,
+    selected_model: Option<&ModelRef>,
     loaded_capabilities: usize,
     capability_rows: Vec<StatusRow>,
     code_intelligence: Option<Arc<dyn CodeIntelligence>>,
     workspace_dirs: &[PathBuf],
 ) -> StatusReport {
     // The live selection wins; fall back to config when the agent has none.
-    let selected = selected.or(cfg.model.as_ref());
-    let provider = selected.map(|reference| &reference.provider);
+    let selected_model = selected_model.or(cfg.model.as_ref());
+    let provider = selected_model.map(|reference| &reference.provider);
     let protocol = provider.and_then(|provider| cfg.protocol_of(provider));
 
     let base_url = provider.and_then(|provider| cfg.provider_base_url(provider));
     let is_local = base_url.is_some();
     let has_key = provider.is_some_and(|provider| cfg.api_key(provider).is_some());
-    let settings = selected
+    let settings = selected_model
         .map(|reference| cfg.model_settings(reference))
         .unwrap_or_default();
     let grounding_on = cfg.capability_enabled("grounding");
@@ -178,7 +178,7 @@ pub async fn status_report(
     // rows describe a state that no longer exists. Either there is a selection
     // or there is not; its provider may still be one nothing configures, which
     // the provider row says.
-    let model_rows = if let Some(reference) = selected {
+    let model_rows = if let Some(reference) = selected_model {
         vec![
             StatusRow::new("id", reference.to_string()),
             StatusRow::new(
@@ -224,7 +224,7 @@ pub async fn status_report(
         Vec::new()
     };
 
-    let limits_rows = selected.map_or_else(Vec::new, |reference| {
+    let limits_rows = selected_model.map_or_else(Vec::new, |reference| {
         crate::present::model_fact_rows(&crate::bundle::model_facts::ModelFacts::for_model(
             reference, cfg,
         ))

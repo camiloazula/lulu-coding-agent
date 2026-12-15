@@ -324,12 +324,12 @@ impl Config {
         self.keyring_unavailable = unavailable;
     }
 
-    /// Keep the keys `old` holds that this config holds none for: a config just
+    /// Keep the keys `old_cfg` holds that this config holds none for: a config just
     /// re-read from disk has fetched what the keyring gave, and must not lose a
     /// key the process already had (set this session, handed over by a host, or
     /// one the keyring cannot give right now).
-    pub fn carry_keys_from(&mut self, old: &Config) {
-        self.carry_keys_where(old, |_| true);
+    pub fn carry_keys_from(&mut self, old_cfg: &Config) {
+        self.carry_keys_where(old_cfg, |_| true);
     }
 
     /// [`Config::carry_keys_from`] for the keys of the providers `keep` accepts.
@@ -339,25 +339,25 @@ impl Config {
     /// with an address of its own, must not inherit the session's key for the
     /// old one.
     ///
-    /// A key is carried only while the provider has the address it had in `old`
+    /// A key is carried only while the provider has the address it had in `old_cfg`
     /// (another process may have re-pointed it in the file): a key held for one
     /// address is not carried to another, and a provider either document does not
     /// know has no address to compare, so nothing is carried for it (a section
     /// deleted and added again, at whatever address, is not the one the key was
     /// entered for).
-    pub fn carry_keys_where(&mut self, old: &Config, keep: impl Fn(&ProviderName) -> bool) {
-        self.keyring_unavailable |= old.keyring_unavailable;
+    pub fn carry_keys_where(&mut self, old_cfg: &Config, keep: impl Fn(&ProviderName) -> bool) {
+        self.keyring_unavailable |= old_cfg.keyring_unavailable;
         // Where this process keeps keys is the boot's fact, not the file's.
-        if old.keys_in_force.is_some() {
-            self.keys_in_force = old.keys_in_force;
+        if old_cfg.keys_in_force.is_some() {
+            self.keys_in_force = old_cfg.keys_in_force;
         }
         if self.keyring_service.is_none() {
-            self.keyring_service.clone_from(&old.keyring_service);
+            self.keyring_service.clone_from(&old_cfg.keyring_service);
         }
-        for (name, key) in &old.resolved_keys {
+        for (name, key) in &old_cfg.resolved_keys {
             let same_address = matches!(
                 (
-                    crate::credentials::key_address(old, name),
+                    crate::credentials::key_address(old_cfg, name),
                     crate::credentials::key_address(self, name),
                 ),
                 (Some(was), Some(is)) if crate::credentials::same_key_address(&was, &is)
@@ -393,11 +393,11 @@ impl Config {
     /// `None`. Loading refuses a config where this is `None` for a provider that
     /// has an entry; for a name with no entry it is only the legacy answer.
     #[must_use]
-    pub fn protocol_of(&self, name: &ProviderName) -> Option<BackendProtocol> {
+    pub fn protocol_of(&self, provider: &ProviderName) -> Option<BackendProtocol> {
         self.providers
-            .get(name)
+            .get(provider)
             .and_then(|config| config.protocol)
-            .or_else(|| name.legacy_protocol())
+            .or_else(|| provider.legacy_protocol())
     }
 
     /// The first configured provider whose protocol cannot be resolved, if any.
@@ -409,11 +409,11 @@ impl Config {
     }
 
     /// Give every provider here whose protocol cannot be resolved the one
-    /// `merged` resolves for it. A panel edits a provider the merged view got
+    /// `merged_cfg` resolves for it. A panel edits a provider the merged view got
     /// from the project file by writing a section for it into the global doc;
     /// without its `protocol` that section would not load back, and every later
     /// save of the doc would be refused.
-    pub fn inherit_protocols(&mut self, merged: &Config) {
+    pub fn inherit_protocols(&mut self, merged_cfg: &Config) {
         let unresolved: Vec<ProviderName> = self
             .providers
             .keys()
@@ -422,7 +422,7 @@ impl Config {
             .collect();
         for name in unresolved {
             if let (Some(protocol), Some(section)) =
-                (merged.protocol_of(&name), self.providers.get_mut(&name))
+                (merged_cfg.protocol_of(&name), self.providers.get_mut(&name))
             {
                 section.protocol = Some(protocol);
             }
@@ -438,85 +438,93 @@ impl Config {
         self.providers.keys().cloned().collect()
     }
 
-    /// Add (or replace) provider `name`'s section as this process's own, and
+    /// Add (or replace) provider `provider`'s section as this process's own, and
     /// claim its mark: a save then writes this section's `has_keyring_secret`,
     /// never one another process saved for a section of the same name (whose key
     /// would go to this section's address). See [`SessionChanges`].
-    pub fn add_provider(&mut self, name: ProviderName, section: ProviderConfig) {
-        self.providers.insert(name.clone(), section);
-        self.record_claim(&name);
-        self.changed_this_session.entered.insert(name);
+    pub fn add_provider(&mut self, provider: ProviderName, section: ProviderConfig) {
+        self.providers.insert(provider.clone(), section);
+        self.record_claim(&provider);
+        self.changed_this_session.entered.insert(provider);
     }
 
-    /// Claim `name`'s mark, remembering the address it has now.
-    fn record_claim(&mut self, name: &ProviderName) {
-        let address = Address::of(self, name);
+    /// Claim `provider`'s mark, remembering the address it has now.
+    fn record_claim(&mut self, provider: &ProviderName) {
+        let address = Address::of(self, provider);
         self.changed_this_session
             .key_marks
-            .entry(name.clone())
+            .entry(provider.clone())
             .or_default()
             .insert(address);
     }
 
-    /// This process is about to choose where `name` points (its address or
+    /// This process is about to choose where `provider` points (its address or
     /// protocol): call it BEFORE the change, which records the address the
     /// provider has now. Its own `has_keyring_secret` is what a save writes for
     /// it, not the file's. See [`SessionChanges`].
-    pub fn claim_key_mark(&mut self, name: &ProviderName) {
-        self.record_claim(name);
+    pub fn claim_key_mark(&mut self, provider: &ProviderName) {
+        self.record_claim(provider);
     }
 
-    /// `name`'s section for editing; one that is not there yet is created, and
+    /// `provider`'s section for editing; one that is not there yet is created, and
     /// is this process's own, as [`Config::add_provider`] makes it.
-    pub fn provider_mut(&mut self, name: &ProviderName) -> &mut ProviderConfig {
-        if !self.providers.contains_key(name) {
+    pub fn provider_mut(&mut self, provider: &ProviderName) -> &mut ProviderConfig {
+        if !self.providers.contains_key(provider) {
             self.providers
-                .insert(name.clone(), ProviderConfig::default());
-            self.record_claim(name);
+                .insert(provider.clone(), ProviderConfig::default());
+            self.record_claim(provider);
         }
-        self.providers.entry(name.clone()).or_default()
+        self.providers.entry(provider.clone()).or_default()
     }
 
-    /// Delete provider `name`'s section, and remember that this process did, so
+    /// Delete provider `provider`'s section, and remember that this process did, so
     /// a save keeps it out of the file (see [`SessionChanges`]). Removes only the
     /// section: the caller drops the key, the effort and the model.
-    pub fn remove_provider(&mut self, name: &ProviderName) -> Option<ProviderConfig> {
-        let section = self.providers.remove(name)?;
+    pub fn remove_provider(&mut self, provider: &ProviderName) -> Option<ProviderConfig> {
+        let section = self.providers.remove(provider)?;
         self.changed_this_session
             .removed_providers
-            .insert(name.clone());
+            .insert(provider.clone());
         Some(section)
     }
 
-    /// Rename provider `old` to `new` everywhere this config names it: its
-    /// section (with its models), the model in use when it is `old`'s, the
+    /// Rename provider `old_provider` to `new_provider` everywhere this config names it: its
+    /// section (with its models), the model in use when it is `old_provider`'s, the
     /// saved reasoning effort and the key this process holds. The keyring entry
     /// is not touched here (see `credentials`). Nothing changes, and `false`
-    /// comes back, when `old` is not configured or `new` is.
-    pub fn rename_provider(&mut self, old: &ProviderName, new: &ProviderName) -> bool {
-        if self.providers.contains_key(new) {
+    /// comes back, when `old_provider` is not configured or `new_provider` is.
+    pub fn rename_provider(
+        &mut self,
+        old_provider: &ProviderName,
+        new_provider: &ProviderName,
+    ) -> bool {
+        if self.providers.contains_key(new_provider) {
             return false;
         }
-        let Some(mut section) = self.remove_provider(old) else {
+        let Some(mut section) = self.remove_provider(old_provider) else {
             return false;
         };
         // A legacy name resolves its protocol by the name alone: under another
         // name the section has to say it.
-        section.protocol = section.protocol.or_else(|| old.legacy_protocol());
+        section.protocol = section.protocol.or_else(|| old_provider.legacy_protocol());
         // The section moves with its mark: this process's to claim, or the file's
         // mark for another section of that name would ride along to this address.
-        self.add_provider(new.clone(), section);
-        if let Some(key) = self.resolved_keys.remove(old) {
-            self.resolved_keys.insert(new.clone(), key);
+        self.add_provider(new_provider.clone(), section);
+        if let Some(key) = self.resolved_keys.remove(old_provider) {
+            self.resolved_keys.insert(new_provider.clone(), key);
         }
-        if let Some(refusal) = self.refused_keys.remove(old) {
-            self.refused_keys.insert(new.clone(), refusal);
+        if let Some(refusal) = self.refused_keys.remove(old_provider) {
+            self.refused_keys.insert(new_provider.clone(), refusal);
         }
-        if let Some(model) = self.model.as_mut().filter(|model| model.provider == *old) {
-            model.provider = new.clone();
+        if let Some(model) = self
+            .model
+            .as_mut()
+            .filter(|model| model.provider == *old_provider)
+        {
+            model.provider = new_provider.clone();
         }
-        self.move_effort(old, new);
-        self.move_thinking(old, new);
+        self.move_effort(old_provider, new_provider);
+        self.move_thinking(old_provider, new_provider);
         true
     }
 }

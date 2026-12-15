@@ -15,19 +15,19 @@ mod tool_metadata_tests;
 /// `lulu`'s registry as the tests build it: `lulu_sdk::capabilities::registry`
 /// over the instances the frontends also hold.
 pub(crate) fn capability_registry(
-    memory: Arc<dyn Capability>,
-    mcp: Arc<dyn Capability>,
+    memory_capability: Arc<dyn Capability>,
+    mcp_capability: Arc<dyn Capability>,
 ) -> Registry {
     #[cfg(not(test))]
     {
-        lulu_sdk::capabilities::registry([memory, mcp])
+        lulu_sdk::capabilities::registry([memory_capability, mcp_capability])
     }
     // A test's registry reads plugins from an empty folder of its own, never
     // the developer's Lulu home: an installed search plugin there would be a
     // web search choice in every list a test checks.
     #[cfg(test)]
     {
-        lulu_sdk::capabilities::registry([memory, mcp, test_plugins()])
+        lulu_sdk::capabilities::registry([memory_capability, mcp_capability, test_plugins()])
     }
 }
 

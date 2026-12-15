@@ -467,7 +467,7 @@ const ART: (f32, f32) = (kit::PICTURE_SIZE.0 - 2., kit::PICTURE_SIZE.1 - 2.);
 
 /// The System picture: the left half of the light room beside the right half
 /// of the dark one.
-fn halves(light: &Tokens, dark: &Tokens) -> Div {
+fn halves(light_tokens: &Tokens, dark_tokens: &Tokens) -> Div {
     let half = ART.0 / 2.;
     h_flex()
         .w(px(ART.0))
@@ -478,7 +478,7 @@ fn halves(light: &Tokens, dark: &Tokens) -> Div {
                 .w(px(half))
                 .h(px(ART.1))
                 .overflow_hidden()
-                .child(room(light)),
+                .child(room(light_tokens)),
         )
         .child(
             div()
@@ -486,7 +486,7 @@ fn halves(light: &Tokens, dark: &Tokens) -> Div {
                 .w(px(half))
                 .h(px(ART.1))
                 .overflow_hidden()
-                .child(room(dark).ml(px(-half))),
+                .child(room(dark_tokens).ml(px(-half))),
         )
 }
 

@@ -39,11 +39,11 @@ pub struct Facts {
 }
 
 impl Facts {
-    /// The facts of a session that chose nothing yet, under `config`.
-    pub fn new(config: Config, model: Option<ModelRef>) -> Self {
+    /// The facts of a session that chose nothing yet, under `cfg`.
+    pub fn new(cfg: Config, model: Option<ModelRef>) -> Self {
         Self {
-            agent_providers: config.providers.keys().cloned().collect(),
-            config,
+            agent_providers: cfg.providers.keys().cloned().collect(),
+            config: cfg,
             model,
             chosen: HashMap::new(),
             effort: HashMap::new(),
@@ -197,12 +197,12 @@ impl Facts {
     }
 
     /// The config the facts are read against changed (a default saved).
-    pub fn set_config(&mut self, config: Config) {
-        self.config = config;
+    pub fn set_config(&mut self, cfg: Config) {
+        self.config = cfg;
     }
 
-    /// The agent rebuilt from `config` (the Settings sheet saved a change) and
-    /// answered that it now runs on `resolved`: the facts follow, as the TUI's
+    /// The agent rebuilt from `cfg` (the Settings sheet saved a change) and
+    /// answered that it now runs on `resolved_model`: the facts follow, as the TUI's
     /// status line does when a reload succeeds (a reload that fails never gets
     /// here, so it moves nothing).
     ///
@@ -214,12 +214,12 @@ impl Facts {
     /// config has none and neither has the agent: its provider was deleted.
     pub fn reloaded(
         &mut self,
-        config: Config,
+        cfg: Config,
         renames: &[(ProviderName, ProviderName)],
-        resolved: Option<ModelRef>,
+        resolved_model: Option<ModelRef>,
     ) {
-        let sent: BTreeSet<ProviderName> = config.providers.keys().cloned().collect();
-        self.config = config;
+        let sent: BTreeSet<ProviderName> = cfg.providers.keys().cloned().collect();
+        self.config = cfg;
         let moved: Vec<&(ProviderName, ProviderName)> =
             renames.iter().filter(|(_, to)| sent.contains(to)).collect();
         for gone in self
@@ -242,9 +242,9 @@ impl Facts {
         // A provider's address or key may have changed: what its server said
         // before is no longer known.
         self.heard.clear();
-        if resolved.is_some() && resolved != self.model {
-            self.model = resolved;
-        } else if resolved.is_none() && self.config.model.is_none() {
+        if resolved_model.is_some() && resolved_model != self.model {
+            self.model = resolved_model;
+        } else if resolved_model.is_none() && self.config.model.is_none() {
             self.model = None;
         }
     }

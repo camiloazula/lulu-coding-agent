@@ -91,7 +91,7 @@ pub fn effort(facts: &Facts) -> PopoverSheet {
         .with_empty("no model yet: choose one on the Model popover")
 }
 
-/// `/model`: the models of one provider, `browsing` (the provider of the
+/// `/model`: the models of one provider, `browsing_provider` (the provider of the
 /// model in use, or the one chosen on the provider menu), as a plain list
 /// with the one in use chosen: the model the session runs, which is the
 /// configured default until one is swapped in. A provider that does not work
@@ -101,12 +101,12 @@ pub fn effort(facts: &Facts) -> PopoverSheet {
 /// its form in Settings.
 pub fn model(
     cfg: &Config,
-    current: Option<&ModelRef>,
-    browsing: Option<&ProviderName>,
+    current_model: Option<&ModelRef>,
+    browsing_provider: Option<&ProviderName>,
     lists: &[ModelList],
     remembered: Option<&ProviderProblem>,
 ) -> PopoverSheet {
-    let Some(provider) = browsing else {
+    let Some(provider) = browsing_provider else {
         return PopoverSheet::new("Model", ChoiceScope::Saved, Filtering::Words, Vec::new())
             .with_empty("no providers yet: add one in Providers");
     };
@@ -129,7 +129,7 @@ pub fn model(
             .iter()
             .map(|bare| {
                 let reference = ModelRef::new(provider.clone(), bare.clone());
-                let chosen = current == Some(&reference);
+                let chosen = current_model == Some(&reference);
                 let row = PopoverRow::choice(&model_id(&reference), bare, chosen);
                 if chosen {
                     row.describe(&agent::present::model_fact_summary(&ModelFacts::for_model(
@@ -157,14 +157,18 @@ pub fn model(
 /// Settings.
 pub fn provider(
     cfg: &Config,
-    current: Option<&ProviderName>,
+    current_provider: Option<&ProviderName>,
     problem: impl Fn(&ProviderName) -> Option<ProviderProblem>,
 ) -> PopoverSheet {
     let mut rows: Vec<PopoverRow> = cfg
         .provider_names()
         .iter()
         .map(|name| {
-            let row = PopoverRow::choice(&provider_id(name), name.as_str(), current == Some(name));
+            let row = PopoverRow::choice(
+                &provider_id(name),
+                name.as_str(),
+                current_provider == Some(name),
+            );
             match problem(name) {
                 Some(why) => row.describe(&why.summary).failing(),
                 None => row.describe(&group_title(name, cfg)),

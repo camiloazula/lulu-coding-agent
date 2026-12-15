@@ -99,23 +99,24 @@ pub enum Needs {
 
 impl Needs {
     /// Whether the config holds something that draws what is needed:
-    /// `config` is the effective one, `global` the user's (what the MCP page
+    /// `cfg` is the effective one, `global_cfg` the user's (what the MCP page
     /// lists).
-    fn held(&self, config: &Config, global: &Config, front: FrontSession) -> bool {
+    fn held(&self, cfg: &Config, global_cfg: &Config, front: FrontSession) -> bool {
         match self {
             Self::Nothing | Self::Expanded(_) => true,
-            Self::Provider { openai } => config
+            Self::Provider { openai } => cfg
                 .provider_names()
                 .iter()
-                .any(|provider| !openai || speaks_openai(config, provider)),
-            Self::Server(transport) => mcp_config::server_ids(global).iter().any(|id| {
-                transport
-                    .is_none_or(|transport| mcp_config::server_transport(global, id) == transport)
+                .any(|provider| !openai || speaks_openai(cfg, provider)),
+            Self::Server(transport) => mcp_config::server_ids(global_cfg).iter().any(|id| {
+                transport.is_none_or(|transport| {
+                    mcp_config::server_transport(global_cfg, id) == transport
+                })
             }),
-            Self::Model => front.model || config.model.is_some(),
+            Self::Model => front.model || cfg.model.is_some(),
             Self::Session => front.session,
             Self::Reasoning => {
-                let facts = Facts::new(config.clone(), config.model.clone());
+                let facts = Facts::new(cfg.clone(), cfg.model.clone());
                 !choices::reasoning(
                     &facts.effort_levels(),
                     &facts.effort(),
@@ -130,8 +131,8 @@ impl Needs {
 
 /// Whether `provider` speaks the `OpenAI` protocol, as its form says.
 #[must_use]
-pub fn speaks_openai(config: &Config, provider: &ProviderName) -> bool {
-    config.protocol_of(provider) == Some(BackendProtocol::OpenAi)
+pub fn speaks_openai(cfg: &Config, provider: &ProviderName) -> bool {
+    cfg.protocol_of(provider) == Some(BackendProtocol::OpenAi)
 }
 
 /// What the sheet knows of the session in front, for what a page draws only
@@ -219,7 +220,7 @@ fn nothing(_: &SettingValues) -> String {
 }
 
 /// The rows the config's data adds to [`statics`]: the providers, the MCP
-/// servers (`global` is what the page lists), the skills and skill folders
+/// servers (`global_cfg` is what the page lists), the skills and skill folders
 /// of the session in front (`skills`, as the page last read them), its plugins
 /// (`plugins`, the same), and, where the agent's registry is at
 /// hand, the capabilities and the Web search members with their settings. A
@@ -228,8 +229,8 @@ fn nothing(_: &SettingValues) -> String {
 #[must_use]
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 pub fn settings(
-    config: &Config,
-    global: &Config,
+    cfg: &Config,
+    global_cfg: &Config,
     registry: Option<&Registry>,
     skills: &skills::FoundSkills,
     plugins: &plugins::FoundPlugins,
@@ -237,16 +238,16 @@ pub fn settings(
     front: FrontSession,
 ) -> Vec<Setting> {
     let mut all = statics(home);
-    all.extend(provider_rows(config));
-    all.extend(server_rows(global));
+    all.extend(provider_rows(cfg));
+    all.extend(server_rows(global_cfg));
     all.extend(skill_rows(skills));
     all.extend(plugin_rows(plugins));
     if let Some(registry) = registry {
-        all.extend(capability_rows(config, registry));
-        all.extend(member_rows(config, registry, &plugins.at.folders));
+        all.extend(capability_rows(cfg, registry));
+        all.extend(member_rows(cfg, registry, &plugins.at.folders));
     }
     all.retain(|setting| match &setting.show.place {
-        SettingsTarget::Row(spot) => spot.needs.held(config, global, front),
+        SettingsTarget::Row(spot) => spot.needs.held(cfg, global_cfg, front),
         _ => true,
     });
     all
@@ -581,8 +582,8 @@ fn mcp_form_rows() -> Vec<Setting> {
 }
 
 /// Each provider, by name: its form.
-fn provider_rows(config: &Config) -> impl Iterator<Item = Setting> {
-    provider_summaries(config).into_iter().map(|provider| {
+fn provider_rows(cfg: &Config) -> impl Iterator<Item = Setting> {
+    provider_summaries(cfg).into_iter().map(|provider| {
         Setting::new(
             NavSection::Providers,
             provider.name.to_string(),
@@ -593,9 +594,9 @@ fn provider_rows(config: &Config) -> impl Iterator<Item = Setting> {
 }
 
 /// Each MCP server, by name: its form.
-fn server_rows(global: &Config) -> impl Iterator<Item = Setting> + '_ {
-    mcp_config::server_ids(global).into_iter().map(|id| {
-        let state = mcp_config::server_state(&id, None, global);
+fn server_rows(global_cfg: &Config) -> impl Iterator<Item = Setting> + '_ {
+    mcp_config::server_ids(global_cfg).into_iter().map(|id| {
+        let state = mcp_config::server_state(&id, None, global_cfg);
         Setting::new(NavSection::Mcp, id.clone(), state.describe()).at(SettingsTarget::Server(id))
     })
 }
@@ -657,9 +658,9 @@ fn plugin_rows(found: &plugins::FoundPlugins) -> Vec<Setting> {
 /// its settings (opened by landing on one), and each slot with alternatives
 /// (Web search) as its row says it. The row's id is where the page puts it,
 /// among all the nodes.
-fn capability_rows(config: &Config, registry: &Registry) -> Vec<Setting> {
+fn capability_rows(cfg: &Config, registry: &Registry) -> Vec<Setting> {
     let mut rows = Vec::new();
-    for (at, node) in build_rows(config, registry).iter().enumerate() {
+    for (at, node) in build_rows(cfg, registry).iter().enumerate() {
         let (name, description) = match node {
             Node::Group { label, .. } => (label.clone(), SLOT_DESCRIPTION.to_string()),
             Node::Capability {
@@ -712,12 +713,8 @@ fn capability_rows(config: &Config, registry: &Registry) -> Vec<Setting> {
 
 /// Each Web search member, by name, with what its row says. A plugin that claims `web_search` is
 /// one, for the session in `folders`.
-fn member_rows(
-    config: &Config,
-    registry: &Registry,
-    folders: &[std::path::PathBuf],
-) -> Vec<Setting> {
-    let (members, _) = web_search_members(config, registry, folders);
+fn member_rows(cfg: &Config, registry: &Registry, folders: &[std::path::PathBuf]) -> Vec<Setting> {
+    let (members, _) = web_search_members(cfg, registry, folders);
     members
         .into_iter()
         .enumerate()

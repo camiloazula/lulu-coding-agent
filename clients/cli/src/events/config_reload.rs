@@ -220,14 +220,14 @@ fn reload_due(
 fn rehydrate(
     loaded: &mut agent::config::LoadedConfig,
     store: &dyn agent::credentials::CredentialStore,
-    held_runtime: &agent::Config,
-    held_global: &agent::Config,
+    held_runtime_cfg: &agent::Config,
+    held_global_cfg: &agent::Config,
 ) {
     agent::credentials::hydrate_pair(&mut loaded.merged, &mut loaded.global, store);
     // The user's own document first: it carries a key only while its address is
     // the one it had (`carry_keys_from`), so what it still holds was entered for
     // the address it has now.
-    loaded.global.carry_keys_from(held_global);
+    loaded.global.carry_keys_from(held_global_cfg);
     // Then the merged view, for providers the user's own config still has (one
     // deleted from it mid-session that a project file now defines, with an
     // address of its own, must not inherit the session's key for the old one).
@@ -247,9 +247,9 @@ fn rehydrate(
         .cloned()
         .collect();
     let global = &loaded.global;
-    loaded.merged.carry_keys_where(held_runtime, |name| {
+    loaded.merged.carry_keys_where(held_runtime_cfg, |name| {
         global.has_key_source(name)
-            && ((held_runtime.key_withheld(name).is_none() && !withheld_now.contains(name))
+            && ((held_runtime_cfg.key_withheld(name).is_none() && !withheld_now.contains(name))
                 || global.resolved_keys.contains_key(name))
     });
 }

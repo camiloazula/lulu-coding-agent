@@ -951,13 +951,13 @@ impl SessionView {
         self.open_popover_on(TrayFact::Model, Some(provider), Vec::new(), window, cx);
     }
 
-    /// Open `which`'s popover, the Model popover on `browsing`'s models;
+    /// Open `which`'s popover, the Model popover on `browsing_provider`'s models;
     /// `lists` are fetches already under way (the provider menu's), else the
     /// provider and model popovers start their own.
     fn open_popover_on(
         &mut self,
         which: TrayFact,
-        browsing: Option<agent::ProviderName>,
+        browsing_provider: Option<agent::ProviderName>,
         lists: Vec<ModelList>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -977,9 +977,9 @@ impl SessionView {
             TrayFact::Model => tray_popovers::model(
                 self.facts.config(),
                 self.facts.model_ref(),
-                browsing.as_ref(),
+                browsing_provider.as_ref(),
                 &[],
-                browsing
+                browsing_provider
                     .as_ref()
                     .and_then(|provider| self.facts.provider_problem(provider))
                     .as_ref(),
@@ -998,7 +998,7 @@ impl SessionView {
             which,
             sheet,
             lists: Vec::new(),
-            browsing,
+            browsing: browsing_provider,
             focus,
             scroll: ScrollHandle::new(),
             sub: None,

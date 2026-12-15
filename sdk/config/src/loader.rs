@@ -422,8 +422,8 @@ pub fn load_config_files(global: &Path, project: Option<&Path>) -> Result<Config
 
 /// `merge` for a project overlay, for tests in other modules.
 #[cfg(test)]
-pub(crate) fn merge_for_tests(base: Config, overlay: Config) -> Config {
-    merge(base, overlay)
+pub(crate) fn merge_for_tests(base_cfg: Config, overlay_cfg: Config) -> Config {
+    merge(base_cfg, overlay_cfg)
 }
 
 /// `parse_file` for tests in other modules.
