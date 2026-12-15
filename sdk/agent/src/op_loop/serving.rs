@@ -13,7 +13,7 @@ use crate::{ContextBreakdown, SlashCommandSpec, StatusReport};
 use super::{events::AgentEvent, ops::AgentOp};
 
 use super::{
-    support::{Interrupted, Shutdown},
+    interruption::{Interrupted, Shutdown},
     Agent,
 };
 

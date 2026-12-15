@@ -15,7 +15,7 @@ use super::{
 };
 
 use super::{
-    support::{CompactionEnd, Interrupted, Shutdown, TurnTaskEnd},
+    interruption::{CompactionEnd, Interrupted, Shutdown, TurnTaskEnd},
     Agent,
 };
 

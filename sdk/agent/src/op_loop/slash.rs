@@ -18,7 +18,7 @@ use super::{events::AgentEvent, ops::AgentOp};
 use crate::commands::Builtin;
 
 use super::{
-    support::{CompactionEnd, Interrupted},
+    interruption::{CompactionEnd, Interrupted},
     Agent,
 };
 

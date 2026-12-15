@@ -104,7 +104,7 @@ fn a_rebuild_binds_the_secret_store_again() {
     })
     .expect("valid first bundle");
     let cfg = (*first.config).clone();
-    build_agent(crate::session::support::build_main_agent_options(
+    build_agent(crate::op_loop::build_main_agent_options(
         Some("openai:other-model".parse().unwrap()),
         cfg,
         Some(&first),

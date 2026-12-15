@@ -125,6 +125,7 @@ pub mod mcp_config;
 pub mod model_facts;
 pub mod model_ops;
 pub mod nudge;
+pub mod op_loop;
 pub mod panics;
 pub mod paste;
 pub mod present;
@@ -137,7 +138,6 @@ mod revert_note;
 pub mod run;
 pub mod sent;
 pub mod server_keys;
-pub mod session;
 pub mod session_folder;
 pub mod session_states;
 pub mod sessions;
@@ -205,7 +205,7 @@ pub use model::{CallDecision, Decision, DeferredCall};
 pub use held::{GuideFiles, Held};
 pub use model::{Message, ModelRef, Part, Role, Usage};
 pub use nudge::NudgeKind;
-pub use session::{Agent, AgentErrorSource, AgentEvent, AgentOp, AgentTask, ApprovalAnswer};
+pub use op_loop::{Agent, AgentErrorSource, AgentEvent, AgentOp, AgentTask, ApprovalAnswer};
 pub use session_states::SessionStates;
 
 // Re-export the core capability types for ergonomic call sites in the

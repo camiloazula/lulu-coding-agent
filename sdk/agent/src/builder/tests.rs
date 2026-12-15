@@ -15,7 +15,7 @@ use model::{
 };
 use serde_json::json;
 
-use crate::session::support::build_main_agent_options;
+use crate::op_loop::build_main_agent_options;
 use crate::{build_agent, Agent, BuildAgentError, RunEnd, RunRequest};
 
 /// Replays one scripted assistant turn per request and records the tool

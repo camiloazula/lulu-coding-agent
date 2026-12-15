@@ -59,7 +59,7 @@ The seam to understand first is **agent -> capabilities**.
   number of named providers. `InstrumentedModel` adds telemetry at resolve
   time. Decoders log every stream piece they skip.
 - `agent` - the agent, in four layers, outermost first:
-  - `session.rs` - the session layer and the type frontends talk to.
+  - `op_loop.rs` - the op loop (the session layer) and the type frontends talk to.
     `agent::Agent` takes `AgentOp`s in and emits `AgentEvent`s out: the op
     queue in front of one bundle (cancel, inline approvals, model switching,
     shutdown). Its op loop (`serve`) takes one op at a time (`next_op`) and
@@ -68,7 +68,7 @@ The seam to understand first is **agent -> capabilities**.
     op apart); an op that arrives while a turn, a compaction, a revert or a
     shell run waits is answered by `serve_busy_op`, and `Cancel`,
     `CancelDenied`, `NewSession` and `Shutdown` stop that work as an
-    `Interrupted`. Both tables are in `session/serving.rs`. It holds no
+    `Interrupted`. Both tables are in `op_loop/serving.rs`. It holds no
     session and no conversation: every op that touches a conversation names
     it by session id, and the bundle derives that session's capability
     context from the id (`AgentBundle::session_context`) and loads and saves
