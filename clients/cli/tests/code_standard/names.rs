@@ -1,6 +1,7 @@
 //! The naming rules (GUIDELINES.md, "Code standard"), read from a file's
 //! items and tokens: how many child modules a module has, whether two of
-//! them share a meaning, the names that say nothing, and the short forms.
+//! them share a meaning, the names that say nothing, the short forms, and
+//! the parameters of a type not named its word.
 //! Every item is walked with `syn`'s visitor, also in a function body; a
 //! macro's body is not read. The token rules read macro bodies too.
 
@@ -8,7 +9,10 @@ use std::collections::BTreeSet;
 
 use proc_macro2::{TokenStream, TokenTree};
 use syn::visit::{self, Visit};
-use syn::{Attribute, ImplItem, Item, Signature, TraitItem};
+use syn::{
+    Attribute, FnArg, GenericArgument, ImplItem, Item, Pat, PathArguments, Signature, TraitItem,
+    Type, TypeParamBound,
+};
 
 use super::items::is_cfg_test;
 use super::module_folder;
@@ -57,6 +61,32 @@ const SHORT_FORMS: &[&str] = &[
     "lbl", "cnt", "mgr", "svc", "sess", "conv", "perm", "perms", "num",
 ];
 
+/// The one word a parameter of each type is called, or ends in after `_`.
+/// `Metrics` and `Paint` are the app's names until phase 8's stage E
+/// renames them `TraceMetrics` and `RowPaint`.
+const PARAM_WORDS: &[(&str, &str)] = &[
+    ("SessionView", "session_view"),
+    ("Tokens", "tokens"),
+    ("Metrics", "metrics"),
+    ("Paint", "paint"),
+    ("Cursor", "cursor"),
+    ("Formatter", "formatter"),
+    ("CapabilityContext", "ctx"),
+    ("Config", "cfg"),
+    ("Capability", "capability"),
+    ("CompletionRequest", "request"),
+    ("SessionId", "session_id"),
+    ("EventOut", "event_tx"),
+    ("OpenRun", "run"),
+    ("Shell", "shell"),
+    ("AgentEvent", "event"),
+    ("ModelRef", "model"),
+    ("ProviderName", "provider"),
+    ("BackendProtocol", "protocol"),
+    ("SessionMemory", "memory"),
+    ("ConfigWriter", "writer"),
+];
+
 /// The rows the naming rules find in one file, each `(rule, key, count)`.
 /// `test_file` makes the whole file test code, which the production rules
 /// do not read.
@@ -91,6 +121,7 @@ pub(crate) fn rows(
         walk.vague + usize::from(vague_stem),
     );
     row("short-name", path.to_string(), short_names(stream.clone()));
+    row("param-name", path.to_string(), walk.misnamed_params);
     if children.len() > MAX_CHILD_MODULES {
         row("wide-module", path.to_string(), children.len());
     }
@@ -122,6 +153,9 @@ struct Walk {
     in_test: bool,
     /// Production names on the lists of names that say nothing.
     vague: usize,
+    /// Parameters of a type of [`PARAM_WORDS`] not named its word, tests
+    /// included.
+    misnamed_params: usize,
 }
 
 impl Walk {
@@ -171,6 +205,11 @@ impl<'ast> Visit<'ast> for Walk {
         if !self.in_test && vague_function(&signature.ident.to_string()) {
             self.vague += 1;
         }
+        self.misnamed_params += signature
+            .inputs
+            .iter()
+            .filter(|input| misnamed_param(input))
+            .count();
         visit::visit_signature(self, signature);
     }
 }
@@ -274,6 +313,59 @@ pub(crate) fn child_modules(items: &[Item]) -> Vec<String> {
             _ => None,
         })
         .collect()
+}
+
+/// A parameter bound to a name whose type is one of [`PARAM_WORDS`], and
+/// whose name is not the type's word and does not end in `_<word>`.
+fn misnamed_param(input: &FnArg) -> bool {
+    let FnArg::Typed(typed) = input else {
+        return false;
+    };
+    let Pat::Ident(binding) = &*typed.pat else {
+        return false;
+    };
+    let name = binding.ident.to_string();
+    tabled_word(&typed.ty).is_some_and(|word| name != word && !name.ends_with(&format!("_{word}")))
+}
+
+/// The word of [`PARAM_WORDS`] for the type `written` names, read through
+/// `&`, `&mut`, `Option`, `Arc`, `Box`, `impl` and `dyn`, by its last name.
+fn tabled_word(written: &Type) -> Option<&'static str> {
+    let bounds = |bounds: &syn::punctuated::Punctuated<TypeParamBound, syn::Token![+]>| {
+        bounds.iter().find_map(|bound| match bound {
+            TypeParamBound::Trait(bound) => word_of(bound.path.segments.last()?),
+            _ => None,
+        })
+    };
+    match written {
+        Type::Reference(reference) => tabled_word(&reference.elem),
+        Type::Paren(inner) => tabled_word(&inner.elem),
+        Type::Group(inner) => tabled_word(&inner.elem),
+        Type::ImplTrait(written) => bounds(&written.bounds),
+        Type::TraitObject(written) => bounds(&written.bounds),
+        Type::Path(path) => {
+            let last = path.path.segments.last()?;
+            if !matches!(last.ident.to_string().as_str(), "Option" | "Arc" | "Box") {
+                return word_of(last);
+            }
+            match &last.arguments {
+                PathArguments::AngleBracketed(arguments) => match arguments.args.first() {
+                    Some(GenericArgument::Type(inner)) => tabled_word(inner),
+                    _ => None,
+                },
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+/// The word of [`PARAM_WORDS`] for a type named `segment`.
+fn word_of(segment: &syn::PathSegment) -> Option<&'static str> {
+    PARAM_WORDS
+        .iter()
+        .find(|(name, _)| segment.ident == name)
+        .map(|(_, word)| *word)
 }
 
 /// The identifiers of `stream` that are one of [`SHORT_FORMS`], at every
