@@ -28,9 +28,9 @@ use config::schema::ProviderConfig;
 use config::{BackendProtocol, Config, ProviderName};
 use model::{Engine, EngineChoice};
 
-use crate::config_writer::{apply_config_change, ConfigWriter, FlushError};
 use crate::credentials::{bound_key, key_address, same_key_address, ExposeSecret, SecretString};
 use crate::present::Frontend;
+use crate::settings::config_writer::{apply_config_change, ConfigWriter, FlushError};
 use crate::text::path_text;
 
 pub mod connection_test;
@@ -665,7 +665,7 @@ pub fn set_key_variable(
     // session withholds it too.
     let withheld = Arc::make_mut(cfg).withhold_by_route(global_cfg, provider);
     match withheld
-        .then(|| crate::boot_keys::withheld_key_notice_for(cfg, global_cfg, provider))
+        .then(|| crate::bundle::boot_keys::withheld_key_notice_for(cfg, global_cfg, provider))
         .flatten()
     {
         Some(notice) => Effect::ReloadWith(notice),

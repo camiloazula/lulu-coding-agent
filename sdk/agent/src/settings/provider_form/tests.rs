@@ -6,7 +6,7 @@ use model::Engine;
 
 use super::*;
 use crate::credentials::SecretString;
-use crate::provider_ops::Settled;
+use crate::settings::provider_ops::Settled;
 
 fn name(value: &str) -> ProviderName {
     ProviderName::new(value).unwrap()
@@ -133,9 +133,9 @@ fn a_named_engine_with_no_address_is_flagged() {
 
 use std::sync::Arc;
 
-use crate::config_writer::ConfigWriter;
 use crate::credentials::{read_provider_key, MemoryStore};
-use crate::provider_ops::Next;
+use crate::settings::config_writer::ConfigWriter;
+use crate::settings::provider_ops::Next;
 
 fn docs(cfg: Config) -> (Arc<Config>, Arc<Config>) {
     (Arc::new(cfg.clone()), Arc::new(cfg))

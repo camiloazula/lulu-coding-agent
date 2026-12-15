@@ -10,7 +10,7 @@ use std::path::Path;
 use capabilities_core::sanitize_text;
 use config::{Config, ProjectFile};
 
-use crate::boot_keys::{ignored_key_notices, withheld_key_notices};
+use crate::bundle::boot_keys::{ignored_key_notices, withheld_key_notices};
 use crate::text::path_text;
 
 /// What a folder's project config made of the user's config.

@@ -6,8 +6,8 @@
 use std::sync::Arc;
 
 use super::support::{done, request_end, Held};
+use crate::conversation::sent::{RequestSent, Source};
 use crate::present;
-use crate::sent::{RequestSent, Source};
 use crate::turn::detail::Tone;
 use crate::turn::trace::{NodeKind, PageTab, PromptFacts, TraceTurn};
 use crate::AgentEvent;
@@ -540,14 +540,18 @@ fn a_schema_change_is_its_tools_section_alone() {
     let mut held = Held::new();
     let wider = {
         let mut sent = sent(SYSTEM, &TOOLS[..1], "2026-11-06", "r");
-        let tool = crate::sent::ToolText {
+        let tool = crate::conversation::sent::ToolText {
             name: "read".to_string(),
             description: "Read a UTF-8 text file".to_string(),
             parameters: serde_json::json!({"type": "object", "required": ["path"]}),
         };
-        sent.tools[0] = crate::sent::SentTool {
+        sent.tools[0] = crate::conversation::sent::SentTool {
             name: Arc::from("read"),
-            version: crate::sent::Version::of_tool(&tool.name, &tool.description, &tool.parameters),
+            version: crate::conversation::sent::Version::of_tool(
+                &tool.name,
+                &tool.description,
+                &tool.parameters,
+            ),
             tool: Some(Arc::new(tool)),
         };
         sent

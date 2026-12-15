@@ -19,9 +19,11 @@ use capabilities_core::RecoverPoisonedLock;
 use config::{BackendProtocol, Config, ProviderName};
 
 use crate::present::{Frontend, Unset, FACT_SEPARATOR};
-use crate::provider_ops::{strict_tools, Problem};
+use crate::settings::provider_ops::{strict_tools, Problem};
 
-pub mod settings;
+pub mod sampling;
+// `sampling` at the path the clients name.
+pub use sampling as settings;
 
 /// How long a picker waits for a provider's model list before reporting a
 /// timeout. Interactive budget, deliberately short: the user is looking at

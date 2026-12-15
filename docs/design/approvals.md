@@ -289,7 +289,7 @@ model:
   and stay whole: the second text is not cut at all; the first keeps both
   sentences and ` Why it needs approval:` to its colon (199 bytes), then `…`,
   and none of the findings, which are the part that is cut. The third text is 104 bytes and
-  stays whole. A test pins this (`denial::tests`), for a reason and a target
+  stays whole. A test pins this (`conversation::denial::tests`), for a reason and a target
   of 120 characters each and for a multi-byte target.
 - A reason a caller gives (`ResumeDecision::Deny { reason }`, the as-data route) and
   the reasons of the gate's own refusals (Bypass's seven rules) are not

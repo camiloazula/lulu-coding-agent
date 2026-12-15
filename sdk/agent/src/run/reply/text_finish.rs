@@ -140,9 +140,9 @@ async fn continue_after_max_tokens<D: Deps>(
         // effort would spend the same budget the same way.
         let reasoning_only = reply_text.trim().is_empty();
         run.state.request.once_ceiling = if reasoning_only {
-            crate::effort::Ceiling::Off
+            crate::bundle::effort::Ceiling::Off
         } else {
-            crate::effort::Ceiling::Unlowered
+            crate::bundle::effort::Ceiling::Unlowered
         };
         run.state.carried.continued_text.push_str(reply_text);
         tracing::info!(

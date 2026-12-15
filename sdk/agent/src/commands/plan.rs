@@ -11,7 +11,7 @@
 
 use config::{Config, ModelRef, Profile};
 
-use crate::effort::{effort_levels_for, effort_unavailable};
+use crate::bundle::effort::{effort_levels_for, effort_unavailable};
 use crate::present::{self, Setting};
 
 /// What a settings command asks for, from the words typed.

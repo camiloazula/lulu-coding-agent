@@ -6,7 +6,7 @@
 //! engine has an independent switch, else a locked row says so), and
 //! **Effort**, that provider's own levels, kept while thinking is off.
 
-use crate::effort::EffortUnavailable;
+use crate::bundle::effort::EffortUnavailable;
 
 /// The group heading of the thinking rows.
 pub const THINKING_GROUP: &str = "Thinking";

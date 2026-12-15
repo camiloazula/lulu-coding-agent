@@ -70,7 +70,7 @@ impl Drop for AfterTurnGuard {
             let ended = if std::thread::panicking() {
                 Vec::new()
             } else {
-                crate::session_states::end_run_jobs(&ctx.session.state, &ctx.run.id)
+                crate::bundle::session_states::end_run_jobs(&ctx.session.state, &ctx.run.id)
             };
             let mut event = history::HistoryEvent::new(
                 &ctx.session.id,

@@ -1,7 +1,7 @@
 //! What a provider's form says (the design spec's §9.12, Settings ›
 //! Providers): the state of each field, its words and its detail line, read
 //! from the config. The rules that change the config are
-//! [`crate::provider_ops`]'s; this is how a form looks at the result.
+//! [`crate::settings::provider_ops`]'s; this is how a form looks at the result.
 //!
 //! A frontend draws a form (the terminal's sheet, the app's window) from a
 //! [`FormView`], the provider as the config or the draft shows it, and asks
@@ -17,11 +17,11 @@ use std::sync::Arc;
 use config::{BackendProtocol, Config, ProviderName};
 use model::EngineChoice;
 
-use crate::config_writer::ConfigWriter;
 use crate::credentials::{KeyRefusal, SecretString};
 use crate::present::{Frontend, Unset};
-use crate::provider_ops::connection_test::{Request, Test};
-use crate::provider_ops::{self, Created, Effect, NameCheck, NewProvider, Settled};
+use crate::settings::config_writer::ConfigWriter;
+use crate::settings::provider_ops::connection_test::{Request, Test};
+use crate::settings::provider_ops::{self, Created, Effect, NameCheck, NewProvider, Settled};
 use crate::text::path_text;
 
 pub use fields::{
@@ -128,7 +128,7 @@ impl FormView {
                 let words = format!(
                     "{} changes the {}",
                     path_text(&withheld.file),
-                    crate::boot_keys::settings_words(&withheld.changed)
+                    crate::bundle::boot_keys::settings_words(&withheld.changed)
                 );
                 sanitize_text(&words).into_owned()
             }),

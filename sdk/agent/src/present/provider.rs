@@ -160,7 +160,7 @@ pub fn web_search_already(name: &str) -> String {
 /// What `/websearch <name>` says of a plugin that cannot serve web search
 /// (its alias was refused, or it asks before it loads), with why.
 #[must_use]
-pub fn web_search_refused(member: &crate::capability_rows::Member) -> String {
+pub fn web_search_refused(member: &crate::settings::capability_rows::Member) -> String {
     format!(
         "{} cannot serve web search: {}.",
         member.name,
@@ -171,7 +171,10 @@ pub fn web_search_refused(member: &crate::capability_rows::Member) -> String {
 /// What `/websearch <text>` says when no choice is named `text`, with the
 /// names there are.
 #[must_use]
-pub fn unknown_web_search(text: &str, members: &[crate::capability_rows::Member]) -> String {
+pub fn unknown_web_search(
+    text: &str,
+    members: &[crate::settings::capability_rows::Member],
+) -> String {
     let names: Vec<&str> = members.iter().map(|member| member.name.as_str()).collect();
     if names.is_empty() {
         format!(

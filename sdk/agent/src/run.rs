@@ -243,11 +243,11 @@ pub(super) struct RunnerCore<D> {
     /// `RunnerBuilder<CapabilityContext, _>` API.
     capability_adapter: Option<CapabilityAdapter<D>>,
     /// The reasoning-effort setting for this runner's model (see
-    /// [`crate::effort`]): each request carries the level its session holds,
+    /// [`crate::bundle::effort`]): each request carries the level its session holds,
     /// read when the request is built. `None` sends no effort.
     effort: Option<LiveSetting>,
     /// The thinking on/off setting for this runner's model (see
-    /// [`crate::effort`]), beside the effort: while a session holds `off` and
+    /// [`crate::bundle::effort`]), beside the effort: while a session holds `off` and
     /// the model's engine has an off switch, its requests say so. `None`: no
     /// switch.
     thinking: Option<LiveSetting>,

@@ -15,7 +15,7 @@ use std::sync::Arc;
 use config::Config;
 
 use super::FieldId;
-use crate::config_writer::{apply_config_change_with, ConfigWriter};
+use crate::settings::config_writer::{apply_config_change_with, ConfigWriter};
 
 /// The page's title and its note.
 pub const TITLE: &str = "Logs";

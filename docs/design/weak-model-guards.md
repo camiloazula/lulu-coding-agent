@@ -1085,7 +1085,7 @@ either and giving the result, a slow command piped through `tail` loses
 nothing, an answer held once, the news of a job whose end no `wait` gave, a
 job's end letting a read run again, the one-shot end), by
 `run/tests/exits.rs` (the one-shot end of every way a run ends) and by
-`session_states.rs` (a session's end kills its job's process group).
+`bundle/session_states.rs` (a session's end kills its job's process group).
 
 ## Lists of tools name what can be called now
 

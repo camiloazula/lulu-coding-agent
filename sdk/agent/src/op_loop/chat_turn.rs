@@ -27,8 +27,8 @@ use super::{
 /// reading is a model list a turn does not need; yes for one found by
 /// detection (or not yet found) and for one named in config, which still has
 /// its window and effort levels read in that task.
-fn waits_for(found: crate::model_facts::EngineFound) -> bool {
-    use crate::model_facts::EngineFound;
+fn waits_for(found: crate::bundle::model_facts::EngineFound) -> bool {
+    use crate::bundle::model_facts::EngineFound;
     match found {
         EngineFound::NotDetected | EngineFound::Detected(_) | EngineFound::Configured(_) => true,
         EngineFound::OfficialCloud(_) => false,
@@ -496,7 +496,7 @@ impl Agent {
         else {
             return;
         };
-        if !waits_for(crate::model_facts::ModelFacts::engine_of(
+        if !waits_for(crate::bundle::model_facts::ModelFacts::engine_of(
             model,
             &self.bundle.config,
         )) {
@@ -562,7 +562,7 @@ impl Agent {
         // nothing) is recorded under the same run id.
         let running = RunningTurn {
             session_id,
-            run_id: crate::tool_offload::new_run_id(),
+            run_id: crate::bundle::tool_offload::new_run_id(),
             input,
             span: turn_span,
         };
@@ -714,7 +714,7 @@ impl Agent {
 #[cfg(test)]
 mod tests {
     use super::waits_for;
-    use crate::model_facts::EngineFound;
+    use crate::bundle::model_facts::EngineFound;
     use model::Engine;
 
     /// A turn waits for the load's reading wherever the engine is found by

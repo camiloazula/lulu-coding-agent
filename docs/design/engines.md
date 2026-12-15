@@ -436,7 +436,7 @@ As built (`capabilities_core::budget::WindowPlan`):
   ignores the hint). Where the profile records the hint as honoured too (vLLM,
   and llama.cpp over Chat Completions: its Messages converter drops the level,
   so the budget goes alone there), the person's level goes beside the cap (`effort`,
-  `effort::request_reasoning`): the level as the backend's own
+  `bundle::effort::request_reasoning`): the level as the backend's own
   `reasoning_effort` or `output_config.effort`, the cap as the engine's
   budget, two fields on the wire. The level goes out only where lulu can back
   one (a published or declared level, "The effort levels" below), as for an
@@ -487,7 +487,7 @@ of the engine its endpoint cache holds, and a frontend reading config alone
 (`resolve_model`) settles in that cache what config already says (an engine it
 names, or the official cloud's own; an engine it named before and no longer
 does is dropped), so no number or fact differs before the background detection
-has run; a detection is kept. A test builds the model and compares (`model_facts.rs`).
+has run; a detection is kept. A test builds the model and compares (`bundle/model_facts.rs`).
 They can still differ where a model is not built from the config read (a
 refused cleartext endpoint, which sends nothing; a config change the agent
 applies when the running turn ends) and between two providers that share an
@@ -529,9 +529,9 @@ metered apart from the request's own size and the turn's total.
 to do about the model's reasoning: `Off`, `Effort(level)` (the provider's own value, verbatim)
 or `Capped { tokens, effort }` (a cap, with the level beside it where the
 engine honours both); `None` is no instruction (an auxiliary call). The run loop
-makes it from the session's effort (`effort::request_reasoning`): the `off`
+makes it from the session's effort (`bundle::effort::request_reasoning`): the `off`
 level, the retry after a reply that was only reasoning, and a turn's
-ceiling after a stop for thinking too long (`effort::Ceiling::Off`) are `Off`;
+ceiling after a stop for thinking too long (`bundle::effort::Ceiling::Off`) are `Off`;
 a ceiling of one level (`Ceiling::Level`) lowers the level the request carries. The providers write the wire from it:
 an effort level, alone or beside a cap, goes out as `reasoning_effort` (Chat
 Completions) or `output_config.effort` (Messages); `Off`, a `Capped` with no
@@ -832,7 +832,7 @@ a per-name default: `effort`, the level (the provider's own values,
 `none` among OpenAI's; **`off` is not a level** and is gone from the lists),
 and `thinking`, `on` or `off` (saved beside the effort as
 `capabilities.thinking-switch.configurations.<provider>`; `on` until saved).
-A request carries the effort only while thinking is on (`effort::request_reasoning`);
+A request carries the effort only while thinking is on (`bundle::effort::request_reasoning`);
 with thinking off, on an engine whose profile records an independent toggle
 and an off switch (`ThinkingControl::has_off_switch`), it says `Off` and the
 engine's adapter writes it. The toggle never touches the stored level,
@@ -906,7 +906,7 @@ with no `max_tokens` has no length limit, and only the repeat watch reads its
 thinking.
 
 **A cut sticks.** A stop whose recovery lowers the reasoning (`SteppedDown`,
-`ReasoningOff`) sets `NextRequest::thinking_ceiling` (`effort::Ceiling`:
+`ReasoningOff`) sets `NextRequest::thinking_ceiling` (`bundle::effort::Ceiling`:
 `Unlowered`, `Level(level)` or `Off`), and every later request of the turn is
 built under it, including re-sends and the rebuild after an in-turn compaction;
 a new turn starts unlowered, and so does the run that resumes a deferred

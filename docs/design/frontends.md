@@ -391,7 +391,7 @@ What the trace holds that the transcript alone does not:
   `agent.iteration` and `gen_ai.call`. `usage` carries the cache read and
   creation counts. Every block between the two belongs to request `n`.
 - **What a request was sent.** `RequestStart` carries it after redaction
-  (`agent::sent::RequestSent`): the system prompt, the blocks the capabilities
+  (`agent::conversation::sent::RequestSent`): the system prompt, the blocks the capabilities
   added to it and at the request's end, each by who added it, the tools, the
   reasoning, max tokens and tool choice. Each piece is known by a version (128
   bits of its SHA-256) and carries its text only when the session's last

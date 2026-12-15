@@ -8,7 +8,7 @@
 //! order, a slot with alternatives as one node where its first member is.
 //! The three changes a page makes ([`toggle_capability`], [`toggle_slot`],
 //! [`set_setting`]) go through
-//! [`apply_config_change`](crate::config_writer::apply_config_change), and
+//! [`apply_config_change`](crate::settings::config_writer::apply_config_change), and
 //! the frontend reloads the agent after one that reports a change.
 
 use std::sync::Arc;
@@ -22,7 +22,7 @@ use capabilities_core::{
 };
 use config::Config;
 
-use crate::config_writer::{apply_config_change, ConfigWriter};
+use crate::settings::config_writer::{apply_config_change, ConfigWriter};
 
 /// One capability as the page shows it.
 #[derive(Debug, Clone)]
@@ -228,7 +228,7 @@ pub struct Member {
     pub has_settings: bool,
     /// The keys the server of the plugin's `web_search` alias is owed from the
     /// credential store, when it declares any: `ctrl+e` opens their rows
-    /// (`crate::server_keys`).
+    /// (`crate::bundle::server_keys`).
     pub keys: Option<capabilities_core::ServerSecrets>,
     /// Where the plugin's claim on `web_search` stands.
     pub claim: ClaimState,

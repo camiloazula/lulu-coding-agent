@@ -63,7 +63,7 @@ fn effort_availability(
         protocol,
         &providers::resolver::resolved_base_url(&model.provider, cfg),
         &model.id,
-        crate::model_facts::ModelFacts::engine_of(model, cfg).engine(),
+        crate::bundle::model_facts::ModelFacts::engine_of(model, cfg).engine(),
         &cfg.provider_effort_levels(&model.provider),
     ))
 }
@@ -383,7 +383,7 @@ fn reasoning_state(
     let Some(model) = model else {
         return (None, Some(crate::present::Unset::NotSet.render()));
     };
-    let thinking = crate::model_facts::ModelFacts::has_thinking_switch(model, cfg)
+    let thinking = crate::bundle::model_facts::ModelFacts::has_thinking_switch(model, cfg)
         .then(|| {
             chosen_thinking.map(str::to_string).or_else(|| {
                 thinking_setting(cfg, &model.provider).map(|setting| setting.default.to_string())

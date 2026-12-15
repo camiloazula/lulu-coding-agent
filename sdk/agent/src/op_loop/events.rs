@@ -134,13 +134,13 @@ pub enum AgentEvent {
     /// what the request was sent, after redaction: its system prompt, the
     /// blocks added to it, its tools and the context at its end, each by its
     /// version, with the text only when the session's last request was not
-    /// sent that version ([`crate::sent`]). A frontend that draws no trace
+    /// sent that version ([`crate::conversation::sent`]). A frontend that draws no trace
     /// ignores it; the reducer keeps what it carries
     /// ([`crate::turn::trace`]).
     RequestStart {
         n: u32,
         model: String,
-        sent: std::sync::Arc<crate::sent::RequestSent>,
+        sent: std::sync::Arc<crate::conversation::sent::RequestSent>,
     },
     /// Request `n` is over: its stream ended, and `ending` says how (it
     /// answered, it failed, or the run stopped it). `usage` is that
@@ -212,7 +212,7 @@ pub enum AgentEvent {
         summary: Option<capabilities_core::SummaryCall>,
     },
     /// The run spoke to the model on its own to make it go on, after the
-    /// request before it: a guard's nudge ([`crate::nudge`]). `text` is the
+    /// request before it: a guard's nudge ([`crate::conversation::nudge`]). `text` is the
     /// note's body (redacted) before the run wraps it for the model: the
     /// words without the `<lulu_notice>` label, and without the neutralising
     /// of a marker tag the body quotes ([`capabilities_core::defang`]), so a

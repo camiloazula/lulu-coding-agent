@@ -221,7 +221,9 @@ pub(super) fn request_start(n: u32) -> AgentEvent {
     AgentEvent::RequestStart {
         n,
         model: "nemotron".to_string(),
-        sent: std::sync::Arc::new(crate::sent::RequestSent::of_system("You are lulu.")),
+        sent: std::sync::Arc::new(crate::conversation::sent::RequestSent::of_system(
+            "You are lulu.",
+        )),
     }
 }
 

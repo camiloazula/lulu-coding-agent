@@ -182,7 +182,7 @@ pub enum ServerFormKind {
 
 /// The keys the servers in `cfg` declare (the `secrets` list of a stdio
 /// server), which the credential store keeps: the key rows under Settings ›
-/// Integrations › MCP servers ([`crate::server_keys`]). A server with none
+/// Integrations › MCP servers ([`crate::bundle::server_keys`]). A server with none
 /// that can be used is left out.
 #[must_use]
 pub fn server_secrets(cfg: &Config) -> Vec<capabilities_core::ServerSecrets> {

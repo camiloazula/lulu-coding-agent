@@ -46,7 +46,7 @@ pub(super) async fn finalize_tool_result<D: Deps>(
         }
         let after = match &freshness_basis {
             capabilities_core::spill::FreshnessBasis::Dependencies { .. } => {
-                crate::tool_offload::capture_tool_basis_in(
+                crate::bundle::tool_offload::capture_tool_basis_in(
                     &context.session.workspace_dirs,
                     name,
                     args,
@@ -117,8 +117,8 @@ pub(super) async fn finalize_tool_result<D: Deps>(
         let layout = context
             .as_ref()
             .and_then(capabilities_core::CapabilityContext::session_layout);
-        crate::tool_offload::offload_if_large_in(
-            crate::tool_offload::ToolOffloadRequest {
+        crate::bundle::tool_offload::offload_if_large_in(
+            crate::bundle::tool_offload::ToolOffloadRequest {
                 workspace_dirs: &workspace_dirs,
                 call_id,
                 tool: name,

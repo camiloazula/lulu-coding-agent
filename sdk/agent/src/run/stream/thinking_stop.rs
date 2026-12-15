@@ -4,7 +4,7 @@
 
 use std::ops::ControlFlow;
 
-use crate::effort::Ceiling;
+use crate::bundle::effort::Ceiling;
 
 use super::StreamStop;
 use crate::run::close::{Ending, LoopNext};

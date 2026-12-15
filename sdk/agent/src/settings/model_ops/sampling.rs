@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use config::{Config, ModelRef, ModelSettings};
 
-use crate::config_writer::{apply_config_change, ConfigWriter};
+use crate::settings::config_writer::{apply_config_change, ConfigWriter};
 
 /// One sampling setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -270,12 +270,16 @@ pub fn save(
 /// ([`crate::present::limit_hint`]) and which is the value in force when it
 /// is blank.
 #[must_use]
-pub fn automatic(model: &ModelRef, cfg: &Config, field: Field) -> crate::model_facts::ModelFacts {
+pub fn automatic(
+    model: &ModelRef,
+    cfg: &Config,
+    field: Field,
+) -> crate::bundle::model_facts::ModelFacts {
     let mut blank = cfg.clone();
     let mut settings = blank.model_settings(model);
     field.commit(&mut settings, "");
     blank.set_model_settings(model, settings);
-    crate::model_facts::ModelFacts::for_model(model, &blank)
+    crate::bundle::model_facts::ModelFacts::for_model(model, &blank)
 }
 
 /// Set a float slot from text: empty clears, a finite parse sets, otherwise

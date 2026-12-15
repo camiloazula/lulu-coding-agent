@@ -13,7 +13,7 @@ use serde_json::Value;
 use super::record::{AsideLog, ChangeLog, TraceLog};
 use super::saved::{spill_of, RecordWriter};
 use super::Unplaced;
-use crate::sent::Version;
+use crate::conversation::sent::Version;
 use crate::turn::{Block, Failure, Progress, ToolStatus, Transcript};
 use crate::{present, TurnIncomplete};
 

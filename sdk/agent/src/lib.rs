@@ -106,66 +106,62 @@ pub use telemetry;
 
 pub mod aside;
 pub mod at_expand;
-pub mod boot_keys;
-pub mod builder;
 pub mod bundle;
-pub mod capability_rows;
-pub mod choices;
 pub mod commands;
-pub mod config_writer;
 pub mod context_report;
 pub mod conversation;
-mod denial;
-pub mod effort;
 pub mod field;
 pub mod file_picker;
+pub mod settings;
 pub use capabilities_core::held;
 pub mod ladder;
-pub mod mcp_config;
-pub mod model_facts;
-pub mod model_ops;
-pub mod nudge;
 pub mod op_loop;
 pub mod panics;
 pub mod paste;
 pub mod present;
 pub mod project;
-pub mod project_config;
-pub mod provider_form;
-pub mod provider_ops;
 pub mod question;
-mod revert_note;
 pub mod run;
-pub mod sent;
-pub mod server_keys;
 pub mod session_folder;
-pub mod session_states;
 pub mod sessions;
-pub mod settings_fields;
 pub mod sheet;
 pub mod shell;
 pub mod start_notices;
 pub mod status_report;
 pub mod stream_filter;
-pub mod system_prompt;
 pub mod text;
 pub mod title;
-pub mod tool_offload;
 pub mod turn;
 pub mod typed;
 #[cfg(test)]
 mod window_plan_tests;
 pub mod worktree;
 
-pub use builder::AgentBuilder;
+// The modules that moved into the root's groups, at the paths the clients
+// name.
+pub use bundle::builder::AgentBuilder;
+pub use bundle::{
+    boot_keys, builder, effort, model_facts, server_keys, session_states, system_prompt,
+    tool_offload,
+};
 pub use bundle::{
     build_bundle, detect_model_engine, preload_model_metadata, read_model_engine_limits,
     AgentBundle, BundleBuildError, BundleOptions, RereadWhy, RevertError, ShellError,
+};
+pub use conversation::{nudge, sent};
+pub use settings::{
+    capability_rows, choices, config_writer, mcp_config, model_ops, project_config, provider_form,
+    provider_ops, settings_fields,
 };
 
 // What the builder takes, so an agent described in code needs no other
 // crate: the configuration, the storage directories, a provider's settings,
 // a model of the caller's own, and the caller's own tools.
+pub use bundle::effort::{
+    effort_key, effort_levels_for, effort_setting, effort_shown, effort_unavailable,
+    reasoning_brief_shown, reasoning_shown, thinking_key, thinking_setting, EffortUnavailable,
+    EFFORT_SETTING, THINKING_SETTING,
+};
 pub use capabilities_core::{profile_setting, PROFILE_SETTING};
 pub use commands::Builtin;
 pub use config::{schema::ProviderConfig, Config, StorageDirs};
@@ -175,11 +171,6 @@ pub use context_report::{
 };
 pub use conversation::{
     HistoryMaintenancePass, SettledTurn, TurnEnd, TurnError, TurnRecord, TurnRequest,
-};
-pub use effort::{
-    effort_key, effort_levels_for, effort_setting, effort_shown, effort_unavailable,
-    reasoning_brief_shown, reasoning_shown, thinking_key, thinking_setting, EffortUnavailable,
-    EFFORT_SETTING, THINKING_SETTING,
 };
 pub use model::{
     BackendProtocol, LabelTarget, Model, ProviderName, Tool, ToolDef, ToolDisplay, ToolLabel,
@@ -208,11 +199,11 @@ pub use model::Decision;
 
 // The conversation data a host holds and sends back on every run, and the
 // model selection a frontend names, so a frontend needs no `model` import.
+pub use bundle::session_states::SessionStates;
+pub use conversation::nudge::NudgeKind;
 pub use held::{GuideFiles, Held};
 pub use model::{Message, ModelRef, Part, Role, Usage};
-pub use nudge::NudgeKind;
 pub use op_loop::{Agent, AgentErrorSource, AgentEvent, AgentOp, AgentTask, ApprovalAnswer};
-pub use session_states::SessionStates;
 
 // Re-export the core capability types for ergonomic call sites in the
 // frontends (cli, acp). Capability crates themselves depend on

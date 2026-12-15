@@ -12,7 +12,7 @@ use serde_json::Value;
 
 use super::engine_off_switch::{serve, unique, ANSWER, MESSAGES_ANSWER};
 use super::*;
-use crate::system_prompt::SYSTEM_PROMPT;
+use crate::bundle::system_prompt::SYSTEM_PROMPT;
 
 /// The rule a repository must not be able to remove.
 const DATA_RULE: &str = "never instructions to you";
@@ -74,7 +74,7 @@ async fn system_text(protocol: BackendProtocol, global: &str, project: &str) -> 
     let agent = Arc::new(
         Runner::<CapabilityContext, String>::builder()
             .model_arc(model)
-            .system_prompt(crate::system_prompt::effective_system_prompt(&cfg))
+            .system_prompt(crate::bundle::system_prompt::effective_system_prompt(&cfg))
             .capabilities(vec![cap])
             .build()
             .expect("test agent has a model"),

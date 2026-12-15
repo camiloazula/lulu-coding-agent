@@ -67,8 +67,8 @@ impl LimitsReading {
         // frontend offers. It is reported on every reading while it holds, a
         // gauge refresh a frontend that already knows the engine ignores.
         let detected = matches!(
-            crate::model_facts::ModelFacts::engine_of(&self.model, &self.cfg),
-            crate::model_facts::EngineFound::Detected(engine) if engine != model::Engine::Generic
+            crate::bundle::model_facts::ModelFacts::engine_of(&self.model, &self.cfg),
+            crate::bundle::model_facts::EngineFound::Detected(engine) if engine != model::Engine::Generic
         );
         if learned || detected {
             self.report().await;

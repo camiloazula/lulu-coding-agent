@@ -493,7 +493,7 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   `/context` reads), asked when the page is drawn and again whenever the count
   moves, a save rebuilt the agent or a compaction ended. **Limits for this
   model** are three boxes saved as each is left, through the terminal's call
-  (`agent::model_ops::settings::save`, then the agent is rebuilt as a default
+  (`agent::settings::model_ops::sampling::save`, then the agent is rebuilt as a default
   is): **Context window**, **Reply room** (`max_tokens`) and **Thinking
   budget** (`reasoning_budget`), the names the terminal's Model settings use
   too (`Field::label`; the plan's rows beside them say `Reply room` and
@@ -505,14 +505,14 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   placeholder is `automatic · 262,144` and the hint under it says what
   automatic gives (`Blank is automatic: 262,144 tokens, reported by the
   engine.`), read from the model's facts with that one field blank and the
-  others as configured (`model_ops::settings::automatic`), so a blank box's
+  others as configured (`settings::model_ops::sampling::automatic`), so a blank box's
   hint is what is in force. A project's config cannot set these three (the
   loader keeps them to the user's own file, `project_providers`), so nothing
   overrides a blank box. A save changes that one field of the user's own file
   and nothing else, so what a project's config sets is never copied into it;
   for a setting a project may set (the terminal's Model settings: temperature,
   top p and the like) the verdict on an override is read from the session
-  folder's project file (`model_ops::settings::project_settings`), not
+  folder's project file (`settings::model_ops::sampling::project_settings`), not
   compared between merged configs: where it sets the field to something other
   than what was typed (or the box was cleared) the session keeps the project's
   value, and the save says so (`setting_overridden`: `… saved in your config,
@@ -587,7 +587,7 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   an editor's `/security` report show) in five groups. **Sandbox**: io's
   sandbox settings as switches and text rows (`sandbox`, `sandbox_network`,
   `sandbox_secrets`, `sandbox_processes`, `sandbox_writable`), saved as the
-  Capabilities page saves them (`capability_rows::set_setting`), under a note
+  Capabilities page saves them (`settings::capability_rows::set_setting`), under a note
   that says whether the sandbox is in force here and by what. When it is on but
   refuses every command (the app run from a binary inside its own workspace,
   such as `target/debug/lulu-app`), the note says so in a few words and a first
@@ -634,15 +634,15 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   setting refuses (not a whole number, `0`, above its cap) is a refusal like the
   providers': the box shows the saved value again and the status line says why
   in `err`, in the SDK's words (the label, then why: `… must be between 1 and 20.`,
-  `agent::capability_rows::set_setting`); an empty box is not a refusal
+  `agent::settings::capability_rows::set_setting`); an empty box is not a refusal
   but a clear, back to the setting's default. **Web search**
   chooses the one web search uses among the plugins that declare a
   `web_search` alias (each with where its claim stands, from
-  `agent::capability_rows::web_search_members`, as the TUI lists them; choosing
+  `agent::settings::capability_rows::web_search_members`, as the TUI lists them; choosing
   a plugin turns the other claimants off), says `Lulu has no web search of
   its own.` and the `lulu plugin add` line when no plugin does (or, while the
   config switches web search off here, that it does:
-  `agent::capability_rows::web_search_notice`), and holds the keys of a
+  `agent::settings::capability_rows::web_search_notice`), and holds the keys of a
   plugin's server under its row (masked, never read back). **MCP servers** is a
   list (transport, trust and how each is doing; a server that failed has its
   name in `err` and the faulty glyph (§5) after it in place of the word

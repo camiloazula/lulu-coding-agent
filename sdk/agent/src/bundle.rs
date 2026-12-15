@@ -1,6 +1,10 @@
+//! The agent bundle a frontend holds, and what building it takes: the builder,
+//! the system prompt, what is known of the model and its effort, provider and
+//! MCP server keys, tool-output offloading and per-session capability state.
+
 use crate::{
+    bundle::session_states::SessionStates,
     run::{CapabilitySet, Runner},
-    session_states::SessionStates,
     status_report::StatusReport,
 };
 use capabilities_core::plugin_wire::SessionSource;
@@ -15,8 +19,16 @@ use model::Tool;
 use model::{Model, ModelRef};
 use std::sync::Arc;
 
+pub mod boot_keys;
 mod build;
+pub mod builder;
+pub mod effort;
 mod errors;
+pub mod model_facts;
+pub mod server_keys;
+pub mod session_states;
+pub mod system_prompt;
+pub mod tool_offload;
 
 #[expect(deprecated, reason = "the old names stay exported for one release")]
 pub use build::{build_agent, BuildAgentError, BuildAgentOptions};
@@ -186,7 +198,7 @@ impl AgentBundle {
         working_set.revert(&ctx, path).await?;
         // The model is told with its next request: its next edit must not
         // build on content that is gone.
-        crate::revert_note::note(&ctx.session.state, &plan.path, plan.remove);
+        crate::conversation::revert_note::note(&ctx.session.state, &plan.path, plan.remove);
         Ok(())
     }
 
@@ -321,7 +333,7 @@ impl AgentBundle {
 
     /// Every live setting: the SDK's own first (the reasoning `effort` and the
     /// `thinking` switch, when the model has a provider, see
-    /// [`crate::effort`]; then the convention
+    /// [`crate::bundle::effort`]; then the convention
     /// `profile`, see [`capabilities_core::profile_setting`]), then what the
     /// loaded capabilities declare (see [`CapabilitySet::live_settings`]). The
     /// first declaration of a name owns it, so no capability can take the

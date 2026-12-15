@@ -40,7 +40,7 @@ use tokio::sync::oneshot;
 use super::events::AgentEvent;
 use super::ops::ApprovalAnswer;
 use super::turn_task::{QuestionQueue, WaitingQuestions};
-use crate::denial;
+use crate::conversation::denial;
 
 pub(super) type ApprovalSenders = Arc<Mutex<HashMap<u64, oneshot::Sender<ApprovalAnswer>>>>;
 

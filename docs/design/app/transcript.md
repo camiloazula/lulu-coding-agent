@@ -316,7 +316,7 @@ Part of [the app design](../app.md).
   under a search field, and the row in use is ticked in `accent`.
   A provider that does not work is marked in `err` with the alert icon,
   from SDK state the TUI and ACP can read too
-  (`agent::model_ops::provider_problem`, `ModelListState::problem`). The
+  (`agent::settings::model_ops::provider_problem`, `ModelListState::problem`). The
   reasoning fact is one or two words behind a brain
   (`agent::reasoning_brief_shown`, `present::effort_title`: `xhigh` is
   `Extra`), and its menu names its levels by their titles and leaves out a

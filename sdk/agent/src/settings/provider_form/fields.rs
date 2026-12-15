@@ -7,7 +7,7 @@ use model::{Engine, EngineChoice};
 use super::{FormView, AUTO, ENGINE_DETAIL};
 use crate::credentials::{provider_account, KeyRefusal};
 use crate::present::Unset;
-use crate::provider_ops;
+use crate::settings::provider_ops;
 
 /// What the API key field holds.
 #[derive(Debug, Clone, PartialEq, Eq)]

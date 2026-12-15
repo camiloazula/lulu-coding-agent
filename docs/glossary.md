@@ -134,7 +134,7 @@ in-process secret store, `MemoryStore` (`sdk/credential-store/src/lib.rs`).
 `capability_permission::Mode` (`capabilities/permission/src/modes.rs`).
 Also used for: how lulu runs, TUI, one-shot or ACP (`docs/configuration.md`
 "Command line"); whether a provider form adds or edits, `Mode`
-(`sdk/agent/src/provider_form.rs`); how a hook's command runs, `HookMode`
+(`sdk/agent/src/settings/provider_form.rs`); how a hook's command runs, `HookMode`
 (`capabilities/plugins/src/hooks.rs`).
 
 **model**: the language model a session talks to: `model::Model`
@@ -153,8 +153,8 @@ the third-party notices files (`THIRD-PARTY-NOTICES-lulu.md`).
 (`sdk/agent/src/op_loop/ops.rs`).
 Also used for: the `ops` modules that manage skills and plugins and answer with
 a `Step` (`capabilities/skills/src/ops.rs`); `model_ops`
-(`sdk/agent/src/model_ops.rs`) and `provider_ops`
-(`sdk/agent/src/provider_ops.rs`).
+(`sdk/agent/src/settings/model_ops.rs`) and `provider_ops`
+(`sdk/agent/src/settings/provider_ops.rs`).
 
 **op loop**: the agent's loop that takes one op at a time and serves it,
 `Agent::serve` and `next_op` (`sdk/agent/src/op_loop.rs`) and `serve_op`

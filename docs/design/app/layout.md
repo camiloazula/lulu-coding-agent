@@ -864,7 +864,7 @@ by default.
   card (§9.19). A provider
   that does not work is drawn in `err` with the alert icon (`Glyph::Faulty`,
   a circled `!`) after its name, its tooltip the reason: what the config
-  alone says (`agent::model_ops::provider_problem`: no protocol, or the
+  alone says (`agent::settings::model_ops::provider_problem`: no protocol, or the
   official cloud with no key to send, a key not used among the reasons), or
   what its model list said the last time one was read
   (`ModelListState::problem`: the server did not answer, refused the key).
