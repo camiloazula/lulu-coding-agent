@@ -1,6 +1,7 @@
 //! One planted case per clause of each naming rule: each checker finds it,
 //! and passes over a near miss.
 
+use super::modules::comments;
 use super::planted::{found, one};
 
 /// `count` lines `mod m<i>;`, from `m0`.
@@ -125,4 +126,47 @@ fn finds_a_call_with_two_bare_bools() {
                 match pair { (true, false) => (false, true), _ => return (true, true) }; \
                 set(Archive::Yes, Keep::No); }\n";
     assert!(found("bool-literals", &[("p/src/a.rs", near)]).is_empty());
+}
+
+#[test]
+fn finds_ticket_numbers_fix_tags_and_rule_numbers_in_comments() {
+    // Built, so that this file carries no number of its own.
+    let hash = '#';
+    let source =
+        format!("/// Fixes {hash}388.\nfn f() {{}} // see {hash}12, {hash}1234\n/* {hash}77 */\n");
+    assert_eq!(
+        found("ticket-number", &[("p/src/tests.rs", &source)]),
+        one("p/src/tests.rs", 4)
+    );
+    // In a string, one digit or five, and a colour are not counted.
+    let near = format!(
+        "// {hash}1 {hash}12345 {hash}1e1e1e {hash}[derive]\nconst S: &str = \"{hash}388\";\n"
+    );
+    assert!(found("ticket-number", &[("p/src/a.rs", &near)]).is_empty());
+    let fix = format!("// guards the hang ({}ix A)\nfn f() {{}}\n", 'F');
+    assert_eq!(
+        found("audit-tag", &[("p/src/a.rs", &fix)]),
+        one("p/src/a.rs", 1)
+    );
+    let not_fix = "// (Fix) (Fix a) (Fixed A)\n";
+    assert!(found("audit-tag", &[("p/src/a.rs", not_fix)]).is_empty());
+    let rule = format!("// {}11 bounces, as {}6 does.\nfn f() {{}}\n", 'R', 'R');
+    assert_eq!(
+        found("rule-number", &[("p/src/a.rs", &rule)]),
+        one("p/src/a.rs", 2)
+    );
+    let not_rule = "// R2D2, HR12, R123, R6a\nconst S: &str = \"R11\";\n";
+    assert!(found("rule-number", &[("p/src/a.rs", not_rule)]).is_empty());
+}
+
+#[test]
+fn a_comment_the_scan_cannot_close_fails_it() {
+    assert_eq!(
+        comments("fn f() {} // one\n/* two */ const S: &str = \"// no\";\n"),
+        Ok(vec!["// one".to_string(), "/* two */".to_string()])
+    );
+    assert_eq!(
+        comments("fn f() {}\n/* open"),
+        Err("line 2: a comment or a string left open".to_string())
+    );
 }
