@@ -299,7 +299,7 @@ pub fn find<'a>(found: &'a [Found], name: &str) -> Option<&'a Found> {
     found
         .iter()
         .filter(|entry| entry.name == name)
-        .find(|entry| !matches!(entry.outcome, Discovered::Shadowed))
+        .find(|entry| !matches!(entry.discovered, Discovered::Shadowed))
         .or_else(|| found.iter().find(|entry| entry.name == name))
 }
 
@@ -393,7 +393,7 @@ fn reload(place: &Place<'_>) -> Saved {
 pub(crate) fn trust(name: &str, trust: bool, place: &Place<'_>) -> Result<Saved, String> {
     let found = place.found();
     let entry = find(&found, name).ok_or_else(|| unknown(name))?;
-    match &entry.outcome {
+    match &entry.discovered {
         Discovered::Shadowed => return Err(shadowed(name)),
         Discovered::Rejected(rejection) => {
             return Err(format!(
@@ -467,7 +467,7 @@ pub(crate) fn switch(name: &str, on: bool, place: &Place<'_>) -> Result<Saved, S
 ///
 /// A shadowed plugin does nothing, and a rejected one has nothing to switch.
 pub fn switch_found(entry: &Found, on: bool) -> Result<Change, String> {
-    match &entry.outcome {
+    match &entry.discovered {
         Discovered::Shadowed => Err(shadowed(&entry.name)),
         Discovered::Rejected(rejection) => Err(format!(
             "{} was rejected ({}); there is nothing to switch.",

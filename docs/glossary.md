@@ -148,7 +148,8 @@ Also used for: the third-party notices files (`THIRD-PARTY-NOTICES-lulu.md`).
 **op**: an operation a frontend sends the agent: `AgentOp`
 (`sdk/agent/src/op_loop/ops.rs`).
 Also used for: the `ops` modules that manage skills and plugins and answer with
-a `SkillFormNext` (`capabilities/skills/src/ops.rs`); `model_ops`
+a `SkillFormNext` (`capabilities/skills/src/ops.rs`) or a `PluginFormNext`
+(`capabilities/plugins/src/ops.rs`); `model_ops`
 (`sdk/agent/src/settings/model_ops.rs`) and `provider_ops`
 (`sdk/agent/src/settings/provider_ops.rs`).
 

@@ -41,7 +41,7 @@ pub(super) fn choice_for(prompt: &Prompt, key: &str) -> Option<ApprovalChoice> {
 }
 
 /// The permission mode, as a question words its reason.
-fn gate(mode: Mode) -> PermissionMode {
+fn permission_mode(mode: Mode) -> PermissionMode {
     match mode {
         Mode::Manual => PermissionMode::Manual,
         Mode::Auto => PermissionMode::Auto,
@@ -90,7 +90,7 @@ pub(super) fn card(
 ) -> AnyElement {
     let tokens = *tokens;
     let title = prompt.title();
-    let reason = prompt.reason(gate(mode));
+    let reason = prompt.reason(permission_mode(mode));
     v_flex()
         .id("question")
         .test_support()

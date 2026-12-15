@@ -247,9 +247,9 @@ down, which is the proof it moved rather than changed.
 - **Words** (`agent::present`, `agent::text`): every sentence, title, footer and
   notice a client says. Where an action has a name of its own in each
   frontend (a key in the terminal, a link beside the words in the app), the
-  sentence is written once and `present::Frontend` says the action or the
+  sentence is written once and `present::ActionWords` says the action or the
   place: the model list and the key lines (`KeyNotUsed::line`,
-  `Frontend::no_api_key`) take the frontend that asks, the TUI's `ctrl+e` and
+  `ActionWords::no_api_key`) take the frontend that asks, the TUI's `ctrl+e` and
   the app's nothing but `Update lulu first.`, since its `fix in Providers` row
   is the action; `model_place` names the TUI's tab or
   the app's popover and Settings section, and the delete-provider note takes it. A slash command that does the same in both
@@ -310,7 +310,7 @@ One reader opens a saved transcript for every frontend: `agent::turn::saved_turn
 reads its messages into turns (`saved::turns`), and takes a user message apart
 (`saved::said`) into the words typed, the images that went with them and the
 `!cmd` runs saved into it (`commands::shell::SavedRun`, read back from the text part each
-was sent as, `Run::for_model`). A saved run is no part of what you said: live,
+was sent as, `ShellRun::for_model`). A saved run is no part of what you said: live,
 the app prints its step after the turn before it and above the message, and ACP
 sends it as a call of its own, so a replay shows each the same way
 (`SavedRun::block` is the step). The runs are numbered over the transcript, so

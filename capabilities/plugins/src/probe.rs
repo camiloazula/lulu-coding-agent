@@ -139,7 +139,7 @@ pub fn schema_report(found: &Found) -> Report {
         name: found.name.clone(),
         ..Report::default()
     };
-    match &found.outcome {
+    match &found.discovered {
         Discovered::Rejected(rejection) => report.rejected = Some(rejection.reason.clone()),
         Discovered::Shadowed => {
             report.rejected =
@@ -174,7 +174,7 @@ pub async fn check(
     sandbox: Option<&capabilities_core::sandbox::Settings>,
 ) -> Report {
     let mut report = schema_report(found);
-    let Discovered::Loaded(plugin) = &found.outcome else {
+    let Discovered::Loaded(plugin) = &found.discovered else {
         return report;
     };
     if !run_hooks {

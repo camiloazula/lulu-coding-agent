@@ -266,7 +266,7 @@ pub async fn add(
     let Some(candidate) = discover(&stage_roots).into_iter().next() else {
         return Err(format!("{folder} holds no plugin"));
     };
-    let incoming_version = match &candidate.outcome {
+    let incoming_version = match &candidate.discovered {
         Discovered::Loaded(plugin) => plugin.manifest.version.clone(),
         Discovered::Rejected(rejection) => {
             return Err(format!(
@@ -332,7 +332,7 @@ pub async fn add(
     };
     let run_hooks = scope == Scope::Global;
     let check = probe::check(&found, roots, run_hooks, secret_env, sandbox).await;
-    let Discovered::Loaded(plugin) = &found.outcome else {
+    let Discovered::Loaded(plugin) = &found.discovered else {
         return Err(format!("{name} was installed but cannot be loaded"));
     };
     Ok(AddReport {

@@ -1100,13 +1100,13 @@ step names it, in three places that each take it from one source:
   job, and for a run with no capabilities. With no job the label is the static
   `Wait for the background job`.
 - **The output while it waits.** `wait` attaches a line reporter to the job's
-  run (`Run::attach`, the reporter `bash` uses) for the time it blocks, from the
+  run (`ShellProcess::attach`, the reporter `bash` uses) for the time it blocks, from the
   end of what the model has been shown (`JobBoard::unseen_cursor`, which does
   not move it), so the step streams the job's lines as `bash` did and a line the
   model was given before is not shown again across two waits. The stream is
   display only: the result clamps a large output to a head and a tail, and a
   line it cuts may have been shown as it came. The reporter is let go when the call returns or is cancelled
-  (`Run::detach`); the run then keeps writing to its own record. `stop` has
+  (`ShellProcess::detach`); the run then keeps writing to its own record. `stop` has
   nothing to stream: the job ends in the call.
 - **The link.** `data.of_job` of a result, and `data.job` of the `bash` result
   that started the job, tie a `wait` or a `stop` to its `bash` step

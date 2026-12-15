@@ -52,7 +52,7 @@ pub fn trust_key(scope: Scope, dir: &Path, name: &str) -> Option<String> {
 )]
 pub fn hash_pinned(found: &mut [Found], pins: &HashMap<String, String>) {
     for entry in found {
-        let Discovered::Loaded(plugin) = &mut entry.outcome else {
+        let Discovered::Loaded(plugin) = &mut entry.discovered else {
             continue;
         };
         let pinned = trust_key(plugin.scope, &plugin.dir, &plugin.name)

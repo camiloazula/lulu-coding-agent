@@ -611,7 +611,7 @@ fn row(
         other_clients: 0,
         notes: Vec::new(),
     };
-    match &found.outcome {
+    match &found.discovered {
         Discovered::Rejected(rejection) => entry.description.clone_from(&rejection.reason),
         Discovered::Shadowed => {}
         Discovered::Loaded(plugin) => {

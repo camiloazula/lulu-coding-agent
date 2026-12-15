@@ -469,7 +469,7 @@ impl PluginsCapability {
                 a.plugin.dir == entry.dir && a.watch.as_ref().is_some_and(|w| w.dropped())
             });
             if dropped {
-                if let crate::plugin::Discovered::Loaded(plugin) = &mut entry.outcome {
+                if let crate::plugin::Discovered::Loaded(plugin) = &mut entry.discovered {
                     plugin.content_hash = None;
                 }
             }

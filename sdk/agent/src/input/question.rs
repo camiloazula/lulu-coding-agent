@@ -258,7 +258,7 @@ impl Prompt {
 
     /// Why Lulu asks: the mode that asks. `None` when no mode does (bypass).
     #[must_use]
-    pub fn reason(&self, gate: PermissionMode) -> Option<String> {
+    pub fn reason(&self, mode: PermissionMode) -> Option<String> {
         if self.is_skill() {
             return Some("project skills ask before they run".to_string());
         }
@@ -267,7 +267,7 @@ impl Prompt {
             Some(Verb::Edit | Verb::Create) => "edits",
             _ => "this tool",
         };
-        match gate {
+        match mode {
             PermissionMode::Manual => Some(format!("manual mode asks before {what}")),
             PermissionMode::Auto => Some("auto mode did not clear this".to_string()),
             PermissionMode::Bypass => None,
