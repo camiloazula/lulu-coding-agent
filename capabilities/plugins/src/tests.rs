@@ -15,9 +15,9 @@ use crate::manifest::{
     MCP_SCHEMA_ID, REQUIRED_FIELDS, SCHEMA_ID,
 };
 use crate::{
-    content_hash, discover, state_of, status_rows, Component, Found, Manifest, ManifestError,
-    Matcher, Outcome, Plugin, PluginState, PluginsCapability, PluginsConfigExt as _, Roots, Rung,
-    Scope,
+    content_hash, discover, state_of, status_rows, Component, Discovered, Found, Manifest,
+    ManifestError, Matcher, Plugin, PluginState, PluginsCapability, PluginsConfigExt as _, Roots,
+    Rung, Scope,
 };
 
 mod capability;
@@ -143,14 +143,14 @@ fn names(found: &[Found]) -> Vec<(Scope, &str)> {
 fn loaded<'a>(found: &'a [Found], scope: Scope, name: &str) -> &'a Plugin {
     let entry = get(found, scope, name);
     match &entry.outcome {
-        Outcome::Loaded(plugin) => plugin,
+        Discovered::Loaded(plugin) => plugin,
         other => panic!("{name} did not load: {other:?}"),
     }
 }
 
 fn rejection<'a>(found: &'a [Found], scope: Scope, name: &str) -> &'a str {
     match &get(found, scope, name).outcome {
-        Outcome::Rejected(rejection) => &rejection.reason,
+        Discovered::Rejected(rejection) => &rejection.reason,
         other => panic!("{name} was not rejected: {other:?}"),
     }
 }

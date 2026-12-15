@@ -25,8 +25,8 @@ use serde_json::Value;
 use crate::check::{CheckRecord, HookCheck};
 use crate::discovery::Roots;
 use crate::hooks::HookSpec;
-use crate::plugin::{Component, Finding, Found, Outcome, Plugin, Rung};
-use crate::runner::{self, Outcome as RunOutcome, Reason, RunContext};
+use crate::plugin::{Component, Discovered, Finding, Found, Plugin, Rung};
+use crate::runner::{self, HookOutcome, Reason, RunContext};
 use crate::status::{state_of, PluginState};
 use crate::trust::content_hash;
 
@@ -140,12 +140,12 @@ pub fn schema_report(found: &Found) -> Report {
         ..Report::default()
     };
     match &found.outcome {
-        Outcome::Rejected(rejection) => report.rejected = Some(rejection.reason.clone()),
-        Outcome::Shadowed => {
+        Discovered::Rejected(rejection) => report.rejected = Some(rejection.reason.clone()),
+        Discovered::Shadowed => {
             report.rejected =
                 Some("a global plugin has this name, so this one does nothing".into());
         }
-        Outcome::Loaded(plugin) => report.findings.clone_from(&plugin.findings),
+        Discovered::Loaded(plugin) => report.findings.clone_from(&plugin.findings),
     }
     report
 }
@@ -174,7 +174,7 @@ pub async fn check(
     sandbox: Option<&capabilities_core::sandbox::Settings>,
 ) -> Report {
     let mut report = schema_report(found);
-    let Outcome::Loaded(plugin) = &found.outcome else {
+    let Discovered::Loaded(plugin) = &found.outcome else {
         return report;
     };
     if !run_hooks {
@@ -278,8 +278,8 @@ async fn describe_agrees(
 ) -> Result<(), HookCheck> {
     let failed = |step: String, message: String| HookCheck::Failed { step, message };
     let reply = match runner::describe(ctx, spec).await {
-        RunOutcome::Reply(reply) => reply,
-        RunOutcome::Failed(reason) => {
+        HookOutcome::Reply(reply) => reply,
+        HookOutcome::Failed(reason) => {
             return Err(failed(
                 format!("describe: {}", step_of(&reason)),
                 reason.to_string(),
@@ -365,8 +365,8 @@ async fn typed<R: DeserializeOwned>(
     params: Value,
 ) -> Option<Reason> {
     match runner::run_hook::<R>(ctx, point, spec, params).await {
-        RunOutcome::Reply(_) => None,
-        RunOutcome::Failed(reason) => Some(reason),
+        HookOutcome::Reply(_) => None,
+        HookOutcome::Failed(reason) => Some(reason),
     }
 }
 

@@ -26,7 +26,7 @@ use super::server_config::ServerConfig;
 /// One server: the name the model is shown and the parts its tools' names are
 /// made of.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Named {
+struct NamedServer {
     name: String,
     parts: Vec<String>,
     /// The parts it has when nothing displaces it: for a plugin's main server
@@ -38,7 +38,7 @@ struct Named {
 /// The names of the servers configured, by id.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct ServerNames {
-    by_id: BTreeMap<String, Named>,
+    by_id: BTreeMap<String, NamedServer>,
     /// Name to id.
     by_name: BTreeMap<String, String>,
 }
@@ -68,7 +68,7 @@ impl ServerNames {
         let mut names = Self::default();
         for (id, plugin) in &entries {
             let named = match plugin {
-                None => Named {
+                None => NamedServer {
                     name: (*id).to_owned(),
                     parts: vec![sanitize_name(id)],
                     home: None,
@@ -85,13 +85,13 @@ impl ServerNames {
                         user_ids.iter().copied(),
                     );
                     if name == *plugin {
-                        Named {
+                        NamedServer {
                             name,
                             parts: vec![sanitize_name(plugin)],
                             home: None,
                         }
                     } else {
-                        Named {
+                        NamedServer {
                             name: (*id).to_owned(),
                             parts: vec![sanitize_name(plugin), sanitize_name(server)],
                             // A main server the user's server displaced.
@@ -194,14 +194,14 @@ impl ServerNames {
     /// `__` and `p__s__t` is the tool `t` of `p/s`, never the tool `s__t`
     /// of `p`.
     fn guess_from_tool_name(&self, rest: &str) -> Vec<&str> {
-        let starts = |named: &Named| {
+        let starts = |named: &NamedServer| {
             let joined = named.parts.join("__");
             rest == joined
                 || rest
                     .strip_prefix(joined.as_str())
                     .is_some_and(|tail| tail.starts_with("__"))
         };
-        let fits: Vec<&Named> = self.by_id.values().filter(|named| starts(named)).collect();
+        let fits: Vec<&NamedServer> = self.by_id.values().filter(|named| starts(named)).collect();
         let most = fits.iter().map(|named| named.parts.len()).max();
         fits.into_iter()
             .filter(|named| Some(named.parts.len()) == most)

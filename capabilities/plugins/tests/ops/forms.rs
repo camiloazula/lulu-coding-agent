@@ -89,7 +89,7 @@ fn a_shadowed_plugin_cannot_be_switched() {
     let found = fx.found(&cfg);
     let shadowed = found
         .iter()
-        .find(|entry| matches!(entry.outcome, Outcome::Shadowed))
+        .find(|entry| matches!(entry.outcome, Discovered::Shadowed))
         .expect("the project twin is shadowed");
     assert_eq!(shadowed.scope, Scope::Project);
     for on in [true, false] {
@@ -343,7 +343,7 @@ fn remove_never_touches_a_folder_outside_a_plugin_root() {
         name: "real".to_owned(),
         dir: victim.clone(),
         scope: Scope::Global,
-        outcome: Outcome::Shadowed,
+        outcome: Discovered::Shadowed,
     };
     let words = Removal::of(&stray, &roots).unwrap_err();
     assert!(words.contains("not a folder lulu can remove"), "{words}");
@@ -351,7 +351,7 @@ fn remove_never_touches_a_folder_outside_a_plugin_root() {
         name: "data".to_owned(),
         dir: lulu_home().join("plugins/data"),
         scope: Scope::Global,
-        outcome: Outcome::Shadowed,
+        outcome: Discovered::Shadowed,
     };
     assert!(Removal::of(&data, &roots).is_err());
     let link = lulu_home().join("plugins/linked");
@@ -360,7 +360,7 @@ fn remove_never_touches_a_folder_outside_a_plugin_root() {
         name: "linked".to_owned(),
         dir: link,
         scope: Scope::Global,
-        outcome: Outcome::Shadowed,
+        outcome: Discovered::Shadowed,
     };
     assert!(Removal::of(&linked, &roots).is_err());
     assert!(victim.join("precious").exists());

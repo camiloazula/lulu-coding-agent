@@ -22,7 +22,7 @@ use config::{Config, Profile};
 
 use crate::config_access::PluginsConfigExt as _;
 use crate::discovery::{discover, Roots, DATA_FOLDER};
-use crate::plugin::{Found, Outcome, Scope};
+use crate::plugin::{Discovered, Found, Scope};
 use crate::skill_roots::session_skill_roots;
 use crate::status::{state_of, PluginState};
 use crate::trust::{content_hash, hash_pinned};
@@ -299,7 +299,7 @@ pub fn find<'a>(found: &'a [Found], name: &str) -> Option<&'a Found> {
     found
         .iter()
         .filter(|entry| entry.name == name)
-        .find(|entry| !matches!(entry.outcome, Outcome::Shadowed))
+        .find(|entry| !matches!(entry.outcome, Discovered::Shadowed))
         .or_else(|| found.iter().find(|entry| entry.name == name))
 }
 
@@ -394,14 +394,14 @@ pub(crate) fn trust(name: &str, trust: bool, place: &Place<'_>) -> Result<Saved,
     let found = place.found();
     let entry = find(&found, name).ok_or_else(|| unknown(name))?;
     match &entry.outcome {
-        Outcome::Shadowed => return Err(shadowed(name)),
-        Outcome::Rejected(rejection) => {
+        Discovered::Shadowed => return Err(shadowed(name)),
+        Discovered::Rejected(rejection) => {
             return Err(format!(
                 "{name} was rejected ({}); it cannot be trusted.",
                 rejection.reason
             ));
         }
-        Outcome::Loaded(_) => {}
+        Discovered::Loaded(_) => {}
     }
     let key = match entry.trust_key() {
         Some(key) if entry.scope == Scope::Project => key,
@@ -468,12 +468,12 @@ pub(crate) fn switch(name: &str, on: bool, place: &Place<'_>) -> Result<Saved, S
 /// A shadowed plugin does nothing, and a rejected one has nothing to switch.
 pub fn switch_found(entry: &Found, on: bool) -> Result<Change, String> {
     match &entry.outcome {
-        Outcome::Shadowed => Err(shadowed(&entry.name)),
-        Outcome::Rejected(rejection) => Err(format!(
+        Discovered::Shadowed => Err(shadowed(&entry.name)),
+        Discovered::Rejected(rejection) => Err(format!(
             "{} was rejected ({}); there is nothing to switch.",
             entry.name, rejection.reason
         )),
-        Outcome::Loaded(_) => {
+        Discovered::Loaded(_) => {
             let key = entry.switch_key();
             Ok(if on {
                 Change::On { key }

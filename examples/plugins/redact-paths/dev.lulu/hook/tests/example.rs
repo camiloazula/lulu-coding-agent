@@ -28,7 +28,7 @@ use capability_io::LocalIo;
 use capability_plugins::check::HookCheck;
 use capability_plugins::install::{self, Installed};
 use capability_plugins::probe;
-use capability_plugins::{discover, Outcome, PluginsCapability, RootSpec, Roots, Scope, Source};
+use capability_plugins::{discover, Discovered, PluginsCapability, RootSpec, Roots, Scope, Source};
 use serde_json::{json, Value};
 use tempfile::TempDir;
 
@@ -307,7 +307,7 @@ async fn the_example_installs_validates_and_passes_its_probe() {
     // And the loader reads the installed folder the same way.
     let found = discover(&fx.roots);
     assert_eq!(found.len(), 1);
-    let Outcome::Loaded(plugin) = &found[0].outcome else {
+    let Discovered::Loaded(plugin) = &found[0].outcome else {
         panic!("the example did not load: {:?}", found[0].outcome);
     };
     assert_eq!(plugin.name, "redact-paths");

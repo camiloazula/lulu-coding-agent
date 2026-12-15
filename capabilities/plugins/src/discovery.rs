@@ -16,7 +16,7 @@ use crate::hooks::{
 };
 use crate::manifest::{is_namespace_like, Manifest, LULU_NAMESPACE, MAX_MANIFEST_BYTES};
 use crate::mcp;
-use crate::plugin::{Component, Finding, Found, Outcome, Plugin, Rejection, Rung, Scope};
+use crate::plugin::{Component, Discovered, Finding, Found, Plugin, Rejection, Rung, Scope};
 
 /// The most plugins read from one root; the rest are ignored.
 pub const MAX_PLUGINS: usize = 100;
@@ -84,7 +84,7 @@ impl Roots {
 }
 
 /// Every plugin in `roots`, global before project, each root by name. A
-/// project plugin whose folder name a global plugin has is [`Outcome::Shadowed`]
+/// project plugin whose folder name a global plugin has is [`Discovered::Shadowed`]
 /// and is not read.
 #[must_use]
 pub fn discover(roots: &Roots) -> Vec<Found> {
@@ -103,7 +103,7 @@ pub fn discover(roots: &Roots) -> Vec<Found> {
                     .any(|other| other.scope == Scope::Global && other.name == name)
             {
                 tracing::warn!(plugin = %name, "project plugin shadows a global plugin of the same name; keeping the global one");
-                Outcome::Shadowed
+                Discovered::Shadowed
             } else if root.scope == Scope::Project
                 && found
                     .iter()
@@ -167,10 +167,10 @@ fn list_root(root: &RootSpec) -> Vec<PathBuf> {
 
 /// Load the plugin in `dir`, a child of `root`.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) -> Outcome {
+fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) -> Discovered {
     let reject = |reason: String| {
         tracing::warn!(plugin = %name, reason = %reason, "plugin rejected");
-        Outcome::Rejected(Rejection { reason })
+        Discovered::Rejected(Rejection { reason })
     };
 
     // Rung 1: the manifest. Nothing else of the plugin is looked at until it
@@ -476,7 +476,7 @@ fn load(root: &RootSpec, dir: &Path, name: &str, data_root: &Path) -> Outcome {
     let content_hash = None;
     let pin_seen = None;
 
-    Outcome::Loaded(Box::new(Plugin {
+    Discovered::Loaded(Box::new(Plugin {
         name: name.to_owned(),
         dir: dir.to_path_buf(),
         scope: root.scope,

@@ -223,7 +223,7 @@ pub struct Rejection {
 
 /// What discovery made of one folder.
 #[derive(Debug, Clone)]
-pub enum Outcome {
+pub enum Discovered {
     Loaded(Box<Plugin>),
     /// Refused whole ([`Rung::Rejected`]).
     Rejected(Rejection),
@@ -238,7 +238,7 @@ pub struct Found {
     pub name: String,
     pub dir: PathBuf,
     pub scope: Scope,
-    pub outcome: Outcome,
+    pub outcome: Discovered,
 }
 
 impl Found {
@@ -246,7 +246,7 @@ impl Found {
     #[must_use]
     pub fn plugin(&self) -> Option<&Plugin> {
         match &self.outcome {
-            Outcome::Loaded(plugin) => Some(plugin),
+            Discovered::Loaded(plugin) => Some(plugin),
             _ => None,
         }
     }

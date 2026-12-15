@@ -36,10 +36,10 @@ fn a_global_plugin_wins_a_name_clash_and_the_project_one_is_shadowed() {
     let found = fx.discover();
     assert!(matches!(
         get(&found, Scope::Global, "same").outcome,
-        Outcome::Loaded(_)
+        Discovered::Loaded(_)
     ));
     let shadow = get(&found, Scope::Project, "same");
-    assert!(matches!(shadow.outcome, Outcome::Shadowed));
+    assert!(matches!(shadow.outcome, Discovered::Shadowed));
     assert_eq!(plugin_state(shadow), PluginState::Shadowed);
 }
 

@@ -12,7 +12,7 @@ use crate::tool_listing::ServerTools;
 
 /// The tool a `tool` argument of `mcp_list_tools` names, in the spellings it
 /// may come in.
-pub(crate) struct Named {
+pub(crate) struct NamedTool {
     /// The server: the one the call gave, else the one an `mcp__` name says.
     pub(crate) server: Option<String>,
     /// The names it may be, the likeliest first; one when it was resolved.

@@ -26,8 +26,8 @@ use capability_io::LocalIo;
 use capability_mcp::McpCapability;
 use capability_plugins::ops::{self, Change, Command, Place, Removal, Saved, Step};
 use capability_plugins::{
-    content_hash, state_of, Found, Outcome, PluginState, PluginsCapability, PluginsConfigExt as _,
-    Scope,
+    content_hash, state_of, Discovered, Found, PluginState, PluginsCapability,
+    PluginsConfigExt as _, Scope,
 };
 use capability_skills::SkillsCapability;
 use config::{Config, Profile, StorageDirs};

@@ -41,10 +41,9 @@ pub use hooks::{
     PluginHooks, RefusedEntry, RefusedTool, MAX_TIMEOUT,
 };
 pub use manifest::{Author, Manifest, ManifestError};
-pub use plugin::{Component, Finding, Found, Outcome, Plugin, Rejection, Rung, Scope};
+pub use plugin::{Component, Discovered, Finding, Found, Plugin, Rejection, Rung, Scope};
 pub use runner::{
-    describe, run_hook, AsyncProcesses, AsyncStart, Outcome as HookOutcome, ProtocolError, Reason,
-    RunContext,
+    describe, run_hook, AsyncProcesses, AsyncStart, HookOutcome, ProtocolError, Reason, RunContext,
 };
 pub use skill_roots::{mcp_servers, session_mcp_servers, session_skill_roots, skill_roots};
 pub use source::{Source, DEFAULT_REGISTRY};

@@ -113,12 +113,12 @@ pub enum Reason {
 
 /// What a hook run came to: its reply, or why it has none.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Outcome<R> {
+pub enum HookOutcome<R> {
     Reply(R),
     Failed(Reason),
 }
 
-impl<R> Outcome<R> {
+impl<R> HookOutcome<R> {
     /// The reply, if there is one.
     #[must_use]
     pub fn reply(self) -> Option<R> {
@@ -361,10 +361,10 @@ async fn drain_to_log<R: AsyncRead + Unpin>(
 
 /// What the stdout of a finished program holds, checked in the wire's order
 /// from step 1 to step 8.
-fn validate<R: DeserializeOwned>(stdout: &[u8]) -> Outcome<R> {
+fn validate<R: DeserializeOwned>(stdout: &[u8]) -> HookOutcome<R> {
     match check::<R>(stdout) {
-        Ok(reply) => Outcome::Reply(reply),
-        Err(reason) => Outcome::Failed(reason),
+        Ok(reply) => HookOutcome::Reply(reply),
+        Err(reason) => HookOutcome::Failed(reason),
     }
 }
 
@@ -497,7 +497,7 @@ async fn run_conversation<R: DeserializeOwned>(
     method: &str,
     prepared: Prepared,
     timeout: Duration,
-) -> Outcome<R> {
+) -> HookOutcome<R> {
     let Prepared {
         mut command,
         line,
@@ -507,7 +507,7 @@ async fn run_conversation<R: DeserializeOwned>(
         Ok(child) => child,
         Err(error) => {
             tracing::debug!(plugin = %ctx.plugin, hook = %method, "spawn failed: {error}");
-            return Outcome::Failed(Reason::Spawn);
+            return HookOutcome::Failed(Reason::Spawn);
         }
     };
     let group = process_group_id(&child);
@@ -535,13 +535,13 @@ async fn run_conversation<R: DeserializeOwned>(
     guard.disarm();
     match result {
         Ok(stdout) => validate(&stdout),
-        Err(reason) => Outcome::Failed(reason),
+        Err(reason) => HookOutcome::Failed(reason),
     }
 }
 
 /// Log a failure once at warn, naming the plugin, the hook and the reason.
-fn log_failure<R>(ctx: &RunContext, method: &str, outcome: &Outcome<R>) {
-    if let Outcome::Failed(reason) = outcome {
+fn log_failure<R>(ctx: &RunContext, method: &str, outcome: &HookOutcome<R>) {
+    if let HookOutcome::Failed(reason) = outcome {
         tracing::warn!(plugin = %ctx.plugin, hook = %method, "plugin hook failed: {reason}");
     }
 }
@@ -551,12 +551,12 @@ async fn run_request<R: DeserializeOwned>(
     method: &str,
     spec: &HookSpec,
     request: HookRequest,
-) -> Outcome<R> {
+) -> HookOutcome<R> {
     let outcome = match prepare(ctx, method, spec, &request) {
         Ok(prepared) => {
             run_conversation(ctx, method, prepared, spec.timeout.min(MAX_TIMEOUT)).await
         }
-        Err(why) => Outcome::Failed(why.reason(ctx, method)),
+        Err(why) => HookOutcome::Failed(why.reason(ctx, method)),
     };
     log_failure(ctx, method, &outcome);
     outcome
@@ -569,12 +569,12 @@ pub async fn run_hook<R: DeserializeOwned>(
     point: HookPoint,
     spec: &HookSpec,
     input: impl Serialize,
-) -> Outcome<R> {
+) -> HookOutcome<R> {
     let params = match serde_json::to_value(input) {
         Ok(params) => params,
         Err(error) => {
             tracing::warn!(plugin = %ctx.plugin, hook = %point.as_str(), "plugin hook input is not JSON: {error}");
-            return Outcome::Failed(Reason::BadJson(error.to_string()));
+            return HookOutcome::Failed(Reason::BadJson(error.to_string()));
         }
     };
     run_request(
@@ -588,7 +588,7 @@ pub async fn run_hook<R: DeserializeOwned>(
 
 /// Ask `spec`'s command `plugin/describe`: which protocol it speaks and which
 /// hook points it implements.
-pub async fn describe(ctx: &RunContext, spec: &HookSpec) -> Outcome<DescribeReply> {
+pub async fn describe(ctx: &RunContext, spec: &HookSpec) -> HookOutcome<DescribeReply> {
     run_request(ctx, "plugin/describe", spec, HookRequest::describe()).await
 }
 

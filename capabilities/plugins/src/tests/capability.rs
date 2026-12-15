@@ -43,7 +43,7 @@ fn a_reload_with_a_changed_manifest_leaves_plugin_data_untouched() {
     cap.configure(&off);
     assert!(matches!(
         get(&cap.found(), Scope::Global, "keeper").outcome,
-        Outcome::Rejected(_)
+        Discovered::Rejected(_)
     ));
     assert_eq!(
         std::fs::read_to_string(data.join("state/notes.txt")).unwrap(),

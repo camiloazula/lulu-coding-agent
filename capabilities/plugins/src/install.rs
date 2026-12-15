@@ -19,7 +19,7 @@ use crate::config_access::PluginsConfigExt as _;
 use crate::discovery::{discover, RootSpec, Roots, DATA_FOLDER};
 use crate::manifest::{valid_name, MCP_SCHEMA_ID, SCHEMA_ID};
 use crate::ops::{self, Change, Place, Removal, Step};
-use crate::plugin::{Found, Outcome, Scope};
+use crate::plugin::{Discovered, Found, Scope};
 use crate::probe::{self, Report};
 use crate::semver::is_greater;
 use crate::sheet;
@@ -267,14 +267,14 @@ pub async fn add(
         return Err(format!("{folder} holds no plugin"));
     };
     let incoming_version = match &candidate.outcome {
-        Outcome::Loaded(plugin) => plugin.manifest.version.clone(),
-        Outcome::Rejected(rejection) => {
+        Discovered::Loaded(plugin) => plugin.manifest.version.clone(),
+        Discovered::Rejected(rejection) => {
             return Err(format!(
                 "{folder} is not a plugin lulu can install: {}",
                 rejection.reason
             ));
         }
-        Outcome::Shadowed => return Err(format!("{folder} holds no plugin")),
+        Discovered::Shadowed => return Err(format!("{folder} holds no plugin")),
     };
     let name = candidate.name.clone();
     if scope == Scope::Project {
@@ -332,7 +332,7 @@ pub async fn add(
     };
     let run_hooks = scope == Scope::Global;
     let check = probe::check(&found, roots, run_hooks, secret_env, sandbox).await;
-    let Outcome::Loaded(plugin) = &found.outcome else {
+    let Discovered::Loaded(plugin) = &found.outcome else {
         return Err(format!("{name} was installed but cannot be loaded"));
     };
     Ok(AddReport {

@@ -37,8 +37,9 @@ use crate::tool_listing::{
 use crate::tools::{
     clean_name_wanted, clip, is_error_reply, refusal, rejection, reserved_in, reserved_tool,
     unknown_server, unknown_tool, CallToolArgs, EmptyArgs, GetPromptArgs, ListServerItemsArgs,
-    ListToolsArgs, McpCallResult, Named, PromptRender, PromptsByServer, ReadResourceArgs, Resolved,
-    ResourceRead, ResourcesByServer, ServerList, ServerSummary, ToolsByServer, SUMMARY_NAME_BYTES,
+    ListToolsArgs, McpCallResult, NamedTool, PromptRender, PromptsByServer, ReadResourceArgs,
+    Resolved, ResourceRead, ResourcesByServer, ServerList, ServerSummary, ToolsByServer,
+    SUMMARY_NAME_BYTES,
 };
 use crate::transport::{connect_client, run_mcp_on_manager, timeout_call};
 
@@ -1006,14 +1007,14 @@ impl McpCapability {
     /// answers, never lulu steering the model to another one. With no
     /// `server`, the `mcp__` name says it.
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub(super) fn named_tool(&self, server: Option<&str>, tool: &str) -> Named {
+    pub(super) fn named_tool(&self, server: Option<&str>, tool: &str) -> NamedTool {
         let names = pasted_names(tool);
         let state = self.state.read().recover_poisoned();
         let published = || state.tools.iter().take(MAX_DYNAMIC_TOOLS);
         for name in &names {
             if let Some(given) = server {
                 if published().any(|p| p.server == given && p.original_name == *name) {
-                    return Named {
+                    return NamedTool {
                         server: Some(given.to_owned()),
                         names: vec![name.clone()],
                     };
@@ -1022,7 +1023,7 @@ impl McpCapability {
             let wrapper = published()
                 .find(|p| p.exposed_name == *name && server.is_none_or(|given| given == p.server));
             if let Some(wrapper) = wrapper {
-                return Named {
+                return NamedTool {
                     server: Some(wrapper.server.clone()),
                     names: vec![wrapper.original_name.clone()],
                 };
@@ -1052,12 +1053,12 @@ impl McpCapability {
                     published.server == id && published.alias.canonical == alias.canonical
                 })
                 .map_or(alias.tool, |published| published.alias.tool.clone());
-            return Named {
+            return NamedTool {
                 server: Some(id),
                 names: vec![listed],
             };
         }
-        Named {
+        NamedTool {
             server: server.map(str::to_owned),
             names,
         }

@@ -7,7 +7,7 @@ mod texts;
 
 pub(crate) use args::{
     CallToolArgs, EmptyArgs, GetPromptArgs, ListServerItemsArgs, ListToolsArgs, McpCallResult,
-    Named, PromptRender, PromptsByServer, ReadResourceArgs, ResourceRead, ResourcesByServer,
+    NamedTool, PromptRender, PromptsByServer, ReadResourceArgs, ResourceRead, ResourcesByServer,
     ServerList, ServerSummary, ToolsByServer,
 };
 pub(crate) use resolve::{reserved_in, Resolved};

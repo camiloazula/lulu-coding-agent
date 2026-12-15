@@ -9,7 +9,7 @@ use capabilities_core::plugin_wire::{
 };
 use capabilities_core::{CapabilityContext, RequestEdit, RequestHooks, TurnAbort, TurnHooks};
 
-use crate::runner::{run_hook, Outcome};
+use crate::runner::{run_hook, HookOutcome};
 
 use super::tool_hooks::clean_reason;
 use super::PluginsCapability;
@@ -34,11 +34,11 @@ impl TurnHooks for PluginsCapability {
             let run = self.run_context(active, &ctx.session.id);
             let _word = Self::word(active, HookPoint::BeforeTurn, ctx.run.hook_status.as_ref());
             match run_hook::<BeforeTurnReply>(&run, HookPoint::BeforeTurn, spec, input).await {
-                Outcome::Reply(reply) => reply.into_result().map_err(|reason| {
+                HookOutcome::Reply(reply) => reply.into_result().map_err(|reason| {
                     format!("plugin {}: {}", active.plugin.name, clean_reason(&reason))
                 })?,
                 // A broken hook is a panicking hook: it aborts the turn.
-                Outcome::Failed(_) => {
+                HookOutcome::Failed(_) => {
                     return Err(format!(
                         "the {} plugin's before_turn hook failed",
                         active.plugin.name
@@ -88,7 +88,7 @@ impl RequestHooks for PluginsCapability {
                 HookPoint::BeforeRequest,
                 ctx.run.hook_status.as_ref(),
             );
-            if let Outcome::Reply(reply) =
+            if let HookOutcome::Reply(reply) =
                 run_hook::<BeforeRequestReply>(&run, HookPoint::BeforeRequest, spec, input).await
             {
                 reply.apply(edit, &mut taken_off);

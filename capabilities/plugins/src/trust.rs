@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use capabilities_core::RecoverPoisonedLock;
 use sha2::{Digest, Sha256};
 
-use crate::plugin::{Found, Outcome, Scope};
+use crate::plugin::{Discovered, Found, Scope};
 
 /// The most entries a folder may hold and still be hashed.
 pub(crate) const MAX_HASHED_ENTRIES: usize = 20_000;
@@ -52,7 +52,7 @@ pub fn trust_key(scope: Scope, dir: &Path, name: &str) -> Option<String> {
 )]
 pub fn hash_pinned(found: &mut [Found], pins: &HashMap<String, String>) {
     for entry in found {
-        let Outcome::Loaded(plugin) = &mut entry.outcome else {
+        let Discovered::Loaded(plugin) = &mut entry.outcome else {
             continue;
         };
         let pinned = trust_key(plugin.scope, &plugin.dir, &plugin.name)
