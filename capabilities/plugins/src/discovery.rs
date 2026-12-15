@@ -97,7 +97,7 @@ pub fn discover(roots: &Roots) -> Vec<Found> {
             if name.starts_with('.') || (root.scope == Scope::Global && name == DATA_FOLDER) {
                 continue;
             }
-            let outcome = if root.scope == Scope::Project
+            let discovered = if root.scope == Scope::Project
                 && found
                     .iter()
                     .any(|other| other.scope == Scope::Global && other.name == name)
@@ -119,7 +119,7 @@ pub fn discover(roots: &Roots) -> Vec<Found> {
                 name,
                 dir,
                 scope: root.scope,
-                outcome,
+                discovered,
             });
         }
     }

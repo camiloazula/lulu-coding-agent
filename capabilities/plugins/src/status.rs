@@ -46,7 +46,7 @@ pub fn state_of(
     off: &HashSet<String>,
     pins: &HashMap<String, String>,
 ) -> PluginState {
-    match &found.outcome {
+    match &found.discovered {
         Discovered::Shadowed => PluginState::Shadowed,
         Discovered::Rejected(_) => PluginState::Unsupported,
         Discovered::Loaded(plugin) => {
@@ -98,7 +98,7 @@ pub fn status_rows(
                 Scope::Project => format!("plugin {} (project)", entry.name),
             };
             let state = state_of(entry, off, pins);
-            let value = match &entry.outcome {
+            let value = match &entry.discovered {
                 Discovered::Rejected(rejection) => {
                     format!("{} · {}", state.as_str(), rejection.reason)
                 }
@@ -192,7 +192,7 @@ pub fn list_table(
         "| Name | Where | State | Hooks | Description |\n| --- | --- | --- | --- | --- |\n",
     );
     for entry in shown {
-        let (hooks, about) = match &entry.outcome {
+        let (hooks, about) = match &entry.discovered {
             Discovered::Loaded(plugin) => (
                 plugin.hook_count().to_string(),
                 plugin.manifest.description.clone().unwrap_or_default(),

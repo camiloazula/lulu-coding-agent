@@ -47,7 +47,7 @@ pub(crate) fn choice_of(action: Action) -> Option<ApprovalChoice> {
 }
 
 /// The permission mode, as a question words its reason.
-const fn gate(mode: Mode) -> PermissionMode {
+const fn permission_mode(mode: Mode) -> PermissionMode {
     match mode {
         Mode::Manual => PermissionMode::Manual,
         Mode::Auto => PermissionMode::Auto,
@@ -154,7 +154,7 @@ impl ApprovalPrompt {
 
     /// Why Lulu asks, for the title row's right side: the mode that asks.
     pub(crate) fn reason(&self, mode: Mode) -> Option<String> {
-        self.prompt.reason(gate(mode))
+        self.prompt.reason(permission_mode(mode))
     }
 
     /// The preview's diff at `width` (an edit or write only), drawn once

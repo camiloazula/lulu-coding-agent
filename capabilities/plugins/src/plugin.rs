@@ -238,14 +238,14 @@ pub struct Found {
     pub name: String,
     pub dir: PathBuf,
     pub scope: Scope,
-    pub outcome: Discovered,
+    pub discovered: Discovered,
 }
 
 impl Found {
     /// The loaded plugin, if it loaded.
     #[must_use]
     pub fn plugin(&self) -> Option<&Plugin> {
-        match &self.outcome {
+        match &self.discovered {
             Discovered::Loaded(plugin) => Some(plugin),
             _ => None,
         }

@@ -198,7 +198,7 @@ How they are built:
   answers is noted as its provider's health, which the tray and the
   provider menu mark (§7). The model in use is the one the session runs,
   not the saved default. The row of a provider that lists no model says why, in
-  the reason alone (`present::Frontend::App`'s words: no terminal key), and
+  the reason alone (`present::ActionWords::App`'s words: no terminal key), and
   links to Providers, a Settings section, which opens on that provider: keys are entered there and are
   kept in the OS keyring, never in the config file.
 - **Only open-ended overlays have a filter.** A filter earns its room
@@ -426,7 +426,7 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   cloud default, no saved key.`), and says `<name> comes from this project's
   config; remove it there.` instead for a provider only the project declares.
   Deleting the provider that served the model in use says `pick another in the
-  Model popover` where the TUI says `the Model tab` (`present::Frontend`).
+  Model popover` where the TUI says `the Model tab` (`present::ActionWords`).
   Test connection answers on its own line next to the button when it
   passes (`reachable · 12 models`) or is being asked. A failure is a pill
   under the button row (`provider-test-problem`: a dot, one short line of what
