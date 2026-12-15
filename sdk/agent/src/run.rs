@@ -24,7 +24,7 @@ use std::{marker::PhantomData, sync::Arc};
 use tokio::sync::mpsc;
 
 use capabilities_core::{Capability, CapabilityContext, LiveSetting, ToolIdentity, ToolProgress};
-use model::{Decision, DeferredCall, Message, Model, Tool, Usage};
+use model::{DeferredCall, Message, Model, ResumeDecision, Tool, Usage};
 
 mod api;
 mod close;
@@ -207,7 +207,7 @@ struct CapabilityAdapter<D> {
     /// the caller's decision for it (so a handler that asks its own approval,
     /// like `use_skill`'s trust check, can honour the answer already given),
     /// and where it reports the output it has so far.
-    with_tool_call: fn(D, &str, Option<&Decision>, ToolProgress) -> D,
+    with_tool_call: fn(D, &str, Option<&ResumeDecision>, ToolProgress) -> D,
 }
 
 impl CapabilityAdapter<CapabilityContext> {

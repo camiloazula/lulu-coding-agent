@@ -201,7 +201,7 @@ async fn an_unreadable_tools_generation_sets_off_no_rebuild() {
         None,
     );
     opts.registry = Some(registry);
-    let bundle = build_agent(opts).expect("valid test bundle");
+    let bundle = build_bundle(opts).expect("valid test bundle");
     assert_eq!(Calls::count(&calls.builds), 1);
     calls.arm_tools_generation();
     assert!(!bundle.tools_are_stale(), "a panicked read is not stale");

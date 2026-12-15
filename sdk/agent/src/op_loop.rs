@@ -16,7 +16,7 @@ use model::ModelRef;
 use tokio::sync::{mpsc, watch};
 use tracing::{debug, warn};
 
-use crate::{AgentBundle, BuildAgentOptions, ShutdownBoundary};
+use crate::{AgentBundle, BundleOptions, ShutdownBoundary};
 use approval::ApprovalSenders;
 use record::{EventOut, EventSink};
 
@@ -245,17 +245,17 @@ impl Agent {
     }
 
     /// Build a fresh bundle on its own thread and adopt it. Expected model/config
-    /// failures are returned by `build_agent` and retain their details; a
+    /// failures are returned by `build_bundle` and retain their details; a
     /// programming panic remains a distinct blocking-task failure. Adoption —
     /// replacing `self.bundle` — happens in exactly one place. Approval needs no
     /// re-wiring on rebuild: the interactive channel is injected per turn (see
     /// [`approval::approval_channel`]). Per-session capability state carries over
-    /// through [`BuildAgentOptions::existing_capabilities`]. `session_id` is
+    /// through [`BundleOptions::existing_capabilities`]. `session_id` is
     /// the conversation whose gauge the metadata probe refreshes. Returns the
     /// resolved model name.
     async fn rebuild_and_adopt(
         &mut self,
-        opts: BuildAgentOptions,
+        opts: BundleOptions,
         err_label: &str,
         session_id: &str,
     ) -> Result<Option<ModelRef>, String> {
@@ -682,13 +682,13 @@ impl Agent {
     }
 }
 
-/// `BuildAgentOptions` for rebuilding the agent's *main* bundle across
+/// `BundleOptions` for rebuilding the agent's *main* bundle across
 /// `SetModel` / `ReloadConfig` / `RefreshConfig`. The agent is
 /// always the same single brain — composed prompt, full tool set, lifecycle-hook
 /// capabilities (approval is injected per turn onto the `CapabilityContext`, not
 /// baked into the bundle) — so only the model and config vary.
 ///
-/// `existing` carries the bundle being replaced (if any) so `build_agent` can
+/// `existing` carries the bundle being replaced (if any) so `build_bundle` can
 /// skip re-instantiating every capability factory when nothing
 /// discovery-relevant changed — see
 /// [`capabilities_core::discover_external_cached`] — and so every session's
@@ -699,8 +699,8 @@ pub(crate) fn build_main_agent_options(
     model: Option<ModelRef>,
     cfg: config::Config,
     existing: Option<&AgentBundle>,
-) -> BuildAgentOptions {
-    BuildAgentOptions {
+) -> BundleOptions {
+    BundleOptions {
         model_impl: if model.is_none() {
             existing.and_then(AgentBundle::custom_model)
         } else {

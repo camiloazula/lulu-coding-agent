@@ -47,7 +47,7 @@ fn config_for(
 
 fn agent_for(cfg: config::Config, wait: Option<Duration>) -> Agent {
     let agent = Agent::new(
-        build_agent(build_main_agent_options(cfg.model.clone(), cfg, None)).expect("a bundle"),
+        build_bundle(build_main_agent_options(cfg.model.clone(), cfg, None)).expect("a bundle"),
     );
     match wait {
         Some(wait) => agent.with_first_reading_wait(wait),

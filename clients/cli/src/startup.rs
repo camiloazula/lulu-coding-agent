@@ -84,18 +84,18 @@ pub(crate) async fn start(
 }
 
 pub(crate) enum StartupBuildResult {
-    Finished(Result<agent::AgentBundle, agent::BuildAgentError>),
+    Finished(Result<agent::AgentBundle, agent::BundleBuildError>),
     Panicked(String),
 }
 
 fn spawn_startup_build(
-    options: agent::BuildAgentOptions,
+    options: agent::BundleOptions,
 ) -> std::io::Result<tokio::sync::oneshot::Receiver<StartupBuildResult>> {
     let (result_tx, result_rx) = tokio::sync::oneshot::channel();
     std::thread::Builder::new()
         .name("lulu-startup-build".to_string())
         .spawn(move || {
-            let result = agent::panics::catch(|| agent::build_agent(options));
+            let result = agent::panics::catch(|| agent::build_bundle(options));
             let result = match result {
                 Ok(result) => StartupBuildResult::Finished(result),
                 Err(payload) => StartupBuildResult::Panicked(

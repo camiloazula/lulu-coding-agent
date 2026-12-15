@@ -267,7 +267,7 @@ impl App {
     /// Persist the active model to `~/.lulu/config.yaml` and update the
     /// in-memory `config`. Slash `/model` and the model picker do a live
     /// agent swap; without writing it back, the choice is lost on the next
-    /// launch — `build_agent` reads `config.model`, and a missing model
+    /// launch — `build_bundle` reads `config.model`, and a missing model
     /// drops the agent onto the bare-model code path (wrong `base_url`, etc.).
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) fn persist_model(&mut self, resolved: &agent::ModelRef) {

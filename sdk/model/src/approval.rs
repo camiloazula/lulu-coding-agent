@@ -103,7 +103,7 @@ pub struct DeferredCall {
 /// The caller's answer to one deferred tool call.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "decision", rename_all = "snake_case")]
-pub enum Decision {
+pub enum ResumeDecision {
     /// Run the call with the arguments the model gave.
     Approve,
     /// Run the call with these arguments instead. Every gate phase sees the
@@ -117,12 +117,16 @@ pub enum Decision {
     Deny { reason: String },
 }
 
-/// A [`Decision`] for the deferred call with id `call_id`.
+/// The name [`ResumeDecision`] had before it said which decision it is.
+#[deprecated(since = "0.1.0", note = "renamed `ResumeDecision`")]
+pub type Decision = ResumeDecision;
+
+/// A [`ResumeDecision`] for the deferred call with id `call_id`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CallDecision {
     pub call_id: String,
     #[serde(flatten)]
-    pub decision: Decision,
+    pub decision: ResumeDecision,
 }
 
 #[cfg(test)]
@@ -134,17 +138,17 @@ mod tests {
         let decisions = vec![
             CallDecision {
                 call_id: "c1".into(),
-                decision: Decision::Approve,
+                decision: ResumeDecision::Approve,
             },
             CallDecision {
                 call_id: "c2".into(),
-                decision: Decision::ApproveWith {
+                decision: ResumeDecision::ApproveWith {
                     args: serde_json::json!({"path": "b"}),
                 },
             },
             CallDecision {
                 call_id: "c3".into(),
-                decision: Decision::Deny {
+                decision: ResumeDecision::Deny {
                     reason: "not now".into(),
                 },
             },

@@ -5,7 +5,7 @@ use std::ops::ControlFlow;
 use std::path::PathBuf;
 
 use capabilities_core::{with_note, ShellScope, ToolIdentity};
-use model::{Decision, DeferredCall};
+use model::{DeferredCall, ResumeDecision};
 
 use super::job_news::jobs_ended;
 use super::seen_calls::{SameBody, SeenCalls, Settling};
@@ -100,7 +100,7 @@ pub(in crate::run) fn span_payload(text: &str) -> Option<String> {
 pub(in crate::run) async fn run_tool_calls<D: Deps>(
     run: &mut OpenRun<'_, D>,
     calls: &[StreamedCall],
-    decisions: &HashMap<String, Decision>,
+    decisions: &HashMap<String, ResumeDecision>,
     iter_span: &tracing::Span,
 ) -> ToolBatch {
     let mut batch = ToolBatch {
@@ -146,7 +146,7 @@ pub(in crate::run) async fn run_tool_calls<D: Deps>(
         // caller's deny is final, so it is answered now, exactly as a
         // denied gate answers; every other call waits for the resume.
         if !batch.deferred.is_empty() {
-            if let Some(Decision::Deny { reason }) = call.decision {
+            if let Some(ResumeDecision::Deny { reason }) = call.decision {
                 let err_result = error_result(format!("denied: {reason}"));
                 // A caller's deny is a permission answer, not a guard.
                 batch
@@ -582,7 +582,7 @@ fn redundant_result_guard<D: Deps>(
 async fn prepare_call<'c, D: Deps>(
     run: &OpenRun<'c, D>,
     streamed: &'c StreamedCall,
-    decision: Option<&'c Decision>,
+    decision: Option<&'c ResumeDecision>,
 ) -> Result<PreparedCall<'c>, CallRefusal> {
     // The guards before dispatch ([`refusal_before_dispatch`]) key on
     // the tool that runs, not on the name the model borrowed for it:
@@ -615,7 +615,7 @@ async fn prepare_call<'c, D: Deps>(
     // The caller's edited arguments replace the model's, before any
     // guard or gate looks at the call.
     let edited_args = match decision {
-        Some(Decision::ApproveWith { args: edited }) => {
+        Some(ResumeDecision::ApproveWith { args: edited }) => {
             args = edited.clone();
             Some(edited.to_string())
         }

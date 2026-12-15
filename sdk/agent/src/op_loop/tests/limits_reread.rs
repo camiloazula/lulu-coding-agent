@@ -323,7 +323,7 @@ fn agent_on(fake: &FakeOllama, configured: Option<usize>) -> Agent {
             ..model::ModelSettings::default()
         },
     );
-    Agent::new(build_agent(build_main_agent_options(Some(model), cfg, None)).expect("bundle"))
+    Agent::new(build_bundle(build_main_agent_options(Some(model), cfg, None)).expect("bundle"))
 }
 
 /// One `Chat` and the gauge's windows until its `TurnIdle`.

@@ -270,7 +270,7 @@ async fn a_caller_decision_for_the_call_answers_the_trust_check() {
         name: "project".to_string(),
         file: None,
     };
-    let ctx_deciding = |decision: Decision| {
+    let ctx_deciding = |decision: ResumeDecision| {
         let mut ctx = ctx_with_approval(Arc::new(CountingApproval {
             calls: calls.clone(),
             decision: ApprovalDecision::Defer,
@@ -281,7 +281,7 @@ async fn a_caller_decision_for_the_call_answers_the_trust_check() {
 
     let error = cap
         .use_skill(
-            ctx_deciding(Decision::Deny {
+            ctx_deciding(ResumeDecision::Deny {
                 reason: "not this skill".to_string(),
             }),
             args(),
@@ -291,14 +291,14 @@ async fn a_caller_decision_for_the_call_answers_the_trust_check() {
     assert_eq!(error, "not this skill");
 
     cap.use_skill(
-        ctx_deciding(Decision::ApproveWith {
+        ctx_deciding(ResumeDecision::ApproveWith {
             args: serde_json::json!({"name": "project"}),
         }),
         args(),
     )
     .await
     .expect("an approval answers the trust check");
-    cap.use_skill(ctx_deciding(Decision::Approve), args())
+    cap.use_skill(ctx_deciding(ResumeDecision::Approve), args())
         .await
         .expect("an approval answers the trust check");
 

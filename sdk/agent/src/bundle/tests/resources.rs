@@ -12,7 +12,7 @@ use capabilities_core::{
 
 use super::*;
 
-/// The nine singleton resources, in the order `build_agent` and
+/// The nine singleton resources, in the order `build_bundle` and
 /// `AgentBundle::new` check them.
 const NINE: [&str; 9] = [
     "workspace_dirs",
@@ -231,17 +231,17 @@ impl Capability for Bound {
     }
 }
 
-/// `build_agent` over `capabilities`, registered in order.
-fn build(capabilities: Vec<Arc<dyn Capability>>) -> Result<AgentBundle, BuildAgentError> {
+/// `build_bundle` over `capabilities`, registered in order.
+fn build(capabilities: Vec<Arc<dyn Capability>>) -> Result<AgentBundle, BundleBuildError> {
     let registry = Arc::new(Registry::new());
     for capability in capabilities {
         capabilities_core::register_capability(&registry, move |_| capability.clone());
     }
-    build_agent(BuildAgentOptions {
+    build_bundle(BundleOptions {
         model: Some("openai:test-model".parse().unwrap()),
         config: Some(Config::default()),
         registry: Some(registry),
-        ..BuildAgentOptions::default()
+        ..BundleOptions::default()
     })
 }
 
@@ -365,7 +365,7 @@ fn the_sole_offer_reaches_every_capability_at_bind() {
 }
 
 /// `AgentBundle::new` over a runner of `capabilities`, built without a bundle.
-fn new_bundle(capabilities: Vec<Arc<dyn Capability>>) -> Result<AgentBundle, BuildAgentError> {
+fn new_bundle(capabilities: Vec<Arc<dyn Capability>>) -> Result<AgentBundle, BundleBuildError> {
     AgentBundle::new(
         runner_of(capabilities),
         Arc::new(Config::default()),
@@ -376,7 +376,7 @@ fn new_bundle(capabilities: Vec<Arc<dyn Capability>>) -> Result<AgentBundle, Bui
 }
 
 /// `AgentBundle::new` refuses two owners of any one of the nine resources,
-/// as `build_agent` does, with the same error.
+/// as `build_bundle` does, with the same error.
 #[test]
 fn agent_bundle_new_checks_every_resource() {
     let handles = Handles::new("/offered");
@@ -396,7 +396,7 @@ fn agent_bundle_new_checks_every_resource() {
 
 /// `AgentBundle::new` reports the collision checked first, in the order
 /// [`two_collisions_at_once_report_the_one_checked_first`] pins for
-/// `build_agent`.
+/// `build_bundle`.
 #[test]
 fn agent_bundle_new_reports_the_collision_it_checks_first() {
     let handles = Handles::new("/offered");

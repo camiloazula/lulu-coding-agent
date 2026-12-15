@@ -59,14 +59,14 @@ pub(crate) async fn start(
         hard_exit(signal.exit_code());
     }
 
-    let build_options = agent::BuildAgentOptions {
+    let build_options = agent::BundleOptions {
         model: cli.model.clone(),
         config: Some(cfg),
         registry: Some(std::sync::Arc::clone(&registry)),
         existing_capabilities: None,
         storage: Some(storage),
         secret_store: Some(std::sync::Arc::clone(&secret_store)),
-        ..agent::BuildAgentOptions::default()
+        ..agent::BundleOptions::default()
     };
     // A dedicated detached OS thread, rather than Tokio's blocking pool, lets
     // a startup signal return from `#[tokio::main]` even if a buggy capability

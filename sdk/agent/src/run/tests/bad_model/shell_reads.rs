@@ -459,7 +459,7 @@ async fn an_edited_approval_runs_as_the_tool_its_arguments_are_for() {
                 ctx,
                 RunRequest::resume(vec![CallDecision {
                     call_id: "b1".into(),
-                    decision: Decision::ApproveWith { args: edit.clone() },
+                    decision: ResumeDecision::ApproveWith { args: edit.clone() },
                 }])
                 .history(&first.messages)
                 .events(tx),
@@ -532,7 +532,7 @@ async fn an_approved_call_on_resume_is_not_rerouted() {
             ctx,
             RunRequest::resume(vec![CallDecision {
                 call_id: "b1".into(),
-                decision: Decision::Approve,
+                decision: ResumeDecision::Approve,
             }])
             .history(&first.messages)
             .events(tx),

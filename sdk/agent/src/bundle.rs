@@ -18,9 +18,11 @@ use std::sync::Arc;
 mod build;
 mod errors;
 
+#[expect(deprecated, reason = "the old names stay exported for one release")]
+pub use build::{build_agent, BuildAgentError, BuildAgentOptions};
 pub use build::{
-    build_agent, detect_model_engine, preload_model_metadata, read_model_engine_limits,
-    BuildAgentError, BuildAgentOptions, ExistingCapabilities,
+    build_bundle, detect_model_engine, preload_model_metadata, read_model_engine_limits,
+    BundleBuildError, BundleOptions, ExistingCapabilities,
 };
 pub use errors::{RevertError, ShellError};
 
@@ -79,7 +81,7 @@ impl AgentBundle {
     }
 
     /// The capability dispatcher, shared with the agent. Handed to a rebuild
-    /// ([`BuildAgentOptions::existing_capabilities`]) so discovery can reuse
+    /// ([`BundleOptions::existing_capabilities`]) so discovery can reuse
     /// live instances. Callers fire hooks through the methods below, never
     /// by iterating capabilities.
     pub(crate) fn capability_set(&self) -> CapabilitySet {
@@ -310,7 +312,7 @@ impl AgentBundle {
     }
 
     /// The per-session state registry, handed to a rebuild
-    /// ([`BuildAgentOptions::existing_capabilities`]) so a model or config
+    /// ([`BundleOptions::existing_capabilities`]) so a model or config
     /// switch keeps every session's state.
     #[must_use]
     pub fn session_states(&self) -> SessionStates {
@@ -571,25 +573,25 @@ impl AgentBundle {
         self.storage.as_ref()
     }
 
-    /// The caller's own tools ([`BuildAgentOptions::tools`]), for a rebuild.
+    /// The caller's own tools ([`BundleOptions::tools`]), for a rebuild.
     pub(crate) fn own_tools(&self) -> Vec<Tool<CapabilityContext>> {
         self.tools.clone()
     }
 
-    /// The caller's own model ([`BuildAgentOptions::model_impl`]), for a
+    /// The caller's own model ([`BundleOptions::model_impl`]), for a
     /// rebuild.
     pub(crate) fn custom_model(&self) -> Option<Arc<dyn Model>> {
         self.custom_model.clone()
     }
 
-    /// The store provider keys are fetched from ([`BuildAgentOptions::credentials`]),
+    /// The store provider keys are fetched from ([`BundleOptions::credentials`]),
     /// for a rebuild.
     pub(crate) fn credentials(&self) -> Option<Arc<dyn CredentialStore>> {
         self.stores.credentials.clone()
     }
 
     /// The store the capabilities read secrets from
-    /// ([`BuildAgentOptions::secret_store`]), for a rebuild.
+    /// ([`BundleOptions::secret_store`]), for a rebuild.
     pub(crate) fn secret_store(&self) -> Option<Arc<dyn CredentialStore>> {
         self.stores.secret_store.clone()
     }
@@ -660,18 +662,18 @@ impl AgentBundle {
 
     /// Construct a bundle around an already-built runner. Primarily useful to
     /// embedders and tests that supply their own model implementation. With no
-    /// `registry` the bundle gets its own empty one, as [`build_agent`] does.
+    /// `registry` the bundle gets its own empty one, as [`build_bundle`] does.
     ///
     /// # Errors
-    /// [`BuildAgentError`] when two of the runner's capabilities offer one
-    /// resource, the same refusal [`build_agent`] makes.
+    /// [`BundleBuildError`] when two of the runner's capabilities offer one
+    /// resource, the same refusal [`build_bundle`] makes.
     pub fn new(
         runner: Arc<Runner<CapabilityContext, String>>,
         config: Arc<Config>,
         model: Option<ModelRef>,
         registry: Option<Arc<Registry>>,
         workspace_dirs: Vec<std::path::PathBuf>,
-    ) -> Result<Self, BuildAgentError> {
+    ) -> Result<Self, BundleBuildError> {
         // A panicked read counts as 0, as in `collect_tools`: the first
         // generation read whole afterwards then differs, and rebuilds.
         let runner_generation = runner.capability_set().tools_generation().unwrap_or(0);
@@ -698,8 +700,8 @@ impl AgentBundle {
     }
 }
 
-/// The stores a bundle was built with ([`BuildAgentOptions::credentials`] and
-/// [`BuildAgentOptions::secret_store`]), kept for a rebuild, in one allocation
+/// The stores a bundle was built with ([`BundleOptions::credentials`] and
+/// [`BundleOptions::secret_store`]), kept for a rebuild, in one allocation
 /// so the bundle stays small.
 #[derive(Default)]
 struct Stores {

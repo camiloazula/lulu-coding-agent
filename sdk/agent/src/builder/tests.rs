@@ -16,7 +16,7 @@ use model::{
 use serde_json::json;
 
 use crate::op_loop::build_main_agent_options;
-use crate::{build_agent, Agent, BuildAgentError, RunEnd, RunRequest};
+use crate::{build_bundle, Agent, BundleBuildError, RunEnd, RunRequest};
 
 /// Replays one scripted assistant turn per request and records the tool
 /// names each request offered.
@@ -165,8 +165,8 @@ fn an_empty_builder_reads_no_config_and_keeps_no_storage() {
     assert!(bundle.storage().is_none());
     assert_eq!(bundle.capability_count(), 0);
 
-    // Nor does `build_agent` given no config.
-    let options = build_agent(crate::BuildAgentOptions::default()).expect("the agent builds");
+    // Nor does `build_bundle` given no config.
+    let options = build_bundle(crate::BundleOptions::default()).expect("the agent builds");
     assert!(options.config.model.is_none());
     assert!(options.config.providers.is_empty());
 }
@@ -183,9 +183,9 @@ fn the_configs_step_limit_reaches_the_runner() {
 
     let mut config = config::Config::default();
     config.agent.max_iterations = Some(37);
-    let set = build_agent(crate::BuildAgentOptions {
+    let set = build_bundle(crate::BundleOptions {
         config: Some(config),
-        ..crate::BuildAgentOptions::default()
+        ..crate::BundleOptions::default()
     })
     .expect("the agent builds");
     assert_eq!(set.runner.max_iterations(), 37);
@@ -283,7 +283,7 @@ fn an_own_tool_may_not_take_a_capabilitys_tool_name() {
         .expect("a clashing name fails the build");
     assert!(matches!(
         error,
-        BuildAgentError::ToolNameCollision { tool_name, first_capability, second_capability }
+        BundleBuildError::ToolNameCollision { tool_name, first_capability, second_capability }
             if tool_name == "look" && first_capability == "tools" && second_capability == "agent"
     ));
 }
@@ -299,7 +299,7 @@ fn a_rebuild_keeps_storage_own_tools_and_the_callers_model() {
         .build()
         .expect("the agent builds");
 
-    let rebuilt = build_agent(build_main_agent_options(
+    let rebuilt = build_bundle(build_main_agent_options(
         None,
         (*bundle.config).clone(),
         Some(&bundle),
@@ -310,7 +310,7 @@ fn a_rebuild_keeps_storage_own_tools_and_the_callers_model() {
     assert!(Arc::ptr_eq(rebuilt.runner.model(), &model));
 
     // Selecting a model replaces the caller's.
-    let selected = build_agent(build_main_agent_options(
+    let selected = build_bundle(build_main_agent_options(
         Some("openai:local-model".parse().expect("a model reference")),
         (*bundle.config).clone(),
         Some(&bundle),
@@ -335,7 +335,7 @@ fn a_provider_without_a_protocol_is_refused_at_build() {
     };
     assert!(matches!(
         &error,
-        BuildAgentError::UnresolvedProvider { name } if name == "Groq"
+        BundleBuildError::UnresolvedProvider { name } if name == "Groq"
     ));
     assert!(error.to_string().contains("openai-compatible"), "{error}");
 
@@ -464,7 +464,7 @@ fn credentials_are_fetched_at_build_and_again_on_a_rebuild() {
     );
 
     // A rebuild from a config that holds no keys fetches again.
-    let rebuilt = build_agent(build_main_agent_options(None, cfg, Some(&bundle)))
+    let rebuilt = build_bundle(build_main_agent_options(None, cfg, Some(&bundle)))
         .expect("the rebuild builds");
     assert_eq!(
         rebuilt

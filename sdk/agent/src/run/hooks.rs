@@ -314,7 +314,7 @@ impl CapabilitySet {
             // what would run.
             if matches!(
                 ctx.call.decision,
-                Some(model::Decision::Approve | model::Decision::ApproveWith { .. })
+                Some(model::ResumeDecision::Approve | model::ResumeDecision::ApproveWith { .. })
             ) {
                 return GateOutcome::Denied {
                     reason:
@@ -329,7 +329,7 @@ impl CapabilitySet {
             rewritten(args.clone()).await;
         }
 
-        if !matches!(ctx.call.decision, Some(model::Decision::Deny { .. })) {
+        if !matches!(ctx.call.decision, Some(model::ResumeDecision::Deny { .. })) {
             if let Err(why) = decodes(args) {
                 return GateOutcome::Undecodable(why);
             }

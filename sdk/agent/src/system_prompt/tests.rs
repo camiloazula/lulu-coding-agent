@@ -326,14 +326,14 @@ fn the_result_envelope_names_exactly_the_tool_codes() {
 
 /// The envelope section is in the system prompt of every path that builds
 /// an agent: the `lulu` frontends (TUI, ACP, one-shot) and the SDK builder
-/// both go through `build_agent`, which composes the prompt once, so the
+/// both go through `build_bundle`, which composes the prompt once, so the
 /// block is in the request from its first turn.
 #[test]
 fn the_result_envelope_is_in_the_system_prompt_of_every_build_path() {
     let section = tool_results_section(SYSTEM_INSTRUCTIONS).trim();
     let model: ModelRef = "openai:test-model".parse().expect("a model ref");
 
-    let frontend = crate::build_agent(crate::BuildAgentOptions {
+    let frontend = crate::build_bundle(crate::BundleOptions {
         model: Some(model.clone()),
         config: Some(Config::default()),
         ..Default::default()

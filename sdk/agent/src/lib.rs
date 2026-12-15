@@ -5,8 +5,8 @@
 //! where to store things, with no config file read and nothing kept in
 //! `~/.lulu` unless the caller asks for Lulu's defaults. It resolves the
 //! model, loads the capabilities (each agent has its own [`Registry`]), and
-//! assembles the [`Runner`]; [`build_agent`] is the same assembly from
-//! [`BuildAgentOptions`]. Then drive it one of three ways, outermost first.
+//! assembles the [`Runner`]; [`build_bundle`] is the same assembly from
+//! [`BundleOptions`]. Then drive it one of three ways, outermost first.
 //!
 //! - **[`Agent`]**, ops in and events out ([`AgentOp`], [`AgentEvent`]). The
 //!   operation queue the terminal and ACP frontends use: a frontend names a
@@ -44,7 +44,7 @@
 //! a wire.
 //!
 //! ```no_run
-//! use agent::{Agent, CallDecision, Decision, Message, RunEnd, RunEvent, RunRequest};
+//! use agent::{Agent, CallDecision, ResumeDecision, Message, RunEnd, RunEvent, RunRequest};
 //!
 //! # async fn host() -> Result<(), Box<dyn std::error::Error>> {
 //! let bundle = Agent::builder()
@@ -72,7 +72,7 @@
 //!         .iter()
 //!         .map(|call| CallDecision {
 //!             call_id: call.call_id.clone(),
-//!             decision: Decision::Approve,
+//!             decision: ResumeDecision::Approve,
 //!         })
 //!         .collect();
 //!     let request = RunRequest::resume(decisions).history(&run.messages);
@@ -159,8 +159,8 @@ pub mod worktree;
 
 pub use builder::AgentBuilder;
 pub use bundle::{
-    build_agent, detect_model_engine, preload_model_metadata, read_model_engine_limits,
-    AgentBundle, BuildAgentError, BuildAgentOptions, RereadWhy, RevertError, ShellError,
+    build_bundle, detect_model_engine, preload_model_metadata, read_model_engine_limits,
+    AgentBundle, BundleBuildError, BundleOptions, RereadWhy, RevertError, ShellError,
 };
 
 // What the builder takes, so an agent described in code needs no other
@@ -198,7 +198,13 @@ pub use stream_filter::StreamFilter;
 
 // The approval data a run exchanges with its caller: the calls a deferred
 // run ended on, and the decisions a resumed run takes.
-pub use model::{CallDecision, Decision, DeferredCall};
+pub use model::{CallDecision, DeferredCall, ResumeDecision};
+// The names `build_bundle`, `BundleOptions`, `BundleBuildError` and
+// `ResumeDecision` had before, kept for one release.
+#[expect(deprecated, reason = "the old names stay exported for one release")]
+pub use bundle::{build_agent, BuildAgentError, BuildAgentOptions};
+#[expect(deprecated, reason = "the old names stay exported for one release")]
+pub use model::Decision;
 
 // The conversation data a host holds and sends back on every run, and the
 // model selection a frontend names, so a frontend needs no `model` import.

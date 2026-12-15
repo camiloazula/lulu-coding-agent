@@ -52,8 +52,8 @@ fn renamed(cfg: &config::Config, from: &str, to: &str) -> config::Config {
     cfg
 }
 
-fn start(options: BuildAgentOptions) -> Started {
-    Agent::new(build_agent(options).expect("a bundle")).start()
+fn start(options: BundleOptions) -> Started {
+    Agent::new(build_bundle(options).expect("a bundle")).start()
 }
 
 fn start_on(cfg: config::Config) -> Started {

@@ -81,14 +81,14 @@ impl Capability for HistoryProviderCap {
 }
 
 fn assert_singleton_collision(
-    error: BuildAgentError,
+    error: BundleBuildError,
     expected_resource: &'static str,
     expected_first: &str,
     expected_second: &str,
 ) {
     assert!(matches!(
         error,
-        BuildAgentError::SingletonResourceCollision {
+        BundleBuildError::SingletonResourceCollision {
             resource,
             first_capability,
             second_capability,
@@ -134,7 +134,7 @@ fn find_tool_name_collision_flags_duplicates_only() {
     let error = ensure_unique_tool_names(&clash).expect_err("collision must fail assembly");
     assert!(matches!(
         error,
-        BuildAgentError::ToolNameCollision {
+        BundleBuildError::ToolNameCollision {
             tool_name,
             first_capability,
             second_capability
@@ -152,7 +152,7 @@ fn singleton_resource_collision_names_both_providers() {
         .expect_err("two maintainers must be rejected");
     assert!(matches!(
         error,
-        BuildAgentError::SingletonResourceCollision {
+        BundleBuildError::SingletonResourceCollision {
             resource: "history_maintainer",
             first_capability,
             second_capability,
@@ -185,19 +185,19 @@ fn build_agent_rejects_ambiguous_workspace_providers() {
         Arc::new(WorkspaceCap("workspace-b")) as Arc<dyn Capability>
     });
 
-    let error = build_agent(BuildAgentOptions {
+    let error = build_bundle(BundleOptions {
         model: Some("openai:test-model".parse().unwrap()),
         config: Some(Config::default()),
         registry: Some(registry),
         existing_capabilities: None,
-        ..BuildAgentOptions::default()
+        ..BundleOptions::default()
     })
     .err()
     .expect("ambiguous workspace providers must fail assembly");
 
     assert!(matches!(
         error,
-        BuildAgentError::SingletonResourceCollision {
+        BundleBuildError::SingletonResourceCollision {
             resource: "workspace_dirs",
             first_capability,
             second_capability,
@@ -215,12 +215,12 @@ fn build_agent_rejects_ambiguous_code_intelligence_providers() {
         Arc::new(CodeProviderCap("code-b")) as Arc<dyn Capability>
     });
 
-    let error = build_agent(BuildAgentOptions {
+    let error = build_bundle(BundleOptions {
         model: Some("openai:test-model".parse().unwrap()),
         config: Some(Config::default()),
         registry: Some(registry),
         existing_capabilities: None,
-        ..BuildAgentOptions::default()
+        ..BundleOptions::default()
     })
     .err()
     .expect("ambiguous code-intelligence providers must fail assembly");
@@ -238,12 +238,12 @@ fn build_agent_rejects_ambiguous_history_maintainers() {
         Arc::new(HistoryProviderCap("history-b")) as Arc<dyn Capability>
     });
 
-    let error = build_agent(BuildAgentOptions {
+    let error = build_bundle(BundleOptions {
         model: Some("openai:test-model".parse().unwrap()),
         config: Some(Config::default()),
         registry: Some(registry),
         existing_capabilities: None,
-        ..BuildAgentOptions::default()
+        ..BundleOptions::default()
     })
     .err()
     .expect("ambiguous history maintainers must fail assembly");
@@ -328,12 +328,12 @@ fn build_agent_rejects_ambiguous_session_memory_and_binds_the_sole_one() {
     capabilities_core::register_capability(&registry, move |_| {
         Arc::new(Probe(probe_bound.clone())) as Arc<dyn Capability>
     });
-    let bundle = build_agent(BuildAgentOptions {
+    let bundle = build_bundle(BundleOptions {
         model: Some("openai:test-model".parse().unwrap()),
         config: Some(Config::default()),
         registry: Some(registry.clone()),
         existing_capabilities: None,
-        ..BuildAgentOptions::default()
+        ..BundleOptions::default()
     })
     .expect("one memory provider is valid");
     assert!(bundle.session_memory().is_some());
@@ -343,12 +343,12 @@ fn build_agent_rejects_ambiguous_session_memory_and_binds_the_sole_one() {
     capabilities_core::register_capability(&registry, move |_| {
         Arc::new(MemoryCap("memory-b", second.clone())) as Arc<dyn Capability>
     });
-    let error = build_agent(BuildAgentOptions {
+    let error = build_bundle(BundleOptions {
         model: Some("openai:test-model".parse().unwrap()),
         config: Some(Config::default()),
         registry: Some(registry),
         existing_capabilities: None,
-        ..BuildAgentOptions::default()
+        ..BundleOptions::default()
     })
     .err()
     .expect("two memory providers must fail assembly");
@@ -369,7 +369,7 @@ fn invalid_tool_metadata_is_a_typed_build_error() {
     let error = ensure_tool_metadata(&[invalid]).expect_err("empty description must fail");
     assert!(matches!(
         error,
-        BuildAgentError::InvalidToolMetadata(message)
+        BundleBuildError::InvalidToolMetadata(message)
             if message.contains("bad_tool") && message.contains("empty description")
     ));
 }

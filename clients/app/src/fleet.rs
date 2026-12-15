@@ -322,20 +322,20 @@ impl Fleet {
         let shared: [Arc<dyn Capability>; 4] =
             [memory.clone(), held.mcp, held.plugins, Arc::new(io)];
         let registry = Arc::new(lulu_sdk::capabilities::registry(shared));
-        let options = agent::BuildAgentOptions {
+        let options = agent::BundleOptions {
             config: Some(config),
             registry: Some(registry),
             storage: Some(self.storage.clone()),
             // Where an MCP server's secret is read as it spawns: the keyring
             // the provider keys are kept in.
             secret_store: Some(self.saver.credentials()),
-            ..agent::BuildAgentOptions::default()
+            ..agent::BundleOptions::default()
         };
         let (reply, built) = tokio::sync::oneshot::channel();
         std::thread::Builder::new()
             .name("lulu-app-boot".to_string())
             .spawn(move || {
-                let _ = reply.send(agent::panics::catch(|| agent::build_agent(options)));
+                let _ = reply.send(agent::panics::catch(|| agent::build_bundle(options)));
             })?;
         let bundle = built
             .await?

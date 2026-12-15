@@ -251,7 +251,7 @@ async fn a_refusal_carries_the_findings_whoever_said_no() {
 
     let (provider, asked) = Recording::new(ApprovalDecision::Allow);
     let (mut ctx, _workspace) = guarded(provider, Mode::Manual);
-    ctx.call.decision = Some(Decision::Deny {
+    ctx.call.decision = Some(ResumeDecision::Deny {
         reason: "the caller said no".into(),
     });
     let reason = delete_of_home(gate_bash(&ctx, "rm -rf ~").await, "the caller");

@@ -174,9 +174,9 @@ async fn a_guide_that_is_gone_since_configure_does_not_lock_writes() {
 #[tokio::test]
 async fn a_call_the_caller_approved_is_not_refused() {
     let (_dir, cap, mut ctx) = guarded(true);
-    ctx.call.decision = Some(model::Decision::Approve);
+    ctx.call.decision = Some(model::ResumeDecision::Approve);
     assert!(matches!(gate(&cap, &ctx, "write").await, ToolGate::Proceed));
-    ctx.call.decision = Some(model::Decision::Deny {
+    ctx.call.decision = Some(model::ResumeDecision::Deny {
         reason: "no".into(),
     });
     assert!(matches!(

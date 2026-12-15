@@ -438,7 +438,7 @@ refuse what the user just allowed.
   any refusal, so none waits for a later call that reuses an id. The next
   call asks again. A call the user denied, a call the gate let run
   without asking (it named nothing beyond the workspace) and every tool but
-  `bash` grant nothing. A deferred call approved later (`Decision::Approve`)
+  `bash` grant nothing. A deferred call approved later (`ResumeDecision::Approve`)
   is judged again for its findings and granted the same way.
 
 Codex runs an approved command outside its sandbox altogether; granting the
