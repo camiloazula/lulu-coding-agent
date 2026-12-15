@@ -44,7 +44,7 @@ Also used for: the macOS app, `Lulu.app` ("The app bundle",
 **capability**: a feature plugged into the agent: a `capability-*` crate
 implementing `Capability` (`sdk/capabilities-core/src/capability.rs`), which
 offers the others its resources (`provide`) and names its hooks (`hooks`);
-the loaded set is `CapabilitySet` (`sdk/agent/src/runtime/capability_set.rs`).
+the loaded set is `CapabilitySet` (`sdk/agent/src/run/capability_set.rs`).
 Also used for: `CapabilityContext`, the run's context, which is not a
 capability (`sdk/capabilities-core/src/context.rs`).
 
@@ -73,7 +73,7 @@ doc); `Engine::Anthropic` and `Engine::OpenAi`, also provider names.
 
 **event**: a value the agent sends a frontend: `AgentEvent`
 (`sdk/agent/src/session/events.rs`).
-Also used for: `RunEvent` (`sdk/agent/src/runtime.rs`); `StreamEvent`
+Also used for: `RunEvent` (`sdk/agent/src/run.rs`); `StreamEvent`
 (`sdk/model/src/stream.rs`); a line of `events.jsonl` (`docs/design/sessions.md`
 "What a turn did is kept beside the transcript"); a plugin hook point, as in
 `HookMode`.
@@ -161,7 +161,7 @@ a `Step` (`capabilities/skills/src/ops.rs`); `model_ops`
 (`sdk/agent/src/session/serving.rs`); an op that arrives while a turn, a
 compaction, a revert or a shell run waits is answered by
 `Agent::serve_busy_op`, in the same file. It is not the run loop, which
-drives one run (`sdk/agent/src/runtime/run_loop.rs`).
+drives one run (`sdk/agent/src/run/run_loop.rs`).
 
 **permission**: the policy that decides whether a call runs:
 `PermissionCapability` (`capabilities/permission/src/capability.rs`) fills the
@@ -192,7 +192,7 @@ Also used for: the crate `sdk/providers`, the protocol backends;
 `ApprovalProvider` (`sdk/model/src/approval.rs`).
 
 **run**: one pass of the run loop, to an output, a deferral or an incomplete
-end: `Runner` and `RunEnd` (`sdk/agent/src/runtime.rs`).
+end: `Runner` and `RunEnd` (`sdk/agent/src/run.rs`).
 Also used for: a process, `jobs::Run`
 (`sdk/shell-jobs/src/jobs.rs`); a finished `!cmd`, `shell::Run`
 (`sdk/agent/src/shell.rs`); a run of settled reads, `steps::fold_runs`.
@@ -239,7 +239,7 @@ Also used for: an iteration ("the turn's step limit", `config` in
 `docs/design/architecture.md` "The crates"); a form's next action, `Step`
 (`capabilities/skills/src/ops.rs`); `EffortStep`, a level of effort;
 `LoopStep`, how one iteration of the run loop leaves it, going round again or
-ending the run (`sdk/agent/src/runtime/ending.rs`).
+ending the run (`sdk/agent/src/run/ending.rs`).
 
 **suite**: a named list of the screenshot test's boards and flows that one
 selector runs: `Suite` (`clients/app/tests/screenshots/suites.rs`).

@@ -134,7 +134,7 @@ pub mod provider_form;
 pub mod provider_ops;
 pub mod question;
 mod revert_note;
-pub mod runtime;
+pub mod run;
 pub mod sent;
 pub mod server_keys;
 pub mod session;
@@ -185,7 +185,7 @@ pub use model::{
     BackendProtocol, LabelTarget, Model, ProviderName, Tool, ToolDef, ToolDisplay, ToolLabel,
     ToolTarget,
 };
-pub use runtime::{
+pub use run::{
     first_line, AgentError, AgentResult, BrokenCall, CapabilitySet, Deps, IncompleteReason,
     RequestEnding, RunEnd, RunEvent, RunRequest, Runner, RunnerBuildError, ShutdownBoundary,
     StreamBreak, ThinkingRecovery, TurnIncomplete, TypedOutput,

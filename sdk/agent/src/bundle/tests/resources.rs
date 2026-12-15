@@ -444,7 +444,7 @@ fn a_capability_with_no_tools_still_counts_in_the_tools_generation() {
     two.push(Offers::arc("two", &[], &handles));
     assert_eq!(two[1].tools_generation(), 0);
     assert_ne!(
-        crate::runtime::tools_generation_of(&one),
-        crate::runtime::tools_generation_of(&two)
+        crate::run::tools_generation_of(&one),
+        crate::run::tools_generation_of(&two)
     );
 }

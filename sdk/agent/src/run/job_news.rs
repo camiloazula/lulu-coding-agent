@@ -55,13 +55,13 @@ pub(super) fn ended_text(jobs: &[Finished]) -> String {
 /// What the run logs of jobs that ended and the model is not told of: each
 /// one's id, command and end, and none of what it wrote (a job's output is
 /// the user's data; the trace has it when payloads are kept).
-pub(in crate::runtime) fn ended_log(jobs: &[Finished]) -> String {
+pub(in crate::run) fn ended_log(jobs: &[Finished]) -> String {
     jobs.iter()
         .map(|job| {
             format!(
                 "Job {} (`{}`) {} after {}s; noted, the model is not told.",
                 job.id,
-                crate::runtime::truncate_job_command(&job.command),
+                crate::run::truncate_job_command(&job.command),
                 how(job),
                 job.elapsed.as_secs()
             )

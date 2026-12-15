@@ -4,7 +4,7 @@
 //! that a contract rather than an accident.
 
 use super::*;
-use crate::runtime::capability_set::{GateCall, GateOutcome, ShutdownBoundary};
+use crate::run::capability_set::{GateCall, GateOutcome, ShutdownBoundary};
 use capabilities_core::{
     FinishHooks, Hooks, RequestHooks, SessionSource, SlashCmd, SlashCommandSpec, SlashOutcome,
     StatusRow, ToolGates, ToolResultHooks, TurnAbort, TurnHooks,

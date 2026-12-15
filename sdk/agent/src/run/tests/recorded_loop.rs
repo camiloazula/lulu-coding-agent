@@ -30,7 +30,7 @@
 
 use std::fmt::Write as _;
 
-use crate::runtime::repetition::RepeatWatch;
+use crate::run::repetition::RepeatWatch;
 
 /// The first stream (the length limit ended it) and the continuation of it.
 const REQ1: &str = include_str!("looping_replies/recorded_nemotron_list_restart_req1.txt");

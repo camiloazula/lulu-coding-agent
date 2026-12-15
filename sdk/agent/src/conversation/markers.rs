@@ -3,7 +3,7 @@
 
 use capabilities_core::history::RunDigest;
 
-use crate::runtime::TurnIncomplete;
+use crate::run::TurnIncomplete;
 use crate::text::trim_blank_lines;
 
 /// The assistant half of the durable pair a cancelled turn leaves behind, so a
@@ -39,7 +39,7 @@ pub(crate) fn stopped_job_sentence(command: &str) -> String {
     let command: String = command.split_whitespace().collect::<Vec<_>>().join(" ");
     // The journal's line is cut already; a command that came from the board
     // (a stop that landed late) is cut here, the same way.
-    let command = crate::runtime::truncate_job_command(&command);
+    let command = crate::run::truncate_job_command(&command);
     format!(
         "It had started a background job, `{}`; the stop killed it; do not wait for it.",
         capabilities_core::defang(&command)

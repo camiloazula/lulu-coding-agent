@@ -29,7 +29,7 @@ use tokio::sync::mpsc;
 use tracing::warn;
 
 use crate::context_report::{build_breakdown_from_request, ContextBreakdown};
-use crate::runtime::{AgentError, RunEnd, RunEvent, RunRequest, TurnIncomplete};
+use crate::run::{AgentError, RunEnd, RunEvent, RunRequest, TurnIncomplete};
 use crate::stream_filter::StreamFilter;
 use crate::text::trim_blank_lines;
 use crate::{AgentBundle, CapabilityContext};
@@ -375,7 +375,7 @@ impl AgentBundle {
         }
         let result = result?;
         // A turn may compact the saved conversation inside itself (see
-        // `runtime::in_turn_compaction`): it is recorded onto what is saved
+        // `run::in_turn_compaction`): it is recorded onto what is saved
         // now, not onto the copy loaded before the run. Nothing else writes
         // the store meanwhile: the op loop is serial and `/compact` waits for
         // an idle session.
@@ -705,7 +705,7 @@ impl AgentBundle {
         if !window_plan.near(counted, window_plan.compact_trigger) {
             return counted;
         }
-        crate::runtime::exact_count::exact_count(
+        crate::run::exact_count::exact_count(
             model.as_ref(),
             &count,
             model::CompletionRequest {

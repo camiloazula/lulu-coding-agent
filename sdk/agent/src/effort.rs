@@ -183,7 +183,7 @@ pub fn thinking_setting(cfg: &Config, provider: &ProviderName) -> Option<LiveSet
 
 /// How far a turn has lowered the reasoning its requests ask for: the run
 /// does it when it stops a stream for its thinking and the engine can go on
-/// with less ([`crate::runtime::ThinkingRecovery`]). A request is built under
+/// with less ([`crate::run::ThinkingRecovery`]). A request is built under
 /// the ceiling, whatever the session holds, so a stop's cure is not undone by
 /// the next request asking for the same effort again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

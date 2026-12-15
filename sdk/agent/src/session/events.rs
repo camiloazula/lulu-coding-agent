@@ -47,7 +47,7 @@ pub enum AgentEvent {
     },
     /// The open stream is quiet: `Some(ms)` says it has delivered no output
     /// for `ms` milliseconds (sent once per quiet stretch, past
-    /// [`crate::runtime::QUIET_NOTICE_AFTER`]); `None` says output resumed,
+    /// [`crate::run::QUIET_NOTICE_AFTER`]); `None` says output resumed,
     /// sent before that output's own event. [`crate::turn`] shows it as the
     /// live line's phase; a frontend that does not follow it ignores it.
     StreamQuiet {
