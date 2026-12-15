@@ -1001,9 +1001,11 @@ impl SessionView {
             }
             self.trace.hover.wait(cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(CAPTION_DELAY).await;
-                let _ = this.update(cx, |ws, cx| {
-                    if ws.trace.hover.is_on(target) && !ws.trace.gestures.is_held() {
-                        ws.trace.hover.put(target, true);
+                let _ = this.update(cx, |session_view, cx| {
+                    if session_view.trace.hover.is_on(target)
+                        && !session_view.trace.gestures.is_held()
+                    {
+                        session_view.trace.hover.put(target, true);
                         cx.notify();
                     }
                 });
@@ -1211,19 +1213,18 @@ impl SessionView {
             return;
         }
         let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search nodes"));
-        let events =
-            cx.subscribe_in(
-                &input,
-                window,
-                |ws, input, event: &InputEvent, _, cx| match event {
-                    InputEvent::Change => {
-                        let query = input.read(cx).value().to_string();
-                        ws.search_trace(query, cx);
-                    }
-                    InputEvent::PressEnter { .. } => ws.next_hit(cx),
-                    _ => {}
-                },
-            );
+        let events = cx.subscribe_in(
+            &input,
+            window,
+            |session_view, input, event: &InputEvent, _, cx| match event {
+                InputEvent::Change => {
+                    let query = input.read(cx).value().to_string();
+                    session_view.search_trace(query, cx);
+                }
+                InputEvent::PressEnter { .. } => session_view.next_hit(cx),
+                _ => {}
+            },
+        );
         self.trace.find = Some(PlaneFind {
             input,
             search: Search::default(),

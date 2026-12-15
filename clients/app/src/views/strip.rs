@@ -70,13 +70,15 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
     // With the side panel beside the session the strip is two headers, the
     // session's and the panel's, with a `line` rule between them (as the rule
     // under the strip, and the panel's own edge below it).
-    let beside = front.as_ref().and_then(|ws| {
-        let ws = ws.read(cx);
-        ws.pane_beside().then(|| ws.pane_shown_width(viewport))
+    let beside = front.as_ref().and_then(|session_view| {
+        let session_view = session_view.read(cx);
+        session_view
+            .pane_beside()
+            .then(|| session_view.pane_shown_width(viewport))
     });
     let switch = front
         .as_ref()
-        .map(|ws| view_switch(ws, ws.read(cx).view(), &t));
+        .map(|session_view| view_switch(session_view, session_view.read(cx).view(), &t));
     let title = front
         .as_ref()
         .map(|_| {
@@ -94,24 +96,27 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
     let branch = shell.front_branch();
     let roomy = front
         .as_ref()
-        .is_none_or(|ws| ws.read(cx).column_width(viewport) >= ROOMY);
-    let front_id = front.as_ref().and_then(|ws| ws.read(cx).current.clone());
+        .is_none_or(|session_view| session_view.read(cx).column_width(viewport) >= ROOMY);
+    let front_id = front
+        .as_ref()
+        .and_then(|session_view| session_view.read(cx).current.clone());
     let editing = shell
         .rows()
         .renaming()
         .filter(|renaming| renaming.in_strip() && front_id.as_deref() == Some(renaming.id()));
-    let pane_open = front.as_ref().is_some_and(|ws| ws.read(cx).pane_open());
+    let pane_open = front
+        .as_ref()
+        .is_some_and(|session_view| session_view.read(cx).pane_open());
     let pane_label = if pane_open {
         "Hide Side Panel"
     } else {
         "Show Side Panel"
     };
-    let expand = front
-        .clone()
-        .filter(|_| pane_open)
-        .map(|ws| expand_button(&ws, ws.read(cx).pane_expanded(), &t));
-    let changes = front.as_ref().map(|ws| {
-        let rows = ws.read(cx).change_rows();
+    let expand = front.clone().filter(|_| pane_open).map(|session_view| {
+        expand_button(&session_view, session_view.read(cx).pane_expanded(), &t)
+    });
+    let changes = front.as_ref().map(|session_view| {
+        let rows = session_view.read(cx).change_rows();
         (
             rows.len(),
             rows.iter().map(|row| row.added).sum::<usize>(),
@@ -145,7 +150,7 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
     // with turns it has no ground of its own (`bg` is the shell's).
     let welcome = front
         .as_ref()
-        .is_some_and(|ws| super::neurons::shows(ws.read(cx)));
+        .is_some_and(|session_view| super::neurons::shows(session_view.read(cx)));
     let row = h_flex()
         .id("strip")
         .flex_none()
@@ -255,13 +260,15 @@ pub(super) fn render(shell: &Shell, window: &Window, cx: &mut Context<Shell>) ->
 /// names itself in its tooltip.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn expand_button(
-    ws: &gpui_kit::Entity<super::SessionView>,
+    session_view: &gpui_kit::Entity<super::SessionView>,
     expanded: bool,
     t: &Tokens,
 ) -> AnyElement {
-    let ws = ws.clone();
+    let session_view = session_view.clone();
     let press = move |_: &ClickEvent, window: &mut Window, cx: &mut gpui_kit::App| {
-        ws.update(cx, |ws, cx| ws.set_pane_expanded(!expanded, window, cx));
+        session_view.update(cx, |session_view, cx| {
+            session_view.set_pane_expanded(!expanded, window, cx);
+        });
     };
     let (id, chrome, label) = if expanded {
         ("pane-show-session", Chrome::ShowSession, "Show session")
@@ -276,10 +283,14 @@ fn expand_button(
 /// icon in `accent`; the other is `hint`, `text` under the pointer. Each
 /// names itself in its tooltip and its label, never its key.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn view_switch(ws: &gpui_kit::Entity<super::SessionView>, current: View, t: &Tokens) -> AnyElement {
+fn view_switch(
+    session_view: &gpui_kit::Entity<super::SessionView>,
+    current: View,
+    t: &Tokens,
+) -> AnyElement {
     let part = |view: View, chrome: Chrome, id: &'static str| {
         let on = view == current;
-        let ws = ws.clone();
+        let session_view = session_view.clone();
         corner_choice(
             id,
             if on {
@@ -292,7 +303,7 @@ fn view_switch(ws: &gpui_kit::Entity<super::SessionView>, current: View, t: &Tok
             t,
             move |_: &ClickEvent, _, cx| {
                 cx.stop_propagation();
-                ws.update(cx, |ws, cx| ws.set_view(view, cx));
+                session_view.update(cx, |session_view, cx| session_view.set_view(view, cx));
             },
         )
     };

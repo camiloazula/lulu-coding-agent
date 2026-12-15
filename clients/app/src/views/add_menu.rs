@@ -205,8 +205,8 @@ impl SessionView {
                 Ok(Ok(Some(paths))) => paths,
                 _ => Vec::new(),
             };
-            let _ = this.update_in(cx, |ws, window, cx| {
-                ws.chosen_attachments(paths, window, cx);
+            let _ = this.update_in(cx, |session_view, window, cx| {
+                session_view.chosen_attachments(paths, window, cx);
             });
         })
         .detach();
@@ -585,16 +585,20 @@ impl SessionView {
             let Ok(reloaded) = work.await else {
                 return;
             };
-            let _ = this.update(cx, |ws, cx| {
+            let _ = this.update(cx, |session_view, cx| {
                 if let Err(why) = &reloaded.flushed {
-                    ws.say(agent::present::config_not_saved(why), cx);
+                    session_view.say(agent::present::config_not_saved(why), cx);
                 }
                 match reloaded.agent {
                     Some(Ok(model)) => {
-                        ws.facts.reloaded(reloaded.config, &reloaded.renames, model);
+                        session_view
+                            .facts
+                            .reloaded(reloaded.config, &reloaded.renames, model);
                         cx.notify();
                     }
-                    Some(Err(why)) => ws.say(format!("The agent could not use it: {why}"), cx),
+                    Some(Err(why)) => {
+                        session_view.say(format!("The agent could not use it: {why}"), cx);
+                    }
                     None => {}
                 }
             });
@@ -630,14 +634,14 @@ fn heading_for(position: Point<Pixels>, apex: Point<Pixels>, to: Bounds<Pixels>)
 /// composer; a press that closed it does not open it again.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn button(
-    ws: &SessionView,
+    session_view: &SessionView,
     t: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> impl IntoElement {
-    let open = ws.add_menu_open();
+    let open = session_view.add_menu_open();
     let raised = t.raised;
     let text = t.text;
-    let bounds: FactBounds = ws.composer.fact_bounds.clone();
+    let bounds: FactBounds = session_view.composer.fact_bounds.clone();
     div()
         .id(BUTTON)
         .test_support()
@@ -660,11 +664,11 @@ pub(super) fn button(
                 gpui_kit::component::tooltip::Tooltip::new("Add files and more").build(window, cx)
             })
         })
-        .on_click(cx.listener(|ws, _, window, cx| {
-            if ws.composer.shut_by_press.take() == Some(TrayFact::Add) {
+        .on_click(cx.listener(|session_view, _, window, cx| {
+            if session_view.composer.shut_by_press.take() == Some(TrayFact::Add) {
                 return;
             }
-            ws.open_popover(TrayFact::Add, window, cx);
+            session_view.open_popover(TrayFact::Add, window, cx);
         }))
         .child(
             gpui_kit::canvas(

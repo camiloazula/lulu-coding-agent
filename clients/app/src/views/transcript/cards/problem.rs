@@ -53,7 +53,9 @@ pub(in crate::views) fn bar(p: &RowPaint, ix: usize, ways: &'static [Way]) -> An
                 at == 0,
                 &t,
                 move |_, window, cx| {
-                    let _ = view.update(cx, |ws, cx| ws.take_way(way, window, cx));
+                    let _ = view.update(cx, |session_view, cx| {
+                        session_view.take_way(way, window, cx);
+                    });
                 },
             )
         }))

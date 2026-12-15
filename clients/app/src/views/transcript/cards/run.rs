@@ -93,14 +93,14 @@ pub(super) fn card(
                     "Save into the conversation",
                     true,
                     &t,
-                    cx.listener(|ws, _, _, cx| ws.save_shell(cx)),
+                    cx.listener(|session_view, _, _, cx| session_view.save_shell(cx)),
                 ))
                 .child(pill(
                     "skip-shell",
                     "Skip",
                     false,
                     &t,
-                    cx.listener(|ws, _, _, cx| ws.skip_shell(cx)),
+                    cx.listener(|session_view, _, _, cx| session_view.skip_shell(cx)),
                 )),
         )
         .into_any_element()
@@ -157,18 +157,17 @@ fn row(
                         .on_click({
                             // The run's own step: its id is no other step's.
                             let id = run.block.call_id().unwrap_or_default().to_string();
-                            cx.listener(move |ws, _, window, cx| {
-                                let key =
-                                    ws.transcript.steps().into_iter().find_map(
-                                        |(key, _)| match key {
-                                            StepKey::Call(call) if call.id == id => {
-                                                Some(StepKey::Call(call))
-                                            }
-                                            _ => None,
-                                        },
-                                    );
+                            cx.listener(move |session_view, _, window, cx| {
+                                let key = session_view.transcript.steps().into_iter().find_map(
+                                    |(key, _)| match key {
+                                        StepKey::Call(call) if call.id == id => {
+                                            Some(StepKey::Call(call))
+                                        }
+                                        _ => None,
+                                    },
+                                );
                                 if let Some(key) = key {
-                                    ws.open_step(key, window, cx);
+                                    session_view.open_step(key, window, cx);
                                 }
                             })
                         })

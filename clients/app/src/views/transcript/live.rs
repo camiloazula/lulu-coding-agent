@@ -48,33 +48,36 @@ pub(super) struct LiveLine<'a> {
 /// way to its card (the step it is about says `waiting on you`).
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn area(
-    ws: &SessionView,
+    session_view: &SessionView,
     t: &Tokens,
     mono: &SharedString,
     cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
-    let asking = ws.conversation.question.is_some();
-    let line = (ws.conversation.running() && !asking).then(|| LiveLine {
-        word: ws.conversation.live().phase.label(),
-        elapsed_ms: ws.conversation.turn_elapsed_ms().unwrap_or_default(),
-        tokens: ws.conversation.live().out_tokens,
-        quiet_ms: ws
+    let asking = session_view.conversation.question.is_some();
+    let line = (session_view.conversation.running() && !asking).then(|| LiveLine {
+        word: session_view.conversation.live().phase.label(),
+        elapsed_ms: session_view
+            .conversation
+            .turn_elapsed_ms()
+            .unwrap_or_default(),
+        tokens: session_view.conversation.live().out_tokens,
+        quiet_ms: session_view
             .conversation
             .live()
             .phase
             .quiet_since()
             .map(|since| since.elapsed().as_millis() as u64),
-        word_ms: ws.conversation.phase_ms(),
+        word_ms: session_view.conversation.phase_ms(),
         waiting: false,
     });
-    let waiting_behind = ws.queued_messages();
-    if line.is_none() && waiting_behind.is_empty() && !super::cards::any(ws) {
+    let waiting_behind = session_view.queued_messages();
+    if line.is_none() && waiting_behind.is_empty() && !super::cards::any(session_view) {
         return None;
     }
-    let still = ws.ticker().is_still();
-    let slot = ws.live_slot();
+    let still = session_view.ticker().is_still();
+    let slot = session_view.live_slot();
     let view = cx.weak_entity();
-    let cards = super::cards::live(ws, t, mono, cx);
+    let cards = super::cards::live(session_view, t, mono, cx);
     Some(
         centred(
             v_flex()
@@ -234,7 +237,9 @@ fn queued(
                     "Edit the queued message",
                     &t,
                     move |_, window, cx| {
-                        let _ = edit_view.update(cx, |ws, cx| ws.edit_queued(at, window, cx));
+                        let _ = edit_view.update(cx, |session_view, cx| {
+                            session_view.edit_queued(at, window, cx);
+                        });
                     },
                 ))
                 .child(icon_button(
@@ -243,7 +248,8 @@ fn queued(
                     "Remove the queued message",
                     &t,
                     move |_, _, cx| {
-                        let _ = remove_view.update(cx, |ws, cx| ws.remove_queued(at, cx));
+                        let _ = remove_view
+                            .update(cx, |session_view, cx| session_view.remove_queued(at, cx));
                     },
                 )),
         )

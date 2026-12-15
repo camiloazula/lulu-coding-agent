@@ -563,7 +563,7 @@ impl SessionView {
         });
         cx.spawn(async move |this, cx| {
             let files = asked.await.ok().flatten();
-            let _ = this.update(cx, |ws, cx| ws.read_ended(files, cx));
+            let _ = this.update(cx, |session_view, cx| session_view.read_ended(files, cx));
         })
         .detach();
     }
@@ -673,7 +673,7 @@ impl SessionView {
         });
         cx.spawn(async move |this, cx| {
             if let Ok(Some(Ok(sides))) = asked.await {
-                let _ = this.update(cx, |ws, cx| ws.set_sides(&sides, cx));
+                let _ = this.update(cx, |session_view, cx| session_view.set_sides(&sides, cx));
             }
         })
         .detach();
@@ -845,14 +845,14 @@ impl SessionView {
         });
         cx.spawn(async move |this, cx| {
             let record = asked.await.ok().flatten();
-            let _ = this.update(cx, |ws, cx| {
-                ws.pane.changes.set_busy(false);
+            let _ = this.update(cx, |session_view, cx| {
+                session_view.pane.changes.set_busy(false);
                 let Some(record) = record else {
-                    ws.notice(
+                    session_view.notice(
                         "Commit dropped: the changes could not be read to check them".to_string(),
                         cx,
                     );
-                    ws.send_next(cx);
+                    session_view.send_next(cx);
                     return;
                 };
                 let moved = files.iter().find(|file| !file.holds(&record));
@@ -861,13 +861,13 @@ impl SessionView {
                         "Commit dropped: {} changed after you asked. Review it and commit again",
                         file.path
                     );
-                    ws.set_changes(record, cx);
-                    ws.notice(words, cx);
-                    ws.send_next(cx);
+                    session_view.set_changes(record, cx);
+                    session_view.notice(words, cx);
+                    session_view.send_next(cx);
                 } else {
                     let paths: Vec<String> = files.iter().map(|file| file.path.clone()).collect();
-                    ws.set_changes(record, cx);
-                    ws.start_commit(&message, &paths, cx);
+                    session_view.set_changes(record, cx);
+                    session_view.start_commit(&message, &paths, cx);
                 }
             });
         })
@@ -977,13 +977,13 @@ impl SessionView {
             let outcome = asked
                 .await
                 .unwrap_or_else(|failed| Err(RevertError::Denied(failed.to_string())));
-            let _ = this.update(cx, |ws, cx| {
-                ws.pane.changes.set_busy(false);
+            let _ = this.update(cx, |session_view, cx| {
+                session_view.pane.changes.set_busy(false);
                 // A revert denied stops the ones after it: the person said no.
                 let go_on = outcome.is_ok();
-                ws.apply_events(vec![review::revert_ended(&call_id, kind, &outcome)], cx);
+                session_view.apply_events(vec![review::revert_ended(&call_id, kind, &outcome)], cx);
                 if go_on {
-                    ws.start_revert(files, cx);
+                    session_view.start_revert(files, cx);
                 }
             });
         })
@@ -1125,15 +1125,15 @@ impl SessionView {
             let outcome = asked
                 .await
                 .unwrap_or_else(|failed| Err(ShellError::Denied(failed.to_string())));
-            let _ = this.update(cx, |ws, cx| {
-                ws.pane.changes.set_busy(false);
-                ws.apply_events(vec![review::shell_ended(&call_id, outcome)], cx);
+            let _ = this.update(cx, |session_view, cx| {
+                session_view.pane.changes.set_busy(false);
+                session_view.apply_events(vec![review::shell_ended(&call_id, outcome)], cx);
             });
             // The commit moved the folder's state (files committed, a commit
             // not pushed): the sidebar reads it again. Told once the session is
             // no longer being updated, which the shell reads; it finds the
             // folder by which session this is.
-            let told = this.read_with(cx, |ws, _| ws.shell());
+            let told = this.read_with(cx, |session_view, _| session_view.shell());
             if let Ok(Some(shell)) = told {
                 let session = this.entity_id();
                 shell.update(cx, |shell, cx| shell.refresh_git_of_session(session, cx));

@@ -133,14 +133,14 @@ impl Copier {
             let clean = agent::capabilities_core::sanitize_text(&text).into_owned();
             cx.write_to_clipboard(ClipboardItem::new_string(clean));
             let key = key.clone();
-            let _ = view.update(cx, |ws, cx| {
-                ws.transcript.copied = Some(key.clone());
+            let _ = view.update(cx, |session_view, cx| {
+                session_view.transcript.copied = Some(key.clone());
                 cx.notify();
                 cx.spawn(async move |this, cx| {
                     cx.background_executor().timer(COPIED_FOR).await;
-                    let _ = this.update(cx, |ws, cx| {
-                        if ws.transcript.copied.as_ref() == Some(&key) {
-                            ws.transcript.copied = None;
+                    let _ = this.update(cx, |session_view, cx| {
+                        if session_view.transcript.copied.as_ref() == Some(&key) {
+                            session_view.transcript.copied = None;
                             cx.notify();
                         }
                     });

@@ -516,13 +516,13 @@ struct Laid {
 }
 
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn lay(ws: &mut SessionView, track_w: f32) -> Option<Laid> {
-    let drawn = ws.trace.placing.drawn()?;
-    let (pan, view) = (ws.trace.pan?, ws.trace.placing.seen()?);
+fn lay(session_view: &mut SessionView, track_w: f32) -> Option<Laid> {
+    let drawn = session_view.trace.placing.drawn()?;
+    let (pan, view) = (session_view.trace.pan?, session_view.trace.placing.seen()?);
     let turns = drawn.turns.clone();
     let plane = drawn.plane.clone();
     let m = drawn.metrics;
-    let lanes = ws.trace.strip.lanes(&turns);
+    let lanes = session_view.trace.strip.lanes(&turns);
     let clocks: Vec<(u64, bool)> = lanes.iter().map(|l| (l.span_ms, l.saved)).collect();
     let blocks = blocks(&clocks, track_w);
     let map = Map::of(&plane, &lanes, &blocks);
@@ -681,9 +681,12 @@ fn name(turn: &TraceTurn, w: f32) -> String {
 /// the pointer, so the reader learns it is there before it is needed.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn render(ws: &mut SessionView, cx: &mut Context<SessionView>) -> Option<AnyElement> {
+pub(super) fn render(
+    session_view: &mut SessionView,
+    cx: &mut Context<SessionView>,
+) -> Option<AnyElement> {
     let t = *crate::theme::tokens(cx);
-    let drawn: &LaidOutTrace = ws.trace.placing.drawn()?;
+    let drawn: &LaidOutTrace = session_view.trace.placing.drawn()?;
     let ghost = drawn.turns.len() < LEAST_TURNS;
     let turns = drawn.turns.clone();
     let plane = drawn.plane.clone();
@@ -691,45 +694,48 @@ pub(super) fn render(ws: &mut SessionView, cx: &mut Context<SessionView>) -> Opt
     let label_w = far.lane_label_w;
     // The track's width as last drawn; before that, the plane's less the
     // labels and the strip's sides.
-    let track_w = ws.trace.strip.track.get().map_or_else(
+    let track_w = session_view.trace.strip.track.get().map_or_else(
         || {
-            ws.trace
+            session_view
+                .trace
                 .placing
                 .seen()
                 .map_or(0., |view| view.w - label_w - 3. * space::M)
         },
         |(_, w)| w,
     );
-    let laid = lay(ws, track_w)?;
-    let current = ws
+    let laid = lay(session_view, track_w)?;
+    let current = session_view
         .trace
         .pan
-        .zip(ws.trace.placing.seen())
+        .zip(session_view.trace.placing.seen())
         .and_then(|(pan, view)| {
             let shown = geometry::visible(pan, view);
             plane.frame_at(shown.y + shown.h / 2.)
         })
         .map(|at| plane.frames[at].turn);
-    let chosen = ws.trace.chosen();
-    let stop = ws.trace.stop();
+    let chosen = session_view.trace.chosen();
+    let stop = session_view.trace.stop();
     // A node chosen since the span was marked, and outside it, clears it.
-    if let (Some(range), Some(id), Some(turn)) =
-        (ws.trace.strip.range, chosen, ws.trace.choice.chosen_in())
-    {
+    if let (Some(range), Some(id), Some(turn)) = (
+        session_view.trace.strip.range,
+        chosen,
+        session_view.trace.choice.chosen_in(),
+    ) {
         if range.chosen != Some(id) && !range.holds(&laid.lanes, turn, id) {
-            ws.trace.strip.range = None;
+            session_view.trace.strip.range = None;
         }
     }
-    let range = ws.trace.strip.range;
-    let hover = ws.trace.strip.hover;
-    let hits: HashSet<NodeId> = ws
+    let range = session_view.trace.strip.range;
+    let hover = session_view.trace.strip.hover;
+    let hits: HashSet<NodeId> = session_view
         .trace
         .find
         .as_ref()
         .and_then(|find| find.hits.as_ref())
         .map(|(_, hits)| hits.iter().copied().collect())
         .unwrap_or_default();
-    let offset = ws.conversation.clock().offset();
+    let offset = session_view.conversation.clock().offset();
 
     let names = turns
         .iter()
@@ -758,10 +764,10 @@ pub(super) fn render(ws: &mut SessionView, cx: &mut Context<SessionView>) -> Opt
                 .hover(|name| name.text_color(t.text))
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(move |ws, _: &MouseDownEvent, _, cx| {
+                    cx.listener(move |session_view, _: &MouseDownEvent, _, cx| {
                         cx.stop_propagation();
-                        ws.trace.reveal(at);
-                        ws.trace.following = false;
+                        session_view.trace.reveal(at);
+                        session_view.trace.following = false;
                         cx.notify();
                     }),
                 )
@@ -894,10 +900,10 @@ pub(super) fn render(ws: &mut SessionView, cx: &mut Context<SessionView>) -> Opt
                         // it marks a span like the ground does.
                         .on_mouse_down(
                             MouseButton::Left,
-                            cx.listener(move |ws, event: &MouseDownEvent, window, cx| {
+                            cx.listener(move |session_view, event: &MouseDownEvent, window, cx| {
                                 cx.stop_propagation();
-                                ws.trace_takes_keys(window, cx);
-                                ws.press_strip(event.position.x.as_f32(), Some(id));
+                                session_view.trace_takes_keys(window, cx);
+                                session_view.press_strip(event.position.x.as_f32(), Some(id));
                             }),
                         )
                         .into_any_element(),
@@ -969,7 +975,7 @@ pub(super) fn render(ws: &mut SessionView, cx: &mut Context<SessionView>) -> Opt
             .bg(t.muted)
     });
     let window = laid.window;
-    let measured = ws.trace.strip.track.clone();
+    let measured = session_view.trace.strip.track.clone();
     let track = div()
         .id("timeline-track")
         .test_support()
@@ -980,25 +986,30 @@ pub(super) fn render(ws: &mut SessionView, cx: &mut Context<SessionView>) -> Opt
         .cursor_pointer()
         .on_mouse_down(
             MouseButton::Left,
-            cx.listener(|ws, event: &MouseDownEvent, window, cx| {
-                ws.trace_takes_keys(window, cx);
-                ws.press_strip(event.position.x.as_f32(), None);
+            cx.listener(|session_view, event: &MouseDownEvent, window, cx| {
+                session_view.trace_takes_keys(window, cx);
+                session_view.press_strip(event.position.x.as_f32(), None);
             }),
         )
         // A line across the lanes where the pointer is, so a call lines up
         // with the request above it.
-        .on_mouse_move(cx.listener(|ws, event: &MouseMoveEvent, _, cx| {
-            let Some((left, _)) = ws.trace.strip.track.get() else {
+        .on_mouse_move(cx.listener(|session_view, event: &MouseMoveEvent, _, cx| {
+            let Some((left, _)) = session_view.trace.strip.track.get() else {
                 return;
             };
             let x = event.position.x.as_f32() - left;
-            if ws.trace.strip.hover.is_none_or(|at| (at - x).abs() >= 1.) {
-                ws.trace.strip.hover = Some(x);
+            if session_view
+                .trace
+                .strip
+                .hover
+                .is_none_or(|at| (at - x).abs() >= 1.)
+            {
+                session_view.trace.strip.hover = Some(x);
                 cx.notify();
             }
         }))
-        .on_hover(cx.listener(|ws, over: &bool, _, cx| {
-            if !*over && ws.trace.strip.hover.take().is_some() {
+        .on_hover(cx.listener(|session_view, over: &bool, _, cx| {
+            if !*over && session_view.trace.strip.hover.take().is_some() {
                 cx.notify();
             }
         }))
@@ -1042,7 +1053,7 @@ pub(super) fn render(ws: &mut SessionView, cx: &mut Context<SessionView>) -> Opt
         .children(line)
         .on_mouse_up_out(
             MouseButton::Left,
-            cx.listener(|ws, _, window, cx| ws.release_strip(window, cx)),
+            cx.listener(|session_view, _, window, cx| session_view.release_strip(window, cx)),
         );
     // The span's totals over it, in the row of names: from its left, or to
     // its right when it lies in the right half, so they stay on the strip;
@@ -1076,9 +1087,9 @@ pub(super) fn render(ws: &mut SessionView, cx: &mut Context<SessionView>) -> Opt
                     .hover(|clear| clear.text_color(t.text))
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(|ws, _: &MouseDownEvent, _, cx| {
+                        cx.listener(|session_view, _: &MouseDownEvent, _, cx| {
                             cx.stop_propagation();
-                            ws.trace.strip.unmark();
+                            session_view.trace.strip.unmark();
                             cx.notify();
                         }),
                     )

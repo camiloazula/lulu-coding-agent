@@ -24,29 +24,29 @@ use crate::views::SessionView;
 /// steps` over an image. On the Changes tab: Revert all… and Commit N
 /// files…, what is done to every file. An empty tab has nothing to act on.
 pub(super) fn toolbar(
-    ws: &SessionView,
+    session_view: &SessionView,
     around: Option<(bool, bool)>,
     look: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
-    if ws.pane.tab == Tab::Terminal {
+    if session_view.pane.tab == Tab::Terminal {
         return None;
     }
-    if ws.pane.tab == Tab::Files {
-        return file_toolbar(ws, look, cx);
+    if session_view.pane.tab == Tab::Files {
+        return file_toolbar(session_view, look, cx);
     }
-    if ws.pane.tab == Tab::Changes {
-        let buttons = changes::toolbar_buttons(ws, look, cx);
+    if session_view.pane.tab == Tab::Changes {
+        let buttons = changes::toolbar_buttons(session_view, look, cx);
         return (!buttons.is_empty()).then(|| widgets::toolbar(buttons, look).into_any_element());
     }
-    if ws.pane.picture.is_some() {
+    if session_view.pane.picture.is_some() {
         let back = widgets::tool_with_words(
             "pane-back",
             Chrome::Back,
             "Back to steps",
             look,
-            cx.listener(|ws, _, _, cx| {
-                ws.pane.back_to_steps();
+            cx.listener(|session_view, _, _, cx| {
+                session_view.pane.back_to_steps();
                 cx.notify();
             }),
         );
@@ -54,15 +54,15 @@ pub(super) fn toolbar(
     }
     // Whether there is a stop before and after in the walk, and a text to
     // search and copy: a page of the Trace view may hold none.
-    let shown = ws.pane.shown.clone()?;
+    let shown = session_view.pane.shown.clone()?;
     let (before, after) = around?;
-    let text = !shown.is_page() || !ws.pane.shown_lines().is_empty();
+    let text = !shown.is_page() || !session_view.pane.shown_lines().is_empty();
     // The field the sessions' search is (`sidebar::search_field`): a search
     // icon and the words in a bordered box; its place among the matches at
     // its end once it holds words. No button opens it: it is always there.
-    let field: AnyElement = match ws.pane.find.as_ref().filter(|_| text) {
+    let field: AnyElement = match session_view.pane.find.as_ref().filter(|_| text) {
         Some(find) => {
-            let rows = ws.pane.shown_lines();
+            let rows = session_view.pane.shown_lines();
             let found =
                 detail::occurrences(rows.iter().map(|row| row.text.as_str()), &find.search.query);
             let holds_words = find.search.query.chars().next().is_some();
@@ -76,7 +76,9 @@ pub(super) fn toolbar(
                 find.search.query.to_string(),
                 holds_words.then(|| find.search.place(found.len())),
                 look,
-                cx.listener(|ws, _: &Escape, window, cx| ws.pane.close_find(window, cx)),
+                cx.listener(|session_view, _: &Escape, window, cx| {
+                    session_view.pane.close_find(window, cx);
+                }),
             )
         }
         None => div().flex_1().into_any_element(),
@@ -90,7 +92,7 @@ pub(super) fn toolbar(
             text,
             false,
             look,
-            cx.listener(|ws, _, _, cx| ws.copy_step(cx)),
+            cx.listener(|session_view, _, _, cx| session_view.copy_step(cx)),
         ),
         widgets::tool(
             "pane-previous",
@@ -99,7 +101,7 @@ pub(super) fn toolbar(
             before,
             false,
             look,
-            cx.listener(|ws, _, _, cx| ws.step_by(false, cx)),
+            cx.listener(|session_view, _, _, cx| session_view.step_by(false, cx)),
         ),
         widgets::tool(
             "pane-next",
@@ -108,7 +110,7 @@ pub(super) fn toolbar(
             after,
             false,
             look,
-            cx.listener(|ws, _, _, cx| ws.step_by(true, cx)),
+            cx.listener(|session_view, _, _, cx| session_view.step_by(true, cx)),
         ),
     ];
     Some(widgets::toolbar(controls, look).into_any_element())
@@ -117,13 +119,13 @@ pub(super) fn toolbar(
 /// The Files tab's toolbar, as the Steps tab's: the search field for the
 /// file shown, copy it, and the previous and the next file.
 fn file_toolbar(
-    ws: &SessionView,
+    session_view: &SessionView,
     look: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
-    let at = ws.pane.files.front()?;
-    let count = ws.pane.files.len();
-    let field: AnyElement = match ws.pane.files.find() {
+    let at = session_view.pane.files.front()?;
+    let count = session_view.pane.files.len();
+    let field: AnyElement = match session_view.pane.files.find() {
         Some(find) => search_box(
             Named {
                 id: "pane-file-find",
@@ -132,9 +134,11 @@ fn file_toolbar(
             },
             &find.input,
             find.query.clone(),
-            ws.file_place(cx),
+            session_view.file_place(cx),
             look,
-            cx.listener(|ws, _: &Escape, window, cx| ws.close_file_find(window, cx)),
+            cx.listener(|session_view, _: &Escape, window, cx| {
+                session_view.close_file_find(window, cx);
+            }),
         ),
         None => div().flex_1().into_any_element(),
     };
@@ -144,10 +148,10 @@ fn file_toolbar(
             "pane-file-copy",
             Chrome::Copy,
             "Copy this file",
-            ws.pane_file_editor().is_some(),
+            session_view.pane_file_editor().is_some(),
             false,
             look,
-            cx.listener(|ws, _, _, cx| ws.copy_file(cx)),
+            cx.listener(|session_view, _, _, cx| session_view.copy_file(cx)),
         ),
         widgets::tool(
             "pane-file-previous",
@@ -156,7 +160,7 @@ fn file_toolbar(
             at > 0,
             false,
             look,
-            cx.listener(|ws, _, window, cx| ws.file_by(false, window, cx)),
+            cx.listener(|session_view, _, window, cx| session_view.file_by(false, window, cx)),
         ),
         widgets::tool(
             "pane-file-next",
@@ -165,7 +169,7 @@ fn file_toolbar(
             at + 1 < count,
             false,
             look,
-            cx.listener(|ws, _, window, cx| ws.file_by(true, window, cx)),
+            cx.listener(|session_view, _, window, cx| session_view.file_by(true, window, cx)),
         ),
     ];
     Some(widgets::toolbar(controls, look).into_any_element())
@@ -298,12 +302,14 @@ pub(super) fn tabs(
             .slot(TextRole::Ui, &look)
             .text_color(if active { look.text } else { look.muted })
             .emphasis(active)
-            .on_click(cx.listener(move |ws, _, window, cx| match which {
+            .on_click(cx.listener(move |session_view, _, window, cx| match which {
                 Tab::Steps => {
-                    ws.pane.back_to_steps();
-                    ws.open_pane(Tab::Steps, window, cx);
+                    session_view.pane.back_to_steps();
+                    session_view.open_pane(Tab::Steps, window, cx);
                 }
-                Tab::Changes | Tab::Files | Tab::Terminal => ws.open_pane(which, window, cx),
+                Tab::Changes | Tab::Files | Tab::Terminal => {
+                    session_view.open_pane(which, window, cx);
+                }
             }))
             .child(div().min_w_0().truncate().child(label))
             .children(count.filter(|_| form.counts()).map(|count| {

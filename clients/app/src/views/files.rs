@@ -107,7 +107,7 @@ impl SessionView {
                 .background_executor()
                 .spawn(async move { file_picker::scan_project(&root, &folders) })
                 .await;
-            let _ = this.update(cx, |ws, cx| ws.set_file_scan(scan, cx));
+            let _ = this.update(cx, |session_view, cx| session_view.set_file_scan(scan, cx));
         })
         .detach();
     }
@@ -203,14 +203,14 @@ fn position_of(done: &Completion) -> Position {
 /// The list over the composer, while it is up.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
-    ws: &SessionView,
+    session_view: &SessionView,
     window: &Window,
     cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
-    if !ws.files_open() {
+    if !session_view.files_open() {
         return None;
     }
-    let picker = &ws.composer.files;
+    let picker = &session_view.composer.files;
     let t = *tokens(cx);
     let focus = picker.focus();
     let rows: Vec<AnyElement> = picker
@@ -220,9 +220,9 @@ pub(super) fn render(
         .map(|(at, pick)| row(pick, at, at == focus, &t, cx))
         .collect();
     composer_list::over_composer(
-        ws,
+        session_view,
         "files",
-        &ws.composer.files_scroll,
+        &session_view.composer.files_scroll,
         focus,
         rows,
         window,
@@ -250,7 +250,9 @@ fn row(
         focused,
         t,
     )
-    .on_click(cx.listener(move |ws, _, window, cx| ws.click_file(at, window, cx)))
+    .on_click(
+        cx.listener(move |session_view, _, window, cx| session_view.click_file(at, window, cx)),
+    )
     .child(div().flex_none().child(icon.painted(t.hint)))
     .child(
         div()

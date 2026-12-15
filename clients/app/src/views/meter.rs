@@ -146,7 +146,7 @@ impl SessionView {
         let this = cx.weak_entity();
         self.compact_then(cx, move |outcome, app| {
             if let Err(why) = outcome {
-                let _ = this.update(app, |ws, cx| ws.notice(why, cx));
+                let _ = this.update(app, |session_view, cx| session_view.notice(why, cx));
             }
         });
     }
@@ -183,16 +183,21 @@ impl SessionView {
 /// The card, while it is open.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
-    ws: &SessionView,
+    session_view: &SessionView,
     window: &Window,
     cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
-    if !ws.meter_card_open() {
+    if !session_view.meter_card_open() {
         return None;
     }
-    let meter = ws.composer.fact_bounds.borrow().get("meter").copied()?;
+    let meter = session_view
+        .composer
+        .fact_bounds
+        .borrow()
+        .get("meter")
+        .copied()?;
     let t = *tokens(cx);
-    let card = ws.meter_card();
+    let card = session_view.meter_card();
     let panel = v_flex()
         .id("meter-card")
         .test_support()
@@ -222,10 +227,15 @@ pub(super) fn render(
         .child(details(&card, &t, cx))
         // A press outside closes it; when that press is on the meter, the
         // meter's click does not open it again.
-        .on_mouse_down_out(cx.listener(move |ws, event: &MouseDownEvent, _, cx| {
-            ws.composer.meter.shut_by(meter.contains(&event.position));
-            ws.close_meter_card(cx);
-        }));
+        .on_mouse_down_out(
+            cx.listener(move |session_view, event: &MouseDownEvent, _, cx| {
+                session_view
+                    .composer
+                    .meter
+                    .shut_by(meter.contains(&event.position));
+                session_view.close_meter_card(cx);
+            }),
+        );
     let above = meter.top().as_f32() - GAP - MARGIN;
     let below = window.viewport_size().height.as_f32() - meter.bottom().as_f32() - GAP - MARGIN;
     let side = Side::of(above, below, TALL);
@@ -353,7 +363,9 @@ fn details(card: &Card, t: &Tokens, cx: &mut Context<SessionView>) -> impl IntoE
                         .child(Chrome::Settings.painted(t.hint)),
                 )
                 .child(div().min_w_0().truncate().child(card.details))
-                .on_click(cx.listener(|ws, _, _, cx| ws.open_context_details(cx))),
+                .on_click(
+                    cx.listener(|session_view, _, _, cx| session_view.open_context_details(cx)),
+                ),
         )
 }
 

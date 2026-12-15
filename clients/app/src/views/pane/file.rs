@@ -455,20 +455,19 @@ impl SessionView {
             return;
         }
         let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search in this file"));
-        let events =
-            cx.subscribe_in(
-                &input,
-                window,
-                |ws, input, event: &InputEvent, _, cx| match event {
-                    InputEvent::Change => {
-                        let query = input.read(cx).value().to_string();
-                        ws.pane.files.set_query(query);
-                        ws.apply_file_query(true, cx);
-                    }
-                    InputEvent::PressEnter { .. } => ws.next_file_match(cx),
-                    _ => {}
-                },
-            );
+        let events = cx.subscribe_in(
+            &input,
+            window,
+            |session_view, input, event: &InputEvent, _, cx| match event {
+                InputEvent::Change => {
+                    let query = input.read(cx).value().to_string();
+                    session_view.pane.files.set_query(query);
+                    session_view.apply_file_query(true, cx);
+                }
+                InputEvent::PressEnter { .. } => session_view.next_file_match(cx),
+                _ => {}
+            },
+        );
         self.pane.files.set_find(FileFind {
             input,
             query: String::new(),
@@ -595,16 +594,16 @@ impl SessionView {
 /// `surface` with a `line` border. A sub-tab keeps its width: a row longer
 /// than the pane scrolls.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn strip(ws: &SessionView, t: &Tokens, cx: &mut Context<SessionView>) -> AnyElement {
+fn strip(session_view: &SessionView, t: &Tokens, cx: &mut Context<SessionView>) -> AnyElement {
     let t = *t;
-    let files = ws
+    let files = session_view
         .pane
         .files
         .viewers()
         .iter()
         .enumerate()
         .map(|(at, open)| {
-            let active = ws.pane.files.front() == Some(at);
+            let active = session_view.pane.files.front() == Some(at);
             let name: SharedString = open.name().to_string().into();
             let path: SharedString = open.path.clone().into();
             h_flex()
@@ -632,7 +631,9 @@ fn strip(ws: &SessionView, t: &Tokens, cx: &mut Context<SessionView>) -> AnyElem
                 .when(!active, |tab| {
                     tab.hover(move |tab| tab.bg(t.raised).text_color(t.text))
                 })
-                .on_click(cx.listener(move |ws, _, window, cx| ws.show_file_tab(at, window, cx)))
+                .on_click(cx.listener(move |session_view, _, window, cx| {
+                    session_view.show_file_tab(at, window, cx);
+                }))
                 .child(Chrome::File.painted(if active { t.muted } else { t.hint }))
                 .child(name)
                 .child(icon_button(
@@ -640,9 +641,9 @@ fn strip(ws: &SessionView, t: &Tokens, cx: &mut Context<SessionView>) -> AnyElem
                     Chrome::Dismiss.icon(),
                     "Close the file",
                     &t,
-                    cx.listener(move |ws, _, _, cx| {
+                    cx.listener(move |session_view, _, _, cx| {
                         cx.stop_propagation();
-                        ws.close_file_tab(at, cx);
+                        session_view.close_file_tab(at, cx);
                     }),
                 ))
         });
@@ -665,21 +666,21 @@ fn strip(ws: &SessionView, t: &Tokens, cx: &mut Context<SessionView>) -> AnyElem
 /// breadcrumb with Open in editor, and the code under it.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn tab(
-    ws: &mut SessionView,
+    session_view: &mut SessionView,
     window: &mut Window,
     t: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let t = *t;
     let mono = theme::mono(cx);
-    if ws.pane.files.is_empty() {
+    if session_view.pane.files.is_empty() {
         return super::empty(
             "No file open yet. A path in the conversation opens here.",
             &t,
         );
     }
-    let strip = strip(ws, &t, cx);
-    let Some(viewer) = ws.pane.files.front_file_mut() else {
+    let strip = strip(session_view, &t, cx);
+    let Some(viewer) = session_view.pane.files.front_file_mut() else {
         return strip;
     };
     let there = match &viewer.shown {
@@ -733,9 +734,9 @@ pub(super) fn tab(
                 Chrome::OpenInEditor.icon(),
                 "Open in editor",
                 &t,
-                cx.listener(|ws, _, _, cx| {
+                cx.listener(|session_view, _, _, cx| {
                     cx.stop_propagation();
-                    ws.open_shown_file_in_editor(cx);
+                    session_view.open_shown_file_in_editor(cx);
                 }),
             ))
         });

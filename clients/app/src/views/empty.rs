@@ -72,12 +72,12 @@ pub(super) fn composer_half(width: f32) -> f32 {
 /// runs or waits, and nothing else holds the live area. The pane beside does
 /// not end it: the welcome keeps the column left of the pane (the pane
 /// expanded takes the column's place, [`super::neurons::shows`]).
-pub(super) fn applies(ws: &SessionView) -> bool {
-    !ws.conversation.has_turns()
-        && !ws.conversation.running()
-        && ws.conversation.question.is_none()
-        && !ws.transcript.has_cards()
-        && ws.queued_messages().is_empty()
+pub(super) fn applies(session_view: &SessionView) -> bool {
+    !session_view.conversation.has_turns()
+        && !session_view.conversation.running()
+        && session_view.conversation.question.is_none()
+        && !session_view.transcript.has_cards()
+        && session_view.queued_messages().is_empty()
 }
 
 /// The keyboard's place in the room: the starter's focus.
@@ -230,17 +230,17 @@ impl SessionView {
 /// the column around it).
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn welcome(
-    ws: &mut SessionView,
+    session_view: &mut SessionView,
     window: &mut Window,
     cx: &mut Context<SessionView>,
 ) -> impl IntoElement {
     let t = *tokens(cx);
-    let notices: Vec<String> = ws.notices.clone();
-    let chips = ws.welcome().starters().chips.clone();
+    let notices: Vec<String> = session_view.notices.clone();
+    let chips = session_view.welcome().starters().chips.clone();
     // The chip the keyboard is on, while it holds the keyboard.
-    let lit = ws.welcome().room().focused(window).then_some(0);
-    let setup = setup::render(ws, &t, cx);
-    let composer = composer::render(ws, window, cx);
+    let lit = session_view.welcome().room().focused(window).then_some(0);
+    let setup = setup::render(session_view, &t, cx);
+    let composer = composer::render(session_view, window, cx);
     v_flex()
         .id("empty-session")
         .test_support()
@@ -287,10 +287,12 @@ pub(super) fn welcome(
                         .id("starters")
                         .test_support()
                         .key_context("Starters")
-                        .track_focus(&ws.welcome().room().keys)
-                        .on_key_down(cx.listener(|ws, event: &KeyDownEvent, window, cx| {
-                            ws.starters_key(event, window, cx);
-                        }))
+                        .track_focus(&session_view.welcome().room().keys)
+                        .on_key_down(cx.listener(
+                            |session_view, event: &KeyDownEvent, window, cx| {
+                                session_view.starters_key(event, window, cx);
+                            },
+                        ))
                         .flex_wrap()
                         .justify_center()
                         .px(px(COLUMN_MARGIN))
@@ -303,8 +305,8 @@ pub(super) fn welcome(
                                 lit == Some(at),
                                 &t,
                             )
-                            .on_click(cx.listener(move |ws, _, window, cx| {
-                                ws.run_starter(at, window, cx);
+                            .on_click(cx.listener(move |session_view, _, window, cx| {
+                                session_view.run_starter(at, window, cx);
                             }))
                             .into_any_element()
                         }))

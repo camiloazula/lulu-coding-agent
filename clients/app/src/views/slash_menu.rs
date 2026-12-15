@@ -240,11 +240,11 @@ impl SessionView {
 /// The list over the composer, while it is up.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
-    ws: &SessionView,
+    session_view: &SessionView,
     window: &Window,
     cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
-    let menu = ws
+    let menu = session_view
         .composer
         .slash
         .as_ref()
@@ -256,7 +256,15 @@ pub(super) fn render(
         .enumerate()
         .map(|(at, row)| row_of(row, at, at == menu.focus, &t, cx))
         .collect();
-    composer_list::over_composer(ws, "slash-menu", &menu.scroll, menu.focus, rows, window, &t)
+    composer_list::over_composer(
+        session_view,
+        "slash-menu",
+        &menu.scroll,
+        menu.focus,
+        rows,
+        window,
+        &t,
+    )
 }
 
 /// One row: the name with the typed letters marked, what it does in `muted`
@@ -278,7 +286,9 @@ fn row_of(
         focused,
         t,
     )
-    .on_click(cx.listener(move |ws, _, window, cx| ws.slash_pick(Some(at), window, cx)))
+    .on_click(cx.listener(move |session_view, _, window, cx| {
+        session_view.slash_pick(Some(at), window, cx);
+    }))
     .child(
         div()
             .flex_none()

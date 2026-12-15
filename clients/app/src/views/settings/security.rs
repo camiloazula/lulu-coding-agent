@@ -118,11 +118,11 @@ impl SettingsSheet {
                     mode: config.default_permission_mode(),
                     folder: None,
                 },
-                |ws| {
-                    let ws = ws.read(cx);
+                |session_view| {
+                    let session_view = session_view.read(cx);
                     At {
-                        mode: ws.facts.mode(),
-                        folder: Some(ws.folder().to_path_buf()),
+                        mode: session_view.facts.mode(),
+                        folder: Some(session_view.folder().to_path_buf()),
                     }
                 },
             )
@@ -187,7 +187,7 @@ impl SettingsSheet {
             .as_ref()
             .and_then(gpui_kit::WeakEntity::upgrade);
         if let Some(front) = front {
-            front.update(cx, |ws, cx| ws.set_mode(mode, cx));
+            front.update(cx, |session_view, cx| session_view.set_mode(mode, cx));
             // The page says which mode is in force: draw it again.
             cx.notify();
         } else {

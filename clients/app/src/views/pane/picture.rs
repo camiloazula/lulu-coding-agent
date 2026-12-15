@@ -18,15 +18,19 @@ use crate::views::SessionView;
 /// The tab's body while an image is open.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn tab(
-    ws: &mut SessionView,
+    session_view: &mut SessionView,
     picture: &Picture,
     t: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let t = *t;
-    let slot = ws.transcript.pictures().clone().update(cx, |pictures, cx| {
-        pictures.show(picture, PictureSize::Full, cx)
-    });
+    let slot = session_view
+        .transcript
+        .pictures()
+        .clone()
+        .update(cx, |pictures, cx| {
+            pictures.show(picture, PictureSize::Full, cx)
+        });
     let (state, shown): (String, AnyElement) = match slot {
         CachedPicture::Ready(decoded) => (
             format!("{}×{}", decoded.width, decoded.height),

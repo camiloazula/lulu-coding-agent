@@ -115,7 +115,7 @@ pub(super) struct Head<'a> {
 /// `copy` on the clipboard and says so under the content.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn section(
-    ws: &SessionView,
+    session_view: &SessionView,
     head: Head<'_>,
     body: impl FnOnce() -> AnyElement,
     t: &Tokens,
@@ -127,7 +127,7 @@ pub(super) fn section(
         summary,
         copy,
     } = head;
-    let folded = ws.pane.sections.folded(section);
+    let folded = session_view.pane.sections.folded(section);
     let id = section.id();
     let raised = t.raised;
     let (muted, text) = (t.muted, t.text);
@@ -145,8 +145,8 @@ pub(super) fn section(
         .py(px(space::XS))
         .cursor_pointer()
         .hover(move |row| row.bg(raised))
-        .on_click(cx.listener(move |ws, _, _, cx| {
-            ws.pane.sections.toggle(section);
+        .on_click(cx.listener(move |session_view, _, _, cx| {
+            session_view.pane.sections.toggle(section);
             cx.notify();
         }))
         .child(if folded {
@@ -188,10 +188,10 @@ pub(super) fn section(
                 .tooltip(move |window, cx| {
                     gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx)
                 })
-                .on_click(cx.listener(move |ws, _, _, cx| {
+                .on_click(cx.listener(move |session_view, _, _, cx| {
                     cx.stop_propagation();
                     cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
-                    ws.pane.notice = Some((copied.to_string(), false));
+                    session_view.pane.notice = Some((copied.to_string(), false));
                     cx.notify();
                 }))
                 .child(gpui_kit::component::Icon::new(Chrome::Copy.shape()).with_size(px(13.))),
@@ -224,13 +224,13 @@ pub(super) fn list_summary(fact: &Fact) -> String {
 /// `Show all` is pressed.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn list(
-    ws: &SessionView,
+    session_view: &SessionView,
     fact: &Fact,
     t: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let name = fact.name;
-    let whole = ws.pane.sections.whole.contains(name);
+    let whole = session_view.pane.sections.whole.contains(name);
     let mono = mono(cx);
     let groups = list_groups(&fact.items);
     let mut left = if whole { usize::MAX } else { LIST_SHOWN };
@@ -308,8 +308,8 @@ pub(super) fn list(
                 .cursor_pointer()
                 .text_color(t.accent)
                 .hover(move |row| row.bg(raised))
-                .on_click(cx.listener(move |ws, _, _, cx| {
-                    ws.pane.sections.whole.insert(name);
+                .on_click(cx.listener(move |session_view, _, _, cx| {
+                    session_view.pane.sections.whole.insert(name);
                     cx.notify();
                 }))
                 .child(SharedString::from(format!("Show all {}", fact.items.len()))),

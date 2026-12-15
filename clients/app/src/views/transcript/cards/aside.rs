@@ -73,7 +73,7 @@ pub(super) fn card(
                         "Keep in the conversation",
                         false,
                         &t,
-                        cx.listener(|ws, _, _, cx| ws.keep_aside(cx)),
+                        cx.listener(|session_view, _, _, cx| session_view.keep_aside(cx)),
                     ))
                 })
                 .child(pill(
@@ -81,7 +81,7 @@ pub(super) fn card(
                     "Dismiss",
                     false,
                     &t,
-                    cx.listener(|ws, _, _, cx| ws.dismiss_aside(cx)),
+                    cx.listener(|session_view, _, _, cx| session_view.dismiss_aside(cx)),
                 )),
         )
         .into_any_element()

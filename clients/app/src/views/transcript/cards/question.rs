@@ -98,9 +98,11 @@ pub(super) fn card(
         .test_support()
         .key_context("Question")
         .track_focus(focus)
-        .on_key_down(cx.listener(|ws, event: &KeyDownEvent, window, cx| {
-            ws.question_key(event, window, cx);
-        }))
+        .on_key_down(
+            cx.listener(|session_view, event: &KeyDownEvent, window, cx| {
+                session_view.question_key(event, window, cx);
+            }),
+        )
         .aria_label(title.clone())
         .gap(px(10.))
         .px(px(14.))
@@ -180,8 +182,9 @@ fn head(
                             .cursor_pointer()
                             .aria_label("Why am I asked?")
                             .hover(move |link| link.text_color(t.text))
-                            .on_click(cx.listener(|ws, _, _, cx| {
-                                ws.transcript.cards.why = !ws.transcript.cards.why;
+                            .on_click(cx.listener(|session_view, _, _, cx| {
+                                session_view.transcript.cards.why =
+                                    !session_view.transcript.cards.why;
                                 cx.notify();
                             }))
                             .child("why am I asked?"),
@@ -211,8 +214,8 @@ fn body(
                     &shown,
                     &t,
                     mono,
-                    cx.listener(|ws, _, _, cx| {
-                        ws.transcript.cards.whole = true;
+                    cx.listener(|session_view, _, _, cx| {
+                        session_view.transcript.cards.whole = true;
                         cx.notify();
                     }),
                 )
@@ -314,8 +317,8 @@ fn choices(
                         .cursor_pointer()
                         .when(current, |row| row.bg(t.raised).strong())
                         .hover(move |row| row.bg(t.raised))
-                        .on_click(cx.listener(move |ws, _, window, cx| {
-                            ws.answer_question(choice, window, cx);
+                        .on_click(cx.listener(move |session_view, _, window, cx| {
+                            session_view.answer_question(choice, window, cx);
                         }))
                         .child(label)
                         .child(div().text_color(t.hint).regular().child(letter(choice)))

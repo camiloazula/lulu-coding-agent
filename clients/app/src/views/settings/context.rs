@@ -126,13 +126,13 @@ impl SettingsSheet {
     fn front(&self, cx: &App) -> Option<FrontContext> {
         let workspace = self.backend.workspace.as_ref()?;
         workspace
-            .read_with(cx, |ws, _| {
+            .read_with(cx, |session_view, _| {
                 Some(FrontContext {
-                    session: ws.current.clone()?,
-                    card: Card::of(&ws.facts),
-                    model: ws.facts.model_ref().cloned(),
-                    used: ws.facts.used_tokens(),
-                    window: ws.facts.window_tokens(),
+                    session: session_view.current.clone()?,
+                    card: Card::of(&session_view.facts),
+                    model: session_view.facts.model_ref().cloned(),
+                    used: session_view.facts.used_tokens(),
+                    window: session_view.facts.window_tokens(),
                 })
             })
             .ok()
@@ -145,7 +145,11 @@ impl SettingsSheet {
             .backend
             .workspace
             .as_ref()
-            .and_then(|workspace| workspace.read_with(cx, |ws, _| ws.settings_front()).ok())
+            .and_then(|workspace| {
+                workspace
+                    .read_with(cx, |session_view, _| session_view.settings_front())
+                    .ok()
+            })
             .unwrap_or_default();
     }
 
@@ -306,8 +310,8 @@ impl SettingsSheet {
         self.context.compacting = true;
         self.say(Tone::Muted, agent::present::COMPACTING_NOW, cx);
         let sheet = cx.entity().downgrade();
-        let started = workspace.update(cx, |ws, cx| {
-            ws.compact_then(cx, move |outcome, app| {
+        let started = workspace.update(cx, |session_view, cx| {
+            session_view.compact_then(cx, move |outcome, app| {
                 let _ = sheet.update(app, |settings, cx| {
                     settings.context.compacting = false;
                     settings.context.expire();
