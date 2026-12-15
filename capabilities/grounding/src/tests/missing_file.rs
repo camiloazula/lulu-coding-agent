@@ -632,11 +632,12 @@ async fn a_read_that_found_the_twin_records_the_twin_as_the_file_read() {
         read_ok("src/views/mod.rs"),
     )
     .await;
-    assert_eq!(cap.lock().unchanged_reads(), vec!["src/views/mod.rs"]);
+    assert_eq!(cap.lock().reads.unchanged_reads(), vec!["src/views/mod.rs"]);
     let twin = format!("{}/src/views/mod.rs", dir.path().display());
-    assert!(cap.lock().is_read(&twin));
+    assert!(cap.lock().reads.is_read(&twin));
     assert!(!cap
         .lock()
+        .reads
         .is_read(&format!("{}/src/views.rs", dir.path().display())));
     // The twin is what the model may edit, and the asked path is no miss.
     let mut edit = json!({"path": "src/views/mod.rs", "old_str": "a", "new_str": "b"});
@@ -662,7 +663,7 @@ async fn a_read_keeps_the_path_as_the_model_spelled_it_when_the_result_names_the
         read_ok(&absolute),
     )
     .await;
-    assert_eq!(cap.lock().unchanged_reads(), vec!["src/lib.rs"]);
+    assert_eq!(cap.lock().reads.unchanged_reads(), vec!["src/lib.rs"]);
 }
 
 #[test]

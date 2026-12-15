@@ -11,7 +11,8 @@ use capabilities_core::{
 use crate::claims::{claims_success, discloses_unverified};
 use crate::claims_pass::{self, PassInput};
 use crate::feedback::{self, one_bounce};
-use crate::ledger::{Ledger, Observation, SearchHits, ShellView};
+use crate::ledger::reads::ShellView;
+use crate::ledger::{Ledger, Observation, SearchHits};
 use crate::read_claims::{partial_read_feedback, partial_read_stands};
 use crate::rules::unread_spill::{unread_spill_feedback, TurnEvidence};
 use crate::rules::{self, missing_file::missing_file_feedback};
@@ -79,6 +80,7 @@ impl FinishHooks for GroundingCapability {
         let stands = partial_read_stands(answer, &spans);
         let last = self
             .lock()
+            .claims
             .last_pass
             .take()
             .filter(|(read, _)| read == answer);
@@ -127,11 +129,12 @@ impl WorkSeen {
             ran_bash: ledger.observations.iter().any(|observation| {
                 ToolIdentity::parse(&observation.tool) == Some(ToolIdentity::Bash)
             }),
-            unchecked: ledger.unchecked_change(),
+            unchecked: ledger.runs.unchecked_change(),
             failure: ledger
+                .runs
                 .outstanding_failure()
                 .map(|failure| (failure.observation.clone(), failure.changed_since)),
-            verify: ledger.last_verify().cloned(),
+            verify: ledger.runs.last_verify().cloned(),
         }
     }
 }
@@ -151,9 +154,9 @@ impl ReadsSeen {
     fn of(ledger: &Ledger) -> Self {
         Self {
             baseline: ledger.manifest_baseline.clone(),
-            read_norm: ledger.read_norm.clone(),
-            read_excerpts: ledger.read_excerpts.clone(),
-            shell_views: ledger.shell_views.clone(),
+            read_norm: ledger.reads.read_norm.clone(),
+            read_excerpts: ledger.reads.read_excerpts.clone(),
+            shell_views: ledger.reads.shell_views.clone(),
             session_layout: ledger.session_layout.clone(),
             run_id: ledger.run_id.clone(),
         }
@@ -210,14 +213,14 @@ async fn unread_spill(
 async fn missing_file(grounding: &GroundingCapability, output: &str) -> Option<String> {
     let (misses, workspace) = {
         let ledger = grounding.lock();
-        (ledger.misses().to_vec(), ledger.workspace.clone())
+        (ledger.reads.misses().to_vec(), ledger.workspace.clone())
     };
     if misses.is_empty() {
         return None;
     }
     let bounce = missing_file_feedback(output, &misses, &workspace).await?;
     let (path, part) = &bounce.bounced;
-    grounding.lock().mark_bounced(path, *part);
+    grounding.lock().reads.mark_bounced(path, *part);
     Some(bounce.feedback)
 }
 
@@ -233,10 +236,10 @@ fn partial_read(
 ) -> Option<String> {
     let spans = {
         let ledger = grounding.lock();
-        (!ledger.coverage_bounced).then(|| ledger.read_spans(&ctx.session.state))
+        (!ledger.claims.coverage_bounced).then(|| ledger.reads.read_spans(&ctx.session.state))
     };
     let feedback = spans.and_then(|spans| partial_read_feedback(output, &spans))?;
-    grounding.lock().coverage_bounced = true;
+    grounding.lock().claims.coverage_bounced = true;
     Some(feedback)
 }
 
@@ -255,9 +258,9 @@ async fn claims(
         let mut ledger = grounding.lock();
         let fresh = issues
             .iter()
-            .filter(|issue| issue.bounces && ledger.claims_bounced.insert(issue.key.clone()))
+            .filter(|issue| issue.bounces && ledger.claims.claims_bounced.insert(issue.key.clone()))
             .collect();
-        ledger.last_pass = Some((output.to_string(), issues.clone()));
+        ledger.claims.last_pass = Some((output.to_string(), issues.clone()));
         fresh
     };
     claims_pass::feedback(&fresh)

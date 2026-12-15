@@ -88,7 +88,7 @@ impl GroundingCapability {
         let exists = Path::new(&normalized).exists();
         let mut ledger = self.lock();
         if tool == ToolIdentity::Write {
-            ledger.note_write_gate(&normalized, exists);
+            ledger.writes.note_write_gate(&normalized, exists);
         }
 
         // Read-only-test ACL: block writing to a test file ONLY while a
@@ -101,8 +101,8 @@ impl GroundingCapability {
         // that pressure, editing/adding tests is legitimate and falls through
         // to the normal read-before-edit gate below. The instruction comes
         // first: the refusal is later cut to its first 199 bytes.
-        if is_test_path(path) && exists && !ledger.created_path(&normalized) {
-            if let Some(failure) = ledger.outstanding_failure() {
+        if is_test_path(path) && exists && !ledger.writes.created_path(&normalized) {
+            if let Some(failure) = ledger.runs.outstanding_failure() {
                 let cmd =
                     shown_command(failure.observation.target.as_deref().unwrap_or("the check"));
                 return ToolGate::hold(
@@ -123,7 +123,7 @@ impl GroundingCapability {
         }
         // Grounded if the model read OR already wrote/edited this path this turn
         // (so a write-then-refine flow isn't blocked).
-        if ledger.is_read(&normalized) || ledger.wrote_path(&normalized) {
+        if ledger.reads.is_read(&normalized) || ledger.writes.wrote_path(&normalized) {
             return ToolGate::Proceed;
         }
         ToolGate::hold(
@@ -317,10 +317,10 @@ impl GroundingCapability {
         }
         PassInput {
             answer: answer.to_string(),
-            prose: ledger.prose_written(),
-            spans: ledger.read_spans(&ctx.session.state),
+            prose: ledger.writes.prose_written(),
+            spans: ledger.reads.read_spans(&ctx.session.state),
             shown: shown_in(&ctx.session.state),
-            cut: ledger.cut_searches.clone(),
+            cut: ledger.runs.cut_searches.clone(),
             counted,
             complete,
             roots: if ledger.roots.is_empty() {
@@ -372,17 +372,19 @@ impl GroundingCapability {
         }
         if let Some(command) = command {
             let files = targets.iter().map(|(_, key)| key.clone()).collect();
-            self.lock().note_shell_prose(command, files);
+            self.lock().writes.note_shell_prose(command, files);
         }
         for (shown, normalized) in targets {
-            if self.lock().has_prose_before(&normalized) {
+            if self.lock().writes.has_prose_before(&normalized) {
                 continue;
             }
             let path = PathBuf::from(&normalized);
             let before = tokio::task::spawn_blocking(move || snapshot(&path))
                 .await
                 .unwrap_or(super::prose::Before::Unknown);
-            self.lock().note_prose_before(&shown, &normalized, before);
+            self.lock()
+                .writes
+                .note_prose_before(&shown, &normalized, before);
         }
     }
 
@@ -397,7 +399,7 @@ impl GroundingCapability {
         result: &str,
     ) {
         // What the claims pass found no longer holds once a call ran.
-        self.lock().last_pass = None;
+        self.lock().claims.last_pass = None;
         // A shell line's output was shown whatever its exit: a search that
         // printed its hits and then failed on a missing folder showed them.
         if !shell && !envelope_ok(result) {
@@ -485,7 +487,7 @@ impl GroundingCapability {
                 if !clamped {
                     let cut = cut_search_names(command, stdout);
                     if !cut.is_empty() {
-                        self.lock().cut_searches.extend(cut);
+                        self.lock().runs.cut_searches.extend(cut);
                     }
                 }
             }

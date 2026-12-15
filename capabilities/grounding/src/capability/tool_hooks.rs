@@ -12,7 +12,8 @@ use serde_json::Value;
 
 use crate::claims::verify_hints;
 use crate::ledger::extract_target;
-use crate::ledger::{Fingerprint, Observation, SearchHits, ShellEffect, ShellView};
+use crate::ledger::reads::{Fingerprint, ShellView};
+use crate::ledger::{Observation, SearchHits, ShellEffect};
 use crate::limits::{truncate, MAX_TARGET_LEN};
 use crate::prose::is_prose;
 use crate::result_parse::{
@@ -155,23 +156,24 @@ impl ToolResultHooks for GroundingCapability {
             }
             // What the model looked at after a miss: a search of the folder
             // or one that hit in it, a listing of it.
-            if ledger.has_unlooked_misses() {
+            if ledger.reads.has_unlooked_misses() {
                 if let Some(path) = &searched {
                     ledger.note_search(path.as_deref(), &parse_search_files(result));
                 }
                 if let Some(command) = &listed {
                     let cwd = shell_cwd_now(ctx).unwrap_or_else(|| ledger.workspace.clone());
-                    ledger.note_listing(&listed_folders(command, &cwd));
+                    ledger.reads.note_listing(&listed_folders(command, &cwd));
                 }
             }
             if let Some((not_found, asked)) = &missed {
                 ledger.note_miss(asked, &not_found.suggested, not_found.folder.as_deref());
             }
             if let Some(view) = shell_view {
-                ledger.shell_views.push(view);
+                ledger.reads.shell_views.push(view);
             }
             if let Some(ReadEvidence { path, excerpts }) = read_evidence {
                 ledger
+                    .reads
                     .read_excerpts
                     .entry(path)
                     .or_default()
@@ -181,15 +183,15 @@ impl ToolResultHooks for GroundingCapability {
             // a shell line that only writes the model's own text to files.
             if let Some(command) = command.as_deref().filter(|_| shell) {
                 let own_text = wrote_shell && writes_own_text(command);
-                for file in ledger.take_shell_prose(command) {
+                for file in ledger.writes.take_shell_prose(command) {
                     if own_text {
-                        ledger.note_prose_written(&file);
+                        ledger.writes.note_prose_written(&file);
                     }
                 }
             }
             if let Some(path) = landed_prose {
                 let normalized = ledger.normalize(&path);
-                ledger.note_prose_written(&normalized);
+                ledger.writes.note_prose_written(&normalized);
             }
             read_path.map(|path| ledger.normalize(&path))
         };
@@ -198,7 +200,7 @@ impl ToolResultHooks for GroundingCapability {
         // worker and outside the ledger's lock.
         if let Some(key) = read_key {
             let fingerprint = Fingerprint::of_blocking(key.clone()).await;
-            self.lock().set_fingerprint(key, fingerprint);
+            self.lock().reads.set_fingerprint(key, fingerprint);
         }
     }
 }

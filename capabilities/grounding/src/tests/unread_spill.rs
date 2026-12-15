@@ -29,7 +29,7 @@ async fn unread_spill_feedback(
 /// [`unread_spill_feedback`] for a turn whose only evidence is `shell_views`.
 async fn unread_spill_feedback_with_shell(
     output: &str,
-    shell_views: &[ledger::ShellView],
+    shell_views: &[ledger::reads::ShellView],
     workspace: &Path,
 ) -> Option<String> {
     let evidence = rules::unread_spill::TurnEvidence {
@@ -537,7 +537,7 @@ async fn unread_spill_does_not_treat_a_path_outside_the_workspace_as_a_name() {
 
 /// A shell view of `command` whose output was `output`, as `after_tool`
 /// records it from a bash envelope.
-fn shell_view(command: &str, output: &str) -> ledger::ShellView {
+fn shell_view(command: &str, output: &str) -> ledger::reads::ShellView {
     let envelope = serde_json::json!({
         "code": "ok",
         "summary": "exit=0",
@@ -545,7 +545,7 @@ fn shell_view(command: &str, output: &str) -> ledger::ShellView {
                  "total_bytes": output.len()},
     })
     .to_string();
-    ledger::ShellView {
+    ledger::reads::ShellView {
         command: command.into(),
         evidence: spill_evidence::shell_output_evidence(&envelope, usize::MAX)
             .expect("an envelope with output"),
