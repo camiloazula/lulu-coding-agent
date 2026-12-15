@@ -3,7 +3,9 @@
 What each word means in lulu's docs and code, and the type that carries it.
 An "Also used for" line records where the same word names something else, with
 an example cited by file and symbol or heading (never a line number, which
-moves with every edit); it records the collision and decides nothing.
+moves with every edit); it records the collision and decides nothing. The
+list only shrinks, and a type named a headword outside the files its entry
+cites is counted too (`clients/cli/tests/code_standard/glossary.rs`).
 
 **agent**: the loop that drives a model through tools: `Agent` takes ops and
 sends events (`sdk/agent/src/session.rs`); built, it is an `AgentBundle`.
@@ -150,8 +152,9 @@ the third-party notices files (`THIRD-PARTY-NOTICES-lulu.md`).
 **op**: an operation a frontend sends the agent: `AgentOp`
 (`sdk/agent/src/session/ops.rs`).
 Also used for: the `ops` modules that manage skills and plugins and answer with
-a `Step` (`capabilities/skills/src/ops.rs`); `model_ops` and `provider_ops`
-(`sdk/agent/src/model_ops.rs`).
+a `Step` (`capabilities/skills/src/ops.rs`); `model_ops`
+(`sdk/agent/src/model_ops.rs`) and `provider_ops`
+(`sdk/agent/src/provider_ops.rs`).
 
 **op loop**: the agent's loop that takes one op at a time and serves it,
 `Agent::serve` and `next_op` (`sdk/agent/src/session.rs`) and `serve_op`
@@ -217,7 +220,8 @@ Also used for: the app's popover, `Sheet` (`clients/app/src/popover.rs`);
 the app's Settings or Help page, `Sheet`
 (`clients/app/src/views/shell/sheet.rs`).
 
-**skill**: a `SKILL.md` guide the model loads with `use_skill`: `Skill`
+**skill**: a guide in `skills/<name>/SKILL.md` the model loads with
+`use_skill`: `Skill`
 (`capabilities/skills/src/skill.rs`), `SkillMd`
 (`sdk/integrations/src/skill_md.rs`).
 

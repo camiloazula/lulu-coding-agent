@@ -29,6 +29,8 @@
 //! | `short-name`: an identifier that is one of `names::SHORT_FORMS` (`ws`, `cap`, `fx`), but after `.` (a field or method) or `::` (a path); tests and macro bodies included | file | uses |
 //! | `param-name`: a function's parameter whose type, read through `&`, `&mut`, `Option`, `Arc`, `Box`, `impl` and `dyn`, is one of `names::PARAM_WORDS` and whose name is not the type's word and does not end in `_<word>`; tests included | file | parameters |
 //! | `bool-literals`: a call or method call with two or more arguments that are the bare literal `true` or `false` (a parenthesis after a name that is no keyword); tests and macro bodies included, a macro's own arguments not | file | calls |
+//! | `word-collision`: an item of a headword's "Also used for:" line in `docs/glossary.md` | headword | items |
+//! | `glossary-type`: a production struct, enum, union, trait or type alias named a glossary headword in camel case (`Step`, `OpLoop`), in a file its entry's meaning does not cite | `Name` | declarations |
 //! | `expect-<lint>`: a limit silenced with an `expect` or `allow` (also inside `cfg_attr`) | file | lints |
 //!
 //! `foreign-impl`, `duplicate-*`, `string-error`, `raw-key`,
@@ -41,6 +43,11 @@
 //! `#[cfg(test)] mod`, or in the folder of one.
 //! The other rules count test code too.
 //!
+//! The glossary is read too (`glossary.rs`): the test fails, with no
+//! ratchet, when it cannot be read, cites a path that is gone or an item its
+//! file does not declare, has an entry whose meaning cites no path, or lists
+//! its headwords out of order.
+//!
 //! `UPDATE_CODE_STANDARD=1 cargo test -p lulu --test code_standard` rewrites
 //! the baseline from the code.
 
@@ -49,6 +56,7 @@
     reason = "test harness: an unreadable file or a broken baseline should fail the test loudly"
 )]
 
+mod glossary;
 mod items;
 mod modules;
 mod names;
@@ -128,12 +136,16 @@ struct FileReport {
     renders: Vec<String>,
     mutable_draws: Vec<Vec<String>>,
     aliases: Vec<(String, String)>,
+    types: Vec<String>,
 }
 
 /// What the scan found: the rows, and the files behind each package-wide row.
 pub(crate) struct Observed {
     pub(crate) rows: Rows,
     pub(crate) files: Files,
+    /// `(file, type)` for each struct, enum, union, trait and type alias of
+    /// production code.
+    pub(crate) types: Vec<(String, String)>,
 }
 
 fn repository_root() -> PathBuf {
@@ -215,7 +227,13 @@ pub(crate) fn observe(files: &[SourceFile]) -> Result<Observed, Vec<String>> {
     let mut observed = Observed {
         rows: Rows::new(),
         files: Files::new(),
+        types: Vec::new(),
     };
+    for (file, report) in parsed.iter().filter(|(_, report)| report.production) {
+        for name in &report.types {
+            observed.types.push((file.path.clone(), name.clone()));
+        }
+    }
     for (_, report) in &parsed {
         for (rule, key, count) in &report.rows {
             observed.rows.insert((rule.clone(), key.clone()), *count);
@@ -346,9 +364,9 @@ fn file_report(file: &SourceFile) -> Result<FileReport, String> {
     };
     let comments =
         modules::comments(&file.text).map_err(|error| format!("{}: {error}", file.path))?;
-    report.rows.extend(names::rows(
-        &file.path, &syntax, &stream, &comments, test_file,
-    ));
+    let names = names::report(&file.path, &syntax, &stream, &comments, test_file);
+    report.rows.extend(names.rows);
+    report.types = names.types;
     let mut row = |rule: &str, count: usize| {
         if count > 0 {
             report
@@ -557,6 +575,28 @@ fn package_rows(parsed: &[(&SourceFile, FileReport)]) -> Vec<(String, String, Ve
     rows
 }
 
+/// The glossary's entries, or why it cannot be read, or what it states that
+/// is not so ([`glossary::faults`]).
+fn read_glossary(root: &Path) -> Result<Vec<glossary::Entry>, String> {
+    let text = fs::read_to_string(root.join(glossary::GLOSSARY)).expect("the glossary");
+    let entries = glossary::parse(&text).map_err(|why| format!("cannot be read: {why}"))?;
+    let exists = |path: &str| root.join(path).exists();
+    let declared = |path: &str| {
+        let text = fs::read_to_string(root.join(path)).map_err(|error| error.to_string())?;
+        let file = syn::parse_file(&text).map_err(|error| error.to_string())?;
+        Ok(glossary::declared_names(&file))
+    };
+    let faults = glossary::faults(&entries, &exists, &declared);
+    if faults.is_empty() {
+        Ok(entries)
+    } else {
+        Err(format!(
+            "states what is not so (fix the glossary's text):\n{}",
+            faults.join("\n")
+        ))
+    }
+}
+
 #[test]
 fn the_code_keeps_to_its_ratchet() {
     let root = repository_root();
@@ -566,13 +606,18 @@ fn the_code_keeps_to_its_ratchet() {
         "the scan finds the workspace's files ({} found)",
         files.len()
     );
-    let observed = observe(&files).unwrap_or_else(|failures| {
+    let mut observed = observe(&files).unwrap_or_else(|failures| {
         panic!(
             "syn cannot parse these files (the scan reads every .rs file on disk, \
              untracked ones too):\n{}",
             failures.join("\n")
         )
     });
+    let entries =
+        read_glossary(&root).unwrap_or_else(|why| panic!("{}: {why}", glossary::GLOSSARY));
+    observed
+        .rows
+        .extend(glossary::rows(&entries, &observed.types));
     let path = root.join(BASELINE);
     if std::env::var(BLESS).is_ok_and(|value| value == "1") {
         fs::write(&path, ratchet::render(&observed.rows)).expect("the baseline is written");

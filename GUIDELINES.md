@@ -49,8 +49,11 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
   tools may leave as a first-party plugin behind lulu's egress proxy.
   [Architecture](docs/design/architecture.md#the-crates)
 - **One word, one meaning.** A new word that names something already named
-  uses that name; a word used for something else gets a glossary entry or a
-  new word. [Glossary](docs/glossary.md)
+  uses that name; a word is not given a second meaning: the glossary's list
+  of words used twice only shrinks *(ratchet: `word-collision`,
+  `glossary-type`)*. The `code_standard` test also fails when the glossary
+  cites a path that is gone or an item its file does not declare.
+  [Glossary](docs/glossary.md)
 
 ### Behaviour
 
