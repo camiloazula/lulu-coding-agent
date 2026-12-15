@@ -178,7 +178,7 @@ fn the_configs_step_limit_reaches_the_runner() {
     let default = Agent::builder().build().expect("the agent builds");
     assert_eq!(
         default.runner.max_iterations(),
-        crate::runtime::DEFAULT_MAX_ITERATIONS
+        crate::run::DEFAULT_MAX_ITERATIONS
     );
 
     let mut config = config::Config::default();

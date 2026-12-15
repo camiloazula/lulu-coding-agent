@@ -146,7 +146,7 @@ fn the_markers_a_turn_leaves_behind_use_only_the_listed_tags() {
         .map(ToString::to_string)
         .collect();
     let incomplete = incomplete_turn_marker(&TurnIncomplete {
-        reason: crate::runtime::IncompleteReason::Stalled,
+        reason: crate::run::IncompleteReason::Stalled,
         promised: String::new(),
         recovery_spent: false,
     });

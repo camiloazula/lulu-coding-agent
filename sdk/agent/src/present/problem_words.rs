@@ -100,8 +100,8 @@ impl Problem {
     #[must_use]
     pub const fn title(self) -> &'static str {
         match self {
-            Self::Incomplete { again: false } => crate::runtime::INCOMPLETE_TITLE,
-            Self::Incomplete { again: true } => crate::runtime::INCOMPLETE_TITLE_AGAIN,
+            Self::Incomplete { again: false } => crate::run::INCOMPLETE_TITLE,
+            Self::Incomplete { again: true } => crate::run::INCOMPLETE_TITLE_AGAIN,
             Self::Failed => "The turn failed",
             Self::OutOfMemory => "The server ran out of memory",
             Self::NotRun => "Lulu could not run the turn",

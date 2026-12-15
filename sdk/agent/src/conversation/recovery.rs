@@ -19,7 +19,7 @@
 use capabilities_core::history::{self, LastTurn, TurnEnding};
 use model::{Message, Part, Role};
 
-use crate::runtime::{IncompleteReason, Recovery};
+use crate::run::{IncompleteReason, Recovery};
 use crate::AgentBundle;
 
 /// How a turn starts from the conversation it continues.
@@ -71,7 +71,7 @@ impl AgentBundle {
         let mut event =
             history::HistoryEvent::new(session_id, run_id, 0, history::HistoryKind::TurnCancelled);
         event.summary = Some("turn cancelled before completion".to_string());
-        event.command = Some(crate::runtime::truncate_job_command(command));
+        event.command = Some(crate::run::truncate_job_command(command));
         event.status = Some(history::JOB_STOPPED.to_string());
         let _ = tokio::task::spawn_blocking(move || {
             if let Err(error) = history::append_event_nofollow(&workspace, &layout, &event) {

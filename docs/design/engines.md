@@ -582,7 +582,7 @@ turn's. The same off switch serves `thinking off` and the length-limit
 retry: a reply that was only reasoning is asked again with `Off`, which
 on oMLX, vLLM, Splash and llama.cpp, and over Chat Completions on `mlx_lm` and `SGLang`
 is their own switch and elsewhere the plain request with no effort hint
-(`sdk/agent/src/runtime/tests/engine_off_switch.rs` pins the bodies through a real provider, on both protocols and on a re-sent retry).
+(`sdk/agent/src/run/tests/engine_off_switch.rs` pins the bodies through a real provider, on both protocols and on a re-sent retry).
 
 ### The other engines' thinking rows
 
@@ -864,7 +864,7 @@ the engine takes a budget (the cap), and held client-side where it cannot be.
 The two safety nets stay everywhere: the repeat watch, and the length backstop.
 
 What the limit is, and how the run goes on after the stop, is
-`runtime::thinking_stop::thinking_guard`, from the request's reasoning, the
+`run::thinking_stop::thinking_guard`, from the request's reasoning, the
 profile's off switch, the model's `effort_step` for the request's level and
 the plan (`WindowPlan::reasoning_budget_set` says whether the allowance is the
 person's budget or the default quarter of the reply):
@@ -1044,7 +1044,7 @@ the turn), stopped again at the backstop (told), and a third time ends the turn:
 three requests, never more. A thought that
 counts up through each copy (a rising number in every line) is not a block
 coming round: the watch reads it as it comes and the backstop is what ends it
-(`runtime/tests/recorded_loop.rs` pins this).
+(`run/tests/recorded_loop.rs` pins this).
 
 The cut stream never reaches its `Done`. Its thinking and any text streamed
 before the cut are counted in the turn's usage as output at the prose rate when
@@ -1062,7 +1062,7 @@ length limit ends it (the 2026-10-04 session; it was not kept, and the tests
 script replies of the shapes below; one real loop, recorded on 2026-10-08, is a
 shape the watch does not read, also below). The same stream check that counts
 thinking also watches the text
-(`runtime::repetition::RepeatWatch`). The unit is a block of lines
+(`run::repetition::RepeatWatch`). The unit is a block of lines
 coming round, back to back, with the same lines between its copies each time.
 Three shapes of a block coming round are read, and a fourth of blank space
 (below). A line of prose of at least 60 non-space characters,
@@ -1148,14 +1148,14 @@ with the same result (that store is not committed), and the repository's
 sources, config files and fixtures (783 files, once, by hand, on the final
 rule) none trips it but the loop fixtures. The shapes above are pinned by
 fixtures written by hand to those shapes
-(`runtime/tests/looping_replies/`). A watch that cuts a legitimate reply is
+(`run/tests/looping_replies/`). A watch that cuts a legitimate reply is
 worse than a blind one, so each
 shape has a test that its look-alike is left alone.
 
 The one real looping reply kept (recorded on 2026-10-08, Nemotron 3.5
 Lightning asked for 400 rare words, numbered; the two streams and the prompt in
 `looping_replies/recorded_nemotron_list_restart_req{1,5}.txt` and its README) is
-a blind spot, pinned as one in `runtime/tests/recorded_loop.rs`. The list is
+a blind spot, pinned as one in `run/tests/recorded_loop.rs`. The list is
 restarted from 1 four times with prose that differs each time between the
 restarts (the lists themselves are the same from the second restart on), so no
 block of lines comes round three times; and its continuation is two lines
@@ -1229,7 +1229,7 @@ arguments. A comment line, an empty delta (`{"delta":{}}`,
 `Done` do not. The decoders yield nothing for the first two, so a server's
 keepalive of either kind never reaches the clock.
 
-**The budget** (`runtime/stream_watch.rs`, `StreamBudget::of`):
+**The budget** (`run/stream_watch.rs`, `StreamBudget::of`):
 
 | | Default | Setting |
 |---|---|---|
@@ -1303,7 +1303,7 @@ while the request is still waiting for its first output (the engine reading its
 prompt), where the row already says so.
 
 **Looping arguments.** The text watch above is off once a call has begun. The
-arguments of a call have a watch of their own (`runtime/args_repeat.rs`): they
+arguments of a call have a watch of their own (`run/args_repeat.rs`): they
 end in one unit said at least eight times back to back over at least 512
 bytes. It is not applied to a call that writes a file (`write`, `edit`), to a
 `bash` call that holds a here-document (`<<`), or to a tool lulu does not know
@@ -1665,7 +1665,7 @@ start of a long turn, could still show one.
 (and on the first line of a range) does as well was measured with a build
 whose `read` did that, never committed, against main's, alternating run by
 run on Nemotron 3.5 Lightning 30B-A3B 4-bit, `context_window` 24,576, 4 runs
-a side. A 267-line file (`sdk/agent/src/runtime/request.rs`) reads as 3,319
+a side. A 267-line file (`sdk/agent/src/run/request.rs`) reads as 3,319
 tokens numbered every line and 2,417 every tenth line (the raw file is 2,315).
 
 | numbered | `edit` | `fix` | `rename` | failed `edit` calls in `rename` | `cite` |

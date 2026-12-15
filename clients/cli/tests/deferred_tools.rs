@@ -7,7 +7,7 @@
 //! registers) and the REAL `before_request` filter — not synthetic `ToolDef`s —
 //! so it catches a regression in the macro tag, the filter, or the wiring. The
 //! run loop clones the aggregated tool set into each request and applies exactly
-//! this `before_request` before sending (`runtime.rs`), so the post-filter set
+//! this `before_request` before sending (`run.rs`), so the post-filter set
 //! below is what actually reaches the model.
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 

@@ -1,5 +1,5 @@
 //! Unit tests for the agent run-loop ([`super`]). Topic modules live in
-//! `runtime/tests/` so each behavioral area stays readable without changing
+//! `run/tests/` so each behavioral area stays readable without changing
 //! the production module's visibility.
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 

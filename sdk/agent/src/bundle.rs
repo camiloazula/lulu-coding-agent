@@ -1,5 +1,5 @@
 use crate::{
-    runtime::{CapabilitySet, Runner},
+    run::{CapabilitySet, Runner},
     session_states::SessionStates,
     status_report::StatusReport,
 };
@@ -173,13 +173,13 @@ impl AgentBundle {
             .gate(&ctx, capabilities_core::REVERT_CALL, false, &mut args)
             .await
         {
-            crate::runtime::GateOutcome::Allowed => {}
+            crate::run::GateOutcome::Allowed => {}
             // Never `Undecodable`: this gate is given no argument check.
-            crate::runtime::GateOutcome::Denied { reason, .. }
-            | crate::runtime::GateOutcome::Undecodable(reason) => {
+            crate::run::GateOutcome::Denied { reason, .. }
+            | crate::run::GateOutcome::Undecodable(reason) => {
                 return Err(RevertError::Denied(reason))
             }
-            crate::runtime::GateOutcome::Deferred(_) => return Err(RevertError::Deferred),
+            crate::run::GateOutcome::Deferred(_) => return Err(RevertError::Deferred),
         }
         working_set.revert(&ctx, path).await?;
         // The model is told with its next request: its next edit must not
@@ -225,12 +225,12 @@ impl AgentBundle {
             .gate(&ctx, SHELL_CALL, false, &mut args)
             .await
         {
-            crate::runtime::GateOutcome::Allowed => {}
-            crate::runtime::GateOutcome::Denied { reason, .. }
-            | crate::runtime::GateOutcome::Undecodable(reason) => {
+            crate::run::GateOutcome::Allowed => {}
+            crate::run::GateOutcome::Denied { reason, .. }
+            | crate::run::GateOutcome::Undecodable(reason) => {
                 return Err(ShellError::Denied(reason))
             }
-            crate::runtime::GateOutcome::Deferred(_) => return Err(ShellError::Deferred),
+            crate::run::GateOutcome::Deferred(_) => return Err(ShellError::Deferred),
         }
         // The gate may rewrite the arguments: run what it left.
         let command = args

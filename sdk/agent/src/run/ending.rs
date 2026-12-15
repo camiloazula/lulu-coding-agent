@@ -41,7 +41,7 @@ pub(super) struct RunOutcome {
     pub(super) usage: Usage,
 }
 
-/// How one iteration of the loop leaves it. The only exit type in `runtime/`:
+/// How one iteration of the loop leaves it. The only exit type in `run/`:
 /// a stage that either leaves the loop or hands a value to the next stage
 /// returns `ControlFlow<LoopStep, T>`.
 pub(super) enum LoopStep {

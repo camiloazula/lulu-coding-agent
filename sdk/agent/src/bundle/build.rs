@@ -16,7 +16,7 @@ use providers::{resolve_model, unconfigured_model};
 use thiserror::Error;
 
 use super::{AgentBundle, Stores};
-use crate::runtime::{CapabilitySet, Runner};
+use crate::run::{CapabilitySet, Runner};
 use crate::session_states::SessionStates;
 use crate::system_prompt::compose_system_prompt;
 
@@ -105,7 +105,7 @@ pub enum BuildAgentError {
     // validates the provider where it is accepted, so `resolve_model` is
     // infallible and this whole failure mode no longer exists.
     #[error(transparent)]
-    AgentConstruction(#[from] crate::runtime::RunnerBuildError),
+    AgentConstruction(#[from] crate::run::RunnerBuildError),
     #[error("invalid tool metadata: {0}")]
     InvalidToolMetadata(String),
     #[error(
@@ -489,7 +489,7 @@ fn collect_tools(
     // bundle stale, so the next turn collects again, never misses it.
     // A panicked read counts as 0: the first generation read whole
     // afterwards then differs, and the next turn collects again.
-    let tools_generation = crate::runtime::tools_generation_of(loaded_caps).unwrap_or(0);
+    let tools_generation = crate::run::tools_generation_of(loaded_caps).unwrap_or(0);
     let mut cap_tools: Vec<Tool<CapabilityContext>> = vec![];
     let mut tool_origins: Vec<(String, String)> = vec![];
     let offered: Vec<_> = loaded_caps.iter().map(|cap| (cap, cap.tools())).collect();

@@ -1077,7 +1077,7 @@ running, news split by run),
 tests (the hard limit keeps the partial output, the user's shell is not told
 of `background`), the golden schema
 `tests/golden/io.json` and `golden_schemas.rs` (`background` and no `timeout`),
-and the run-loop side by `runtime/tests/bad_model/jobs/` (a stopped turn
+and the run-loop side by `run/tests/bad_model/jobs/` (a stopped turn
 ends its job; an earlier run's job is no news, after an answer or a tool call,
 and `wait` still gives it) and `bad_model/recovery/jobs.rs` (the journal names it; stopping the resumed run
 ends the job the failed run left, in the guard and in the late call).
@@ -1134,6 +1134,6 @@ The model sees none of it: the result is still the one record of the output, and
 shows the lines until the result replaces them
 ([frontends](frontends.md)). Pinned by `state/progress.rs` and
 `state::tests::bash_reports_a_line_before_the_command_ends` (io),
-`tools/jobs/tests/carrying_on.rs` (`wait` reports a job's lines once), `runtime/tests/streamed_tool_output.rs` (the order of events, and a secret
+`tools/jobs/tests/carrying_on.rs` (`wait` reports a job's lines once), `run/tests/streamed_tool_output.rs` (the order of events, and a secret
 printed mid-run never shown raw) and
 `turn/tests/progress.rs` (the reducer).

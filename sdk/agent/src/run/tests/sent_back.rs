@@ -1,5 +1,5 @@
 //! An answer a check sends back goes to the model as lulu's note, and the
-//! rewrite is held to the answer it replaces (`runtime/bounce.rs`).
+//! rewrite is held to the answer it replaces (`run/bounce.rs`).
 
 use super::*;
 use capabilities_core::FinishHooks;

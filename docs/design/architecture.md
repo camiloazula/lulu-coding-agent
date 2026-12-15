@@ -79,7 +79,7 @@ The seam to understand first is **agent -> capabilities**.
     prepares compaction passes.
   - `bundle.rs` - the `AgentBundle`: the runner and the capabilities, as
     `bundle/build.rs` assembles them (`build_agent`).
-  - `runtime.rs` - the run loop: `Runner`/`RunnerBuilder`, and
+  - `run.rs` - the run loop: `Runner`/`RunnerBuilder`, and
     `run_loop::drive`, which takes one run from its start to its end,
     streaming `RunEvent`s. `open` starts the run (an `OpenRun`, which holds
     the run's state and its event sink); each iteration is

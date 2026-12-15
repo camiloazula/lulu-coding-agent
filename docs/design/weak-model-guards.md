@@ -4,7 +4,7 @@ lulu is tested with small local models, so a rule a model could ignore is
 backed by the harness. The guards are structural, and the bad-model suite pins
 them.
 
-`sdk/agent/src/runtime/tests/bad_model.rs` runs a scripted model against the
+`sdk/agent/src/run/tests/bad_model.rs` runs a scripted model against the
 real `io`, sanitizer, grounding and permission capabilities. Add a case there
 when a new guard lands.
 
@@ -88,7 +88,7 @@ Two stops are not retries of an unfinished reply:
   without costs two. A later step that thinks again may be stopped again, each
   stop spending one iteration ([engines.md](engines.md), "The client-side
   thinking cut-off"). `bad_model/notices.rs`, `bad_model/nudges.rs`,
-  `runtime/tests/thinking_repeat.rs` and `runtime/tests/engine_controls_thinking.rs`
+  `run/tests/thinking_repeat.rs` and `run/tests/engine_controls_thinking.rs`
   pin the texts and the bounds.
 - A reply that says a block a third time: the stream is dropped and the reply
   is kept up to where the loop began, as a finished answer
@@ -157,7 +157,7 @@ The run reads them one way:
     Go on from there.` or `... Go on from where you stopped, and keep it
     short.`
   The bad-model suite pins the texts (`bad_model/cut_replies.rs`,
-  `bad_model/nudges.rs`, `runtime/cut_reply.rs`).
+  `bad_model/nudges.rs`, `run/cut_reply.rs`).
 - **With no whole call**, the reply is recorded without its calls (a
   placeholder if it held nothing), the note is sent, and the next request is
   asked as this one was (the same tool choice, and without reasoning where
@@ -348,7 +348,7 @@ A call identical to one already made this run (the same tool and the same
 arguments once parsed, so JSON whitespace does not make a new one) with
 nothing changed since is not run again. The model is told what happened, and
 what the first call returned when that is known (`CallMemory`,
-`runtime/call_memory.rs`):
+`run/call_memory.rs`):
 
 ```
 repeated call: you already made this exact `{name}` call and nothing has changed since, so it was not run again. Its result was: {summary}. Use that, or make a different call.
@@ -369,7 +369,7 @@ succeeded, whose tool is not read-only, that is not gathering, and that did
 not leave a file as it was. A `bash` line that only prints or waits (`echo`,
 `printf`, `sleep`, `pgrep`, `ps`, `date`, `pwd`, `true`, or a read, joined by
 `;`, `&&`, `||` or `|`, with no redirect, `&`, backtick or `$(`;
-`runtime/print_only.rs`) is a change that undoes nothing: it forgets what the
+`run/print_only.rs`) is a change that undoes nothing: it forgets what the
 repeat and redundant-result guards remember, so a poll is not refused as a
 repeat, but the work ledger stands and the gathering streak is not restarted.
 The check is lexical and conservative: a line it cannot read is a change.
@@ -552,7 +552,7 @@ does not measure that a model follows the hint.
 
 A weak model reads what is in front of it, so a result that has stopped
 being true misleads it more than a missing one would. Four guards in the
-run loop (`sdk/agent/src/runtime/poison.rs`) take such results out of the
+run loop (`sdk/agent/src/run/poison.rs`) take such results out of the
 request or stop the loop they feed. Each keys on the tool's identity and the
 path its call names (`./src/../a.rs` is `a.rs`), never on a frontend, and
 the bad-model suite pins each one (`tests/bad_model/poisoned_results.rs`).
@@ -862,7 +862,7 @@ the run's guards. It is counted for whether it brought something new, and not
 for its number. How much a turn reads is not limited: a review that reads a
 hundred files, each once, is honest work, and the context window (shedding,
 compaction) is what bounds it. What is limited is a run of calls that brought
-nothing, which is how a weak model loops (`runtime/gathering.rs`).
+nothing, which is how a weak model loops (`run/gathering.rs`).
 
 **Progress and no progress.** The turn remembers what its gathering returned,
 and a call is judged by what came back, never by how it was asked, so varying
@@ -981,9 +981,9 @@ measured run. The repeat guard never sees it, since no two calls are the same,
 and the gathering guard does not either, since a log that grows is new each
 time. Each poll also fills the context with output the model reads once. What
 the model should do is call `wait`, which blocks until the job ends and returns
-its output. The run loop does four things for that (`runtime/polling.rs`,
-`runtime/job_news.rs`, `runtime/call_guards.rs`, `runtime/tool_calls.rs`,
-`runtime/tool_batch.rs`, `runtime/text_finish.rs`):
+its output. The run loop does four things for that (`run/polling.rs`,
+`run/job_news.rs`, `run/call_guards.rs`, `run/tool_calls.rs`,
+`run/tool_batch.rs`, `run/text_finish.rs`):
 
 - **The poll guard.** While a job runs, a `bash` call that reads a path with
   `tail`, `head`, `cat`, `less`, `more`, `wc`, `stat`, `ls` or `grep PATTERN
@@ -1075,16 +1075,16 @@ its output. The run loop does four things for that (`runtime/polling.rs`,
   failed (`history::task_state_in`). A `stop` (no exit) and a `wait` that found
   the job still running are not the end of anything.
 
-Pinned by `runtime/polling.rs`'s unit tests (the third read of the job's log
+Pinned by `run/polling.rs`'s unit tests (the third read of the job's log
 is held, a new job or a clear starts over, a source file and a call that is no
 read are no polls, the path is the last operand that is no flag or count), by
-`runtime/tests/bad_model/jobs/` (the poll pattern held and sent to `wait`,
+`run/tests/bad_model/jobs/` (the poll pattern held and sent to `wait`,
 source files left alone, `wait` called four times on a running job and never
 refused as a repeat, a `wait` beside the call that ended its job not refused
 either and giving the result, a slow command piped through `tail` loses
 nothing, an answer held once, the news of a job whose end no `wait` gave, a
 job's end letting a read run again, the one-shot end), by
-`runtime/tests/exits.rs` (the one-shot end of every way a run ends) and by
+`run/tests/exits.rs` (the one-shot end of every way a run ends) and by
 `session_states.rs` (a session's end kills its job's process group).
 
 ## Lists of tools name what can be called now
@@ -1142,7 +1142,7 @@ the user correcting it and answered the correction: in session 1ead766d, turn
 reply, `You're right — I cited the wrong line. …`, became the answer, while
 the findings were lost (in turn 2 the first reply after the bounce opened the
 same way). So the run, not each check, frames every veto's feedback, in one
-place (`FinishVeto::send_back`, `runtime/bounce.rs`), on the text and the
+place (`FinishVeto::send_back`, `run/bounce.rs`), on the text and the
 structured paths alike, and under the one label every note of lulu's wears
 ([below](#lulus-notes-wear-one-label)):
 
@@ -1208,7 +1208,7 @@ asked for. The longer answer is not put back in its place or under it: a
 check found a problem in it, the user would get it as the answer unchecked,
 and every frontend already shows it as a rejected draft. Turn 6's texts, and
 turns 2 and 4's rewrites, which stand, are the fixtures
-(`runtime/tests/bounced_answers/`).
+(`run/tests/bounced_answers/`).
 
 ## lulu's notes wear one label
 
@@ -1843,7 +1843,7 @@ A turn ends at `agent.max_iterations` (default 100, a user config key; a
 project's `.lulu/config.yaml` may not set it and the notice of ignored project
 keys names it) or when the refused-call streak reaches its limit
 (`REFUSED_CALL_STREAK_LIMIT`). It ends with a report of what was found
-(`runtime/final_report.rs`):
+(`run/final_report.rs`):
 
 1. A WARN log line says the cap was reached: run id, reason, iterations, the
    maximum and the last tool.
