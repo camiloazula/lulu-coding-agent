@@ -11,7 +11,7 @@ use super::{
     validate_and_repair_request_working_copy, work_done,
 };
 use crate::run::close::{Ending, FailedAt, JournalLine};
-use crate::run::open_run::OpenRun;
+use crate::run::open::open_run::OpenRun;
 use crate::run::tool_dispatch::{resolve_tool_name, tool_label};
 use crate::run::{AgentError, Deps, RunnerCore, PROACTIVE_KEEP_RECENT};
 

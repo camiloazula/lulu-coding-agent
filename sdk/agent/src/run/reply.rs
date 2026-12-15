@@ -5,7 +5,7 @@
 
 use model::StopReason;
 
-use super::open_run::OpenRun;
+use super::open::open_run::OpenRun;
 use super::request::build_assistant_message;
 use super::stream::cut_reply::{CutEnding, CutKind};
 use super::stream::{StreamStop, StreamedCall};

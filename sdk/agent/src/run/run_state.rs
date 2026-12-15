@@ -125,7 +125,7 @@ impl InTurnPass {
 
 /// Mutable bookkeeping for one agent run. Keeping these counters and guards in
 /// one owner makes their run-scoped lifetime explicit and leaves the loop
-/// (`run_loop::drive`) responsible for orchestration rather than state declaration.
+/// (`driver::drive`) responsible for orchestration rather than state declaration.
 pub(super) struct RunState {
     pub(super) run_id: String,
     /// The runs whose job news is this run's own: this run, and the runs of
@@ -146,7 +146,7 @@ pub(super) struct RunState {
     /// Where the turn's one in-turn compaction stands: a turn asks at most
     /// once.
     pub(super) in_turn_pass: InTurnPass,
-    /// The run resumes an unfinished turn (see [`super::open_run::Recovery`]):
+    /// The run resumes an unfinished turn (see [`super::open::open_run::Recovery`]):
     /// ending incomplete again is the second strike.
     pub(super) recovering: bool,
     /// What the run keeps of a reply's text from one iteration to the next.

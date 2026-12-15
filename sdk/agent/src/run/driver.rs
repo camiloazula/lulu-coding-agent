@@ -6,8 +6,7 @@ use std::ops::ControlFlow;
 use super::close::{close, LoopStep, RunOutcome};
 use super::finish::final_report::{check_iteration_budget, take_report};
 use super::finish::finish_structured;
-use super::iteration::request_reply;
-use super::open_run::{open, OpenRun, Opened, RunStart};
+use super::open::open_run::{open, OpenRun, Opened, RunStart};
 use super::reply::quoted_call::recover_text_call;
 use super::reply::text_finish::finish_text;
 use super::reply::{record_reply, ReplyKind};
@@ -18,6 +17,9 @@ use super::stream::thinking_stop::recover_thinking;
 use super::stream::truncated::{settle_error, settle_truncated};
 use super::tool_calls::run_calls;
 use super::{AgentError, Deps, RunnerCore};
+use iteration::request_reply;
+
+mod iteration;
 
 /// Drive one run from its start to its end: open it, go round the loop
 /// (a resumed run's deferred calls first, then one iteration at a time)

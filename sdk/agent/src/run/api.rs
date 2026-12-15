@@ -5,10 +5,10 @@ use tracing::Instrument;
 use model::{CallDecision, Message, Model, Part};
 
 use super::close::RunOutcome;
-use super::event_sink::Events;
-use super::open_run::{RunInput, RunStart};
+use super::driver::drive;
+use super::event::sink::Events;
+use super::open::open_run::{RunInput, RunStart};
 use super::output_spec::{output_parse, OutputSpec};
-use super::run_loop::drive;
 use super::run_request::RunRequest;
 use super::{
     AgentError, AgentResult, CapabilitySet, Deps, RunEnd, RunEvent, RunStream, Runner,

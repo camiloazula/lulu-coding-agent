@@ -5,7 +5,7 @@ use std::ops::ControlFlow;
 
 use crate::run::close::{Ending, FailedAt, LoopStep};
 use crate::run::finish::log_incomplete;
-use crate::run::open_run::OpenRun;
+use crate::run::open::open_run::OpenRun;
 use crate::run::reply::incomplete::{IncompleteReason, TurnIncomplete};
 use crate::run::reply::Reply;
 use crate::run::request::build_assistant_message;

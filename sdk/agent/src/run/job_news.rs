@@ -8,7 +8,7 @@ use std::fmt::Write as _;
 
 use capabilities_core::jobs::{Finished, JobInfo};
 
-use super::open_run::OpenRun;
+use super::open::open_run::OpenRun;
 use super::Deps;
 
 /// How many of its last lines a job that ended unreported is shown with.

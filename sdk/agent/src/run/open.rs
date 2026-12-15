@@ -1,3 +1,7 @@
+//! How a run opens: its tail started (`start_turn`: the prompt or the resume
+//! appended, the before-turn hooks asked), and the [`OpenRun`](open_run::OpenRun)
+//! its stages share from there to its end.
+
 use capabilities_core::history;
 use model::{Message, Part, Usage};
 
@@ -5,9 +9,11 @@ use super::capability_set::BeforeTurnAbort;
 use super::close::{Ending, FailedAt, JournalLine};
 use super::context::hook_ctx;
 use super::lifecycle::{append_history_event, truncate_for_history, AfterTurnGuard};
-use super::open_run::Recovery;
 use super::turn_history::TurnHistory;
 use super::{AgentError, Deps, RunnerCore};
+use open_run::Recovery;
+
+pub(super) mod open_run;
 
 /// What opens a run's tail.
 pub(super) enum TurnOpening<'a> {

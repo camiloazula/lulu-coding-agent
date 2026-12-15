@@ -9,7 +9,7 @@ use crate::effort::Ceiling;
 use super::StreamStop;
 use crate::run::close::{Ending, LoopStep};
 use crate::run::finish::log_incomplete;
-use crate::run::open_run::OpenRun;
+use crate::run::open::open_run::OpenRun;
 use crate::run::reply::Reply;
 use crate::run::{Deps, RunEvent, RUN_LOOP_NAME};
 

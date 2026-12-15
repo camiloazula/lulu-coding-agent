@@ -5,8 +5,8 @@ use std::sync::Arc;
 use futures::future::BoxFuture;
 use tokio::sync::mpsc;
 
-use super::output_spec::output_parse;
-use super::{RunEvent, TypedOutput};
+use crate::run::output_spec::output_parse;
+use crate::run::{RunEvent, TypedOutput};
 
 /// Where a run's events go. A closed sink is ignored: the run ends by its own
 /// rules, not because nobody listens.
@@ -15,13 +15,13 @@ use super::{RunEvent, TypedOutput};
 /// [`serde_json::Value`]): the caller's sink decodes it to the run's output
 /// type as it passes, so the loop never names that type.
 #[derive(Clone)]
-pub(super) struct Events {
+pub(in crate::run) struct Events {
     sink: Arc<dyn RunSink>,
 }
 
 impl Events {
     /// The events of a run whose caller reads them as `RunEvent<O>` on `tx`.
-    pub(super) fn new<O: TypedOutput>(tx: mpsc::Sender<RunEvent<O>>) -> Self {
+    pub(in crate::run) fn new<O: TypedOutput>(tx: mpsc::Sender<RunEvent<O>>) -> Self {
         Self {
             sink: Arc::new(TypedSink(tx)),
         }
@@ -30,14 +30,14 @@ impl Events {
     /// The events of a run whose caller reads them as `RunEvent<O>` on `tx`,
     /// when it gave one, straight from the loop. An `Error` is not sent: the
     /// run's result says it failed.
-    pub(super) fn to_caller<O: TypedOutput>(tx: Option<mpsc::Sender<RunEvent<O>>>) -> Self {
+    pub(in crate::run) fn to_caller<O: TypedOutput>(tx: Option<mpsc::Sender<RunEvent<O>>>) -> Self {
         Self {
             sink: Arc::new(CallerSink(tx)),
         }
     }
 
     /// Send `event`, waiting for room; a sink nobody reads any more drops it.
-    pub(super) async fn send(&self, event: RunEvent<serde_json::Value>) {
+    pub(in crate::run) async fn send(&self, event: RunEvent<serde_json::Value>) {
         self.sink.send(event).await;
     }
 }
