@@ -17,16 +17,16 @@ use std::ops::ControlFlow;
 
 use model::{Message, Part, Role, ToolChoice};
 
-use super::ending::{Ending, LoopStep};
-use super::finish::log_incomplete;
-use super::incomplete::{IncompleteReason, TurnIncomplete};
-use super::open_run::OpenRun;
-use super::reply::Reply;
-use super::request::build_assistant_message;
-use super::stream::cut_reply::{split_whole_calls, CutKind};
-use super::stream::StreamedCall;
-use super::turn_history::backfill_placeholder;
-use super::{Deps, RunEvent};
+use super::log_incomplete;
+use crate::run::close::{Ending, LoopStep};
+use crate::run::open_run::OpenRun;
+use crate::run::reply::incomplete::{IncompleteReason, TurnIncomplete};
+use crate::run::reply::Reply;
+use crate::run::request::build_assistant_message;
+use crate::run::stream::cut_reply::{split_whole_calls, CutKind};
+use crate::run::stream::StreamedCall;
+use crate::run::turn_history::backfill_placeholder;
+use crate::run::{Deps, RunEvent};
 
 /// How many requests the report may take: the one, and one more after a call
 /// it made anyway was held (or a retry the loop makes on its own, a thought
@@ -35,7 +35,7 @@ pub(super) const REPORT_REQUEST_LIMIT: u32 = 2;
 
 /// Why the model is asked for a report, with what the error it replaces says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum ReportFor {
+pub(in crate::run) enum ReportFor {
     /// The turn used `max` steps.
     IterationCap { max: u32 },
     /// `streak` iterations in a row were calls the repeat guard refused.
@@ -96,7 +96,7 @@ pub(super) fn held_results(calls: &[StreamedCall], why: ReportFor) -> Message {
         .iter()
         .map(|call| Part::ToolResult {
             call_id: call.id.clone(),
-            content: super::tool_dispatch::error_result(held_result(why)).into(),
+            content: crate::run::tool_dispatch::error_result(held_result(why)).into(),
         })
         .collect();
     Message::new(Role::User, parts)
@@ -107,7 +107,7 @@ pub(super) fn held_results(calls: &[StreamedCall], why: ReportFor) -> Message {
 /// turn does not just end in an error with what it found thrown away: the
 /// model is asked, once, for a report, and any call it still makes is held.
 /// A report out of requests ends the run on the summary the run writes.
-pub(super) async fn check_iteration_budget<D: Deps>(
+pub(in crate::run) async fn check_iteration_budget<D: Deps>(
     run: &mut OpenRun<'_, D>,
 ) -> ControlFlow<LoopStep> {
     let runner = run.runner;
@@ -134,7 +134,7 @@ pub(super) async fn check_iteration_budget<D: Deps>(
 /// the end of the conversation. The history ends on a user message (the
 /// tool results), which the instruction follows as the gathering notice
 /// does.
-pub(super) async fn begin_report<D: Deps>(run: &mut OpenRun<'_, D>, why: ReportFor) {
+pub(in crate::run) async fn begin_report<D: Deps>(run: &mut OpenRun<'_, D>, why: ReportFor) {
     let state = &mut run.state;
     tracing::warn!(
         run_id = %state.run_id,
@@ -147,7 +147,7 @@ pub(super) async fn begin_report<D: Deps>(run: &mut OpenRun<'_, D>, why: ReportF
     state.report.reporting = Some(why);
     // The retry a recovering turn forced would ask for a call it may not make.
     state.request.tool_choice = ToolChoice::Auto;
-    super::finish::nudge(run, crate::NudgeKind::FinalReport, why.instruction()).await;
+    super::nudge(run, crate::NudgeKind::FinalReport, why.instruction()).await;
 }
 
 /// No report came from the model (the request failed, or it kept calling
@@ -201,7 +201,7 @@ fn fallback_report(why: ReportFor, done: &[String]) -> String {
 /// makes anyway is held and answered, and it is asked once more; a request
 /// that failed, or a reply that still has no text, ends the turn on the
 /// summary the run writes itself.
-pub(super) async fn take_report<D: Deps>(
+pub(in crate::run) async fn take_report<D: Deps>(
     run: &mut OpenRun<'_, D>,
     why: ReportFor,
     mut reply: Reply,

@@ -17,12 +17,12 @@ use std::fmt::Write as _;
 
 use serde_json::Value;
 
-use super::open_run::OpenRun;
-use super::reply::Reply;
-use super::stream::{StreamOutcome, StreamedCall};
-use super::tool_dispatch::resolve_tool_name;
-use super::tool_recovery::recover_tool_call;
-use super::{AgentError, Deps, RECOVERED_CALL_LIMIT, TRUNCATED_RESEND_LIMIT};
+use super::Reply;
+use crate::run::open_run::OpenRun;
+use crate::run::stream::{StreamOutcome, StreamedCall};
+use crate::run::tool_dispatch::resolve_tool_name;
+use crate::run::tool_recovery::recover_tool_call;
+use crate::run::{AgentError, Deps, RECOVERED_CALL_LIMIT, TRUNCATED_RESEND_LIMIT};
 
 /// lulu's rendering of a call the server parsed, in the form the quote had
 /// (`<function=NAME><parameter=KEY>VALUE</parameter></function>`, not
@@ -56,7 +56,7 @@ fn call_text(name: &str, arguments: &str) -> String {
 /// in [`call_text`]'s form, and read the stream as one that ended well: the
 /// calls are gone and the reply is text alone. A call that began at the same
 /// place as another keeps its order.
-pub(super) fn restore_quoted_calls(stream: &mut StreamOutcome) {
+pub(in crate::run) fn restore_quoted_calls(stream: &mut StreamOutcome) {
     let mut restored = String::with_capacity(stream.text_buf.len());
     let mut taken = 0;
     for call in &stream.calls {
@@ -77,7 +77,7 @@ pub(super) fn restore_quoted_calls(stream: &mut StreamOutcome) {
 /// Whether a call to `name` is a real one: it names a tool the run has
 /// (one dispatch would run, loaded or not), after the alias resolution
 /// dispatch applies.
-pub(super) fn names_a_real_tool<D: Deps>(run: &OpenRun<'_, D>, name: &str) -> bool {
+pub(in crate::run) fn names_a_real_tool<D: Deps>(run: &OpenRun<'_, D>, name: &str) -> bool {
     let name = resolve_tool_name(run.runner, name);
     run.state.valid_tool_names.contains(name) || run.state.advertised.offers(name)
 }
@@ -91,7 +91,10 @@ pub(super) fn names_a_real_tool<D: Deps>(run: &OpenRun<'_, D>, name: &str) -> bo
 /// again. So is a reply with no call delivered, the first time: the server
 /// keeps a broken real call's text back, and a preamble with nothing after
 /// it looks the same. Once the resend is spent, the text is the answer.
-pub(super) fn took_text_for_a_call<D: Deps>(run: &OpenRun<'_, D>, stream: &StreamOutcome) -> bool {
+pub(in crate::run) fn took_text_for_a_call<D: Deps>(
+    run: &OpenRun<'_, D>,
+    stream: &StreamOutcome,
+) -> bool {
     let real = |name: &str| names_a_real_tool(run, name);
     matches!(
         &stream.result,
@@ -116,7 +119,10 @@ pub(super) fn took_text_for_a_call<D: Deps>(run: &OpenRun<'_, D>, stream: &Strea
 /// Not for text with a quoted call put back in it (`quoted_call`):
 /// the server took that for a call and it was not one, so it is
 /// not recovered into one either.
-pub(super) fn recover_text_call<D: Deps>(run: &mut OpenRun<'_, D>, mut reply: Reply) -> Reply {
+pub(in crate::run) fn recover_text_call<D: Deps>(
+    run: &mut OpenRun<'_, D>,
+    mut reply: Reply,
+) -> Reply {
     if reply.calls.is_empty()
         && !run.state.carried.call_text_restored
         && run.state.carried.recovered_calls < RECOVERED_CALL_LIMIT

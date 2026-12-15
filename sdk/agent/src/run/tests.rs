@@ -18,9 +18,9 @@ fn notice(kind: crate::NudgeKind, words: &str) -> String {
     capabilities_core::lulu_notice(kind.id(), words)
 }
 
-/// A sent-back answer's note ([`bounce::note`]) as the model reads it.
+/// A sent-back answer's note ([`reply::bounce::note`]) as the model reads it.
 fn sent_back_note(words: &str) -> String {
-    capabilities_core::lulu_notice(bounce::SENT_BACK_KIND, words)
+    capabilities_core::lulu_notice(reply::bounce::SENT_BACK_KIND, words)
 }
 
 fn fake_anthropic_key() -> String {

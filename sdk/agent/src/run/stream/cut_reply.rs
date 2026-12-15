@@ -31,11 +31,11 @@ use model::StopReason;
 
 use super::stream_break::StreamBreak;
 use super::{call_by_id, StreamOutcome, StreamStop, StreamedCall};
-use crate::run::ending::{Ending, LoopStep};
+use crate::run::close::{Ending, LoopStep};
 use crate::run::finish::log_incomplete;
-use crate::run::incomplete::{IncompleteReason, TurnIncomplete};
 use crate::run::open_run::OpenRun;
-use crate::run::quoted_call::names_a_real_tool;
+use crate::run::reply::incomplete::{IncompleteReason, TurnIncomplete};
+use crate::run::reply::quoted_call::names_a_real_tool;
 use crate::run::reply::Reply;
 use crate::run::request::build_assistant_message;
 use crate::run::tool_dispatch::resolve_tool_name;

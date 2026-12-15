@@ -72,7 +72,7 @@ char-boundary	clients/app/src/views/composer.rs	1
 char-boundary	clients/app/src/views/transcript/frame.rs	1
 char-boundary	clients/cli/src/turn/render.rs	1
 char-boundary	sdk/agent/src/present/notices.rs	1
-char-boundary	sdk/agent/src/run/quoted_call.rs	1
+char-boundary	sdk/agent/src/run/reply/quoted_call.rs	1
 char-boundary	sdk/agent/src/run/request/sent.rs	2
 char-boundary	sdk/agent/src/run/stream/repetition.rs	4
 char-boundary	sdk/agent/src/run/stream/stream_break.rs	1
@@ -588,7 +588,6 @@ expect-min_ident_chars	sdk/agent/src/present/notices.rs	2
 expect-min_ident_chars	sdk/agent/src/present/project_words.rs	1
 expect-min_ident_chars	sdk/agent/src/present/trace_words.rs	1
 expect-min_ident_chars	sdk/agent/src/question/tests.rs	1
-expect-min_ident_chars	sdk/agent/src/run/bounce.rs	1
 expect-min_ident_chars	sdk/agent/src/run/builder.rs	4
 expect-min_ident_chars	sdk/agent/src/run/context.rs	1
 expect-min_ident_chars	sdk/agent/src/run/finish.rs	1
@@ -596,6 +595,7 @@ expect-min_ident_chars	sdk/agent/src/run/gathering.rs	1
 expect-min_ident_chars	sdk/agent/src/run/poison.rs	1
 expect-min_ident_chars	sdk/agent/src/run/polling.rs	1
 expect-min_ident_chars	sdk/agent/src/run/progress_scrub.rs	1
+expect-min_ident_chars	sdk/agent/src/run/reply/bounce.rs	1
 expect-min_ident_chars	sdk/agent/src/run/request.rs	1
 expect-min_ident_chars	sdk/agent/src/run/request/sent.rs	1
 expect-min_ident_chars	sdk/agent/src/run/stream/repetition.rs	1
@@ -1732,8 +1732,8 @@ short-name	sdk/agent/src/effort/tests.rs	9
 short-name	sdk/agent/src/present/trace_words.rs	4
 short-name	sdk/agent/src/run/builder.rs	2
 short-name	sdk/agent/src/run/capability_set.rs	58
-short-name	sdk/agent/src/run/final_report.rs	3
 short-name	sdk/agent/src/run/finish.rs	3
+short-name	sdk/agent/src/run/finish/final_report.rs	3
 short-name	sdk/agent/src/run/hook_guard.rs	62
 short-name	sdk/agent/src/run/lifecycle.rs	7
 short-name	sdk/agent/src/run/request/request_cycle.rs	2
@@ -1822,7 +1822,6 @@ short-name	sdk/sessions/src/store/tests/indexed/index_file.rs	2
 short-name	sdk/shell-jobs/src/process.rs	5
 short-name	sdk/tool-macro/src/lib.rs	2
 sibling-names	clients/app/src::popover+popovers	1
-sibling-names	sdk/agent/src/run::ending+finish	1
 sibling-names	sdk/agent/src/turn/trace::log+record	1
 sibling-names	sdk/agent/src::session+sessions	1
 string-error	capabilities/io/src/sandbox.rs	4
@@ -2079,7 +2078,7 @@ wide-module	clients/app/src/views/shell.rs	22
 wide-module	clients/cli/src/main.rs	27
 wide-module	clients/cli/src/panels/mod.rs	21
 wide-module	sdk/agent/src/lib.rs	49
-wide-module	sdk/agent/src/run.rs	44
+wide-module	sdk/agent/src/run.rs	38
 wide-module	sdk/capabilities-core/src/lib.rs	23
 wide-struct	capabilities/grounding/src/ledger.rs:Ledger	30
 wide-struct	capabilities/plugins/src/sheet.rs:Entry	21

@@ -28,8 +28,8 @@
 //! problem in it, the user would get it unchecked, and every frontend
 //! already shows it as a rejected draft.
 
-use super::capability_set::FinishVeto;
-use super::turn_history::TurnHistory;
+use crate::run::capability_set::FinishVeto;
+use crate::run::turn_history::TurnHistory;
 
 /// An answer sent back is substantial from this many characters: a shorter
 /// one has little to lose, and a rewrite may well be shorter.
@@ -62,25 +62,25 @@ const OPENERS: [&str; 9] = [
 
 /// The line under an accepted rewrite that still answers the note, and is
 /// short of the answer it replaces, when it could not be sent back again.
-pub(super) const LEFT_OUT_NOTE: &str = "Note from lulu: this answer replaces a longer one \
+pub(in crate::run) const LEFT_OUT_NOTE: &str = "Note from lulu: this answer replaces a longer one \
      that a check sent back (shown as a rejected draft), and may leave part of it out.";
 
 /// How the answer sent back is given again: as text, or as a call of the
 /// structured run's finish tool.
 #[derive(Debug, Clone, Copy)]
-pub(super) enum Rewrite<'a> {
+pub(in crate::run) enum Rewrite<'a> {
     Text,
     Call(&'a str),
 }
 
 /// The kind of the label on a sent-back answer's note.
-pub(super) const SENT_BACK_KIND: &str = "answer_sent_back";
+pub(in crate::run) const SENT_BACK_KIND: &str = "answer_sent_back";
 
 impl FinishVeto {
     /// Send the model this veto's note ([`note`]) as lulu's own, under its
     /// label. Every sent-back answer, whatever check sent it, goes to the
     /// model through this.
-    pub(super) fn send_back(&self, history: &mut TurnHistory, rewrite: Rewrite<'_>) {
+    pub(in crate::run) fn send_back(&self, history: &mut TurnHistory, rewrite: Rewrite<'_>) {
         history.push_notice(SENT_BACK_KIND, &note(&self.feedback, rewrite));
     }
 }
@@ -89,7 +89,7 @@ impl FinishVeto {
 /// check's own words, in lulu's frame. A structured answer is a call, and a
 /// call carries all of it: a check that says "continue" (an output cut at the
 /// length limit) is answered by a whole call, not a second part.
-pub(super) fn note(feedback: &str, rewrite: Rewrite<'_>) -> String {
+pub(in crate::run) fn note(feedback: &str, rewrite: Rewrite<'_>) -> String {
     let again = match rewrite {
         Rewrite::Text => "write the complete answer again with this fixed: everything it \
                           should say, not only the fix"
@@ -109,7 +109,7 @@ pub(super) fn note(feedback: &str, rewrite: Rewrite<'_>) -> String {
 
 /// Why a rewrite is not the whole answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum Shortfall {
+pub(in crate::run) enum Shortfall {
     /// It came straight after the note and is `rewrite` characters long,
     /// where the answer sent back was `draft`.
     Short { rewrite: usize, draft: usize },
@@ -119,7 +119,7 @@ pub(super) enum Shortfall {
 
 impl Shortfall {
     /// What the model is told, inside [`note`], when its rewrite goes back.
-    pub(super) fn feedback(&self) -> String {
+    pub(in crate::run) fn feedback(&self) -> String {
         match self {
             Self::Short { rewrite, draft } => format!(
                 "Your answer above is {rewrite} characters long, and the answer it replaces \
@@ -138,7 +138,7 @@ impl Shortfall {
 /// What the run remembers of the answers checks sent back, to judge the
 /// rewrite ([`Self::judge`]).
 #[derive(Debug, Default)]
-pub(super) struct SentBack {
+pub(in crate::run) struct SentBack {
     /// The length in characters, trimmed, of the longest answer a check sent
     /// back since the model last made a tool call: a rewrite that was itself
     /// sent back does not lower the bar, and an answer after more work sets

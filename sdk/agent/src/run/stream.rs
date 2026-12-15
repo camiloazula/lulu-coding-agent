@@ -106,7 +106,7 @@ pub(super) struct StreamedCall {
     /// How many bytes of the reply's text had arrived when it began: where
     /// the call sat in the text. A server that took quoted text for a call
     /// delivers it in the middle of the answer
-    /// ([`super::quoted_call::took_text_for_a_call`]).
+    /// ([`super::reply::quoted_call::took_text_for_a_call`]).
     pub(super) text_at: usize,
 }
 

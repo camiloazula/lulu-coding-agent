@@ -7,7 +7,7 @@ use std::ops::ControlFlow;
 use crate::effort::Ceiling;
 
 use super::StreamStop;
-use crate::run::ending::{Ending, LoopStep};
+use crate::run::close::{Ending, LoopStep};
 use crate::run::finish::log_incomplete;
 use crate::run::open_run::OpenRun;
 use crate::run::reply::Reply;
@@ -275,7 +275,7 @@ async fn recover_thinking_stop<D: Deps>(
                     step,
                     stop,
                     drafted,
-                    crate::run::incomplete::IncompleteReason::ThinkingStopped,
+                    crate::run::reply::incomplete::IncompleteReason::ThinkingStopped,
                 )
                 .await,
             );
@@ -328,7 +328,7 @@ async fn tell_thinking_stopped<D: Deps>(
     let reason = run
         .state
         .budgets
-        .count_cut(crate::run::incomplete::IncompleteReason::ThinkingStopped);
+        .count_cut(crate::run::reply::incomplete::IncompleteReason::ThinkingStopped);
     if run.state.budgets.cuts_in_a_row >= crate::run::CUT_REPLY_LIMIT {
         return LoopStep::End(end_on_thinking_stop(run, step, stop, drafted, reason).await);
     }
@@ -351,7 +351,7 @@ async fn end_on_thinking_stop<D: Deps>(
     step: u32,
     stop: ThinkingStop,
     drafted: &str,
-    reason: crate::run::incomplete::IncompleteReason,
+    reason: crate::run::reply::incomplete::IncompleteReason,
 ) -> Ending {
     name_thinking_stop(run, step, stop, ThinkingRecovery::Ended, drafted).await;
     let ending = crate::run::TurnIncomplete {

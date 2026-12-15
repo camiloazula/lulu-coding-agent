@@ -140,9 +140,9 @@ async fn a_rewrite_after_a_veto_drops_the_cut_off_prefix() {
     let vetoed = &requests[2].messages;
     assert_eq!(
         vetoed.last().map(Message::text_content),
-        Some(sent_back_note(&bounce::note(
+        Some(sent_back_note(&reply::bounce::note(
             "try again",
-            bounce::Rewrite::Text
+            reply::bounce::Rewrite::Text
         ))),
         "the third request carries the veto of the continued answer"
     );

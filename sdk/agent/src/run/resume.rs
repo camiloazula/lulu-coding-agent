@@ -20,7 +20,7 @@ use std::ops::ControlFlow;
 
 use model::{CallDecision, Decision, Message, Part, Role};
 
-use super::ending::LoopStep;
+use super::close::LoopStep;
 use super::open_run::OpenRun;
 use super::stream::StreamedCall;
 use super::tool_batch::settle_batch;

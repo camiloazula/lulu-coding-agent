@@ -7,9 +7,9 @@ use tracing_opentelemetry::OpenTelemetrySpanExt;
 use capabilities_core::budget::Observed;
 use model::LimitSource;
 
-use super::ending::LoopStep;
+use super::close::LoopStep;
 use super::open_run::OpenRun;
-use super::quoted_call::took_text_for_a_call;
+use super::reply::quoted_call::took_text_for_a_call;
 use super::reply::Reply;
 use super::request::in_turn_compaction::compact_in_turn;
 use super::request::request_cycle::{build_iteration_request, RequestBuildAbort};
@@ -219,7 +219,7 @@ async fn read_reply<D: Deps>(
             code = broke.as_ref().and_then(|held| held.code.as_deref()),
             "the server took quoted text for a tool call; keeping the reply as the answer"
         );
-        super::quoted_call::restore_quoted_calls(&mut stream);
+        super::reply::quoted_call::restore_quoted_calls(&mut stream);
     }
     (stream, broke)
 }

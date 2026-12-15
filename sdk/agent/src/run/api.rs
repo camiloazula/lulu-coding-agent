@@ -4,7 +4,7 @@ use tracing::Instrument;
 
 use model::{CallDecision, Message, Model, Part};
 
-use super::ending::RunOutcome;
+use super::close::RunOutcome;
 use super::event_sink::Events;
 use super::open_run::{RunInput, RunStart};
 use super::output_spec::{output_parse, OutputSpec};

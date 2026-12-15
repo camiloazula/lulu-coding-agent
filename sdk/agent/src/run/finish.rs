@@ -1,17 +1,23 @@
+//! The model's answer passing the finish hooks: an answer accepted, sent
+//! back for another pass, or, when the run is out of iterations, the final
+//! report asked for.
+
 use capabilities_core::history;
 
-use super::bounce;
 use super::capability_set::FinishVeto;
+use super::close::{AnsweredBy, Ending, FailedAt, LoopStep};
 use super::context::run_before_finish;
-use super::ending::{AnsweredBy, Ending, FailedAt, LoopStep};
-use super::incomplete::{first_line, TurnIncomplete};
 use super::lifecycle::{append_history_event, truncate_for_history};
 use super::open_run::OpenRun;
 use super::output_spec::output_parse;
+use super::reply::bounce;
+use super::reply::incomplete::{first_line, TurnIncomplete};
 use super::reply::Reply;
 use super::tool_recovery::StallSignal;
 use super::turn_history::pair_superseded;
 use super::{Deps, RunEvent, FINISH_RETRY_LIMIT};
+
+pub(super) mod final_report;
 
 /// What the model is told when its reply stopped at the length limit.
 pub(super) const MAX_TOKENS_CONTINUE_NUDGE: &str = "Your last reply was cut off at the length \

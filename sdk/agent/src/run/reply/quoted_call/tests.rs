@@ -1,7 +1,7 @@
 //! A call quoted in an answer: written as parsed, put back where it arrived or at the end.
 
-use super::super::stream::StreamedCall;
 use super::*;
+use crate::run::stream::StreamedCall;
 
 #[test]
 fn a_call_is_written_as_the_server_parsed_it() {

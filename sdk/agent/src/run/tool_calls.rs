@@ -9,7 +9,7 @@ use model::{Decision, DeferredCall};
 
 use super::call_guards::{refusal_before_dispatch, unchanged_result};
 use super::call_memory::{CallMemory, SameBody, Settling};
-use super::ending::{Ending, LoopStep};
+use super::close::{Ending, LoopStep};
 use super::finish::log_incomplete;
 use super::gathering::Call;
 use super::job_news::jobs_ended;

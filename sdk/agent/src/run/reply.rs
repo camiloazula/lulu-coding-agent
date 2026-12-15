@@ -1,5 +1,7 @@
 //! A model's reply as the stages of an iteration pass it on: what its stream
 //! held, and the iteration's span its calls run in.
+//! Its group reads a reply that ends the turn: a text answer and its checks,
+//! code quoted as a call, an answer sent back, and a reply left incomplete.
 
 use model::StopReason;
 
@@ -8,6 +10,11 @@ use super::request::build_assistant_message;
 use super::stream::cut_reply::{CutEnding, CutKind};
 use super::stream::{StreamStop, StreamedCall};
 use super::{AgentError, Deps};
+
+pub(super) mod bounce;
+pub(super) mod incomplete;
+pub(super) mod quoted_call;
+pub(super) mod text_finish;
 
 /// One iteration's reply, from the request that asked for it to what it
 /// leads to.
@@ -38,7 +45,7 @@ pub(super) struct Reply {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ReplyKind {
     /// No tool calls: the turn ends on the text, or goes again, by the
-    /// free-text end policies ([`super::text_finish::finish_text`]).
+    /// free-text end policies ([`text_finish::finish_text`]).
     Text,
     /// A call to the structured-output finish tool (`_return_output`), at
     /// this index of the calls. It is terminal: when the model calls it

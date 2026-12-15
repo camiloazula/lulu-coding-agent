@@ -239,7 +239,7 @@ Also used for: an iteration ("the turn's step limit", `config` in
 `docs/design/architecture.md` "The crates"); a form's next action, `Step`
 (`capabilities/skills/src/ops.rs`); `EffortStep`, a level of effort;
 `LoopStep`, how one iteration of the run loop leaves it, going round again or
-ending the run (`sdk/agent/src/run/ending.rs`).
+ending the run (`sdk/agent/src/run/close.rs`).
 
 **suite**: a named list of the screenshot test's boards and flows that one
 selector runs: `Suite` (`clients/app/tests/screenshots/suites.rs`).

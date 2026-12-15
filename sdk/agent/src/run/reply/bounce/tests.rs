@@ -1,12 +1,12 @@
 use super::*;
 
 // Recorded in session 1ead766d (see `tests/bounced_answers/README.md`).
-const TURN6_DRAFT: &str = include_str!("../tests/bounced_answers/turn6_draft.txt");
-const TURN6_REWRITE: &str = include_str!("../tests/bounced_answers/turn6_rewrite.txt");
-const TURN4_DRAFT: &str = include_str!("../tests/bounced_answers/turn4_draft.txt");
-const TURN4_REWRITE: &str = include_str!("../tests/bounced_answers/turn4_rewrite.txt");
-const TURN2_DRAFT: &str = include_str!("../tests/bounced_answers/turn2_draft.txt");
-const TURN2_REWRITE: &str = include_str!("../tests/bounced_answers/turn2_rewrite.txt");
+const TURN6_DRAFT: &str = include_str!("../../tests/bounced_answers/turn6_draft.txt");
+const TURN6_REWRITE: &str = include_str!("../../tests/bounced_answers/turn6_rewrite.txt");
+const TURN4_DRAFT: &str = include_str!("../../tests/bounced_answers/turn4_draft.txt");
+const TURN4_REWRITE: &str = include_str!("../../tests/bounced_answers/turn4_rewrite.txt");
+const TURN2_DRAFT: &str = include_str!("../../tests/bounced_answers/turn2_draft.txt");
+const TURN2_REWRITE: &str = include_str!("../../tests/bounced_answers/turn2_rewrite.txt");
 
 /// What the run remembers after a check sent `draft` back, and whether the
 /// model then made a tool call.

@@ -24,7 +24,7 @@ use capabilities_core::{
 };
 use model::Model;
 
-use crate::run::ending::LoopStep;
+use crate::run::close::LoopStep;
 use crate::run::open_run::OpenRun;
 use crate::run::reply::Reply;
 use crate::run::run_state::InTurnPass;
