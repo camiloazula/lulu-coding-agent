@@ -1,8 +1,8 @@
 //! The naming rules (GUIDELINES.md, "Code standard"), read from a file's
 //! items and tokens: how many child modules a module has, whether two of
 //! them share a meaning, the names that say nothing, the short forms, the
-//! parameters of a type not named its word, and the calls that pass bare
-//! `bool`s.
+//! parameters of a type not named its word, the calls that pass bare
+//! `bool`s, and the ticket and rule numbers of comments.
 //! Every item is walked with `syn`'s visitor, also in a function body; a
 //! macro's body is not read. The token rules read macro bodies too.
 
@@ -106,6 +106,7 @@ pub(crate) fn rows(
     path: &str,
     syntax: &syn::File,
     stream: &TokenStream,
+    comments: &[String],
     test_file: bool,
 ) -> Vec<(String, String, usize)> {
     let in_test = test_file || is_cfg_test(&syntax.attrs);
@@ -140,6 +141,8 @@ pub(crate) fn rows(
         path.to_string(),
         bool_calls(stream.clone()),
     );
+    let tickets = comments.iter().map(|comment| ticket_numbers(comment)).sum();
+    row("ticket-number", path.to_string(), tickets);
     if children.len() > MAX_CHILD_MODULES {
         row("wide-module", path.to_string(), children.len());
     }
@@ -524,4 +527,62 @@ fn bare_bools(arguments: TokenStream) -> usize {
             matches!(argument, [TokenTree::Ident(literal)] if literal == "true" || literal == "false")
         })
         .count()
+}
+
+/// Ticket numbers in a comment: `#` and two to four digits, the number
+/// ending there: not five digits, nor a colour of hex digits, nor in a code
+/// span closed on the line, which quotes code or what it shows
+/// (`[Image #10]`).
+pub(crate) fn ticket_numbers(comment: &str) -> usize {
+    let bytes = comment.as_bytes();
+    let ticks: Vec<usize> = (0..bytes.len()).filter(|&at| bytes[at] == b'`').collect();
+    let quoted = |at: usize| {
+        ticks
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .any(|[open, close]| (*open..*close).contains(&at))
+    };
+    (0..bytes.len())
+        .filter(|&at| {
+            if quoted(at) {
+                return false;
+            }
+            let digits = bytes[at + 1..]
+                .iter()
+                .take_while(|byte| byte.is_ascii_digit())
+                .count();
+            bytes[at] == b'#'
+                && (2..=4).contains(&digits)
+                && !bytes
+                    .get(at + 1 + digits)
+                    .is_some_and(|&byte| is_word_byte(byte))
+        })
+        .count()
+}
+
+/// Rule numbers in a comment: a capital `R` and one or two digits as a word,
+/// not inside a longer word (`HR12`, `R2D2`) and not with three digits.
+pub(crate) fn comment_rule_numbers(comment: &str) -> usize {
+    let bytes = comment.as_bytes();
+    (0..bytes.len())
+        .filter(|&at| {
+            let digits = bytes[at + 1..]
+                .iter()
+                .take_while(|byte| byte.is_ascii_digit())
+                .count();
+            bytes[at] == b'R'
+                && (1..=2).contains(&digits)
+                && !at
+                    .checked_sub(1)
+                    .is_some_and(|before| is_word_byte(bytes[before]))
+                && !bytes
+                    .get(at + 1 + digits)
+                    .is_some_and(|&byte| is_word_byte(byte))
+        })
+        .count()
+}
+
+fn is_word_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_'
 }

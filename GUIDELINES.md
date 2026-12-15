@@ -234,9 +234,14 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
 - **File names and type names are unique within a package**, apart from
   `mod.rs`, `lib.rs`, `main.rs`, `tests.rs` and `build.rs` *(ratchet:
   `duplicate-file-name`, `duplicate-type-name`, production code)*.
-- **No audit or rule numbers in the code**: no audit tag (a severity letter
-  and a number in brackets) and no rule number in a name (`r11_feedback`,
-  `mod r12`, `r12.rs`) *(ratchet: `audit-tag`, `rule-number`)*.
+- **No audit, rule or ticket numbers in the code**: no audit tag (a severity
+  letter and a number in brackets, or `(Fix A)`), no rule number in a name
+  (`r11_feedback`, `mod r12`, `r12.rs`) or as a word in a comment (`R11`),
+  and no ticket number in a comment (`#388`; a code span quotes what the code
+  shows, `[Image #10]`, and is not read): a comment says what the code
+  guards against, and the history is `git log`'s *(ratchet: `audit-tag`,
+  `rule-number`, `ticket-number`)*. A doc's section number (`§9.12`) points
+  into the repository and stays.
 - **No `Result<_, String>` in a signature visible beyond its module** (`pub`,
   `pub(crate)`, `pub(super)`, a visible trait's methods), whether returned or
   in a parameter: callers match an error's variants, not its prose

@@ -13,8 +13,9 @@
 //! | `foreign-impl`: an inherent `impl` outside the file declaring the type, except in a file that alone in the package declares a part the type holds by value: a struct with named fields, or an enum, in one of its named fields (read through `Option`, `Vec` and `Box` only); a type declared twice in the package has no part | `package::Type` | files |
 //! | `duplicate-file-name`: a file name used twice in a package, but [`SHARED_FILE_NAMES`] | `package::name.rs` | files |
 //! | `duplicate-type-name`: a struct, enum, union or trait name declared in two files of a package | `package::Name` | files |
-//! | `audit-tag`: an audit tag, `C`, `H`, `M` or `L` and a number in brackets | file | tags |
-//! | `rule-number`: a rule number in a name (`r11_feedback`, `mod r12`, `r11.rs`) | file | names |
+//! | `audit-tag`: an audit tag, `C`, `H`, `M` or `L` and a number in brackets, or `Fix`, a space and a capital letter in brackets | file | tags |
+//! | `rule-number`: a rule number in a name (`r11_feedback`, `mod r12`, `r11.rs`), or `R` and one or two digits as a word in a comment | file | names |
+//! | `ticket-number`: `#` and two to four digits in a comment or a doc comment, the number ending there, not in a code span closed on its line; a file whose comment or string the lexer cannot close fails the scan | file | numbers |
 //! | `string-error`: a function visible beyond its module (or a method of a visible trait) with `Result<_, String>` in its signature | file | functions |
 //! | `raw-key`: a key matched outside `clients/app/src/keymap.rs` | file | reads |
 //! | `mutable-draw`: a function or method of `clients/app` that returns an element (`IntoElement`, `Element`, `AnyElement`, `AnyView`, `Div`, `Stateful`, also in an `Option` or a `Vec`) and takes `&mut` (`&mut self` too) a type the package writes `impl Render for`, or an alias of one; but the `render` of `impl Render` and `impl RenderOnce` | file | functions |
@@ -343,9 +344,11 @@ fn file_report(file: &SourceFile) -> Result<FileReport, String> {
         aliases: facts.aliases,
         ..FileReport::default()
     };
-    report
-        .rows
-        .extend(names::rows(&file.path, &syntax, &stream, test_file));
+    let comments =
+        modules::comments(&file.text).map_err(|error| format!("{}: {error}", file.path))?;
+    report.rows.extend(names::rows(
+        &file.path, &syntax, &stream, &comments, test_file,
+    ));
     let mut row = |rule: &str, count: usize| {
         if count > 0 {
             report
@@ -360,9 +363,13 @@ fn file_report(file: &SourceFile) -> Result<FileReport, String> {
     row("audit-tag", audit_tags(&file.text));
     let name = file.path.rsplit('/').next().unwrap_or_default();
     let named_by_number = name.strip_suffix(".rs").is_some_and(tokens::is_rule_number);
+    let commented: usize = comments
+        .iter()
+        .map(|comment| names::comment_rule_numbers(comment))
+        .sum();
     row(
         "rule-number",
-        counts.rule_numbers + usize::from(named_by_number),
+        counts.rule_numbers + commented + usize::from(named_by_number),
     );
     row("string-error", facts.string_errors);
     if !test_file {
@@ -389,25 +396,34 @@ fn file_report(file: &SourceFile) -> Result<FileReport, String> {
 }
 
 /// Audit tags, a severity (`C`, `H`, `M` or `L`) and one or two digits
-/// in round brackets, anywhere in the text: a finding's number means nothing
-/// to a reader without the audit.
+/// in round brackets, or `Fix`, a space and a capital letter in round
+/// brackets, anywhere in the text: a finding's number means nothing to a
+/// reader without the audit. (This file writes no tag of its own.)
 pub(crate) fn audit_tags(text: &str) -> usize {
     let bytes = text.as_bytes();
-    (0..bytes.len())
+    let fixes = (0..bytes.len())
         .filter(|&at| {
-            bytes[at] == b'('
-                && bytes
-                    .get(at + 1)
-                    .is_some_and(|level| b"CHML".contains(level))
-                && {
-                    let digits = bytes[at + 2..]
-                        .iter()
-                        .take_while(|byte| byte.is_ascii_digit())
-                        .count();
-                    (1..=2).contains(&digits) && bytes.get(at + 2 + digits) == Some(&b')')
-                }
+            bytes[at..].starts_with(b"(Fix ")
+                && bytes.get(at + 5).is_some_and(u8::is_ascii_uppercase)
+                && bytes.get(at + 6) == Some(&b')')
         })
-        .count()
+        .count();
+    fixes
+        + (0..bytes.len())
+            .filter(|&at| {
+                bytes[at] == b'('
+                    && bytes
+                        .get(at + 1)
+                        .is_some_and(|level| b"CHML".contains(level))
+                    && {
+                        let digits = bytes[at + 2..]
+                            .iter()
+                            .take_while(|byte| byte.is_ascii_digit())
+                            .count();
+                        (1..=2).contains(&digits) && bytes.get(at + 2 + digits) == Some(&b')')
+                    }
+            })
+            .count()
 }
 
 /// The `mutable-draw` rows, `(file, functions)`, over the production files of
