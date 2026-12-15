@@ -160,7 +160,7 @@ impl RunHistory {
     /// Stub the bodies of the turn's tool results but the newest `keep_recent`:
     /// the results newly shed. `kind_of` chooses each one's stub, and is where
     /// the caller forgets the call, since the stub invites a re-run
-    /// ([`CallMemory::on_shed`](super::tools::call_memory::CallMemory::on_shed)).
+    /// ([`SeenCalls::on_shed`](super::tools::seen_calls::SeenCalls::on_shed)).
     pub(super) fn shed_tail_tool_results(
         &mut self,
         keep_recent: usize,

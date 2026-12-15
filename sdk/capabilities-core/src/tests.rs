@@ -682,7 +682,7 @@ async fn a_detached_context_is_empty() {
     assert_eq!(&*ctx.run.id, "");
     assert_eq!(ctx.run.usage.input_tokens, 0);
     assert_eq!(ctx.run.usage.output_tokens, 0);
-    assert_eq!(ctx.run.step, 0);
+    assert_eq!(ctx.run.iteration, 0);
     assert!(ctx.run.stop_reason.is_none());
     assert!(matches!(
         ctx.run

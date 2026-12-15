@@ -151,7 +151,7 @@ pub(in crate::run) async fn open<D: Deps>(
     let board = hook_ctx(runner, &deps, 0, &state.total_usage, &state.run_id)
         .and_then(|context| JobBoard::existing(&context.session.state));
     if let Some(board) = board {
-        state.memory.jobs_ended(board.ended());
+        state.seen_calls.jobs_ended(board.ended());
     }
     // A resumed turn is the second strike if it stops again. When the
     // message continues the old turn, it owes an action too: its first

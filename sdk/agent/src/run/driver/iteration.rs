@@ -7,7 +7,7 @@ use tracing_opentelemetry::OpenTelemetrySpanExt;
 use capabilities_core::budget::Observed;
 use model::LimitSource;
 
-use crate::run::close::LoopStep;
+use crate::run::close::LoopNext;
 use crate::run::open::open_run::OpenRun;
 use crate::run::reply::quoted_call::took_text_for_a_call;
 use crate::run::reply::Reply;
@@ -24,10 +24,10 @@ use crate::run::{Deps, RunEvent, RunnerCore, StreamBreak};
 /// stream (see [`process_iteration`] and [`consume_stream`]).
 pub(super) async fn request_reply<D: Deps>(
     run: &mut OpenRun<'_, D>,
-) -> ControlFlow<LoopStep, Reply> {
+) -> ControlFlow<LoopNext, Reply> {
     let (span, stream) = match process_iteration(run).await {
         ControlFlow::Continue((span, stream)) => (span, *stream),
-        ControlFlow::Break(step) => return ControlFlow::Break(step),
+        ControlFlow::Break(next) => return ControlFlow::Break(next),
     };
     let StreamOutcome {
         result,
@@ -56,7 +56,7 @@ pub(super) async fn request_reply<D: Deps>(
 /// policy and tool dispatch are later stages of the iteration.
 pub(super) async fn process_iteration<D: Deps>(
     run: &mut OpenRun<'_, D>,
-) -> ControlFlow<LoopStep, (tracing::Span, Box<StreamOutcome>)> {
+) -> ControlFlow<LoopNext, (tracing::Span, Box<StreamOutcome>)> {
     let span = tracing::info_span!(
         "agent.iteration",
         iteration.n = run.state.iteration,
@@ -91,7 +91,7 @@ struct SentSize {
 /// offers; or the end of the run when no request could be built.
 async fn build_request<D: Deps>(
     run: &mut OpenRun<'_, D>,
-) -> ControlFlow<LoopStep, (model::CompletionRequest, Parts)> {
+) -> ControlFlow<LoopNext, (model::CompletionRequest, Parts)> {
     let runner = run.runner;
     // The retry after a reply that was only reasoning asks without
     // reasoning for every build of its request, and the retry after a
@@ -111,14 +111,14 @@ async fn build_request<D: Deps>(
     // conversation, once a turn, and be built again.
     let (request, parts) = loop {
         let gathering_stopped =
-            run.state.gathering.stopped() && !run.state.memory.gate_is_waiting();
+            run.state.gathering.stopped() && !run.state.seen_calls.gate_is_waiting();
         match build_iteration_request(run, ceiling, gathering_stopped).await {
             Ok(built) => break built,
             Err(RequestBuildAbort::CompactFirst) => {
                 compact_in_turn(run).await;
             }
             Err(RequestBuildAbort::Failed(ending)) => {
-                return ControlFlow::Break(LoopStep::End(ending));
+                return ControlFlow::Break(LoopNext::End(ending));
             }
         }
     };
@@ -225,7 +225,7 @@ async fn read_reply<D: Deps>(
 }
 
 /// Account for what the request spent: the run's usage, the revert note
-/// delivered, the request count and the memory limit, and the `RequestEnd`
+/// delivered, the request count and the RAM limit, and the `RequestEnd`
 /// event.
 async fn account_reply<D: Deps>(
     run: &mut OpenRun<'_, D>,
@@ -259,7 +259,7 @@ async fn account_reply<D: Deps>(
                 .request_count
                 .count(runner.model.name(), estimate)
         };
-        learn_memory_limit(runner, count(sent), count(size.floor));
+        learn_ram_limit(runner, count(sent), count(size.floor));
     } else {
         let held = count_request(run, size.split, reported).await;
         if let (Some(held), true) = (held, stream.result.is_ok()) {
@@ -343,7 +343,7 @@ async fn count_request<D: Deps>(
             // The stubs invite a re-run, once: the guards forget each call
             // the first time its result is shed.
             run.history
-                .shed_tail_tool_results(0, &mut |shed| state.memory.on_shed(shed));
+                .shed_tail_tool_results(0, &mut |shed| state.seen_calls.on_shed(shed));
             if !state.sent.prompt_cut_named {
                 state.sent.prompt_cut_named = true;
                 run.events
@@ -370,7 +370,7 @@ async fn count_request<D: Deps>(
 /// small is the server short of memory for the model, not for the
 /// conversation: nothing is learned, and a limit learned before goes,
 /// since a request under it was just refused.
-fn learn_memory_limit<D: Deps>(runner: &RunnerCore<D>, refused: usize, floor: usize) {
+fn learn_ram_limit<D: Deps>(runner: &RunnerCore<D>, refused: usize, floor: usize) {
     let learned = refused - refused / MEMORY_MARGIN_DIVISOR;
     if learned <= floor {
         tracing::warn!(

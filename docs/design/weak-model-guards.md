@@ -347,8 +347,8 @@ it was recorded as).
 A call identical to one already made this run (the same tool and the same
 arguments once parsed, so JSON whitespace does not make a new one) with
 nothing changed since is not run again. The model is told what happened, and
-what the first call returned when that is known (`CallMemory`,
-`run/tools/call_memory.rs`):
+what the first call returned when that is known (`SeenCalls`,
+`run/tools/seen_calls.rs`):
 
 ```
 repeated call: you already made this exact `{name}` call and nothing has changed since, so it was not run again. Its result was: {summary}. Use that, or make a different call.
@@ -398,7 +398,7 @@ The check is lexical and conservative: a line it cannot read is a change.
 ### A call that returns what it returned is nudged
 
 Forgetting a call on a change lets a poll (`sleep 30; cat log`) through every
-time, and the same body comes back. So `CallMemory` also keeps, per exact call
+time, and the same body comes back. So `SeenCalls` also keeps, per exact call
 (tool and arguments), the hash of the last body it returned and how many
 results in a row had it, and a change of the workspace does not clear it. At
 the second identical body with nothing changed between the two
@@ -852,7 +852,7 @@ not bounded by the repeat guard, which bounds only what changes nothing.
 A call's signature does not depend on the order of its arguments' keys:
 `{"path":"a","start_line":1}` and `{"start_line":1,"path":"a"}` are one call,
 with one count and one free re-run (`canonical_json`, which the repeat guard,
-the call memory and the work ledger share).
+the seen calls and the work ledger share).
 
 ## Gathering calls
 
@@ -883,7 +883,7 @@ function the io tools use (`workspace_fs::tool_path`). A place under the first r
 path from it; any other place, the second root's file included, is its
 absolute path, so two roots' `src/lib.rs` are two files. Each line a `read`
 returned is kept by its number and a hash of its text (the same hasher
-`CallMemory` uses; the `content_sha256` of the provenance is for saved
+`SeenCalls` uses; the `content_sha256` of the provenance is for saved
 outputs and is not read here), so a read of the head and tail of a large file
 has seen those lines and no others. The excerpt of a range over the size
 limit keeps its head and tail around a `…[N chars omitted …]…` marker: the
@@ -895,7 +895,7 @@ line (too large to open) is kept of nothing: the ranges the model is told to
 ask for next run. An empty file is kept as one, whole.
 
 A result is what the model *has*. When one of the run's own results is shed
-from a request for the first time (`ShedKind::First`, `CallMemory::on_shed`),
+from a request for the first time (`ShedKind::First`, `SeenCalls::on_shed`),
 what that result was the last to return is forgotten (`Gathering::forget`: the
 file's lines it served, its search lines), so the re-run the stub invites is
 progress and is not refused. Every line is kept with the result that last
@@ -961,7 +961,7 @@ project is not remarked on: it is all progress.
 new, irrelevant files without ever looping, and the window is the limit on
 that. When shedding starts to drop what the model read this turn (the first
 result of one of the run's own gathering calls a request goes without,
-`CallMemory::on_shed`), the model is told once, after the batch that follows:
+`SeenCalls::on_shed`), the model is told once, after the batch that follows:
 `What you read earlier no longer fits the context window, so part of it was
 left out of this request. Answer with what you have, or make your change; do
 not read it all again.` (`NudgeKind::ReadsShed`.) "Or make your change" because
@@ -1856,7 +1856,7 @@ keys names it) or when the refused-call streak reaches its limit
    ended on refused repeats, `your calls kept being refused as repeats, report
    now: ...`).
 4. A model that gives no report gets one written for it from the work ledger
-   (`CallMemory::done`: what ran, what passed or failed), ending "Send a
+   (`SeenCalls::done`: what ran, what passed or failed), ending "Send a
    message to go on from here.". That is a reply with no text and no call, or
    a request that failed (the turn ends after that one request), or a model
    that keeps calling: each such call is held and the model is asked once

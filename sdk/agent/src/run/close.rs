@@ -45,8 +45,8 @@ pub(super) struct RunOutcome {
 
 /// How one iteration of the loop leaves it. The only exit type in `run/`:
 /// a stage that either leaves the loop or hands a value to the next stage
-/// returns `ControlFlow<LoopStep, T>`.
-pub(super) enum LoopStep {
+/// returns `ControlFlow<LoopNext, T>`.
+pub(super) enum LoopNext {
     /// Go round again: the stage left what the next request needs.
     Again,
     /// The run ends on this.
@@ -161,7 +161,7 @@ pub(super) async fn close<D: Deps>(
     end_one_shot_job(&run).await;
     if let (Some(ctx), Some(line)) = (run.hook_ctx(), journal) {
         let mut event =
-            history::HistoryEvent::new(&ctx.session.id, &ctx.run.id, ctx.run.step, line.kind);
+            history::HistoryEvent::new(&ctx.session.id, &ctx.run.id, ctx.run.iteration, line.kind);
         event.summary = Some(line.summary);
         append_history_event(&ctx, event).await;
     }

@@ -91,10 +91,10 @@ pub(super) fn one_shot_end_text(job: &JobInfo) -> String {
     )
 }
 
-/// Whether a job ended since the run's call memory last looked.
+/// Whether a job ended since the run last looked at its seen calls.
 pub(super) fn jobs_ended<D: Deps>(run: &mut OpenRun<'_, D>) -> bool {
     run.job_board()
-        .is_some_and(|board| run.state.memory.jobs_ended(board.ended()))
+        .is_some_and(|board| run.state.seen_calls.jobs_ended(board.ended()))
 }
 
 /// A one-shot run is over, however it ended: the process ends with it, so a

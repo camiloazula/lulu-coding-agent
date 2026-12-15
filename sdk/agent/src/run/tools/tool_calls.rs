@@ -7,15 +7,15 @@ use std::path::PathBuf;
 use capabilities_core::{with_note, ShellScope, ToolIdentity};
 use model::{Decision, DeferredCall};
 
-use super::call_memory::{CallMemory, SameBody, Settling};
 use super::job_news::jobs_ended;
+use super::seen_calls::{SameBody, SeenCalls, Settling};
 use super::shell_read::{gathers, read_tool, shell_read, workspace_place};
 use super::tool_batch::{settle_batch, CallRefusal, ToolBatch};
 use super::tool_dispatch::{
     dispatch_tool_call, error_result, resolve_tool_name, CallOutcome, PreparedCall,
 };
 use super::work_ledger::canonical_json;
-use crate::run::close::{Ending, LoopStep};
+use crate::run::close::{Ending, LoopNext};
 use crate::run::finish::log_incomplete;
 use crate::run::guards::call_guards::{refusal_before_dispatch, unchanged_result};
 use crate::run::guards::gathering::Call;
@@ -114,14 +114,14 @@ pub(in crate::run) async fn run_tool_calls<D: Deps>(
     let mut printed = false;
     // Results shed from a request since the last batch are no longer what
     // the model has: the turn has not seen what they returned.
-    for owner in run.state.memory.take_forgotten() {
+    for owner in run.state.seen_calls.take_forgotten() {
         run.state.gathering.forget(owner);
     }
     // A job that ended since the last batch is a change in the world:
     // what a call looked at while it ran may have changed.
     if jobs_ended(run) {
         run.state.gathering.restart();
-        run.state.memory.clear();
+        run.state.seen_calls.clear();
     }
 
     for streamed in calls {
@@ -181,11 +181,11 @@ pub(in crate::run) async fn run_tool_calls<D: Deps>(
     world_changed |= jobs_ended(run);
     if world_changed {
         run.state.gathering.restart();
-        run.state.memory.clear();
+        run.state.seen_calls.clear();
     } else if printed {
         // Nothing was undone, so the ledger of what was done stands; the
         // guards forget the calls so that a poll is not a repeat.
-        run.state.memory.clear_guards();
+        run.state.seen_calls.clear_guards();
     }
 
     batch
@@ -222,7 +222,7 @@ async fn dispatch<D: Deps>(
     dispatch_tool_call(run, call).instrument(tool_span).await
 }
 
-/// Record what became of a dispatched call by its kind: the call memory,
+/// Record what became of a dispatched call by its kind: the seen calls,
 /// the edit streak and the batch's count of calls that ran. A call that
 /// could not run is answered, and one a gate deferred is listed, here: for
 /// those it gives `None`. For any other it gives what the call returned
@@ -241,9 +241,9 @@ fn record_outcome<D: Deps>(
             run.state
                 .edit_streaks
                 .record(identity, &call.args, &body, true);
-            run.state.memory.mark_denied(call_sig);
+            run.state.seen_calls.mark_denied(call_sig);
             let settling = Settling::not_run(id, call_sig, name, &call.args_text, &body);
-            run.state.memory.settle(&settling);
+            run.state.seen_calls.settle(&settling);
             (body, hash, false)
         }
         // A guide hold waits like a denial (the next call that
@@ -253,16 +253,16 @@ fn record_outcome<D: Deps>(
         // a call, so a model that resends it unchanged
         // without reading is stopped as a repeat.
         CallOutcome::GuideHeld { body, hash } => {
-            run.state.memory.mark_denied(call_sig);
+            run.state.seen_calls.mark_denied(call_sig);
             let settling = Settling::not_run(id, call_sig, name, &call.args_text, &body);
-            run.state.memory.settle(&settling);
+            run.state.seen_calls.settle(&settling);
             (body, hash, false)
         }
         CallOutcome::Ran { body, hash } => {
             run.state
                 .edit_streaks
                 .record(identity, &call.args, &body, false);
-            run.state.memory.forgive_denied();
+            run.state.seen_calls.forgive_denied();
             batch.ran += 1;
             (body, hash, true)
         }
@@ -277,7 +277,7 @@ fn record_outcome<D: Deps>(
         // call for the streak.
         CallOutcome::Undecodable { body } => {
             let settling = Settling::not_run(id, call_sig, name, &call.args_text, &body);
-            run.state.memory.settle(&settling);
+            run.state.seen_calls.settle(&settling);
             batch.results.push((id.to_string(), body));
             return None;
         }
@@ -381,7 +381,7 @@ enum WorkspaceChange {
 
 /// Settle a dispatched call: record its outcome, what it did to the
 /// workspace and what it gathered, choose the body its history gets, and
-/// keep what the report, the ledger and the call memory need of it.
+/// keep what the report, the ledger and the seen calls need of it.
 fn settle_call<D: Deps>(
     run: &mut OpenRun<'_, D>,
     batch: &mut ToolBatch,
@@ -399,7 +399,7 @@ fn settle_call<D: Deps>(
         facts.identity,
         Some(ToolIdentity::Wait | ToolIdentity::Stop)
     ) {
-        run.state.memory.polls.clear();
+        run.state.seen_calls.polls.clear();
     }
     let body = if result.ran {
         settle_ran(run, &call, facts, result, change)
@@ -411,7 +411,7 @@ fn settle_call<D: Deps>(
 }
 
 /// A call that ran: what it gathered, the body the guards give its history,
-/// its line in the report, the ledger and the call memory.
+/// its line in the report, the ledger and the seen calls.
 fn settle_ran<D: Deps>(
     run: &mut OpenRun<'_, D>,
     call: &PreparedCall<'_>,
@@ -434,7 +434,7 @@ fn settle_ran<D: Deps>(
     });
     // What a repeat of this call is told it returned (from the result
     // as the tool gave it, which [`redundant_result_guard`] may replace).
-    let ran_summary = CallMemory::summarise(&result.result);
+    let ran_summary = SeenCalls::summarise(&result.result);
     // How the call ended, from the result as the tool gave it:
     // [`redundant_result_guard`] may replace the body, and the report says
     // what the call did, not what the model was told in its place.
@@ -442,7 +442,7 @@ fn settle_ran<D: Deps>(
 
     // The exact call returned the very body it did last time, however
     // much ran in between: nothing it looks at has changed.
-    let same_body = run.state.memory.same_body(call_sig, result_hash);
+    let same_body = run.state.seen_calls.same_body(call_sig, result_hash);
     let body = redundant_result_guard(run, call, facts, result, same_body);
 
     // Said once the guards have chosen the body: a call that was run
@@ -464,7 +464,7 @@ fn settle_ran<D: Deps>(
     } else {
         format!("{name}({digest})")
     };
-    run.state.memory.note_done(
+    run.state.seen_calls.note_done(
         call_sig,
         format!("{done}: {outcome}, {how}")
             .trim_end_matches([',', ' '])
@@ -477,11 +477,14 @@ fn settle_ran<D: Deps>(
     // first occurrence; a deduped occurrence's `body` is an error
     // envelope, which `record` skips. Skips errors / `_return_output`
     // / dups internally.
-    run.state.memory.ledger.record(name, &call.args_text, &body);
+    run.state
+        .seen_calls
+        .ledger
+        .record(name, &call.args_text, &body);
 
     // And what to forget of the call if its result is shed: the
     // result as it entered the history names it.
-    run.state.memory.settle(&Settling {
+    run.state.seen_calls.settle(&Settling {
         id,
         signature: call_sig,
         name,
@@ -495,7 +498,7 @@ fn settle_ran<D: Deps>(
 }
 
 /// A call a gate refused or held: the result-equality guard's count of
-/// its body, and the ledger. It gathered nothing, and the call memory has
+/// its body, and the ledger. It gathered nothing, and the seen calls have
 /// it already ([`record_outcome`]).
 fn settle_refused<D: Deps>(
     run: &mut OpenRun<'_, D>,
@@ -505,7 +508,7 @@ fn settle_refused<D: Deps>(
 ) -> String {
     let body = redundant_result_guard(run, call, facts, result, SameBody::NONE);
     run.state
-        .memory
+        .seen_calls
         .ledger
         .record(call.name, &call.args_text, &body);
     body
@@ -543,7 +546,7 @@ fn redundant_result_guard<D: Deps>(
     if result.len() >= REDUNDANT_RESULT_MIN_BYTES && !awaited {
         let entry = run
             .state
-            .memory
+            .seen_calls
             .result_seen
             .entry(result_hash)
             .or_insert_with(|| (name.to_string(), 0));
@@ -674,7 +677,7 @@ async fn prepare_call<'c, D: Deps>(
 /// behind a deferred call): asking the job board whether a job runs retires
 /// one that ended.
 pub(in crate::run) struct CallFacts {
-    /// The call's signature for the repeat guard and the call memory: its
+    /// The call's signature for the repeat guard and the seen calls: its
     /// tool and its canonical arguments.
     pub(in crate::run) sig: String,
     pub(in crate::run) identity: Option<ToolIdentity>,
@@ -752,7 +755,7 @@ fn call_facts<D: Deps>(run: &OpenRun<'_, D>, call: &PreparedCall<'_>) -> CallFac
 /// whole of a cut reply have then run and their results are in: now the
 /// model is told what was cut, or, for the second cut in a row, the turn
 /// ends incomplete with those results kept.
-pub(in crate::run) async fn run_calls<D: Deps>(run: &mut OpenRun<'_, D>, reply: Reply) -> LoopStep {
+pub(in crate::run) async fn run_calls<D: Deps>(run: &mut OpenRun<'_, D>, reply: Reply) -> LoopNext {
     let Reply {
         span: iter_span,
         calls,
@@ -765,8 +768,8 @@ pub(in crate::run) async fn run_calls<D: Deps>(run: &mut OpenRun<'_, D>, reply: 
         run.state.last_tool = resolve_tool_name(run.runner, &last.name).to_string();
     }
 
-    if let ControlFlow::Break(step) = settle_batch(run, batch).await {
-        return step;
+    if let ControlFlow::Break(next) = settle_batch(run, batch).await {
+        return next;
     }
 
     if let Some(CutEnding {
@@ -776,11 +779,11 @@ pub(in crate::run) async fn run_calls<D: Deps>(run: &mut OpenRun<'_, D>, reply: 
     }) = cut_ending
     {
         if spent {
-            return LoopStep::End(Ending::Incomplete(log_incomplete(run, ending)));
+            return LoopNext::End(Ending::Incomplete(log_incomplete(run, ending)));
         }
         if run.state.report.reporting.is_none() {
             crate::run::finish::nudge(run, crate::NudgeKind::CallCut, note).await;
         }
     }
-    LoopStep::Again
+    LoopNext::Again
 }

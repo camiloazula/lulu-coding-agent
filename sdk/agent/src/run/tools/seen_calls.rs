@@ -4,7 +4,7 @@
 //! (the redundant-result guard), the work ledger, and one line of each call's
 //! result. All of it assumes a world that has not changed, so a change of the
 //! workspace clears it; and all of it is about results the model *has*, so
-//! when a result is shed from the request ([`CallMemory::on_shed`]) the call
+//! when a result is shed from the request ([`SeenCalls::on_shed`]) the call
 //! is forgotten once, and the re-run the stub invites runs.
 //!
 //! That is one free re-run a call a run. A result of the same call shed again
@@ -33,7 +33,7 @@ const DENIED_MARK: &str = "\u{1}denied\u{0}";
 /// The most bytes of the earlier result a repeat refusal repeats.
 const SUMMARY_MAX_BYTES: usize = 200;
 
-/// The most calls [`CallMemory::note_done`] keeps: a report is short.
+/// The most calls [`SeenCalls::note_done`] keeps: a report is short.
 const DONE_MAX_LINES: usize = 15;
 
 /// One call of the run's record for the report the run writes when the model
@@ -47,7 +47,7 @@ struct DoneCall {
 }
 
 /// How a call's result compares with the last the same call returned
-/// ([`CallMemory::same_body`]).
+/// ([`SeenCalls::same_body`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct SameBody {
     /// How many results of the call in a row had this body, this one included.
@@ -75,7 +75,7 @@ fn instance(call_id: &str, body: &str) -> Instance {
     (call_id.to_string(), hasher.finish())
 }
 
-/// What the memory keeps to forget one call by: the signature the repeat
+/// What `SeenCalls` keeps to forget one call by: the signature the repeat
 /// guard counts it under, the result body the redundant-result guard hashed
 /// (a call that ran), and the name and arguments its ledger line is keyed by.
 struct Settled {
@@ -86,7 +86,7 @@ struct Settled {
     args: String,
 }
 
-/// A call that settled, as [`CallMemory::settle`] takes it.
+/// A call that settled, as [`SeenCalls::settle`] takes it.
 pub(super) struct Settling<'a> {
     pub(super) id: &'a str,
     /// The signature the repeat guard counts the call under.
@@ -124,13 +124,13 @@ impl<'a> Settling<'a> {
             result_hash: None,
             gathered: None,
             body,
-            summary: CallMemory::summarise(body),
+            summary: SeenCalls::summarise(body),
         }
     }
 }
 
-pub(in crate::run) struct CallMemory {
-    /// The run the memory is of: only a result of this run's own messages
+pub(in crate::run) struct SeenCalls {
+    /// The run whose calls these are: only a result of this run's own messages
     /// can be one of its calls.
     run: Arc<str>,
     /// How often each exact call (`name\0args`) was made this run, refused
@@ -188,8 +188,8 @@ pub(in crate::run) struct CallMemory {
     pub(in crate::run) polls: crate::run::guards::polling::Polls,
 }
 
-impl CallMemory {
-    /// The memory of the run `run_id`.
+impl SeenCalls {
+    /// The calls seen in the run `run_id`, none yet.
     pub(in crate::run) fn new(run_id: &str) -> Self {
         Self {
             run: Arc::from(run_id),

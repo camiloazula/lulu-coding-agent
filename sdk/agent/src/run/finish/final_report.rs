@@ -1,4 +1,4 @@
-//! The turn's last request when it runs out: the step limit, or a model that
+//! The turn's last request when it runs out: the iteration limit, or a model that
 //! keeps sending calls the guards refuse. Ending the turn there threw away
 //! everything it had found (the audit of a 27 minute turn that ended with
 //! nothing but `<turn_errored>`), so the model is asked, with a message at the
@@ -11,14 +11,14 @@
 //! call the model makes anyway is held, not run, and answered with a short
 //! "step limit reached" result. A model that still gives no report gets one
 //! written for it from what the run recorded of the calls it made
-//! ([`CallMemory::done`]).
+//! ([`SeenCalls::done`]).
 
 use std::ops::ControlFlow;
 
 use model::{Message, Part, Role, ToolChoice};
 
 use super::log_incomplete;
-use crate::run::close::{Ending, LoopStep};
+use crate::run::close::{Ending, LoopNext};
 use crate::run::open::open_run::OpenRun;
 use crate::run::reply::incomplete::{IncompleteReason, TurnIncomplete};
 use crate::run::reply::Reply;
@@ -76,7 +76,7 @@ impl ReportFor {
 
 /// What a call made after the report was asked for is answered: it did not
 /// run. The first words say why the turn is out of calls, so they are true of
-/// a turn that ended on the step limit and of one that ended on refused
+/// a turn that ended on the iteration limit and of one that ended on refused
 /// repeats.
 fn held_result(why: ReportFor) -> String {
     let cause = match why {
@@ -109,7 +109,7 @@ pub(super) fn held_results(calls: &[StreamedCall], why: ReportFor) -> Message {
 /// A report out of requests ends the run on the summary the run writes.
 pub(in crate::run) async fn check_iteration_budget<D: Deps>(
     run: &mut OpenRun<'_, D>,
-) -> ControlFlow<LoopStep> {
+) -> ControlFlow<LoopNext> {
     let runner = run.runner;
     let iteration_n = run.state.begin_iteration();
     if run.state.report.reporting.is_none() && iteration_n > runner.max_iterations {
@@ -123,7 +123,7 @@ pub(in crate::run) async fn check_iteration_budget<D: Deps>(
     }
     if let Some(why) = run.state.report.reporting {
         if run.state.report.requests >= REPORT_REQUEST_LIMIT {
-            return ControlFlow::Break(LoopStep::End(end_with_summary(run, why).await));
+            return ControlFlow::Break(LoopNext::End(end_with_summary(run, why).await));
         }
         run.state.report.requests += 1;
     }
@@ -159,7 +159,7 @@ pub(super) async fn end_with_summary<D: Deps>(run: &mut OpenRun<'_, D>, why: Rep
         reason = why.reason().as_str(),
         "no report came from the model; writing one from the calls it made"
     );
-    let text = fallback_report(why, &run.state.memory.done());
+    let text = fallback_report(why, &run.state.seen_calls.done());
     run.events.send(RunEvent::TextDelta(text.clone())).await;
     run.history.push(Message::assistant_text(text));
     let ending = TurnIncomplete {
@@ -172,7 +172,7 @@ pub(super) async fn end_with_summary<D: Deps>(run: &mut OpenRun<'_, D>, why: Rep
 
 /// The report the run writes when the model gives none: why the turn stopped
 /// and the calls it made, newest last, each as it was recorded
-/// ([`CallMemory::done`]). It says only what ran and how each ended; what is
+/// ([`SeenCalls::done`]). It says only what ran and how each ended; what is
 /// left is the request, which stays open.
 fn fallback_report(why: ReportFor, done: &[String]) -> String {
     let stopped = match why {
@@ -205,7 +205,7 @@ pub(in crate::run) async fn take_report<D: Deps>(
     run: &mut OpenRun<'_, D>,
     why: ReportFor,
     mut reply: Reply,
-) -> LoopStep {
+) -> LoopNext {
     // How the reply was cut while a call was being written, if it
     // was (see `cut_reply`). It is read first so the report
     // never takes a half-written call, or the text of a silenced
@@ -242,7 +242,7 @@ pub(in crate::run) async fn take_report<D: Deps>(
             promised: why.promised(),
             recovery_spent: run.state.recovering,
         };
-        return LoopStep::End(Ending::Incomplete(log_incomplete(run, ending)));
+        return LoopNext::End(Ending::Incomplete(log_incomplete(run, ending)));
     }
     if reply.result.is_ok() && !reply.calls.is_empty() {
         run.history.push(build_assistant_message(
@@ -252,14 +252,14 @@ pub(in crate::run) async fn take_report<D: Deps>(
         ));
         run.history.push(held_results(&reply.calls, why));
         if run.state.report.requests < REPORT_REQUEST_LIMIT {
-            return LoopStep::Again;
+            return LoopNext::Again;
         }
     } else if reply.result.is_ok() {
         run.history
             .push(build_assistant_message(reply.thinking, reply.text, &[]));
         backfill_placeholder(&mut run.history);
     }
-    LoopStep::End(end_with_summary(run, why).await)
+    LoopNext::End(end_with_summary(run, why).await)
 }
 
 #[cfg(test)]

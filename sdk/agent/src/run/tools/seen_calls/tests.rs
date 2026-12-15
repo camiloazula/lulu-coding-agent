@@ -5,7 +5,7 @@ use super::*;
 const OK: &str = r#"{"code":"ok","summary":"FILE a.rs (lines 1-3 of 3)"}"#;
 const ARGS: &str = "{\"path\":\"a.rs\"}";
 
-fn settled(memory: &mut CallMemory, id: &str, signature: &str, body: &str) {
+fn settled(memory: &mut SeenCalls, id: &str, signature: &str, body: &str) {
     memory.count(signature);
     memory.settle(&Settling {
         id,
@@ -16,7 +16,7 @@ fn settled(memory: &mut CallMemory, id: &str, signature: &str, body: &str) {
         // Result `cN` is the gathering state's `N`.
         gathered: id.trim_start_matches('c').parse().ok(),
         body,
-        summary: CallMemory::summarise(OK),
+        summary: SeenCalls::summarise(OK),
     });
     memory.ledger.record("read", ARGS, OK);
     memory.result_seen.insert(7, ("read".into(), 1));
@@ -34,7 +34,7 @@ fn shed(call_id: &str, run: &str, body: &str) -> Shed {
 /// only that call's.
 #[test]
 fn the_first_shed_forgets_the_call_everywhere_and_only_that_call() {
-    let mut memory = CallMemory::new("run");
+    let mut memory = SeenCalls::new("run");
     settled(&mut memory, "c1", "read\0a", "body a");
     memory.count("read\0b");
     memory.summaries.insert("read\0b".into(), "kept".into());
@@ -60,7 +60,7 @@ fn the_first_shed_forgets_the_call_everywhere_and_only_that_call() {
 /// forgets nothing more.
 #[test]
 fn a_call_shed_again_is_not_forgotten() {
-    let mut memory = CallMemory::new("run");
+    let mut memory = SeenCalls::new("run");
     settled(&mut memory, "c1", "read\0a", "body a");
     assert_eq!(
         memory.on_shed(&shed("c1", "run", "body a")),
@@ -98,7 +98,7 @@ fn a_call_shed_again_is_not_forgotten() {
 /// a call of this run's: its count, summary and ledger line stand.
 #[test]
 fn a_shed_result_that_is_not_this_runs_call_forgets_nothing() {
-    let mut memory = CallMemory::new("run");
+    let mut memory = SeenCalls::new("run");
     settled(&mut memory, "call_0", "read\0a", "body a");
     for other in [
         shed("call_0", "an-earlier-run", "body a"),
@@ -125,11 +125,11 @@ fn a_shed_result_that_is_not_this_runs_call_forgets_nothing() {
 }
 
 /// The first result of a gathering call of this run that is shed is told
-/// once; a result of another run's, or one the memory forgot with a
+/// once; a result of another run's, or one `SeenCalls` forgot with a
 /// change, is not this turn's reading.
 #[test]
 fn shedding_this_runs_own_reads_is_told_once() {
-    let mut memory = CallMemory::new("run");
+    let mut memory = SeenCalls::new("run");
     settled(&mut memory, "c1", "read\0a", "body a");
     settled(&mut memory, "c2", "read\0b", "body b");
     assert!(!memory.take_reads_shed());
@@ -145,7 +145,7 @@ fn shedding_this_runs_own_reads_is_told_once() {
 /// was: a shed `write` or `bash` result is no gathering.
 #[test]
 fn shedding_a_result_that_is_no_gathering_is_not_told() {
-    let mut memory = CallMemory::new("run");
+    let mut memory = SeenCalls::new("run");
     for (id, name) in [("w1", "write"), ("b1", "bash"), ("e1", "edit")] {
         memory.settle(&Settling {
             id,
@@ -168,7 +168,7 @@ fn shedding_a_result_that_is_no_gathering_is_not_told() {
 /// on.
 #[test]
 fn the_first_shed_of_a_call_is_handed_on_once() {
-    let mut memory = CallMemory::new("run");
+    let mut memory = SeenCalls::new("run");
     settled(&mut memory, "c1", "read\0a", "body a");
     settled(&mut memory, "c2", "read\0b", "body b");
     assert!(memory.take_forgotten().is_empty());
@@ -188,7 +188,7 @@ fn the_first_shed_of_a_call_is_handed_on_once() {
 
 #[test]
 fn a_denied_call_is_waited_on_until_another_call_runs() {
-    let mut memory = CallMemory::new("run");
+    let mut memory = SeenCalls::new("run");
     assert!(!memory.gate_is_waiting());
     memory.count("write\0a");
     memory.mark_denied("write\0a");
@@ -203,8 +203,8 @@ fn a_denied_call_is_waited_on_until_another_call_runs() {
 /// result is shed.
 #[test]
 fn the_same_body_counts_per_call_across_a_change() {
-    let mut memory = CallMemory::new("run");
-    let count = |memory: &mut CallMemory, signature, hash| memory.same_body(signature, hash);
+    let mut memory = SeenCalls::new("run");
+    let count = |memory: &mut SeenCalls, signature, hash| memory.same_body(signature, hash);
     assert_eq!(count(&mut memory, "poll", 1).count, 1);
     assert_eq!(count(&mut memory, "poll", 1).count, 2);
     memory.clear();
@@ -226,7 +226,7 @@ fn the_same_body_counts_per_call_across_a_change() {
 /// bounded.
 #[test]
 fn the_calls_that_ran_are_kept_across_a_change_and_bounded() {
-    let mut memory = CallMemory::new("run");
+    let mut memory = SeenCalls::new("run");
     for i in 0..20 {
         memory.note_done(&format!("sig {i}"), format!("call {i}"), false);
         memory.clear();
@@ -241,7 +241,7 @@ fn the_calls_that_ran_are_kept_across_a_change_and_bounded() {
 /// full the calls that only looked go before the failures and changes.
 #[test]
 fn a_repeat_replaces_its_line_and_a_full_record_drops_lookers_first() {
-    let mut memory = CallMemory::new("run");
+    let mut memory = SeenCalls::new("run");
     for gate in ["clippy", "deny", "test"] {
         memory.note_done(gate, format!("{gate}: failed"), true);
     }

@@ -10,7 +10,7 @@ use crate::effort::Ceiling;
 use super::guards::gathering::Gathering;
 use super::guards::poison::EditStreaks;
 use super::reply::incomplete::IncompleteReason;
-use super::tools::call_memory::CallMemory;
+use super::tools::seen_calls::SeenCalls;
 
 /// The meta-tool that loads the tools a request does not advertise.
 const TOOL_SEARCH: &str = "search_tools";
@@ -138,7 +138,7 @@ pub(super) struct RunState {
     /// What the guards remember of the calls dispatched: the repeat guard's
     /// counts, the redundant-result guard's bodies, the work ledger and a line
     /// of each result.
-    pub(super) memory: CallMemory,
+    pub(super) seen_calls: SeenCalls,
     /// The tools the last request advertised.
     pub(super) advertised: Advertised,
     /// What the next request asks for, and what the last was sent with.
@@ -163,7 +163,7 @@ pub(super) struct RunState {
     pub(super) edit_streaks: EditStreaks,
     /// What this run's session keeps of the requests it sends.
     pub(super) sent: SessionSent,
-    /// The last tool the model called, for the log line at the step limit.
+    /// The last tool the model called, for the log line at the iteration limit.
     pub(super) last_tool: String,
     /// The model's answer was held once for a job it never waited on
     /// ([`super::tools::job_news`]).
@@ -253,13 +253,13 @@ impl RunState {
         use_structured: bool,
         max_repair_attempts: u32,
     ) -> Self {
-        let memory = CallMemory::new(&run_id);
+        let seen_calls = SeenCalls::new(&run_id);
         Self {
             own_runs: vec![run_id.clone()],
             run_id,
             total_usage: Usage::default(),
             iteration: 0,
-            memory,
+            seen_calls,
             advertised: Advertised::default(),
             request: NextRequest {
                 tool_choice: ToolChoice::Auto,

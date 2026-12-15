@@ -222,7 +222,7 @@ fn split_message(message: &Message) -> (String, Vec<Part>) {
     (message.text_content(), images)
 }
 
-/// The report the turn ended on, when its ending has one (the step limit, a
+/// The report the turn ended on, when its ending has one (the iteration limit, a
 /// loop of refused calls): the text its last run saved as the answer, without
 /// the marker that follows it. The view of the next turn leaves the turn's
 /// messages out, so the note carries the report: the user read it, and the

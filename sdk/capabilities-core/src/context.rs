@@ -238,8 +238,8 @@ pub struct RunScope {
     pub id: Arc<str>,
     /// Cumulative token usage so far this run (a snapshot, refreshed per fire).
     pub usage: Usage,
-    /// The current run iteration (turn step), starting at 1; `0` out-of-turn.
-    pub step: u32,
+    /// The current iteration of the run loop, starting at 1; `0` out-of-turn.
+    pub iteration: u32,
     /// Why the model's most recent generation stopped, when known. Only
     /// populated for [`crate::FinishHooks::before_finish`] (the one hook that fires
     /// after a generation completes); `None` everywhere else and out-of-turn.
@@ -269,7 +269,7 @@ impl Default for RunScope {
         Self {
             id: Arc::from(""),
             usage: Usage::default(),
-            step: 0,
+            iteration: 0,
             stop_reason: None,
             approval: Arc::new(DeferredApproval),
             hook_status: None,

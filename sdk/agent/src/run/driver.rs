@@ -4,7 +4,7 @@
 use std::ops::ControlFlow;
 
 use super::api::resume::run_resumed_calls;
-use super::close::{close, LoopStep, RunOutcome};
+use super::close::{close, LoopNext, RunOutcome};
 use super::finish::final_report::{check_iteration_budget, take_report};
 use super::finish::finish_structured;
 use super::open::open_run::{open, OpenRun, Opened, RunStart};
@@ -36,11 +36,11 @@ pub(super) async fn drive<D: Deps>(
     let ending = loop {
         // A resumed run's first pass runs the deferred calls; the model
         // loop then continues exactly as after any tool batch.
-        let step = match resumed.take() {
+        let next = match resumed.take() {
             Some(plan) => run_resumed_calls(&mut run, &plan).await,
             None => iterate(&mut run).await,
         };
-        if let LoopStep::End(ending) = step {
+        if let LoopNext::End(ending) = next {
             break ending;
         }
     };
@@ -49,18 +49,18 @@ pub(super) async fn drive<D: Deps>(
 }
 
 /// One iteration of the loop: a request, its reply, and what the reply
-/// leads to. Goes round [`LoopStep::Again`] or ends the run: the
-/// [`ControlFlow`] of its stages becomes a [`LoopStep`] here.
-async fn iterate<D: Deps>(run: &mut OpenRun<'_, D>) -> LoopStep {
+/// leads to. Goes round [`LoopNext::Again`] or ends the run: the
+/// [`ControlFlow`] of its stages becomes a [`LoopNext`] here.
+async fn iterate<D: Deps>(run: &mut OpenRun<'_, D>) -> LoopNext {
     match iteration_stages(run).await {
-        ControlFlow::Break(step) => step,
-        ControlFlow::Continue(()) => LoopStep::Again,
+        ControlFlow::Break(next) => next,
+        ControlFlow::Continue(()) => LoopNext::Again,
     }
 }
 
 /// The stages of an iteration, in order. Each goes on to the next or breaks
-/// with the loop's next step.
-async fn iteration_stages<D: Deps>(run: &mut OpenRun<'_, D>) -> ControlFlow<LoopStep> {
+/// with what the loop does next.
+async fn iteration_stages<D: Deps>(run: &mut OpenRun<'_, D>) -> ControlFlow<LoopNext> {
     check_iteration_budget(run).await?;
     let reply = request_reply(run).await?;
     let reply = recover_thinking(run, reply).await?;

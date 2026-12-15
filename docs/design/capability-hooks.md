@@ -28,7 +28,7 @@ clone, whose fields are grouped by how long they hold:
 - `session` (`SessionScope`): the session's id, its `SessionState`, the
   workspace folders (`workspace_dirs`), the session memory and the history
   maintainer when a capability offers them, and the transcript's label.
-- `run` (`RunScope`): the run's id, its usage and step so far, the stop
+- `run` (`RunScope`): the run's id, its usage and iteration so far, the stop
   reason, the approval channel, the hook status line and whether it is a dry
   run.
 - `model` (`ModelScope`): the model the run sends its requests to: its name,

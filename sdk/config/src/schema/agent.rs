@@ -16,7 +16,7 @@ pub struct AgentSettings {
 }
 
 impl AgentSettings {
-    /// The step limit the config sets, when it sets one.
+    /// The iteration limit the config sets, when it sets one.
     #[must_use]
     pub fn max_iterations(&self) -> Option<u32> {
         self.max_iterations.filter(|steps| *steps > 0)

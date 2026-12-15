@@ -216,7 +216,7 @@ impl<'build, 'run, D: Deps> RequestBuild<'build, 'run, D> {
                 &messages,
                 self.run.tools.tokens,
             ));
-            let memory = &mut self.run.state.memory;
+            let memory = &mut self.run.state.seen_calls;
             if size <= self.window_plan.proactive {
                 self.shed_report
                     .after(size, &messages, &mut memory.shed_said, &label);
@@ -227,7 +227,7 @@ impl<'build, 'run, D: Deps> RequestBuild<'build, 'run, D> {
                 continue;
             }
             // The stubs invite a re-run, once: the guards forget the call
-            // the first time its result is shed (`CallMemory::on_shed`).
+            // the first time its result is shed (`SeenCalls::on_shed`).
             let shed = self
                 .run
                 .history
@@ -308,7 +308,7 @@ impl<'build, 'run, D: Deps> RequestBuild<'build, 'run, D> {
         let mut messages = self.run.history.request_messages(&runner.system_prompt);
         // What was added to the request, and by whom, for the trace.
         let mut added = Added::default();
-        let ledger = self.run.state.memory.ledger.render();
+        let ledger = self.run.state.seen_calls.ledger.render();
         if let Some(ledger) = &ledger {
             append_transient_user_context(&mut messages, &work_done(ledger));
         }
@@ -415,7 +415,7 @@ impl<'build, 'run, D: Deps> RequestBuild<'build, 'run, D> {
         let mut keep = PROACTIVE_KEEP_RECENT;
         loop {
             let size = self.counted(post_hook_request_tokens(&copy.messages, &copy.tools));
-            let memory = &mut self.run.state.memory;
+            let memory = &mut self.run.state.seen_calls;
             if size <= self.window_plan.soft_input {
                 self.shed_report
                     .after(size, &copy.messages, &mut memory.shed_said, &label);

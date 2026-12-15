@@ -35,7 +35,7 @@ fn gathering_guard<D: Deps>(
     call: &PreparedCall<'_>,
     facts: &CallFacts,
 ) -> Option<CallRefusal> {
-    if !facts.gathers || facts.awaited || run.state.memory.gate_is_waiting() {
+    if !facts.gathers || facts.awaited || run.state.seen_calls.gate_is_waiting() {
         return None;
     }
     let gather = Call {
@@ -105,7 +105,7 @@ fn poll_guard<D: Deps>(
                 cwd: facts.cwd.as_deref(),
             };
             run.state
-                .memory
+                .seen_calls
                 .polls
                 .note(job.id, &job.command, call)
                 .map(|path| (job, path))
@@ -127,12 +127,12 @@ fn repeat_guard<D: Deps>(
     call: &PreparedCall<'_>,
     facts: &CallFacts,
 ) -> Option<CallRefusal> {
-    if run.state.memory.count(&facts.sig) < REPEATED_TOOL_CALL_LIMIT || facts.awaited {
+    if run.state.seen_calls.count(&facts.sig) < REPEATED_TOOL_CALL_LIMIT || facts.awaited {
         return None;
     }
     let err_result = error_result(repeat_refusal(
         call.name,
-        run.state.memory.summary_of(&facts.sig),
+        run.state.seen_calls.summary_of(&facts.sig),
     ));
     Some(CallRefusal::held(err_result, Held::Repeated))
 }

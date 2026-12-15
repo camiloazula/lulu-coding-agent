@@ -235,11 +235,8 @@ a size (`Slot`, `clients/app/src/pictures.rs`); the TUI's hint (`Slot`,
 
 **step**: one tool call as a turn shows it, `Block::ToolCall`, or several
 folded, `Block::Steps` (`sdk/agent/src/turn/block.rs`).
-Also used for: an iteration ("the turn's step limit", `config` in
-`docs/design/architecture.md` "The crates"); a form's next action, `Step`
-(`capabilities/skills/src/ops.rs`); `EffortStep`, a level of effort;
-`LoopStep`, how one iteration of the run loop leaves it, going round again or
-ending the run (`sdk/agent/src/run/close.rs`).
+Also used for: a form's next action, `Step`
+(`capabilities/skills/src/ops.rs`); `EffortStep`, a level of effort.
 
 **suite**: a named list of the screenshot test's boards and flows that one
 selector runs: `Suite` (`clients/app/tests/screenshots/suites.rs`).

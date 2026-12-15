@@ -31,7 +31,7 @@ use model::StopReason;
 
 use super::stream_break::StreamBreak;
 use super::{call_by_id, StreamOutcome, StreamStop, StreamedCall};
-use crate::run::close::{Ending, LoopStep};
+use crate::run::close::{Ending, LoopNext};
 use crate::run::finish::log_incomplete;
 use crate::run::open::open_run::OpenRun;
 use crate::run::reply::incomplete::{IncompleteReason, TurnIncomplete};
@@ -280,7 +280,7 @@ pub(in crate::run) struct CutEnding {
 pub(in crate::run) async fn settle_cut<D: Deps>(
     run: &mut OpenRun<'_, D>,
     mut reply: Reply,
-) -> ControlFlow<LoopStep, Reply> {
+) -> ControlFlow<LoopNext, Reply> {
     match reply.cut_kind() {
         // Only a request that ended uncut starts the count again: a
         // broken-call error or a retry after an overflow is not one.
@@ -325,7 +325,7 @@ pub(in crate::run) async fn settle_cut<D: Deps>(
                         .push(build_assistant_message(reply.thinking, reply.text, &[]));
                     backfill_placeholder(&mut run.history);
                     if spent {
-                        return ControlFlow::Break(LoopStep::End(Ending::Incomplete(
+                        return ControlFlow::Break(LoopNext::End(Ending::Incomplete(
                             log_incomplete(run, ending),
                         )));
                     }
@@ -333,7 +333,7 @@ pub(in crate::run) async fn settle_cut<D: Deps>(
                     run.state.request.tool_choice = run.state.request.last_tool_choice;
                     run.state.request.once_ceiling = run.state.request.last_once_ceiling;
                     crate::run::finish::nudge(run, crate::NudgeKind::CallCut, note).await;
-                    return ControlFlow::Break(LoopStep::Again);
+                    return ControlFlow::Break(LoopNext::Again);
                 }
                 reply.cut_ending = Some(CutEnding {
                     ending,
