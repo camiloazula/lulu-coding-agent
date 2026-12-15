@@ -300,7 +300,7 @@ async fn new_session_drops_state_the_bundle_keyed_by_session_id() {
 async fn load_session_resets_capability_session_state() {
     let workspace = WorkspaceGuard::new("load-reset");
     let memory = workspace.memory();
-    let store = memory.handle();
+    let store = memory.session_memory();
     let session_id = "20260702-f14-load-reset";
     store
         .save_transcript(session_id, &[], "text-test-model", ".")

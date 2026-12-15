@@ -157,7 +157,7 @@ fn a_panels_hint_row_is_its_keymap() {
     let writer = agent::config_writer::ConfigWriter::test_sink();
     let mut panel = telemetry_sheet(&cfg);
     for code in [KeyCode::Down, KeyCode::Down, KeyCode::Enter] {
-        SheetOwner::handle_key(
+        SheetOwner::take_key(
             &mut panel,
             KeyEvent::from(code),
             &mut shared.clone(),

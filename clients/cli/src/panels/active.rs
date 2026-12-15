@@ -164,7 +164,7 @@ impl ActivePanel {
     /// and `esc` on a list closes it here. While a field is edited or a
     /// sub-screen is open, the sheet binds `esc` itself: cancel the edit, or
     /// go back one level.
-    pub(crate) fn handle_key(
+    pub(crate) fn send_key(
         &mut self,
         key: KeyEvent,
         cfg: &mut Arc<Config>,
@@ -184,7 +184,7 @@ impl ActivePanel {
             None => return PanelAction::None,
         }
         self.owner_mut().map_or(PanelAction::None, |owner| {
-            owner.handle_key(key, cfg, global_cfg, writer)
+            owner.take_key(key, cfg, global_cfg, writer)
         })
     }
 

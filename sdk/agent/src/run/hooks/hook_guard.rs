@@ -355,9 +355,9 @@ pub(super) async fn finish_note(
     catch_hook(hook, cap.name(), "finish_note").await
 }
 
-/// `cap`'s `handle_slash`, as [`static_slash_commands`] asks it, through
+/// `cap`'s `run_slash`, as [`static_slash_commands`] asks it, through
 /// [`catch_hook`]. `None` is a panic.
-pub(super) async fn handle_slash(
+pub(super) async fn run_slash(
     cap: &dyn Capability,
     verb: &str,
     arg: &str,
@@ -365,11 +365,11 @@ pub(super) async fn handle_slash(
 ) -> Option<SlashOutcome> {
     let hook = async {
         match cap.hooks().slash {
-            Some(slash) => slash.handle_slash(verb, arg, ctx).await,
+            Some(slash) => slash.run_slash(verb, arg, ctx).await,
             None => SlashOutcome::Unhandled,
         }
     };
-    catch_hook(hook, cap.name(), "handle_slash").await
+    catch_hook(hook, cap.name(), "run_slash").await
 }
 
 /// `cap`'s `reset_session`: its [`Lifecycle`](capabilities_core::Lifecycle)'s

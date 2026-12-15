@@ -146,7 +146,7 @@ impl Fx {
     fn build(&self, cfg: &Config) -> AgentBundle {
         agent::AgentBuilder::new()
             .config(cfg.clone())
-            .model_impl(Arc::new(NoModel))
+            .own_model(Arc::new(NoModel))
             .storage(StorageDirs::at(self.home.path()))
             .capability_arc(self.io.clone())
             .capability_arc(self.skills.clone())
@@ -245,7 +245,7 @@ fn a_reload_finds_a_plugin_added_since_the_last_build() {
     fx.plugin(false, "late", &["fresh"]);
     let ctx: CapabilityContext = bundle.session_context("s");
     let SlashOutcome::SysMsg(said) =
-        futures::executor::block_on(fx.skills.handle_slash("skills", "reload", &ctx))
+        futures::executor::block_on(fx.skills.run_slash("skills", "reload", &ctx))
     else {
         panic!("a reload says what changed");
     };

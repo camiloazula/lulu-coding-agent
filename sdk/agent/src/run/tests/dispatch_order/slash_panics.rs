@@ -32,8 +32,8 @@ impl SlashCommands for PanickingSlashCap {
         assert_ne!(self.panics_in, "dynamic", "dynamic_slash_commands panic");
         vec![SlashCommandSpec::new("dyn", self.tag)]
     }
-    async fn handle_slash(&self, verb: &str, _arg: &str, _ctx: &CapabilityContext) -> SlashOutcome {
-        assert_ne!(self.panics_in, "handle", "handle_slash panic");
+    async fn run_slash(&self, verb: &str, _arg: &str, _ctx: &CapabilityContext) -> SlashOutcome {
+        assert_ne!(self.panics_in, "handle", "run_slash panic");
         SlashOutcome::SysMsg(format!("{}:{verb}", self.tag))
     }
 }
@@ -45,7 +45,7 @@ async fn a_panicking_slash_handler_is_reported_as_a_failure() {
         panics_in: "handle",
     }) as Arc<dyn Capability>]);
     assert_eq!(
-        set.handle_slash("ex", "", &CapabilityContext::detached())
+        set.run_slash("ex", "", &CapabilityContext::detached())
             .await
             .unwrap_err(),
         "Capability 'boom' failed handling /x"
@@ -84,7 +84,7 @@ async fn a_panicking_slash_listing_drops_only_that_capabilitys_commands() {
             let set = set.clone();
             let ctx = ctx.clone();
             async move {
-                match set.handle_slash(verb, "", &ctx).await {
+                match set.run_slash(verb, "", &ctx).await {
                     Ok(SlashOutcome::SysMsg(text)) => text,
                     other => panic!("expected an answer to /{verb}, got {other:?}"),
                 }

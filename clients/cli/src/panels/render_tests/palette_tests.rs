@@ -161,7 +161,7 @@ fn the_ctrl_k_palette_finds_a_setting_by_its_value() {
         );
 
         for ch in "8000".chars() {
-            app.panel.handle_key(
+            app.panel.send_key(
                 KeyEvent::from(KeyCode::Char(ch)),
                 &mut app.settings.config,
                 &mut app.settings.global_config,
@@ -207,7 +207,7 @@ fn the_ctrl_k_palette_finds_expand_by_its_words_and_shows_its_key() {
         let mut app = status_app();
         app.open_palette(&[]);
         for ch in query.chars() {
-            app.panel.handle_key(
+            app.panel.send_key(
                 KeyEvent::from(KeyCode::Char(ch)),
                 &mut app.settings.config,
                 &mut app.settings.global_config,

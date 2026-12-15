@@ -12,8 +12,8 @@
 //! The tests are `#[ignore]`d so a plain `cargo test` never touches `docs/`.
 //!
 //! How it works: a scripted session drives the real TUI — the composer through
-//! `events::keys::handle_key`, a prompt through `events::submit::handle_submit`,
-//! the model's turn through `events::agent_events::handle_agent_event` with
+//! `events::keys::press_key`, a prompt through `events::submit::submit_input`,
+//! the model's turn through `events::agent_events::apply_agent_event` with
 //! hand-written [`AgentEvent`]s (there is no model behind it), and every frame
 //! through `tui::render` into a `Frame::for_test` buffer. Scrollback is the
 //! part a `Buffer` cannot show on its own, so [`Screen`] plays the terminal:
@@ -43,10 +43,10 @@ use serde_json::json;
 use tokio::sync::mpsc;
 
 use crate::app::App;
-use crate::events::agent_events::handle_agent_event;
-use crate::events::keys::{handle_key, KeyAction};
+use crate::events::agent_events::apply_agent_event;
+use crate::events::keys::{press_key, KeyAction};
 use crate::events::pending_reply::PendingReplyEvent;
-use crate::events::submit::handle_submit;
+use crate::events::submit::submit_input;
 use crate::panels::{ActivePanel, ModelSheet};
 use crate::runtime::terminal::Frame;
 use crate::scrollback;
@@ -194,7 +194,7 @@ impl Session {
     }
 
     fn key(&mut self, code: KeyCode) -> KeyAction {
-        handle_key(&mut self.app, KeyEvent::new(code, KeyModifiers::NONE))
+        press_key(&mut self.app, KeyEvent::new(code, KeyModifiers::NONE))
     }
 
     fn type_text(&mut self, text: &str) {
@@ -206,7 +206,7 @@ impl Session {
     /// Press Return and route the composer's text the way the run loop does.
     async fn submit(&mut self) {
         if let KeyAction::Submit(text) = self.key(KeyCode::Enter) {
-            handle_submit(
+            submit_input(
                 &mut self.app,
                 &self.op_tx,
                 &self.local_tx,
@@ -219,7 +219,7 @@ impl Session {
     }
 
     async fn agent(&mut self, event: AgentEvent) {
-        handle_agent_event(&mut self.app, event).await;
+        apply_agent_event(&mut self.app, event).await;
     }
 
     /// Capture a frame with the turn `elapsed_s` seconds in.

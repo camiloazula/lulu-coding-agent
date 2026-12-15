@@ -102,7 +102,7 @@ impl MemoryCapability {
     /// The session-memory handle frontends list, load, and delete through.
     /// It stays valid across backend switches and bundle rebuilds.
     #[must_use]
-    pub fn handle(&self) -> Arc<dyn SessionMemory> {
+    pub fn session_memory(&self) -> Arc<dyn SessionMemory> {
         self.inner.handle.clone()
     }
 
@@ -191,7 +191,7 @@ impl Capability for MemoryCapability {
     }
 
     fn provide(&self, out: &mut Provided) {
-        out.provide::<dyn SessionMemory>(self.handle());
+        out.provide::<dyn SessionMemory>(self.session_memory());
     }
 
     fn tools(&self) -> Vec<Tool<CapabilityContext>> {

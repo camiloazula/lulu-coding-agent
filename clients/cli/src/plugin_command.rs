@@ -147,7 +147,7 @@ pub(crate) async fn run(command: &PluginCommand) -> ExitCode {
         keys: Some(std::sync::Arc::clone(&key_source.store)),
     };
     let stdin = std::io::stdin();
-    let code = execute(
+    let code = run_command(
         command,
         &env,
         &mut stdin.lock(),
@@ -161,7 +161,7 @@ pub(crate) async fn run(command: &PluginCommand) -> ExitCode {
 /// Do what `command` says and return the exit status. Everything it says goes
 /// to `out` (results) or `err` (refusals), every untrusted string through
 /// [`shown`].
-async fn execute(
+async fn run_command(
     command: &PluginCommand,
     env: &Env,
     input: &mut dyn BufRead,

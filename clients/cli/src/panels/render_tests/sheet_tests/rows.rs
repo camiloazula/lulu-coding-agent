@@ -218,7 +218,7 @@ fn editing_a_value_draws_the_field_its_cursor_and_its_keys() {
     assert_eq!(cursor, Some(position(x + 2, y)), "after the `.`");
 
     // `ctrl+u` empties the field; the cursor goes back to its start.
-    sheet.handle_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
+    sheet.apply_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
     let (_, cursor) = draw_sheet(&sheet, sheet.height(), theme);
     assert_eq!(cursor, Some(position(x, y)));
 }
@@ -233,7 +233,7 @@ fn a_long_field_scrolls_to_its_caret() {
     let mut sheet = every_kind();
     sheet.set_focus("timeout");
     press(&mut sheet, KeyCode::Enter);
-    sheet.handle_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
+    sheet.apply_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
     let long: String = ('a'..='z').cycle().take(120).collect();
     for ch in long.chars() {
         press(&mut sheet, KeyCode::Char(ch));
@@ -261,7 +261,7 @@ fn a_long_field_scrolls_to_its_caret() {
         "the free cell after the text"
     );
 
-    sheet.handle_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL));
+    sheet.apply_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL));
     let (buffer, cursor) = draw_sheet_at(&sheet, width, sheet.height(), theme);
     let (_, row) = find(&buffer, "Timeout");
     let field = inside(&row);

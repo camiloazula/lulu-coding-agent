@@ -50,7 +50,7 @@ fn silent_link(home: &std::path::Path) -> (Link, tokio::sync::mpsc::Receiver<Age
     let link = Link {
         bridge: Bridge::new().unwrap(),
         op_tx,
-        memory: memory.handle(),
+        memory: memory.session_memory(),
         saver,
     };
     (link, op_rx)

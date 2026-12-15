@@ -103,7 +103,7 @@ fn fixture_with(model: TextModel, extra: Vec<Arc<dyn Capability>>) -> Fixture {
     let memory = Arc::new(capability_memory::MemoryCapability::with_file_backend(
         workspace.path().join("session-records"),
     ));
-    let store = memory.handle();
+    let store = memory.session_memory();
     let mut capabilities: Vec<Arc<dyn Capability>> = vec![memory];
     capabilities.extend(extra);
     let agent = Arc::new(

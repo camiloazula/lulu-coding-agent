@@ -106,7 +106,7 @@ pub async fn serve_with(
         };
         let bundle = bundle.clone();
         tokio::spawn(async move {
-            if let Err(error) = handle(&mut socket, &bundle, &limits).await {
+            if let Err(error) = answer_request(&mut socket, &bundle, &limits).await {
                 eprintln!("http-host: connection from {peer} failed: {error}");
             }
             // The slot is free once the connection is done.
@@ -116,7 +116,11 @@ pub async fn serve_with(
 }
 
 /// Answer one request on `stream`.
-async fn handle<S>(stream: &mut S, bundle: &AgentBundle, limits: &Limits) -> std::io::Result<()>
+async fn answer_request<S>(
+    stream: &mut S,
+    bundle: &AgentBundle,
+    limits: &Limits,
+) -> std::io::Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {

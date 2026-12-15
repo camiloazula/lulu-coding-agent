@@ -108,7 +108,7 @@ impl Setup {
 
     /// A key as the run loop gets it, a key write left for it to run.
     fn press_raw(&mut self, code: KeyCode, modifiers: KeyModifiers) -> PanelAction {
-        SheetOwner::handle_key(
+        SheetOwner::take_key(
             &mut self.sheet,
             KeyEvent::new(code, modifiers),
             &mut self.cfg,

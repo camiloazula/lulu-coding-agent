@@ -19,7 +19,7 @@ fn test_app() -> App {
 async fn deliver(app: &mut App, event: PendingReplyEvent) {
     let (op_tx, _op_rx) = mpsc::channel(8);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
-    handle_pending_reply(app, event, &op_tx, &pending_tx).await;
+    settle_pending_reply(app, event, &op_tx, &pending_tx).await;
 }
 
 /// A session in bypass, a `/resume` load of `3fa2c1` started from it, and

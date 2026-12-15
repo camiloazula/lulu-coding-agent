@@ -239,7 +239,7 @@ async fn a_plugins_server_runs_in_the_sandbox_unless_declared_out() {
     cfg.set_profile(Profile::Off);
     let _bundle = agent::AgentBuilder::new()
         .config(cfg)
-        .model_impl(Arc::new(NoModel))
+        .own_model(Arc::new(NoModel))
         .storage(StorageDirs::at(lulu_home()))
         .capability_arc(Arc::new(io))
         .capability_arc(mcp.clone())

@@ -78,7 +78,7 @@ fn build(
         (temp.path().to_path_buf(), temp)
     });
     let storage = agent::StorageDirs::at(&dir);
-    let memory = capability_memory::MemoryCapability::in_storage(&storage).handle();
+    let memory = capability_memory::MemoryCapability::in_storage(&storage).session_memory();
     let (backend, saver) = backend(&board_config(), &dir);
     let (op_tx, _ops) = tokio::sync::mpsc::channel(8);
     let link = Link {

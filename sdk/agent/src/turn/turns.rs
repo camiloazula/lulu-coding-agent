@@ -30,7 +30,7 @@ pub struct TurnView<'a> {
     /// How many of `blocks` are the turn's own: all of them while it runs,
     /// and once it has ended the ones it held then. What follows (your
     /// `!cmd`, printed once the turn is over) is kept with the turn but is
-    /// not part of it: it bounds the work ([`Self::work`]) and its facts.
+    /// not part of it: it bounds the work ([`Self::work_blocks`]) and its facts.
     pub body: usize,
     /// How many steps its work ran, those folded into one block included.
     pub steps: usize,
@@ -218,7 +218,7 @@ impl TurnView<'_> {
     /// (design spec §15, Folding). Empty for a turn that ran no step: its
     /// thoughts and text are what it says, not work.
     #[must_use]
-    pub fn work(&self) -> &[&Block] {
+    pub fn work_blocks(&self) -> &[&Block] {
         let end = self.work_end();
         &self.blocks[work_start(&self.blocks).min(end)..end]
     }

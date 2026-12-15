@@ -266,11 +266,11 @@ fn a_recorded_turn_without_a_footer_keeps_its_end() {
         );
         assert!(
             matches!(
-                view.work(),
+                view.work_blocks(),
                 [Block::ToolCall { .. }, Block::Thinking { .. }]
             ),
             "{what}: {:?}",
-            view.work()
+            view.work_blocks()
         );
         assert_eq!(view.answer(), "It is a file.", "{what}");
         assert_eq!(view.steps, 1, "{what}");

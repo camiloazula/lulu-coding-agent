@@ -165,7 +165,7 @@ async fn the_refusals_the_model_reads_are_pinned_and_bounded() {
     );
     bounded(&said);
     let SlashOutcome::SysMsg(person) = cap
-        .handle_slash(&name, "", &CapabilityContext::detached())
+        .run_slash(&name, "", &CapabilityContext::detached())
         .await
     else {
         panic!("an off skill's command is answered, not run");

@@ -32,7 +32,7 @@ fn a_deny_stops_the_turn_and_an_allow_does_not() {
 fn choose_from(app: &mut App, panel: &mut ActivePanel) -> PanelAction {
     use crossterm::event::{KeyCode, KeyEvent};
     let mut press = |key| {
-        panel.handle_key(
+        panel.send_key(
             key,
             &mut app.settings.config,
             &mut app.settings.global_config,

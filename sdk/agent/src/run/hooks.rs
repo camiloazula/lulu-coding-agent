@@ -666,11 +666,11 @@ impl CapabilitySet {
 
     /// Route a slash verb to its one owner (see [`Self::slash_commands`] for
     /// the precedence) and run that capability's
-    /// [`SlashCommands::handle_slash`](capabilities_core::SlashCommands::handle_slash)
+    /// [`SlashCommands::run_slash`](capabilities_core::SlashCommands::run_slash)
     /// under the canonical verb name. `Err`
     /// carries display text: no owner, an owner that answered `Unhandled`,
     /// or an owner that panicked (caught and logged).
-    pub async fn handle_slash(
+    pub async fn run_slash(
         &self,
         verb: &str,
         arg: &str,
@@ -681,7 +681,7 @@ impl CapabilitySet {
         };
         let name = target.capability.name();
         let handled =
-            hook_guard::handle_slash(target.capability.as_ref(), &target.name, arg, ctx).await;
+            hook_guard::run_slash(target.capability.as_ref(), &target.name, arg, ctx).await;
         match handled {
             None => Err(format!(
                 "Capability '{name}' failed handling /{}",

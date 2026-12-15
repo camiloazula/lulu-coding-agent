@@ -254,7 +254,7 @@ async fn questions_and_a_change_after_the_last_turn_read_back_as_drawn() {
     use live_settings::{bash_call, set_mode, start_with, stop, text};
 
     let workspace = WorkspaceGuard::new("trace-questions");
-    let store = workspace.memory().handle();
+    let store = workspace.memory().session_memory();
     let ((op_tx, mut event_rx, task, _), ..) = start_with(
         "manual",
         vec![
@@ -320,7 +320,7 @@ async fn a_resumed_launch_places_what_came_before_its_first_turn_after_the_last(
     use live_settings::{set_mode, start_with, stop, text};
 
     let workspace = WorkspaceGuard::new("trace-resumed");
-    let store = workspace.memory().handle();
+    let store = workspace.memory().session_memory();
     for launch in 0..2 {
         let ((op_tx, mut event_rx, task, _), ..) =
             start_with("manual", vec![text("Done.")], None, Some(&workspace));
@@ -382,7 +382,7 @@ async fn a_cancelled_turn_keeps_its_record() {
     use live_settings::{start_with, stop, write_call};
 
     let workspace = WorkspaceGuard::new("trace-cancelled");
-    let store = workspace.memory().handle();
+    let store = workspace.memory().session_memory();
     let release = Arc::new(tokio::sync::Notify::new());
     let ((op_tx, mut event_rx, task, _), ..) = start_with(
         "bypass",

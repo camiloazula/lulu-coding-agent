@@ -274,13 +274,13 @@ fn a_step_that_settles_meanwhile_joins_the_count() {
 /// result replaces them when the command ends.
 #[tokio::test]
 async fn a_running_command_shows_its_lines_before_it_ends() {
-    use crate::events::agent_events::handle_agent_event;
+    use crate::events::agent_events::apply_agent_event;
     use agent::AgentEvent;
 
     let mut app = test_app();
     app.start_stream();
     let args = serde_json::json!({ "command": "make" });
-    handle_agent_event(
+    apply_agent_event(
         &mut app,
         AgentEvent::ToolStart {
             name: "bash".to_string(),
@@ -301,16 +301,16 @@ async fn a_running_command_shows_its_lines_before_it_ends() {
         chunk: chunk.to_string(),
         spent: false,
     };
-    handle_agent_event(&mut app, progress("compiling a\n")).await;
+    apply_agent_event(&mut app, progress("compiling a\n")).await;
     assert!(app.detail_text().unwrap().ends_with("compiling a"));
-    handle_agent_event(&mut app, progress("compiling b\n")).await;
+    apply_agent_event(&mut app, progress("compiling b\n")).await;
     let lines = app.detail_text().unwrap();
     assert!(lines.ends_with("compiling a\ncompiling b"), "{lines}");
     let (shown, count) = app.detail_content().unwrap();
     assert_eq!(count, 1);
     assert_eq!(shown.body.len(), 4, "the command, a blank, two lines");
 
-    handle_agent_event(
+    apply_agent_event(
         &mut app,
         AgentEvent::ToolEnd {
             call_id: "c1".to_string(),
@@ -332,14 +332,14 @@ async fn a_running_command_shows_its_lines_before_it_ends() {
 /// view stays on the one it was showing.
 #[tokio::test]
 async fn the_view_stays_on_its_call_when_a_parallel_call_settles_ahead_of_it() {
-    use crate::events::agent_events::handle_agent_event;
+    use crate::events::agent_events::apply_agent_event;
     use agent::AgentEvent;
 
     let mut app = test_app();
     app.start_stream();
     for (id, command) in [("c1", "first"), ("c2", "second")] {
         let args = serde_json::json!({ "command": command });
-        handle_agent_event(
+        apply_agent_event(
             &mut app,
             AgentEvent::ToolStart {
                 name: "bash".to_string(),
@@ -353,7 +353,7 @@ async fn the_view_stays_on_its_call_when_a_parallel_call_settles_ahead_of_it() {
     assert!(app.open_detail());
     app.step_detail(false);
     assert_eq!(shown_command(&mut app), "$ first", "the first call is on");
-    handle_agent_event(
+    apply_agent_event(
         &mut app,
         AgentEvent::ToolEnd {
             call_id: "c2".to_string(),
@@ -381,13 +381,13 @@ async fn the_view_stays_on_its_call_when_a_parallel_call_settles_ahead_of_it() {
 /// before it ended, and a spent budget says the rest comes at the end.
 #[tokio::test]
 async fn a_stopped_command_keeps_its_lines_and_a_spent_budget_is_said() {
-    use crate::events::agent_events::handle_agent_event;
+    use crate::events::agent_events::apply_agent_event;
     use agent::AgentEvent;
 
     let mut app = test_app();
     app.start_stream();
     let args = serde_json::json!({ "command": "make" });
-    handle_agent_event(
+    apply_agent_event(
         &mut app,
         AgentEvent::ToolStart {
             name: "bash".to_string(),
@@ -397,7 +397,7 @@ async fn a_stopped_command_keeps_its_lines_and_a_spent_budget_is_said() {
         },
     )
     .await;
-    handle_agent_event(
+    apply_agent_event(
         &mut app,
         AgentEvent::ToolProgress {
             call_id: "c1".to_string(),
@@ -412,7 +412,7 @@ async fn a_stopped_command_keeps_its_lines_and_a_spent_budget_is_said() {
         running.ends_with("compiling a\nMore output when the command ends"),
         "{running}"
     );
-    handle_agent_event(
+    apply_agent_event(
         &mut app,
         AgentEvent::Error {
             message: "Cancelled".to_string(),

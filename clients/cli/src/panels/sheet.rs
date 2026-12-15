@@ -1100,7 +1100,7 @@ impl Sheet {
 
     /// Handle `key`: move, filter, switch tab, edit, ask, or hand the owner
     /// an event. A key the keymap neither binds nor types does nothing.
-    pub(crate) fn handle_key(&mut self, key: KeyEvent) -> SheetEvent {
+    pub(crate) fn apply_key(&mut self, key: KeyEvent) -> SheetEvent {
         let keymap = self.keymap();
         let Some(action) = keymap.resolve(key) else {
             if keymap.is_typing(key) {
@@ -1296,14 +1296,14 @@ pub(crate) trait SheetOwner {
     }
 
     /// Hand `key` to the sheet and answer what it did.
-    fn handle_key(
+    fn take_key(
         &mut self,
         key: KeyEvent,
         cfg: &mut Arc<Config>,
         global_cfg: &mut Arc<Config>,
         writer: &ConfigWriter,
     ) -> PanelAction {
-        let event = self.sheet_mut().handle_key(key);
+        let event = self.sheet_mut().apply_key(key);
         if event == SheetEvent::None {
             if let Some(refusal) = self.refuse_question(global_cfg) {
                 return refusal;

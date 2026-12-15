@@ -408,7 +408,7 @@ impl SettingsSheet {
     /// Show `show.section`, or the one last shown, at `show.place`.
     pub fn show(&mut self, show: &Show, window: &mut Window, cx: &mut Context<Self>) {
         let section = show.section.unwrap_or(self.section);
-        self.go(section, window, cx);
+        self.open_section(section, window, cx);
         match &show.place {
             Place::Top => {}
             Place::Provider(provider) => self.select_provider(provider.clone(), cx),
@@ -471,7 +471,7 @@ impl SettingsSheet {
         self.backend.saver.key_busy().is_some()
     }
 
-    fn go(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_section(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
         // A field of the page being left may have the keyboard; it is not drawn
         // on the next page, and `esc` must still be the sheet's. The keyboard
         // goes to the search field, as Help's stays in its own: a section
@@ -869,7 +869,7 @@ impl SettingsSheet {
                                     .child(section.name()),
                             )
                             .on_click(cx.listener(move |settings, _, window, cx| {
-                                settings.go(section, window, cx);
+                                settings.open_section(section, window, cx);
                             }))
                     }))
                     .into_any_element()

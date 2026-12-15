@@ -88,7 +88,7 @@ fn enter_toggles_in_place_and_space_is_filter_text() {
     assert_eq!(sheet.filter(), Some("en"));
     let space = KeyEvent::from(KeyCode::Char(' '));
     assert_eq!(sheet.keymap().resolve(space), None, "space on a toggle");
-    assert_eq!(sheet.handle_key(space), SheetEvent::None);
+    assert_eq!(sheet.apply_key(space), SheetEvent::None);
     assert_eq!(sheet.filter(), Some("en "));
     // The filter is matched trimmed: a space between words narrows, one at
     // the end does not yet.
@@ -103,7 +103,7 @@ fn a_sheet_without_a_filter_ignores_letters_and_space() {
     for ch in ['h', ' '] {
         let event = KeyEvent::from(KeyCode::Char(ch));
         assert!(!sheet.keymap().is_typing(event), "{ch:?}");
-        assert_eq!(sheet.handle_key(event), SheetEvent::None, "{ch:?}");
+        assert_eq!(sheet.apply_key(event), SheetEvent::None, "{ch:?}");
     }
     assert_eq!(labels(&sheet).len(), 9);
 }

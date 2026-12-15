@@ -199,7 +199,7 @@ async fn fixture(maintainer: Option<Arc<dyn Capability>>, with_memory: bool) -> 
         Arc::new(TestWorkspaceCap(workspace_root.clone())) as Arc<dyn Capability>
     });
     let memory = workspace.memory();
-    let store = memory.handle();
+    let store = memory.session_memory();
     if with_memory {
         capabilities_core::register_capability(&registry, move |_cfg| {
             memory.clone() as Arc<dyn Capability>

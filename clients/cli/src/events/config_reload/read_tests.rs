@@ -12,9 +12,9 @@ use agent::AgentOp;
 use crossterm::event::{KeyCode, KeyEvent};
 
 use super::*;
-use crate::events::keys::{handle_key, KeyAction};
+use crate::events::keys::{press_key, KeyAction};
 use crate::events::pending_reply::off_loop::tests::{BlockingStore, Waits, WAIT};
-use crate::events::pending_reply::{handle_pending_reply, PendingReplyEvent};
+use crate::events::pending_reply::{settle_pending_reply, PendingReplyEvent};
 use crate::turn::TurnBlock;
 use agent::config_writer::ConfigWriter;
 
@@ -96,7 +96,7 @@ impl Fixture {
             .await
             .expect("a result arrives")
             .expect("the channel is open");
-        handle_pending_reply(&mut self.app, event, &self.op_tx, &self.pending_tx).await;
+        settle_pending_reply(&mut self.app, event, &self.op_tx, &self.pending_tx).await;
     }
 
     fn reload(&mut self) -> Option<agent::Config> {
@@ -139,7 +139,7 @@ async fn the_keyring_is_read_off_the_loop_and_the_agent_gets_the_key() {
     assert!(!fixture.read(), "one read at a time");
     // The loop answers keys while the keyring waits.
     assert!(matches!(
-        handle_key(&mut fixture.app, KeyEvent::from(KeyCode::Char('x'))),
+        press_key(&mut fixture.app, KeyEvent::from(KeyCode::Char('x'))),
         KeyAction::None
     ));
     assert_eq!(fixture.app.composer.input_buf, "x");

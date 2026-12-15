@@ -173,7 +173,7 @@ impl capabilities_core::SlashCommands for DynamicSlashCap {
         ]
     }
 
-    async fn handle_slash(
+    async fn run_slash(
         &self,
         verb: &str,
         arg: &str,

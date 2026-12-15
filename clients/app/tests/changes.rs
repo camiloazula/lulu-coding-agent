@@ -70,7 +70,7 @@ fn stand_in(
     let link = Link {
         bridge: bridge.clone(),
         op_tx,
-        memory: memory.handle(),
+        memory: memory.session_memory(),
         saver,
     };
     (link, asked)

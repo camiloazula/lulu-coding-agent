@@ -8,11 +8,11 @@ use crate::format::Unset;
 use crate::keymap::test_keys::{press as key_event, universe};
 
 fn press(sheet: &mut Sheet, code: KeyCode) -> SheetEvent {
-    sheet.handle_key(KeyEvent::from(code))
+    sheet.apply_key(KeyEvent::from(code))
 }
 
 fn ctrl(sheet: &mut Sheet, ch: char) -> SheetEvent {
-    sheet.handle_key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::CONTROL))
+    sheet.apply_key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::CONTROL))
 }
 
 fn type_text(sheet: &mut Sheet, text: &str) {

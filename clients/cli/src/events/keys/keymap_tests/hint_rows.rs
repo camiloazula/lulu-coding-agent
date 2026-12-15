@@ -36,7 +36,7 @@ async fn every_key_a_hint_row_shows_is_accepted_and_every_accepted_key_is_shown(
             let acted = binding.keys.iter().any(|key| {
                 let mut app = drawn(setup);
                 let before = snapshot(&app);
-                let action = handle_key(&mut app, key_event(*key));
+                let action = press_key(&mut app, key_event(*key));
                 !matches!(action, KeyAction::None) || snapshot(&app) != before
             });
             assert!(
@@ -55,7 +55,7 @@ async fn every_key_a_hint_row_shows_is_accepted_and_every_accepted_key_is_shown(
             if keymap.resolve(*event).is_some() || keymap.is_typing(*event) {
                 continue;
             }
-            let action = handle_key(&mut app, *event);
+            let action = press_key(&mut app, *event);
             assert!(
                 matches!(action, KeyAction::None),
                 "{name}: {event:?} is not shown but acts: {action:?}"
@@ -316,7 +316,7 @@ fn ctrl_c_in_the_file_picker_clears_the_input() {
         }
         type_text(&mut app, "look at @");
         assert_eq!(keymap(&app).context(), Context::FilePicker);
-        assert!(matches!(handle_key(&mut app, ctrl('c')), KeyAction::None));
+        assert!(matches!(press_key(&mut app, ctrl('c')), KeyAction::None));
         assert_eq!(app.composer.input_buf, "", "running: {running}");
         assert_eq!(keymap(&app).context(), Context::Input);
         assert_eq!(app.turn.is_streaming, running);
@@ -344,13 +344,13 @@ fn a_paste_or_a_turn_between_two_presses_disarms_them() {
     assert!(app.composer.esc_armed_at.is_none());
 
     let mut app = test_app();
-    handle_key(&mut app, ctrl('c'));
+    press_key(&mut app, ctrl('c'));
     assert!(app.turn.ctrl_c_armed_at.is_some());
     app.insert_str("pasted");
     assert!(app.turn.ctrl_c_armed_at.is_none());
-    handle_key(&mut app, ctrl('c'));
+    press_key(&mut app, ctrl('c'));
     assert!(
-        !matches!(handle_key(&mut app, ctrl('c')), KeyAction::Quit),
+        !matches!(press_key(&mut app, ctrl('c')), KeyAction::Quit),
         "the clear does not count toward quitting"
     );
 }

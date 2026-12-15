@@ -149,7 +149,7 @@ impl Agent {
             "status" => self.bundle.status_report(session_id).await.to_markdown(),
             _ => {
                 let ctx = self.bundle.detached_context(session_id, "");
-                return self.bundle.handle_slash(&verb, arg, &ctx).await;
+                return self.bundle.run_slash(&verb, arg, &ctx).await;
             }
         };
         Ok(SlashOutcome::SysMsg(message))

@@ -92,7 +92,7 @@ pub(super) fn env_in(home: &Path) -> Env {
     Env {
         fleet,
         bridge: Bridge::new().unwrap(),
-        memory: memory.handle(),
+        memory: memory.session_memory(),
         saver,
         state_path: Some(home.join(crate::window_state::FILE)),
     }

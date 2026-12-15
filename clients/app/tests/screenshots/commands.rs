@@ -227,7 +227,7 @@ fn stand_in(
     let link = Link {
         bridge,
         op_tx,
-        memory: memory.handle(),
+        memory: memory.session_memory(),
         saver,
     };
     (link, seen, dir)

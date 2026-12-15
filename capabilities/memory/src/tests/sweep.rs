@@ -84,7 +84,7 @@ async fn letting_go_and_shutdown_drop_the_locks_a_boundary_keeps() {
     let home = tempfile::TempDir::new().unwrap();
     let cap = MemoryCapability::with_file_backend(home.path().to_path_buf());
     let id = cap
-        .handle()
+        .session_memory()
         .reserve_session_id(Path::new("/tmp/p"))
         .await
         .unwrap();
@@ -93,7 +93,7 @@ async fn letting_go_and_shutdown_drop_the_locks_a_boundary_keeps() {
     cap.reset_session(capabilities_core::SessionSource::New)
         .await;
     assert_eq!(cap.unsaved_claims(), 1, "a boundary lets go of nothing");
-    cap.handle().let_go_sessions(None);
+    cap.session_memory().let_go_sessions(None);
     assert_eq!(cap.unsaved_claims(), 0);
     let other = FileMemory::at(home.path().to_path_buf());
     assert!(
@@ -102,7 +102,7 @@ async fn letting_go_and_shutdown_drop_the_locks_a_boundary_keeps() {
     );
     drop(other);
 
-    cap.handle()
+    cap.session_memory()
         .reserve_session_id(Path::new("/tmp/p"))
         .await
         .unwrap();

@@ -287,7 +287,7 @@ fn linked(cx: &mut HeadlessAppContext, workspace: PathBuf) -> Linked {
     let link = Link {
         bridge: bridge.clone(),
         op_tx,
-        memory: memory.handle(),
+        memory: memory.session_memory(),
         saver: Arc::new(Saver::new(
             agent::Config::default(),
             agent::Config::default(),

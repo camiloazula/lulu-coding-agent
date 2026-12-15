@@ -223,7 +223,7 @@ impl Fx {
     fn build(&self, cfg: &Config) -> AgentBundle {
         agent::AgentBuilder::new()
             .config(cfg.clone())
-            .model_impl(Arc::new(NoModel))
+            .own_model(Arc::new(NoModel))
             .storage(StorageDirs::at(lulu_home()))
             .capability_arc(self.io.clone())
             .capability_arc(self.skills.clone())

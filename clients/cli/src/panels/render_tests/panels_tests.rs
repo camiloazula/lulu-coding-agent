@@ -237,7 +237,7 @@ fn with_no_color_only_a_live_edit_shows_the_tail_of_a_long_value() {
     let writer = agent::config_writer::ConfigWriter::test_sink();
     let mut panel = telemetry_sheet(&cfg);
     let mut press = |panel: &mut LogsSheet, code| {
-        SheetOwner::handle_key(
+        SheetOwner::take_key(
             panel,
             KeyEvent::from(code),
             &mut cfg.clone(),

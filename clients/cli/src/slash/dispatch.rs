@@ -22,7 +22,7 @@ pub(crate) enum SlashAction {
     ClearScreen,
 }
 
-pub(crate) async fn handle_slash(
+pub(crate) async fn run_slash(
     app: &mut App,
     op_tx: &mpsc::Sender<AgentOp>,
     pending_tx: &PendingReplySender,

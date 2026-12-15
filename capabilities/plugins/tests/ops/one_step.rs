@@ -196,7 +196,7 @@ async fn the_capabilitys_slash_command_lists_reloads_and_leaves_the_forms_to_cli
     };
 
     assert_eq!(fx.plugins.slash_commands()[0].name, "plugins");
-    let list = say(fx.plugins.handle_slash("plugins", "", &ctx).await);
+    let list = say(fx.plugins.run_slash("plugins", "", &ctx).await);
     assert!(
         list.contains("| notes |") && list.contains("| on |"),
         "{list}"
@@ -206,22 +206,22 @@ async fn the_capabilitys_slash_command_lists_reloads_and_leaves_the_forms_to_cli
         "{list}"
     );
     assert!(list.contains(".lulu/plugins"), "{list}");
-    let filtered = say(fx.plugins.handle_slash("plugins", "pro", &ctx).await);
+    let filtered = say(fx.plugins.run_slash("plugins", "pro", &ctx).await);
     assert!(
         filtered.contains("| proj |") && !filtered.contains("| notes |"),
         "{filtered}"
     );
-    let none = say(fx.plugins.handle_slash("plugins", "zzz", &ctx).await);
+    let none = say(fx.plugins.run_slash("plugins", "zzz", &ctx).await);
     assert!(none.contains("No plugin has"), "{none}");
 
     fx.skill_plugin(false, "late");
-    let reloaded = say(fx.plugins.handle_slash("plugins", "reload", &ctx).await);
+    let reloaded = say(fx.plugins.run_slash("plugins", "reload", &ctx).await);
     assert_eq!(reloaded, "Reloaded plugins: 3 found, 2 on.");
 
-    let elsewhere = say(fx.plugins.handle_slash("plugins", "off notes", &ctx).await);
+    let elsewhere = say(fx.plugins.run_slash("plugins", "off notes", &ctx).await);
     assert!(elsewhere.starts_with("Usage: /plugins"), "{elsewhere}");
     assert!(matches!(
-        fx.plugins.handle_slash("other", "", &ctx).await,
+        fx.plugins.run_slash("other", "", &ctx).await,
         SlashOutcome::Unhandled
     ));
 }

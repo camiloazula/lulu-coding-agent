@@ -8,7 +8,7 @@ mod key_write;
 pub(crate) mod off_loop;
 mod start;
 
-pub(crate) use complete::handle_pending_reply;
+pub(crate) use complete::settle_pending_reply;
 pub(crate) use key_write::start_key_write;
 pub(crate) use start::{
     start_aside, start_compact, start_config_reload, start_context_report, start_mcp_reload,

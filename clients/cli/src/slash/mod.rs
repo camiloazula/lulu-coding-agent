@@ -27,7 +27,7 @@ pub(crate) use catalog::{
     cmd_focus, cmd_matches, command_query, is_builtin_verb, is_known_verb, palette, requires_idle,
     Cmd,
 };
-pub(crate) use dispatch::{handle_slash, SlashAction};
+pub(crate) use dispatch::{run_slash, SlashAction};
 pub(crate) use feedback::{error_msg, outcome, sys_msg};
 
 pub(super) use agent::commands::command_parts;

@@ -117,7 +117,7 @@ async fn lulu_chrome_installs_from_the_registry_and_every_navigation_is_guarded(
         Arc::new(PluginsCapability::with_storage(StorageDirs::at(home.path())).without_sandbox());
     let _bundle: AgentBundle = agent::AgentBuilder::new()
         .config(cfg)
-        .model_impl(Arc::new(NoModel))
+        .own_model(Arc::new(NoModel))
         .storage(StorageDirs::at(home.path()))
         .capability_arc(Arc::new(io))
         .capability_arc(mcp.clone())

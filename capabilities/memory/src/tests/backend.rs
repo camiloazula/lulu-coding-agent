@@ -14,7 +14,7 @@ fn memory_is_a_mandatory_owner_of_session_memory() {
         cap.default_config().get("backend"),
         Some(&serde_json::json!("file"))
     );
-    let layout = cap.handle().layout("abc").unwrap();
+    let layout = cap.session_memory().layout("abc").unwrap();
     assert_eq!(layout.root, Path::new(".lulu/sessions/abc"));
 }
 
@@ -39,7 +39,7 @@ async fn configuring_the_selected_backend_keeps_its_store() {
     let home = tempfile::TempDir::new().unwrap();
     let cap = MemoryCapability::with_file_backend(home.path().to_path_buf());
     cap.configure(&config::Config::default());
-    cap.handle()
+    cap.session_memory()
         .save_transcript("kept", &[Message::user("q")], "m", "/w")
         .await
         .unwrap();
@@ -69,7 +69,7 @@ async fn default_memory_stores_in_the_storage_the_agent_binds() {
     cap.bind_resources(
         &CapabilityResources::new(None).with_storage(Some(config::StorageDirs::at(storage.path()))),
     );
-    cap.handle()
+    cap.session_memory()
         .save_transcript("placed", &[Message::user("q")], "m", "/w")
         .await
         .unwrap();
@@ -85,7 +85,7 @@ async fn default_memory_with_no_storage_stores_nothing_and_says_why() {
     let cap = MemoryCapability::default();
     cap.bind_resources(&CapabilityResources::new(None));
     let error = cap
-        .handle()
+        .session_memory()
         .save_transcript("nowhere", &[Message::user("q")], "m", "/w")
         .await
         .expect_err("no storage, no transcript");
@@ -93,15 +93,23 @@ async fn default_memory_with_no_storage_stores_nothing_and_says_why() {
         error.to_string().contains("no storage directory"),
         "{error}"
     );
-    assert!(cap.handle().layout("nowhere").is_none());
-    assert!(cap.handle().list_sessions(10).await.is_empty());
+    assert!(cap.session_memory().layout("nowhere").is_none());
+    assert!(cap.session_memory().list_sessions(10).await.is_empty());
     assert!(cap
-        .handle()
+        .session_memory()
         .reserve_session_id(Path::new("/w"))
         .await
         .is_err());
-    assert!(cap.handle().load_transcript("nowhere").await.is_err());
-    assert!(cap.handle().delete_session("nowhere").await.is_err());
+    assert!(cap
+        .session_memory()
+        .load_transcript("nowhere")
+        .await
+        .is_err());
+    assert!(cap
+        .session_memory()
+        .delete_session("nowhere")
+        .await
+        .is_err());
     assert_eq!(cap.unsaved_claims(), 0);
 }
 
@@ -113,7 +121,7 @@ async fn a_memory_given_its_directory_ignores_the_agents_storage() {
     cap.bind_resources(
         &CapabilityResources::new(None).with_storage(Some(config::StorageDirs::at(agents.path()))),
     );
-    cap.handle()
+    cap.session_memory()
         .save_transcript("own", &[Message::user("q")], "m", "/w")
         .await
         .unwrap();
@@ -138,7 +146,7 @@ async fn a_trace_record_is_kept_beside_the_transcript_and_scrubbed() {
     let home = tempfile::TempDir::new().unwrap();
     let workspace = tempfile::TempDir::new().unwrap();
     let cap = MemoryCapability::with_file_backend(home.path().to_path_buf());
-    let memory = cap.handle();
+    let memory = cap.session_memory();
     let id = memory.reserve_session_id(workspace.path()).await.unwrap();
     assert!(matches!(
         memory.append_trace(&id, vec![trace_turn("r1", "x")]).await,

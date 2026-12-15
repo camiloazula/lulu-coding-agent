@@ -183,7 +183,7 @@ fn slash_subcommands_are_case_insensitive() {
 #[tokio::test]
 async fn unknown_slash_subcommand_shows_the_advertised_usage() {
     let outcome = SkillsCapability::default()
-        .handle_slash("skills", "unknown", &CapabilityContext::detached())
+        .run_slash("skills", "unknown", &CapabilityContext::detached())
         .await;
 
     assert!(matches!(
@@ -215,7 +215,7 @@ async fn discovered_skill_is_a_dynamic_chat_command() {
     assert!(commands[0].starts_model_turn);
 
     let outcome = cap
-        .handle_slash("review", "focus on safety", &CapabilityContext::detached())
+        .run_slash("review", "focus on safety", &CapabilityContext::detached())
         .await;
     assert!(matches!(
         outcome,

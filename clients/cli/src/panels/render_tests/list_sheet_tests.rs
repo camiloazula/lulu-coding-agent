@@ -49,7 +49,7 @@ fn press(owner: &mut impl SheetOwner, key: KeyEvent) -> crate::panels::PanelActi
     let mut global = std::sync::Arc::clone(&cfg);
     let writer = agent::config_writer::ConfigWriter::test_sink();
     let mut cfg = cfg;
-    SheetOwner::handle_key(owner, key, &mut cfg, &mut global, &writer)
+    SheetOwner::take_key(owner, key, &mut cfg, &mut global, &writer)
 }
 
 fn session(id: &str, title: Option<&str>, turns: usize) -> agent::capabilities_core::SessionMeta {

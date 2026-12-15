@@ -329,7 +329,7 @@ fn a_message_sent_during_a_turn_is_queued_above_the_input() {
 
     // `enter` hands the text over; the run loop parks it while the turn runs.
     let crate::events::keys::KeyAction::Submit(text) =
-        crate::events::keys::handle_key(&mut app, KeyEvent::from(KeyCode::Enter))
+        crate::events::keys::press_key(&mut app, KeyEvent::from(KeyCode::Enter))
     else {
         panic!("enter did not send");
     };
@@ -371,7 +371,7 @@ async fn the_live_line_only_ever_says_working() {
     let mut app = status_app();
     app.start_stream();
     // The answer has rendered; the agent is not idle yet.
-    crate::events::agent_events::handle_agent_event(
+    crate::events::agent_events::apply_agent_event(
         &mut app,
         agent::AgentEvent::Done {
             input_tokens: 1,
@@ -393,11 +393,11 @@ async fn the_live_line_only_ever_says_working() {
 /// crate's tests); the TUI formats nothing.
 #[tokio::test]
 async fn a_slow_hooks_status_message_is_the_live_lines_word_until_it_ends() {
-    use crate::events::agent_events::handle_agent_event;
+    use crate::events::agent_events::apply_agent_event;
     let mut app = status_app();
     app.start_stream();
     let args = serde_json::json!({ "command": "ls" });
-    handle_agent_event(
+    apply_agent_event(
         &mut app,
         agent::AgentEvent::ToolStart {
             name: "bash".to_string(),
@@ -415,7 +415,7 @@ async fn a_slow_hooks_status_message_is_the_live_lines_word_until_it_ends() {
         ("Checking the call", "Checking the call"),
         ("careful · before_tool", "careful · before_tool"),
     ] {
-        handle_agent_event(
+        apply_agent_event(
             &mut app,
             agent::AgentEvent::HookRunning {
                 label: Some(label.to_string()),
@@ -436,7 +436,7 @@ async fn a_slow_hooks_status_message_is_the_live_lines_word_until_it_ends() {
             .add_modifier
             .contains(ratatui::style::Modifier::BOLD));
 
-        handle_agent_event(&mut app, agent::AgentEvent::HookRunning { label: None }).await;
+        apply_agent_event(&mut app, agent::AgentEvent::HookRunning { label: None }).await;
         let drawn = draw_live_area(&mut app, 100).join("\n");
         assert!(
             drawn.contains(" Running  "),

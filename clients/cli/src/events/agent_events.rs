@@ -7,7 +7,7 @@ use agent::AgentEvent;
 use crate::app::App;
 use crate::keymap::Redo;
 
-pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
+pub(crate) async fn apply_agent_event(app: &mut App, ev: AgentEvent) {
     if app.turn.suppress_agent_events_until_session_cleared {
         match ev {
             AgentEvent::SessionCleared => {
@@ -134,7 +134,7 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
 /// loop disables the closed receiver after calling this once, so the user sees
 /// one typed failure instead of an endless Working row (or a hot loop on
 /// `recv() -> None`).
-pub(crate) fn handle_agent_disconnect(app: &mut App) {
+pub(crate) fn settle_agent_gone(app: &mut App) {
     app.conversation.transcript.agent_gone();
     app.turn.suppress_agent_events_until_session_cleared = false;
     app.turn.approval_prompt = None;

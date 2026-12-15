@@ -199,7 +199,7 @@ fn every_group_is_listed_in_order() {
 fn press(palette: &mut PaletteSheet, code: KeyCode) -> PanelAction {
     let mut cfg = Arc::new(Config::default());
     let mut global = Arc::clone(&cfg);
-    SheetOwner::handle_key(
+    SheetOwner::take_key(
         palette,
         KeyEvent::from(code),
         &mut cfg,

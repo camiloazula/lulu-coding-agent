@@ -27,7 +27,7 @@ async fn a_message_during_a_pending_load_is_sent_under_the_loaded_session() {
 
     let msg = app.turn.pending_user_msgs.pop_front().expect("queued");
     let (local_tx, _local_rx) = mpsc::unbounded_channel();
-    crate::events::submit::handle_submit(
+    crate::events::submit::submit_input(
         &mut app,
         &op_tx,
         &local_tx,
@@ -292,7 +292,7 @@ async fn resuming_ends_the_session_left_once_the_load_lands() {
                 result: Ok(result),
             },
         );
-        handle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
+        settle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
         let reset = op_rx.try_recv();
         if ended {
             assert!(
@@ -317,7 +317,7 @@ async fn resuming_ends_the_session_left_once_the_load_lands() {
             result: Ok(Ok(None)),
         },
     );
-    handle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
+    settle_pending_reply(&mut app, event, &op_tx, &pending_tx).await;
     assert!(op_rx.try_recv().is_err());
 }
 

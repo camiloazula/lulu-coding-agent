@@ -279,7 +279,7 @@ fn ctrl_r_shows_and_hides_a_secret_field_on_screen() {
         hints(&sheet)
     );
 
-    sheet.handle_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL));
+    sheet.apply_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL));
     let (buffer, cursor) = draw_sheet(&sheet, sheet.height(), Theme::default());
     let (y, row) = find(&buffer, "API key");
     assert_eq!(
@@ -304,7 +304,7 @@ fn ctrl_r_shows_and_hides_a_secret_field_on_screen() {
     let (_, row) = find(&buffer, "API key");
     assert!(row.contains("••••••") && !row.contains("sk-abc"), "{row}");
 
-    sheet.handle_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL));
+    sheet.apply_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL));
     let (buffer, _) = draw_sheet(&sheet, sheet.height(), Theme::default());
     let (_, row) = find(&buffer, "API key");
     assert!(row.contains("••••••") && !row.contains("sk-abc"), "{row}");
@@ -328,7 +328,7 @@ fn a_row_asks_its_own_question() {
         vec![Row::action("3fa2c1", "Turns end early", false).asking("Delete session 3fa2c1")],
     )
     .deleting();
-    sheet.handle_key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL));
+    sheet.apply_key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL));
     let (buffer, _) = draw_sheet(&sheet, sheet.height(), Theme::default());
     let (_, row) = find(&buffer, "⊘");
     assert_eq!(

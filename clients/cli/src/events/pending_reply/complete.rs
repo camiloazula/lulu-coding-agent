@@ -15,7 +15,7 @@ use super::{
     ConfigCommit, PendingReplyEvent, PendingReplyPayload, PendingReplySender, ReplyResult,
 };
 
-pub(crate) async fn handle_pending_reply(
+pub(crate) async fn settle_pending_reply(
     app: &mut App,
     event: PendingReplyEvent,
     op_tx: &mpsc::Sender<AgentOp>,
@@ -51,18 +51,18 @@ async fn complete(
     };
     let payload = match event.payload {
         PendingReplyPayload::McpDiscovery { result } => {
-            handle_mcp_discovery(app, generation, result, op_tx, pending_tx).await;
+            apply_mcp_discovery(app, generation, result, op_tx, pending_tx).await;
             return;
         }
         // Applied whatever became of the wait, so it is no stale reply.
         PendingReplyPayload::ProviderKey { job, result } => {
-            super::key_write::handle_key_write(app, generation, *job, result, op_tx, pending_tx)
+            super::key_write::finish_key_write(app, generation, *job, result, op_tx, pending_tx)
                 .await;
             return;
         }
         // The read is no reply of the agent's: it is applied, or read again.
         PendingReplyPayload::ConfigRead { saves, result } => {
-            crate::events::config_reload::handle_config_read(
+            crate::events::config_reload::ship_config_read(
                 app, generation, saves, *result, op_tx, pending_tx,
             )
             .await;
@@ -90,7 +90,7 @@ async fn complete(
 
     match payload {
         PendingReplyPayload::ModelChange { result } => {
-            handle_command_result(app, resolution, "Model change", result, |app, resolved| {
+            report_command_result(app, resolution, "Model change", result, |app, resolved| {
                 // The agent echoes back what it actually adopted; a rebuild
                 // that resolved no model leaves the selection alone.
                 if let Some(resolved) = &resolved {
@@ -111,7 +111,7 @@ async fn complete(
             renames,
             result,
         } => {
-            handle_command_result(app, resolution, "Config reload", result, |app, resolved| {
+            report_command_result(app, resolution, "Config reload", result, |app, resolved| {
                 let mut success_message = success_message;
                 let owed = app.pending_reply.owed_message.take();
                 if let Some(commit) = commit {
@@ -156,7 +156,7 @@ async fn complete(
             server_count,
             result,
         } => {
-            handle_command_result(app, resolution, "MCP reload", result, |app, resolved| {
+            report_command_result(app, resolution, "MCP reload", result, |app, resolved| {
                 if let Some(sent) = app.pending_reply.sent_providers.take() {
                     app.agent_adopted(sent, &[]);
                 }
@@ -183,7 +183,7 @@ async fn complete(
             let loaded = matches!(result, Ok(Ok(_)));
             let left = app.session_id.clone();
             let mut restored = None;
-            handle_command_result(app, resolution, "Session load", result, |app, said| {
+            report_command_result(app, resolution, "Session load", result, |app, said| {
                 restored = said;
                 app.session_id = Some(session_id.clone());
                 // The loaded session is a new conversation: the one left
@@ -235,7 +235,7 @@ async fn complete(
             crate::slash::profile::after_boundary(app, op_tx, had_profile && reset).await;
         }
         PendingReplyPayload::Compact { result } => {
-            handle_command_result(
+            report_command_result(
                 app,
                 resolution,
                 "Compact",
@@ -382,7 +382,7 @@ fn chip_ids(text: &str) -> Vec<usize> {
     ids
 }
 
-async fn handle_mcp_discovery(
+async fn apply_mcp_discovery(
     app: &mut App,
     generation: u64,
     result: Result<usize, String>,
@@ -443,7 +443,7 @@ async fn handle_mcp_discovery(
 /// Report a settled agent operation: a notice, or an error when it failed.
 /// A `/model x`, a pick on the model tab and a late reply read the same in
 /// the transcript.
-fn handle_command_result<T, E: std::fmt::Display>(
+fn report_command_result<T, E: std::fmt::Display>(
     app: &mut App,
     resolution: PendingReplyResolution,
     label: &str,

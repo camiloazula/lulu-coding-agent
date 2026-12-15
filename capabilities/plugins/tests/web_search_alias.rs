@@ -223,7 +223,7 @@ impl Fx {
     fn build(&self, cfg: &Config, model: Arc<dyn Model>) -> AgentBundle {
         agent::AgentBuilder::new()
             .config(cfg.clone())
-            .model_impl(model)
+            .own_model(model)
             .storage(StorageDirs::at(self.home.path()))
             .capability_arc(capability_sanitizer::register())
             .capability_arc(capability_redaction::register())

@@ -36,7 +36,7 @@ async fn a_model_calling_the_vendors_search_tool_is_told_to_call_web_search() {
     let requests = Arc::clone(&model.requests);
     let bundle = agent::AgentBuilder::new()
         .config(config())
-        .model_impl(model)
+        .own_model(model)
         .storage(StorageDirs::at(fx.home.path()))
         .capability_arc(capability_sanitizer::register())
         .capability_arc(capability_redaction::register())
@@ -254,7 +254,7 @@ async fn a_rebuild_without_the_plugins_capability_leaves_no_web_search() {
     assert!(fx.mcp_tool("web_search").is_some(), "the alias stands");
     let without = agent::AgentBuilder::new()
         .config(config())
-        .model_impl(Arc::new(ScriptedModel::new(Vec::new())))
+        .own_model(Arc::new(ScriptedModel::new(Vec::new())))
         .storage(StorageDirs::at(fx.home.path()))
         .capability_arc(fx.mcp.clone())
         .build()

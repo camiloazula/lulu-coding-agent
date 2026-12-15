@@ -399,7 +399,7 @@ impl SettingsSheet {
                     Kind::Plain,
                     t,
                     cx.listener(move |settings, _, window, cx| {
-                        settings.go(crate::sections::Section::Providers, window, cx);
+                        settings.open_section(crate::sections::Section::Providers, window, cx);
                         if let Some(target) = target.clone() {
                             settings.select_provider(target, cx);
                         }

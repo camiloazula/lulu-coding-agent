@@ -118,7 +118,7 @@ fn drive(sheet: &mut CapabilitiesSheet, cfg: &mut Arc<Config>, keys: &[KeyEvent]
     let writer = ConfigWriter::test_sink();
     let mut last = PanelAction::None;
     for key in keys {
-        last = sheet.handle_key(*key, cfg, &mut global, &writer);
+        last = sheet.take_key(*key, cfg, &mut global, &writer);
     }
     last
 }

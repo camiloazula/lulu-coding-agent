@@ -122,7 +122,7 @@ fn io_bundle(
 async fn a_stop_after_the_runs_own_teardown_still_ends_the_job_and_says_so() {
     let workspace = WorkspaceGuard::new("late-stop");
     let memory = workspace.memory();
-    let handle = memory.handle();
+    let handle = memory.session_memory();
     let (entered, release) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
     let job = "sleep 300";
     let bundle = io_bundle(
@@ -210,7 +210,7 @@ async fn a_stop_after_the_runs_own_teardown_still_ends_the_job_and_says_so() {
 async fn a_deny_that_ends_the_turn_keeps_its_job_and_a_later_stop_ends_it() {
     let workspace = WorkspaceGuard::new("deny-keeps");
     let memory = workspace.memory();
-    let handle = memory.handle();
+    let handle = memory.session_memory();
     let job = "sleep 300";
     let bundle = io_bundle(
         &workspace,

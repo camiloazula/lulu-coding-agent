@@ -161,9 +161,9 @@ fn esc_walks_the_ladder_in_order() {
 fn ctrl_o_opens_the_detail_view_and_esc_returns() {
     let mut app = test_app();
     type_text(&mut app, "draft");
-    assert!(matches!(handle_key(&mut app, ctrl('o')), KeyAction::None));
+    assert!(matches!(press_key(&mut app, ctrl('o')), KeyAction::None));
     assert!(app.detail.is_none(), "no step yet: nothing opens");
-    assert!(matches!(handle_key(&mut app, ctrl('r')), KeyAction::None));
+    assert!(matches!(press_key(&mut app, ctrl('r')), KeyAction::None));
     assert_eq!(
         snapshot(&app),
         snapshot(&{
@@ -183,7 +183,7 @@ fn ctrl_o_opens_the_detail_view_and_esc_returns() {
     assert_eq!(app.detail.as_ref().unwrap().step, 1);
     press(&mut app, KeyCode::Down);
     assert_eq!(app.detail.as_ref().unwrap().scroll, 1);
-    match handle_key(&mut app, KeyEvent::from(KeyCode::Char('y'))) {
+    match press_key(&mut app, KeyEvent::from(KeyCode::Char('y'))) {
         KeyAction::CopyStep(text) => assert!(text.starts_with("$ second\n"), "{text}"),
         other => panic!("y copies: {other:?}"),
     }

@@ -135,8 +135,8 @@ impl SlashCommands for TraitCap {
     fn dynamic_slash_commands(&self, _ctx: &CapabilityContext) -> Vec<SlashCommandSpec> {
         vec![SlashCommandSpec::new("later", "dynamic")]
     }
-    async fn handle_slash(&self, verb: &str, arg: &str, _ctx: &CapabilityContext) -> SlashOutcome {
-        self.push("handle_slash");
+    async fn run_slash(&self, verb: &str, arg: &str, _ctx: &CapabilityContext) -> SlashOutcome {
+        self.push("run_slash");
         SlashOutcome::SysMsg(format!("{verb} {arg}"))
     }
 }
@@ -226,14 +226,14 @@ async fn each_named_trait_is_asked_in_registration_order() {
         .map(|command| command.name)
         .collect();
     assert_eq!(listed, ["x", "later"]);
-    let handled = set.handle_slash("ex", "arg", &ctx).await;
+    let handled = set.run_slash("ex", "arg", &ctx).await;
     assert!(matches!(handled, Ok(SlashOutcome::SysMsg(text)) if text == "x arg"));
     set.reset_session(SessionSource::Resume).await;
     set.shutdown(ShutdownBoundary::BundleRebuild).await;
     assert_eq!(
         taken(&log),
         [
-            "traits:handle_slash",
+            "traits:run_slash",
             "traits:reset_session:Resume",
             "traits:shutdown:BundleRebuild",
         ]
@@ -295,7 +295,7 @@ async fn a_panicking_hooks_is_each_hooks_panic_and_not_the_runs() {
         ["order saw done [order]"]
     );
     assert!(set.slash_commands(&ctx).is_empty());
-    let handled = set.handle_slash("ex", "arg", &ctx).await;
+    let handled = set.run_slash("ex", "arg", &ctx).await;
     assert!(
         matches!(&handled, Err(text) if text == "Unknown command: /ex"),
         "a listing that panics owns no verb: {handled:?}"
@@ -398,7 +398,7 @@ async fn answers(cap: Arc<dyn Capability>) -> Vec<String> {
     answers.push(answer);
     set.after_turn(&ctx, "after_turn").await;
     answers.push(format!("{:?}", set.slash_commands(&ctx)));
-    answers.push(format!("{:?}", set.handle_slash("ex", "arg", &ctx).await));
+    answers.push(format!("{:?}", set.run_slash("ex", "arg", &ctx).await));
     set.reset_session(SessionSource::New).await;
     set.shutdown(ShutdownBoundary::AgentShutdown).await;
     let agent = Runner::<CapabilityContext, String>::builder()

@@ -195,7 +195,7 @@ impl Fx {
     fn builder(&self, cfg: &Config) -> agent::AgentBuilder {
         agent::AgentBuilder::new()
             .config(cfg.clone())
-            .model_impl(Arc::new(NoModel))
+            .own_model(Arc::new(NoModel))
             .storage(StorageDirs::at(self.home.path()))
             .capability_arc(self.io.clone())
             .capability_arc(self.mcp.clone())

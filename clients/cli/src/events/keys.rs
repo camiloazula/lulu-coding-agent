@@ -211,7 +211,7 @@ pub(crate) fn input_keymap(app: &App) -> Keymap {
     })
 }
 
-pub(crate) fn handle_key(app: &mut App, key: KeyEvent) -> KeyAction {
+pub(crate) fn press_key(app: &mut App, key: KeyEvent) -> KeyAction {
     // Any key other than Ctrl+C disarms a pending double-Ctrl+C quit — the
     // second press must be consecutive, not merely within the time window.
     if !Key::ctrl('c').matches(key) {
@@ -221,7 +221,7 @@ pub(crate) fn handle_key(app: &mut App, key: KeyEvent) -> KeyAction {
     if !Key::ESC.matches(key) {
         app.composer.esc_armed_at = None;
     }
-    let action = handle_key_inner(app, key);
+    let action = route_key(app, key);
     // A list `esc` closed stays closed only while the text it closed at does.
     if !app.lists_closed() {
         app.composer.closed_for = None;
@@ -237,7 +237,7 @@ pub(crate) fn handle_key(app: &mut App, key: KeyEvent) -> KeyAction {
     action
 }
 
-fn handle_key_inner(app: &mut App, key: KeyEvent) -> KeyAction {
+fn route_key(app: &mut App, key: KeyEvent) -> KeyAction {
     // An open sheet reads its rows again first, so the keymap and the key
     // act on what it shows now: a model list that came in since the last
     // frame is chosen from, not a stale `loading models…`.
@@ -483,7 +483,7 @@ fn route_panel_key(app: &mut App, key: KeyEvent) -> KeyAction {
         };
     }
 
-    let action = app.panel.handle_key(
+    let action = app.panel.send_key(
         key,
         &mut app.settings.config,
         &mut app.settings.global_config,

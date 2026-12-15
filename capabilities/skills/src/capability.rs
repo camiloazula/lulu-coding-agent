@@ -115,8 +115,8 @@ impl SlashCommands for SkillsCapability {
         presentation::dynamic_slash_commands(self, ctx)
     }
 
-    async fn handle_slash(&self, verb: &str, arg: &str, ctx: &CapabilityContext) -> SlashOutcome {
-        presentation::handle_slash(self, verb, arg, ctx)
+    async fn run_slash(&self, verb: &str, arg: &str, ctx: &CapabilityContext) -> SlashOutcome {
+        presentation::run_slash(self, verb, arg, ctx)
     }
 }
 

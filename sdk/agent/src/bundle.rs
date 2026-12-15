@@ -489,16 +489,13 @@ impl AgentBundle {
     }
 
     /// Run a capability slash command through its single owner.
-    pub async fn handle_slash(
+    pub async fn run_slash(
         &self,
         verb: &str,
         arg: &str,
         ctx: &CapabilityContext,
     ) -> Result<SlashOutcome, String> {
-        self.runner
-            .capability_set()
-            .handle_slash(verb, arg, ctx)
-            .await
+        self.runner.capability_set().run_slash(verb, arg, ctx).await
     }
 
     /// The reasoning `state`'s session runs at, in the words every frontend

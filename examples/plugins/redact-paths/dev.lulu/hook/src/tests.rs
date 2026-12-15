@@ -9,7 +9,7 @@ const HOME: &str = "/Users/me";
 
 /// The reply to `line`, parsed by lulu's own envelope.
 fn answer(line: &str) -> HookResponse {
-    let reply = handle(line.as_bytes(), Some(HOME)).to_string();
+    let reply = answer_line(line.as_bytes(), Some(HOME)).to_string();
     assert!(!reply.contains('\n'), "one line: {reply}");
     serde_json::from_str(&reply).unwrap()
 }
@@ -113,12 +113,12 @@ fn a_line_that_is_not_a_request_gets_an_error_not_a_crash() {
             INVALID_PARAMS,
         ),
     ] {
-        let reply = handle(line.as_bytes(), Some(HOME));
+        let reply = answer_line(line.as_bytes(), Some(HOME));
         assert_eq!(reply["jsonrpc"], "2.0", "{line}");
         assert_eq!(reply["error"]["code"], code, "{line}");
         assert!(reply.get("result").is_none(), "{line}");
     }
-    let reply = handle(&[0xff, 0xfe, b'\n'], Some(HOME));
+    let reply = answer_line(&[0xff, 0xfe, b'\n'], Some(HOME));
     assert_eq!(reply["error"]["code"], PARSE_ERROR);
 }
 

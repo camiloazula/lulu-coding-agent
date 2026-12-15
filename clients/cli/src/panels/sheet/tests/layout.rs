@@ -103,7 +103,7 @@ fn every_key_a_sheet_shows_acts_and_no_other_key_does() {
             let acted = binding.keys.iter().any(|key| {
                 let mut copy = rebuild();
                 let before = snapshot(&copy);
-                copy.handle_key(key_event(*key)) != SheetEvent::None || snapshot(&copy) != before
+                copy.apply_key(key_event(*key)) != SheetEvent::None || snapshot(&copy) != before
             });
             assert!(acted, "{name}: `{}` does nothing", binding.label());
         }
@@ -114,7 +114,7 @@ fn every_key_a_sheet_shows_acts_and_no_other_key_does() {
             let mut copy = rebuild();
             let before = snapshot(&copy);
             assert_eq!(
-                copy.handle_key(*event),
+                copy.apply_key(*event),
                 SheetEvent::None,
                 "{name}: {event:?}"
             );

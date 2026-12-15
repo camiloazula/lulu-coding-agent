@@ -26,7 +26,7 @@ fn test_app() -> App {
 }
 
 fn press(app: &mut App, code: KeyCode) -> KeyAction {
-    handle_key(app, KeyEvent::from(code))
+    press_key(app, KeyEvent::from(code))
 }
 
 fn ctrl(ch: char) -> KeyEvent {
@@ -35,7 +35,7 @@ fn ctrl(ch: char) -> KeyEvent {
 
 fn type_text(app: &mut App, text: &str) {
     for ch in text.chars() {
-        handle_key(app, KeyEvent::from(KeyCode::Char(ch)));
+        press_key(app, KeyEvent::from(KeyCode::Char(ch)));
     }
 }
 
@@ -185,7 +185,7 @@ fn capabilities() -> CapabilitiesSheet {
 
 /// `app` after `ctrl+d` on its open sheet.
 fn after_ctrl_d(mut app: App) -> App {
-    handle_key(&mut app, ctrl('d'));
+    press_key(&mut app, ctrl('d'));
     app
 }
 
@@ -214,7 +214,7 @@ fn model_app(keys: &[KeyEvent]) -> App {
         ],
     ));
     for key in keys {
-        handle_key(&mut app, *key);
+        press_key(&mut app, *key);
     }
     app
 }
@@ -263,7 +263,7 @@ fn detail_app(typed: Option<&str>) -> App {
     app.push_transcript_cell(crate::app::detail::tests::run("first", 2));
     app.push_transcript_cell(crate::app::detail::tests::run("second", 60));
     type_text(&mut app, "draft");
-    assert!(matches!(handle_key(&mut app, ctrl('o')), KeyAction::None));
+    assert!(matches!(press_key(&mut app, ctrl('o')), KeyAction::None));
     assert!(app.detail.is_some());
     if let Some(typed) = typed {
         type_text(&mut app, "/");
@@ -620,12 +620,12 @@ fn palette_app(input: &str, typed: &[char]) -> App {
     let mut app = test_app();
     type_text(&mut app, input);
     assert!(matches!(
-        handle_key(&mut app, ctrl('k')),
+        press_key(&mut app, ctrl('k')),
         KeyAction::OpenPalette
     ));
     app.open_palette(&[session("3fa2c1")]);
     for ch in typed {
-        handle_key(&mut app, KeyEvent::from(KeyCode::Char(*ch)));
+        press_key(&mut app, KeyEvent::from(KeyCode::Char(*ch)));
     }
     app
 }

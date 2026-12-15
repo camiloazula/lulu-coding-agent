@@ -171,7 +171,7 @@ fn the_transcript_matches_the_working_mockup() {
 /// its time and tokens (§8, §9.8).
 #[tokio::test]
 async fn a_live_turns_footer_says_its_steps_and_lines() {
-    use crate::events::agent_events::handle_agent_event;
+    use crate::events::agent_events::apply_agent_event;
     use agent::AgentEvent;
     let mut app = status_app();
     app.start_stream();
@@ -201,7 +201,7 @@ async fn a_live_turns_footer_says_its_steps_and_lines() {
         },
         AgentEvent::TurnIdle,
     ] {
-        handle_agent_event(&mut app, event).await;
+        apply_agent_event(&mut app, event).await;
     }
     let rows = printed(&mut app);
     let footer = rows

@@ -17,7 +17,7 @@ fn instructions_name_the_folder_the_backend_keeps_sessions_in() {
     assert!(steps[0].text.contains(&format!("`{dir}/`")), "{steps:?}");
     assert!(steps[0].text.contains("a note from lulu"), "{steps:?}");
     assert_eq!(
-        cap.handle().sessions_dir().as_deref(),
+        cap.session_memory().sessions_dir().as_deref(),
         Some(Path::new(dir)),
         "the prompt and the layout come from one place"
     );
@@ -223,7 +223,7 @@ async fn a_session_stays_archived_across_saves_and_reloads() {
 async fn a_pin_is_kept_in_pin_order_until_it_is_archived_or_deleted() {
     let home = tempfile::TempDir::new().unwrap();
     let cap = MemoryCapability::with_file_backend(home.path().to_path_buf());
-    let memory = cap.handle();
+    let memory = cap.session_memory();
     let reserved = memory.reserve_session_id(Path::new("/w")).await.unwrap();
     assert!(matches!(
         memory.set_pinned(&reserved, true).await,

@@ -111,11 +111,13 @@ fn tree(
                 // layer over the window takes the press before it gets here.
                 .on_mouse_down(
                     MouseButton::Navigate(gpui_kit::NavigationDirection::Back),
-                    cx.listener(|shell, _, window, cx| shell.go(Way::Back, window, cx)),
+                    cx.listener(|shell, _, window, cx| shell.walk_history(Way::Back, window, cx)),
                 )
                 .on_mouse_down(
                     MouseButton::Navigate(gpui_kit::NavigationDirection::Forward),
-                    cx.listener(|shell, _, window, cx| shell.go(Way::Forward, window, cx)),
+                    cx.listener(|shell, _, window, cx| {
+                        shell.walk_history(Way::Forward, window, cx);
+                    }),
                 )
                 // The sidebar's edge, held, follows the pointer over the
                 // whole window; let go anywhere, it is dropped.

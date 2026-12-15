@@ -146,7 +146,7 @@ impl AgentBuilder {
 
     /// Run this model as is, instead of resolving a selection: a model the
     /// caller implements. Replaces a [`Self::model`].
-    pub fn model_impl(mut self, model: Arc<dyn Model>) -> Self {
+    pub fn own_model(mut self, model: Arc<dyn Model>) -> Self {
         self.model_impl = Some(model);
         self.model = None;
         self

@@ -291,7 +291,7 @@ impl WorkspaceGuard {
         context_window: usize,
     ) -> (Agent, Arc<dyn capabilities_core::SessionMemory>) {
         let memory = self.memory();
-        let handle = memory.handle();
+        let handle = memory.session_memory();
         let agent = test_agent_with_text_model_and_capabilities(
             text,
             context_window,
