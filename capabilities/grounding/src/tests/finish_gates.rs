@@ -7,6 +7,7 @@ mod changes;
 mod counts;
 mod failures;
 mod ledger;
+mod order;
 mod partial_reads;
 mod shell_counts;
 
