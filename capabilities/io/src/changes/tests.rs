@@ -51,7 +51,7 @@ async fn a_base_over_the_cap_is_listed_without_its_content() {
     record
         .begin(big, Content::from_bytes(vec![0; MAX_BASE_BYTES + 1]))
         .await;
-    assert_eq!(record.get(big).unwrap().base, Base::Unavailable);
+    assert_eq!(record.get(big).unwrap().base, RecordedBase::Unavailable);
     assert_eq!(
         Content::from_bytes(vec![1; MAX_BASE_BYTES]).kept_bytes(),
         MAX_BASE_BYTES

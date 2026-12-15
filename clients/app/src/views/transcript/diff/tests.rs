@@ -154,7 +154,7 @@ fn a_diff_is_drawn_again_in_the_theme_that_is_in_force() {
         "data": {"path": "a.rs", "before": "let a = 1;\n", "after": "let a = 2;\n"}
     })
     .to_string();
-    let edit = EditInfo::of("edit", &result).expect("an edit");
+    let edit = EditFacts::of("edit", &result).expect("an edit");
     let (dark, light) = (Tokens::dark(), Tokens::light());
     let theme = HighlightTheme::default_dark();
     let first = edit.block(false, &theme, &dark);
@@ -180,14 +180,14 @@ fn only_a_successful_edit_or_write_is_an_edit_and_a_new_file_says_so() {
         "data": {"path": "a.rs", "before": "x\n", "after": "y\nz\n"}
     })
     .to_string();
-    let edit = EditInfo::of("edit", &result).expect("an edit");
+    let edit = EditFacts::of("edit", &result).expect("an edit");
     assert_eq!((edit.added, edit.removed, edit.created), (2, 1, false));
     let created = serde_json::json!({
         "code": "ok",
         "data": {"path": "b.rs", "created": true, "after": "y\n"}
     })
     .to_string();
-    let new = EditInfo::of("write", &created).expect("a new file");
+    let new = EditFacts::of("write", &created).expect("a new file");
     assert!(new.created);
     // A write that changed nothing is no edit: no card, no `+0`.
     let unchanged = serde_json::json!({
@@ -195,7 +195,7 @@ fn only_a_successful_edit_or_write_is_an_edit_and_a_new_file_says_so() {
         "data": {"path": "b.rs", "created": false, "unchanged": true}
     })
     .to_string();
-    assert!(EditInfo::of("write", &unchanged).is_none());
-    assert!(EditInfo::of("read", &result).is_none());
-    assert!(EditInfo::of("edit", "{\"code\":\"error\",\"error\":\"no\"}").is_none());
+    assert!(EditFacts::of("write", &unchanged).is_none());
+    assert!(EditFacts::of("read", &result).is_none());
+    assert!(EditFacts::of("edit", "{\"code\":\"error\",\"error\":\"no\"}").is_none());
 }

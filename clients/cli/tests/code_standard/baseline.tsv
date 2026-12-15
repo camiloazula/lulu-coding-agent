@@ -233,8 +233,8 @@ expect-min_ident_chars	capabilities/io/src/working_set/tests.rs	1
 expect-min_ident_chars	capabilities/mcp/src/capability.rs	7
 expect-min_ident_chars	capabilities/mcp/src/dynamic_tools.rs	1
 expect-min_ident_chars	capabilities/mcp/src/images.rs	1
-expect-min_ident_chars	capabilities/mcp/src/manager.rs	1
 expect-min_ident_chars	capabilities/mcp/src/server_config.rs	1
+expect-min_ident_chars	capabilities/mcp/src/servers.rs	1
 expect-min_ident_chars	capabilities/mcp/src/tests.rs	1
 expect-min_ident_chars	capabilities/mcp/src/tests/names.rs	1
 expect-min_ident_chars	capabilities/mcp/src/tool_listing.rs	2
@@ -942,7 +942,7 @@ long-file	capabilities/io/src/sandbox.rs	1
 long-file	capabilities/io/src/state.rs	1
 long-file	capabilities/io/src/tools/worktrees.rs	1
 long-file	capabilities/mcp/src/capability.rs	1
-long-file	capabilities/mcp/src/manager.rs	1
+long-file	capabilities/mcp/src/servers.rs	1
 long-file	capabilities/permission/src/policy.rs	1
 long-file	capabilities/permission/src/policy/scripts/justfile.rs	1
 long-file	capabilities/plugins/src/hooks.rs	1
@@ -1014,9 +1014,9 @@ mutable-draw	clients/app/src/views/trace/timeline.rs	1
 mutable-draw	clients/app/src/views/transcript.rs	1
 param-name	capabilities/compaction/src/compactor/tests.rs	4
 param-name	capabilities/compaction/src/maintainer/tests.rs	4
-param-name	capabilities/mcp/src/manager.rs	3
 param-name	capabilities/mcp/src/secrets.rs	1
 param-name	capabilities/mcp/src/server_config.rs	1
+param-name	capabilities/mcp/src/servers.rs	3
 param-name	capabilities/mcp/src/tests/images.rs	2
 param-name	capabilities/permission/src/auto/tests.rs	2
 param-name	capabilities/permission/src/tests.rs	2
@@ -1359,7 +1359,7 @@ short-name	capabilities/io/src/tools/text_search/tests.rs	15
 short-name	capabilities/io/src/tools/write.rs	2
 short-name	capabilities/io/tests/sandbox.rs	5
 short-name	capabilities/mcp/src/dynamic_tools.rs	1
-short-name	capabilities/mcp/src/manager.rs	2
+short-name	capabilities/mcp/src/servers.rs	2
 short-name	capabilities/mcp/src/tests/images.rs	2
 short-name	capabilities/mcp/src/transport.rs	13
 short-name	capabilities/memory/src/identity.rs	1
@@ -1757,8 +1757,8 @@ string-error	capabilities/io/src/sandbox.rs	4
 string-error	capabilities/io/src/sandbox/platform.rs	2
 string-error	capabilities/io/src/tools/mod.rs	2
 string-error	capabilities/mcp/src/capability.rs	6
-string-error	capabilities/mcp/src/manager.rs	7
 string-error	capabilities/mcp/src/server_config.rs	1
+string-error	capabilities/mcp/src/servers.rs	7
 string-error	capabilities/mcp/src/transport.rs	4
 string-error	capabilities/plugins/src/hooks.rs	1
 string-error	capabilities/plugins/src/install.rs	9
@@ -1960,9 +1960,6 @@ ticket-number	sdk/providers/src/withheld_key_wire_tests.rs	1
 ticket-number	sdk/telemetry/src/lib.rs	1
 ticket-number	sdk/telemetry/src/tests.rs	1
 ticket-number	sdk/tool-types/src/external_content.rs	1
-vague-name	capabilities/io/src/changes.rs	1
-vague-name	capabilities/mcp/src/manager.rs	3
-vague-name	capabilities/mcp/src/tools/types.rs	1
 vague-name	capabilities/memory/src/capability.rs	1
 vague-name	capabilities/plugins/src/capability/slash.rs	1
 vague-name	capabilities/plugins/src/egress.rs	1
@@ -1974,7 +1971,6 @@ vague-name	clients/app/src/history.rs	1
 vague-name	clients/app/src/views/settings/mod.rs	1
 vague-name	clients/app/src/views/settings/picker.rs	1
 vague-name	clients/app/src/views/shell/recent.rs	1
-vague-name	clients/app/src/views/transcript/diff.rs	1
 vague-name	clients/cli/src/events/agent_events.rs	2
 vague-name	clients/cli/src/events/config_reload.rs	1
 vague-name	clients/cli/src/events/keys.rs	2
@@ -1996,9 +1992,6 @@ vague-name	sdk/agent/src/run/hooks/hook_guard.rs	1
 vague-name	sdk/agent/src/turn/turns.rs	1
 vague-name	sdk/capabilities-core/src/slash.rs	1
 vague-name	sdk/config/src/loader.rs	1
-vague-name	sdk/model/src/tool.rs	1
-vague-name	sdk/providers/src/context_window.rs	1
-vague-name	sdk/shell-jobs/src/jobs.rs	1
 wide-module	capabilities/plugins/src/lib.rs	21
 wide-module	clients/app/src/lib.rs	36
 wide-module	clients/app/src/views/mod.rs	36

@@ -92,7 +92,7 @@ impl AnthropicProvider {
 
     /// `GET {base_url}/v1/models` — list available Claude models, preserving
     /// any context-window metadata the endpoint advertises.
-    pub async fn list_model_infos(&self) -> Result<Vec<crate::ModelInfo>, ModelError> {
+    pub async fn list_model_infos(&self) -> Result<Vec<crate::ListedModel>, ModelError> {
         if self.official_cloud && self.api_key.is_none() {
             return Err(ModelError::request("no API key configured for anthropic"));
         }

@@ -6,7 +6,7 @@
 
 use std::fmt::Write as _;
 
-use capabilities_core::jobs::{Finished, JobInfo};
+use capabilities_core::jobs::{Finished, JobReport};
 
 use crate::run::open::open_run::OpenRun;
 use crate::run::Deps;
@@ -72,7 +72,7 @@ pub(in crate::run) fn ended_log(jobs: &[Finished]) -> String {
 
 /// What the model reads when it answers while a job it never waited on
 /// still runs.
-pub(in crate::run) fn running_text(job: &JobInfo) -> String {
+pub(in crate::run) fn running_text(job: &JobReport) -> String {
     format!(
         "Job {} (`{}`) is still running and you have not waited on it. Call `wait` for its \
          result, or `stop` to end it, then answer. Your answer is not lost: give it again.",
@@ -82,7 +82,7 @@ pub(in crate::run) fn running_text(job: &JobInfo) -> String {
 
 /// What the run logs when a one-shot run ends with a job still running and
 /// stops it.
-pub(super) fn one_shot_end_text(job: &JobInfo) -> String {
+pub(super) fn one_shot_end_text(job: &JobReport) -> String {
     format!(
         "The run is over and job {} (`{}`) still ran after {}s: it was stopped.",
         job.id,
@@ -131,7 +131,7 @@ mod tests {
 
     #[test]
     fn a_job_still_running_is_named_with_the_two_tools_that_answer_it() {
-        let job = JobInfo {
+        let job = JobReport {
             id: 3,
             command: "npm start".to_string(),
             origin: JobOrigin::Explicit,

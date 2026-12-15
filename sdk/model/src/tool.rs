@@ -260,7 +260,7 @@ impl ToolDef {
 
 pub(crate) type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 
-pub type ToolHandler<D> =
+pub type ToolFn<D> =
     Arc<dyn Fn(D, serde_json::Value) -> BoxFuture<Result<String, String>> + Send + Sync>;
 
 /// Whether a tool's arguments decode into its argument type: `Err` is the
@@ -269,7 +269,7 @@ type ArgsCheck = Arc<dyn Fn(&serde_json::Value) -> Result<(), String> + Send + S
 
 pub struct Tool<D> {
     pub def: ToolDef,
-    pub handler: ToolHandler<D>,
+    pub handler: ToolFn<D>,
     /// Decodes a call's arguments the way the handler does, without running
     /// it. Only a typed tool ([`Tool::typed`]) has one: the run loop asks it
     /// before a call is put to anyone for approval, so a call that can never

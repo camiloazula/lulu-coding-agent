@@ -319,7 +319,7 @@ async fn testing_a_server_that_cannot_start_gives_the_error() {
 
 #[test]
 fn stale_discovery_result_cannot_overwrite_newer_config() {
-    let manager = McpManager::new();
+    let manager = McpServers::new();
     let state = RwLock::new(McpState::default());
     let first = parse_server_configs(
         &serde_yaml::from_str(

@@ -36,7 +36,7 @@ static LIMITS: OnceLock<RwLock<HashMap<CacheKey, ModelLimits>>> = OnceLock::new(
 #[derive(Debug, Clone, PartialEq, Eq)]
 /// A model an endpoint lists, and the window it named for it, if any, with
 /// where that number came from.
-pub struct ModelInfo {
+pub struct ListedModel {
     pub id: String,
     pub context_window: Option<Limit>,
 }
@@ -139,7 +139,11 @@ pub(crate) fn remember_context_window(
 /// it does not enforce, so once the endpoint is known to be one they are
 /// labelled advertised (`engine::listed_source`); before that, each is kept
 /// aside to be relabelled when it is ([`relabel_listed_windows`]).
-pub(crate) fn remember_model_infos(provider: BackendProtocol, endpoint: &str, infos: &[ModelInfo]) {
+pub(crate) fn remember_model_infos(
+    provider: BackendProtocol,
+    endpoint: &str,
+    infos: &[ListedModel],
+) {
     for info in infos {
         if let Some(window) = info.context_window {
             let source = crate::engine::listed_source(provider, endpoint, window.source);

@@ -532,11 +532,16 @@ impl Paint {
 
     /// The edit the successful step `call_id` made, if it made one; read
     /// from its result once.
-    fn edit(&self, call: &CallRef, name: &str, result: Option<&str>) -> Option<Rc<diff::EditInfo>> {
+    fn edit(
+        &self,
+        call: &CallRef,
+        name: &str,
+        result: Option<&str>,
+    ) -> Option<Rc<diff::EditFacts>> {
         self.edits
             .borrow_mut()
             .entry(call.clone())
-            .or_insert_with(|| result.and_then(|result| diff::EditInfo::of(name, result)))
+            .or_insert_with(|| result.and_then(|result| diff::EditFacts::of(name, result)))
             .clone()
     }
 }

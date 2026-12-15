@@ -12,8 +12,8 @@ use tracing_subscriber::layer::{Context, SubscriberExt as _};
 use tracing_subscriber::Layer;
 
 use super::{fixture_config, wait_for_refresh};
-use crate::manager::{configure_mcp_state, publish_refresh_result, McpManager, McpState};
 use crate::server_config::parse_server_configs;
+use crate::servers::{configure_mcp_state, publish_refresh_result, McpServers, McpState};
 use crate::transport::{run_mcp_on_manager, warn_unavailable};
 use crate::McpCapability;
 
@@ -134,7 +134,7 @@ async fn a_server_nothing_listens_on_is_warned_about_once_with_its_name_and_addr
 #[test]
 fn a_discovery_a_newer_config_replaced_says_nothing_about_its_servers() {
     install_capture();
-    let manager = McpManager::new();
+    let manager = McpServers::new();
     let state = std::sync::RwLock::new(McpState::default());
     let stale = parse_server_configs(&http_config("stale-gateway", "http://127.0.0.1:1"));
     let current = parse_server_configs(&http_config("current-gateway", "http://127.0.0.1:2"));

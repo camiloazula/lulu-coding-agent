@@ -28,7 +28,7 @@ use agent::turn::{Block, Redo};
 use agent::{AgentEvent, AgentOp, Part};
 use gpui_kit::{AnyElement, App, Context, FocusHandle, SharedString, Window};
 
-use super::diff::EditInfo;
+use super::diff::EditFacts;
 use crate::theme::Tokens;
 use crate::views::{SessionView, Which};
 
@@ -47,7 +47,7 @@ pub(super) struct Cards {
     /// new one is made once.
     met: Option<u64>,
     /// The diff the open question previews.
-    preview: Option<Rc<EditInfo>>,
+    preview: Option<Rc<EditFacts>>,
     /// The question's diff shows past its fold.
     whole: bool,
     /// The window of the model's context, as the agent last said it: the

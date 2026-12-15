@@ -11,7 +11,7 @@
 //! and the job of any run of the unfinished turn it resumes
 //! ([`JobBoard::end_run`], [`JobBoard::join_turn`]): stop means stop, and
 //! what that cannot reach is said there. A run that `wait`s on a job or sends its command again is
-//! recorded as interested in it ([`JobInfo::interested`]); the runs a run
+//! recorded as interested in it ([`JobReport::interested`]); the runs a run
 //! counts as its own (itself, and the runs of the unfinished turn it resumes)
 //! are told of the end of the jobs they started or took an interest in
 //! ([`JobBoard::take_news`]).
@@ -529,7 +529,7 @@ async fn drive(
 
 /// What the board says of a job.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct JobInfo {
+pub struct JobReport {
     pub id: u32,
     pub command: String,
     pub origin: JobOrigin,
@@ -547,7 +547,7 @@ pub struct JobInfo {
     pub interested: Vec<String>,
 }
 
-impl JobInfo {
+impl JobReport {
     /// Whether the job is news to a run that counts the runs `runs` as its
     /// own: one of them started it or took an interest in it.
     #[must_use]
@@ -585,7 +585,7 @@ impl JobOrigin {
 }
 
 struct Job {
-    info: JobInfo,
+    info: JobReport,
     run: Run,
     started: Instant,
     /// How much of its output the model has been shown.
@@ -636,7 +636,7 @@ pub struct Finished {
     pub waited: bool,
     /// The run that started it.
     pub run_id: String,
-    /// The runs that took an interest in it ([`JobInfo::interested`]).
+    /// The runs that took an interest in it ([`JobReport::interested`]).
     pub interested: Vec<String>,
     run: Run,
     /// Its result has been given to the model, whole.
@@ -647,7 +647,7 @@ pub struct Finished {
 
 impl Finished {
     /// Whether its end is news to a run that counts the runs `runs` as its
-    /// own ([`JobInfo::concerns`]).
+    /// own ([`JobReport::concerns`]).
     #[must_use]
     pub fn concerns(&self, runs: &[String]) -> bool {
         concerns(&self.run_id, &self.interested, runs)
@@ -703,7 +703,7 @@ pub struct JobBoard {
 }
 
 /// What a request to start a job was answered with when one already runs.
-pub type Busy = JobInfo;
+pub type Busy = JobReport;
 
 impl JobBoard {
     /// The session's board, made on first use.
@@ -775,14 +775,14 @@ impl JobBoard {
         command: &str,
         origin: JobOrigin,
         run_id: &str,
-    ) -> Result<JobInfo, Busy> {
+    ) -> Result<JobReport, Busy> {
         let mut state = self.lock();
         Self::retire(&mut state);
         if let Some(job) = &state.job {
             return Err(Self::info_of(job));
         }
         state.last_id += 1;
-        let info = JobInfo {
+        let info = JobReport {
             id: state.last_id,
             command: command.to_string(),
             origin,
@@ -802,8 +802,8 @@ impl JobBoard {
         Ok(info)
     }
 
-    fn info_of(job: &Job) -> JobInfo {
-        JobInfo {
+    fn info_of(job: &Job) -> JobReport {
+        JobReport {
             elapsed: job.started.elapsed(),
             ..job.info.clone()
         }
@@ -811,7 +811,7 @@ impl JobBoard {
 
     /// The running job.
     #[must_use]
-    pub fn running(&self) -> Option<JobInfo> {
+    pub fn running(&self) -> Option<JobReport> {
         let mut state = self.lock();
         Self::retire(&mut state);
         state.job.as_ref().map(Self::info_of)
@@ -819,7 +819,7 @@ impl JobBoard {
 
     /// The running job and its run, for a call that waits on it or stops it.
     #[must_use]
-    pub fn current(&self) -> Option<(JobInfo, Run)> {
+    pub fn current(&self) -> Option<(JobReport, Run)> {
         let mut state = self.lock();
         Self::retire(&mut state);
         state
@@ -847,7 +847,7 @@ impl JobBoard {
         }
     }
 
-    fn add_interest(info: &mut JobInfo, run_id: &str) {
+    fn add_interest(info: &mut JobReport, run_id: &str) {
         if info.run_id != run_id && !info.interested.iter().any(|run| run == run_id) {
             info.interested.push(run_id.to_string());
         }
@@ -957,7 +957,7 @@ impl JobBoard {
     /// The ended jobs the next request has not said so of, and said now, for
     /// a run that counts `runs` as its own: that run, and the runs of the
     /// unfinished turn it resumes. The jobs one of them started, or took an
-    /// interest in ([`JobInfo::interested`]), are its `own` news, and told to
+    /// interest in ([`JobReport::interested`]), are its `own` news, and told to
     /// the model; the rest are `other` (a job an earlier turn's run started
     /// and nobody was told of): the run records them and tells the model
     /// nothing, for the model has not asked, and a run that began after the

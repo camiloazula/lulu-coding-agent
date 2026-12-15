@@ -9,9 +9,9 @@ use super::names::{fixture_exe_dir, name_of, names, plugin_fixture};
 use super::{fixture_config, run_json, scratch_folder, tool_named, wait_for_refresh, StubPlugins};
 use crate::dynamic_tools::{dedupe_exposed_tool_names, discovered_tool};
 use crate::inventory::DiscoveredTool;
-use crate::manager::configure_mcp_state;
 use crate::names::ServerNames;
 use crate::server_config::parse_server_configs;
+use crate::servers::configure_mcp_state;
 use crate::McpCapability;
 
 fn discovered(server: &str, names: &ServerNames, original: &str) -> DiscoveredTool {

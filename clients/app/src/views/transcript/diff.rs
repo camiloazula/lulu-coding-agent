@@ -62,7 +62,7 @@ pub(in crate::views) struct DiffBlock {
 type Drawn = RefCell<Option<(bool, Rc<DiffBlock>)>>;
 
 /// An edit or a new file, as its call reported it.
-pub(super) struct EditInfo {
+pub(super) struct EditFacts {
     pub added: usize,
     pub removed: usize,
     /// The call created the file: it has no removed lines and says `+N`.
@@ -74,9 +74,9 @@ pub(super) struct EditInfo {
 
 /// The edits of the transcript, by turn and call id: the lines they changed,
 /// and their diff once it is asked for. A call that is not one is `None`.
-pub(super) type Edits = HashMap<agent::turn::trace::CallRef, Option<Rc<EditInfo>>>;
+pub(super) type Edits = HashMap<agent::turn::trace::CallRef, Option<Rc<EditFacts>>>;
 
-impl EditInfo {
+impl EditFacts {
     /// The edit the successful call `name` reported in `result`.
     pub(super) fn of(name: &str, result: &str) -> Option<Rc<Self>> {
         let tool = ToolIdentity::parse(name)?;

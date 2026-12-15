@@ -1047,7 +1047,7 @@ its output. The run loop does four things for that (`run/guards/polling.rs`,
   the **run's own** job: the run's own are the jobs started by the run, by a
   run of the unfinished turn it resumes (a failed turn keeps its job, and the
   next message runs under a new id), or by a run that took an interest in it
-  (`JobInfo::run_id` and `interested`: a run that `wait`ed on it, timed out, or
+  (`JobReport::run_id` and `interested`: a run that `wait`ed on it, timed out, or
   sent its command again). A job an earlier, unrelated turn started that
   ended, or still runs, is no news to this one: telling it as a user message
   would reopen a finished turn half an hour later, and the model would do

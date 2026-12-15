@@ -2,8 +2,8 @@
 
 use super::*;
 
-fn info(id: &str, tokens: usize, source: LimitSource) -> ModelInfo {
-    ModelInfo {
+fn info(id: &str, tokens: usize, source: LimitSource) -> ListedModel {
+    ListedModel {
         id: id.to_string(),
         context_window: Some(Limit::new(tokens, source)),
     }

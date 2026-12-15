@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use capabilities_core::jobs::{JobBoard, JobInfo, JobOrigin};
+use capabilities_core::jobs::{JobBoard, JobOrigin, JobReport};
 use capabilities_core::sandbox::Refusal;
 use capabilities_core::{CapabilityContext, ShellLine};
 
@@ -352,7 +352,11 @@ fn with_first_line(head: String, raw: &str) -> String {
 /// The result of a command that is still running when its foreground budget
 /// ends: it carries on as `job`, with what it has written so far. The notes
 /// say what to do next, once.
-pub(crate) fn running(job: &JobInfo, partial: &Partial, soft: Duration) -> ToolResponse<BashData> {
+pub(crate) fn running(
+    job: &JobReport,
+    partial: &Partial,
+    soft: Duration,
+) -> ToolResponse<BashData> {
     let mut data = partial_data(partial);
     data.job = Some(job.id);
     data.notes.push(format!(
@@ -372,7 +376,7 @@ pub(crate) fn running(job: &JobInfo, partial: &Partial, soft: Duration) -> ToolR
 /// The result of a `bash` call that asked for the background while a job
 /// runs: nothing was started, and the error names the job and the two tools
 /// that end it.
-fn background_refused(job: &JobInfo) -> ToolResponse<BashData> {
+fn background_refused(job: &JobReport) -> ToolResponse<BashData> {
     let shown: String = job.command.chars().take(TIMED_OUT_COMMAND_CHARS).collect();
     ToolResponse::error(
         format!("not started: job {} runs", job.id),
@@ -393,7 +397,7 @@ pub(crate) fn timed_out(
     command: &str,
     limit: Duration,
     partial: &Partial,
-    beside: Option<&JobInfo>,
+    beside: Option<&JobReport>,
     own_shell: bool,
 ) -> ToolResponse<BashData> {
     let secs = limit.as_secs().max(1);

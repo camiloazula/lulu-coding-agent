@@ -14,10 +14,10 @@ use rmcp::ServiceExt;
 
 use super::dynamic_tools::{dedupe_exposed_tool_names, discovered_tool};
 use super::inventory::{DiscoveredTool, Inventory, PublishedAlias};
-use super::manager::{LuluClientHandler, McpClient, McpManager};
 use super::names::ServerNames;
 use super::secrets::{Held, Keyed, ServerKeys, Spawn};
 use super::server_config::ServerConfig;
+use super::servers::{McpClient, McpServers, WorkspaceRoots};
 use config::credentials::ExposeSecret as _;
 use config::schema::is_variable_name;
 use tracing::Instrument as _;
@@ -65,7 +65,7 @@ pub(crate) const SAFE_ENV_PASSTHROUGH: &[&str] = &[
 pub(super) async fn connect_client(
     id: &str,
     cfg: &ServerConfig,
-    handler: LuluClientHandler,
+    handler: WorkspaceRoots,
     keys: &ServerKeys,
     record: bool,
 ) -> Result<(McpClient, Keyed), String> {
@@ -415,11 +415,11 @@ pub(super) async fn timeout_call<T>(
 
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) async fn run_mcp_on_manager<F, Fut, T>(
-    manager: Arc<McpManager>,
+    manager: Arc<McpServers>,
     f: F,
 ) -> Result<T, String>
 where
-    F: FnOnce(Arc<McpManager>, u64) -> Fut + Send + 'static,
+    F: FnOnce(Arc<McpServers>, u64) -> Fut + Send + 'static,
     Fut: Future<Output = Result<T, String>> + Send + 'static,
     T: Send + 'static,
 {
@@ -428,7 +428,7 @@ where
 
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) async fn refresh_inventory(
-    manager: Arc<McpManager>,
+    manager: Arc<McpServers>,
     servers: BTreeMap<String, ServerConfig>,
     generation: u64,
     mut cancel: tokio::sync::oneshot::Receiver<()>,
@@ -529,7 +529,7 @@ pub(super) fn order_for_dedupe(
 }
 
 async fn discover_server_tools(
-    manager: Arc<McpManager>,
+    manager: Arc<McpServers>,
     names: &ServerNames,
     server: &str,
     cfg: &ServerConfig,
