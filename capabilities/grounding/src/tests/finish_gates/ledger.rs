@@ -114,8 +114,8 @@ async fn it_works_is_accepted_after_any_command_ran_since_the_last_change() {
             "{command}"
         );
     }
-    // Whatever the exit code: the model saw the result, and R6b is about the
-    // known runners.
+    // Whatever the exit code: the model saw the result, and the
+    // outstanding-failure check is about the known runners.
     let cap = GroundingCapability::new();
     heard(&cap, "write", json!({"path": "check.py"}), OK).await;
     ran(&cap, "python3 check.py", 1).await;

@@ -305,7 +305,8 @@ async fn every_problem_goes_back_in_one_bounce() {
         msg.contains("\n\n2. Your answer says you read files in full"),
         "{msg}"
     );
-    // R13 counted it as its bounce: the same answer now has R10's alone.
+    // The partial-read rule counted it as its bounce: the same answer now has
+    // the contradicted-count rule's alone.
     let OutputVerdict::Retry(msg) = verdict(&cap, answer).await else {
         panic!("the count is still contradicted");
     };

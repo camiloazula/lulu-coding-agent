@@ -1,4 +1,4 @@
-//! Where R7 asks whether a package exists.
+//! Where the install gate asks whether a package exists.
 
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -7,9 +7,9 @@ use async_trait::async_trait;
 
 use crate::install::Ecosystem;
 
-/// Timeout for a single package-registry lookup (R7). Kept short: a slow or
-/// unreachable registry must not stall a tool dispatch — it fails to "can't
-/// verify" and abstains.
+/// Timeout for a single package-registry lookup (the install gate). Kept short:
+/// a slow or unreachable registry must not stall a tool dispatch — it fails to
+/// "can't verify" and abstains.
 const REGISTRY_TIMEOUT: Duration = Duration::from_secs(4);
 /// Bound on the connect alone; it can never exceed the request budget, so it
 /// only matters as an explicit guard if `REGISTRY_TIMEOUT` is ever raised.

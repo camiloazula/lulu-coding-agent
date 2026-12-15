@@ -30,11 +30,11 @@ use super::GroundingCapability;
 
 #[async_trait]
 impl ToolGates for GroundingCapability {
-    /// R4 (edit/write read-before-edit + read-only-test ACL). Abstains
-    /// (`Proceed`) otherwise — and NEVER returns `Allow` (that would usurp the
-    /// permission capability's authorization of writable tools); first-Deny-wins
-    /// composition means a grounding `Deny` still stacks correctly with the
-    /// permission gate.
+    /// The read-before-edit gate (edit/write read-before-edit + read-only-test
+    /// ACL). Abstains (`Proceed`) otherwise — and NEVER returns `Allow` (that
+    /// would usurp the permission capability's authorization of writable
+    /// tools); first-Deny-wins composition means a grounding `Deny` still
+    /// stacks correctly with the permission gate.
     async fn before_tool(
         &self,
         ctx: &CapabilityContext,
@@ -56,9 +56,9 @@ impl ToolGates for GroundingCapability {
         }
     }
 
-    /// R7 (bash install slopsquat check). This can hit package registries, so
-    /// it runs in the egress phase after deterministic gates and writable-tool
-    /// approval have already succeeded.
+    /// The install gate (bash install slopsquat check). This can hit package
+    /// registries, so it runs in the egress phase after deterministic gates and
+    /// writable-tool approval have already succeeded.
     async fn before_tool_egress(
         &self,
         ctx: &CapabilityContext,

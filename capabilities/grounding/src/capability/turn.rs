@@ -18,11 +18,12 @@ impl TurnHooks for GroundingCapability {
     /// cancel-overlap: `before_turn` is the only writer of the reset.
     async fn before_turn(&self, ctx: &CapabilityContext) -> Result<(), TurnAbort> {
         // A session resumed in this process starts its record of what the
-        // tools showed from its journal (R14).
+        // tools showed from its journal (the unshown-citation rule).
         rebuild_shown(ctx).await;
-        // Snapshot stable manifest identities BEFORE resetting, so R11 can
-        // attribute entries to this turn even if an append prunes old lines.
-        // Best-effort: no workspace or unreadable manifest is an empty set.
+        // Snapshot stable manifest identities BEFORE resetting, so the
+        // unread-spill rule can attribute entries to this turn even if an
+        // append prunes old lines. Best-effort: no workspace or unreadable
+        // manifest is an empty set.
         let workspace = ctx.session.workspace_dirs.first().cloned();
         let session_layout = ctx.session_layout();
         let baseline = match (workspace.as_ref(), session_layout.as_ref()) {

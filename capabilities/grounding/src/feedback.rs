@@ -29,10 +29,12 @@ pub(super) fn one_bounce(problems: Vec<String>) -> OutputVerdict {
     }
 }
 
-/// R6: an answer that `claims` it works, held to the checks of the turn. One
-/// problem at most: R6c, else R6a, else R6b, the first that applies.
-/// `failure` is the outstanding failed check and whether the code changed
-/// after it; `unchecked`, whether the code changed and nothing ran since.
+/// The unverified-change rule: an answer that `claims` it works, held to the
+/// checks of the turn. One problem at most: the changed-after-failure check,
+/// else the unrun-change check, else the outstanding-failure check, the first
+/// that applies. `failure` is the outstanding failed check and whether the code
+/// changed after it; `unchecked`, whether the code changed and nothing ran
+/// since.
 pub(super) fn unverified_change_feedback(
     claims: bool,
     discloses: bool,
@@ -42,13 +44,14 @@ pub(super) fn unverified_change_feedback(
     if !claims {
         return None;
     }
-    // R6c — a check failed, no check of its kind has passed since, and
-    // the code changed after it. No other command can pass a failed
-    // check (`echo ok`, `python3 main.py`, a passing `cargo build` for
-    // a failed `cargo test`): only that kind of check, run again. R6a
-    // would take such a command for a run, and R6b stands down because
-    // the code changed, so this comes first. An answer that says it
-    // did not verify makes no claim to check.
+    // The changed-after-failure check — a check failed, no check of its kind
+    // has passed since, and the code changed after it. No other command can
+    // pass a failed check (`echo ok`, `python3 main.py`, a passing `cargo
+    // build` for a failed `cargo test`): only that kind of check, run again.
+    // The unrun-change check would take such a command for a run, and the
+    // outstanding-failure check stands down because the code changed, so this
+    // comes first. An answer that says it did not verify makes no claim to
+    // check.
     if let Some((failed, true)) = failure {
         if !discloses {
             let cmd = shown_command(failed.target.as_deref().unwrap_or("the build/test"));
@@ -59,14 +62,14 @@ pub(super) fn unverified_change_feedback(
             ));
         }
     }
-    // R6a — the code was changed this turn and nothing ran after the
-    // last change (a command that ran before it checked the code as it
-    // was), yet the answer says it works. Any command that completed
-    // and gathered nothing is a run, whatever it is (`python3
-    // benchmark.py`, not only a known test runner). Gated on an actual
-    // change, not any tool work, so read-only / docs / config turns
-    // aren't pestered for a run. An answer that says it did not verify
-    // makes the claim R6a is asking for.
+    // The unrun-change check — the code was changed this turn and nothing ran
+    // after the last change (a command that ran before it checked the code as
+    // it was), yet the answer says it works. Any command that completed and
+    // gathered nothing is a run, whatever it is (`python3 benchmark.py`, not
+    // only a known test runner). Gated on an actual change, not any tool work,
+    // so read-only / docs / config turns aren't pestered for a run. An answer
+    // that says it did not verify makes the claim the unrun-change check is
+    // asking for.
     if unchecked && !discloses {
         return Some(
             "You said it works, but nothing was run after your last change. Run it \
@@ -75,10 +78,11 @@ pub(super) fn unverified_change_feedback(
                 .to_string(),
         );
     }
-    // R6b — a check failed, no check of its kind has passed since, and
-    // the code has not changed since: a failure of code that was
-    // changed after it says nothing about the code now (R6c and R6a
-    // are the gates that apply then).
+    // The outstanding-failure check — a check failed, no check of its kind has
+    // passed since, and the code has not changed since: a failure of code that
+    // was changed after it says nothing about the code now (the
+    // changed-after-failure check and the unrun-change check are the gates that
+    // apply then).
     if let Some((failed, false)) = failure {
         let diag = failed
             .diagnostic
@@ -97,9 +101,10 @@ pub(super) fn unverified_change_feedback(
     None
 }
 
-/// R10 over the lowercase answer `lower`: for each pattern of `searches`
-/// (`(pattern, hits, from_shell)`), the first sentence whose count the
-/// searches for it contradict, or whose zero rests on a cut output.
+/// The contradicted-count rule over the lowercase answer `lower`: for each
+/// pattern of `searches` (`(pattern, hits, from_shell)`), the first sentence
+/// whose count the searches for it contradict, or whose zero rests on a cut
+/// output.
 pub(super) fn contradicted_count_feedback(
     lower: &str,
     searches: &[(String, SearchHits, bool)],

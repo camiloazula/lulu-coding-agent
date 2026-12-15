@@ -1,8 +1,8 @@
-//! R14 in a resumed session: the record of what the tools showed is rebuilt
-//! from the session's journal. Session 1ead766d read `source.rs:200-270` in
-//! its second turn; resumed in a new process, its fourth turn's `grep` showed
-//! line 493 of the file, and the answer's honest `source.rs:200-270` was sent
-//! back as never shown.
+//! The unshown-citation rule in a resumed session: the record of what the tools
+//! showed is rebuilt from the session's journal. Session 1ead766d read
+//! `source.rs:200-270` in its second turn; resumed in a new process, its fourth
+//! turn's `grep` showed line 493 of the file, and the answer's honest
+//! `source.rs:200-270` was sent back as never shown.
 
 use super::*;
 use async_trait::async_trait;

@@ -1,5 +1,6 @@
-//! R7 abstains where a private index may be in play: by a flag, by a variable
-//! on the line, by a variable in lulu's own environment, or by a config file.
+//! The install gate abstains where a private index may be in play: by a flag,
+//! by a variable on the line, by a variable in lulu's own environment, or by a
+//! config file.
 
 use super::*;
 use crate::private_registry::{

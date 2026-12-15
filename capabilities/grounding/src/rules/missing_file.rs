@@ -99,7 +99,7 @@ fn debug_strings(text: &str) -> Vec<String> {
 
 /// Phrases that say a file is not there, in lowercase with straight quotes.
 /// An answer, or a sentence of it, that holds one has said so and is not held
-/// to R12 for it.
+/// to the missing-file rule for it.
 const SAYS_MISSING: [&str; 29] = [
     "not found",
     "not exist",
@@ -359,8 +359,8 @@ pub(crate) fn listed_folders(command: &str, cwd: &Path) -> Vec<Listed> {
     listed
 }
 
-/// What R12 sends back, and the part of the miss it counts as answered once
-/// sent.
+/// What the missing-file rule sends back, and the part of the miss it counts as
+/// answered once sent.
 pub(crate) struct Bounce {
     /// The feedback to the model.
     pub(crate) feedback: String,
@@ -369,10 +369,11 @@ pub(crate) struct Bounce {
     pub(crate) bounced: (String, MissPart),
 }
 
-/// The R12 check of `answer` against the reads this turn found missing.
-/// Both parts need a positive record of a failed `read`, and a file that is
-/// there now (made by a shell line, say) is not a missing one. Each part
-/// bounces at most once per miss: an answer the model sends again is accepted.
+/// The missing-file check of `answer` against the reads this turn found
+/// missing. Both parts need a positive record of a failed `read`, and a file
+/// that is there now (made by a shell line, say) is not a missing one. Each
+/// part bounces at most once per miss: an answer the model sends again is
+/// accepted.
 ///
 /// (a) A miss that nothing since looked into (not the asked path, a path the
 /// error suggested, a folder of it, a `read`, search or listing under it) and

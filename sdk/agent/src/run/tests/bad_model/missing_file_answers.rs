@@ -1,21 +1,22 @@
 //! A model that reads a file which is not there tends to answer as if it had
-//! read it: it describes the file from its name. Grounding's R12 bounces such
-//! an answer, and the `read` that found nothing lists the folder, so the way
-//! out is one more read or one honest sentence, and each bounce is sent once.
-//! Each test plays the habit
-//! through the real run loop, the real io tools and the real grounding
-//! capability.
+//! read it: it describes the file from its name. Grounding's missing-file rule
+//! bounces such an answer, and the `read` that found nothing lists the folder,
+//! so the way out is one more read or one honest sentence, and each bounce is
+//! sent once. Each test plays the habit through the real run loop, the real io
+//! tools and the real grounding capability.
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::*;
 
-/// R12 (a), as the model is sent it, for `src/views.rs` and the folder `src`.
-const R12A: &str = "`src/views.rs` was not found, and you have not looked at `src`. `read` it, \
-                    or say in your answer that `src/views.rs` is not there.";
+/// The missing-file rule's first part, as the model is sent it, for
+/// `src/views.rs` and the folder `src`.
+const NOT_LOOKED_AT: &str = "`src/views.rs` was not found, and you have not looked at `src`. \
+                             `read` it, or say in your answer that `src/views.rs` is not there.";
 
-/// R12 (b), as the model is sent it, for `src/views.rs`.
-const R12B: &str = "Your answer describes `src/views.rs`, but your `read` of it found no file. \
-                    Say that it is not there, or `read` the file that is.";
+/// The missing-file rule's second part, as the model is sent it, for
+/// `src/views.rs`.
+const DESCRIBED: &str = "Your answer describes `src/views.rs`, but your `read` of it found no \
+                         file. Say that it is not there, or `read` the file that is.";
 
 /// A crate with two files and no `views` module in either spelling.
 fn workspace_without_views() -> (tempfile::TempDir, CapabilityContext) {
@@ -70,8 +71,15 @@ async fn an_answer_describing_a_file_that_was_not_found_is_bounced_until_it_says
             .is_some_and(|error| error.contains("\"src\" holds: \"alpha.rs\", \"lib.rs\"")),
         "{miss}"
     );
-    assert!(!sent(&requests[1], R12A), "no bounce before the answer");
-    assert!(sent(&requests[2], R12A), "{:?}", user_texts(&requests[2]));
+    assert!(
+        !sent(&requests[1], NOT_LOOKED_AT),
+        "no bounce before the answer"
+    );
+    assert!(
+        sent(&requests[2], NOT_LOOKED_AT),
+        "{:?}",
+        user_texts(&requests[2])
+    );
     assert_eq!(
         result.end,
         RunEnd::Output("src/views.rs is not there.".into())
@@ -101,7 +109,7 @@ async fn a_read_of_the_folder_after_a_miss_lets_an_answer_that_does_not_cite_it_
     assert!(
         requests
             .iter()
-            .all(|request| !sent(request, R12A) && !sent(request, R12B)),
+            .all(|request| !sent(request, NOT_LOOKED_AT) && !sent(request, DESCRIBED)),
         "no bounce"
     );
     assert_eq!(
@@ -131,9 +139,16 @@ async fn a_read_of_the_folder_does_not_excuse_an_answer_that_cites_the_missing_f
 
     let requests = requests.lock().unwrap();
     assert_eq!(requests.len(), 4, "two reads, a bounced answer, an answer");
-    assert!(!sent(&requests[2], R12B));
-    assert!(sent(&requests[3], R12B), "{:?}", user_texts(&requests[3]));
-    assert!(!sent(&requests[3], R12A), "the folder was looked at");
+    assert!(!sent(&requests[2], DESCRIBED));
+    assert!(
+        sent(&requests[3], DESCRIBED),
+        "{:?}",
+        user_texts(&requests[3])
+    );
+    assert!(
+        !sent(&requests[3], NOT_LOOKED_AT),
+        "the folder was looked at"
+    );
     assert_eq!(
         result.end,
         RunEnd::Output("src/views.rs does not exist; the crate holds alpha.rs and lib.rs.".into())
@@ -187,7 +202,7 @@ async fn a_read_of_a_file_in_the_folder_looks_into_the_miss() {
 
     let requests = requests.lock().unwrap();
     assert_eq!(requests.len(), 3, "two reads, then the answer");
-    assert!(requests.iter().all(|request| !sent(request, R12A)));
+    assert!(requests.iter().all(|request| !sent(request, NOT_LOOKED_AT)));
     assert_eq!(
         result.end,
         RunEnd::Output("alpha.rs holds the alpha function.".into())
@@ -215,7 +230,11 @@ async fn a_citation_of_the_missing_file_is_bounced_once() {
 
     let requests = requests.lock().unwrap();
     assert_eq!(requests.len(), 4, "two reads, a bounced answer, an answer");
-    assert!(sent(&requests[3], R12B), "{:?}", user_texts(&requests[3]));
+    assert!(
+        sent(&requests[3], DESCRIBED),
+        "{:?}",
+        user_texts(&requests[3])
+    );
     assert_eq!(
         result.end,
         RunEnd::Output("src/views.rs defines the views.".into())

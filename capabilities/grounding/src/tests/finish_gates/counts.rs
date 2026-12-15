@@ -23,7 +23,7 @@ async fn before_finish_accepts_a_true_zero_search_result() {
     let cap = GroundingCapability::new();
     let ctx = CapabilityContext::detached();
     // the search genuinely found nothing — reporting 0 is correct, not a
-    // contradiction, so R10 must not fire.
+    // contradiction, so the contradicted-count rule must not fire.
     let mut r = r#"{"code":"ok","data":{"count":0,"hits":[],"files_scanned":10}}"#.to_string();
     cap.after_tool(&ctx, "text_search", &json!({"pattern": "dbg!("}), &mut r)
         .await;

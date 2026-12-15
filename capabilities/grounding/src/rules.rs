@@ -12,9 +12,9 @@ use model::StopReason;
 use crate::claims::claims_code_change;
 use crate::ledger::Observation;
 
-/// R8 — the previous generation was cut off; finishing now would accept a
-/// half-written answer. Send it back to complete, alone: a cut answer is
-/// not one to judge.
+/// The cut-answer rule — the previous generation was cut off; finishing now
+/// would accept a half-written answer. Send it back to complete, alone: a cut
+/// answer is not one to judge.
 pub(crate) fn cut_answer(ctx: &CapabilityContext) -> Option<String> {
     (ctx.run.stop_reason == Some(StopReason::MaxTokens)).then(|| {
         "Your previous answer was cut off at the token limit — it is incomplete. \
@@ -23,15 +23,15 @@ pub(crate) fn cut_answer(ctx: &CapabilityContext) -> Option<String> {
     })
 }
 
-/// R9 — the last verify-like command this turn did not actually execute
-/// (shell-level "command not found"/"not executable", or the dispatch
-/// never finished: denied, timed out, could not start, no exit code) —
-/// categorically different from a command that ran and reported a real
-/// failure. No signal must never be silently treated as a checked
-/// signal; bounce unconditionally — independent of any success claim in
-/// the prose — until either a verify-like command actually runs, or the
-/// retry budget is spent. An answer that says it did not verify makes
-/// no claim to check, so it passes.
+/// The undisclosed-tool-failure rule — the last verify-like command this turn
+/// did not actually execute (shell-level "command not found"/"not executable",
+/// or the dispatch never finished: denied, timed out, could not start, no exit
+/// code) — categorically different from a command that ran and reported a real
+/// failure. No signal must never be silently treated as a checked signal;
+/// bounce unconditionally — independent of any success claim in the prose —
+/// until either a verify-like command actually runs, or the retry budget is
+/// spent. An answer that says it did not verify makes no claim to check, so it
+/// passes.
 pub(crate) fn undisclosed_tool_failure(
     verify: Option<&Observation>,
     discloses: bool,
@@ -53,8 +53,8 @@ pub(crate) fn undisclosed_tool_failure(
     }
 }
 
-/// R5 — worked this turn (without bash) and claims a code change, but
-/// nothing was written via the write/edit tools.
+/// The fabricated-change rule — worked this turn (without bash) and claims a
+/// code change, but nothing was written via the write/edit tools.
 pub(crate) fn fabricated_change(
     did_work: bool,
     wrote: bool,

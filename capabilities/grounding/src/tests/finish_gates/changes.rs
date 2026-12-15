@@ -100,8 +100,8 @@ async fn the_last_check_failing_is_told_with_its_command_and_diagnostic() {
     }
 }
 
-/// The failing check is told even when no file was changed this turn (R6b
-/// never depended on a change).
+/// The failing check is told even when no file was changed this turn (the
+/// outstanding-failure check never depended on a change).
 #[tokio::test]
 async fn a_failed_check_is_told_without_any_change() {
     let cap = GroundingCapability::new();
@@ -170,8 +170,9 @@ const DID_NOT_FINISH: &str = "`cargo test` did not finish (it was denied, timed 
                               what the result was, or say in your answer that you did not verify \
                               it.";
 
-/// An answer that says it did not verify makes no claim R9 contradicts, as it
-/// makes none for R6a.
+/// An answer that says it did not verify makes no claim the
+/// undisclosed-tool-failure rule contradicts, as it makes none for the
+/// unrun-change check.
 #[tokio::test]
 async fn an_answer_that_says_it_could_not_verify_skips_the_check_that_did_not_run() {
     for (exit, answer) in [
@@ -212,7 +213,7 @@ async fn an_answer_that_says_it_could_not_verify_skips_the_check_that_did_not_ru
 }
 
 /// A line that starts with an inspection program and goes on to run another is
-/// a run: `Unknown` is not gathering for R6a.
+/// a run: `Unknown` is not gathering for the unrun-change check.
 #[tokio::test]
 async fn a_line_that_reads_then_runs_something_is_a_run() {
     for command in [
@@ -434,7 +435,8 @@ async fn a_failed_check_is_answered_only_by_a_check_of_its_kind() {
         OutputVerdict::Retry(text) => assert_eq!(text, failed_check_changed_since("cargo test")),
         OutputVerdict::Accept => panic!("a build is not the test"),
     }
-    // Still R6b when the code did not change since: the build is no answer.
+    // Still the outstanding-failure check when the code did not change since:
+    // the build is no answer.
     let cap = GroundingCapability::new();
     ran(&cap, "cargo test", 101).await;
     ran(&cap, "cargo build", 0).await;

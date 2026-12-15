@@ -41,18 +41,18 @@ mod turn;
 
 /// The grounding capability. Holds the turn-scoped `Ledger` behind a `Mutex`
 /// (locked only for the brief, await-free spans of a hook) and the registries
-/// the R7 package-existence checks ask.
+/// the install gate's package-existence checks ask.
 pub struct GroundingCapability {
     ledger: Arc<Mutex<Ledger>>,
-    /// Where R7 asks whether a package exists.
+    /// Where the install gate asks whether a package exists.
     registry: Arc<dyn PackageRegistry>,
-    /// Whether R7 reads lulu's own environment and the home directory's config
-    /// files for a private index (it does, in the product); a capability
-    /// built with a registry of its own (a test) does not, so that what it
-    /// does never depends on the machine it runs on.
+    /// Whether the install gate reads lulu's own environment and the home
+    /// directory's config files for a private index (it does, in the product);
+    /// a capability built with a registry of its own (a test) does not, so that
+    /// what it does never depends on the machine it runs on.
     ambient: bool,
-    /// How many times R7 went to read the machine (a test notes that a
-    /// command that names no package never does).
+    /// How many times the install gate went to read the machine (a test notes
+    /// that a command that names no package never does).
     #[cfg(test)]
     pub(crate) ambient_reads: std::sync::atomic::AtomicUsize,
 }
@@ -79,7 +79,8 @@ impl GroundingCapability {
         self.ledger.lock().recover_poisoned()
     }
 
-    /// R4 + read-only-test ACL for `edit`/`write` (sync; consults the ledger).
+    /// The read-before-edit gate + read-only-test ACL for `edit`/`write` (sync;
+    /// consults the ledger).
     fn gate_write(&self, tool: ToolIdentity, args: &Value, workspace: &Path) -> ToolGate {
         let Some(path) = args.get("path").and_then(Value::as_str) else {
             return ToolGate::Proceed;
@@ -135,12 +136,12 @@ impl GroundingCapability {
         )
     }
 
-    /// R7: deny a `bash` install command that names a package the registry does
-    /// not have (a hallucinated / slopsquatted name). Abstains on anything it
-    /// can't positively disprove — an existing package, a line it can't read
-    /// in full, or any network/registry failure — so installs are never blocked
-    /// for lack of connectivity (the permission gate still authorizes the
-    /// write).
+    /// The install gate: deny a `bash` install command that names a package the
+    /// registry does not have (a hallucinated / slopsquatted name). Abstains on
+    /// anything it can't positively disprove — an existing package, a line it
+    /// can't read in full, or any network/registry failure — so installs are
+    /// never blocked for lack of connectivity (the permission gate still
+    /// authorizes the write).
     async fn gate_install(&self, ctx: &CapabilityContext, args: &Value) -> ToolGate {
         let Some(cmd) = args.get("command").and_then(Value::as_str) else {
             return ToolGate::Proceed;
@@ -388,8 +389,9 @@ impl GroundingCapability {
         }
     }
 
-    /// Note what the call showed of which files (for R14), and the names the
-    /// searches it cut with `| head` looked for (for R10's cut).
+    /// Note what the call showed of which files (for the unshown-citation
+    /// rule), and the names the searches it cut with `| head` looked for (for
+    /// the contradicted-count rule's cut).
     fn note_claims_evidence(
         &self,
         ctx: &CapabilityContext,

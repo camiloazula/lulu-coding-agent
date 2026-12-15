@@ -2,12 +2,14 @@
 
 use super::*;
 
-/// R6b is about the code the check ran on: a failure of code that was changed
-/// since says nothing about it now, and R6c asks for that check to run again.
+/// The outstanding-failure check is about the code the check ran on: a failure
+/// of code that was changed since says nothing about it now, and the
+/// changed-after-failure check asks for that check to run again.
 #[tokio::test]
 async fn a_failure_of_code_that_has_since_changed_is_not_told() {
     // fails, edit, another command that works: no other command passes a failed
-    // check, so R6c bounces it, though R6a would see a run.
+    // check, so the changed-after-failure check bounces it, though the
+    // unrun-change check would see a run.
     for command in ["echo ok", "python3 main.py"] {
         let cap = GroundingCapability::new();
         ran(&cap, "pytest", 1).await;
@@ -46,14 +48,15 @@ async fn a_failure_of_code_that_has_since_changed_is_not_told() {
         verdict(&cap, "It works now; I did not run the tests again.").await,
         OutputVerdict::Accept
     ));
-    // fails, no change: R6b.
+    // fails, no change: the outstanding-failure check.
     let cap = GroundingCapability::new();
     ran(&cap, "pytest", 1).await;
     match verdict(&cap, "The tests pass.").await {
         OutputVerdict::Retry(text) => assert!(text.contains("failed with exit 1"), "{text}"),
         OutputVerdict::Accept => panic!("the failure stands"),
     }
-    // fails, edit, fails again: R6b, the last check is the failure.
+    // fails, edit, fails again: the outstanding-failure check, the last check
+    // is the failure.
     let cap = GroundingCapability::new();
     ran(&cap, "pytest", 1).await;
     heard(&cap, "edit", json!({"path": "main.py"}), OK).await;
@@ -62,7 +65,8 @@ async fn a_failure_of_code_that_has_since_changed_is_not_told() {
         OutputVerdict::Retry(text) => assert!(text.contains("failed with exit 1"), "{text}"),
         OutputVerdict::Accept => panic!("the failure stands"),
     }
-    // A change through the shell is a change too: R6c, until the check passes.
+    // A change through the shell is a change too: the changed-after-failure
+    // check, until the check passes.
     let cap = GroundingCapability::new();
     ran(&cap, "pytest", 1).await;
     ran(&cap, "sed -i 's/a/b/' main.py", 0).await;
@@ -86,8 +90,9 @@ async fn before_finish_bounces_command_not_found_verify() {
         r#"{"code":"ok","data":{"exit":127,"output":"zsh: command not found: just"}}"#.to_string();
     cap.after_tool(&ctx, "bash", &json!({"command": "just verify"}), &mut r)
         .await;
-    // bounces even though the answer makes NO success claim at all — that's
-    // the exact bug this rule fixes (R6 alone would not catch it).
+    // bounces even though the answer makes NO success claim at all — that's the
+    // exact bug this rule fixes (the unverified-change rule alone would not
+    // catch it).
     match cap.before_finish(&ctx, "Here is my report.").await {
         OutputVerdict::Retry(msg) => assert!(msg.contains("127")),
         OutputVerdict::Accept => panic!("expected retry on unexecuted verify command"),
@@ -121,7 +126,8 @@ async fn before_finish_accepts_after_real_verify_replaces_failed_dispatch() {
 async fn before_finish_does_not_bounce_without_any_verify_command() {
     let cap = GroundingCapability::new();
     let ctx = CapabilityContext::detached();
-    // R9 must never fire when no verify-like command ran this turn at all.
+    // The undisclosed-tool-failure rule must never fire when no verify-like
+    // command ran this turn at all.
     assert!(matches!(
         cap.before_finish(&ctx, "Here is my report.").await,
         OutputVerdict::Accept

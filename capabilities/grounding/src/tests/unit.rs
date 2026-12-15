@@ -201,7 +201,8 @@ fn a_read_file_changed_after_the_read_is_not_unchanged() {
         edit_obs("a.rs", true),
     ]);
     assert_eq!(ledger.reads.unchanged_reads(), vec!["b.rs"]);
-    // The R4 gate is not touched by it: a changed file still counts as read.
+    // The read-before-edit gate is not touched by it: a changed file still
+    // counts as read.
     assert!(ledger.reads.is_read("a.rs"));
     assert!(ledger.writes.wrote_path("a.rs"));
 }
@@ -234,8 +235,9 @@ fn a_failed_change_leaves_the_read_unchanged() {
     assert_eq!(ledger.reads.unchanged_reads(), vec!["a.rs"]);
 }
 
-/// A write that found the file as it would leave it is no write this turn:
-/// R5 still bounces "I changed X" after it, and the read of the file stands.
+/// A write that found the file as it would leave it is no write this turn: the
+/// fabricated-change rule still bounces "I changed X" after it, and the read of
+/// the file stands.
 #[test]
 fn an_unchanged_write_is_no_write_and_leaves_the_read_unchanged() {
     let ledger = ledger_of(vec![read_obs("a.rs", true), unchanged_write_obs("a.rs")]);

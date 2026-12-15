@@ -1,6 +1,6 @@
-//! R14: a citation (`sandbox.rs:95-151`, `policy.rs:280-305`) must point at
-//! lines the tools showed, at a file that is there, and at lines that hold
-//! what the sentence quotes from them.
+//! The unshown-citation rule: a citation (`sandbox.rs:95-151`,
+//! `policy.rs:280-305`) must point at lines the tools showed, at a file that is
+//! there, and at lines that hold what the sentence quotes from them.
 //!
 //! Session 1ead766d's report cited `sandbox.rs:1-1211` after reading 1-657,
 //! 692-760 and 1162-1211 of it, `secure-storage.rs:66-93` for a file named

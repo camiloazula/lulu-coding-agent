@@ -78,10 +78,10 @@ impl Runs {
     }
 
     /// Whether the turn changed the code and nothing has run since the last
-    /// change: what R6a bounces a claim that it works for. A `bash` call that
-    /// completed and gathered nothing is a run, whatever its exit code; a
-    /// change is a `write` or `edit` that landed (an `UNCHANGED` one is not)
-    /// or a shell line that only writes files.
+    /// change: what the unrun-change check bounces a claim that it works for. A
+    /// `bash` call that completed and gathered nothing is a run, whatever its
+    /// exit code; a change is a `write` or `edit` that landed (an `UNCHANGED`
+    /// one is not) or a shell line that only writes files.
     pub(crate) fn unchecked_change(&self) -> bool {
         self.changed && !self.ran_since_change
     }
@@ -95,9 +95,9 @@ impl Runs {
         self.outstanding_failure.as_ref()
     }
 
-    /// The most recent `bash` call that looks like a build/test command — what R6
-    /// grounds a "tests pass" claim against (most recent = the latest known
-    /// verification state).
+    /// The most recent `bash` call that looks like a build/test command — what
+    /// the unverified-change rule grounds a "tests pass" claim against (most
+    /// recent = the latest known verification state).
     pub(crate) fn last_verify(&self) -> Option<&Observation> {
         self.last_verify.as_ref()
     }

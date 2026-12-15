@@ -5,7 +5,7 @@ use crate::rules::missing_file::{
 use capabilities_core::{FinishHooks, ToolGates, ToolResultHooks, TurnHooks};
 use serde_json::json;
 
-// ── R12 ──────────────────────────────────────────────────────────────
+// ── The missing-file rule ──────────────────────────────────────────
 
 const OK: &str = r#"{"code":"ok"}"#;
 

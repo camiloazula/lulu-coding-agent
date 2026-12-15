@@ -1,5 +1,5 @@
-//! Which lines of which files the tools put in front of the model this
-//! session: what R14 holds a citation (`sandbox.rs:95-151`) to.
+//! Which lines of which files the tools put in front of the model this session:
+//! what the unshown-citation rule holds a citation (`sandbox.rs:95-151`) to.
 //!
 //! A `read` shows the lines of its excerpt, a search the lines it hit, a
 //! `repo_map` the line of each name it lists, a `bash` line the `path:N` it
@@ -10,13 +10,13 @@
 //! session's, not the turn's: a report written in the second turn cites what
 //! the first turn read.
 //!
-//! It is kept in the session's state, so a session resumed in another
-//! process starts without it: the first turn of a session in this process
-//! rebuilds it from the session's journal ([`rebuild`]). The journal says
-//! exactly which lines each `read` returned and which files were written; it
-//! keeps no output of a search, a `repo_map` or a shell line, so for those the
-//! record notes only where they looked, and R14 says nothing of lines it
-//! cannot rule out ([`Shown::may_have_shown_before`]).
+//! It is kept in the session's state, so a session resumed in another process
+//! starts without it: the first turn of a session in this process rebuilds it
+//! from the session's journal ([`rebuild`]). The journal says exactly which
+//! lines each `read` returned and which files were written; it keeps no output
+//! of a search, a `repo_map` or a shell line, so for those the record notes
+//! only where they looked, and the unshown-citation rule says nothing of lines
+//! it cannot rule out ([`Shown::may_have_shown_before`]).
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};

@@ -5,18 +5,20 @@ use capabilities_core::{spill, SessionLayout};
 use crate::ledger::reads::ShellView;
 use crate::spill_evidence::verbatim_spans;
 
-/// R11: shortest verbatim span worth checking against spill files. Below this,
-/// quotes are too generic (a keyword, a short identifier) to be evidence of
-/// citing unseen content.
+/// The unread-spill rule: shortest verbatim span worth checking against spill
+/// files. Below this, quotes are too generic (a keyword, a short identifier) to
+/// be evidence of citing unseen content.
 pub(crate) const MIN_QUOTED_SPAN_CHARS: usize = 40;
-/// R11: most spans checked per answer (bounds the string-search work).
+/// The unread-spill rule: most spans checked per answer (bounds the
+/// string-search work).
 pub(crate) const MAX_QUOTED_SPANS: usize = 5;
-/// R11: most chars of a matched span quoted back in the bounce feedback.
+/// The unread-spill rule: most chars of a matched span quoted back in the
+/// bounce feedback.
 const QUOTE_PREVIEW_CHARS: usize = 80;
-/// R11: most spill files inspected per answer.
+/// The unread-spill rule: most spill files inspected per answer.
 const MAX_SPILL_FILES: usize = 5;
-/// R11: largest spill file inspected. Bigger files are skipped (abstain) —
-/// the check must stay cheap enough to run on every finish.
+/// The unread-spill rule: largest spill file inspected. Bigger files are
+/// skipped (abstain) — the check must stay cheap enough to run on every finish.
 const MAX_SPILL_FILE_BYTES: u64 = 2 * 1024 * 1024;
 
 pub(crate) async fn manifest_entry_keys(
@@ -50,7 +52,7 @@ fn manifest_entry_key(entry: &spill::SpillEntry) -> String {
     }
 }
 
-/// What this turn saw, as R11 weighs it.
+/// What this turn saw, as the unread-spill rule weighs it.
 pub(crate) struct TurnEvidence<'a> {
     /// Manifest identities present at turn start.
     pub(crate) baseline: &'a std::collections::HashSet<String>,
@@ -62,14 +64,15 @@ pub(crate) struct TurnEvidence<'a> {
     pub(crate) shell_views: &'a [ShellView],
 }
 
-/// The R11 check over this turn's `evidence`. Returns bounce feedback, or
-/// `None` to abstain/accept.
+/// The unread-spill check over this turn's `evidence`. Returns bounce feedback,
+/// or `None` to abstain/accept.
 ///
 /// Both sub-checks require POSITIVE evidence against a spill file on disk:
-/// naming an unread spill path (R11a), or a verbatim span found in a spill
-/// file but NOT in its visible head/tail excerpt (R11b — content the model
-/// cannot have seen). A span that matches nothing abstains: we can't
-/// enumerate every legitimate source the model may be quoting.
+/// naming an unread spill path (the unread-spill rule's named-spill part), or a
+/// verbatim span found in a spill file but NOT in its visible head/tail excerpt
+/// (the unread-spill rule's unseen-quote part — content the model cannot have
+/// seen). A span that matches nothing abstains: we can't enumerate every
+/// legitimate source the model may be quoting.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) async fn unread_spill_feedback(
     output: &str,
@@ -103,7 +106,8 @@ pub(crate) async fn unread_spill_feedback(
         return None;
     }
 
-    // R11a — the answer names a spill file it never read.
+    // The unread-spill rule's named-spill part — the answer names a spill file
+    // it never read.
     for e in &current {
         if !evidence.read_norm.contains(&norm_at(&e.path, workspace)) && output.contains(&e.path) {
             return Some(format!(
@@ -115,7 +119,8 @@ pub(crate) async fn unread_spill_feedback(
         }
     }
 
-    // R11b — a verbatim quote that exists only in a spill file's unseen middle.
+    // The unread-spill rule's unseen-quote part — a verbatim quote that exists
+    // only in a spill file's unseen middle.
     let spans = verbatim_spans(output);
     if spans.is_empty() {
         return None;

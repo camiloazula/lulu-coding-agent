@@ -1,11 +1,11 @@
-//! R10, the cut: a claim of none, or of a thing found only in tests, that
-//! rests on a search the line cut short with `| head`.
+//! The contradicted-count rule's cut: a claim of none, or of a thing found only
+//! in tests, that rests on a search the line cut short with `| head`.
 //!
 //! Session 1ead766d searched for `serde_yaml` and `from_str` with
 //! `grep -rn -E "from_str|…|yaml|…" sdk/config/src/ | grep -v '/tests/' |
 //! head -20`, the output stopped at the twentieth line, and its report said
 //! "My scan only surfaced `serde_yaml::from_str` in **test files**": the
-//! loader that parses the untrusted file was past the cut. R10's count rule
+//! loader that parses the untrusted file was past the cut. The count rule
 //! reads only a line it can count (one literal search, no `grep -v`); this
 //! reads any line whose search pipeline the `head` certainly cut
 //! ([`capabilities_core::head_cuts`]), and the words its pattern names, a
