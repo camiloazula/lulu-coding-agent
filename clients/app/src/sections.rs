@@ -6,14 +6,14 @@ use agent::commands::Builtin;
 
 /// The four groups of the window's navigation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Group {
+pub enum NavGroup {
     Model,
     Agent,
     Integrations,
     App,
 }
 
-impl Group {
+impl NavGroup {
     pub const ALL: [Self; 4] = [Self::Model, Self::Agent, Self::Integrations, Self::App];
 
     /// The group's heading.
@@ -97,17 +97,17 @@ impl Section {
     }
 
     #[must_use]
-    pub const fn group(self) -> Group {
+    pub const fn group(self) -> NavGroup {
         match self {
-            Self::Providers | Self::Defaults | Self::Effort | Self::Context => Group::Model,
+            Self::Providers | Self::Defaults | Self::Effort | Self::Context => NavGroup::Model,
             Self::Permissions
             | Self::Security
             | Self::Profiles
             | Self::Capabilities
             | Self::Skills
-            | Self::Plugins => Group::Agent,
-            Self::Mcp | Self::WebSearch => Group::Integrations,
-            Self::Editor | Self::Appearance | Self::Logs => Group::App,
+            | Self::Plugins => NavGroup::Agent,
+            Self::Mcp | Self::WebSearch => NavGroup::Integrations,
+            Self::Editor | Self::Appearance | Self::Logs => NavGroup::App,
         }
     }
 
@@ -148,7 +148,7 @@ mod tests {
 
     #[test]
     fn four_groups_hold_fifteen_sections_in_the_designs_order() {
-        let names: Vec<(&str, Vec<&str>)> = Group::ALL
+        let names: Vec<(&str, Vec<&str>)> = NavGroup::ALL
             .into_iter()
             .map(|group| (group.name(), group.sections().map(Section::name).collect()))
             .collect();

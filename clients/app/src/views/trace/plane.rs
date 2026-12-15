@@ -25,7 +25,7 @@ use crate::views::SessionView;
 struct PlaneDraw<'a> {
     drawn: &'a Drawn,
     pan: Pan,
-    view: geometry::View,
+    view: geometry::Viewport,
     running: bool,
     keys: FocusHandle,
     place: Option<String>,

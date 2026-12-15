@@ -28,7 +28,7 @@ use super::Shell;
 use crate::help::Section as HelpSection;
 use crate::icons::Chrome;
 use crate::keymap::{self, Act, Do, TextStep};
-use crate::theme::{self, tokens, Slot, Tokens, Type as _};
+use crate::theme::{self, tokens, TextRole, Tokens, Type as _};
 use crate::views::help::HelpSheet;
 use crate::views::popover::{drop_shadow, overlay, PanelAnchor};
 use crate::views::settings::{self, Backend, SettingsSheet, Show};
@@ -73,7 +73,7 @@ pub(in crate::views) fn search_field(
                 .appearance(false)
                 .bordered(false)
                 .p_0()
-                .slot(Slot::Ui, t),
+                .slot(TextRole::Ui, t),
         )
         .into_any_element()
 }
@@ -92,7 +92,7 @@ struct Main {
 impl Global for Main {}
 
 /// The sheet on show.
-pub(super) struct Sheet {
+pub(super) struct ShownSheet {
     page: Page,
     /// The page's wish to close; up while the sheet is.
     _closing: Subscription,
@@ -104,7 +104,7 @@ enum Page {
     Help(Entity<HelpSheet>),
 }
 
-impl Sheet {
+impl ShownSheet {
     /// The key context of the page, which binds `esc` to the sheet.
     const fn context(&self) -> &'static str {
         match self.page {
@@ -223,7 +223,7 @@ impl Shell {
     #[must_use]
     pub fn settings_sheet(&self) -> Option<&Entity<SettingsSheet>> {
         match &self.sheet {
-            Some(Sheet {
+            Some(ShownSheet {
                 page: Page::Settings(settings),
                 ..
             }) => Some(settings),
@@ -235,7 +235,7 @@ impl Shell {
     #[must_use]
     pub fn help_sheet(&self) -> Option<&Entity<HelpSheet>> {
         match &self.sheet {
-            Some(Sheet {
+            Some(ShownSheet {
                 page: Page::Help(help),
                 ..
             }) => Some(help),
@@ -259,7 +259,7 @@ impl Shell {
         self.clear_overlays(window, cx);
         let settings = cx.new(|cx| SettingsSheet::new(backend, show, window, cx));
         let closing = cx.subscribe_in(&settings, window, Self::sheet_closed);
-        self.sheet = Some(Sheet {
+        self.sheet = Some(ShownSheet {
             page: Page::Settings(settings.clone()),
             _closing: closing,
         });
@@ -281,7 +281,7 @@ impl Shell {
         self.clear_overlays(window, cx);
         let help = cx.new(|cx| HelpSheet::new(section, window, cx));
         let closing = cx.subscribe_in(&help, window, Self::sheet_closed);
-        self.sheet = Some(Sheet {
+        self.sheet = Some(ShownSheet {
             page: Page::Help(help),
             _closing: closing,
         });
@@ -449,7 +449,7 @@ pub(super) fn render(
         .h(px(fit.height))
         .bg(t.surface)
         .text_color(t.text)
-        .slot(Slot::Ui, &t)
+        .slot(TextRole::Ui, &t)
         .when(fit.rounded, |panel| {
             panel
                 .border_1()

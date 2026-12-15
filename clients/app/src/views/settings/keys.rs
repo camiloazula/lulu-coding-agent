@@ -33,7 +33,7 @@ use gpui_kit::{
 
 use super::kit::{self, Kind, Tone};
 use super::SettingsSheet;
-use crate::theme::{Slot, Type as _};
+use crate::theme::{TextRole, Type as _};
 
 impl SettingsSheet {
     /// The book of the keys servers are owed.
@@ -253,7 +253,7 @@ impl SettingsSheet {
                     .id((field, "note"))
                     .test_support()
                     .aria_label(words.clone())
-                    .slot(Slot::Meta, t)
+                    .slot(TextRole::Meta, t)
                     .text_color(tone.colour(t))
                     .child(words),
             )
@@ -306,7 +306,7 @@ impl SettingsSheet {
             .id((field.clone(), "line"))
             .test_support()
             .aria_label(words.clone())
-            .slot(Slot::Ui, t)
+            .slot(TextRole::Ui, t)
             .text_color(tone.colour(t))
             .child(words);
         let line = h_flex()

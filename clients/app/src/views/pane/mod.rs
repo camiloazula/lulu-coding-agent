@@ -68,7 +68,7 @@ use gpui_kit::{
 use super::transcript::DiffBlock;
 use super::SessionView;
 use crate::pictures::Picture;
-use crate::theme::{tokens, Slot, TextSize, Tokens, Type as _};
+use crate::theme::{tokens, TextRole, TextSize, Tokens, Type as _};
 
 /// The pane's width beside the transcript (§7), until the person drags its
 /// edge; the width they leave it at is kept between launches.
@@ -80,7 +80,7 @@ pub const TRANSCRIPT_LEAST: f32 = 360.;
 /// A row of content text: the pane's line height, a `Ui` line (the slot its
 /// content is set in).
 fn row(size: TextSize) -> f32 {
-    Slot::Ui.line_at(size)
+    TextRole::Ui.line_at(size)
 }
 
 /// A tab of the pane. The window keeps the one it was left on.
@@ -1085,7 +1085,7 @@ pub(super) fn render(
         .h_full()
         .bg(t.sunk)
         .when(beside, |pane| pane.border_l_1().border_color(t.line))
-        .slot(Slot::Ui, &t)
+        .slot(TextRole::Ui, &t)
         .children(beside.then(|| {
             // The edge: held and dragged, it sets the pane's width; a double
             // click puts it back to its own, as the sidebar's edge does.

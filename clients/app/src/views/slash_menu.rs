@@ -23,8 +23,8 @@ use gpui_kit::{
 
 use super::palette::marked;
 use super::{composer_list, SessionView};
-use crate::palette::{matching, Entry, Group, Row, Scope};
-use crate::theme::{tokens, Slot, Tokens, Type as _};
+use crate::palette::{matching, Entry, PaletteGroup, Row, Scope};
+use crate::theme::{tokens, TextRole, Tokens, Type as _};
 
 /// The list while the caret is in a command word.
 pub(super) struct Menu {
@@ -270,7 +270,7 @@ fn row_of(
     cx: &mut Context<SessionView>,
 ) -> AnyElement {
     let right = match row.group {
-        Group::Skills => Some("Skill".to_string()),
+        PaletteGroup::Skills => Some("Skill".to_string()),
         _ => row.key.clone(),
     };
     composer_list::row(
@@ -297,7 +297,7 @@ fn row_of(
     .children(right.map(|right| {
         div()
             .flex_none()
-            .slot(Slot::Meta, t)
+            .slot(TextRole::Meta, t)
             .text_color(t.hint)
             .child(right)
     }))

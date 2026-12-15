@@ -40,7 +40,7 @@ use crate::theme::tokens;
 /// notices that the box is not where the critter was last painted, and asks the
 /// view to paint again.
 #[derive(Debug, Default)]
-pub struct Slot {
+pub struct MarkBox {
     /// Where the line's box is now, `None` while the line is not drawn.
     bounds: Cell<Option<Bounds<Pixels>>>,
     /// Where the view last painted (`None`: nothing).
@@ -49,7 +49,7 @@ pub struct Slot {
     owner: Cell<Option<EntityId>>,
 }
 
-impl Slot {
+impl MarkBox {
     /// The view that paints into the box, which is told when the box moves.
     pub fn owned_by(&self, view: EntityId) {
         self.owner.set(Some(view));
@@ -217,7 +217,7 @@ fn snapped(length: f32, scale: f32) -> f32 {
 /// moved by its place, filled together in its colour and opacity, clipped to
 /// the stage so that a carton dropped from above comes in at its top.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn paint(window: &mut Window, slot: &Slot, pose: &Pose, cast: &Cast) {
+fn paint(window: &mut Window, slot: &MarkBox, pose: &Pose, cast: &Cast) {
     let Some(slot) = slot.get() else {
         return;
     };

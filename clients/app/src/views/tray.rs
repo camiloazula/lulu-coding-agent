@@ -21,7 +21,7 @@ use super::composer::{FactBounds, Which};
 use super::SessionView;
 use crate::icons::{self, Chrome, Glyph, Page};
 use crate::sections::Section;
-use crate::theme::{tokens, Slot, Tokens, Type as _};
+use crate::theme::{tokens, TextRole, Tokens, Type as _};
 
 /// The centre column under this width drops the profile from the tray, and
 /// under [`NARROW`] shortens the model to its short name (§7).
@@ -121,7 +121,7 @@ pub(super) fn render(
         .h(px(34.))
         .px(px(8.))
         .gap(px(8.))
-        .slot(Slot::Ui, &t)
+        .slot(TextRole::Ui, &t)
         .child(h_flex().flex_1().min_w_0().overflow_hidden().child(left))
         .child(meter)
 }

@@ -71,7 +71,7 @@ fn quotes() -> HashMap<String, String> {
     )])
 }
 
-fn labels(rows: &[Row], group: Group) -> Vec<&str> {
+fn labels(rows: &[Row], group: PaletteGroup) -> Vec<&str> {
     rows.iter()
         .filter(|row| row.group == group)
         .map(|row| row.label.as_str())
@@ -95,7 +95,7 @@ fn mo_lists_what_the_palette_board_shows() {
     // as it does in the terminal's palette; the board lists `/model`
     // first (see app.md §9.13).
     assert_eq!(rows[focus].label, "/mode", "the first row has the focus");
-    let commands = labels(&rows, Group::Commands);
+    let commands = labels(&rows, PaletteGroup::Commands);
     assert_eq!(&commands[..2], ["/mode", "/model"]);
     let mode = rows.iter().find(|row| row.label == "/mode").unwrap();
     assert_eq!(mode.key.as_deref(), Some("⇧⇥"));
@@ -109,7 +109,7 @@ fn mo_lists_what_the_palette_board_shows() {
         [0, 1, 2],
         "the slash is marked with what was typed"
     );
-    let settings = labels(&rows, Group::Settings);
+    let settings = labels(&rows, PaletteGroup::Settings);
     assert_eq!(settings, ["Defaults › Model", "Permissions › Mode"]);
     assert_eq!(
         rows.iter()
@@ -118,12 +118,12 @@ fn mo_lists_what_the_palette_board_shows() {
             .value,
         "manual"
     );
-    assert_eq!(labels(&rows, Group::Skills), ["/release-model"]);
-    let sessions = labels(&rows, Group::Sessions);
+    assert_eq!(labels(&rows, PaletteGroup::Skills), ["/release-model"]);
+    let sessions = labels(&rows, PaletteGroup::Sessions);
     assert_eq!(sessions, ["Refactor the bridge"], "{sessions:?}");
     let bridge = rows
         .iter()
-        .find(|row| row.group == Group::Sessions)
+        .find(|row| row.group == PaletteGroup::Sessions)
         .unwrap();
     assert!(
         bridge
@@ -138,16 +138,16 @@ fn mo_lists_what_the_palette_board_shows() {
 #[test]
 fn groups_keep_their_order_and_a_name_typed_whole_takes_the_focus() {
     let (rows, focus) = find("", Scope::Everything);
-    let order: Vec<Group> = rows
-        .iter()
-        .map(|row| row.group)
-        .fold(Vec::new(), |mut acc, g| {
-            if acc.last() != Some(&g) {
-                acc.push(g);
-            }
-            acc
-        });
-    assert_eq!(order, Group::ALL);
+    let order: Vec<PaletteGroup> =
+        rows.iter()
+            .map(|row| row.group)
+            .fold(Vec::new(), |mut acc, g| {
+                if acc.last() != Some(&g) {
+                    acc.push(g);
+                }
+                acc
+            });
+    assert_eq!(order, PaletteGroup::ALL);
     assert_eq!(focus, 0);
     let (rows, focus) = find("profile", Scope::Everything);
     assert_eq!(rows[focus].label, "/profile");
@@ -162,7 +162,7 @@ fn the_slash_lists_only_commands_and_skills_and_a_session_shows_five_when_empty(
     let (rows, _) = find("re", Scope::Commands);
     assert!(rows
         .iter()
-        .all(|row| matches!(row.group, Group::Commands | Group::Skills)));
+        .all(|row| matches!(row.group, PaletteGroup::Commands | PaletteGroup::Skills)));
     assert!(rows.iter().any(|row| row.label == "/resume"));
     let many: Vec<SessionMeta> = (0..9)
         .map(|n| session(&format!("s{n}"), "/w", &format!("t{n}"), 1))
@@ -175,7 +175,7 @@ fn the_slash_lists_only_commands_and_skills_and_a_session_shows_five_when_empty(
         None,
     );
     let (rows, _) = matching(&entries, "", Scope::Everything, ago, &HashMap::new());
-    assert_eq!(labels(&rows, Group::Sessions).len(), RECENT_SESSIONS);
+    assert_eq!(labels(&rows, PaletteGroup::Sessions).len(), RECENT_SESSIONS);
 }
 
 #[test]
@@ -191,15 +191,15 @@ fn an_archived_session_is_left_out_of_the_list_and_found_and_marked_by_a_query()
         None,
     );
     let (rows, _) = matching(&entries, "", Scope::Everything, ago, &HashMap::new());
-    assert_eq!(labels(&rows, Group::Sessions), ["Plan the sidebar"]);
+    assert_eq!(labels(&rows, PaletteGroup::Sessions), ["Plan the sidebar"]);
     let (rows, _) = matching(&entries, "plan", Scope::Everything, ago, &HashMap::new());
     assert_eq!(
-        labels(&rows, Group::Sessions),
+        labels(&rows, PaletteGroup::Sessions),
         ["Plan the archive", "Plan the sidebar"]
     );
     let values: Vec<_> = rows
         .iter()
-        .filter(|row| row.group == Group::Sessions)
+        .filter(|row| row.group == PaletteGroup::Sessions)
         .map(|row| row.value.as_str())
         .collect();
     assert_eq!(
@@ -240,9 +240,9 @@ fn the_session_in_front_is_pinned_and_unpinned_from_the_palette() {
         Some(false),
     );
     let (rows, _) = matching(&entries, "pin", Scope::Everything, ago, &HashMap::new());
-    assert!(labels(&rows, Group::Settings).contains(&"Sessions › Pin session"));
+    assert!(labels(&rows, PaletteGroup::Settings).contains(&"Sessions › Pin session"));
     let (rows, _) = matching(&entries, "project", Scope::Everything, ago, &HashMap::new());
-    let found = labels(&rows, Group::Settings);
+    let found = labels(&rows, PaletteGroup::Settings);
     assert!(found.contains(&"Sessions › Create project"), "{found:?}");
     assert!(found.contains(&"Sessions › Edit project"), "{found:?}");
 }
@@ -258,19 +258,19 @@ fn the_sidebars_views_are_in_the_settings_group() {
     assert_eq!(
         views,
         [
-            ("Sidebar › By project", Group::Settings),
-            ("Sidebar › By time", Group::Settings),
-            ("Sidebar › Archived", Group::Settings)
+            ("Sidebar › By project", PaletteGroup::Settings),
+            ("Sidebar › By time", PaletteGroup::Settings),
+            ("Sidebar › Archived", PaletteGroup::Settings)
         ]
     );
     let (rows, _) = find("sidebar by time", Scope::Everything);
     assert!(rows
         .iter()
-        .any(|row| row.target == Target::View(View::Time)));
+        .any(|row| row.target == Target::View(SidebarList::Time)));
     let (rows, _) = find("sidebar archived", Scope::Everything);
     assert!(rows
         .iter()
-        .any(|row| row.target == Target::View(View::Archived)));
+        .any(|row| row.target == Target::View(SidebarList::Archived)));
 }
 
 #[test]
@@ -281,7 +281,7 @@ fn tab_completes_a_command_or_skill_with_its_slash_and_a_space() {
     let setting = find("Permissions", Scope::Everything)
         .0
         .into_iter()
-        .find(|row| row.group == Group::Settings)
+        .find(|row| row.group == PaletteGroup::Settings)
         .unwrap();
     assert_eq!(setting.completes, None);
 }
@@ -307,7 +307,7 @@ fn a_description_word_finds_a_command_under_the_palette_but_not_under_the_slash(
 #[test]
 fn the_rest_of_the_sheets_index_is_found_by_a_query_and_never_listed_by_an_empty_one() {
     let (rows, _) = find("", Scope::Everything);
-    let listed = labels(&rows, Group::Settings);
+    let listed = labels(&rows, PaletteGroup::Settings);
     assert!(listed.contains(&"Appearance › Theme"), "{listed:?}");
     assert!(
         !listed.iter().any(|label| label.ends_with("› Sound")),
@@ -327,7 +327,7 @@ fn the_rest_of_the_sheets_index_is_found_by_a_query_and_never_listed_by_an_empty
     // A provider form's field is a row only where there is a provider
     // whose form draws it.
     let (rows, _) = find("api key", Scope::Everything);
-    assert!(!labels(&rows, Group::Settings).contains(&"Providers › API key"));
+    assert!(!labels(&rows, PaletteGroup::Settings).contains(&"Providers › API key"));
     let mut config = agent::Config::default();
     config.add_provider(
         agent::ProviderName::new("local").unwrap(),
@@ -352,9 +352,9 @@ fn the_rest_of_the_sheets_index_is_found_by_a_query_and_never_listed_by_an_empty
         None,
     );
     let (rows, _) = matching(&with_provider, "api key", Scope::Everything, ago, &quotes());
-    assert!(labels(&rows, Group::Settings).contains(&"Providers › API key"));
+    assert!(labels(&rows, PaletteGroup::Settings).contains(&"Providers › API key"));
     let (rows, _) = find("sd", Scope::Everything);
-    assert!(!labels(&rows, Group::Settings).contains(&"Editor and notifications › Sound"));
+    assert!(!labels(&rows, PaletteGroup::Settings).contains(&"Editor and notifications › Sound"));
 }
 
 #[test]
@@ -413,7 +413,7 @@ fn a_row_with_a_short_name_is_found_by_its_whole_name() {
 #[test]
 fn a_short_query_lists_none_of_the_tail_and_the_sessions_stay_in_view() {
     let (rows, _) = find("", Scope::Everything);
-    let headlines: Vec<String> = labels(&rows, Group::Settings)
+    let headlines: Vec<String> = labels(&rows, PaletteGroup::Settings)
         .into_iter()
         .map(str::to_string)
         .collect();
@@ -433,19 +433,19 @@ fn a_short_query_lists_none_of_the_tail_and_the_sessions_stay_in_view() {
     }
     let (rows, _) = find("e", Scope::Everything);
     assert!(
-        labels(&rows, Group::Sessions).len() >= 2,
+        labels(&rows, PaletteGroup::Sessions).len() >= 2,
         "the sessions are listed, not pushed out by the index"
     );
     // A section's name does not list its rows; a row's own name does, at
     // the start of a word.
     let (rows, _) = find("telemetry", Scope::Everything);
-    let settings = labels(&rows, Group::Settings);
+    let settings = labels(&rows, PaletteGroup::Settings);
     assert!(
         !settings.contains(&"Logs and telemetry › Endpoint"),
         "`telemetry` is a section's word, not the row's: {settings:?}"
     );
     let (rows, _) = find("log", Scope::Everything);
-    let settings = labels(&rows, Group::Settings);
+    let settings = labels(&rows, PaletteGroup::Settings);
     assert!(
         settings.contains(&"Logs and telemetry › Log files"),
         "{settings:?}"
@@ -455,10 +455,10 @@ fn a_short_query_lists_none_of_the_tail_and_the_sessions_stay_in_view() {
         "{settings:?}"
     );
     let (rows, _) = find("sound", Scope::Everything);
-    assert!(labels(&rows, Group::Settings).contains(&"Editor and notifications › Sound"));
+    assert!(labels(&rows, PaletteGroup::Settings).contains(&"Editor and notifications › Sound"));
     let (rows, _) = find("files", Scope::Everything);
     assert!(
-        labels(&rows, Group::Settings).contains(&"Logs and telemetry › Log files"),
+        labels(&rows, PaletteGroup::Settings).contains(&"Logs and telemetry › Log files"),
         "a later word of the name starts a word"
     );
 }

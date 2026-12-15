@@ -12,7 +12,7 @@
 //! shown and the rest behind a fold ([`listing`]); [`needs_you`] mirrors, across
 //! every workspace, the rows that wait on you. The archived sessions are not
 //! in those lists: [`archived`] lists them alone, by time across workspaces,
-//! for the Archived view ([`View`]). The By time view ([`by_time`]) lists every
+//! for the Archived view ([`SidebarList`]). The By time view ([`by_time`]) lists every
 //! workspace's rows together under the day groups of [`Age`], the choice
 //! between it and the workspaces being [`GroupBy`].
 
@@ -27,7 +27,7 @@ use crate::sessions::{Age, SessionRow, Tree};
 
 /// What a session is doing, from its agent's state (`app.md` §5, §13).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum State {
+pub enum SessionActivity {
     /// Nothing: it shows when it was last used.
     Idle,
     /// A turn runs: `⠋`.
@@ -40,7 +40,7 @@ pub enum State {
     Done,
 }
 
-impl State {
+impl SessionActivity {
     /// The words beside the name, in place of when it was last used.
     #[must_use]
     pub const fn words(self) -> Option<&'static str> {
@@ -80,7 +80,7 @@ pub fn resolve(path: &Path) -> PathBuf {
 /// A workspace in the sidebar: a folder, the project it is the primary of,
 /// and the branch it is on now.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Group {
+pub struct WorkspaceGroup {
     pub path: PathBuf,
     /// What its header, the rail and the rows away from it call it: its
     /// project's name (`agent::project`), the folder's for a folder no project
@@ -108,7 +108,7 @@ pub struct Group {
     pub collapsed: bool,
 }
 
-impl Group {
+impl WorkspaceGroup {
     /// The workspace of `path`, named as `config`'s projects name it.
     #[must_use]
     pub fn new(path: PathBuf, config: &agent::Config) -> Self {
@@ -167,7 +167,7 @@ pub struct Open {
     pub id: Option<String>,
     /// What to call it until it is saved: its first message.
     pub title: String,
-    pub state: State,
+    pub state: SessionActivity,
     /// When its agent last did something that is yours to see: a turn
     /// started, a question arrived. `None` for a session only clicked open
     /// (it keeps its place), and for one not saved yet, which is as new as the
@@ -203,7 +203,7 @@ pub struct Entry {
     /// workspace's list, the workspace's name on a row of Needs you or of the
     /// By time view, which are drawn away from their workspace's header.
     pub workspace: Option<String>,
-    pub state: State,
+    pub state: SessionActivity,
     /// The session in front.
     pub current: bool,
     /// Its last activity: the newer of when it was saved and when its agent
@@ -316,7 +316,7 @@ pub fn entries(
         });
     let listed = saved.iter().map(|row| {
         let open = is_open(row);
-        let state = open.map_or(State::Idle, |open| open.state);
+        let state = open.map_or(SessionActivity::Idle, |open| open.state);
         let tree = merged(row.tree.as_ref(), open.and_then(|open| open.tree.as_ref()));
         let here = git_of(git, workspace, tree.as_ref());
         Entry {
@@ -597,7 +597,7 @@ pub enum GroupBy {
 /// their sessions, every workspace's sessions by time, or the archived
 /// sessions alone. Only the first two are kept between launches ([`GroupBy`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub enum View {
+pub enum SidebarList {
     /// Needs you, then each workspace's sessions.
     #[default]
     Workspaces,
@@ -607,7 +607,7 @@ pub enum View {
     Archived,
 }
 
-impl View {
+impl SidebarList {
     /// The words of the view in the view menu, the View menu and the palette.
     #[must_use]
     pub const fn words(self) -> &'static str {
@@ -770,21 +770,21 @@ pub fn archivable(entries: &[Entry]) -> Vec<&Entry> {
 #[must_use]
 pub fn waiting(open: &[Open]) -> usize {
     open.iter()
-        .filter(|open| open.state == State::Waiting)
+        .filter(|open| open.state == SessionActivity::Waiting)
         .count()
 }
 
 /// Which group is the folder `key` (already resolved), by the keys read when
 /// the groups were made: no file-system call.
 #[must_use]
-pub fn position_of(groups: &[Group], key: &Path) -> Option<usize> {
+pub fn position_of(groups: &[WorkspaceGroup], key: &Path) -> Option<usize> {
     groups.iter().position(|group| group.key == key)
 }
 
 /// Whether `path` is one of the groups already (the same folder once both are
 /// resolved). It resolves `path`: for a folder just chosen, not for drawing.
 #[must_use]
-pub fn position(groups: &[Group], path: &Path) -> Option<usize> {
+pub fn position(groups: &[WorkspaceGroup], path: &Path) -> Option<usize> {
     position_of(groups, &resolve(path))
 }
 

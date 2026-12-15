@@ -154,9 +154,9 @@ fn an_archived_row_restores_and_the_view_menu_lists_the_views() {
     assert_eq!(
         [Item::ViewWorkspaces, Item::ViewTime, Item::ViewArchived].map(Item::view),
         [
-            Some(View::Workspaces),
-            Some(View::Time),
-            Some(View::Archived)
+            Some(SidebarList::Workspaces),
+            Some(SidebarList::Time),
+            Some(SidebarList::Archived)
         ]
     );
     assert_eq!(Item::Archive.view(), None);

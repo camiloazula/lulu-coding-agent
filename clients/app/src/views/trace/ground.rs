@@ -78,13 +78,13 @@ fn look_of(edge: &geometry::EdgePlace, chosen: Option<NodeId>) -> EdgeLook {
 /// Where it is in the window is kept in `origin`, for a pointer's place.
 pub(super) fn paint(
     ground: Ground,
-    seen: Rc<Cell<Option<geometry::View>>>,
+    seen: Rc<Cell<Option<geometry::Viewport>>>,
     origin: Rc<Cell<(f32, f32)>>,
 ) -> impl IntoElement {
     canvas(
         move |bounds, window, _| {
             origin.set((bounds.origin.x.as_f32(), bounds.origin.y.as_f32()));
-            let size = geometry::View {
+            let size = geometry::Viewport {
                 w: bounds.size.width.as_f32(),
                 h: bounds.size.height.as_f32(),
             };

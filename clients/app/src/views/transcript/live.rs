@@ -21,9 +21,9 @@ use super::turn::at_paths;
 use crate::glint as light;
 use crate::icons::{Chrome, Glyph};
 use crate::scene;
-use crate::theme::{Slot, Tokens, Type as _};
+use crate::theme::{TextRole, Tokens, Type as _};
 use crate::views::column::{centred, COLUMN_MARGIN};
-use crate::views::live_mark::Slot as MarkSlot;
+use crate::views::live_mark::MarkBox;
 use crate::views::SessionView;
 
 /// What the turn is doing, for its line.
@@ -83,7 +83,7 @@ pub(super) fn area(
                 .gap(px(10.))
                 .px(px(COLUMN_MARGIN))
                 .pb(px(8.))
-                .slot(Slot::Ui, t)
+                .slot(TextRole::Ui, t)
                 .children(cards)
                 .children(line.map(|line| live_line(&line, t, still, &slot)))
                 .children(
@@ -124,7 +124,7 @@ fn sweep(line: &LiveLine<'_>, t: &Tokens) -> Vec<(std::ops::Range<usize>, Highli
 /// that the line's row, which centres what it holds, centres the word and
 /// the time on the critter and not on the stage, which has the room for
 /// props above it.
-fn mark_slot(slot: &Rc<MarkSlot>) -> impl gpui_kit::IntoElement {
+fn mark_slot(slot: &Rc<MarkBox>) -> impl gpui_kit::IntoElement {
     let slot = slot.clone();
     let (width, height) = scene::stage_px();
     div()
@@ -152,7 +152,7 @@ fn mark_slot(slot: &Rc<MarkSlot>) -> impl gpui_kit::IntoElement {
 }
 
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn live_line(line: &LiveLine<'_>, t: &Tokens, still: bool, slot: &Rc<MarkSlot>) -> AnyElement {
+fn live_line(line: &LiveLine<'_>, t: &Tokens, still: bool, slot: &Rc<MarkBox>) -> AnyElement {
     let t = *t;
     let marks = if still { Vec::new() } else { sweep(line, &t) };
     let word = StyledText::new(line.word.to_string()).with_highlights(marks);

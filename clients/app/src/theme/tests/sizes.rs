@@ -5,15 +5,15 @@ use super::*;
 #[test]
 fn the_scale_is_the_spec_values() {
     let at = TextSize::DEFAULT;
-    assert_eq!(Slot::Body.size_at(at), 14.);
-    assert_eq!(Slot::Body.line_at(at), 22.);
-    assert_eq!(Slot::Ui.size_at(at), 13.);
-    assert_eq!(Slot::Meta.line_at(at), 16.);
-    assert_eq!(Slot::Body.code_size_at(at), 13., "a code span in prose");
-    assert_eq!(Slot::Ui.code_size_at(at), 12., "a path in a step row");
-    assert_eq!(Slot::Meta.code_size_at(at), 12., "never under 12");
+    assert_eq!(TextRole::Body.size_at(at), 14.);
+    assert_eq!(TextRole::Body.line_at(at), 22.);
+    assert_eq!(TextRole::Ui.size_at(at), 13.);
+    assert_eq!(TextRole::Meta.line_at(at), 16.);
+    assert_eq!(TextRole::Body.code_size_at(at), 13., "a code span in prose");
+    assert_eq!(TextRole::Ui.code_size_at(at), 12., "a path in a step row");
+    assert_eq!(TextRole::Meta.code_size_at(at), 12., "never under 12");
     let mut last = f32::MAX;
-    for slot in Slot::ALL {
+    for slot in TextRole::ALL {
         let size = slot.size_at(at);
         assert!(size < last, "{slot:?} is out of order");
         assert!(size >= 12., "{slot:?} is under 12 px");
@@ -23,7 +23,7 @@ fn the_scale_is_the_spec_values() {
     }
 }
 
-/// `Slot::ALL`'s (size, line) at one text size, then the row and control.
+/// `TextRole::ALL`'s (size, line) at one text size, then the row and control.
 type Cells = ([(f32, f32); 6], f32, f32);
 
 /// `app.md` §4's table of the scale, by text size (`Body` in pixels):
@@ -144,7 +144,7 @@ fn larger_and_smaller_step_one_pixel_and_stop_at_the_ends() {
 fn the_table_is_what_the_rule_gives() {
     for (px, (slots, row, control)) in TABLE {
         let size = TextSize::new(px).expect("in range");
-        for (slot, (text, line)) in Slot::ALL.into_iter().zip(slots) {
+        for (slot, (text, line)) in TextRole::ALL.into_iter().zip(slots) {
             assert_eq!(slot.size_at(size), text, "{slot:?} size at {px}");
             assert_eq!(slot.line_at(size), line, "{slot:?} line at {px}");
         }
@@ -156,12 +156,12 @@ fn the_table_is_what_the_rule_gives() {
 #[test]
 fn the_default_size_is_todays_scale() {
     let today = [
-        (Slot::Title, 18., 24., 17.),
-        (Slot::Heading, 16., 22., 15.),
-        (Slot::Filter, 15., 20., 14.),
-        (Slot::Body, 14., 22., 13.),
-        (Slot::Ui, 13., 20., 12.),
-        (Slot::Meta, 12., 16., 12.),
+        (TextRole::Title, 18., 24., 17.),
+        (TextRole::Heading, 16., 22., 15.),
+        (TextRole::Filter, 15., 20., 14.),
+        (TextRole::Body, 14., 22., 13.),
+        (TextRole::Ui, 13., 20., 12.),
+        (TextRole::Meta, 12., 16., 12.),
     ];
     for (slot, text, line, code) in today {
         assert_eq!(slot.size_at(TextSize::DEFAULT), text, "{slot:?}");
@@ -173,7 +173,7 @@ fn the_default_size_is_todays_scale() {
     assert_eq!(space::compact(TextSize::DEFAULT), 24.);
     assert_eq!(
         TextSize::DEFAULT.rem(),
-        Slot::Ui.size_at(TextSize::DEFAULT),
+        TextRole::Ui.size_at(TextSize::DEFAULT),
         "today's rem"
     );
 }
@@ -182,7 +182,7 @@ fn the_default_size_is_todays_scale() {
 fn every_size_keeps_the_scale_whole_ordered_and_leaded() {
     for size in every_size() {
         let mut last = f32::MAX;
-        for slot in Slot::ALL {
+        for slot in TextRole::ALL {
             let (text, line, code) = (
                 slot.size_at(size),
                 slot.line_at(size),
@@ -209,7 +209,7 @@ fn every_size_keeps_its_text_inside_its_boxes() {
     for size in every_size() {
         let at = size.px();
         assert!(
-            Slot::Ui.line_at(size) <= space::control(size),
+            TextRole::Ui.line_at(size) <= space::control(size),
             "a Ui line does not fit a control at {at}"
         );
         assert!(
@@ -218,12 +218,12 @@ fn every_size_keeps_its_text_inside_its_boxes() {
         );
         assert!(space::control(size) < space::row(size), "{at}");
         assert!(
-            Slot::Ui.line_at(size) + 4. <= space::compact(size),
+            TextRole::Ui.line_at(size) + 4. <= space::compact(size),
             "a Ui line and its borders do not fit a compact box at {at}"
         );
         assert!(space::compact(size) < space::control(size), "{at}");
         assert!(size.rem() >= 13., "the rem is under 13 at {at}");
-        assert_eq!(size.rem(), Slot::Ui.size_at(size).max(13.), "{at}");
+        assert_eq!(size.rem(), TextRole::Ui.size_at(size).max(13.), "{at}");
     }
 }
 
@@ -231,7 +231,7 @@ fn every_size_keeps_its_text_inside_its_boxes() {
 fn text_grows_and_never_shrinks_with_the_size() {
     let sizes: Vec<TextSize> = every_size().collect();
     for pair in sizes.windows(2) {
-        for slot in Slot::ALL {
+        for slot in TextRole::ALL {
             assert!(slot.size_at(pair[1]) >= slot.size_at(pair[0]), "{slot:?}");
             assert!(slot.line_at(pair[1]) >= slot.line_at(pair[0]), "{slot:?}");
         }

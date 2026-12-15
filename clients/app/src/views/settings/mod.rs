@@ -47,9 +47,9 @@ use super::shell::{self, Close, SECTIONS_WIDTH};
 use super::{Link, SessionView};
 use crate::bridge::Bridge;
 use crate::icons::Page;
-use crate::sections::{Group, Section};
+use crate::sections::{NavGroup, Section};
 use crate::settings::Saver;
-use crate::theme::{space, tokens, Slot, Tokens, Type as _};
+use crate::theme::{space, tokens, TextRole, Tokens, Type as _};
 
 /// What the integrations pages act on: the registry the capabilities are read
 /// from, and the two capabilities the app holds itself.
@@ -343,7 +343,7 @@ pub struct SettingsSheet {
     /// hold (a refusal puts the saved value back; a key typed is cleared).
     force: HashSet<String>,
     /// The search field at the head of the section list.
-    search: search::State,
+    search: search::SettingsSearch,
     /// The page's scroll: a search moves it to bring a setting into view.
     scroll: ScrollHandle,
     /// The row a search took the sheet to, marked until something else is
@@ -352,19 +352,19 @@ pub struct SettingsSheet {
     /// The sheet has just been taken to a row: the next draw gives its text
     /// box the keyboard and has the page bring the row into view.
     arrival: Option<Spot>,
-    providers: providers::State,
+    providers: providers::ProvidersPageState,
     /// The Logs page's Level select, once it has been drawn.
     log_level: Option<(Entity<SelectState<app_prefs::Levels>>, Subscription)>,
     /// The Appearance page's selects and fonts, once it has been drawn.
-    appearance: appearance::State,
-    models: model_pages::State,
+    appearance: appearance::AppearancePageState,
+    models: model_pages::ModelPagesState,
     /// The Context page's report from the agent.
-    context: context::State,
-    integrations: integrations::State,
-    skills: skills::State,
-    plugins: plugins::State,
+    context: context::ContextPageState,
+    integrations: integrations::IntegrationsPageState,
+    skills: skills::SkillsPageState,
+    plugins: plugins::PluginsPageState,
     /// The Security page, as last built.
-    security: security::State,
+    security: security::SecurityPageState,
     /// The last words the sheet said, and how.
     status: Option<(Tone, String)>,
     /// Takes the keyboard when a field is left with `esc`, so the next `esc`
@@ -381,19 +381,19 @@ impl SettingsSheet {
             fields: HashMap::new(),
             drawn: HashSet::new(),
             force: HashSet::new(),
-            search: search::State::new(window, cx),
+            search: search::SettingsSearch::new(window, cx),
             scroll: ScrollHandle::new(),
             aim: None,
             arrival: None,
-            providers: providers::State::default(),
+            providers: providers::ProvidersPageState::default(),
             log_level: None,
-            appearance: appearance::State::default(),
-            models: model_pages::State::default(),
-            context: context::State::default(),
-            integrations: integrations::State::default(),
-            skills: skills::State::default(),
-            plugins: plugins::State::default(),
-            security: security::State::default(),
+            appearance: appearance::AppearancePageState::default(),
+            models: model_pages::ModelPagesState::default(),
+            context: context::ContextPageState::default(),
+            integrations: integrations::IntegrationsPageState::default(),
+            skills: skills::SkillsPageState::default(),
+            plugins: plugins::PluginsPageState::default(),
+            security: security::SecurityPageState::default(),
             status: None,
             focus: cx.focus_handle(),
         };
@@ -829,7 +829,7 @@ impl SettingsSheet {
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn section_list(&self, t: &Tokens, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let current = self.section;
-        Group::ALL
+        NavGroup::ALL
             .into_iter()
             .map(|group| {
                 v_flex()
@@ -838,7 +838,7 @@ impl SettingsSheet {
                             .px(px(20.))
                             .pt(px(space::L))
                             .pb(px(space::S))
-                            .slot(Slot::Meta, t)
+                            .slot(TextRole::Meta, t)
                             .strong()
                             .text_color(t.hint)
                             .child(group.name()),
@@ -890,7 +890,7 @@ impl SettingsSheet {
                 .py(px(8.))
                 .border_t_1()
                 .border_color(t.line)
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, t)
                 .text_color(tone.colour(t))
                 .child(words.clone())
                 .into_any_element(),
@@ -948,7 +948,7 @@ impl Render for SettingsSheet {
             ))
             .size_full()
             .text_color(t.text)
-            .slot(Slot::Ui, &t)
+            .slot(TextRole::Ui, &t)
             .child(nav)
             .child(
                 v_flex()

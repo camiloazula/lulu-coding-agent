@@ -12,7 +12,7 @@ use gpui_kit::{
 };
 
 use super::Paint;
-use crate::pictures::{Picture, Size, Slot};
+use crate::pictures::{CachedPicture, Picture, Size};
 use crate::theme::{self, Type as _};
 
 /// The box a thumbnail is drawn in.
@@ -39,23 +39,23 @@ pub(super) fn row(
                 .pictures
                 .update(cx, |pictures, cx| pictures.show(picture, Size::Thumb, cx));
             let state = match &slot {
-                Slot::Decoding => "decoding".to_string(),
-                Slot::Ready(decoded) => format!("{}×{}", decoded.width, decoded.height),
-                Slot::Failed(why) => why.clone(),
+                CachedPicture::Decoding => "decoding".to_string(),
+                CachedPicture::Ready(decoded) => format!("{}×{}", decoded.width, decoded.height),
+                CachedPicture::Failed(why) => why.clone(),
             };
             let inside: AnyElement = match slot {
-                Slot::Ready(decoded) => img(decoded.image)
+                CachedPicture::Ready(decoded) => img(decoded.image)
                     .w_full()
                     .h_full()
                     .object_fit(ObjectFit::Contain)
                     .into_any_element(),
-                Slot::Decoding => div().into_any_element(),
-                Slot::Failed(_) => div()
+                CachedPicture::Decoding => div().into_any_element(),
+                CachedPicture::Failed(_) => div()
                     .size_full()
                     .flex()
                     .items_center()
                     .justify_center()
-                    .slot(theme::Slot::Meta, &t)
+                    .slot(theme::TextRole::Meta, &t)
                     .text_color(t.hint)
                     .child("can't show this image")
                     .into_any_element(),

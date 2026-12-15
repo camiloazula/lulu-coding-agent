@@ -33,9 +33,9 @@ use super::archiving::closed_words;
 use super::starting::StartWith;
 use super::trees::{self, Pending, StartFolder};
 use super::{Shell, Starting};
-use crate::directory::State;
+use crate::directory::SessionActivity;
 use crate::icons::Glyph;
-use crate::theme::{tokens, Slot, Tokens, Type as _};
+use crate::theme::{tokens, TextRole, Tokens, Type as _};
 use crate::views::popover::{overlay, PanelAnchor};
 use crate::views::transcript::pill;
 use crate::views::SessionView;
@@ -84,13 +84,13 @@ pub(super) struct Ask {
 }
 
 /// Why a session in `state` cannot just be closed, if it cannot.
-fn reason(state: State) -> Option<&'static str> {
+fn reason(state: SessionActivity) -> Option<&'static str> {
     match state {
-        State::Waiting => {
+        SessionActivity::Waiting => {
             Some("A question is waiting on you; closing stops the turn without answering it.")
         }
-        State::Running => Some("A turn is running; closing stops it."),
-        State::Idle | State::Stopped | State::Done => None,
+        SessionActivity::Running => Some("A turn is running; closing stops it."),
+        SessionActivity::Idle | SessionActivity::Stopped | SessionActivity::Done => None,
     }
 }
 
@@ -353,7 +353,7 @@ impl Shell {
         };
         let key = found.key.clone();
         let name = found.name.clone();
-        let here: Vec<State> = self
+        let here: Vec<SessionActivity> = self
             .sessions
             .open
             .iter()
@@ -362,11 +362,11 @@ impl Shell {
             .collect();
         let busy = here
             .iter()
-            .filter(|state| **state == State::Running)
+            .filter(|state| **state == SessionActivity::Running)
             .count();
         let waiting = here
             .iter()
-            .filter(|state| **state == State::Waiting)
+            .filter(|state| **state == SessionActivity::Waiting)
             .count();
         let mut losses = Losses {
             queued: 0,
@@ -706,7 +706,7 @@ fn card(
             h_flex()
                 .gap(px(8.))
                 .items_center()
-                .slot(Slot::Ui, t)
+                .slot(TextRole::Ui, t)
                 .strong()
                 .text_color(paint)
                 .child(Glyph::Waiting.icon(t))
@@ -719,7 +719,7 @@ fn card(
         )
         .child(
             div()
-                .slot(Slot::Ui, t)
+                .slot(TextRole::Ui, t)
                 .text_color(t.muted)
                 .child(SharedString::from(ask.body.clone())),
         )

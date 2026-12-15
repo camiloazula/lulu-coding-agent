@@ -116,7 +116,7 @@ impl Found {
 
 /// The page's own state.
 #[derive(Debug, Default)]
-pub struct State {
+pub struct SkillsPageState {
     /// The removal being asked on its skill's row: the skill by its folder.
     removing: Option<Removal>,
     /// A new skill goes in the workspace's folder, not lulu's global one.
@@ -130,7 +130,7 @@ pub struct State {
     choosing: bool,
 }
 
-impl State {
+impl SkillsPageState {
     /// Read the skills again before the next draw.
     pub(super) fn forget(&mut self) {
         self.fresh = false;

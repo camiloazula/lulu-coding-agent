@@ -68,7 +68,7 @@ use super::skills::SkillsAt;
 use super::SettingsSheet;
 use crate::icons::{Chrome, Glyph};
 use crate::platform::{run, Platform};
-use crate::theme::{space, Slot, TextSize, Tokens, Type as _};
+use crate::theme::{space, TextRole, TextSize, Tokens, Type as _};
 
 /// The page's headings.
 pub const PROJECT: &str = PROJECT_GROUP;
@@ -185,7 +185,7 @@ impl Found {
 
 /// The page's own state.
 #[derive(Debug, Default)]
-pub struct State {
+pub struct PluginsPageState {
     /// The removal being asked on its plugin's row: the plugin by its folder.
     removing: Option<Removal>,
     /// What the page lists, as last read.
@@ -223,7 +223,7 @@ enum Install {
     Offered(String),
 }
 
-impl State {
+impl PluginsPageState {
     /// Read the plugins again before the next draw.
     pub(super) fn forget(&mut self) {
         self.fresh = false;
@@ -818,7 +818,7 @@ impl SettingsSheet {
                 inset: false,
             }])
             .occlude()
-            .slot(Slot::Ui, t)
+            .slot(TextRole::Ui, t)
             .child(item("plugins-new", "New plugin…").on_click(cx.listener(
                 |settings, _, _, cx| {
                     settings.plugins.menu = false;
@@ -1224,7 +1224,7 @@ impl SettingsSheet {
                     .id(("plugin-state", at))
                     .test_support()
                     .aria_label(why.clone())
-                    .slot(Slot::Meta, t)
+                    .slot(TextRole::Meta, t)
                     .text_color(t.text)
                     .child(why)
                     .into_any_element(),
@@ -1303,7 +1303,7 @@ impl SettingsSheet {
                 .gap(px(space::S))
                 .child(
                     div()
-                        .slot(Slot::Meta, t)
+                        .slot(TextRole::Meta, t)
                         .text_color(t.text)
                         .child(server.name.clone()),
                 )
@@ -1316,7 +1316,7 @@ impl SettingsSheet {
                 .py(px(6.))
                 .rounded(px(6.))
                 .bg(t.sunk)
-                .code(Slot::Meta, t, mono.clone())
+                .code(TextRole::Meta, t, mono.clone())
                 .text_color(t.muted)
                 .child(server.starts.clone());
             let outside = server
@@ -1386,7 +1386,7 @@ impl SettingsSheet {
                 .id(("plugin-folder", at))
                 .test_support()
                 .aria_label(entry.folder.clone())
-                .code(Slot::Meta, t, mono)
+                .code(TextRole::Meta, t, mono)
                 .text_color(t.muted)
                 .child(entry.folder.clone())
                 .into_any_element(),
@@ -1461,7 +1461,7 @@ fn section_title(heading: &str, aside: Option<String>, t: &Tokens) -> AnyElement
         .children(aside.map(|aside| {
             div()
                 .min_w_0()
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, t)
                 .text_color(t.hint)
                 .truncate()
                 .child(aside)
@@ -1483,7 +1483,7 @@ fn tint_index(name: &str, of: usize) -> usize {
 /// What a label is lowered by beside a value that starts with a control (a
 /// box, a button), so the label's words sit level with the control's.
 fn control_lead(size: TextSize) -> f32 {
-    (space::control(size) - Slot::Meta.line_at(size)) / 2.
+    (space::control(size) - TextRole::Meta.line_at(size)) / 2.
 }
 
 /// One line of a plugin's opened row: its label in `hint` in a column of its
@@ -1499,7 +1499,7 @@ fn line(label: &str, lead: f32, value: AnyElement, t: &Tokens) -> AnyElement {
                 .w(px(LABEL))
                 .flex_none()
                 .pt(px(lead))
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, t)
                 .text_color(t.hint)
                 .child(label.to_string()),
         )
@@ -1568,7 +1568,7 @@ fn tile(name: &str, t: &Tokens) -> AnyElement {
         .rounded(px(8.))
         .bg(t.wash(tint))
         .text_color(tint)
-        .slot(Slot::Meta, t)
+        .slot(TextRole::Meta, t)
         .strong()
         .child(initials(name))
         .into_any_element()
@@ -1587,7 +1587,7 @@ fn pill_element(id: (&'static str, usize), text: &str, tone: PillTone, t: &Token
         .test_support()
         .aria_label(text.to_string())
         .flex_none()
-        .slot(Slot::Meta, t)
+        .slot(TextRole::Meta, t)
         .px(px(8.))
         .rounded(px(10.))
         .bg(fill)
@@ -1626,7 +1626,7 @@ fn titles(
         .when(!description.is_empty(), |titles| {
             titles.child(
                 div()
-                    .slot(Slot::Meta, t)
+                    .slot(TextRole::Meta, t)
                     .text_color(t.muted)
                     .truncate()
                     .child(description.to_string()),

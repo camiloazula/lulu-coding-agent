@@ -5,7 +5,7 @@
 use gpui::TestAppContext;
 
 use super::{env_in, window_of, window_with, Opened};
-use crate::directory::{GroupBy, View};
+use crate::directory::{GroupBy, SidebarList};
 use crate::views::Tab;
 use crate::window_state::WindowState;
 
@@ -93,7 +93,7 @@ fn the_window_keeps_what_keep_now_writes(cx: &mut TestAppContext) {
     let kept = opened.update(cx, |shell, window, cx| {
         shell.set_collapsed(0, true, cx);
         shell.set_pinned_collapsed(true, cx);
-        shell.show_view(View::Time, window, cx);
+        shell.show_view(SidebarList::Time, window, cx);
         shell.set_sidebar_drag_width(300., 1_000., cx);
         shell.dock.toggle();
         shell.keep_now(cx);

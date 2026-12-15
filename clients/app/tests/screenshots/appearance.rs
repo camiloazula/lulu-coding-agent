@@ -14,7 +14,7 @@ use gpui_kit::{ClipboardItem, Entity, HeadlessAppContext, WindowHandle};
 use lulu_app::sections::Section;
 use lulu_app::settings::Saver;
 use lulu_app::theme::{
-    self, derive, presets, space, Font, Hex, Look, Refusal, Slot, TextSize, Tokens,
+    self, derive, presets, space, Font, Hex, Look, Refusal, TextRole, TextSize, Tokens,
 };
 use lulu_app::views::settings::kit::Tone;
 use lulu_app::views::settings::{SettingsSheet, Show};

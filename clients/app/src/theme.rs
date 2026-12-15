@@ -566,7 +566,7 @@ pub fn sans(cx: &App) -> SharedString {
 /// text size `t` holds, regular weight: what a box is held to so that what
 /// it holds never breaks inside a word.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn text_width(text: &str, slot: Slot, t: &Tokens, window: &Window, cx: &App) -> f32 {
+pub fn text_width(text: &str, slot: TextRole, t: &Tokens, window: &Window, cx: &App) -> f32 {
     text_width_in(text, slot, false, t, window, cx)
 }
 
@@ -575,7 +575,7 @@ pub fn text_width(text: &str, slot: Slot, t: &Tokens, window: &Window, cx: &App)
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn text_width_in(
     text: &str,
-    slot: Slot,
+    slot: TextRole,
     strong: bool,
     t: &Tokens,
     window: &Window,
@@ -633,7 +633,7 @@ pub fn highlight_theme(cx: &App) -> Arc<HighlightTheme> {
 /// size with its line. A view asks for a slot ([`Type`]) and never writes a
 /// size; a test below fails on one written anywhere else.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Slot {
+pub enum TextRole {
     /// 18 / 24: an answer's h1, a sheet's title, About's name.
     Title,
     /// 16 / 22: an answer's h2, a settings section's title.
@@ -735,7 +735,7 @@ impl TextSize {
     /// end.
     #[must_use]
     pub const fn rem(self) -> f32 {
-        let ui = Slot::Ui.size_at(self);
+        let ui = TextRole::Ui.size_at(self);
         if ui < 13. {
             13.
         } else {
@@ -753,26 +753,26 @@ impl Default for TextSize {
 /// The smallest size any text is set at, in pixels.
 const FLOOR: i32 = 12;
 
-impl Slot {
+impl TextRole {
     /// Every slot, largest first.
-    pub const ALL: [Slot; 6] = [
-        Slot::Title,
-        Slot::Heading,
-        Slot::Filter,
-        Slot::Body,
-        Slot::Ui,
-        Slot::Meta,
+    pub const ALL: [TextRole; 6] = [
+        TextRole::Title,
+        TextRole::Heading,
+        TextRole::Filter,
+        TextRole::Body,
+        TextRole::Ui,
+        TextRole::Meta,
     ];
 
     /// The slot's size and line at the default text size.
     const fn base(self) -> (i32, i32) {
         match self {
-            Slot::Title => (18, 24),
-            Slot::Heading => (16, 22),
-            Slot::Filter => (15, 20),
-            Slot::Body => (14, 22),
-            Slot::Ui => (13, 20),
-            Slot::Meta => (12, 16),
+            TextRole::Title => (18, 24),
+            TextRole::Heading => (16, 22),
+            TextRole::Filter => (15, 20),
+            TextRole::Body => (14, 22),
+            TextRole::Ui => (13, 20),
+            TextRole::Meta => (12, 16),
         }
     }
 
@@ -822,7 +822,7 @@ pub const STRONG: FontWeight = FontWeight::MEDIUM;
 pub trait Type: Styled + Sized {
     /// Inter at `slot`'s size and line at the text size in force (`t.size`).
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn slot(self, slot: Slot, t: &Tokens) -> Self {
+    fn slot(self, slot: TextRole, t: &Tokens) -> Self {
         self.text_size(px(slot.size_at(t.size)))
             .line_height(px(slot.line_at(t.size)))
     }
@@ -831,7 +831,7 @@ pub trait Type: Styled + Sized {
     /// at the text size in force: a path, a command, a diff, a hash, a model
     /// id.
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn code(self, slot: Slot, t: &Tokens, mono: impl Into<SharedString>) -> Self {
+    fn code(self, slot: TextRole, t: &Tokens, mono: impl Into<SharedString>) -> Self {
         self.font_family(mono)
             .text_size(px(slot.code_size_at(t.size)))
             .line_height(px(slot.line_at(t.size)))
@@ -840,15 +840,15 @@ pub trait Type: Styled + Sized {
     /// Inter named (`sans`, from [`sans`]) at `slot`, inside a code island
     /// that would otherwise hand its face down: a code block's language label.
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn sans(self, slot: Slot, t: &Tokens, sans: impl Into<SharedString>) -> Self {
+    fn sans(self, slot: TextRole, t: &Tokens, sans: impl Into<SharedString>) -> Self {
         self.font_family(sans).slot(slot, t)
     }
 
     /// The text of a drawing that stays one size at every text size: a
     /// preset's `Aa` chip, `Meta` at the default.
     fn swatch(self) -> Self {
-        self.text_size(px(Slot::Meta.size_at(TextSize::DEFAULT)))
-            .line_height(px(Slot::Meta.line_at(TextSize::DEFAULT)))
+        self.text_size(px(TextRole::Meta.size_at(TextSize::DEFAULT)))
+            .line_height(px(TextRole::Meta.line_at(TextSize::DEFAULT)))
     }
 
     /// The weight that sets a word apart ([`STRONG`]).
@@ -924,9 +924,9 @@ const BLOCK_GAP: f32 = 10.;
 /// space around it, at `size`.
 fn heading_size(level: u8, size: TextSize) -> Pixels {
     px(match level {
-        1 => Slot::Title.size_at(size),
-        2 => Slot::Heading.size_at(size),
-        _ => Slot::Body.size_at(size),
+        1 => TextRole::Title.size_at(size),
+        2 => TextRole::Heading.size_at(size),
+        _ => TextRole::Body.size_at(size),
     })
 }
 
@@ -943,7 +943,7 @@ pub fn text_view_style(cx: &App) -> TextViewStyle {
         .border_1()
         .border_color(t.line)
         .rounded(px(8.))
-        .code(Slot::Body, t, mono(cx));
+        .code(TextRole::Body, t, mono(cx));
     let table = StyleRefinement::default()
         .border_1()
         .border_color(t.line)
@@ -999,7 +999,7 @@ fn theme_config(name: &str, t: &Tokens, font: &str, mono: &str) -> serde_json::V
         "font.size": t.size.rem(),
         "font.family": font,
         "mono_font.family": mono,
-        "mono_font.size": Slot::Ui.code_size_at(t.size),
+        "mono_font.size": TextRole::Ui.code_size_at(t.size),
         "radius": 6,
         "radius.lg": 10,
         "shadow": false,

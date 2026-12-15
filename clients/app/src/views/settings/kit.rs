@@ -22,7 +22,7 @@ use gpui_kit::{
 };
 
 use crate::icons::Chrome;
-use crate::theme::{space, Colour, Slot, Tokens, Type as _};
+use crate::theme::{space, Colour, TextRole, Tokens, Type as _};
 
 /// What a page draws that the search can take you to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -218,7 +218,7 @@ impl Tone {
 /// The page's title: the section or the provider being edited.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn title(text: impl Into<SharedString>, t: &Tokens) -> impl IntoElement {
-    div().slot(Slot::Heading, t).strong().child(text.into())
+    div().slot(TextRole::Heading, t).strong().child(text.into())
 }
 
 /// A group's heading inside a page: `Meta`, medium, in `hint`.
@@ -227,7 +227,7 @@ pub fn heading(text: &str, t: &Tokens) -> impl IntoElement {
     let id = heading_id(text);
     reach(div().id(id.clone()), &id, Part::Heading, text, t)
         .pt(px(6.))
-        .slot(Slot::Meta, t)
+        .slot(TextRole::Meta, t)
         .strong()
         .text_color(t.hint)
         .child(text.to_string())
@@ -240,7 +240,7 @@ pub fn heading(text: &str, t: &Tokens) -> impl IntoElement {
 pub fn heading_plain(text: &str, t: &Tokens) -> AnyElement {
     div()
         .pt(px(6.))
-        .slot(Slot::Meta, t)
+        .slot(TextRole::Meta, t)
         .strong()
         .text_color(t.hint)
         .child(text.to_string())
@@ -258,7 +258,7 @@ pub fn note(
     div()
         .id(id)
         .test_support()
-        .slot(Slot::Meta, t)
+        .slot(TextRole::Meta, t)
         .text_color(tone.colour(t))
         .child(text.into())
         .into_any_element()
@@ -288,7 +288,7 @@ pub fn field(
                 .id((id.clone(), "note"))
                 .test_support()
                 .aria_label(words.clone())
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, t)
                 .text_color(tone.colour(t))
                 .child(words)
         }))
@@ -321,7 +321,7 @@ pub fn row(
                 .child(div().text_color(t.text).strong().child(label.to_string()))
                 .children(description.map(|words| {
                     div()
-                        .slot(Slot::Meta, t)
+                        .slot(TextRole::Meta, t)
                         .text_color(t.muted)
                         .child(words.to_string())
                 })),
@@ -444,7 +444,7 @@ pub fn problem_pill(
         .items_center()
         .gap(px(6.))
         .px(px(10.))
-        .h(px(Slot::Ui.line_at(t.size) + 6.))
+        .h(px(TextRole::Ui.line_at(t.size) + 6.))
         .rounded_full()
         .border_1()
         .border_color(colour)
@@ -493,7 +493,7 @@ pub fn problem_details(
         .border_1()
         .border_color(t.line)
         .bg(t.sunk)
-        .code(Slot::Meta, t, mono)
+        .code(TextRole::Meta, t, mono)
         .text_color(t.err)
         .child(words.to_string())
         .into_any_element()
@@ -570,7 +570,7 @@ pub fn switch_disabled(id: impl Into<ElementId>, on: bool, label: &str, t: &Toke
 pub fn locked_word(t: &Tokens) -> AnyElement {
     div()
         .italic()
-        .slot(Slot::Meta, t)
+        .slot(TextRole::Meta, t)
         .text_color(t.hint)
         .child("locked")
         .into_any_element()
@@ -786,7 +786,7 @@ pub fn hex_field(
                         .appearance(false)
                         .bordered(false)
                         .p_0()
-                        .slot(Slot::Ui, t),
+                        .slot(TextRole::Ui, t),
                 ),
         );
     // The pill's own bounds, border included: the wrapper has no border of

@@ -9,7 +9,7 @@
 use agent::commands::Builtin;
 use gpui_kit::{Menu, MenuItem};
 
-use crate::directory::View;
+use crate::directory::SidebarList;
 use crate::history::Way;
 use crate::keymap::{Act, Do, TextStep};
 use crate::APP_NAME;
@@ -119,9 +119,9 @@ pub fn model() -> Vec<MenuModel> {
                 item(Act::TextSize(TextStep::Smaller)),
                 item(Act::TextSize(TextStep::Reset)),
                 Entry::Separator,
-                item(Act::View(View::Workspaces)),
-                item(Act::View(View::Time)),
-                item(Act::View(View::Archived)),
+                item(Act::View(SidebarList::Workspaces)),
+                item(Act::View(SidebarList::Time)),
+                item(Act::View(SidebarList::Archived)),
                 Entry::Separator,
                 item(Act::CycleMode),
             ],
@@ -249,8 +249,8 @@ mod tests {
         assert!(view.contains(&"By project".to_string()));
         assert!(view.contains(&"By time".to_string()));
         assert!(view.contains(&"Archived".to_string()));
-        assert!(acts().contains(&Act::View(View::Archived)));
-        assert!(acts().contains(&Act::View(View::Time)));
+        assert!(acts().contains(&Act::View(SidebarList::Archived)));
+        assert!(acts().contains(&Act::View(SidebarList::Time)));
         assert!(items("File").contains(&"Next recent session".to_string()));
         assert!(items("File").contains(&"Previous recent session".to_string()));
         assert!(items("File").contains(&"Back".to_string()));

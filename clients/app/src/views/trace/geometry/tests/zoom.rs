@@ -83,7 +83,7 @@ fn only_what_meets_the_view_is_shown() {
     let trace = of((1..=10).map(|n| column(n, 6)).collect());
     let m = m();
     let plane = lay_out(&trace, &m);
-    let view = View { w: 800., h: 600. };
+    let view = Viewport { w: 800., h: 600. };
     let third = plane.frames[3].rect;
     let pan = Pan {
         x: 0.,
@@ -140,7 +140,7 @@ fn the_frame_at_a_place_is_the_nearest() {
 fn a_step_of_zoom_keeps_the_turn_at_the_middle() {
     let trace = of((1..=6).map(|n| column(n, 5)).collect());
     let size = TextSize::DEFAULT;
-    let view = View { w: 1_000., h: 700. };
+    let view = Viewport { w: 1_000., h: 700. };
     let near = lay_out(&trace, &Metrics::at(Zoom::Near, size));
     let third = near.frames[2].rect;
     // The view's middle 40 % of the way down the third turn.
@@ -172,7 +172,7 @@ fn a_step_of_zoom_keeps_the_turn_at_the_middle() {
 /// stays where it is.
 #[test]
 fn a_rect_is_kept_in_view_each_way() {
-    let view = View { w: 800., h: 600. };
+    let view = Viewport { w: 800., h: 600. };
     let rect = Rect {
         x: -50.,
         y: 1_000.,
@@ -194,7 +194,7 @@ fn a_rect_is_kept_in_view_each_way() {
 fn fit_takes_near_when_the_turn_fits_else_mid() {
     let size = TextSize::DEFAULT;
     let near_m = Metrics::at(Zoom::Near, size);
-    let view = View { w: 1_200., h: 800. };
+    let view = Viewport { w: 1_200., h: 800. };
     let room = fit_room(view, &near_m);
     assert!(room.w <= view.w - 2. * near_m.rail_w && room.h < view.h);
     let short = lay_out_turn(0, &column(1, 3), &near_m).frame;
@@ -223,7 +223,7 @@ fn fit_takes_near_when_the_turn_fits_else_mid() {
 fn following_now_brings_the_newest_into_view() {
     let m = m();
     let plane = lay_out(&of(vec![column(1, 12)]), &m);
-    let view = View { w: 800., h: 600. };
+    let view = Viewport { w: 800., h: 600. };
     let foot = plane.foot().unwrap();
     let at_top = Pan { x: 40., y: 0. };
     assert!(!newest_in_view(at_top, &plane, view));

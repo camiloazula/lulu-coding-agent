@@ -16,7 +16,7 @@ use tokio::sync::mpsc::error::TrySendError;
 use super::composer::Which;
 use super::settings;
 use super::SessionView;
-use crate::popover::Sheet;
+use crate::popover::PopoverSheet;
 use crate::popovers;
 
 /// What the agent did with a `/clear`.
@@ -76,7 +76,7 @@ impl SessionView {
         self.fill_status(popovers::status(report), cx);
     }
 
-    fn fill_status(&mut self, sheet: Sheet, cx: &mut Context<Self>) {
+    fn fill_status(&mut self, sheet: PopoverSheet, cx: &mut Context<Self>) {
         if let Some(open) = self
             .composer
             .open

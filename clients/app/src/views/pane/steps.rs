@@ -33,7 +33,7 @@ use super::{row as row_height, Drawn, Pane, StepKey};
 use crate::conversation::target_words;
 use crate::icons::Kind;
 use crate::icons::{self, Glyph};
-use crate::theme::{highlight_theme, mono, space, Slot, TextSize, Tokens, Type, STRONG};
+use crate::theme::{highlight_theme, mono, space, TextRole, TextSize, Tokens, Type, STRONG};
 use crate::views::transcript::{render_diff, DiffBlock, DiffRow, Marks};
 use crate::views::SessionView;
 
@@ -282,7 +282,7 @@ pub(super) fn content(pane: &mut Pane, t: &Tokens, cx: &mut Context<SessionView>
                         .size_full()
                         .overflow_y_scroll()
                         .track_scroll(&pane.scroll)
-                        .code(Slot::Ui, t, mono)
+                        .code(TextRole::Ui, t, mono)
                         .pl(px(12.))
                         .pr(px(12. + COPY_ROOM))
                         .py(px(10.))
@@ -537,7 +537,7 @@ fn job_links(
             .child(
                 div()
                     .px(px(space::S))
-                    .slot(Slot::Meta, t)
+                    .slot(TextRole::Meta, t)
                     .strong()
                     .text_color(t.muted)
                     .child(title),
@@ -551,7 +551,7 @@ fn job_links(
                 section.child(
                     div()
                         .px(px(space::S))
-                        .slot(Slot::Meta, t)
+                        .slot(TextRole::Meta, t)
                         .text_color(t.hint)
                         .child(format!("+{more} more")),
                 )
@@ -706,7 +706,7 @@ fn head(
         .py(px(12.))
         .border_b_1()
         .border_color(t.line)
-        .slot(Slot::Ui, t)
+        .slot(TextRole::Ui, t)
         .child(div().w(px(14.)).flex_none().child(icon))
         .child(div().flex_none().strong().text_color(t.text).child(verb))
         .child(
@@ -723,7 +723,7 @@ fn head(
                 .id("pane-counter")
                 .test_support()
                 .flex_none()
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, t)
                 .text_color(t.hint)
                 .child(SharedString::from(place.to_string())),
         )

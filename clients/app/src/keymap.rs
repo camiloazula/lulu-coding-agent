@@ -14,7 +14,7 @@
 use agent::commands::Builtin;
 use gpui_kit::{App, KeyBinding};
 
-use crate::directory::View;
+use crate::directory::SidebarList;
 use crate::history::Way;
 use crate::theme::TextSize;
 
@@ -74,7 +74,7 @@ pub enum Act {
     UnpinSession,
     /// The sidebar's column lists this view (the View menu, the palette, the
     /// button at the search).
-    View(View),
+    View(SidebarList),
     /// The next session along the ones last in front: the previous one, then
     /// further back while `ctrl` is held (`⌃⇥`).
     RecentNext,

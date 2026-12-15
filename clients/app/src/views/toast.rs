@@ -15,7 +15,7 @@ use super::shell::Shell;
 use super::transcript::pill;
 use crate::icons::Glyph;
 use crate::notify::{Action, Kind, Notice};
-use crate::theme::{tokens, Slot, Tokens, Type as _};
+use crate::theme::{tokens, TextRole, Tokens, Type as _};
 
 /// The card's width.
 const WIDTH: f32 = 380.;
@@ -95,7 +95,7 @@ fn card(notice: Notice, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement
             h_flex()
                 .gap(px(8.))
                 .items_center()
-                .slot(Slot::Ui, t)
+                .slot(TextRole::Ui, t)
                 .strong()
                 .text_color(paint)
                 .child(glyph.icon(t))
@@ -108,7 +108,7 @@ fn card(notice: Notice, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoElement
         )
         .child(
             div()
-                .slot(Slot::Ui, t)
+                .slot(TextRole::Ui, t)
                 .text_color(t.muted)
                 .child(SharedString::from(notice.body)),
         )

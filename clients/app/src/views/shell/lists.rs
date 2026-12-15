@@ -17,7 +17,7 @@ use gpui_kit::Context;
 
 use super::{global_of, pinning, Env, Shell};
 use crate::clock::{Clock, Zone};
-use crate::directory::{self, Group, GroupBy, View};
+use crate::directory::{self, GroupBy, SidebarList, WorkspaceGroup};
 use crate::sessions::{self, SessionRow, Tree};
 use crate::window_state::WindowState;
 
@@ -27,15 +27,15 @@ const BRANCH_EVERY: Duration = Duration::from_secs(5);
 /// What the window lists in the sidebar, and how.
 pub struct SessionLists {
     /// The workspaces in the sidebar, in order, with what was read of each.
-    pub(super) groups: Vec<Group>,
+    pub(super) groups: Vec<WorkspaceGroup>,
     /// Sessions on their way between the lists (being archived or restored):
     /// a list read meanwhile leaves them out, so a row does not come back for
     /// the moment between the read and the change.
     moving: HashSet<String>,
     /// Which reads of the lists are current (see [`directory::Fence`]).
     fence: directory::Fence,
-    /// Which list the column shows (see [`directory::View`]).
-    view: View,
+    /// Which list the column shows (see [`directory::SidebarList`]).
+    view: SidebarList,
     /// How the column groups the sessions, kept between launches: what the
     /// column goes back to from the Archived view.
     group_by: GroupBy,
@@ -47,12 +47,12 @@ pub struct SessionLists {
 
 impl SessionLists {
     /// The lists over `groups`, grouped and collapsed as `kept` says.
-    pub(super) fn new(groups: Vec<Group>, kept: &WindowState) -> Self {
+    pub(super) fn new(groups: Vec<WorkspaceGroup>, kept: &WindowState) -> Self {
         Self {
             groups,
             moving: HashSet::new(),
             fence: directory::Fence::default(),
-            view: View::of(kept.group_by),
+            view: SidebarList::of(kept.group_by),
             group_by: kept.group_by,
             unfolded_days: HashSet::new(),
             pinned_collapsed: kept.pinned_collapsed,
@@ -68,7 +68,7 @@ impl SessionLists {
             .filter(|path| path.is_dir())
             .cloned()
             .map(|path| {
-                let mut group = Group::new(path, global);
+                let mut group = WorkspaceGroup::new(path, global);
                 // As `workspaces` is kept, so is which of them were collapsed.
                 group.collapsed = kept.collapsed.contains(&group.path);
                 group
@@ -79,13 +79,13 @@ impl SessionLists {
 
     /// The workspaces in the sidebar.
     #[must_use]
-    pub fn groups(&self) -> &[Group] {
+    pub fn groups(&self) -> &[WorkspaceGroup] {
         &self.groups
     }
 
     /// Which list the column shows.
     #[must_use]
-    pub const fn view(&self) -> View {
+    pub const fn view(&self) -> SidebarList {
         self.view
     }
 
@@ -97,17 +97,17 @@ impl SessionLists {
     /// The Archived view is the one drawn: it is the chosen view, and the
     /// sidebar draws it.
     pub(in crate::views) fn archived_shown(&self) -> bool {
-        self.view == View::Archived
+        self.view == SidebarList::Archived
     }
 
     /// The By time view is the one drawn.
     pub(in crate::views) fn time_shown(&self) -> bool {
-        self.view == View::Time
+        self.view == SidebarList::Time
     }
 
     /// The column shows `view`; a way of grouping is kept as the one the
     /// Archived view goes back to.
-    pub(super) fn set_view(&mut self, view: View) {
+    pub(super) fn set_view(&mut self, view: SidebarList) {
         self.view = view;
         if let Some(by) = view.group_by() {
             self.group_by = by;
@@ -117,7 +117,7 @@ impl SessionLists {
     /// The column lists the sessions as it was grouped, leaving the Archived
     /// view.
     pub(super) fn back_from_archived(&mut self) {
-        self.view = View::of(self.group_by);
+        self.view = SidebarList::of(self.group_by);
     }
 
     /// The By time view's day groups whose fold is open.
@@ -130,13 +130,14 @@ impl SessionLists {
     pub(super) fn group_index(&mut self, path: &Path, env: Option<&Env>) -> usize {
         directory::position(&self.groups, path).unwrap_or_else(|| {
             let global = global_of(env);
-            self.groups.push(Group::new(path.to_path_buf(), &global));
+            self.groups
+                .push(WorkspaceGroup::new(path.to_path_buf(), &global));
             self.groups.len() - 1
         })
     }
 
     /// The group for `path`, added if it is new ([`Self::group_index`]).
-    pub(super) fn group_at(&mut self, path: &Path, env: Option<&Env>) -> &mut Group {
+    pub(super) fn group_at(&mut self, path: &Path, env: Option<&Env>) -> &mut WorkspaceGroup {
         let at = self.group_index(path, env);
         &mut self.groups[at]
     }
@@ -682,7 +683,7 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::SessionLists;
-    use crate::directory::View;
+    use crate::directory::SidebarList;
     use crate::sessions::Age;
     use crate::window_state::WindowState;
 
@@ -713,12 +714,12 @@ mod tests {
         assert_eq!(lists.groups()[1].path, folders[0].path());
         assert!(lists.move_group(1, 1).is_none() && lists.move_group(0, 2).is_none());
 
-        lists.set_view(View::Time);
+        lists.set_view(SidebarList::Time);
         assert!(lists.time_shown());
-        lists.set_view(View::Archived);
+        lists.set_view(SidebarList::Archived);
         assert!(lists.archived_shown());
         lists.back_from_archived();
-        assert_eq!(lists.view(), View::Time, "the grouping it came from");
+        assert_eq!(lists.view(), SidebarList::Time, "the grouping it came from");
         assert_eq!(
             lists.new_session_folder(None),
             Some(lists.groups()[0].path.clone())

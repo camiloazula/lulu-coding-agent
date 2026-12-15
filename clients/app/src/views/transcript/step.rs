@@ -24,7 +24,7 @@ use super::diff::{self, EditFacts};
 use super::Paint;
 use crate::conversation::target_words;
 use crate::icons::{self, Chrome, Glyph};
-use crate::theme::{Slot, Type as _};
+use crate::theme::{TextRole, Type as _};
 use crate::views::pane::StepKey;
 
 /// The icon of a step in `status`, painted in its token (§5).
@@ -163,7 +163,7 @@ fn target(p: &Paint, ix: usize, block: &Block) -> AnyElement {
             .child(
                 div()
                     .truncate()
-                    .code(Slot::Ui, &p.t, p.mono.clone())
+                    .code(TextRole::Ui, &p.t, p.mono.clone())
                     .child(job.to_string()),
             )
             .into_any_element();
@@ -175,7 +175,7 @@ fn target(p: &Paint, ix: usize, block: &Block) -> AnyElement {
                 .id(("link", ix))
                 .test_support()
                 .cursor_pointer()
-                .code(Slot::Ui, &p.t, p.mono.clone())
+                .code(TextRole::Ui, &p.t, p.mono.clone())
                 .truncate()
                 .underline()
                 .text_decoration_color(t.hint)
@@ -191,7 +191,7 @@ fn target(p: &Paint, ix: usize, block: &Block) -> AnyElement {
             .truncate()
             .when(
                 command || matches!(target, LabelTarget::Path(_)),
-                |target| target.code(Slot::Ui, &p.t, p.mono.clone()),
+                |target| target.code(TextRole::Ui, &p.t, p.mono.clone()),
             )
             .child(words)
             .into_any_element(),
@@ -218,7 +218,7 @@ fn background_tag(p: &Paint, ix: usize) -> AnyElement {
         .rounded(px(4.))
         .border_1()
         .border_color(t.line)
-        .slot(Slot::Meta, &t)
+        .slot(TextRole::Meta, &t)
         .text_color(t.hint)
         .aria_label(present::BACKGROUND)
         .child(present::BACKGROUND)
@@ -381,7 +381,7 @@ pub(super) fn step_row(
         .mx(px(-8.))
         .px(px(8.))
         .rounded(px(4.))
-        .slot(Slot::Ui, &p.t)
+        .slot(TextRole::Ui, &p.t)
         .when(nested, |row| row.ml(px(18.)))
         .hover(move |row| row.bg(t.raised))
         .when(in_pane, |row| row.bg(t.raised))
@@ -419,14 +419,19 @@ pub(super) fn step_row(
                     ))
                 }),
         )
-        .child(div().flex_none().slot(Slot::Meta, &p.t).child(if waits {
+        .child(
             div()
-                .text_color(t.warn)
-                .child(present::WAITING_ON_YOU)
-                .into_any_element()
-        } else {
-            meta(p, block, edit.as_deref())
-        }))
+                .flex_none()
+                .slot(TextRole::Meta, &p.t)
+                .child(if waits {
+                    div()
+                        .text_color(t.warn)
+                        .child(present::WAITING_ON_YOU)
+                        .into_any_element()
+                } else {
+                    meta(p, block, edit.as_deref())
+                }),
+        )
         .when_some(toggle, |row, toggle| {
             row.child(
                 div()
@@ -509,7 +514,7 @@ pub(super) fn fold_row(
         .mx(px(-8.))
         .px(px(8.))
         .rounded(px(4.))
-        .slot(Slot::Ui, &p.t)
+        .slot(TextRole::Ui, &p.t)
         .hover(move |row| row.bg(t.raised))
         .on_click(p.act(move |state| state.toggle_fold(turn, at)))
         .child(
@@ -588,7 +593,7 @@ pub(super) fn thought_row(
                 .mx(px(-8.))
                 .px(px(8.))
                 .rounded(px(4.))
-                .slot(Slot::Ui, &p.t)
+                .slot(TextRole::Ui, &p.t)
                 .text_color(t.hint)
                 .hover(move |row| row.bg(t.raised))
                 .when(in_pane, |row| row.bg(t.raised))
@@ -617,7 +622,7 @@ pub(super) fn thought_row(
                     .pl(px(14.))
                     .border_l_2()
                     .border_color(t.line)
-                    .slot(Slot::Ui, &p.t)
+                    .slot(TextRole::Ui, &p.t)
                     .text_color(t.hint)
                     .children(shown.iter().map(|line| div().child((*line).to_string()))),
             )

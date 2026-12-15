@@ -219,7 +219,7 @@ Magenta is the accent because it is the one Flexoki hue no role uses: with
 cyan, a keyword and a string would be one colour in fenced code.
 
 - **Type**: one face for the window and one for code, in a scale of six
-  slots (`theme::Slot`), each a size with its line; a view asks for a slot
+  slots (`theme::TextRole`), each a size with its line; a view asks for a slot
   (`theme::Type`) and never writes a size, a line, a face or a weight (a
   test fails on one outside `theme.rs` and `theme/`). Inter (Coco's face; embedded, as
   Coco embeds it) is the window's face unless `app.appearance.font` names
@@ -235,7 +235,7 @@ cyan, a keyword and a string would be one colour in fenced code.
   size (Text size, below).
   Geist Mono is code and nothing else: a path, a command, a diff, a fenced
   or inline span, a hash, a model id, a key in a keycap, drawn one pixel
-  under the text it sits in and never under 12 (`Slot::code_size_at`); that the
+  under the text it sits in and never under 12 (`TextRole::code_size_at`); that the
   TUI drew a thing in cells is no reason for it. Nothing is under 12 px.
   Two weights, regular and medium (`theme::STRONG`; the embedded faces come
   in no other, so a heavier one would draw as medium anyway): medium for
@@ -257,10 +257,10 @@ cyan, a keyword and a string would be one colour in fenced code.
   `Tokens.size` while the window runs. The window is not zoomed. The text and
   the boxes that hold one line of it follow the size; icons, insets, gaps,
   widths and radii do not. A slot is its default size moved by the step from
-  14, never under 12 (`Slot::size_at`). Its line is 2 px longer for each pixel
-  the text grew and 2 px shorter for each it shrank (`Slot::line_at`), so a
+  14, never under 12 (`TextRole::size_at`). Its line is 2 px longer for each pixel
+  the text grew and 2 px shorter for each it shrank (`TextRole::line_at`), so a
   slot held at the floor keeps its line. Code is one pixel under the text it
-  sits in and never under 12 (`Slot::code_size_at`). The rem, which sizes the
+  sits in and never under 12 (`TextRole::code_size_at`). The rem, which sizes the
   library's inputs and selects, is `Ui`'s size and never under 13
   (`TextSize::rem`). A row (`space::row`) is 32 px up to the default and 2 px
   more for each pixel above it; a control (`space::control`) is 28 px on the

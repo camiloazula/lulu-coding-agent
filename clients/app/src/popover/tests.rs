@@ -2,8 +2,8 @@
 
 use super::*;
 
-fn sheet() -> Sheet {
-    Sheet::new(
+fn sheet() -> PopoverSheet {
+    PopoverSheet::new(
         "Model",
         Scope::Saved,
         Filtering::Words,
@@ -22,8 +22,8 @@ fn sheet() -> Sheet {
 }
 
 /// The same rows on a sheet with no filter.
-fn plain() -> Sheet {
-    Sheet::new(
+fn plain() -> PopoverSheet {
+    PopoverSheet::new(
         "Mode",
         Scope::Saved,
         Filtering::Off,
@@ -34,7 +34,7 @@ fn plain() -> Sheet {
 #[test]
 fn the_focus_starts_on_the_row_in_use() {
     assert_eq!(sheet().focused().unwrap().id, "b");
-    let none = Sheet::new(
+    let none = PopoverSheet::new(
         "X",
         Scope::Saved,
         Filtering::Off,
@@ -143,7 +143,7 @@ fn a_letter_jumps_to_the_next_row_it_starts_wrapping_and_skipping_locked() {
 
 #[test]
 fn a_letter_on_a_sheet_with_nothing_to_choose_moves_nothing() {
-    let mut locked = Sheet::new(
+    let mut locked = PopoverSheet::new(
         "Effort",
         Scope::Saved,
         Filtering::Off,
@@ -160,7 +160,7 @@ fn a_letter_on_a_sheet_with_nothing_to_choose_moves_nothing() {
     assert_eq!(locked.visible().len(), 2, "and the list is whole");
     assert_eq!(locked.enter(), Answer::None);
 
-    let mut empty = Sheet::new("Status", Scope::ReadOnly, Filtering::Off, Vec::new());
+    let mut empty = PopoverSheet::new("Status", Scope::ReadOnly, Filtering::Off, Vec::new());
     empty.type_char('s');
     empty.backspace();
     assert!(empty.focused().is_none());
@@ -169,7 +169,7 @@ fn a_letter_on_a_sheet_with_nothing_to_choose_moves_nothing() {
 
 #[test]
 fn repeating_a_letter_walks_the_rows_that_share_it() {
-    let mut sheet = Sheet::new(
+    let mut sheet = PopoverSheet::new(
         "Profile",
         Scope::Saved,
         Filtering::Off,
@@ -208,7 +208,7 @@ fn a_refresh_of_the_rows_keeps_the_focus_and_the_filter() {
 
 #[test]
 fn the_detail_line_is_the_focused_rows() {
-    let mut sheet = Sheet::new(
+    let mut sheet = PopoverSheet::new(
         "Mode",
         Scope::Saved,
         Filtering::Off,
@@ -230,7 +230,7 @@ fn the_detail_line_is_the_focused_rows() {
 
 #[test]
 fn a_fact_is_read_and_a_toggle_is_flipped_with_enter() {
-    let mut sheet = Sheet::new(
+    let mut sheet = PopoverSheet::new(
         "Status",
         Scope::ReadOnly,
         Filtering::Off,
@@ -261,7 +261,7 @@ fn a_quiet_sheet_shows_no_focus_until_one_is_picked() {
             Row::choice("c", "Plugins", false),
         ]
     };
-    let quiet = || Sheet::new("Add", Scope::Saved, Filtering::Off, rows()).quiet();
+    let quiet = || PopoverSheet::new("Add", Scope::Saved, Filtering::Off, rows()).quiet();
     let mut sheet = quiet();
     assert!(sheet.shown_focus().is_none());
     assert_eq!(sheet.enter(), Answer::None);
@@ -274,6 +274,6 @@ fn a_quiet_sheet_shows_no_focus_until_one_is_picked() {
     sheet.focus_on("b");
     assert_eq!(sheet.enter(), Answer::Choose { id: "b".into() });
     // A sheet that is not quiet shows its first row at once, as before.
-    let loud = Sheet::new("Add", Scope::Saved, Filtering::Off, rows());
+    let loud = PopoverSheet::new("Add", Scope::Saved, Filtering::Off, rows());
     assert_eq!(loud.shown_focus().map(|row| row.id.as_str()), Some("a"));
 }

@@ -11,7 +11,7 @@ use gpui_kit::{
     TestSupportExt as _,
 };
 
-use crate::pictures::{Picture, Size, Slot};
+use crate::pictures::{CachedPicture, Picture, Size};
 use crate::theme::{self, Tokens, Type as _};
 use crate::views::SessionView;
 
@@ -30,7 +30,7 @@ pub(super) fn tab(
         .clone()
         .update(cx, |pictures, cx| pictures.show(picture, Size::Full, cx));
     let (state, shown): (String, AnyElement) = match slot {
-        Slot::Ready(decoded) => (
+        CachedPicture::Ready(decoded) => (
             format!("{}×{}", decoded.width, decoded.height),
             img(decoded.image)
                 .max_w_full()
@@ -38,14 +38,14 @@ pub(super) fn tab(
                 .object_fit(ObjectFit::ScaleDown)
                 .into_any_element(),
         ),
-        Slot::Decoding => (
+        CachedPicture::Decoding => (
             "decoding".to_string(),
             div()
                 .text_color(t.muted)
                 .child("Decoding…")
                 .into_any_element(),
         ),
-        Slot::Failed(why) => (
+        CachedPicture::Failed(why) => (
             why.clone(),
             div()
                 .text_color(t.err)
@@ -75,7 +75,7 @@ pub(super) fn tab(
                 .py(px(12.))
                 .border_b_1()
                 .border_color(t.line)
-                .slot(theme::Slot::Ui, &t)
+                .slot(theme::TextRole::Ui, &t)
                 .child(div().flex_none().strong().text_color(t.text).child("Image"))
                 .child(
                     div()

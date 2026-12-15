@@ -5,20 +5,20 @@ use super::*;
 /// The grouping is kept in `app-state.json` and read back at the next launch;
 /// the Archived view is a place to look and is not kept.
 pub(crate) fn the_grouping_survives_a_relaunch(mut cx: HeadlessAppContext) {
-    use lulu_app::directory::{GroupBy, View};
+    use lulu_app::directory::{GroupBy, SidebarList};
     let memory = memory();
     let rig = real_rig_at(&mut cx, &memory, 1440.);
     let handle = rig.handle;
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).lists().view()),
-        View::Workspaces
+        SidebarList::Workspaces
     );
     // From the view menu: By time.
     click(&mut cx, handle, "view-menu");
     click(&mut cx, handle, ("menu-item", 1_usize));
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).lists().view()),
-        View::Time
+        SidebarList::Time
     );
     cx.update(|cx| rig.shell.update(cx, Shell::keep_now));
     let state = wait_for_state(&mut cx, handle, &memory.state, |state| {
@@ -65,7 +65,10 @@ pub(crate) fn the_grouping_survives_a_relaunch(mut cx: HeadlessAppContext) {
         .unwrap();
     render(&mut cx, reopened);
     let again = again.unwrap();
-    assert_eq!(cx.update(|cx| again.read(cx).lists().view()), View::Time);
+    assert_eq!(
+        cx.update(|cx| again.read(cx).lists().view()),
+        SidebarList::Time
+    );
     assert!(has(&mut cx, reopened, "search-new"));
     assert!(!has(&mut cx, reopened, ("group", 0_usize)));
     assert_eq!(label_of(&mut cx, reopened, ("age", 0_usize)), "Today");
@@ -88,7 +91,7 @@ pub(crate) fn the_grouping_survives_a_relaunch(mut cx: HeadlessAppContext) {
     click(&mut cx, handle, ("menu-item", 0_usize));
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).lists().view()),
-        View::Workspaces
+        SidebarList::Workspaces
     );
     cx.update(|cx| rig.shell.update(cx, Shell::keep_now));
     let state = wait_for_state(&mut cx, handle, &memory.state, |state| {

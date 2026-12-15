@@ -20,7 +20,7 @@ use gpui_kit::{
 use super::geometry::{self, Metrics, Pan, Rect};
 use super::{Drawn, Target};
 use crate::icons::Kind;
-use crate::theme::{space, Slot, Tokens, Type as _};
+use crate::theme::{space, TextRole, Tokens, Type as _};
 use crate::views::pane::{fact_rows, kind_word};
 use crate::views::SessionView;
 
@@ -56,14 +56,14 @@ pub(in crate::views) fn card_look<E: Styled>(card: E, t: &Tokens) -> E {
 fn estimate(caption: &Caption, m: &Metrics, t: &Tokens) -> f32 {
     let size = t.size;
     let across = (m.caption_w - 2. * space::M).max(1.);
-    let letters = (across / (0.55 * Slot::Ui.size_at(size))).max(1.);
+    let letters = (across / (0.55 * TextRole::Ui.size_at(size))).max(1.);
     let title = caption.title.chars().count().max(1) as f32;
     let lines = (title / letters).ceil().min(TITLE_LINES as f32);
     2. * space::M
         + space::compact(size)
         + 2. * space::S
-        + lines * Slot::Ui.line_at(size)
-        + caption.facts.len() as f32 * (Slot::Meta.line_at(size) + space::XS)
+        + lines * TextRole::Ui.line_at(size)
+        + caption.facts.len() as f32 * (TextRole::Meta.line_at(size) + space::XS)
 }
 
 /// The caption shown on the plane, if one is: placed by the node it is
@@ -74,7 +74,7 @@ pub(super) fn caption(
     ws: &SessionView,
     drawn: &Drawn,
     pan: Pan,
-    view: geometry::View,
+    view: geometry::Viewport,
     m: &Metrics,
     t: &Tokens,
 ) -> Option<AnyElement> {
@@ -141,7 +141,7 @@ pub(super) fn caption(
         .child(kind_word(kind, &said.word, t))
         .child(
             div()
-                .slot(Slot::Ui, t)
+                .slot(TextRole::Ui, t)
                 .text_color(t.text)
                 .line_clamp(TITLE_LINES)
                 .child(SharedString::from(said.title.clone())),

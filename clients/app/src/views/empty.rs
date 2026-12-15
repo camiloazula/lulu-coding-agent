@@ -21,7 +21,7 @@ use crate::icons::{Chrome, Glyph};
 use crate::neurons::At;
 use crate::starters::Starters;
 use crate::theme::brand::Mark;
-use crate::theme::{tokens, Slot, Tokens, Type as _};
+use crate::theme::{tokens, TextRole, Tokens, Type as _};
 
 /// How wide the block's composer gets.
 pub(super) const WIDTH: f32 = 760.;
@@ -263,7 +263,7 @@ pub(super) fn welcome(
                         .children(notices.into_iter().map(|text| {
                             h_flex()
                                 .gap(px(8.))
-                                .slot(Slot::Ui, &t)
+                                .slot(TextRole::Ui, &t)
                                 .text_color(t.muted)
                                 .child(Glyph::Notice.icon(&t))
                                 .child(text)
@@ -337,7 +337,7 @@ fn chip(
         .border_1()
         .border_color(if lit { t.hint } else { t.line })
         .bg(if lit { t.raised } else { t.surface })
-        .slot(Slot::Ui, t)
+        .slot(TextRole::Ui, t)
         .text_color(t.text)
         .cursor_pointer()
         .hover(move |chip| chip.bg(raised))

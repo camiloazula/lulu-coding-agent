@@ -173,8 +173,8 @@ What the app adds is running several at once:
   or a question arrives, from `Clock::stamp`, which a held clock puts after
   every saved time, so a scripted window's ties keep the order the memory
   capability lists them in); `directory::needs_you` mirrors the rows that wait
-  (`State::needs_you`), `directory::listing` folds a project's list after
-  `SHOWN`, six, and `Group::show_all` is the open fold, kept in memory only. `Group::archived`
+  (`SessionActivity::needs_you`), `directory::listing` folds a project's list after
+  `SHOWN`, six, and `WorkspaceGroup::show_all` is the open fold, kept in memory only. `WorkspaceGroup::archived`
   holds the project's archived sessions, read from `agent::sessions::listed`
   while the Archived view is shown. Reads of the lists are not ordered on the
   bridge, so each is stamped when it is issued and a change (an archive, a
@@ -183,7 +183,7 @@ What the app adds is running several at once:
   (`SessionLists::begin_change`, in `views/shell/lists.rs`, which holds the
   groups, the view and the folds) is left out of a list read meanwhile, so no row comes back
   for a frame; `directory::archived` is the
-  Archived view's list by time (`directory::View` says which view the column
+  Archived view's list by time (`directory::SidebarList` says which view the column
   shows, `directory::GroupBy` how the sessions are grouped, the part of it that
   is kept), `directory::by_time` the By time view's day groups
   (`directory::Day`, folded at six each, `SessionLists::toggle_day` opens one;
@@ -322,7 +322,7 @@ What the app adds is running several at once:
   of their own, `needs-session` and the like, so the row in the project keeps
   the plain ones and `⌘1…9` and the row numbers count the projects' rows
   only), then each project's list (`directory::entries` and `listing`: one
-  list by last activity, the newest six unless `Group::show_all`); it has the
+  list by last activity, the newest six unless `WorkspaceGroup::show_all`); it has the
   row's menu, rename and delete (§13) and the panel toggles, names a
   worktree's branch, shows each folder's git state, floats over the window where it does not
   dock (`shell::docks_in`, read from the window's width each time it is

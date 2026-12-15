@@ -20,7 +20,7 @@ use gpui_kit::{
 use super::popover::{overlay, shell, PanelAnchor, MARGIN};
 use super::SessionView;
 use crate::composer::Attached;
-use crate::pictures::{Picture, Size, Slot};
+use crate::pictures::{CachedPicture, Picture, Size};
 use crate::theme::{self, tokens, Type as _};
 
 /// The narrowest panel: the title row's least width. It is wider than a
@@ -101,7 +101,7 @@ pub(super) fn render(
         pictures.show(&open.picture, Size::Full, cx)
     });
     let mut facts = vec![open.name.clone(), open.picture.format()];
-    if let Slot::Ready(decoded) = &slot {
+    if let CachedPicture::Ready(decoded) = &slot {
         facts.push(format!("{}×{}", decoded.width, decoded.height));
     }
     facts.push(open.picture.size_words());
@@ -118,7 +118,7 @@ pub(super) fn render(
         .px(px(14.))
         .border_b_1()
         .border_color(t.line)
-        .slot(theme::Slot::Ui, &t)
+        .slot(theme::TextRole::Ui, &t)
         .child(div().flex_none().strong().text_color(t.text).child("Image"))
         // `w_0`: a long name never widens the panel past its image.
         .child(
@@ -137,7 +137,7 @@ pub(super) fn render(
     let room_w = viewport.width.as_f32() - 2. * MARGIN - 2. * PAD_X - 2.;
     let room_h = viewport.height.as_f32() - 2. * MARGIN - TITLE_H - 2. * PAD_Y - 2.;
     let shown: AnyElement = match slot {
-        Slot::Ready(decoded) => {
+        CachedPicture::Ready(decoded) => {
             // The bitmap is one point a pixel (`assets`), and it is the cut
             // copy, so its size is what is drawn, not the image's own.
             let bitmap = decoded.image.size(0);
@@ -151,8 +151,8 @@ pub(super) fn render(
                 .h(px(h * k))
                 .into_any_element()
         }
-        Slot::Decoding => note("Decoding…".to_string(), t.muted, &t),
-        Slot::Failed(why) => note(format!("This image can't be shown: {why}"), t.err, &t),
+        CachedPicture::Decoding => note("Decoding…".to_string(), t.muted, &t),
+        CachedPicture::Failed(why) => note(format!("This image can't be shown: {why}"), t.err, &t),
     };
     let picture = div()
         .id("lightbox-picture")
@@ -205,7 +205,7 @@ fn fit(w: f32, h: f32, room_w: f32, room_h: f32) -> f32 {
 fn note(words: String, colour: Hsla, t: &theme::Tokens) -> AnyElement {
     div()
         .py(px(6.))
-        .slot(theme::Slot::Ui, t)
+        .slot(theme::TextRole::Ui, t)
         .text_color(colour)
         .child(words)
         .into_any_element()

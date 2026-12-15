@@ -15,7 +15,7 @@ use gpui_kit::{
 use super::geometry::{ChipPlace, FramePlace, Metrics, NodePlace, Pan, Rect, Zoom};
 use super::Target;
 use crate::icons::{self, Glyph, Kind};
-use crate::theme::{space, Colour, Slot, Tokens, Type as _};
+use crate::theme::{space, Colour, TextRole, Tokens, Type as _};
 use crate::views::SessionView;
 
 /// A card's corners: the transcript's cards'.
@@ -136,7 +136,7 @@ pub(super) fn frame(look: &Look, turn: &TraceTurn, placed: &FramePlace) -> AnyEl
                 .top(px(space::S))
                 .left(px(space::M))
                 .max_w(px((placed.rect.w - 2. * space::M).max(0.)))
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, t)
                 .text_color(t.muted)
                 .truncate()
                 .child(SharedString::from(title)),
@@ -183,7 +183,7 @@ fn right_end(look: &Look, node: &TraceNode, took: Option<String>) -> Option<AnyE
         NodeStatus::Done => took.map(|took| {
             div()
                 .flex_none()
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, t)
                 .text_color(t.hint)
                 .child(SharedString::from(took))
                 .into_any_element()
@@ -206,7 +206,7 @@ fn thought_mark(t: &Tokens, time: Option<&str>) -> AnyElement {
         .child(Kind::Thinking.icon(t))
         .children(time.map(|time| {
             div()
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, t)
                 .text_color(t.hint)
                 .child(SharedString::from(time.to_string()))
         }))
@@ -291,7 +291,7 @@ fn chip(look: &Look, turn: &TraceTurn, node: &TraceNode, placed: &NodePlace) -> 
         .child(
             div()
                 .min_w_0()
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, t)
                 .strong()
                 .text_color(paint)
                 .truncate()
@@ -352,7 +352,7 @@ pub(super) fn card(
         .child(
             div()
                 .flex_none()
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, t)
                 .strong()
                 .text_color(paint)
                 .child(SharedString::from(words.word.clone())),
@@ -367,7 +367,7 @@ pub(super) fn card(
         .children(right_end(look, node, words.took.clone()));
     let line = h_flex()
         .min_w_0()
-        .slot(Slot::Ui, t)
+        .slot(TextRole::Ui, t)
         .child(match path {
             Some(path) => div()
                 .min_w_0()
@@ -478,7 +478,7 @@ pub(super) fn wait(look: &Look, turn: &TraceTurn, placed: &ChipPlace) -> AnyElem
         .when(words_shown, |chip| {
             chip.child(
                 div()
-                    .slot(Slot::Meta, t)
+                    .slot(TextRole::Meta, t)
                     .text_color(warn)
                     .whitespace_nowrap()
                     .child(SharedString::from(said)),
@@ -543,7 +543,7 @@ pub(super) fn aside(
                     .min_w_0()
                     .flex_1()
                     .truncate()
-                    .slot(Slot::Meta, t)
+                    .slot(TextRole::Meta, t)
                     .text_color(t.muted)
                     .child(SharedString::from(words.title)),
             )
@@ -562,7 +562,7 @@ pub(super) fn saved_notice(look: &Look, rect: Rect) -> AnyElement {
         .gap(px(space::S))
         .items_center()
         .justify_center()
-        .slot(Slot::Ui, t)
+        .slot(TextRole::Ui, t)
         .text_color(t.muted)
         .child(Glyph::Notice.element(t))
         .child(

@@ -128,7 +128,7 @@ pub struct Decoded {
 
 /// What the cache holds for a picture at a size.
 #[derive(Debug, Clone)]
-pub enum Slot {
+pub enum CachedPicture {
     /// A decode is running.
     Decoding,
     Ready(Decoded),
@@ -142,7 +142,7 @@ type Key = (u64, Size);
 /// the decode that fills it is [`Pictures`]'.
 #[derive(Debug, Default)]
 pub struct Cache {
-    slots: HashMap<Key, Slot>,
+    slots: HashMap<Key, CachedPicture>,
     /// The decoded copies, oldest first, for the ones to drop.
     order: VecDeque<Key>,
     bytes: usize,
@@ -151,7 +151,7 @@ pub struct Cache {
 impl Cache {
     /// What the cache holds for the picture hashed `hash` at `size`.
     #[must_use]
-    pub fn get(&self, hash: u64, size: Size) -> Option<&Slot> {
+    pub fn get(&self, hash: u64, size: Size) -> Option<&CachedPicture> {
         self.slots.get(&(hash, size))
     }
 
@@ -163,7 +163,7 @@ impl Cache {
         if self.slots.contains_key(&key) {
             return false;
         }
-        self.slots.insert(key, Slot::Decoding);
+        self.slots.insert(key, CachedPicture::Decoding);
         true
     }
 
@@ -183,7 +183,9 @@ impl Cache {
         match outcome {
             Ok(decoded) => {
                 let bytes = decoded.bytes;
-                if let Some(Slot::Ready(old)) = self.slots.insert(key, Slot::Ready(decoded)) {
+                if let Some(CachedPicture::Ready(old)) =
+                    self.slots.insert(key, CachedPicture::Ready(decoded))
+                {
                     self.bytes = self.bytes.saturating_sub(old.bytes);
                     self.order.retain(|kept| *kept != key);
                     gone.push(old.image);
@@ -192,14 +194,14 @@ impl Cache {
                 self.order.push_back(key);
             }
             Err(why) => {
-                self.slots.insert(key, Slot::Failed(why));
+                self.slots.insert(key, CachedPicture::Failed(why));
             }
         }
         while self.bytes > KEEP_BYTES && self.order.len() > 1 {
             let Some(oldest) = self.order.pop_front() else {
                 break;
             };
-            if let Some(Slot::Ready(evicted)) = self.slots.remove(&oldest) {
+            if let Some(CachedPicture::Ready(evicted)) = self.slots.remove(&oldest) {
                 self.bytes = self.bytes.saturating_sub(evicted.bytes);
                 gone.push(evicted.image);
             }
@@ -215,7 +217,7 @@ impl Cache {
         self.slots
             .drain()
             .filter_map(|(_, slot)| match slot {
-                Slot::Ready(decoded) => Some(decoded.image),
+                CachedPicture::Ready(decoded) => Some(decoded.image),
                 _ => None,
             })
             .collect()
@@ -274,10 +276,10 @@ impl Pictures {
     /// What there is to draw for `picture` at `size`. A picture's hash, and
     /// then a copy nobody has asked for, are made off the window's thread,
     /// and the window draws again when each is.
-    pub fn show(&mut self, picture: &Picture, size: Size, cx: &mut Context<Self>) -> Slot {
+    pub fn show(&mut self, picture: &Picture, size: Size, cx: &mut Context<Self>) -> CachedPicture {
         let Some(hash) = picture.known_hash() else {
             self.take_hash(picture, cx);
-            return Slot::Decoding;
+            return CachedPicture::Decoding;
         };
         if self.cache.claim(hash, size) {
             let job = picture.clone();
@@ -298,7 +300,7 @@ impl Pictures {
         self.cache
             .get(hash, size)
             .cloned()
-            .unwrap_or(Slot::Decoding)
+            .unwrap_or(CachedPicture::Decoding)
     }
 
     /// Take `picture`'s hash in the background, once.

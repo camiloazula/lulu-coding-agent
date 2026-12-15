@@ -31,7 +31,7 @@ use gpui_kit::{
 
 use super::Shell;
 use crate::history::{History, Way};
-use crate::theme::{space, tokens, Slot, Type as _};
+use crate::theme::{space, tokens, TextRole, Type as _};
 use crate::views::popover::{overlay, shell, PanelAnchor};
 use crate::views::sidebar::{slot_icon, state_slot, workspace_label, TITLE_FLOOR};
 
@@ -276,7 +276,7 @@ fn chooser_rows(shell_view: &Shell, cx: &gpui_kit::App) -> Option<(Vec<Chosen>, 
 struct Chosen {
     title: String,
     workspace: String,
-    state: crate::directory::State,
+    state: crate::directory::SessionActivity,
     /// Where the folder it works in stands with git, for the icon of its slot
     /// when no state needs you.
     git: Option<agent::worktree::WorktreeStatus>,
@@ -329,7 +329,7 @@ pub(in crate::views) fn chooser(
                     .flex_1()
                     .min_w(px(TITLE_FLOOR))
                     .truncate()
-                    .slot(Slot::Ui, &t)
+                    .slot(TextRole::Ui, &t)
                     .text_color(if on { t.text } else { t.muted })
                     .child(SharedString::from(row.title.clone())),
             )
@@ -344,7 +344,7 @@ pub(in crate::views) fn chooser(
                 .px(px(12.))
                 .pt(px(10.))
                 .pb(px(4.))
-                .slot(Slot::Meta, &t)
+                .slot(TextRole::Meta, &t)
                 .strong()
                 .text_color(t.hint)
                 .child("RECENT SESSIONS"),

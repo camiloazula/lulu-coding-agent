@@ -16,7 +16,7 @@ use gpui_kit::{App, Context, Window};
 use agent::question::ApprovalChoice;
 
 use super::{Glance, Shell};
-use crate::directory::{self, State};
+use crate::directory::{self, SessionActivity};
 use crate::glint;
 use crate::notify::{self, Action, Kind, Notice, Poster};
 
@@ -234,7 +234,7 @@ impl Shell {
             self.refresh_groups(cx);
         }
         // A turn began or ended: the folder it works in may have changed.
-        if (now.state == State::Running) != (before.state == State::Running) {
+        if (now.state == SessionActivity::Running) != (before.state == SessionActivity::Running) {
             self.refresh_git_of_open_session(at, cx);
         }
         if now.id != before.id {
@@ -260,9 +260,9 @@ impl Shell {
                 }
             }
         }
-        if before.state == State::Running
-            && now.state != State::Running
-            && now.state != State::Waiting
+        if before.state == SessionActivity::Running
+            && now.state != SessionActivity::Running
+            && now.state != SessionActivity::Waiting
             && !seen
         {
             self.finished(at, cx);
@@ -277,7 +277,7 @@ impl Shell {
     /// rest, a held clock).
     fn glow_of(&self, at: usize, cx: &App) -> Option<usize> {
         let ws = self.sessions.open[at].ws.read(cx);
-        if ws.state() != State::Running {
+        if ws.state() != SessionActivity::Running {
             return None;
         }
         let letters = self.sessions.title_of(at, &self.lists, cx).chars().count();
@@ -365,7 +365,7 @@ impl Shell {
             return;
         }
         let ws = self.sessions.open[at].ws.read(cx);
-        let stopped = ws.state() == State::Stopped;
+        let stopped = ws.state() == SessionActivity::Stopped;
         let body = ws
             .conversation
             .turns()
@@ -446,7 +446,7 @@ impl Shell {
                         .iter()
                         .position(|slot| slot.key == notice.session)
                         .is_some_and(|at| {
-                            at != front && open[at].ws.read(cx).state() == State::Done
+                            at != front && open[at].ws.read(cx).state() == SessionActivity::Done
                         })
             });
             let front_key = self.sessions.in_front().map(|slot| slot.key);

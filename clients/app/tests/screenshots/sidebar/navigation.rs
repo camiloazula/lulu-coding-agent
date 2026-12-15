@@ -24,7 +24,7 @@ pub(crate) fn plus_on_the_search_row_starts_a_session_in_the_workspace_in_front(
     cx.update_window(handle.into(), |_, window, cx| {
         rig.shell.update(cx, |shell, cx| {
             shell.run(
-                lulu_app::keymap::Act::View(lulu_app::directory::View::Time),
+                lulu_app::keymap::Act::View(lulu_app::directory::SidebarList::Time),
                 window,
                 cx,
             );
@@ -76,7 +76,7 @@ pub(crate) fn plus_on_the_search_row_starts_a_session_in_the_workspace_in_front(
     cx.update_window(none.handle.into(), |_, window, cx| {
         none.shell.update(cx, |shell, cx| {
             shell.run(
-                lulu_app::keymap::Act::View(lulu_app::directory::View::Time),
+                lulu_app::keymap::Act::View(lulu_app::directory::SidebarList::Time),
                 window,
                 cx,
             );

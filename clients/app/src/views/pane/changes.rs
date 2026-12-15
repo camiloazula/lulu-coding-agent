@@ -21,7 +21,7 @@ use super::widgets::{button, tool, Look};
 use super::{Asking, Compared};
 use crate::icons::{Chrome, Glyph};
 use crate::review::ChangeRow;
-use crate::theme::{highlight_theme, mono, space, Slot, Tokens, Type as _};
+use crate::theme::{highlight_theme, mono, space, TextRole, Tokens, Type as _};
 use crate::views::transcript::{render_diff, DiffBlock};
 use crate::views::SessionView;
 
@@ -250,7 +250,7 @@ fn file_row(
         .h(px(space::row(t.size)))
         .rounded(px(4.))
         .cursor_pointer()
-        .code(Slot::Ui, &t, mono(cx))
+        .code(TextRole::Ui, &t, mono(cx))
         .hover(move |row| row.bg(t.raised))
         .when(current, |row| row.bg(t.raised))
         .on_click(cx.listener(move |ws, _, _, cx| ws.toggle_file(&path, cx)))
@@ -503,7 +503,7 @@ fn menu(ws: &SessionView, t: &Tokens, cx: &mut Context<SessionView>) -> Option<A
             inset: false,
         }])
         .occlude()
-        .slot(Slot::Ui, &t)
+        .slot(TextRole::Ui, &t)
         .child(item(
             "open-in-editor",
             Chrome::OpenInEditor,

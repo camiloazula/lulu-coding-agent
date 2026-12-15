@@ -29,7 +29,7 @@ use super::sidebar::{corner_button, corner_choice, panel_toggle, title_buttons};
 use super::View;
 use crate::icons::{Chrome, Glyph};
 use crate::keymap::{Act, Do};
-use crate::theme::{mono, space, tokens, Slot, Tokens, Type as _};
+use crate::theme::{mono, space, tokens, TextRole, Tokens, Type as _};
 use agent::commands::Builtin;
 
 /// The room after the window's own controls (the traffic lights) when the
@@ -379,7 +379,7 @@ fn title_button(
             .h(px(space::compact(t.size)))
             .px(px(8.))
             .rounded(px(4.))
-            .slot(Slot::Ui, t)
+            .slot(TextRole::Ui, t)
             .strong()
             .text_color(text)
             .when(open, |button| {
@@ -425,7 +425,7 @@ fn rename_field(
         .border_color(t.accent)
         .rounded(px(4.))
         .bg(t.bg)
-        .slot(Slot::Ui, t)
+        .slot(TextRole::Ui, t)
         .text_color(t.text)
         .aria_label("Session title")
         .on_action(cx.listener(|shell, _: &Escape, window, cx| {
@@ -480,7 +480,7 @@ fn project_chip(
             .h(px(space::compact(t.size)))
             .px(px(6.))
             .rounded(px(4.))
-            .slot(Slot::Meta, t)
+            .slot(TextRole::Meta, t)
             .text_color(muted)
             .cursor_pointer()
             .hover(move |button| button.bg(raised).text_color(text)),
@@ -513,7 +513,7 @@ fn branch_label(branch: &str, t: &Tokens, cx: &mut Context<Shell>) -> impl IntoE
         .items_center()
         .flex_none()
         .max_w(px(180.))
-        .code(Slot::Meta, t, mono(cx))
+        .code(TextRole::Meta, t, mono(cx))
         .text_color(t.hint)
         .aria_label(SharedString::from(branch.to_string()))
         .child(Chrome::Branch.painted(t.hint))
@@ -544,7 +544,7 @@ fn changes_pill(
             .h(px(space::compact(t.size)))
             .px(px(8.))
             .rounded(px(4.))
-            .slot(Slot::Meta, t)
+            .slot(TextRole::Meta, t)
             .text_color(muted)
             .cursor_pointer()
             .hover(move |button| button.bg(raised).text_color(text)),

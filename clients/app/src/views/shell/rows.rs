@@ -35,7 +35,7 @@ use super::row_menu::{Chip, Item, Menu, Step, Target, SWITCH_AFTER_FIRST};
 use super::selecting::{Pickable, Picked, Selection};
 use super::trees::{self, Departure, Removal};
 use super::{Shell, Sidebar};
-use crate::directory::{self, ArchivedRow, Entry, View};
+use crate::directory::{self, ArchivedRow, Entry, SidebarList};
 use crate::sessions;
 
 /// How far the `…` button's right edge is inside its row's.
@@ -715,9 +715,9 @@ impl Shell {
                     self.archive_all_done(at, window, cx);
                 }
             }
-            (Item::ViewWorkspaces, _) => self.show_view(View::Workspaces, window, cx),
-            (Item::ViewTime, _) => self.show_view(View::Time, window, cx),
-            (Item::ViewArchived, _) => self.show_view(View::Archived, window, cx),
+            (Item::ViewWorkspaces, _) => self.show_view(SidebarList::Workspaces, window, cx),
+            (Item::ViewTime, _) => self.show_view(SidebarList::Time, window, cx),
+            (Item::ViewArchived, _) => self.show_view(SidebarList::Archived, window, cx),
             (Item::NewSession, _) => {
                 if let Some(path) = path {
                     self.new_session(path, window, cx);

@@ -25,7 +25,7 @@ use agent::capabilities_core::workspace_fs;
 
 use super::Tab;
 use crate::icons::Chrome;
-use crate::theme::{self, space, Slot, Tokens, Type as _};
+use crate::theme::{self, space, TextRole, Tokens, Type as _};
 use crate::views::transcript::{icon_button, language_of, open_in_editor, openable};
 use crate::views::SessionView;
 
@@ -627,7 +627,7 @@ fn strip(ws: &SessionView, t: &Tokens, cx: &mut Context<SessionView>) -> AnyElem
                 .border_color(if active { t.line } else { t.sunk })
                 .when(active, |tab| tab.bg(t.surface))
                 .cursor_pointer()
-                .slot(Slot::Ui, &t)
+                .slot(TextRole::Ui, &t)
                 .text_color(if active { t.text } else { t.muted })
                 .when(!active, |tab| {
                     tab.hover(move |tab| tab.bg(t.raised).text_color(t.text))
@@ -725,7 +725,7 @@ pub(super) fn tab(
         .py(px(6.))
         .border_b_1()
         .border_color(t.line)
-        .slot(Slot::Ui, &t)
+        .slot(TextRole::Ui, &t)
         .child(h_flex().flex_1().min_w_0().gap(px(6.)).children(crumbs))
         .when(there, |head| {
             head.child(icon_button(
@@ -776,7 +776,7 @@ pub(super) fn tab(
                         .bordered(false)
                         .aria_label("File")
                         .h_full()
-                        .code(Slot::Ui, &t, mono),
+                        .code(TextRole::Ui, &t, mono),
                 )
                 .into_any_element()
         }
@@ -811,7 +811,7 @@ fn reveal_step(
                     // not scrolled, it was in view already and stays put.
                     let mut offset = state.scroll_offset();
                     if offset.y < px(0.) {
-                        let row = px(Slot::Ui.line_at(size));
+                        let row = px(TextRole::Ui.line_at(size));
                         #[expect(
                             clippy::cast_precision_loss,
                             reason = "a pane shows a few dozen rows"

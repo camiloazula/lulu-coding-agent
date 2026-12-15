@@ -27,7 +27,7 @@ use crate::catalog::Catalog;
 use crate::help::{self, Section};
 use crate::icons::Page;
 use crate::platform::Platform;
-use crate::theme::{mono, space, tokens, Slot, Tokens, Type as _};
+use crate::theme::{mono, space, tokens, TextRole, Tokens, Type as _};
 
 /// How big About's picture of the app icon is.
 const ICON_SIZE: f32 = 72.;
@@ -146,7 +146,7 @@ fn heading(text: &str, t: &Tokens) -> impl IntoElement {
     div()
         .pt(px(10.))
         .pb(px(4.))
-        .slot(Slot::Meta, t)
+        .slot(TextRole::Meta, t)
         .strong()
         .text_color(t.hint)
         .child(text.to_string())
@@ -191,7 +191,7 @@ fn row(
         .child(
             div()
                 .flex_none()
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, t)
                 .text_color(t.hint)
                 .child(value.to_string()),
         )
@@ -276,7 +276,7 @@ fn tool_rows(
                 .child(
                     div()
                         .flex_none()
-                        .code(Slot::Meta, t, family.clone())
+                        .code(TextRole::Meta, t, family.clone())
                         .text_color(t.hint)
                         .child(tool.name.clone()),
                 )
@@ -298,10 +298,10 @@ fn about(t: &Tokens) -> AnyElement {
         .gap(px(10.))
         .pt(px(20.))
         .child(brand::icon("mark", ICON_SIZE))
-        .child(div().slot(Slot::Title, t).strong().child(about.name))
+        .child(div().slot(TextRole::Title, t).strong().child(about.name))
         .child(
             div()
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, t)
                 .text_color(t.hint)
                 .child(format!("Version {}", about.version)),
         )
@@ -321,7 +321,7 @@ fn licence_line(t: &Tokens) -> AnyElement {
         .test_support()
         .mt(px(14.))
         .pb(px(18.))
-        .slot(Slot::Meta, t)
+        .slot(TextRole::Meta, t)
         .text_color(muted)
         .cursor_pointer()
         .hover(move |s| s.text_color(fg))
@@ -346,7 +346,7 @@ fn found_heading(text: &str, t: &Tokens) -> AnyElement {
         .pb(px(5.))
         .border_b_1()
         .border_color(t.line)
-        .slot(Slot::Ui, t)
+        .slot(TextRole::Ui, t)
         .strong()
         .child(text.to_string())
         .into_any_element()
@@ -475,7 +475,7 @@ impl Render for HelpSheet {
                         .py(px(10.))
                         .border_t_1()
                         .border_color(t.line)
-                        .slot(Slot::Meta, &t)
+                        .slot(TextRole::Meta, &t)
                         .text_color(t.hint)
                         .child(foot.clone()),
                 )
@@ -487,7 +487,7 @@ impl Render for HelpSheet {
             .test_support()
             .size_full()
             .text_color(t.text)
-            .slot(Slot::Ui, &t)
+            .slot(TextRole::Ui, &t)
             .child(sections)
             .child(panel)
     }

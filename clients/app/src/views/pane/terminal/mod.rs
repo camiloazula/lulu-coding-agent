@@ -45,7 +45,7 @@ use super::widgets;
 use crate::bridge::{drain_ready, Receiver};
 use crate::keymap;
 use crate::theme::terminal::{face, Ansi, Metrics};
-use crate::theme::{space, tokens, Slot, Type as _};
+use crate::theme::{space, tokens, TextRole, Type as _};
 
 /// How far the text is from the edge of the pane's body, in pixels.
 const INSET: (f32, f32) = (10., 6.);
@@ -664,7 +664,7 @@ fn ended(words: String, t: &crate::theme::Tokens, cx: &mut Context<Terminal>) ->
         .border_t_1()
         .border_color(t.line)
         .bg(t.surface)
-        .slot(Slot::Ui, &t)
+        .slot(TextRole::Ui, &t)
         .text_color(t.muted)
         .child(div().flex_1().min_w_0().child(SharedString::from(words)))
         .child(widgets::button(

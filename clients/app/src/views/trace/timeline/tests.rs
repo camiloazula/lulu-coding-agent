@@ -195,7 +195,7 @@ fn the_window_and_the_pan_agree() {
     let map = Map {
         points: vec![(0., 0.), (2_000., 400.)],
     };
-    let view = geometry::View { w: 800., h: 600. };
+    let view = geometry::Viewport { w: 800., h: 600. };
     let pan = Pan { x: 0., y: -500. };
     let window = window(&map, pan, view, &m, 400.);
     let back = pan_for(&map, window.x, pan, &m);

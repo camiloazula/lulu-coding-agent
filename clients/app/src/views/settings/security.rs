@@ -31,7 +31,7 @@ use gpui_kit::{
 
 use super::kit::{self, Tone};
 use super::SettingsSheet;
-use crate::theme::{dimmed, Slot, Tokens, Type as _};
+use crate::theme::{dimmed, TextRole, Tokens, Type as _};
 
 /// A fact the page states: its name and what it is on the left, its value on
 /// the right. Plain, not a row the search names: it has no switch to find.
@@ -57,7 +57,7 @@ fn fact(
                 .child(div().text_color(t.text).strong().child(label.to_string()))
                 .children((!description.is_empty()).then(|| {
                     div()
-                        .slot(Slot::Meta, t)
+                        .slot(TextRole::Meta, t)
                         .text_color(t.muted)
                         .child(description.to_string())
                 })),
@@ -92,12 +92,12 @@ struct At {
 
 /// The page's own state.
 #[derive(Default)]
-pub(super) struct State {
+pub(super) struct SecurityPageState {
     /// The page, and what it was built from.
     page: Option<(Built, Rc<Page>)>,
 }
 
-impl State {
+impl SecurityPageState {
     /// Build the page again at the next draw.
     pub(super) fn forget(&mut self) {
         self.page = None;

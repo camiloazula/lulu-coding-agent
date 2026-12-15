@@ -33,7 +33,7 @@ use super::sections::{self, Section};
 use super::{Drawn, StepKey};
 use crate::conversation::Conversation;
 use crate::icons::Kind;
-use crate::theme::{highlight_theme, space, text_width, Colour, Slot, Tokens, Type as _};
+use crate::theme::{highlight_theme, space, text_width, Colour, TextRole, Tokens, Type as _};
 use crate::views::transcript::{DiffBlock, DiffRow};
 use crate::views::{SessionView, TraceState};
 
@@ -460,7 +460,7 @@ pub(in crate::views) fn fact_rows(facts: &[Fact], t: &Tokens) -> AnyElement {
     let name_w = names_width(t);
     v_flex()
         .gap(px(space::XS))
-        .slot(Slot::Meta, t)
+        .slot(TextRole::Meta, t)
         .children(
             facts
                 .iter()
@@ -478,7 +478,7 @@ const LONG_VALUE: usize = 16;
 /// (a caption is as wide at every text size, and holds few facts).
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn names_width(t: &Tokens) -> f32 {
-    (7.5 * Slot::Meta.size_at(t.size)).round()
+    (7.5 * TextRole::Meta.size_at(t.size)).round()
 }
 
 /// A kind's tile and its type's word in the kind's colour.
@@ -491,7 +491,7 @@ pub(in crate::views) fn kind_word(kind: Kind, word: &str, t: &Tokens) -> AnyElem
         .child(crate::views::trace::tile(kind, space::compact(t.size), t))
         .child(
             div()
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, t)
                 .strong()
                 .text_color(kind.paint(t))
                 .child(SharedString::from(word.to_string())),
@@ -624,7 +624,7 @@ fn facts_block(
     // The pane's padding at each side and its rule at the left.
     let room = width - 2. * space::L - 1.;
     let layout = FactsLayout::of(facts, room, |text| {
-        text_width(text, Slot::Meta, t, window, cx)
+        text_width(text, TextRole::Meta, t, window, cx)
     });
     v_flex()
         .id("pane-facts")
@@ -645,7 +645,7 @@ fn facts_block(
                 .flex()
                 .flex_wrap()
                 .gap_y(px(space::XS))
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, t)
                 .children(facts.iter().enumerate().map(|(at, one)| {
                     let least = layout.least[at];
                     let cell = div().min_w(px(least)).pr(px(FACT_GAP));
@@ -692,7 +692,7 @@ fn shares(shares: &[Share], t: &Tokens) -> AnyElement {
         .gap(px(space::XS))
         .px(px(space::L))
         .pb(px(space::M))
-        .slot(Slot::Meta, t)
+        .slot(TextRole::Meta, t)
         .children(shares.iter().map(|share| {
             let filled = f32::from(share.percent) / 100.;
             h_flex()
@@ -745,7 +745,7 @@ fn head(page: &PageView, place: &str, t: &Tokens) -> AnyElement {
         .py(px(12.))
         .border_b_1()
         .border_color(t.line)
-        .slot(Slot::Ui, t)
+        .slot(TextRole::Ui, t)
         .child(crate::views::trace::tile(
             page.kind,
             space::compact(t.size),
@@ -771,7 +771,7 @@ fn head(page: &PageView, place: &str, t: &Tokens) -> AnyElement {
                 .id("pane-counter")
                 .test_support()
                 .flex_none()
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, t)
                 .text_color(t.hint)
                 .child(SharedString::from(place.to_string())),
         )
@@ -798,7 +798,7 @@ fn calls(
         .gap(px(space::XS))
         .child(
             div()
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, t)
                 .strong()
                 .text_color(t.muted)
                 .child(title),
@@ -843,14 +843,14 @@ pub(super) fn call_row(
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .slot(Slot::Ui, t)
+                .slot(TextRole::Ui, t)
                 .text_color(t.text)
                 .child(SharedString::from(row.title)),
         )
         .children(row.meta.map(|meta| {
             div()
                 .flex_none()
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, t)
                 .text_color(t.muted)
                 .child(SharedString::from(meta))
         }))
@@ -896,7 +896,7 @@ fn views_bar(
         .px(px(space::L))
         .border_b_1()
         .border_color(t.line)
-        .slot(Slot::Meta, &t)
+        .slot(TextRole::Meta, &t)
         .children(tabs.iter().enumerate().map(|(at, tab)| {
             let tab = *tab;
             let on = tab == shown;
@@ -939,7 +939,7 @@ fn sent_part(sent: &SentWith, t: &Tokens, cx: &mut Context<SessionView>) -> AnyE
         .gap(px(space::XS))
         .px(px(space::L))
         .pb(px(space::M))
-        .slot(Slot::Meta, t)
+        .slot(TextRole::Meta, t)
         .children(sent.pieces.iter().enumerate().map(|(at, piece)| {
             let row = h_flex()
                 .id(("pane-sent-piece", at))

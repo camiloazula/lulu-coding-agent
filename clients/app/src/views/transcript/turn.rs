@@ -15,7 +15,7 @@ use super::images;
 use super::Paint;
 use crate::icons::Glyph;
 use crate::pictures::Picture;
-use crate::theme::{Slot, Type as _, STRONG};
+use crate::theme::{TextRole, Type as _, STRONG};
 
 /// How much of the column a message's bubble may take.
 const BUBBLE_SHARE: f32 = 0.78;
@@ -63,7 +63,7 @@ pub(super) fn work_row(
                 .px(px(8.))
                 .py(px(3.))
                 .rounded(px(4.))
-                .slot(Slot::Ui, &p.t)
+                .slot(TextRole::Ui, &p.t)
                 .text_color(t.muted)
                 .hover(move |row| row.bg(t.raised).text_color(t.text))
                 .on_click(p.act(move |state| state.toggle_turn(at)))
@@ -180,7 +180,7 @@ pub(super) fn user_bubble(
         .py(px(8.))
         .rounded(px(12.))
         .bg(t.surface)
-        .slot(Slot::Body, &p.t)
+        .slot(TextRole::Body, &p.t)
         .text_color(t.text)
         .child(StyledText::new(words).with_highlights(marks))
         .when(long, |bubble| {
@@ -194,7 +194,7 @@ pub(super) fn user_bubble(
                         "Show the whole message"
                     })
                     .cursor_pointer()
-                    .slot(Slot::Ui, &p.t)
+                    .slot(TextRole::Ui, &p.t)
                     .text_color(t.hint)
                     .hover(move |row| row.text_color(t.muted))
                     .on_click(p.act(move |state| state.toggle_message(at)))

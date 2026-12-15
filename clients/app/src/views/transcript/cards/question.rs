@@ -20,7 +20,7 @@ use gpui_kit::{
 
 use super::super::diff::{self, EditFacts};
 use crate::icons::Glyph;
-use crate::theme::{highlight_theme, Slot, Tokens, Type as _};
+use crate::theme::{highlight_theme, TextRole, Tokens, Type as _};
 use crate::views::SessionView;
 
 /// The letter a choice is answered with.
@@ -109,7 +109,7 @@ pub(super) fn card(
         .border_1()
         .border_color(t.warn)
         .rounded(px(10.))
-        .slot(Slot::Body, &t)
+        .slot(TextRole::Body, &t)
         .text_color(t.text)
         .child(head(&title, reason.as_deref(), &t, cx))
         .when_some(reason.filter(|_| why), |card, reason| {
@@ -117,7 +117,7 @@ pub(super) fn card(
                 div()
                     .id("why-words")
                     .test_support()
-                    .slot(Slot::Meta, &t)
+                    .slot(TextRole::Meta, &t)
                     .text_color(t.muted)
                     .child(why_words(&reason)),
             )
@@ -130,7 +130,7 @@ pub(super) fn card(
                     .id("question-reading")
                     .test_support()
                     .aria_label(prompt.reading_rows().join("\n"))
-                    .code(Slot::Meta, &t, mono.clone())
+                    .code(TextRole::Meta, &t, mono.clone())
                     .text_color(t.hint)
                     .children(
                         prompt
@@ -170,7 +170,7 @@ fn head(
             row.child(
                 h_flex()
                     .gap(px(4.))
-                    .slot(Slot::Meta, &t)
+                    .slot(TextRole::Meta, &t)
                     .text_color(t.hint)
                     .child(format!("{reason} ·"))
                     .child(
@@ -222,7 +222,7 @@ fn body(
         Preview::Command { lines, dir } => v_flex()
             .id("question-command")
             .test_support()
-            .code(Slot::Body, &t, mono.clone())
+            .code(TextRole::Body, &t, mono.clone())
             .children(
                 lines
                     .iter()
@@ -267,7 +267,7 @@ fn body(
         Preview::Summary(words) => div()
             .id("question-summary")
             .test_support()
-            .slot(Slot::Body, &t)
+            .slot(TextRole::Body, &t)
             .text_color(t.muted)
             .child(words.clone())
             .into_any_element(),

@@ -14,7 +14,7 @@ use gpui_kit::{
 
 use super::button::pill;
 use crate::icons::Glyph;
-use crate::theme::{text_view_style, Slot, Tokens, Type as _};
+use crate::theme::{text_view_style, TextRole, Tokens, Type as _};
 use crate::views::SessionView;
 
 /// `Aside` and, on the right, what it is not.
@@ -40,7 +40,7 @@ pub(super) fn card(
         .border_1()
         .border_color(t.line)
         .rounded(px(10.))
-        .slot(Slot::Ui, &t)
+        .slot(TextRole::Ui, &t)
         .text_color(t.text)
         .child(
             h_flex()
@@ -50,7 +50,7 @@ pub(super) fn card(
                 .child(div().strong().child(present::ASIDE))
                 .child(
                     div()
-                        .slot(Slot::Meta, &t)
+                        .slot(TextRole::Meta, &t)
                         .text_color(t.hint)
                         .child(NOT_SAVED),
                 ),
@@ -59,7 +59,7 @@ pub(super) fn card(
             div()
                 .id("aside-question")
                 .test_support()
-                .slot(Slot::Body, &t)
+                .slot(TextRole::Body, &t)
                 .text_color(t.muted)
                 .child(card.question.replace('\n', " ")),
         )
@@ -103,7 +103,7 @@ fn body(card: &Card, t: &Tokens, still: bool, cx: &mut Context<SessionView>) -> 
         AsideStatus::Answered(answer) => div()
             .id("aside-answer")
             .test_support()
-            .slot(Slot::Body, &t)
+            .slot(TextRole::Body, &t)
             .child(
                 TextView::markdown(
                     SharedString::from(format!("aside-{}", card.id)),

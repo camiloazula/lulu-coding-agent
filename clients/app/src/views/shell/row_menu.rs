@@ -12,9 +12,9 @@ use gpui_kit::{Pixels, Point, Subscription};
 use super::closing::sessions;
 use super::rows::Mirror;
 use super::selecting::Picked;
-use crate::directory::View;
+use crate::directory::SidebarList;
 use crate::icons::Chrome;
-use crate::theme::{space, Slot, TextSize};
+use crate::theme::{space, TextRole, TextSize};
 
 /// What a menu's width holds besides its words, at any text size: the
 /// sheet's border (2) and padding (10), an item's padding (18), its icon (14)
@@ -100,9 +100,9 @@ impl Item {
             Self::NewWorktree => "New session in a worktree",
             Self::ArchiveAll => "Archive all done",
             Self::CloseWorkspace => "Close project",
-            Self::ViewWorkspaces => View::Workspaces.words(),
-            Self::ViewTime => View::Time.words(),
-            Self::ViewArchived => View::Archived.words(),
+            Self::ViewWorkspaces => SidebarList::Workspaces.words(),
+            Self::ViewTime => SidebarList::Time.words(),
+            Self::ViewArchived => SidebarList::Archived.words(),
             Self::ArchiveSelected => "Archive",
             Self::CloseSelected => "Close",
             Self::RestoreSelected => "Restore",
@@ -131,11 +131,11 @@ impl Item {
     }
 
     /// The view this item of the view menu shows.
-    pub(super) const fn view(self) -> Option<View> {
+    pub(super) const fn view(self) -> Option<SidebarList> {
         match self {
-            Self::ViewWorkspaces => Some(View::Workspaces),
-            Self::ViewTime => Some(View::Time),
-            Self::ViewArchived => Some(View::Archived),
+            Self::ViewWorkspaces => Some(SidebarList::Workspaces),
+            Self::ViewTime => Some(SidebarList::Time),
+            Self::ViewArchived => Some(SidebarList::Archived),
             _ => None,
         }
     }
@@ -187,7 +187,7 @@ impl Item {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::views) struct Target {
     /// The folder of the workspace it is listed under, resolved
-    /// (`Group::key`): what it finds the workspace by when an item is chosen,
+    /// (`WorkspaceGroup::key`): what it finds the workspace by when an item is chosen,
     /// as the workspaces above it may close meanwhile. None for the view
     /// menu, which is under none.
     pub(super) folder: Option<PathBuf>,
@@ -329,7 +329,7 @@ pub(super) fn menu_width(target: &Target, size: TextSize) -> f32 {
     } else {
         WORDS
     };
-    FRAME + words * Slot::Ui.size_at(size) / Slot::Ui.size_at(TextSize::DEFAULT)
+    FRAME + words * TextRole::Ui.size_at(size) / TextRole::Ui.size_at(TextSize::DEFAULT)
 }
 
 /// The menu's height: its items, the separator, the padding both sides.

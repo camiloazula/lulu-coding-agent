@@ -16,7 +16,7 @@ use super::row_menu::{items, menu_height, menu_width, Item, Target, PADDING};
 use super::rows::EDGE;
 use super::Shell;
 use crate::icons::Chrome;
-use crate::theme::{space, tokens, Slot, TextSize, Tokens, Type as _};
+use crate::theme::{space, tokens, TextRole, TextSize, Tokens, Type as _};
 
 /// Where the menu of `target` is drawn when it was asked to hang at `at` (its
 /// top-right corner when `right`): as near as it fits in a window of `bounds`
@@ -76,7 +76,7 @@ pub(in crate::views) fn layer(
             inset: false,
         }])
         .occlude()
-        .slot(Slot::Ui, &look);
+        .slot(TextRole::Ui, &look);
     for (at, item) in list.iter().copied().enumerate() {
         if item.ends() && at > 0 && !list[at - 1].ends() {
             sheet = sheet.child(
@@ -168,7 +168,7 @@ fn menu_item(at: usize, line: Line, look: &Tokens, cx: &mut Context<Shell>) -> i
             div()
                 .id(("menu-why", at))
                 .test_support()
-                .slot(Slot::Meta, look)
+                .slot(TextRole::Meta, look)
                 .text_color(hint)
                 .child(why)
         }))

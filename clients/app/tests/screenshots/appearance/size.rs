@@ -27,7 +27,7 @@ pub(crate) fn at_the_largest_size_a_row_and_an_input_box_hold_their_line(
     let size = TextSize::MAX;
 
     let row = height_of(&mut cx, handle, "appearance-font");
-    let lines = Slot::Ui.line_at(size) + Slot::Meta.line_at(size);
+    let lines = TextRole::Ui.line_at(size) + TextRole::Meta.line_at(size);
     assert!(
         row >= lines,
         "the row is {row} tall for a name and its words of {lines}"
@@ -46,7 +46,10 @@ pub(crate) fn at_the_largest_size_a_row_and_an_input_box_hold_their_line(
         select <= input,
         "the select is {select} tall in a {input} control"
     );
-    assert!(Slot::Ui.line_at(size) <= input, "a Ui line fits a control");
+    assert!(
+        TextRole::Ui.line_at(size) <= input,
+        "a Ui line fits a control"
+    );
 
     // A section's name in the list is cut short, not drawn past the list's
     // edge: "Editor and notifications" is wider than the list at 17.
@@ -150,7 +153,7 @@ pub(crate) fn a_live_size_change_is_measured_again(mut cx: HeadlessAppContext) {
     frame(&mut cx, handle);
     let composer = height_of(&mut cx, handle, "composer");
     let line = cx.update(|cx| ws.read(cx).composer_row_height(cx));
-    assert_eq!(line, Some(Slot::Body.line_at(TextSize::DEFAULT)));
+    assert_eq!(line, Some(TextRole::Body.line_at(TextSize::DEFAULT)));
 
     // The row count has not changed; the heights have.
     set_size(&mut cx, handle, 17);
@@ -179,11 +182,11 @@ pub(crate) fn a_live_size_change_is_measured_again(mut cx: HeadlessAppContext) {
     let line = cx.update(|cx| ws.read(cx).composer_row_height(cx));
     assert_eq!(
         line,
-        Some(Slot::Body.line_at(large)),
+        Some(TextRole::Body.line_at(large)),
         "the editor lays out at 28"
     );
     let grown = height_of(&mut cx, handle, "composer") - composer;
-    let wanted = 3. * (Slot::Body.line_at(large) - Slot::Body.line_at(TextSize::DEFAULT));
+    let wanted = 3. * (TextRole::Body.line_at(large) - TextRole::Body.line_at(TextSize::DEFAULT));
     assert!(
         (grown - wanted).abs() < 1.,
         "the box grew by {grown}, three lines should grow it by {wanted}"

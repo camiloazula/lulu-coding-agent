@@ -13,7 +13,7 @@ use gpui_kit::{px, size, AppContext as _, Entity, HeadlessAppContext, WindowHand
 use lulu_app::catalog::{Catalog, SkillRow, ToolRow};
 use lulu_app::facts::Facts;
 use lulu_app::help::Section;
-use lulu_app::palette::Group;
+use lulu_app::palette::PaletteGroup;
 use lulu_app::sessions::SessionRow;
 use lulu_app::views::help as help_sheet;
 use lulu_app::views::{SessionView, Which};
@@ -107,7 +107,7 @@ pub(crate) fn workspace(cx: &mut HeadlessAppContext) -> (WindowHandle<Root>, Ent
     (handle, entity.unwrap())
 }
 
-fn labels(rows: &[(Group, String)], group: Group) -> Vec<&str> {
+fn labels(rows: &[(PaletteGroup, String)], group: PaletteGroup) -> Vec<&str> {
     rows.iter()
         .filter(|(g, _)| *g == group)
         .map(|(_, label)| label.as_str())
@@ -141,7 +141,12 @@ pub(crate) fn palette(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
             assert_eq!(panel.size.width, px(lulu_app::views::palette::WIDTH));
             // Centred in the window both ways, over the strip and the sidebar,
             // at its tallest: the list of every command fills it.
-            assert_eq!(panel.size.height, px(lulu_app::views::palette::tallest(lulu_app::theme::TextSize::DEFAULT)));
+            assert_eq!(
+                panel.size.height,
+                px(lulu_app::views::palette::tallest(
+                    lulu_app::theme::TextSize::DEFAULT
+                ))
+            );
             assert!(
                 ((panel.top() + panel.bottom()).as_f32() / 2.
                     - window.viewport_size().height.as_f32() / 2.)
@@ -160,7 +165,9 @@ pub(crate) fn palette(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
             let filter = window.find("palette-filter").bounds();
             assert!(filter.top() <= panel.top() + px(2.), "the filter is first");
             assert!(
-                filter.size.height >= px(lulu_app::theme::Slot::Filter.size_at(lulu_app::theme::TextSize::DEFAULT)),
+                filter.size.height
+                    >= px(lulu_app::theme::TextRole::Filter
+                        .size_at(lulu_app::theme::TextSize::DEFAULT)),
                 "it holds a line of 15 px text"
             );
             panel.top()
@@ -169,7 +176,7 @@ pub(crate) fn palette(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     // Empty, it lists every group: the commands, the settings, the skills,
     // and the five newest sessions at most.
     let everything = listed(&mut cx, &ws);
-    for group in Group::ALL {
+    for group in PaletteGroup::ALL {
         assert!(!labels(&everything, group).is_empty(), "{group:?}");
     }
 
@@ -192,15 +199,15 @@ pub(crate) fn palette(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         });
     });
     let rows = listed(&mut cx, &ws);
-    let commands = labels(&rows, Group::Commands);
+    let commands = labels(&rows, PaletteGroup::Commands);
     assert_eq!(&commands[..2], ["/mode", "/model"], "{commands:?}");
     assert_eq!(
-        labels(&rows, Group::Settings),
+        labels(&rows, PaletteGroup::Settings),
         ["Defaults › Model", "Permissions › Mode"]
     );
-    assert_eq!(labels(&rows, Group::Skills), ["/release-model"]);
+    assert_eq!(labels(&rows, PaletteGroup::Skills), ["/release-model"]);
     assert_eq!(
-        labels(&rows, Group::Sessions),
+        labels(&rows, PaletteGroup::Sessions),
         ["Refactor the bridge"],
         "the session whose text holds `mo`"
     );

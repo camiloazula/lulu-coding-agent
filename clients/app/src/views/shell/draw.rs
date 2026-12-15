@@ -13,7 +13,7 @@ use super::super::{sidebar, strip, toast, SessionView};
 use super::{closing, menu_layer, project, recent, sheet, Shell};
 use crate::history::Way;
 use crate::keymap::{self, Act, Do};
-use crate::theme::{tokens, Slot, Tokens, Type as _};
+use crate::theme::{tokens, TextRole, Tokens, Type as _};
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -209,7 +209,7 @@ fn nothing_open(look: &Tokens) -> impl IntoElement {
         .items_center()
         .justify_center()
         .gap(gpui_kit::px(8.))
-        .slot(Slot::Ui, look)
+        .slot(TextRole::Ui, look)
         .text_color(look.muted)
         .child("No project is open")
         .child({
@@ -229,7 +229,7 @@ fn nothing_open(look: &Tokens) -> impl IntoElement {
                 .bg(look.surface)
                 .cursor_pointer()
                 .hover(move |button| button.bg(raised))
-                .slot(Slot::Ui, look)
+                .slot(TextRole::Ui, look)
                 .text_color(text)
                 .child(crate::icons::Chrome::OpenWorkspace.icon())
                 .child(Act::OpenWorkspace.name())

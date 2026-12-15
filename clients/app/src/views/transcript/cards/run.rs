@@ -16,7 +16,7 @@ use gpui_kit::{
 
 use super::button::pill;
 use crate::icons::Glyph;
-use crate::theme::{Slot, Tokens, Type as _};
+use crate::theme::{TextRole, Tokens, Type as _};
 use crate::views::{SessionView, StepKey};
 
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
@@ -37,7 +37,7 @@ pub(super) fn card(
         v_flex()
             .id("shell-output")
             .test_support()
-            .code(Slot::Ui, &t, mono.clone())
+            .code(TextRole::Ui, &t, mono.clone())
             .text_color(t.hint)
             .children(
                 shown
@@ -63,7 +63,7 @@ pub(super) fn card(
         .border_1()
         .border_color(t.line)
         .rounded(px(10.))
-        .slot(Slot::Ui, &t)
+        .slot(TextRole::Ui, &t)
         .text_color(t.text)
         .child(
             h_flex()
@@ -73,7 +73,7 @@ pub(super) fn card(
                 .child(div().strong().child("Shell"))
                 .child(
                     div()
-                        .slot(Slot::Meta, &t)
+                        .slot(TextRole::Meta, &t)
                         .text_color(t.hint)
                         .child(GOES_WITH),
                 ),
@@ -128,7 +128,7 @@ fn row(
         .aria_label(run.command().to_string())
         .aria_value(run.size())
         .gap(px(10.))
-        .code(Slot::Ui, &t, mono.clone())
+        .code(TextRole::Ui, &t, mono.clone())
         .child(glyph.icon(&t))
         .child(
             div()

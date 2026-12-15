@@ -23,7 +23,7 @@
 use gpui_kit::{font, App, Font, FontStyle, Hsla, SharedString};
 
 use super::derive::{contrast, faded, legible_on, mix};
-use super::{mono, Colour, Hex, Slot, TextSize, Tokens, STRONG};
+use super::{mono, Colour, Hex, TextRole, TextSize, Tokens, STRONG};
 
 /// How tall a line of the terminal is against its text: a terminal's rows
 /// pack tighter than prose.
@@ -185,7 +185,7 @@ impl Metrics {
     /// The metrics at `size`.
     #[must_use]
     pub fn at(size: TextSize) -> Self {
-        let font = Slot::Ui.code_size_at(size);
+        let font = TextRole::Ui.code_size_at(size);
         Self {
             font,
             line: (font * LINE).round(),

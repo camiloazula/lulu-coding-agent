@@ -68,8 +68,8 @@ fn a_press_on_a_node_pans_when_it_moves() {
     assert_eq!(state.chosen(), Some(NodeId(3)), "the node's click chose");
 }
 
-fn view(width: f32, height: f32) -> geometry::View {
-    geometry::View {
+fn view(width: f32, height: f32) -> geometry::Viewport {
+    geometry::Viewport {
         w: width,
         h: height,
     }
@@ -343,7 +343,7 @@ fn session(turns: usize, reads: usize, running: bool) -> Conversation {
 }
 
 /// The state on the trace of `conversation`, drawn once in `size`.
-fn drawn(conversation: &Conversation, size: geometry::View) -> TraceState {
+fn drawn(conversation: &Conversation, size: geometry::Viewport) -> TraceState {
     let mut state = TraceState::new();
     state.set_view(View::Trace);
     state.placing.seen_cell().set(Some(size));
@@ -353,7 +353,7 @@ fn drawn(conversation: &Conversation, size: geometry::View) -> TraceState {
 }
 
 /// Draw `state` again at `size`, as a frame does.
-fn frame(state: &mut TraceState, conversation: &Conversation, size: geometry::View) -> Pan {
+fn frame(state: &mut TraceState, conversation: &Conversation, size: geometry::Viewport) -> Pan {
     state.sync(conversation, conversation.running(), TextSize::DEFAULT);
     state.settle(size)
 }

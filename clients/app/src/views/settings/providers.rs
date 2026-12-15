@@ -25,7 +25,7 @@ use gpui_kit::{
 
 use super::kit::{self, Kind, Tone};
 use super::SettingsSheet;
-use crate::theme::{mono, space, Slot, Tokens, Type as _};
+use crate::theme::{mono, space, TextRole, Tokens, Type as _};
 
 /// How often the window looks at a running test for its answer.
 const POLL: Duration = Duration::from_millis(150);
@@ -39,7 +39,7 @@ pub(super) enum Menu {
 
 /// What the Providers page keeps between draws.
 #[derive(Default)]
-pub(super) struct State {
+pub(super) struct ProvidersPageState {
     /// The form of the provider chosen, or of the one being created.
     pub form: Option<Form>,
     /// Delete was pressed and is waiting to be confirmed.
@@ -360,7 +360,7 @@ impl SettingsSheet {
                             .child(div().strong().child(provider.name.to_string()))
                             .child(
                                 div()
-                                    .slot(Slot::Meta, t)
+                                    .slot(TextRole::Meta, t)
                                     .text_color(tone.colour(t))
                                     .child(provider.key_words()),
                             ),
@@ -394,7 +394,7 @@ impl SettingsSheet {
                 div()
                     .px(px(14.))
                     .pt(px(12.))
-                    .slot(Slot::Meta, t)
+                    .slot(TextRole::Meta, t)
                     .text_color(t.hint)
                     .child(agent::present::saved_scope(&home, true)),
             );
@@ -484,7 +484,7 @@ impl SettingsSheet {
                 .border_1()
                 .border_color(t.line)
                 .bg(t.surface)
-                .code(Slot::Ui, t, mono.clone())
+                .code(TextRole::Ui, t, mono.clone())
                 .cursor_pointer()
                 .aria_label(id)
                 .aria_value(words.clone())
@@ -659,7 +659,7 @@ impl SettingsSheet {
                 .child(
                     div()
                         .text_color(t.muted)
-                        .slot(Slot::Meta, t)
+                        .slot(TextRole::Meta, t)
                         .child(consequence),
                 )
                 .child(div().flex_1())
@@ -697,7 +697,7 @@ impl SettingsSheet {
                     div()
                         .id("provider-test-answer")
                         .test_support()
-                        .slot(Slot::Meta, t)
+                        .slot(TextRole::Meta, t)
                         .text_color(tone.colour(t))
                         .child(words)
                 }))

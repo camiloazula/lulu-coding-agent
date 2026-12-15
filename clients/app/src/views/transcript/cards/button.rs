@@ -7,7 +7,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
 };
 
-use crate::theme::{space, Slot, Tokens, Type as _};
+use crate::theme::{space, TextRole, Tokens, Type as _};
 
 /// A button saying `label`. `primary` is the one to press.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
@@ -37,7 +37,7 @@ pub(in crate::views) fn pill(
         .border_color(edge)
         .bg(fill)
         .text_color(ink)
-        .slot(Slot::Ui, &t)
+        .slot(TextRole::Ui, &t)
         .strong()
         .whitespace_nowrap()
         .cursor_pointer()
@@ -77,7 +77,7 @@ pub(in crate::views) fn pill_off(
             .border_color(edge)
             .bg(fill)
             .text_color(ink)
-            .slot(Slot::Ui, t)
+            .slot(TextRole::Ui, t)
             .strong()
             .whitespace_nowrap()
             .aria_label(label)

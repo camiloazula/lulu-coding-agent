@@ -22,7 +22,7 @@ use gpui_kit::{
 };
 
 use crate::icons::{Chrome, Glyph};
-use crate::theme::{mono, space, Slot, Tokens, Type as _};
+use crate::theme::{mono, space, TextRole, Tokens, Type as _};
 use crate::views::SessionView;
 
 /// How many items a list shows before `Show all`.
@@ -157,7 +157,7 @@ pub(super) fn section(
         .child(
             div()
                 .flex_none()
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, t)
                 .strong()
                 .text_color(t.muted)
                 .child(SharedString::from(title.to_string())),
@@ -166,7 +166,7 @@ pub(super) fn section(
             div()
                 .min_w_0()
                 .truncate()
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, t)
                 .text_color(t.hint)
                 .child(SharedString::from(summary))
         }))
@@ -246,7 +246,7 @@ pub(super) fn list(
         .gap(px(2.))
         .px(px(space::L))
         .pb(px(space::M))
-        .slot(Slot::Meta, t);
+        .slot(TextRole::Meta, t);
     for group in &groups {
         if left == 0 {
             break;
@@ -263,7 +263,7 @@ pub(super) fn list(
                             .rounded(px(4.))
                             .bg(t.raised)
                             .text_color(t.muted)
-                            .code(Slot::Meta, t, mono.clone())
+                            .code(TextRole::Meta, t, mono.clone())
                             .child(SharedString::from(group.prefix.clone())),
                     )
                     .child(
@@ -277,7 +277,7 @@ pub(super) fn list(
             body = body.child(
                 h_flex()
                     .min_w_0()
-                    .code(Slot::Meta, t, mono.clone())
+                    .code(TextRole::Meta, t, mono.clone())
                     .text_color(t.text)
                     .when(!group.prefix.is_empty(), |row| {
                         row.child(div().flex_none().text_color(t.hint).child("…"))

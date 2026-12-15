@@ -229,7 +229,7 @@ palette:
   `sheet::available`, and the installs are `install::add`; the page maps
   nothing itself. The app sets `RegistryFeed::Network` when it starts, and a
   test sets `RegistryFeed::fixed`, so no test reads the network. It follows
-  the settings pages' scale (`Slot`, `Type`, `space`) and its sentence-case
+  the settings pages' scale (`TextRole`, `Type`, `space`) and its sentence-case
   headings. A crowded list keeps each plugin's lines apart
   (`a_crowded_plugins_page_keeps_its_lines_apart`), and the boards
   `app-plugins` (three project plugins in three states, a global one,

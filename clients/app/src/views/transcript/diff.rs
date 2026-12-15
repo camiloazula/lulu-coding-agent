@@ -25,7 +25,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, StyledText, TestSupportExt as _, Window,
 };
 
-use crate::theme::{Slot, Tokens, Type as _};
+use crate::theme::{TextRole, Tokens, Type as _};
 
 /// A file longer than this is drawn without syntax colours: the parse would
 /// cost more than the diff is worth.
@@ -341,7 +341,7 @@ pub(in crate::views) fn render(
     v_flex()
         .id(id)
         .test_support()
-        .code(Slot::Ui, &t, mono.clone())
+        .code(TextRole::Ui, &t, mono.clone())
         .bg(t.surface)
         .border_1()
         .border_color(t.line)

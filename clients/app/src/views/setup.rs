@@ -24,7 +24,7 @@ use super::SessionView;
 use crate::icons::{Chrome, Glyph};
 use crate::keymap::Act;
 use crate::popovers;
-use crate::theme::{mono, Slot, Tokens, Type as _};
+use crate::theme::{mono, TextRole, Tokens, Type as _};
 
 /// How far in from the composer's box the row starts and ends.
 pub(super) const INSET: f32 = 4.;
@@ -242,7 +242,7 @@ pub(super) fn render(
             .gap(px(4.))
             .items_center()
             .min_w_0()
-            .code(Slot::Ui, &t, mono(cx))
+            .code(TextRole::Ui, &t, mono(cx))
             .text_color(t.muted)
             .aria_label(SharedString::from(branch.clone()))
             .child(Chrome::Branch.painted(t.muted))
@@ -313,7 +313,7 @@ pub(super) fn render(
                     .h(px(HEIGHT))
                     .items_center()
                     .gap(px(14.))
-                    .slot(Slot::Ui, &t)
+                    .slot(TextRole::Ui, &t)
                     .text_color(t.muted)
                     .child(workspace)
                     .children(branch)

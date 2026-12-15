@@ -64,7 +64,7 @@ pub(super) struct InWindow {
     /// drawn: set as the line is laid out, taken away as the session is
     /// drawn again, and read by the view that paints the mark over it
     /// ([`live_mark::LiveMark`]).
-    live_slot: Rc<live_mark::Slot>,
+    live_slot: Rc<live_mark::MarkBox>,
 }
 
 impl InWindow {
@@ -119,7 +119,7 @@ impl InWindow {
     }
 
     /// Where the running line's mark is in the window.
-    pub(super) fn live_slot(&self) -> Rc<live_mark::Slot> {
+    pub(super) fn live_slot(&self) -> Rc<live_mark::MarkBox> {
         self.live_slot.clone()
     }
 

@@ -13,7 +13,7 @@ use std::ops::Range;
 
 use agent::turn::trace::{Lane, NodeId, NodeKind, NodeStatus, Trace, TraceTurn};
 
-use crate::theme::{space, Slot, TextSize};
+use crate::theme::{space, TextRole, TextSize};
 
 /// How far the plane is zoomed out: what a node is at each step. Zoom snaps
 /// between the three, with no glide.
@@ -157,12 +157,12 @@ impl Metrics {
     /// `letters` of the chrome's text across, even, so that a box on the
     /// spine is centred on it to the pixel.
     pub(in crate::views) fn letters(letters: f32, size: TextSize) -> f32 {
-        (letters * Slot::Ui.size_at(size) / 2.).round() * 2.
+        (letters * TextRole::Ui.size_at(size) / 2.).round() * 2.
     }
 
     fn near(size: TextSize) -> Self {
-        let line = Slot::Ui.line_at(size);
-        let meta = Slot::Meta.line_at(size);
+        let line = TextRole::Ui.line_at(size);
+        let meta = TextRole::Meta.line_at(size);
         let tile = space::compact(size);
         let (pad_x, pad_y, line_gap) = (space::M, space::S, space::XS);
         let node_w = Self::letters(17., size);
@@ -194,7 +194,7 @@ impl Metrics {
             far_h: space::S + meta + space::S + 4. * lane_h + 3. * lane_gap + space::M,
             lane_h,
             lane_gap,
-            lane_label_w: (4. * Slot::Ui.size_at(size)).round(),
+            lane_label_w: (4. * TextRole::Ui.size_at(size)).round(),
             track_h: space::S,
             rail_w: crate::views::rail::Metrics::at(size).room(),
             control_h: space::control(size),
@@ -221,7 +221,7 @@ impl Metrics {
             row_gap: space::XL,
             col_gap: space::M,
             frame_pad: space::L,
-            frame_top: space::S + Slot::Meta.line_at(size) + space::S,
+            frame_top: space::S + TextRole::Meta.line_at(size) + space::S,
             chip_h: tile,
             wait_w: tile,
             aside_w: tile,
@@ -1015,7 +1015,7 @@ pub struct Pan {
 /// The size of the part of the window the plane is drawn in.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub struct View {
+pub struct Viewport {
     pub w: f32,
     pub h: f32,
 }
@@ -1026,7 +1026,7 @@ const KEEP: f32 = 80.;
 /// `pan` held so that some of what the plane holds stays in view: the
 /// session is never lost off screen.
 #[must_use]
-pub fn clamp(pan: Pan, bounds: Rect, view: View) -> Pan {
+pub fn clamp(pan: Pan, bounds: Rect, view: Viewport) -> Pan {
     let keep_x = KEEP.min(view.w / 4.);
     let keep_y = KEEP.min(view.h / 4.);
     // Across, the spine is at the view's middle with no pan.
@@ -1092,7 +1092,7 @@ fn last_top(plane: &Plane, m: &Metrics) -> Pan {
 /// fits.
 #[must_use]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn opening(plane: &Plane, m: &Metrics, view: View) -> Pan {
+pub fn opening(plane: &Plane, m: &Metrics, view: Viewport) -> Pan {
     if plane.bounds.h + top_room(m) + m.frame_pad <= view.h {
         return Pan {
             x: 0.,
@@ -1106,7 +1106,7 @@ pub fn opening(plane: &Plane, m: &Metrics, view: View) -> Pan {
 /// is placed from its top.
 #[must_use]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn fits_tall(plane: &Plane, m: &Metrics, view: View) -> bool {
+pub fn fits_tall(plane: &Plane, m: &Metrics, view: Viewport) -> bool {
     plane.bounds.h + top_room(m) + m.frame_pad <= view.h
 }
 
@@ -1114,14 +1114,14 @@ pub fn fits_tall(plane: &Plane, m: &Metrics, view: View) -> bool {
 /// its top.
 #[must_use]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn fits(plane: &Plane, m: &Metrics, view: View) -> bool {
+pub fn fits(plane: &Plane, m: &Metrics, view: Viewport) -> bool {
     fits_tall(plane, m, view) && plane.bounds.w <= view.w
 }
 
 /// `pan`, moved across just so far that `rect` is inside the view's `safe`
 /// part with [`KEEP`] to spare at each side, when it is wide enough for that.
 #[must_use]
-pub fn keep_in_view(pan: Pan, rect: Rect, view: View, safe: Safe) -> Pan {
+pub fn keep_in_view(pan: Pan, rect: Rect, view: Viewport, safe: Safe) -> Pan {
     let width = (view.w - safe.right).max(0.);
     let spare = KEEP.min(((width - rect.w) / 2.).max(0.));
     let left = view.w / 2. + rect.x + pan.x;
@@ -1160,7 +1160,7 @@ pub fn revealing(plane: &Plane, m: &Metrics, turn: usize) -> Option<Pan> {
 /// instead.
 #[must_use]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn follow(pan: Pan, plane: &Plane, m: &Metrics, view: View) -> Pan {
+pub fn follow(pan: Pan, plane: &Plane, m: &Metrics, view: Viewport) -> Pan {
     let Some(frame) = plane.frames.last().map(|frame| frame.rect) else {
         return pan;
     };
@@ -1188,7 +1188,7 @@ pub fn follow(pan: Pan, plane: &Plane, m: &Metrics, view: View) -> Pan {
 /// Whether the newest of the plane (the last turn's foot) is in view at
 /// `pan`.
 #[must_use]
-pub fn newest_in_view(pan: Pan, plane: &Plane, view: View) -> bool {
+pub fn newest_in_view(pan: Pan, plane: &Plane, view: Viewport) -> bool {
     plane.foot().is_none_or(|foot| {
         let at = foot + pan.y;
         at >= 0. && at <= view.h
@@ -1200,7 +1200,7 @@ pub fn newest_in_view(pan: Pan, plane: &Plane, view: View) -> bool {
 /// it was when the newest is in view already.
 #[must_use]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn follow_now(pan: Pan, plane: &Plane, m: &Metrics, view: View) -> Pan {
+pub fn follow_now(pan: Pan, plane: &Plane, m: &Metrics, view: Viewport) -> Pan {
     if newest_in_view(pan, plane, view) {
         return pan;
     }
@@ -1217,7 +1217,7 @@ pub fn follow_now(pan: Pan, plane: &Plane, m: &Metrics, view: View) -> Pan {
 /// The part of the plane a view of `view` shows at `pan`, in the plane's
 /// pixels.
 #[must_use]
-pub fn visible(pan: Pan, view: View) -> Rect {
+pub fn visible(pan: Pan, view: Viewport) -> Rect {
     Rect {
         x: -view.w / 2. - pan.x,
         y: -pan.y,
@@ -1266,7 +1266,7 @@ pub fn anchored(plane: &Plane, anchor: Anchor) -> Option<Pan> {
 /// (under its controls, clear of the turn rail) with room to spare, when it is
 /// large enough for that.
 #[must_use]
-pub fn keep_rect_in_view(pan: Pan, rect: Rect, view: View, safe: Safe) -> Pan {
+pub fn keep_rect_in_view(pan: Pan, rect: Rect, view: Viewport, safe: Safe) -> Pan {
     let pan = keep_in_view(pan, rect, view, safe);
     let spare = space::XL.min(((view.h - safe.top - rect.h) / 2.).max(0.));
     let top = rect.y + pan.y;
@@ -1288,8 +1288,8 @@ pub fn keep_rect_in_view(pan: Pan, rect: Rect, view: View, safe: Safe) -> Pan {
 /// the middle, and the row of controls over and under.
 #[must_use]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn fit_room(view: View, m: &Metrics) -> View {
-    View {
+pub fn fit_room(view: Viewport, m: &Metrics) -> Viewport {
+    Viewport {
         w: (view.w - 2. * m.rail_w).max(0.),
         h: (view.h - 2. * top_room(m)).max(0.),
     }
@@ -1299,7 +1299,7 @@ pub fn fit_room(view: View, m: &Metrics) -> View {
 /// `room`, else Mid, whether or not it fits there. Far is never fitted to:
 /// it draws no node.
 #[must_use]
-pub fn fit_step(near: Rect, room: View) -> Zoom {
+pub fn fit_step(near: Rect, room: Viewport) -> Zoom {
     if near.w <= room.w && near.h <= room.h {
         Zoom::Near
     } else {
@@ -1312,7 +1312,7 @@ pub fn fit_step(near: Rect, room: View) -> Zoom {
 /// between the rows of controls, else its top under them.
 #[must_use]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn spanning(m: &Metrics, top: f32, foot: f32, view: View) -> Pan {
+pub fn spanning(m: &Metrics, top: f32, foot: f32, view: Viewport) -> Pan {
     let h = (foot - top).max(0.);
     let y = if h + 2. * top_room(m) <= view.h {
         (view.h - h) / 2. - top
@@ -1329,7 +1329,7 @@ pub fn spanning(m: &Metrics, top: f32, foot: f32, view: View) -> Pan {
 /// frame in the middle of the view when it fits it, else its top in view.
 #[must_use]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn centring(plane: &Plane, m: &Metrics, turn: usize, view: View) -> Option<Pan> {
+pub fn centring(plane: &Plane, m: &Metrics, turn: usize, view: Viewport) -> Option<Pan> {
     let frame = plane.frames.get(turn)?.rect;
     let y = if frame.h + 2. * top_room(m) <= view.h {
         (view.h - frame.h) / 2. - frame.y
@@ -1553,7 +1553,7 @@ pub const CAPTION_GAP: f32 = space::M;
 /// is held inside the safe part, [`CAPTION_GAP`] from its edges.
 #[must_use]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn caption_at(node: Rect, w: f32, h: f32, view: View, safe: Safe) -> Pt {
+pub fn caption_at(node: Rect, w: f32, h: f32, view: Viewport, safe: Safe) -> Pt {
     let right_edge = view.w - safe.right.max(0.) - CAPTION_GAP;
     let (top_edge, foot) = (safe.top.max(CAPTION_GAP), view.h - CAPTION_GAP);
     let right = node.right() + CAPTION_GAP;

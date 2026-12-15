@@ -24,12 +24,12 @@ pub(super) enum Placed {
 pub(super) struct Placing {
     /// The size the plane was last drawn at: what a pan keeps the session
     /// in, and what following measures against.
-    seen: Rc<Cell<Option<geometry::View>>>,
+    seen: Rc<Cell<Option<geometry::Viewport>>>,
     /// Where the plane's top left was in the window when it was last drawn:
     /// what a pointer's place is read from.
     origin: Rc<Cell<(f32, f32)>>,
     /// The size the plane was last placed in.
-    placed_in: Option<geometry::View>,
+    placed_in: Option<geometry::Viewport>,
     /// How the plane was last placed.
     placed: Placed,
     /// Where the newest turn's foot was when the plane was last placed: a
@@ -62,12 +62,12 @@ impl Placing {
     }
 
     /// The size the plane was last drawn at, once it was.
-    pub(super) fn seen(&self) -> Option<geometry::View> {
+    pub(super) fn seen(&self) -> Option<geometry::Viewport> {
         self.seen.get()
     }
 
     /// Where the plane's size is written as it paints.
-    pub(super) fn seen_cell(&self) -> Rc<Cell<Option<geometry::View>>> {
+    pub(super) fn seen_cell(&self) -> Rc<Cell<Option<geometry::Viewport>>> {
         self.seen.clone()
     }
 
@@ -103,7 +103,10 @@ impl Placing {
 
     /// The plane is placed in a view of `view`: the size it was placed in
     /// before, if it was.
-    pub(super) const fn place_in(&mut self, view: geometry::View) -> Option<geometry::View> {
+    pub(super) const fn place_in(
+        &mut self,
+        view: geometry::Viewport,
+    ) -> Option<geometry::Viewport> {
         self.placed_in.replace(view)
     }
 

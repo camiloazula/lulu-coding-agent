@@ -4,7 +4,7 @@
 
 use gpui_kit::{div, px, IntoElement, ParentElement as _, SharedString, Styled as _};
 
-use crate::theme::{Slot, Tokens, Type as _};
+use crate::theme::{TextRole, Tokens, Type as _};
 
 /// `label` as a key. `strong` is the key at the head of a Help row, in
 /// `text`; otherwise it is `hint`, a key beside a name.
@@ -17,7 +17,7 @@ pub(super) fn keycap(label: impl Into<SharedString>, t: &Tokens, strong: bool) -
         .border_1()
         .border_color(t.line)
         .rounded(px(3.))
-        .slot(Slot::Meta, t)
+        .slot(TextRole::Meta, t)
         .strong()
         .text_color(if strong { t.text } else { t.hint })
         .whitespace_nowrap()

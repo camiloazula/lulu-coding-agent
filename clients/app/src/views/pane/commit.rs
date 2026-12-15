@@ -18,7 +18,7 @@ use gpui_kit::{
 use super::widgets::{button, Look};
 use crate::icons;
 use crate::keymap;
-use crate::theme::{mono, tokens, Slot, Type as _};
+use crate::theme::{mono, tokens, TextRole, Type as _};
 use crate::views::popover::{overlay, shell, PanelAnchor};
 use crate::views::SessionView;
 
@@ -62,7 +62,7 @@ pub(in crate::views) fn render(
                 .py(px(4.))
                 .rounded(px(4.))
                 .cursor_pointer()
-                .code(Slot::Ui, &t, mono(cx))
+                .code(TextRole::Ui, &t, mono(cx))
                 .hover(move |row| row.bg(t.raised))
                 .on_click(cx.listener(move |ws, _, _, cx| ws.toggle_commit_file(ix, cx)))
                 .child(

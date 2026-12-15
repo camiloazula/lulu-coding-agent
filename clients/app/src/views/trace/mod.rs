@@ -629,7 +629,7 @@ impl TraceState {
     /// fits), or shows the turn fitted; it shows a turn
     /// asked for; and while it follows it moves only when a node came out of
     /// view, just far enough to show it. It always stays in view.
-    fn settle(&mut self, view: geometry::View) -> Pan {
+    fn settle(&mut self, view: geometry::Viewport) -> Pan {
         let Some(drawn) = self.placing.drawn() else {
             return Pan::default();
         };
@@ -745,7 +745,7 @@ impl TraceState {
 
     /// Whether the `Follow` chip shows: a turn runs, the plane does not
     /// follow it, and its newest is out of view.
-    fn wants_follow(&self, running: bool, pan: Pan, view: geometry::View) -> bool {
+    fn wants_follow(&self, running: bool, pan: Pan, view: geometry::Viewport) -> bool {
         running
             && !self.following
             && self
@@ -1412,7 +1412,7 @@ impl SessionView {
     /// The size the plane will be drawn at before it has been: the window
     /// less the sidebar, a pane beside it, the strip and room for the
     /// composer. The first frame measures it.
-    fn plane_guess(&self, window: &Window) -> geometry::View {
+    fn plane_guess(&self, window: &Window) -> geometry::Viewport {
         let size = window.viewport_size();
         let width = size.width.as_f32();
         let pane = if self.pane_beside() {
@@ -1420,7 +1420,7 @@ impl SessionView {
         } else {
             0.
         };
-        geometry::View {
+        geometry::Viewport {
             w: (width - self.sidebar_width() - pane).max(1.),
             h: (size.height.as_f32() - 200.).max(1.),
         }

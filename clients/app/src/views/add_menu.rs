@@ -29,7 +29,7 @@ use super::composer::{FactBounds, Which};
 use super::{popover, settings, SessionView};
 use crate::icons::Chrome;
 use crate::platform::{Choose, Choosers};
-use crate::popover::{Answer, Kind, Sheet};
+use crate::popover::{Answer, Kind, PopoverSheet};
 use crate::popovers;
 use crate::theme::Tokens;
 
@@ -107,7 +107,7 @@ pub(super) const ROWS: [&str; 5] = [
 /// turns on or off.
 pub(super) struct Sub {
     pub(super) kind: Submenu,
-    pub(super) sheet: Sheet,
+    pub(super) sheet: PopoverSheet,
     pub(super) focus: FocusHandle,
     pub(super) scroll: ScrollHandle,
     /// Each switch row's skill or plugin, by the row's id.
@@ -465,7 +465,7 @@ impl SessionView {
 
     /// The submenu's rows from what the session finds now, and each switch
     /// row's skill or plugin.
-    fn submenu_sheet(&self, kind: Submenu) -> (Sheet, HashMap<String, String>) {
+    fn submenu_sheet(&self, kind: Submenu) -> (PopoverSheet, HashMap<String, String>) {
         let at = self.skills_at();
         let config = self.switches_config();
         match kind {

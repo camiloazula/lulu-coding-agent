@@ -432,7 +432,7 @@ fn the_library_theme_follows_the_size() {
         assert_eq!(json["font.size"], serde_json::json!(size.rem()), "{size:?}");
         assert_eq!(
             json["mono_font.size"],
-            serde_json::json!(Slot::Ui.code_size_at(size)),
+            serde_json::json!(TextRole::Ui.code_size_at(size)),
             "{size:?}"
         );
     }

@@ -24,7 +24,7 @@ use super::{settings, Link, SessionView};
 use crate::icons::Chrome;
 use crate::meter::Card;
 use crate::sections::Section;
-use crate::theme::{space, tokens, Slot, Tokens, Type as _};
+use crate::theme::{space, tokens, TextRole, Tokens, Type as _};
 
 /// The card's width.
 pub(super) const WIDTH: f32 = 300.;
@@ -210,7 +210,7 @@ pub(super) fn render(
             inset: false,
         }])
         .occlude()
-        .slot(Slot::Ui, &t)
+        .slot(TextRole::Ui, &t)
         .child(
             v_flex()
                 .p(px(INSET))

@@ -11,13 +11,13 @@ use super::super::{settings, SessionView, Tab, View};
 use super::lists::SessionLists;
 use super::starting::Carry;
 use super::Shell;
-use crate::directory::{Open, State};
+use crate::directory::{Open, SessionActivity};
 use crate::sessions::Tree;
 
 /// What of a session the shell watches, to see it change.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Glance {
-    pub(super) state: State,
+    pub(super) state: SessionActivity,
     pub(super) id: Option<String>,
     pub(super) title: String,
     pub(super) question: Option<u64>,

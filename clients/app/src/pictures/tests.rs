@@ -66,10 +66,16 @@ fn an_image_is_decoded_once_however_often_it_is_asked_for() {
     let h = hash(&a);
     assert!(cache.claim(h, Size::Thumb), "the first asks for the decode");
     assert!(!cache.claim(h, Size::Thumb), "the second finds it running");
-    assert!(matches!(cache.get(h, Size::Thumb), Some(Slot::Decoding)));
+    assert!(matches!(
+        cache.get(h, Size::Thumb),
+        Some(CachedPicture::Decoding)
+    ));
     let gone = cache.settle(h, Size::Thumb, decode(&a, Size::Thumb));
     assert!(gone.is_empty());
-    assert!(matches!(cache.get(h, Size::Thumb), Some(Slot::Ready(_))));
+    assert!(matches!(
+        cache.get(h, Size::Thumb),
+        Some(CachedPicture::Ready(_))
+    ));
     // The same image sent in another message is the same copy.
     assert!(!cache.claim(hash(&picture(8, 8, 10)), Size::Thumb));
     // Another size is another copy.
@@ -88,7 +94,10 @@ fn a_picture_that_would_not_decode_is_not_tried_again() {
     let h = hash(&bad);
     assert!(cache.claim(h, Size::Thumb));
     let _ = cache.settle(h, Size::Thumb, decode(&bad, Size::Thumb));
-    assert!(matches!(cache.get(h, Size::Thumb), Some(Slot::Failed(_))));
+    assert!(matches!(
+        cache.get(h, Size::Thumb),
+        Some(CachedPicture::Failed(_))
+    ));
     assert!(!cache.claim(h, Size::Thumb));
 }
 
@@ -130,13 +139,13 @@ fn the_oldest_copies_go_when_the_cache_holds_too_much_and_are_handed_back() {
     assert!(
         matches!(
             cache.get(hash(&pictures[1]), Size::Thumb),
-            Some(Slot::Ready(_))
+            Some(CachedPicture::Ready(_))
         ),
         "only as many go as it takes to fit"
     );
     assert!(matches!(
         cache.get(hash(&pictures[3]), Size::Thumb),
-        Some(Slot::Ready(_))
+        Some(CachedPicture::Ready(_))
     ));
     assert_eq!(handed_back.len(), 1, "the one that went is given back");
     assert!(

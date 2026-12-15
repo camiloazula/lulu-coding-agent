@@ -20,7 +20,7 @@ use gpui_kit::{
 
 use super::popover::{drop_shadow, Side};
 use super::{add_menu, SessionView};
-use crate::theme::{Slot, Tokens, Type as _};
+use crate::theme::{TextRole, Tokens, Type as _};
 
 /// The gap between the list and the composer's top edge.
 const GAP: f32 = 6.;
@@ -96,7 +96,7 @@ pub(super) fn over_composer(
         .rounded(px(10.))
         .shadow(drop_shadow(t))
         .occlude()
-        .slot(Slot::Ui, t)
+        .slot(TextRole::Ui, t)
         .children(rows);
     Some(
         deferred(

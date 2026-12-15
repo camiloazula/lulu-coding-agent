@@ -164,7 +164,7 @@ fn arrow_keys_reach_the_waits() {
 /// the plane.
 #[test]
 fn a_caption_sits_right_else_left_else_under_and_inside() {
-    let view = View { w: 1_000., h: 600. };
+    let view = Viewport { w: 1_000., h: 600. };
     let card = |x: f32, y: f32| Rect {
         x,
         y,
@@ -182,7 +182,7 @@ fn a_caption_sits_right_else_left_else_under_and_inside() {
         Pt { x: 340., y: 100. },
         "the rail's room kept: to its left"
     );
-    let narrow = View { w: 400., h: 600. };
+    let narrow = Viewport { w: 400., h: 600. };
     let under = caption_at(card(90., 100.), w, h, narrow, open);
     assert_eq!(under, Pt { x: 90., y: 168. }, "under it");
     // A node at a narrow plane's foot: the caption goes over it, never
@@ -236,7 +236,7 @@ fn the_safe_part_is_under_the_controls_and_clear_of_the_rail() {
     assert_eq!(without.top, space::M + m.control_h + space::S);
     assert_eq!(without.right, 0.);
     assert_eq!(with.right, m.rail_w);
-    let view = View { w: 800., h: 600. };
+    let view = Viewport { w: 800., h: 600. };
     // A card under the rail: it comes left, whole and clear of it.
     let rect = Rect {
         x: 250.,
@@ -262,6 +262,6 @@ fn the_safe_part_is_under_the_controls_and_clear_of_the_rail() {
     let pan = opening(&plane, &m, view);
     assert!(plane.frames[0].rect.y + pan.y >= without.top);
     // A session only too wide for the view is as tall as it, not in it.
-    let narrow = View { w: 100., h: 600. };
+    let narrow = Viewport { w: 100., h: 600. };
     assert!(fits_tall(&plane, &m, narrow) && !fits(&plane, &m, narrow));
 }

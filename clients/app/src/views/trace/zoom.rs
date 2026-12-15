@@ -15,7 +15,7 @@ use gpui_kit::{
 };
 
 use super::geometry::{Metrics, Zoom};
-use crate::theme::{space, Slot, Tokens, Type as _};
+use crate::theme::{space, TextRole, Tokens, Type as _};
 use crate::views::SessionView;
 
 /// Which way a step of zoom goes.
@@ -144,7 +144,7 @@ fn step_button(
         .justify_center()
         .w(px(m.control_h))
         .h_full()
-        .slot(Slot::Ui, t)
+        .slot(TextRole::Ui, t)
         .text_color(if live { t.muted } else { t.line })
         .aria_label(name)
         .when(live, |button| {
@@ -199,7 +199,7 @@ pub(super) fn control(
                 .aria_label("Zoom")
                 .aria_value(SharedString::from(zoom.name()))
                 .px(px(space::XS))
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, t)
                 .text_color(t.text)
                 .whitespace_nowrap()
                 .child(zoom.name()),
@@ -222,7 +222,7 @@ pub(super) fn control(
         .border_1()
         .border_color(t.line)
         .bg(t.surface)
-        .slot(Slot::Meta, t)
+        .slot(TextRole::Meta, t)
         .text_color(t.muted)
         .whitespace_nowrap()
         .aria_label("Fit turn")
@@ -273,7 +273,7 @@ pub(super) fn follow_chip(m: &Metrics, t: &Tokens, view: &WeakEntity<SessionView
                 .border_1()
                 .border_color(t.line)
                 .bg(t.surface)
-                .slot(Slot::Ui, t)
+                .slot(TextRole::Ui, t)
                 .text_color(t.muted)
                 .aria_label("Follow")
                 .cursor_pointer()

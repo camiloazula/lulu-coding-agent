@@ -199,7 +199,7 @@ pub enum Answer {
 
 /// A popover: its words, its rows, its filter and its focus.
 #[derive(Clone, Debug)]
-pub struct Sheet {
+pub struct PopoverSheet {
     pub title: String,
     pub scope: Scope,
     /// The link in the title row's corner (`Providers…`), if the popover has
@@ -222,7 +222,7 @@ pub struct Sheet {
     quiet: bool,
 }
 
-impl Sheet {
+impl PopoverSheet {
     pub fn new(title: &str, scope: Scope, filtering: Filtering, rows: Vec<Row>) -> Self {
         let mut sheet = Self {
             title: title.to_string(),

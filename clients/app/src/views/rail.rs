@@ -41,11 +41,11 @@ use gpui_kit::{
     TestSupportExt as _, Window,
 };
 
-use super::trace::geometry::{self, Pt, Rect, View, CAPTION_GAP};
+use super::trace::geometry::{self, Pt, Rect, Viewport, CAPTION_GAP};
 use super::trace::View as Shown;
 use super::SessionView;
 use crate::conversation::Conversation;
-use crate::theme::{space, tokens, Colour, Slot, TextSize, Tokens, Type as _};
+use crate::theme::{space, tokens, Colour, TextRole, TextSize, Tokens, Type as _};
 
 /// The fewest turns the rail is drawn for: one turn has nowhere to go.
 pub const LEAST: usize = 2;
@@ -99,7 +99,7 @@ impl Metrics {
     /// The sizes for text of `size`.
     #[must_use]
     pub fn at(size: TextSize) -> Self {
-        let letter = Slot::Ui.size_at(size) / Slot::Ui.size_at(TextSize::DEFAULT);
+        let letter = TextRole::Ui.size_at(size) / TextRole::Ui.size_at(TextSize::DEFAULT);
         let scaled = |at_default: f32| (at_default * letter).round();
         // A dot's diameter is even, so its centre is on a whole pixel and
         // its edge stays crisp.
@@ -276,7 +276,7 @@ impl Layout {
         count: usize,
         current: usize,
         keep: Option<usize>,
-        area: View,
+        area: Viewport,
         m: &Metrics,
     ) -> Option<Self> {
         if count < LEAST {
@@ -435,9 +435,9 @@ pub fn caption_h(message: bool, size: TextSize) -> f32 {
     let lines = if message { CAPTION_LINES } else { 1 };
     2. * space::M
         + 2.
-        + lines as f32 * Slot::Ui.line_at(size)
+        + lines as f32 * TextRole::Ui.line_at(size)
         + space::XS
-        + Slot::Meta.line_at(size)
+        + TextRole::Meta.line_at(size)
 }
 
 /// How wide a caption is, in a rail whose ground is `ground`: as wide as it
@@ -466,7 +466,7 @@ pub enum Hold {
 /// rows kept free at the area's top and foot (never over the controls there),
 /// and which edge that held it to.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn caption_top(y: f32, high: f32, area: View, m: &Metrics) -> (f32, Hold) {
+fn caption_top(y: f32, high: f32, area: Viewport, m: &Metrics) -> (f32, Hold) {
     let foot = (area.h - m.reserve - high).max(m.reserve);
     let top = y + m.thick / 2. - high / 2.;
     if top < m.reserve {
@@ -485,7 +485,13 @@ fn caption_top(y: f32, high: f32, area: View, m: &Metrics) -> (f32, Hold) {
 /// clear of the ground. `None` when there is no room ([`caption_across`]).
 #[must_use]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn caption_at(y: f32, ground: Rect, high: f32, area: View, m: &Metrics) -> Option<(Pt, f32)> {
+pub fn caption_at(
+    y: f32,
+    ground: Rect,
+    high: f32,
+    area: Viewport,
+    m: &Metrics,
+) -> Option<(Pt, f32)> {
     let across = caption_across(ground, m)?;
     let left = ground.x - CAPTION_GAP - across;
     let (top, _) = caption_top(y, high, area, m);
@@ -501,7 +507,7 @@ pub fn caption_at(y: f32, ground: Rect, high: f32, area: View, m: &Metrics) -> O
 /// How a card shorter than its box holds in it: see [`Hold`].
 #[must_use]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn caption_hold(y: f32, high: f32, area: View, m: &Metrics) -> Hold {
+pub fn caption_hold(y: f32, high: f32, area: Viewport, m: &Metrics) -> Hold {
     caption_top(y, high, area, m).1
 }
 
@@ -875,7 +881,7 @@ pub(super) fn render(
             count,
             seen.current,
             keep,
-            View {
+            Viewport {
                 w: area.w,
                 h: area.h,
             },
@@ -1081,7 +1087,7 @@ fn caption(
         y,
         layout.ground,
         h,
-        View {
+        Viewport {
             w: area.w,
             h: area.h,
         },
@@ -1096,7 +1102,7 @@ fn caption(
         message_words(&summary.message, t)
     } else {
         div()
-            .slot(Slot::Ui, t)
+            .slot(TextRole::Ui, t)
             .text_color(t.muted)
             .truncate()
             .child(SharedString::from(format!("Turn {}", summary.n)))
@@ -1109,7 +1115,7 @@ fn caption(
         .min_w_0()
         .justify_between()
         .gap(px(space::M))
-        .slot(Slot::Meta, t)
+        .slot(TextRole::Meta, t)
         .text_color(t.muted)
         .child(
             div()
@@ -1142,7 +1148,7 @@ fn caption(
     let held = match caption_hold(
         y,
         h,
-        View {
+        Viewport {
             w: area.w,
             h: area.h,
         },
@@ -1169,7 +1175,7 @@ fn caption(
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn message_words(message: &str, t: &Tokens) -> gpui_kit::Div {
     div()
-        .slot(Slot::Ui, t)
+        .slot(TextRole::Ui, t)
         .text_color(t.text)
         .line_clamp(CAPTION_LINES)
         .text_ellipsis()

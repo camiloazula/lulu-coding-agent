@@ -29,7 +29,7 @@ use gpui_kit::{
 use super::geometry::{self, Metrics, Pan, Plane, Zoom};
 use super::lanes::{tone, BAR_FLOOR};
 use super::Drawn;
-use crate::theme::{space, Slot, Type as _};
+use crate::theme::{space, TextRole, Type as _};
 use crate::views::SessionView;
 
 /// The strip's lanes, top to bottom: your message is where a turn's block
@@ -268,7 +268,7 @@ fn spans(lanes: &Lanes) -> HashMap<NodeId, (f32, f32)> {
 /// its controls) to its foot in view, never narrower than [`WINDOW_LEAST`].
 #[must_use]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn window(map: &Map, pan: Pan, view: geometry::View, m: &Metrics, track_w: f32) -> Block {
+pub fn window(map: &Map, pan: Pan, view: geometry::Viewport, m: &Metrics, track_w: f32) -> Block {
     let shown = geometry::visible(pan, view);
     let top = shown.y + geometry::Safe::of(m, false).top;
     let (from, to) = (map.x_at(top), map.x_at(shown.bottom()));
@@ -763,7 +763,7 @@ pub(super) fn render(ws: &mut SessionView, cx: &mut Context<SessionView>) -> Opt
         });
 
     // Each lane a row as tall as its label's line, its bar in the middle.
-    let row_h = Slot::Meta.line_at(t.size).max(LANE_H);
+    let row_h = TextRole::Meta.line_at(t.size).max(LANE_H);
     let lane_top = |track: Track| {
         TRACKS.iter().position(|each| *each == track).unwrap_or(0) as f32 * row_h
             + (row_h - LANE_H) / 2.
@@ -1093,7 +1093,7 @@ pub(super) fn render(ws: &mut SessionView, cx: &mut Context<SessionView>) -> Opt
                 .child(track.words())
         }));
 
-    let names_h = Slot::Meta.line_at(t.size);
+    let names_h = TextRole::Meta.line_at(t.size);
     Some(
         v_flex()
             .id("timeline")
@@ -1111,7 +1111,7 @@ pub(super) fn render(ws: &mut SessionView, cx: &mut Context<SessionView>) -> Opt
             .bg(t.bg)
             .border_b_1()
             .border_color(t.line)
-            .slot(Slot::Meta, &t)
+            .slot(TextRole::Meta, &t)
             .child(
                 h_flex()
                     .gap(px(space::M))

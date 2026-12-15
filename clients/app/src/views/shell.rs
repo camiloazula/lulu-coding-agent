@@ -75,7 +75,7 @@ use self::search::Search;
 use super::{sidebar, Link, SessionView};
 use crate::bridge::Bridge;
 use crate::clock::Clock;
-use crate::directory::{self, Group};
+use crate::directory::{self, WorkspaceGroup};
 use crate::fleet::{Fleet, Started};
 use crate::keymap::{Act, Do};
 use crate::notify::{self, Action, Poster};
@@ -169,7 +169,7 @@ pub struct Shell {
     /// The sidebar's rows: selected, renamed, focused (see [`rows`]).
     rows: Rows,
     /// Settings or Help over the window, while one is up (see [`sheet`]).
-    sheet: Option<sheet::Sheet>,
+    sheet: Option<sheet::ShownSheet>,
     /// The top rows' press, and what they asked of the window (see
     /// [`top_row`]).
     top: TopRow,
@@ -411,7 +411,7 @@ impl Shell {
 
     /// The workspace the session in front is listed under.
     #[must_use]
-    pub fn front_group(&self) -> Option<&Group> {
+    pub fn front_group(&self) -> Option<&WorkspaceGroup> {
         self.sessions
             .open
             .get(self.sessions.front_index())

@@ -338,7 +338,7 @@ fn the_row_focus_follows_the_rows_drawn(cx: &mut TestAppContext) {
     opened.update(cx, |shell, _, cx| shell.set_collapsed(0, true, cx));
     assert_eq!(keys(cx), ["view-menu", "needs-s2", "group-0"]);
     opened.update(cx, |shell, window, cx| {
-        shell.show_view(crate::directory::View::Time, window, cx);
+        shell.show_view(crate::directory::SidebarList::Time, window, cx);
     });
     assert_eq!(
         keys(cx),

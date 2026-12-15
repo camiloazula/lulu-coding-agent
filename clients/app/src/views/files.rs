@@ -23,7 +23,7 @@ use gpui_kit::{
 
 use super::{composer_list, SessionView};
 use crate::icons::Chrome;
-use crate::theme::{mono, tokens, Slot, Tokens, Type as _, STRONG};
+use crate::theme::{mono, tokens, TextRole, Tokens, Type as _, STRONG};
 
 impl SessionView {
     /// Whether the list shows now.
@@ -257,7 +257,7 @@ fn row(
             .flex_1()
             .min_w_0()
             .truncate()
-            .code(Slot::Body, t, mono(cx))
+            .code(TextRole::Body, t, mono(cx))
             .text_color(t.text)
             .child(marked(pick, t)),
     )

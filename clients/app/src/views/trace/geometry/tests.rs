@@ -75,7 +75,9 @@ fn the_cards_follow_the_text_size() {
     // The two rows fit the card at every size.
     for size in [TextSize::MIN, TextSize::DEFAULT, TextSize::MAX] {
         let at = Metrics::at(Zoom::Near, size);
-        assert!(at.pad_y * 2. + at.tile + at.line_gap + Slot::Ui.line_at(size) <= at.node_h + 0.01);
+        assert!(
+            at.pad_y * 2. + at.tile + at.line_gap + TextRole::Ui.line_at(size) <= at.node_h + 0.01
+        );
     }
 }
 
@@ -398,7 +400,7 @@ fn a_pan_never_loses_the_session() {
         w: 300.,
         h: 2_000.,
     };
-    let view = View { w: 800., h: 600. };
+    let view = Viewport { w: 800., h: 600. };
     let kept = clamp(Pan { x: 20., y: -400. }, bounds, view);
     assert_eq!(kept, Pan { x: 20., y: -400. });
     let up = clamp(Pan { x: 0., y: -10_000. }, bounds, view);
@@ -410,7 +412,11 @@ fn a_pan_never_loses_the_session() {
     let right = clamp(Pan { x: 10_000., y: 0. }, bounds, view);
     assert_eq!(right.x, view.w / 2. - KEEP - bounds.x);
     // On a tiny view the room shrinks with it and still holds.
-    let tiny = clamp(Pan { x: 0., y: 10_000. }, bounds, View { w: 100., h: 100. });
+    let tiny = clamp(
+        Pan { x: 0., y: 10_000. },
+        bounds,
+        Viewport { w: 100., h: 100. },
+    );
     assert_eq!(tiny.y, 75.);
 }
 
@@ -431,7 +437,7 @@ fn the_plane_opens_on_the_last_turn_and_follows_its_foot() {
     let m = m();
     let plane = lay_out(&of(vec![long(1, 2), long(2, 3)]), &m);
     let last = plane.frames[1].rect;
-    let short = View { w: 800., h: 300. };
+    let short = Viewport { w: 800., h: 300. };
     let open = opening(&plane, &m, short);
     assert_eq!(open.x, 0.);
     assert_eq!(
@@ -439,7 +445,7 @@ fn the_plane_opens_on_the_last_turn_and_follows_its_foot() {
         Safe::of(&m, false).top,
         "its top in view, under the controls"
     );
-    let tall = View { w: 800., h: 2_000. };
+    let tall = Viewport { w: 800., h: 2_000. };
     assert_eq!(
         opening(&plane, &m, tall).y,
         Safe::of(&m, false).top,
@@ -461,7 +467,7 @@ fn the_plane_opens_on_the_last_turn_and_follows_its_foot() {
     // following shows its newest card whole and keeps its top (its
     // title) clear of the controls; the frame's own room at its foot
     // goes past the view's foot.
-    let snug = View {
+    let snug = Viewport {
         w: 800.,
         h: Safe::of(&m, false).top + last.h,
     };

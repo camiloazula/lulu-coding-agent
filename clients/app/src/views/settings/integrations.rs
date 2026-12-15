@@ -22,11 +22,11 @@ use super::kit::{self, Kind, Tone};
 use super::{SettingsSheet, Show};
 use crate::icons::Glyph;
 use crate::sections::Section;
-use crate::theme::{Slot, Tokens, Type as _};
+use crate::theme::{TextRole, Tokens, Type as _};
 
 /// What the integration pages keep between draws.
 #[derive(Default)]
-pub(super) struct State {
+pub(super) struct IntegrationsPageState {
     /// The MCP server whose form is open.
     pub(super) server: Option<String>,
     /// Delete was pressed on that server and is waiting to be confirmed.
@@ -819,7 +819,7 @@ impl SettingsSheet {
                                             .child(Glyph::Faulty.element(t))
                                     })),
                             )
-                            .child(div().slot(Slot::Meta, t).text_color(t.hint).child(
+                            .child(div().slot(TextRole::Meta, t).text_color(t.hint).child(
                                 if state.failed {
                                     state.describe()
                                 } else {
@@ -884,7 +884,7 @@ impl SettingsSheet {
                 div()
                     .px(px(14.))
                     .pt(px(12.))
-                    .slot(Slot::Meta, t)
+                    .slot(TextRole::Meta, t)
                     .text_color(t.hint)
                     .child(mcp_config::LIST_NOTE),
             );
@@ -1040,7 +1040,7 @@ impl SettingsSheet {
                     .gap(px(12.))
                     .child(
                         div()
-                            .slot(Slot::Meta, t)
+                            .slot(TextRole::Meta, t)
                             .text_color(t.muted)
                             .child(mcp_config::STATUS_LABEL),
                     )

@@ -77,7 +77,7 @@ use in_window::{InWindow, Listed};
 use crate::bridge::{drain_ready, Bridge};
 use crate::clock::Clock;
 use crate::conversation::{Conversation, Effect};
-use crate::directory::State;
+use crate::directory::SessionActivity;
 use crate::facts::Facts;
 use crate::keymap;
 use crate::sessions::SessionRow;
@@ -224,7 +224,7 @@ impl SessionView {
     /// as the line is laid out and empty while the line is not drawn. The
     /// view that paints the mark holds it too and reads it as it paints.
     #[must_use]
-    pub fn live_slot(&self) -> Rc<live_mark::Slot> {
+    pub fn live_slot(&self) -> Rc<live_mark::MarkBox> {
         self.in_window.live_slot()
     }
 
@@ -533,17 +533,17 @@ impl SessionView {
     /// What the session is doing, from its agent's state (`app.md` §5, §13):
     /// the sidebar shows it, and the dock badge counts the ones waiting.
     #[must_use]
-    pub fn state(&self) -> State {
+    pub fn state(&self) -> SessionActivity {
         if self.conversation.question.is_some() {
-            State::Waiting
+            SessionActivity::Waiting
         } else if self.conversation.running() {
-            State::Running
+            SessionActivity::Running
         } else if self.conversation.stopped() {
-            State::Stopped
+            SessionActivity::Stopped
         } else if self.attention.unseen() > 0 {
-            State::Done
+            SessionActivity::Done
         } else {
-            State::Idle
+            SessionActivity::Idle
         }
     }
 

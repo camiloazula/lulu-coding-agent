@@ -15,7 +15,7 @@ use gpui_kit::{
 
 use super::geometry::FramePlace;
 use super::node::{Look, FRAME_RADIUS};
-use crate::theme::{space, Colour, Slot, Tokens, Type as _};
+use crate::theme::{space, Colour, TextRole, Tokens, Type as _};
 
 /// A bar is never thinner than this, however short its node.
 pub const BAR_FLOOR: f32 = 2.;
@@ -91,7 +91,7 @@ fn lane(track: Track, lanes: &Lanes, look: &Look) -> AnyElement {
             div()
                 .flex_none()
                 .w(px(m.lane_label_w))
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, t)
                 .text_color(t.hint)
                 .truncate()
                 .child(track.words()),
@@ -150,7 +150,7 @@ pub(super) fn frame(
                 .top(px(space::S))
                 .left(px(space::M))
                 .max_w(px((placed.rect.w - 2. * space::M).max(0.)))
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, t)
                 .text_color(t.muted)
                 .truncate()
                 .child(SharedString::from(title)),

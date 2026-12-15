@@ -23,7 +23,7 @@ use super::button::{openable, Copier};
 use super::Paint;
 use crate::icons::Glyph;
 use crate::platform::{run, Platform};
-use crate::theme::{Slot, Tokens, Type as _};
+use crate::theme::{TextRole, Tokens, Type as _};
 
 /// The scheme the app gives a path it turned into a link, so that a click
 /// on it is told from a click on a web address.
@@ -57,7 +57,7 @@ pub(super) fn answer(p: &Paint, ix: usize, turn: usize, at: usize, linked: &Link
         .group(group.clone())
         .items_end()
         .gap(px(8.))
-        .slot(Slot::Body, &p.t)
+        .slot(TextRole::Body, &p.t)
         .text_color(p.t.text)
         .child(
             div().flex_1().min_w_0().child(
@@ -114,7 +114,7 @@ fn code_corner(
         .relative()
         .items_center()
         .min_h(px(20.))
-        .sans(Slot::Meta, &copier.t, sans.clone())
+        .sans(TextRole::Meta, &copier.t, sans.clone())
         .text_color(copier.t.muted)
         .children(
             code.lang()
@@ -249,7 +249,7 @@ pub(super) fn footer(
     h_flex()
         .id(("footer", ix))
         .test_support()
-        .code(Slot::Meta, &t, p.mono.clone())
+        .code(TextRole::Meta, &t, p.mono.clone())
         .text_color(t.hint)
         .child(present::footer(
             elapsed_ms,
@@ -287,7 +287,7 @@ pub(super) fn notice(glyph: Glyph, t: &Tokens, words: String, ix: usize) -> AnyE
         .test_support()
         .items_start()
         .gap(px(8.))
-        .slot(Slot::Ui, t)
+        .slot(TextRole::Ui, t)
         .text_color(glyph.paint(t))
         .child(div().flex_none().pt(px(2.)).child(glyph.icon(t)))
         .child(div().flex_1().min_w_0().child(words))
@@ -325,7 +325,7 @@ pub(super) fn problem(
         .child(
             div()
                 .pl(px(22.))
-                .slot(Slot::Ui, &t)
+                .slot(TextRole::Ui, &t)
                 .text_color(t.muted)
                 .child(cause.to_string()),
         )

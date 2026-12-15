@@ -22,7 +22,7 @@ fn m() -> Metrics {
     Metrics::at(TextSize::DEFAULT)
 }
 
-const AREA: View = View { w: 900., h: 600. };
+const AREA: Viewport = Viewport { w: 900., h: 600. };
 
 /// At the default size: every dot is 6 px, 12 px apart with an 8 px
 /// floor; every size grows with the text, and the floor always clears
@@ -58,7 +58,7 @@ fn the_gutter_and_the_room_are_what_they_were() {
     for px in TextSize::RANGE {
         let size = TextSize::new(px).expect("in range");
         let m = Metrics::at(size);
-        let letter = Slot::Ui.size_at(size) / Slot::Ui.size_at(TextSize::DEFAULT);
+        let letter = TextRole::Ui.size_at(size) / TextRole::Ui.size_at(TextSize::DEFAULT);
         let right = Scrollbar::width().as_f32() + space::XS;
         let reach = (26. * letter).round();
         let grown = (32. * letter).round();
@@ -146,7 +146,7 @@ fn the_current_dot_never_fades() {
     assert_eq!(held.shown.start, 10, "held where it starts");
     assert_eq!(held.fade(10), None, "current, at the open end");
     assert_eq!(held.fade(11), Some(1));
-    let short = Layout::of(400, 50, None, View { w: 900., h: 140. }, &m).unwrap();
+    let short = Layout::of(400, 50, None, Viewport { w: 900., h: 140. }, &m).unwrap();
     assert!(short.shown.len() < 2 * FADE, "{:?}", short.shown);
     assert_eq!(short.fade(50), None);
 }
@@ -174,7 +174,7 @@ fn a_long_session_tightens_then_shows_a_window() {
     // Never taller than the window, however long the session or tall
     // the area.
     for count in [2, 30, 41, 42, 400] {
-        let tall = View { w: 900., h: 2_000. };
+        let tall = Viewport { w: 900., h: 2_000. };
         let layout = Layout::of(count, count / 2, None, tall, &m).unwrap();
         let span = (layout.shown.len() - 1) as f32 * layout.pitch + m.thick;
         assert!(
@@ -287,10 +287,10 @@ fn the_caption_sits_left_of_the_rail_and_inside() {
     assert!((at.y + h / 2. - (y + 1.)).abs() <= 1., "level with the dot");
     // At the top and the foot of a short area: held between the rows
     // kept free.
-    let short = View { w: 900., h: 200. };
+    let short = Viewport { w: 900., h: 200. };
     let (top, _) = caption_at(-50., layout.ground, h, short, &m).unwrap();
     assert_eq!(top.y, m.reserve);
-    let tall = View { w: 900., h: 400. };
+    let tall = Viewport { w: 900., h: 400. };
     let (foot, _) = caption_at(500., layout.ground, h, tall, &m).unwrap();
     assert_eq!(foot.y + h, 400. - m.reserve);
 }
@@ -301,7 +301,7 @@ fn the_caption_sits_left_of_the_rail_and_inside() {
 #[test]
 fn a_narrow_column_narrows_the_caption_or_drops_it() {
     let m = Metrics::at(TextSize::MAX);
-    let least = View { w: 360., h: 600. };
+    let least = Viewport { w: 360., h: 600. };
     let layout = Layout::of(5, 0, None, least, &m).unwrap();
     let h = caption_h(true, TextSize::MAX);
     let y = layout.y_of(1).unwrap();
@@ -312,7 +312,7 @@ fn a_narrow_column_narrows_the_caption_or_drops_it() {
         at.x + w + CAPTION_GAP <= layout.ground.x,
         "clear of the rail"
     );
-    let narrower = View { w: 220., h: 600. };
+    let narrower = Viewport { w: 220., h: 600. };
     let layout = Layout::of(5, 0, None, narrower, &m).unwrap();
     let y = layout.y_of(1).unwrap();
     assert_eq!(caption_at(y, layout.ground, h, narrower, &m), None);
@@ -342,7 +342,7 @@ fn a_short_card_holds_to_the_edge_its_box_was_held_at() {
     let m = m();
     let h = caption_h(true, TextSize::DEFAULT);
     let layout = Layout::of(5, 0, None, AREA, &m).unwrap();
-    let hold = |y: f32, area: View| caption_hold(y, h, area, &m);
+    let hold = |y: f32, area: Viewport| caption_hold(y, h, area, &m);
     let mid = layout.y_of(2).unwrap();
     assert_eq!(hold(mid, AREA), Hold::Middle);
     // A dot whose level box would reach into the rows kept free at the top.
@@ -353,10 +353,10 @@ fn a_short_card_holds_to_the_edge_its_box_was_held_at() {
     // A one-line card is a line shorter than its box: centred it would
     // start half a line below the box's top, under its dot; held to the
     // top it starts at the box's top, level with or above the dot.
-    let line = Slot::Ui.line_at(TextSize::DEFAULT);
+    let line = TextRole::Ui.line_at(TextSize::DEFAULT);
     assert!(top.y + line / 2. > near, "a centred card starts too low");
     assert!(top.y <= near, "held to the top it does not");
-    let tall = View { w: 900., h: 400. };
+    let tall = Viewport { w: 900., h: 400. };
     assert_eq!(hold(500., tall), Hold::Foot);
     assert_eq!(hold(200., tall), Hold::Middle);
 }
@@ -413,7 +413,7 @@ fn the_caption_is_short() {
     let (long, none) = (caption_h(true, size), caption_h(false, size));
     assert_eq!(
         long - none,
-        Slot::Ui.line_at(size),
+        TextRole::Ui.line_at(size),
         "a second line of the message"
     );
     assert!(long < 100., "two lines and a footer, in a card: {long} px");

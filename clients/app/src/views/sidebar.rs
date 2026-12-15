@@ -55,13 +55,13 @@ use super::shell::{
     archived_key, mirror_key, Hit, Mirror, Shell, TopRow, BACK, NEW_BUTTON, PINNED_HEADER,
     VIEW_MENU,
 };
-use crate::directory::{ArchivedRow, Day, Entry, Listing, State, View};
+use crate::directory::{ArchivedRow, Day, Entry, Listing, SessionActivity, SidebarList};
 use crate::glint;
 use crate::history::Way;
 use crate::icons::{self, Chrome, Glyph};
 use crate::keymap::{self, Act, Do};
 use crate::sessions::Age;
-use crate::theme::{mono, space, tokens, Slot, Tokens, Type as _};
+use crate::theme::{mono, space, tokens, TextRole, Tokens, Type as _};
 
 /// The sidebar's width until its right edge is dragged, and what a double
 /// click on the edge puts it back to.
@@ -92,7 +92,7 @@ impl Render for Ghost {
             .border_1()
             .border_color(t.line)
             .bg(t.raised)
-            .slot(Slot::Ui, &t)
+            .slot(TextRole::Ui, &t)
             .text_color(t.text)
             .child(self.label.clone())
     }
@@ -251,7 +251,7 @@ fn search_field(
                 .border_color(t.line)
                 .rounded(px(4.))
                 .bg(t.bg)
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, t)
                 // `⇥` and `↓` go on to the rows below: the field's own actions
                 // for them (indent, move down) are taken before it does.
                 .capture_action(cx.listener(|shell, _: &IndentInline, window, cx| {
@@ -376,7 +376,7 @@ fn view_button(
         .row_handle(VIEW_MENU)
         .is_some_and(|handle| handle.is_focused(window));
     let open = shell.menus().is_for_view() || focused;
-    let away = shell.lists().view() != View::Workspaces;
+    let away = shell.lists().view() != SidebarList::Workspaces;
     let handle = shell.rows().row_handle(VIEW_MENU).cloned();
     div()
         .id("view-menu")
@@ -507,7 +507,7 @@ fn needs_heading(count: usize, t: &Tokens) -> impl IntoElement {
         .pb(px(space::S))
         .child(
             div()
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, t)
                 .strong()
                 .text_color(t.hint)
                 .child("Needs you"),
@@ -620,7 +620,7 @@ fn pinned_heading(
             div()
                 .flex_1()
                 .min_w_0()
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, t)
                 .strong()
                 .text_color(t.hint)
                 .child("Pinned"),
@@ -634,7 +634,7 @@ fn pinned_heading(
                 .h(px(24.))
                 .flex()
                 .items_center()
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, t)
                 .text_color(t.hint)
                 .when(collapsed, |count_box| {
                     count_box
@@ -662,15 +662,15 @@ fn count_pill(count: usize, t: &Tokens) -> impl IntoElement {
         .id("needs-count")
         .test_support()
         .flex_none()
-        .h(px(Slot::Meta.line_at(t.size)))
-        .min_w(px(Slot::Meta.line_at(t.size)))
+        .h(px(TextRole::Meta.line_at(t.size)))
+        .min_w(px(TextRole::Meta.line_at(t.size)))
         .px(px(5.))
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(Slot::Meta.line_at(t.size) / 2.))
+        .rounded(px(TextRole::Meta.line_at(t.size) / 2.))
         .bg(t.accent_soft)
-        .slot(Slot::Meta, t)
+        .slot(TextRole::Meta, t)
         .strong()
         .text_color(t.accent)
         .aria_label(SharedString::from(format!("{count} need you")))
@@ -699,7 +699,7 @@ fn fold(at: usize, listing: &Listing, t: &Tokens, cx: &mut Context<Shell>) -> im
         .items_center()
         .rounded(px(4.))
         .cursor_pointer()
-        .slot(Slot::Ui, t)
+        .slot(TextRole::Ui, t)
         .text_color(muted)
         .hover(move |row| row.bg(raised).text_color(text))
         // Folded while it lists the newest few, unfolded once it lists all
@@ -732,7 +732,7 @@ fn gap(at: usize) -> impl IntoElement {
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn header(
     at: usize,
-    group: &crate::directory::Group,
+    group: &crate::directory::WorkspaceGroup,
     first: bool,
     shell: &Shell,
     window: &Window,
@@ -859,7 +859,7 @@ fn header(
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, t)
                 .strong()
                 .text_color(if front { t.text } else { t.muted })
                 .child(name),
@@ -871,7 +871,7 @@ fn header(
                 .flex_none()
                 .max_w(px(90.))
                 .truncate()
-                .code(Slot::Meta, t, mono(cx))
+                .code(TextRole::Meta, t, mono(cx))
                 .text_color(t.hint)
                 .child(branch)
         }))
@@ -935,7 +935,7 @@ fn archived_view(
                 .test_support()
                 .px(px(12.))
                 .py(px(8.))
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, t)
                 .text_color(t.hint)
                 .child("Nothing is archived")
                 .into_any_element(),
@@ -964,7 +964,7 @@ fn age_heading(at: usize, age: Age, t: &Tokens) -> impl IntoElement {
         .pl(px(12.))
         .pt(px(space::L))
         .pb(px(space::S))
-        .slot(Slot::Meta, t)
+        .slot(TextRole::Meta, t)
         .strong()
         .text_color(t.hint)
         .child(age.heading())
@@ -1042,7 +1042,7 @@ fn day_fold(at: usize, day: &Day, t: &Tokens, cx: &mut Context<Shell>) -> impl I
         .items_center()
         .rounded(px(4.))
         .cursor_pointer()
-        .slot(Slot::Ui, t)
+        .slot(TextRole::Ui, t)
         .text_color(muted)
         .hover(move |row| row.bg(raised).text_color(text))
         .child(Glyph::fold(day.all).element(t))
@@ -1073,7 +1073,7 @@ fn back_row(
         .items_center()
         .rounded(px(4.))
         .cursor_pointer()
-        .slot(Slot::Ui, t)
+        .slot(TextRole::Ui, t)
         .text_color(muted)
         .when(
             handle
@@ -1220,7 +1220,7 @@ fn archived_row(
                 .flex_1()
                 .min_w(px(TITLE_FLOOR))
                 .truncate()
-                .slot(Slot::Ui, t)
+                .slot(TextRole::Ui, t)
                 .text_color(t.muted)
                 .child(SharedString::from(row.title.clone())),
         )
@@ -1275,13 +1275,13 @@ fn archived_actions(
 /// no title to light; a row's slot draws only the states that need you
 /// ([`slot_icon`]).
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn state_icon(state: State, t: &Tokens) -> Option<AnyElement> {
+fn state_icon(state: SessionActivity, t: &Tokens) -> Option<AnyElement> {
     match state {
-        State::Idle => None,
-        State::Running => Some(Glyph::Running.element(t)),
-        State::Waiting => Some(Glyph::Waiting.element(t)),
-        State::Stopped => Some(Glyph::StoppedEarly.element(t)),
-        State::Done => Some(Glyph::Done.element(t)),
+        SessionActivity::Idle => None,
+        SessionActivity::Running => Some(Glyph::Running.element(t)),
+        SessionActivity::Waiting => Some(Glyph::Waiting.element(t)),
+        SessionActivity::Stopped => Some(Glyph::StoppedEarly.element(t)),
+        SessionActivity::Done => Some(Glyph::Done.element(t)),
     }
 }
 
@@ -1291,7 +1291,7 @@ fn state_icon(state: State, t: &Tokens) -> Option<AnyElement> {
 /// state icon here: a running one is told by the light on its title.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn slot_icon(
-    state: State,
+    state: SessionActivity,
     git: Option<&WorktreeStatus>,
     t: &Tokens,
 ) -> Option<AnyElement> {
@@ -1303,7 +1303,7 @@ pub(super) fn slot_icon(
 
 /// Whether [`slot_icon`] gives the git icon: no state needs you, and the folder
 /// is a repository.
-pub(super) fn slot_holds_git(state: State, git: Option<&WorktreeStatus>) -> bool {
+pub(super) fn slot_holds_git(state: SessionActivity, git: Option<&WorktreeStatus>) -> bool {
     !state.needs_you() && git.is_some()
 }
 
@@ -1336,7 +1336,7 @@ pub(super) fn workspace_label(
         .min_w_0()
         .max_w(px(WORKSPACE_LABEL))
         .truncate()
-        .slot(Slot::Meta, t)
+        .slot(TextRole::Meta, t)
         .text_color(t.hint)
         .aria_label(SharedString::from(name.to_string()))
         .child(SharedString::from(name.to_string()))
@@ -1550,11 +1550,11 @@ fn session(
             .flex_1()
             .min_w(px(TITLE_FLOOR))
             .truncate()
-            .slot(Slot::Ui, t)
+            .slot(TextRole::Ui, t)
             .text_color(if entry.current { t.text } else { t.muted });
         // The light on a running session's title, where the shell last put it.
         match slot.and_then(|slot| shell.glow(slot)) {
-            Some(head) if entry.state == State::Running => name
+            Some(head) if entry.state == SessionActivity::Running => name
                 .child(
                     StyledText::new(SharedString::from(entry.title.clone()))
                         .with_highlights(glint::marks(&entry.title, head, t)),
@@ -1730,7 +1730,7 @@ fn rename_field(
         .border_color(t.accent)
         .rounded(px(4.))
         .bg(t.bg)
-        .slot(Slot::Ui, t)
+        .slot(TextRole::Ui, t)
         .text_color(t.text)
         .aria_label("Session title")
         .on_action(cx.listener(|shell, _: &Escape, window, cx| {
@@ -1819,7 +1819,7 @@ fn results(shell: &Shell, t: &Tokens, cx: &mut Context<Shell>) -> Vec<AnyElement
             .test_support()
             .px(px(12.))
             .py(px(8.))
-            .slot(Slot::Meta, t)
+            .slot(TextRole::Meta, t)
             .text_color(t.hint)
             .child("No session says that")
             .into_any_element()];
@@ -1859,7 +1859,7 @@ fn result(at: usize, hit: Hit, t: &Tokens, cx: &mut Context<Shell>) -> impl Into
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .slot(Slot::Ui, t)
+                        .slot(TextRole::Ui, t)
                         .text_color(t.text)
                         .child(hit.title),
                 )
@@ -1873,7 +1873,7 @@ fn result(at: usize, hit: Hit, t: &Tokens, cx: &mut Context<Shell>) -> impl Into
                         .id(("result-meta", at))
                         .test_support()
                         .flex_none()
-                        .slot(Slot::Meta, t)
+                        .slot(TextRole::Meta, t)
                         .text_color(t.hint)
                         .aria_label(meta.clone())
                         .child(meta)
@@ -1902,7 +1902,7 @@ fn result(at: usize, hit: Hit, t: &Tokens, cx: &mut Context<Shell>) -> impl Into
             div()
                 .id(("quote", at))
                 .test_support()
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, t)
                 .text_color(t.muted)
                 .line_clamp(2)
                 .aria_label(SharedString::from(quote.clone()))

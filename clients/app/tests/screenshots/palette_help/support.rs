@@ -108,7 +108,7 @@ pub(super) fn type_text(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>,
 pub(super) fn listed(
     cx: &mut HeadlessAppContext,
     ws: &Entity<SessionView>,
-) -> Vec<(Group, String)> {
+) -> Vec<(PaletteGroup, String)> {
     cx.update(|cx| {
         let palette = ws.read(cx).palette().expect("the palette is open").clone();
         palette

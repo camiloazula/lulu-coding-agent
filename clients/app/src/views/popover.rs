@@ -3,7 +3,7 @@
 //! 540 px, `surface`, a `hint` border (it has the keyboard), centred in the
 //! window on a scrim, a title row with its scope, rows in groups, a detail
 //! line for the focused row and a keys row. What it shows is a
-//! `popover::Sheet`; this draws it and turns its keys into answers.
+//! `popover::PopoverSheet`; this draws it and turns its keys into answers.
 
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -18,9 +18,9 @@ use super::add_menu::{self, Submenu};
 use super::composer::{FactBounds, Open, Which};
 use super::SessionView;
 use crate::keymap::{Context as KeyContext, BINDINGS, POPOVER_LETTERS};
-use crate::popover::{Answer, Kind, Row, Sheet};
+use crate::popover::{Answer, Kind, PopoverSheet, Row};
 use crate::popovers;
-use crate::theme::{mono, space, tokens, Slot, Tokens, Type as _};
+use crate::theme::{mono, space, tokens, TextRole, Tokens, Type as _};
 
 /// A popover's width.
 const WIDTH: f32 = 540.;
@@ -112,7 +112,7 @@ pub(super) fn shell(id: &'static str, width: f32, t: &Tokens) -> gpui_kit::State
         .shadow(drop_shadow(t))
         .overflow_hidden()
         .occlude()
-        .slot(Slot::Ui, t)
+        .slot(TextRole::Ui, t)
 }
 
 /// The shadow every overlay's panel casts, the sheet of Settings and Help
@@ -166,7 +166,7 @@ pub(super) fn render(
 }
 
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn title_row(sheet: &Sheet, t: &Tokens, cx: &mut Context<SessionView>) -> impl IntoElement {
+fn title_row(sheet: &PopoverSheet, t: &Tokens, cx: &mut Context<SessionView>) -> impl IntoElement {
     h_flex()
         .id("popover-title")
         .flex_none()
@@ -180,7 +180,7 @@ fn title_row(sheet: &Sheet, t: &Tokens, cx: &mut Context<SessionView>) -> impl I
             h_flex()
                 .flex_1()
                 .gap(px(4.))
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, t)
                 .text_color(t.hint)
                 .child(sheet.scope.words()),
         )
@@ -188,7 +188,7 @@ fn title_row(sheet: &Sheet, t: &Tokens, cx: &mut Context<SessionView>) -> impl I
             el.child(
                 div()
                     .id("popover-corner")
-                    .slot(Slot::Meta, t)
+                    .slot(TextRole::Meta, t)
                     .text_color(t.hint)
                     .cursor_pointer()
                     .hover(|style| style.text_color(t.text))
@@ -214,7 +214,7 @@ fn list(open: &Open, t: &Tokens, cx: &mut Context<SessionView>) -> impl IntoElem
                     div()
                         .pt(px(10.))
                         .pb(px(4.))
-                        .slot(Slot::Meta, t)
+                        .slot(TextRole::Meta, t)
                         .strong()
                         .text_color(t.hint)
                         .child(heading.to_string())
@@ -320,7 +320,7 @@ fn item(row: &Row, focused: bool, t: &Tokens, cx: &mut Context<SessionView>) -> 
         .child(
             div()
                 .flex_none()
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, t)
                 .text_color(value_colour)
                 .when(locked, gpui_kit::Styled::italic)
                 .child(value),
@@ -329,7 +329,7 @@ fn item(row: &Row, focused: bool, t: &Tokens, cx: &mut Context<SessionView>) -> 
 }
 
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn foot(sheet: &Sheet, t: &Tokens) -> impl IntoElement {
+fn foot(sheet: &PopoverSheet, t: &Tokens) -> impl IntoElement {
     v_flex()
         .id("popover-foot")
         .test_support()
@@ -339,11 +339,11 @@ fn foot(sheet: &Sheet, t: &Tokens) -> impl IntoElement {
         .gap(px(6.))
         .border_t_1()
         .border_color(t.line)
-        .slot(Slot::Meta, t)
+        .slot(TextRole::Meta, t)
         .text_color(t.hint)
         .child(
             div()
-                .h(px(Slot::Meta.line_at(t.size)))
+                .h(px(TextRole::Meta.line_at(t.size)))
                 .truncate()
                 .child(sheet.detail().map(ToString::to_string).unwrap_or_default()),
         )
@@ -366,7 +366,7 @@ fn foot(sheet: &Sheet, t: &Tokens) -> impl IntoElement {
 
 /// What a key in a popover asks for, read from the keystroke: the sheet moves
 /// or filters itself and the window is handed an answer to carry out.
-pub(super) fn answer_of(sheet: &mut Sheet, event: &KeyDownEvent) -> Answer {
+pub(super) fn answer_of(sheet: &mut PopoverSheet, event: &KeyDownEvent) -> Answer {
     let key = event.keystroke.key.as_str();
     let modifiers = &event.keystroke.modifiers;
     match key {
@@ -602,7 +602,7 @@ struct Hang {
 /// length is not known yet (the model list, still loading) is taken as tall as
 /// it gets, so the menu does not change sides as it fills.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn natural_height(sheet: &Sheet, t: &Tokens) -> f32 {
+fn natural_height(sheet: &PopoverSheet, t: &Tokens) -> f32 {
     if sheet.filterable() {
         return MENU_LIST_HEIGHT;
     }
@@ -697,7 +697,7 @@ fn panel(id: &'static str, width: f32, t: &Tokens) -> gpui_kit::Stateful<gpui_ki
             inset: false,
         }])
         .occlude()
-        .slot(Slot::Ui, t)
+        .slot(TextRole::Ui, t)
 }
 
 /// The rows of a menu's list: a rule between groups, a group's name over
@@ -706,7 +706,7 @@ fn panel(id: &'static str, width: f32, t: &Tokens) -> gpui_kit::Stateful<gpui_ki
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn rows(
     list: List,
-    sheet: &Sheet,
+    sheet: &PopoverSheet,
     scroll: &gpui_kit::ScrollHandle,
     sub_open: Option<Submenu>,
     bounds: &FactBounds,
@@ -749,7 +749,7 @@ fn rows(
                         .px(px(10.))
                         .pt(px(4.))
                         .pb(px(2.))
-                        .slot(Slot::Meta, t)
+                        .slot(TextRole::Meta, t)
                         .strong()
                         .text_color(t.hint)
                         .child(heading.to_string())
@@ -864,7 +864,7 @@ fn submenu(
 /// typed (or `Search models` in `hint`) and a 2 px `accent` caret, over a
 /// `line` rule. The menu has the keyboard, so letters land here.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn search_field(sheet: &Sheet, t: &Tokens) -> impl IntoElement {
+fn search_field(sheet: &PopoverSheet, t: &Tokens) -> impl IntoElement {
     let typed = sheet.filter().to_string();
     let caret = div().flex_none().w(px(2.)).h(px(16.)).bg(t.accent);
     h_flex()
@@ -1096,7 +1096,7 @@ fn menu_item(
             el.child(
                 div()
                     .flex_none()
-                    .when(branch, |el| el.code(Slot::Meta, &t, mono(cx)))
+                    .when(branch, |el| el.code(TextRole::Meta, &t, mono(cx)))
                     .text_color(t.hint)
                     .child(row.value.clone()),
             )

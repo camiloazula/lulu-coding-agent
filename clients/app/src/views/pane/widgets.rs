@@ -9,7 +9,7 @@ use gpui_kit::{
 };
 
 use crate::icons::Chrome;
-use crate::theme::{space, Slot, TextSize, Tokens, Type as _};
+use crate::theme::{space, TextRole, TextSize, Tokens, Type as _};
 
 /// An icon-only toolbar button, and the icon in it: the size of every
 /// icon-only button of the window (the corner's too,
@@ -59,7 +59,7 @@ pub(super) fn button(
         .bg(fill)
         .text_color(if enabled { words } else { t.hint })
         .strong()
-        .slot(Slot::Ui, &t)
+        .slot(TextRole::Ui, &t)
         .when(enabled, |button| {
             button
                 .cursor_pointer()
@@ -154,7 +154,7 @@ pub(super) fn tool_with_words(
         .px(px(8.))
         .rounded(px(5.))
         .cursor_pointer()
-        .slot(Slot::Ui, t)
+        .slot(TextRole::Ui, t)
         .text_color(muted)
         .hover(move |button| button.bg(raised).text_color(text))
         .on_click(on_click)
@@ -204,7 +204,7 @@ pub(in crate::views) fn search_box(
         .border_color(t.line)
         .rounded(px(4.))
         .bg(t.bg)
-        .slot(Slot::Meta, t)
+        .slot(TextRole::Meta, t)
         .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| {
             cx.stop_propagation();
         })

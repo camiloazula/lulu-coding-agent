@@ -37,7 +37,7 @@ const SELECT_WIDTH: f32 = 320.;
 
 /// What the model pages keep between draws.
 #[derive(Default)]
-pub(super) struct State {
+pub(super) struct ModelPagesState {
     /// One live fetch per provider, for the default model's list.
     lists: Vec<ModelList>,
     /// The lists were handed in (a scripted window): no fetch replaces them.

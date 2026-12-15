@@ -354,7 +354,7 @@ type Chooser<D> = (Entity<SelectState<D>>, Subscription);
 /// first time it is drawn (the font list is read then, never at boot), and
 /// what their items were made for.
 #[derive(Default)]
-pub(super) struct State {
+pub(super) struct AppearancePageState {
     preset: Option<Chooser<Presets>>,
     /// The mode and `line` the preset items were drawn for.
     preset_for: Option<(bool, Colour)>,
@@ -378,7 +378,7 @@ pub(super) struct State {
     pills: [Rc<Cell<Option<Bounds<Pixels>>>>; 3],
 }
 
-impl State {
+impl AppearancePageState {
     /// Whether `at` is on one of the colours' dots.
     pub(super) fn on_a_dot(&self, at: Point<Pixels>) -> bool {
         self.dots
@@ -485,7 +485,7 @@ fn halves(light: &Tokens, dark: &Tokens) -> Div {
         )
 }
 
-impl State {
+impl AppearancePageState {
     /// The accent box was left holding what it showed: `Custom` was chosen
     /// and nothing typed, so the select goes back to the accent in force.
     pub(super) fn custom_left_unchanged(&mut self) -> bool {

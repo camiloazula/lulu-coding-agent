@@ -83,7 +83,7 @@ pub(crate) fn the_facts_never_break_a_word(mut cx: HeadlessAppContext) {
                             .map(|word| {
                                 lulu_app::theme::text_width(
                                     word,
-                                    lulu_app::theme::Slot::Meta,
+                                    lulu_app::theme::TextRole::Meta,
                                     &t,
                                     window,
                                     cx,

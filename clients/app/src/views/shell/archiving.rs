@@ -20,7 +20,7 @@ use gpui_kit::{App, Context, Window};
 use super::closing::{in_use_stay, sessions, Ask, Closing};
 use super::trees::{self, Departure, Removal};
 use super::Shell;
-use crate::directory::{self, View};
+use crate::directory::{self, SidebarList};
 use crate::sessions::SessionRow;
 
 /// What many archives came to, in one line: the SDK's own words for one
@@ -112,10 +112,10 @@ impl Shell {
     /// launches, the Archived view is not. By time has no headers, so a
     /// workspace may have been collapsed under the session in front: coming
     /// back to By workspace opens its workspace, and its row is in sight.
-    pub fn show_view(&mut self, view: View, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn show_view(&mut self, view: SidebarList, window: &mut Window, cx: &mut Context<Self>) {
         self.close_menu(cx);
         self.clear_selection(cx);
-        if view == View::Workspaces && self.lists.view() != View::Workspaces {
+        if view == SidebarList::Workspaces && self.lists.view() != SidebarList::Workspaces {
             let front = self.sessions.in_front();
             let pinned = front
                 .and_then(|slot| slot.ws.read(cx).current.clone())
@@ -129,7 +129,7 @@ impl Shell {
         self.keep_soon(cx);
         self.dock.show();
         self.clear_search(window, cx);
-        if view == View::Archived {
+        if view == SidebarList::Archived {
             self.refresh_groups(cx);
         }
         cx.notify();

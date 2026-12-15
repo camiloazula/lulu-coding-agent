@@ -23,11 +23,11 @@ use gpui_kit::{
 
 use super::{index, SettingsSheet};
 use crate::palette::{find_settings, SettingHit};
-use crate::theme::{Slot, Tokens, Type as _};
+use crate::theme::{TextRole, Tokens, Type as _};
 use crate::views::palette::marked;
 
 /// The search field and what it holds.
-pub(super) struct State {
+pub(super) struct SettingsSearch {
     pub(super) input: Entity<InputState>,
     query: String,
     /// The row of the list found that `enter` opens.
@@ -42,7 +42,7 @@ pub(super) struct State {
     _entering: Subscription,
 }
 
-impl State {
+impl SettingsSearch {
     pub(super) fn new(window: &mut Window, cx: &mut Context<SettingsSheet>) -> Self {
         let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
         let typing = cx.observe(&input, |settings, input, cx| {
@@ -75,7 +75,7 @@ impl State {
     }
 }
 
-impl State {
+impl SettingsSearch {
     /// A new query: the first row is marked and the list starts at its top.
     fn restart(&mut self) {
         self.at = 0;
@@ -210,7 +210,7 @@ impl SettingsSheet {
                         .px(px(20.))
                         .pt(px(12.))
                         .pb(px(4.))
-                        .slot(Slot::Meta, t)
+                        .slot(TextRole::Meta, t)
                         .strong()
                         .text_color(t.hint)
                         .child(marked(hit.section.name(), &hit.section_hits, t))
@@ -246,7 +246,7 @@ impl SettingsSheet {
                     )
                     .child(
                         div()
-                            .slot(Slot::Meta, t)
+                            .slot(TextRole::Meta, t)
                             .text_color(t.muted)
                             .child(hit.description.clone()),
                     )

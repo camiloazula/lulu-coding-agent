@@ -131,7 +131,7 @@ impl<'w, 'a> TwoWorkspaces<'w, 'a> {
             assert_eq!(turn(&self.second).as_deref(), Some("slow answer two"));
             assert_eq!(
                 self.second.read(cx).state(),
-                lulu_app::directory::State::Done,
+                lulu_app::directory::SessionActivity::Done,
                 "ended while the other was in front"
             );
         });
@@ -210,7 +210,7 @@ impl<'w, 'a> TwoWorkspaces<'w, 'a> {
         cx.update(|cx| {
             assert_eq!(
                 self.second.read(cx).state(),
-                lulu_app::directory::State::Waiting
+                lulu_app::directory::SessionActivity::Waiting
             );
             assert_eq!(
                 shell.read(cx).sessions().front_index(),
@@ -269,7 +269,9 @@ impl<'w, 'a> TwoWorkspaces<'w, 'a> {
         })
         .unwrap();
         wait_until(cx, handle, "the second session to wait again", |cx| {
-            cx.update(|cx| self.second.read(cx).state() == lulu_app::directory::State::Waiting)
+            cx.update(|cx| {
+                self.second.read(cx).state() == lulu_app::directory::SessionActivity::Waiting
+            })
         });
         assert_eq!(self.record.borrow().badge, 1);
         assert!(

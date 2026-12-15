@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use agent::capabilities_core::SessionMeta;
 
 use crate::catalog::Catalog;
-use crate::directory::View;
+use crate::directory::SidebarList;
 use crate::keymap::{self, Act};
 use crate::menus;
 use crate::sections::Section;
@@ -33,14 +33,14 @@ const ASIDE: u8 = fuzzy::SPREAD + 1;
 
 /// The palette's groups, in the order they are listed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Group {
+pub enum PaletteGroup {
     Commands,
     Settings,
     Skills,
     Sessions,
 }
 
-impl Group {
+impl PaletteGroup {
     pub const ALL: [Self; 4] = [Self::Commands, Self::Settings, Self::Skills, Self::Sessions];
 
     /// The heading above its rows.
@@ -67,7 +67,7 @@ pub enum Target {
     /// Load this session.
     Session(String),
     /// Show this list in the sidebar's column.
-    View(View),
+    View(SidebarList),
     /// Do this item of the window's own (a session in a worktree).
     Act(Act),
 }
@@ -84,7 +84,7 @@ pub enum Scope {
 /// One thing the palette can list, before a query narrows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
-    pub group: Group,
+    pub group: PaletteGroup,
     pub target: Target,
     /// The row's name, as listed: `/model`, `Permissions › Mode`, a title.
     pub label: String,
@@ -113,7 +113,7 @@ pub struct Entry {
 /// A row after a query: what to draw.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
-    pub group: Group,
+    pub group: PaletteGroup,
     pub target: Target,
     pub label: String,
     /// The characters of [`Self::label`] the query matched.
@@ -132,7 +132,7 @@ impl Entry {
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn command(builtin: Builtin) -> Self {
         Self {
-            group: Group::Commands,
+            group: PaletteGroup::Commands,
             target: Target::Command(builtin),
             label: menus::command_name(builtin),
             key: keymap::command_key(builtin),
@@ -280,7 +280,7 @@ pub fn setting_entries(values: &SettingValues, settings: &[Setting]) -> Vec<Entr
 
 fn setting_entry(setting: &Setting) -> Entry {
     Entry {
-        group: Group::Settings,
+        group: PaletteGroup::Settings,
         target: Target::Setting(Box::new(setting.show.clone())),
         label: format!("{}{JOINT}{}", setting.section.name(), setting.name),
         key: None,
@@ -382,13 +382,13 @@ pub fn find_settings(settings: &[Setting], query: &str) -> Vec<SettingHit> {
 /// The sidebar's views as the Settings group lists them, `Sidebar › Archived`.
 fn view_entries() -> Vec<Entry> {
     [
-        (View::Workspaces, "List each project's sessions"),
-        (View::Time, "List every project's sessions by time"),
-        (View::Archived, "List the archived sessions, by time"),
+        (SidebarList::Workspaces, "List each project's sessions"),
+        (SidebarList::Time, "List every project's sessions by time"),
+        (SidebarList::Archived, "List the archived sessions, by time"),
     ]
     .into_iter()
     .map(|(view, description)| Entry {
-        group: Group::Settings,
+        group: PaletteGroup::Settings,
         target: Target::View(view),
         label: format!("Sidebar › {}", view.words()),
         key: None,
@@ -447,7 +447,7 @@ fn act_entries(front_pinned: Option<bool>) -> Vec<Entry> {
     .into_iter()
     .chain(pin)
     .map(|(act, description, words)| Entry {
-        group: Group::Settings,
+        group: PaletteGroup::Settings,
         target: Target::Act(act),
         label: format!("Sessions › {}", act.name()),
         key: keymap::for_act(act).map(keymap::Binding::label),
@@ -480,7 +480,7 @@ pub fn entries(
     entries.extend(view_entries());
     entries.extend(act_entries(front_pinned));
     entries.extend(catalog.skills.iter().map(|skill| Entry {
-        group: Group::Skills,
+        group: PaletteGroup::Skills,
         target: Target::Skill(skill.name.clone()),
         label: format!("/{}", skill.name),
         key: None,
@@ -507,7 +507,7 @@ pub fn entries(
             n => format!("{n} turns"),
         };
         Entry {
-            group: Group::Sessions,
+            group: PaletteGroup::Sessions,
             target: Target::Session(meta.id.clone()),
             label: title.to_string(),
             key: None,
@@ -545,16 +545,17 @@ pub fn matching(
         .iter()
         .enumerate()
         .filter(|(_, entry)| {
-            scope == Scope::Everything || matches!(entry.group, Group::Commands | Group::Skills)
+            scope == Scope::Everything
+                || matches!(entry.group, PaletteGroup::Commands | PaletteGroup::Skills)
         })
         // Archived sessions and the long tail of the settings are out of the
         // palette's list; a query finds them.
         .filter(|(_, entry)| !((entry.archived || entry.tail) && query.trim().is_empty()))
         .filter_map(|(at, entry)| {
-            let group = Group::ALL
+            let group = PaletteGroup::ALL
                 .iter()
                 .position(|group| *group == entry.group)
-                .unwrap_or(Group::ALL.len());
+                .unwrap_or(PaletteGroup::ALL.len());
             let (rank, hits, quote) = entry.matched(query, by_words, quotes)?;
             let mut row = entry.row(hits, quote);
             if let Target::Session(id) = &row.target {
@@ -575,7 +576,7 @@ pub fn matching(
     };
     let mut sessions = 0;
     found.retain(|(.., row)| {
-        if row.group != Group::Sessions {
+        if row.group != PaletteGroup::Sessions {
             return true;
         }
         sessions += 1;

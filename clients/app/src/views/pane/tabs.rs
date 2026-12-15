@@ -14,7 +14,7 @@ use gpui_kit::{
 use super::widgets::{self, search_box, Named};
 use super::{changes, Tab};
 use crate::icons::Chrome;
-use crate::theme::{space, text_width_in, Slot, Tokens, Type as _};
+use crate::theme::{space, text_width_in, TextRole, Tokens, Type as _};
 use crate::views::SessionView;
 
 /// The controls over the step, between the tabs and the step's row: the
@@ -268,7 +268,7 @@ pub(super) fn tabs(
         .iter()
         .map(|(_, label, count, _)| {
             let width =
-                |text: &str, strong| text_width_in(text, Slot::Ui, strong, &look, window, cx);
+                |text: &str, strong| text_width_in(text, TextRole::Ui, strong, &look, window, cx);
             (
                 width(label, true),
                 count.map(|count| width(&count.to_string(), false)),
@@ -295,7 +295,7 @@ pub(super) fn tabs(
             .cursor_pointer()
             .border_b_2()
             .border_color(if active { look.accent } else { look.sunk })
-            .slot(Slot::Ui, &look)
+            .slot(TextRole::Ui, &look)
             .text_color(if active { look.text } else { look.muted })
             .emphasis(active)
             .on_click(cx.listener(move |ws, _, window, cx| match which {

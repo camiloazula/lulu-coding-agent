@@ -37,7 +37,7 @@ use super::index::Front as Known;
 use super::kit::{self, Kind, Tone};
 use super::SettingsSheet;
 use crate::meter::Card;
-use crate::theme::{Slot, Tokens, Type as _};
+use crate::theme::{TextRole, Tokens, Type as _};
 
 /// The compaction capability's name: its row is on this page too.
 pub(super) const COMPACTION: &str = "compaction";
@@ -90,7 +90,7 @@ struct Key {
 
 /// What the page keeps between draws.
 #[derive(Default)]
-pub(super) struct State {
+pub(super) struct ContextPageState {
     /// The agent's last report, and what it was asked under.
     report: Option<(Key, ContextBreakdown)>,
     /// What was last asked, answered or not.
@@ -104,7 +104,7 @@ pub(super) struct State {
     compacting: bool,
 }
 
-impl State {
+impl ContextPageState {
     /// A change was saved and the agent rebuilt: what it reports may have
     /// changed (the plan follows the limits), so ask again.
     pub(super) fn expire(&mut self) {
@@ -557,7 +557,7 @@ fn line(id: &'static str, words: impl Into<String>, tone: Tone, t: &Tokens) -> A
         .id(id)
         .test_support()
         .aria_label(words.clone())
-        .slot(Slot::Meta, t)
+        .slot(TextRole::Meta, t)
         .text_color(tone.colour(t))
         .child(words)
         .into_any_element()
@@ -571,7 +571,7 @@ fn group(text: &str, t: &Tokens) -> AnyElement {
         .id((ElementId::from("context-group"), text.to_string()))
         .test_support()
         .pt(px(6.))
-        .slot(Slot::Meta, t)
+        .slot(TextRole::Meta, t)
         .strong()
         .text_color(t.hint)
         .child(text.to_string())
@@ -602,7 +602,7 @@ fn headline(card: &Card, t: &Tokens) -> AnyElement {
                         .id("context-percent")
                         .test_support()
                         .aria_label(figure.clone())
-                        .slot(Slot::Heading, t)
+                        .slot(TextRole::Heading, t)
                         .strong()
                         .text_color(if card.warn { t.warn } else { t.text })
                         .child(figure),
@@ -656,9 +656,12 @@ fn fact(
                         }))
                         .child(div().text_color(t.text).strong().child(label.to_string())),
                 )
-                .children(
-                    note.map(|words| div().slot(Slot::Meta, t).text_color(t.muted).child(words)),
-                ),
+                .children(note.map(|words| {
+                    div()
+                        .slot(TextRole::Meta, t)
+                        .text_color(t.muted)
+                        .child(words)
+                })),
         )
         .child(
             div()

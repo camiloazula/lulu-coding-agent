@@ -44,9 +44,9 @@ use crate::composer::{self, Attached, Carried, Held, HeldPaste, Submission};
 use crate::icons::{self, Chrome};
 use crate::keymap::COMPOSER;
 use crate::pictures::Picture;
-use crate::popover::{Answer, Sheet};
+use crate::popover::{Answer, PopoverSheet};
 use crate::popovers;
-use crate::theme::{sans, tokens, Slot, TextSize, Tokens, Type as _, STRONG};
+use crate::theme::{sans, tokens, TextRole, TextSize, Tokens, Type as _, STRONG};
 
 /// The reservation of the window's session id, shared by whoever needs it first.
 pub(super) type Reserved =
@@ -61,13 +61,13 @@ const POLL: Duration = Duration::from_millis(150);
 
 /// The composer's text: Inter in the `Body` slot, so a row is its line.
 fn row(size: TextSize) -> f32 {
-    Slot::Body.line_at(size)
+    TextRole::Body.line_at(size)
 }
 
 /// One character of it, for estimating where a long line wraps: 7.5 px at the
 /// default size, in proportion to the text above and below it.
 fn char_width(size: TextSize) -> f32 {
-    7.5 * Slot::Body.size_at(size) / Slot::Body.size_at(TextSize::DEFAULT)
+    7.5 * TextRole::Body.size_at(size) / TextRole::Body.size_at(TextSize::DEFAULT)
 }
 /// The text's room beside the box's padding, the `+` and the send button; the
 /// column's width (`SessionView::column_width`) is the window less the sidebar and
@@ -108,7 +108,7 @@ pub enum Which {
 /// A popover that is open.
 pub(super) struct Open {
     pub(super) which: Which,
-    pub(super) sheet: Sheet,
+    pub(super) sheet: PopoverSheet,
     /// The model lists the Model popover reads, fetched live; dropping them
     /// ends the fetches.
     lists: Vec<ModelList>,
@@ -1683,7 +1683,7 @@ pub(super) fn render(
                                 .key_context(COMPOSER)
                                 .flex_1()
                                 .min_w_0()
-                                .slot(Slot::Body, &t)
+                                .slot(TextRole::Body, &t)
                                 .mx(px(-EDITOR_PAD.0))
                                 .my(px(-EDITOR_PAD.1))
                                 // The keys the composer owns, ahead of the editor's.
@@ -1780,7 +1780,7 @@ pub(super) fn render(
                                     Editor::new(&ws.composer.editor)
                                         // The editor sets the code face for source; what you type is
                                         // prose, in the body slot (§9.1).
-                                        .sans(Slot::Body, &t, sans(cx))
+                                        .sans(TextRole::Body, &t, sans(cx))
                                         .appearance(false)
                                         .bordered(false)
                                         .disabled(waiting)
@@ -1840,7 +1840,7 @@ fn attachments(
             .border_color(t.line)
             .rounded(px(4.))
             .bg(t.bg)
-            .slot(Slot::Meta, t)
+            .slot(TextRole::Meta, t)
             .text_color(t.muted)
     };
     let remove = |chip: String, cx: &mut Context<SessionView>| {
@@ -1883,11 +1883,16 @@ fn attachments(
                 .child(
                     v_flex()
                         .child(div().text_color(t.chip_image).child(chip.clone()))
-                        .child(div().slot(Slot::Meta, t).text_color(t.hint).child(format!(
-                            "{} · {}",
-                            attached.name,
-                            composer::size_words(attached.bytes)
-                        ))),
+                        .child(
+                            div()
+                                .slot(TextRole::Meta, t)
+                                .text_color(t.hint)
+                                .child(format!(
+                                    "{} · {}",
+                                    attached.name,
+                                    composer::size_words(attached.bytes)
+                                )),
+                        ),
                 )
                 .child(remove(chip, cx))
                 .into_any_element(),
@@ -1917,7 +1922,7 @@ fn attachments(
                         )
                         .child(
                             div()
-                                .slot(Slot::Meta, t)
+                                .slot(TextRole::Meta, t)
                                 .text_color(t.hint)
                                 .child(format!("{} · {}", paste.size, paste.first_line)),
                         ),

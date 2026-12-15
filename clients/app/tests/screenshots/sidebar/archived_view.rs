@@ -159,7 +159,7 @@ pub(crate) fn restoring_from_the_archived_view(mut cx: HeadlessAppContext) {
     press(&mut cx, handle, "escape");
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).lists().view()),
-        lulu_app::directory::View::Workspaces
+        lulu_app::directory::SidebarList::Workspaces
     );
     assert!(has(&mut cx, handle, ("session", 0_usize)));
     assert!(!has(&mut cx, handle, "archived-back"));
@@ -174,12 +174,12 @@ pub(crate) fn restoring_from_the_archived_view(mut cx: HeadlessAppContext) {
     click(&mut cx, handle, "archived-back");
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).lists().view()),
-        lulu_app::directory::View::Workspaces
+        lulu_app::directory::SidebarList::Workspaces
     );
     cx.update_window(handle.into(), |_, window, cx| {
         rig.shell.update(cx, |shell, cx| {
             shell.run(
-                lulu_app::keymap::Act::View(lulu_app::directory::View::Archived),
+                lulu_app::keymap::Act::View(lulu_app::directory::SidebarList::Archived),
                 window,
                 cx,
             );
@@ -194,7 +194,7 @@ pub(crate) fn restoring_from_the_archived_view(mut cx: HeadlessAppContext) {
     cx.update_window(narrow.handle.into(), |_, window, cx| {
         narrow.shell.update(cx, |shell, cx| {
             shell.run(
-                lulu_app::keymap::Act::View(lulu_app::directory::View::Archived),
+                lulu_app::keymap::Act::View(lulu_app::directory::SidebarList::Archived),
                 window,
                 cx,
             );
@@ -215,7 +215,7 @@ pub(crate) fn restoring_from_the_archived_view(mut cx: HeadlessAppContext) {
     click(&mut cx, handle, ("archived-session", 0_usize));
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).lists().view()),
-        lulu_app::directory::View::Workspaces,
+        lulu_app::directory::SidebarList::Workspaces,
         "the column lists the workspaces again"
     );
     wait_for(&mut cx, handle, "the mark to go", |_| {
@@ -379,7 +379,7 @@ pub(crate) fn selecting_in_the_archived_view(mut cx: HeadlessAppContext) {
     assert_eq!(selected_now(&mut cx, &rig), Vec::<String>::new());
     assert_eq!(
         cx.update(|cx| rig.shell.read(cx).lists().view()),
-        lulu_app::directory::View::Archived,
+        lulu_app::directory::SidebarList::Archived,
         "esc cleared the selection and nothing else"
     );
 

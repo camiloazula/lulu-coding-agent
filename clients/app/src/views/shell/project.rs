@@ -33,7 +33,7 @@ use crate::directory;
 use crate::icons::Chrome;
 use crate::project_dialog::Draft;
 use crate::settings::ProjectSave;
-use crate::theme::{mono, space, tokens, Slot, Tokens, Type as _};
+use crate::theme::{mono, space, tokens, TextRole, Tokens, Type as _};
 use crate::views::popover::{overlay, shell as panel, PanelAnchor};
 use crate::views::sidebar::corner_button;
 use crate::views::transcript::{pill, pill_off};
@@ -617,13 +617,13 @@ fn name_field(dialog: &Dialog, t: &Tokens) -> impl IntoElement {
             div()
                 .id("project-name")
                 .test_support()
-                .child(Input::new(&dialog.input).slot(Slot::Ui, t)),
+                .child(Input::new(&dialog.input).slot(TextRole::Ui, t)),
         )
         .children(dialog.draft.error.as_ref().map(|why| {
             div()
                 .id("project-error")
                 .test_support()
-                .slot(Slot::Ui, t)
+                .slot(TextRole::Ui, t)
                 .text_color(t.err)
                 .child(SharedString::from(why.clone()))
         }))
@@ -771,14 +771,14 @@ fn main_row(
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .code(Slot::Ui, t, mono(cx))
+                .code(TextRole::Ui, t, mono(cx))
                 .child(shown)
                 .into_any_element(),
             None => div()
                 .id("project-main-empty")
                 .test_support()
                 .flex_1()
-                .slot(Slot::Ui, t)
+                .slot(TextRole::Ui, t)
                 .text_color(t.hint)
                 .child("No folder chosen")
                 .into_any_element(),
@@ -814,7 +814,10 @@ fn main_row(
 /// A field's label, in `hint`.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn label(words: &'static str, t: &Tokens) -> impl IntoElement {
-    div().slot(Slot::Meta, t).text_color(t.hint).child(words)
+    div()
+        .slot(TextRole::Meta, t)
+        .text_color(t.hint)
+        .child(words)
 }
 
 /// One folder of the list: its path in mono, `primary` after the first and a
@@ -836,7 +839,7 @@ fn folder_row(at: usize, shown: String, t: &Tokens, cx: &mut Context<Shell>) -> 
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .code(Slot::Ui, t, mono(cx))
+                .code(TextRole::Ui, t, mono(cx))
                 .child(shown),
         )
         .child(if at == 0 {
@@ -844,7 +847,7 @@ fn folder_row(at: usize, shown: String, t: &Tokens, cx: &mut Context<Shell>) -> 
                 .id("project-primary")
                 .test_support()
                 .flex_none()
-                .slot(Slot::Meta, t)
+                .slot(TextRole::Meta, t)
                 .text_color(t.hint)
                 .child("primary")
                 .into_any_element()
