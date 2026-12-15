@@ -48,7 +48,7 @@ use crate::sections::Section;
 
 /// Where `enter` on a setting goes in its section.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub enum Place {
+pub enum SettingsTarget {
     /// The section, from its top.
     #[default]
     Top,
@@ -176,7 +176,7 @@ impl Setting {
 
     /// It is the row of the page with this id.
     fn row(mut self, id: impl Into<ElementId>) -> Self {
-        self.show.place = Place::Row(Spot {
+        self.show.place = SettingsTarget::Row(Spot {
             id: id.into(),
             field: None,
             needs: Needs::Nothing,
@@ -186,7 +186,7 @@ impl Setting {
 
     /// Its row is drawn only when the sheet shows this.
     fn needing(mut self, needs: Needs) -> Self {
-        if let Place::Row(spot) = &mut self.show.place {
+        if let SettingsTarget::Row(spot) = &mut self.show.place {
             spot.needs = needs;
         }
         self
@@ -195,14 +195,14 @@ impl Setting {
     /// Its row has a text box, `key` in `SettingsSheet::fields`, which
     /// `enter` gives the keyboard to.
     fn typed(mut self, key: impl Into<String>) -> Self {
-        if let Place::Row(spot) = &mut self.show.place {
+        if let SettingsTarget::Row(spot) = &mut self.show.place {
             spot.field = Some(key.into());
         }
         self
     }
 
     /// It opens this provider, server or row.
-    fn at(mut self, place: Place) -> Self {
+    fn at(mut self, place: SettingsTarget) -> Self {
         self.show.place = place;
         self
     }
@@ -246,7 +246,7 @@ pub fn settings(
         all.extend(member_rows(config, registry, &plugins.at.folders));
     }
     all.retain(|setting| match &setting.show.place {
-        Place::Row(spot) => spot.needs.held(config, global, front),
+        SettingsTarget::Row(spot) => spot.needs.held(config, global, front),
         _ => true,
     });
     all
@@ -257,8 +257,8 @@ pub fn settings(
 /// row, and a provider-form row the draft does not draw.
 pub fn over_draft(settings: &mut Vec<Setting>, openai: bool) {
     settings.retain(|setting| match &setting.show.place {
-        Place::Provider(_) => false,
-        Place::Row(Spot {
+        SettingsTarget::Provider(_) => false,
+        SettingsTarget::Row(Spot {
             needs: Needs::Provider { openai: needed },
             ..
         }) => openai || !needed,
@@ -557,7 +557,9 @@ fn mcp_form_rows() -> Vec<Setting> {
     };
     let (stdio, http) = (of(STDIO), of(HTTP));
     let same = |a: &Setting, b: &Setting| match (&a.show.place, &b.show.place) {
-        (Place::Row(a_spot), Place::Row(b_spot)) => a_spot.id == b_spot.id && a.name == b.name,
+        (SettingsTarget::Row(a_spot), SettingsTarget::Row(b_spot)) => {
+            a_spot.id == b_spot.id && a.name == b.name
+        }
         _ => false,
     };
     let mut rows = Vec::new();
@@ -585,7 +587,7 @@ fn provider_rows(config: &Config) -> impl Iterator<Item = Setting> {
             provider.name.to_string(),
             provider.key_words(),
         )
-        .at(Place::Provider(provider.name))
+        .at(SettingsTarget::Provider(provider.name))
     })
 }
 
@@ -593,7 +595,7 @@ fn provider_rows(config: &Config) -> impl Iterator<Item = Setting> {
 fn server_rows(global: &Config) -> impl Iterator<Item = Setting> + '_ {
     mcp_config::server_ids(global).into_iter().map(|id| {
         let state = mcp_config::server_state(&id, None, global);
-        Setting::new(Section::Mcp, id.clone(), state.describe()).at(Place::Server(id))
+        Setting::new(Section::Mcp, id.clone(), state.describe()).at(SettingsTarget::Server(id))
     })
 }
 

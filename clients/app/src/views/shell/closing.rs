@@ -31,12 +31,12 @@ use gpui_kit::{
 
 use super::archiving::closed_words;
 use super::starting::StartWith;
-use super::trees::{self, Pending, Place};
+use super::trees::{self, Pending, StartFolder};
 use super::{Shell, Starting};
 use crate::directory::State;
 use crate::icons::Glyph;
 use crate::theme::{tokens, Slot, Tokens, Type as _};
-use crate::views::popover::{overlay, Place as OverlayPlace};
+use crate::views::popover::{overlay, PanelAnchor};
 use crate::views::transcript::pill;
 use crate::views::SessionView;
 
@@ -605,7 +605,7 @@ impl Shell {
     fn start_empty_in(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let key = crate::directory::resolve(&path);
         let marker = Starting::New(key.clone(), self.sessions.closes_of(&key));
-        let with = StartWith::new_session(path, marker, Place::Folder);
+        let with = StartWith::new_session(path, marker, StartFolder::Folder);
         self.start(with, window, cx);
     }
 
@@ -667,7 +667,7 @@ pub(super) fn render(
     let (yes, no) = (entity.clone(), entity);
     Some(overlay(
         "close-ask",
-        OverlayPlace::Centre,
+        PanelAnchor::Centre,
         card(&ask, &t, yes, no),
         &t,
         window,

@@ -23,7 +23,7 @@ use gpui_kit::{
 };
 
 use super::keycap::keycap;
-use super::popover::{overlay, shell, Place};
+use super::popover::{overlay, shell, PanelAnchor};
 use crate::icons::Chrome;
 use crate::keymap::{Context as KeyContext, BINDINGS};
 use crate::palette::{matching, Entry, Row, Scope};
@@ -436,7 +436,7 @@ impl Render for Palette {
         );
         overlay(
             "palette",
-            Place::Steady(tallest(t.size)),
+            PanelAnchor::Steady(tallest(t.size)),
             panel,
             &t,
             window,

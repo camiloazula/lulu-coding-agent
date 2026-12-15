@@ -19,7 +19,7 @@ use super::widgets::{button, Look};
 use crate::icons;
 use crate::keymap;
 use crate::theme::{mono, tokens, Slot, Type as _};
-use crate::views::popover::{overlay, shell, Place};
+use crate::views::popover::{overlay, shell, PanelAnchor};
 use crate::views::SessionView;
 
 /// The dialog's width.
@@ -149,7 +149,7 @@ pub(in crate::views) fn render(
         );
     Some(overlay(
         "commit",
-        Place::Centre,
+        PanelAnchor::Centre,
         card,
         &t,
         window,

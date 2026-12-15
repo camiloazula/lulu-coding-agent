@@ -192,7 +192,7 @@ pub(crate) fn the_acts_reach_the_dialog(mut cx: HeadlessAppContext) {
             backend,
             lulu_app::views::settings::Show {
                 section: None,
-                place: lulu_app::views::settings::Place::Top,
+                place: lulu_app::views::settings::SettingsTarget::Top,
             },
             cx,
         )

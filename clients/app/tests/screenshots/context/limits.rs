@@ -107,7 +107,7 @@ pub(crate) fn with_no_session_the_page_is_the_limits_alone(mut cx: HeadlessAppCo
 /// page draws is in the index under its label, and every row the index
 /// names for it is drawn, the boxes included.
 pub(crate) fn the_index_and_the_context_page_agree_with_a_session(mut cx: HeadlessAppContext) {
-    use settings::index::{self, Place};
+    use settings::index::{self, SettingsTarget};
     use settings::kit::Part;
     let (rig, backend) = rig(&mut cx, &Setup::REFERENCE);
     let registry = backend.integrations.clone().unwrap().registry;
@@ -131,7 +131,7 @@ pub(crate) fn the_index_and_the_context_page_agree_with_a_session(mut cx: Headle
         .iter()
         .filter(|setting| setting.section == Section::Context)
         .filter_map(|setting| match &setting.show.place {
-            Place::Row(spot) => Some((setting, spot)),
+            SettingsTarget::Row(spot) => Some((setting, spot)),
             _ => None,
         })
         .collect();

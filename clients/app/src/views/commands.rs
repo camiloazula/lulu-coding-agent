@@ -335,7 +335,7 @@ impl SessionView {
         settings::open(
             settings::Show {
                 section: Section::opened_by(Builtin::Security),
-                place: settings::Place::Row(settings::Spot {
+                place: settings::SettingsTarget::Row(settings::Spot {
                     id: gpui::ElementId::from(agent::capability_rows::setting_id(
                         agent::capabilities_core::sandbox::CAPABILITY,
                         agent::capabilities_core::sandbox::SANDBOX,
@@ -373,7 +373,7 @@ impl SessionView {
             settings::open(
                 settings::Show {
                     section: Section::opened_by(Builtin::Websearch),
-                    place: settings::Place::Top,
+                    place: settings::SettingsTarget::Top,
                 },
                 cx,
             );
@@ -605,7 +605,7 @@ impl SessionView {
             | Builtin::Telemetry => settings::open(
                 settings::Show {
                     section: Section::opened_by(builtin),
-                    place: settings::Place::Top,
+                    place: settings::SettingsTarget::Top,
                 },
                 cx,
             ),
@@ -738,7 +738,7 @@ pub fn on_app_action(cx: &mut App) {
             settings::open(
                 settings::Show {
                     section,
-                    place: settings::Place::Top,
+                    place: settings::SettingsTarget::Top,
                 },
                 cx,
             );

@@ -498,7 +498,7 @@ fn go_to(
     cx.update(|cx| {
         assert_eq!(settings.read(cx).section(), section, "`{query}`");
         assert_eq!(settings.read(cx).query(), "", "the field cleared");
-        if matches!(show.place, settings::Place::Row(_)) {
+        if matches!(show.place, settings::SettingsTarget::Row(_)) {
             assert!(
                 settings.read(cx).marked(),
                 "`{query}`: the page drew the row it was taken to"

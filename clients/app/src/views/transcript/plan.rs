@@ -49,7 +49,7 @@ impl Opened {
 
 /// A row's place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) enum Place {
+pub(super) enum RowId {
     /// One of the start's notices, above the conversation.
     Notice(usize),
     /// What a saved session keeps, said once above its first replayed turn.
@@ -65,7 +65,7 @@ pub(super) enum Place {
 /// One row of the list.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Row {
-    pub place: Place,
+    pub place: RowId,
     /// Of what it shows (the block's stamp, with what is open in it): the
     /// row is the same only if the stamp is.
     pub stamp: u64,
@@ -111,7 +111,7 @@ pub(super) fn folded_work(frame: &Frame, at: usize, opened: &Opened) -> Option<R
 pub(super) fn plan(frame: &Frame, notices: usize, opened: &Opened) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
     let push = |rows: &mut Vec<Row>,
-                place: Place,
+                place: RowId,
                 stamp: u64,
                 class: Class,
                 inside: bool,
@@ -129,7 +129,7 @@ pub(super) fn plan(frame: &Frame, notices: usize, opened: &Opened) -> Vec<Row> {
     for at in 0..notices {
         push(
             &mut rows,
-            Place::Notice(at),
+            RowId::Notice(at),
             at as u64,
             Class::Notice,
             false,
@@ -139,7 +139,7 @@ pub(super) fn plan(frame: &Frame, notices: usize, opened: &Opened) -> Vec<Row> {
     for (at, turn) in frame.turns.iter().enumerate() {
         // Over each run of saved turns with no record of their steps.
         if turn.saved && (at == 0 || !frame.turns[at - 1].saved) {
-            push(&mut rows, Place::Saved, 0, Class::Notice, false, &mut prev);
+            push(&mut rows, RowId::Saved, 0, Class::Notice, false, &mut prev);
         }
         let work = foldable_work(frame, at);
         let open = opened.turns.contains(&at);
@@ -149,7 +149,7 @@ pub(super) fn plan(frame: &Frame, notices: usize, opened: &Opened) -> Vec<Row> {
             if work.as_ref().is_some_and(|work| work.start == index) {
                 push(
                     &mut rows,
-                    Place::Work(at),
+                    RowId::Work(at),
                     u64::from(open),
                     Class::Work,
                     false,
@@ -167,7 +167,7 @@ pub(super) fn plan(frame: &Frame, notices: usize, opened: &Opened) -> Vec<Row> {
             let stamp = entry.stamp ^ openness(at, index, entry.calls.first(), opened);
             push(
                 &mut rows,
-                Place::Block(at, index),
+                RowId::Block(at, index),
                 stamp,
                 class,
                 inside,
@@ -180,7 +180,7 @@ pub(super) fn plan(frame: &Frame, notices: usize, opened: &Opened) -> Vec<Row> {
                             ^ openness(at, index, entry.calls.get(member), opened);
                         push(
                             &mut rows,
-                            Place::Member(at, index, member),
+                            RowId::Member(at, index, member),
                             stamp,
                             Class::Step,
                             inside,
@@ -279,8 +279,8 @@ pub(super) fn change(old: &[Row], new: &[Row]) -> Change {
     let (old_end, new_end) = (old.len() - suffix, new.len() - suffix);
     // Where each place of the new middle is; the saved-session notice can
     // stand more than once, so it is never one to hold on to.
-    let in_new: HashMap<Place, usize> = (prefix..new_end)
-        .filter(|at| new[*at].place != Place::Saved)
+    let in_new: HashMap<RowId, usize> = (prefix..new_end)
+        .filter(|at| new[*at].place != RowId::Saved)
         .map(|at| (new[at].place, at))
         .collect();
     let mut splices = Vec::new();

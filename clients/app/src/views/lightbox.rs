@@ -17,7 +17,7 @@ use gpui_kit::{
     StyledImage as _, TestSupportExt as _, Window,
 };
 
-use super::popover::{overlay, shell, Place, MARGIN};
+use super::popover::{overlay, shell, PanelAnchor, MARGIN};
 use super::SessionView;
 use crate::composer::Attached;
 use crate::pictures::{Picture, Size, Slot};
@@ -185,7 +185,7 @@ pub(super) fn render(
         .child(picture);
     Some(overlay(
         "lightbox",
-        Place::Centre,
+        PanelAnchor::Centre,
         panel,
         &t,
         window,

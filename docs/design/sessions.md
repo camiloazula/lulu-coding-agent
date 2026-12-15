@@ -626,7 +626,7 @@ each shows as its own step.
   into its step rows, and the Trace view draws its nodes. Over each run of
   saved turns with no record it says once `present::UNRECORDED` (`Saved
   without a record of the steps: only what you said and what lulu
-  answered.`): in Chat a row before the run (`Place::Saved`), in the Trace
+  answered.`): in Chat a row before the run (`RowId::Saved`), in the Trace
   view one quiet row (`Plane::notices`). The Changes tab lists the files of
   the io record, as for any session.
 - The TUI, on `/resume` or `lulu --session <id>`, reads every turn back as

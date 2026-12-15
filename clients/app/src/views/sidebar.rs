@@ -445,7 +445,7 @@ fn groups(shell: &Shell, window: &Window, t: &Tokens, cx: &mut Context<Shell>) -
     if !sidebar.needs.is_empty() {
         out.push(needs_heading(sidebar.needs.len(), t).into_any_element());
         for (number, (at, entry)) in sidebar.needs.iter().enumerate() {
-            let place = Place {
+            let place = RowPlace {
                 group: *at,
                 number,
                 mirror: Some(Mirror::NeedsYou),
@@ -472,7 +472,7 @@ fn groups(shell: &Shell, window: &Window, t: &Tokens, cx: &mut Context<Shell>) -
             listing.shown()
         };
         for entry in rows {
-            let place = Place {
+            let place = RowPlace {
                 group: at,
                 number,
                 mirror: None,
@@ -536,7 +536,7 @@ fn pinned_section(
         return out;
     }
     for (number, (at, entry)) in rows.iter().enumerate() {
-        let place = Place {
+        let place = RowPlace {
             group: *at,
             number,
             mirror: None,
@@ -986,7 +986,7 @@ fn time_view(
     if !sidebar.needs.is_empty() {
         out.push(needs_heading(sidebar.needs.len(), t).into_any_element());
         for (number, (at, entry)) in sidebar.needs.iter().enumerate() {
-            let place = Place {
+            let place = RowPlace {
                 group: *at,
                 number,
                 mirror: Some(Mirror::NeedsYou),
@@ -1003,7 +1003,7 @@ fn time_view(
     for (at, day) in sidebar.days.iter().enumerate() {
         out.push(age_heading(at, day.age, t).into_any_element());
         for (group, entry) in day.shown() {
-            let place = Place {
+            let place = RowPlace {
                 group: *group,
                 number,
                 mirror: None,
@@ -1361,7 +1361,7 @@ fn tooltip(words: &str) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView +
 /// place in its section) and the section whose mirror of the row it is, if
 /// any (Needs you, Pinned).
 #[derive(Clone, Copy)]
-struct Place {
+struct RowPlace {
     group: usize,
     number: usize,
     mirror: Option<Mirror>,
@@ -1375,7 +1375,7 @@ struct Ids {
     row: &'static str,
     title: &'static str,
     /// The slot at the right end when it holds a state's icon or nothing
-    /// ([`Place::git_id`] when it holds the git icon).
+    /// ([`RowPlace::git_id`] when it holds the git icon).
     state: &'static str,
     /// The workspace's name, on a row away from its workspace's header.
     workspace: &'static str,
@@ -1419,7 +1419,7 @@ const ARCHIVED: Ids = Ids {
     more: "archived-more",
 };
 
-impl Place {
+impl RowPlace {
     const fn ids(self) -> &'static Ids {
         match (self.mirror, self.pinned) {
             (Some(Mirror::NeedsYou), _) => &MIRROR,
@@ -1503,14 +1503,14 @@ fn select_key(
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn session(
-    place: Place,
+    place: RowPlace,
     entry: Entry,
     shell: &Shell,
     window: &Window,
     t: &Tokens,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
-    let Place {
+    let RowPlace {
         group,
         number,
         mirror,
@@ -1751,13 +1751,13 @@ fn rename_field(
 /// the row's menu (Rename among its items, and on `F2`).
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn actions(
-    place: Place,
+    place: RowPlace,
     entry: &Entry,
     menu_here: bool,
     t: &Tokens,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement {
-    let Place {
+    let RowPlace {
         group,
         number,
         mirror,

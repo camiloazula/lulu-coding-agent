@@ -30,7 +30,7 @@ use crate::icons::Chrome;
 use crate::keymap::{self, Act, Do, TextStep};
 use crate::theme::{self, tokens, Slot, Tokens, Type as _};
 use crate::views::help::HelpSheet;
-use crate::views::popover::{drop_shadow, overlay, Place};
+use crate::views::popover::{drop_shadow, overlay, PanelAnchor};
 use crate::views::settings::{self, Backend, SettingsSheet, Show};
 use crate::views::sidebar::corner_button;
 
@@ -494,7 +494,7 @@ pub(super) fn render(
         );
     Some(overlay(
         "sheet",
-        Place::Margin(fit.margin),
+        PanelAnchor::Margin(fit.margin),
         panel,
         &t,
         window,

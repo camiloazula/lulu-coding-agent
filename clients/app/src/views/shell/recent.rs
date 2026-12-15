@@ -32,7 +32,7 @@ use gpui_kit::{
 use super::Shell;
 use crate::history::{History, Way};
 use crate::theme::{space, tokens, Slot, Type as _};
-use crate::views::popover::{overlay, shell, Place};
+use crate::views::popover::{overlay, shell, PanelAnchor};
 use crate::views::sidebar::{slot_icon, state_slot, workspace_label, TITLE_FLOOR};
 
 /// The chooser's width.
@@ -360,7 +360,7 @@ pub(in crate::views) fn chooser(
         );
     Some(overlay(
         "recent",
-        Place::Centre,
+        PanelAnchor::Centre,
         panel,
         &t,
         window,

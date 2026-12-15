@@ -17,7 +17,7 @@ fn a_row_with_a_text_box_names_a_key_the_pages_use() {
     let keys: Vec<String> = statics("~/.lulu")
         .into_iter()
         .filter_map(|setting| match setting.show.place {
-            Place::Row(spot) => spot.field,
+            SettingsTarget::Row(spot) => spot.field,
             _ => None,
         })
         .collect();
@@ -32,7 +32,7 @@ fn rows_named(all: &[Setting], name: &str) -> Vec<Spot> {
     all.iter()
         .filter(|setting| setting.name == name)
         .filter_map(|setting| match &setting.show.place {
-            Place::Row(spot) => Some(spot.clone()),
+            SettingsTarget::Row(spot) => Some(spot.clone()),
             _ => None,
         })
         .collect()
@@ -211,7 +211,7 @@ fn a_new_providers_draft_leaves_out_what_would_replace_it_or_it_does_not_draw() 
         let all = held(openai);
         assert!(
             all.iter()
-                .all(|setting| !matches!(setting.show.place, Place::Provider(_))),
+                .all(|setting| !matches!(setting.show.place, SettingsTarget::Provider(_))),
             "a provider's own row would replace the draft"
         );
         assert_eq!(rows_named(&all, "API key").len(), 1, "the draft draws it");

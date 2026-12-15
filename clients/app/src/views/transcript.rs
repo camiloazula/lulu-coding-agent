@@ -49,7 +49,7 @@ pub(in crate::views) use self::diff::{
     language_of, render as render_diff, DiffBlock, DiffRow, Marks,
 };
 use self::frame::Frame;
-use self::plan::{Opened, Place, Row};
+use self::plan::{Opened, Row, RowId};
 use self::prose::Linked;
 use self::scroller::Scroller;
 pub use self::scroller::ScrollerState;
@@ -401,10 +401,10 @@ impl TranscriptState {
 }
 
 /// The turn (from 0) a row is part of; `None` for a notice.
-const fn turn_of(place: Place) -> Option<usize> {
+const fn turn_of(place: RowId) -> Option<usize> {
     match place {
-        Place::Work(at) | Place::Block(at, _) | Place::Member(at, _, _) => Some(at),
-        Place::Notice(_) | Place::Saved => None,
+        RowId::Work(at) | RowId::Block(at, _) | RowId::Member(at, _, _) => Some(at),
+        RowId::Notice(_) | RowId::Saved => None,
     }
 }
 
@@ -645,23 +645,23 @@ pub(super) fn live_area(ws: &SessionView, cx: &mut Context<SessionView>) -> Opti
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn row_view(p: &Paint, ix: usize, row: &Row, cx: &mut App) -> AnyElement {
     let element = match row.place {
-        Place::Notice(at) => prose::notice(
+        RowId::Notice(at) => prose::notice(
             Glyph::Notice,
             &p.t,
             p.notices.get(at).cloned().unwrap_or_default(),
             ix,
         ),
-        Place::Saved => prose::notice(
+        RowId::Saved => prose::notice(
             Glyph::Notice,
             &p.t,
             agent::present::UNRECORDED.to_string(),
             ix,
         ),
-        Place::Work(at) => {
+        RowId::Work(at) => {
             turn::work_row(p, ix, at, &p.frame.turns[at], p.opened.turns.contains(&at))
         }
-        Place::Block(turn, block) => block_view(p, ix, turn, block, cx),
-        Place::Member(turn, block, member) => {
+        RowId::Block(turn, block) => block_view(p, ix, turn, block, cx),
+        RowId::Member(turn, block, member) => {
             let entry = &p.frame.turns[turn].blocks[block];
             match (&*entry.block, entry.calls.get(member)) {
                 (Block::Steps { steps }, Some(call)) => {

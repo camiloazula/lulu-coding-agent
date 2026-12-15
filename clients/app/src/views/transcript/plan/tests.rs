@@ -86,16 +86,16 @@ fn worked(reads: usize) -> Frame {
 fn the_work_of_a_finished_turn_that_is_not_the_last_is_one_row() {
     let frame = worked(4);
     let rows = plan(&frame, 0, &Opened::default());
-    let places: Vec<Place> = rows.iter().map(|row| row.place).collect();
+    let places: Vec<RowId> = rows.iter().map(|row| row.place).collect();
     assert_eq!(
         places,
         [
-            Place::Block(0, 0),
-            Place::Work(0),
-            Place::Block(0, 5),
-            Place::Block(0, 6),
-            Place::Block(1, 0),
-            Place::Block(1, 1)
+            RowId::Block(0, 0),
+            RowId::Work(0),
+            RowId::Block(0, 5),
+            RowId::Block(0, 6),
+            RowId::Block(1, 0),
+            RowId::Block(1, 1)
         ],
         "the message, the work, the answer and the footer; the last turn open"
     );
@@ -109,10 +109,10 @@ fn a_reveal_opens_work_that_folds_and_forgets_a_turn_that_has_none() {
     assert!(opened.turns.contains(&0), "its work folds, so it is opened");
     let rows = plan(&frame, 0, &opened);
     assert!(
-        rows.iter().any(|row| row.place == Place::Block(0, 1)),
+        rows.iter().any(|row| row.place == RowId::Block(0, 1)),
         "the work's rows are drawn in place"
     );
-    assert_eq!(rows[0].place, Place::Block(0, 0), "its message is first");
+    assert_eq!(rows[0].place, RowId::Block(0, 0), "its message is first");
     // The last turn is still running: it is drawn open, nothing to
     // remember.
     let mut opened = Opened::default();
@@ -148,27 +148,27 @@ fn the_work_opens_in_place_and_shuts_again() {
     let shut = plan(&frame, 0, &opened);
     opened.turns.insert(0);
     let open = plan(&frame, 0, &opened);
-    let places: Vec<Place> = open.iter().map(|row| row.place).collect();
-    assert_eq!(places[1], Place::Work(0));
+    let places: Vec<RowId> = open.iter().map(|row| row.place).collect();
+    assert_eq!(places[1], RowId::Work(0));
     assert_eq!(
         places[2..6],
         [
-            Place::Block(0, 1),
-            Place::Block(0, 2),
-            Place::Block(0, 3),
-            Place::Block(0, 4)
+            RowId::Block(0, 1),
+            RowId::Block(0, 2),
+            RowId::Block(0, 3),
+            RowId::Block(0, 4)
         ],
         "its own rows, in place"
     );
     assert!(
         open.iter()
-            .filter(|row| matches!(row.place, Place::Block(0, 1..=4)))
+            .filter(|row| matches!(row.place, RowId::Block(0, 1..=4)))
             .all(|row| row.inside),
         "behind the rule"
     );
     assert!(
         open.iter()
-            .filter(|row| !matches!(row.place, Place::Block(0, 1..=4)))
+            .filter(|row| !matches!(row.place, RowId::Block(0, 1..=4)))
             .all(|row| !row.inside),
         "and nothing else"
     );
@@ -189,7 +189,7 @@ fn work_of_fewer_than_three_rows_and_a_running_turn_are_left_as_they_are() {
     let frame = worked(2);
     assert_eq!(foldable_work(&frame, 0), None, "two steps are two rows");
     let rows = plan(&frame, 0, &Opened::default());
-    assert!(rows.iter().all(|row| !matches!(row.place, Place::Work(_))));
+    assert!(rows.iter().all(|row| !matches!(row.place, RowId::Work(_))));
     let frame = worked(4);
     assert_eq!(foldable_work(&frame, 1), None, "the turn that runs");
     assert!(foldable_work(&frame, 0).is_some());
@@ -212,14 +212,14 @@ fn a_turn_with_no_step_has_no_work_row_and_a_saved_one_neither() {
     let mut frame = Frame::default();
     frame.sync(&conversation.turns());
     let rows = plan(&frame, 0, &Opened::default());
-    let places: Vec<Place> = rows.iter().map(|row| row.place).collect();
+    let places: Vec<RowId> = rows.iter().map(|row| row.place).collect();
     assert_eq!(
         places,
         [
-            Place::Block(0, 0),
-            Place::Block(0, 1),
-            Place::Block(0, 2),
-            Place::Block(1, 0)
+            RowId::Block(0, 0),
+            RowId::Block(0, 1),
+            RowId::Block(0, 2),
+            RowId::Block(1, 0)
         ]
     );
 }
@@ -240,20 +240,20 @@ fn a_saved_session_says_what_it_keeps_once_above_its_turns() {
     let mut frame = Frame::default();
     frame.sync(&conversation.turns());
     let rows = plan(&frame, 1, &Opened::default());
-    let places: Vec<Place> = rows.iter().map(|row| row.place).collect();
+    let places: Vec<RowId> = rows.iter().map(|row| row.place).collect();
     assert_eq!(
         places[..4],
         [
-            Place::Notice(0),
-            Place::Saved,
-            Place::Block(0, 0),
-            Place::Block(0, 1)
+            RowId::Notice(0),
+            RowId::Saved,
+            RowId::Block(0, 0),
+            RowId::Block(0, 1)
         ]
     );
     assert_eq!(
         places
             .iter()
-            .filter(|place| **place == Place::Saved)
+            .filter(|place| **place == RowId::Saved)
             .count(),
         1
     );
@@ -281,10 +281,10 @@ fn a_failed_turn_keeps_its_message_and_problem_and_folds_only_its_work() {
     frame.sync(&conversation.turns());
     assert!(frame.turns[0].done && frame.turns[0].problem);
     let rows = plan(&frame, 0, &Opened::default());
-    let places: Vec<Place> = rows.iter().map(|row| row.place).collect();
+    let places: Vec<RowId> = rows.iter().map(|row| row.place).collect();
     assert_eq!(
         places[..3],
-        [Place::Block(0, 0), Place::Work(0), Place::Block(0, 4)],
+        [RowId::Block(0, 0), RowId::Work(0), RowId::Block(0, 4)],
         "message, work, then the problem where the answer would be"
     );
     assert!(matches!(
@@ -306,21 +306,21 @@ fn three_reads_are_one_row_and_unfold_into_three() {
     let mut frame = Frame::default();
     frame.sync(&conversation.turns());
     let shut = plan(&frame, 0, &Opened::default());
-    let places: Vec<Place> = shut.iter().map(|row| row.place).collect();
+    let places: Vec<RowId> = shut.iter().map(|row| row.place).collect();
     assert_eq!(
         places,
         [
-            Place::Block(0, 0),
-            Place::Block(0, 1),
-            Place::Block(0, 2),
-            Place::Block(0, 3)
+            RowId::Block(0, 0),
+            RowId::Block(0, 1),
+            RowId::Block(0, 2),
+            RowId::Block(0, 3)
         ]
     );
     let mut opened = Opened::default();
     opened.folds.insert((0, 1));
     let open = plan(&frame, 0, &opened);
     assert_eq!(open.len(), 7);
-    assert_eq!(open[2].place, Place::Member(0, 1, 0));
+    assert_eq!(open[2].place, RowId::Member(0, 1, 0));
     assert_ne!(open[1].stamp, shut[1].stamp, "the fold row changed");
     // The fold's row stays a row, measured again, so a reader whose view
     // starts inside it keeps their place; its reads come in below it.
@@ -385,7 +385,7 @@ fn a_thought_after_the_last_step_folds_and_opens_with_the_work() {
     let turn = &frame.turns[0];
     assert!(matches!(&*turn.blocks[5].block, Block::Thinking { .. }));
     assert_eq!(turn.work, 1..6, "the four steps and the thought");
-    let places = |opened: &Opened| -> Vec<Place> {
+    let places = |opened: &Opened| -> Vec<RowId> {
         plan(&frame, 0, opened)
             .iter()
             .map(|row| row.place)
@@ -394,10 +394,10 @@ fn a_thought_after_the_last_step_folds_and_opens_with_the_work() {
     assert_eq!(
         places(&Opened::default())[..4],
         [
-            Place::Block(0, 0),
-            Place::Work(0),
-            Place::Block(0, 6),
-            Place::Block(0, 7)
+            RowId::Block(0, 0),
+            RowId::Work(0),
+            RowId::Block(0, 6),
+            RowId::Block(0, 7)
         ],
         "the thought is folded away: message, work, answer, footer"
     );
@@ -405,7 +405,7 @@ fn a_thought_after_the_last_step_folds_and_opens_with_the_work() {
     opened.reveal(&frame, 0);
     assert!(opened.turns.contains(&0));
     let rows = plan(&frame, 0, &opened);
-    let inside: Vec<Place> = rows
+    let inside: Vec<RowId> = rows
         .iter()
         .filter(|row| row.inside)
         .map(|row| row.place)
@@ -413,27 +413,27 @@ fn a_thought_after_the_last_step_folds_and_opens_with_the_work() {
     assert_eq!(
         inside,
         [
-            Place::Block(0, 1),
-            Place::Block(0, 2),
-            Place::Block(0, 3),
-            Place::Block(0, 4),
-            Place::Block(0, 5)
+            RowId::Block(0, 1),
+            RowId::Block(0, 2),
+            RowId::Block(0, 3),
+            RowId::Block(0, 4),
+            RowId::Block(0, 5)
         ],
         "behind the rule up to the thought"
     );
-    let at = |place: Place| rows.iter().find(|row| row.place == place).unwrap();
+    let at = |place: RowId| rows.iter().find(|row| row.place == place).unwrap();
     assert_eq!(
-        at(Place::Block(0, 5)).gap.to_bits(),
+        at(RowId::Block(0, 5)).gap.to_bits(),
         BETWEEN_STEPS.to_bits(),
         "a thought is a step"
     );
     assert_eq!(
-        at(Place::Block(0, 6)).gap.to_bits(),
+        at(RowId::Block(0, 6)).gap.to_bits(),
         BETWEEN.to_bits(),
         "the answer under the work"
     );
     assert!(
-        !at(Place::Block(0, 6)).inside,
+        !at(RowId::Block(0, 6)).inside,
         "the answer is outside the rule"
     );
     // The answer is drawn whether the work is open or not, so it is linked.
@@ -450,7 +450,7 @@ fn a_thought_counts_toward_the_rule_of_three() {
     let frame = thought_after(2);
     assert_eq!(frame.turns[0].work, 1..4);
     let rows = plan(&frame, 0, &Opened::default());
-    assert!(rows.iter().any(|row| row.place == Place::Work(0)));
+    assert!(rows.iter().any(|row| row.place == RowId::Work(0)));
     let frame = thought_after(1);
     assert_eq!(foldable_work(&frame, 0), None, "a step and a thought");
 
@@ -466,7 +466,7 @@ fn a_thought_counts_toward_the_rule_of_three() {
     frame.sync(&conversation.turns());
     assert!(frame.turns[0].work.is_empty(), "a lone thought is no work");
     let rows = plan(&frame, 0, &Opened::default());
-    assert!(rows.iter().all(|row| !matches!(row.place, Place::Work(_))));
+    assert!(rows.iter().all(|row| !matches!(row.place, RowId::Work(_))));
 }
 
 #[test]
@@ -493,7 +493,7 @@ fn an_event_changes_only_the_rows_it_touched() {
 }
 
 /// The places of the rows of `frame`, for what the list shows.
-fn places(frame: &Frame, opened: &Opened) -> Vec<Place> {
+fn places(frame: &Frame, opened: &Opened) -> Vec<RowId> {
     plan(frame, 0, opened).iter().map(|row| row.place).collect()
 }
 
@@ -512,7 +512,7 @@ fn the_last_turn_folds_once_it_is_done_and_not_while_it_runs() {
     conversation.apply(&text("Answered."));
     frame.sync(&conversation.turns());
     assert_eq!(foldable_work(&frame, 0), None, "answering is not done");
-    assert!(places(&frame, &Opened::default()).contains(&Place::Block(0, 1)));
+    assert!(places(&frame, &Opened::default()).contains(&RowId::Block(0, 1)));
     // The footer is written, but the turn is over at its idle.
     conversation.apply(&AgentEvent::Done {
         input_tokens: 10,
@@ -526,10 +526,10 @@ fn the_last_turn_folds_once_it_is_done_and_not_while_it_runs() {
     assert_eq!(
         places(&frame, &Opened::default()),
         [
-            Place::Block(0, 0),
-            Place::Work(0),
-            Place::Block(0, 5),
-            Place::Block(0, 6)
+            RowId::Block(0, 0),
+            RowId::Work(0),
+            RowId::Block(0, 5),
+            RowId::Block(0, 6)
         ],
         "message, work row, answer, footer"
     );
@@ -597,7 +597,7 @@ fn a_last_turn_that_ended_in_a_problem_stays_open() {
         assert!(frame.turns[0].done && frame.turns[0].problem, "{name}");
         assert_eq!(foldable_work(&frame, 0), None, "{name}: open");
         assert!(
-            places(&frame, &Opened::default()).contains(&Place::Block(0, 2)),
+            places(&frame, &Opened::default()).contains(&RowId::Block(0, 2)),
             "{name}: its steps are in view"
         );
         conversation.begin("next".to_string());
@@ -622,11 +622,11 @@ fn the_last_turn_opened_by_the_person_stays_open() {
     finish(&mut conversation);
     let mut frame = Frame::default();
     frame.sync(&conversation.turns());
-    assert!(places(&frame, &Opened::default()).contains(&Place::Work(0)));
+    assert!(places(&frame, &Opened::default()).contains(&RowId::Work(0)));
     let mut opened = Opened::default();
     opened.turns.insert(0);
     let open = places(&frame, &opened);
-    assert!(open.contains(&Place::Block(0, 1)), "its steps are in place");
+    assert!(open.contains(&RowId::Block(0, 1)), "its steps are in place");
     // Redrawn after a command's output lands in the turn.
     conversation.push_blocks([Block::ToolCall {
         call_id: "local-command-1".to_string(),
@@ -642,18 +642,18 @@ fn the_last_turn_opened_by_the_person_stays_open() {
     assert_eq!(frame.turns[0].work, 1..5, "the `!cmd` is not work");
     let again = places(&frame, &opened);
     assert_eq!(again[..open.len()], open[..], "still open");
-    assert_eq!(again.last(), Some(&Place::Block(0, 7)), "the `!cmd`");
+    assert_eq!(again.last(), Some(&RowId::Block(0, 7)), "the `!cmd`");
     // Shut by a second click, it folds, with the `!cmd` after the footer.
     opened.turns.remove(&0);
     let shut = places(&frame, &opened);
     assert_eq!(
         shut,
         [
-            Place::Block(0, 0),
-            Place::Work(0),
-            Place::Block(0, 5),
-            Place::Block(0, 6),
-            Place::Block(0, 7)
+            RowId::Block(0, 0),
+            RowId::Work(0),
+            RowId::Block(0, 5),
+            RowId::Block(0, 6),
+            RowId::Block(0, 7)
         ]
     );
     // The next turn begins: what the person opened stays as they left it.

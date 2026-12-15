@@ -41,7 +41,7 @@ use gpui_kit::{
 };
 
 pub(in crate::views) use self::appearance::{put_in_force, stepped};
-pub use self::index::{Needs, Place, Spot};
+pub use self::index::{Needs, SettingsTarget, Spot};
 use self::kit::{Reach, Tone};
 use super::shell::{self, Close, SECTIONS_WIDTH};
 use super::{Link, SessionView};
@@ -231,7 +231,7 @@ fn remembered(cx: &App) -> Remembered {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Show {
     pub section: Option<Section>,
-    pub place: Place,
+    pub place: SettingsTarget,
 }
 
 impl Show {
@@ -239,7 +239,7 @@ impl Show {
     pub fn section(section: Section) -> Self {
         Self {
             section: Some(section),
-            place: Place::Top,
+            place: SettingsTarget::Top,
         }
     }
 
@@ -247,7 +247,7 @@ impl Show {
     pub fn provider(provider: ProviderName) -> Self {
         Self {
             section: Some(Section::Providers),
-            place: Place::Provider(provider),
+            place: SettingsTarget::Provider(provider),
         }
     }
 }
@@ -410,10 +410,10 @@ impl SettingsSheet {
         let section = show.section.unwrap_or(self.section);
         self.open_section(section, window, cx);
         match &show.place {
-            Place::Top => {}
-            Place::Provider(provider) => self.select_provider(provider.clone(), cx),
-            Place::Server(id) => self.open_mcp(id.clone(), cx),
-            Place::Row(spot) => self.aim_at(spot.clone(), cx),
+            SettingsTarget::Top => {}
+            SettingsTarget::Provider(provider) => self.select_provider(provider.clone(), cx),
+            SettingsTarget::Server(id) => self.open_mcp(id.clone(), cx),
+            SettingsTarget::Row(spot) => self.aim_at(spot.clone(), cx),
         }
     }
 

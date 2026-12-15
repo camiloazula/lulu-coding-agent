@@ -34,7 +34,7 @@ use crate::icons::Chrome;
 use crate::project_dialog::Draft;
 use crate::settings::ProjectSave;
 use crate::theme::{mono, space, tokens, Slot, Tokens, Type as _};
-use crate::views::popover::{overlay, shell as panel, Place};
+use crate::views::popover::{overlay, shell as panel, PanelAnchor};
 use crate::views::sidebar::corner_button;
 use crate::views::transcript::{pill, pill_off};
 
@@ -597,7 +597,7 @@ pub(super) fn render(
         );
     Some(overlay(
         "project",
-        Place::Centre,
+        PanelAnchor::Centre,
         card,
         &t,
         window,

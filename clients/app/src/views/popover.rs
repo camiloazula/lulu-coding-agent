@@ -32,7 +32,7 @@ pub(super) const MARGIN: f32 = 24.;
 
 /// Where an overlay's panel sits on its scrim.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Place {
+pub(super) enum PanelAnchor {
     /// Centred, both ways: every popover, the image lightbox, the
     /// file dialog and the commit dialog.
     Centre,
@@ -56,7 +56,7 @@ pub(super) enum Place {
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn overlay(
     id: &'static str,
-    place: Place,
+    place: PanelAnchor,
     panel: impl IntoElement,
     t: &Tokens,
     window: &Window,
@@ -64,9 +64,9 @@ pub(super) fn overlay(
 ) -> AnyElement {
     let seat = div().absolute().flex().justify_center();
     let seat = match place {
-        Place::Centre => seat.inset_0().p(px(MARGIN)).items_center(),
-        Place::Margin(room) => seat.inset_0().p(px(room)).items_center(),
-        Place::Steady(tallest) => {
+        PanelAnchor::Centre => seat.inset_0().p(px(MARGIN)).items_center(),
+        PanelAnchor::Margin(room) => seat.inset_0().p(px(room)).items_center(),
+        PanelAnchor::Steady(tallest) => {
             let top = (window.viewport_size().height.as_f32() - tallest) / 2.;
             seat.top(px(top.max(MARGIN))).left_0().right_0()
         }
@@ -157,7 +157,7 @@ pub(super) fn render(
         .child(foot(sheet, &t));
     Some(overlay(
         "popover",
-        Place::Centre,
+        PanelAnchor::Centre,
         panel,
         &t,
         window,

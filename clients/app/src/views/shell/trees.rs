@@ -25,7 +25,7 @@ use crate::fleet::{Fleet, Started};
 
 /// Where an agent starts for a session of a workspace.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum Place {
+pub(super) enum StartFolder {
     /// The workspace's own folder.
     Folder,
     /// The worktree a saved session ran in. A worktree whose folder is gone
@@ -43,11 +43,11 @@ pub(super) enum Place {
 pub(super) async fn launch(
     fleet: Fleet,
     workspace: PathBuf,
-    place: Place,
+    place: StartFolder,
 ) -> Result<(Started, Option<String>), String> {
     let (folder, note, made) = match place {
-        Place::Folder => (workspace, None, None),
-        Place::Tree(folder) => {
+        StartFolder::Folder => (workspace, None, None),
+        StartFolder::Tree(folder) => {
             if tokio::fs::metadata(&folder)
                 .await
                 .is_ok_and(|found| found.is_dir())
@@ -58,7 +58,7 @@ pub(super) async fn launch(
                 (workspace, Some(note), None)
             }
         }
-        Place::New => {
+        StartFolder::New => {
             let wanted = workspace.clone();
             let made = tokio::task::spawn_blocking(move || {
                 agent::worktree::add(&wanted, &agent::worktree::fresh_name())

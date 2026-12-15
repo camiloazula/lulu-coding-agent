@@ -1249,8 +1249,10 @@ impl SessionView {
                 settings::open(
                     settings::Show {
                         section: Some(crate::sections::Section::Providers),
-                        place: popovers::provider_of(&id)
-                            .map_or(settings::Place::Top, settings::Place::Provider),
+                        place: popovers::provider_of(&id).map_or(
+                            settings::SettingsTarget::Top,
+                            settings::SettingsTarget::Provider,
+                        ),
                     },
                     cx,
                 );

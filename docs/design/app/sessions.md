@@ -258,7 +258,7 @@ What the app adds is running several at once:
   and a count of nothing would read as a turn that did nothing). The notice
   `Saved without a record of the steps: only what you said and what lulu
   answered.` (`present::UNRECORDED`) is said once, as a row before
-  each run of such turns (`Place::Saved`), not in each turn. Its Changes still
+  each run of such turns (`RowId::Saved`), not in each turn. Its Changes still
   come from the io record.
 - **Notifications.** A question or a finished turn in a session that is not in
   front (or with the window behind) is announced: while the window is in front as

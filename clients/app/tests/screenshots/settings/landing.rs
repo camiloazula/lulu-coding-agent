@@ -193,7 +193,7 @@ pub(crate) fn search_finds_every_setting_and_enter_goes_to_it(mut cx: HeadlessAp
         Section::Capabilities,
         "Sample folder",
     );
-    let settings::Place::Row(spot) = show.place else {
+    let settings::SettingsTarget::Row(spot) = show.place else {
         panic!("a row");
     };
     assert!(
@@ -266,7 +266,7 @@ pub(crate) fn an_mcp_field_goes_to_a_server_of_its_transport(mut cx: HeadlessApp
         sheet_backend,
         Show {
             section: Some(Section::Mcp),
-            place: settings::Place::Server("local".to_string()),
+            place: settings::SettingsTarget::Server("local".to_string()),
         },
     );
     frame(&mut cx, handle);
@@ -482,7 +482,7 @@ pub(crate) fn landing_on_a_box_that_is_not_drawn_leaves_the_keyboard_in_the_sear
             settings.show(
                 &Show {
                     section: Some(Section::Defaults),
-                    place: settings::Place::Row(settings::Spot {
+                    place: settings::SettingsTarget::Row(settings::Spot {
                         id: "defaults-model".into(),
                         field: Some("p.key".to_string()),
                         needs: settings::Needs::Nothing,

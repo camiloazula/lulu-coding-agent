@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use gpui_kit::{AppContext as _, Context, Entity, WeakEntity, Window};
 
-use super::trees::{self, Place};
+use super::trees::{self, StartFolder};
 use super::{Clock, Link, Resume, Shell, Started, Starting};
 use crate::directory;
 use crate::starters;
@@ -41,12 +41,12 @@ pub(super) struct StartWith {
     pub(super) path: PathBuf,
     pub(super) marker: Starting,
     pub(super) resume: Option<Resume>,
-    pub(super) place: Place,
+    pub(super) place: StartFolder,
 }
 
 impl StartWith {
     /// A start of a new session: nothing to resume.
-    pub(super) const fn new_session(path: PathBuf, marker: Starting, place: Place) -> Self {
+    pub(super) const fn new_session(path: PathBuf, marker: Starting, place: StartFolder) -> Self {
         Self {
             path,
             marker,
@@ -96,9 +96,9 @@ impl Shell {
                 .map(|row| {
                     (
                         group.path.clone(),
-                        row.tree
-                            .as_ref()
-                            .map_or(Place::Folder, |tree| Place::Tree(tree.folder.clone())),
+                        row.tree.as_ref().map_or(StartFolder::Folder, |tree| {
+                            StartFolder::Tree(tree.folder.clone())
+                        }),
                     )
                 })
         });
@@ -135,8 +135,8 @@ impl Shell {
                 // A session saved in a worktree belongs to the workspace that
                 // made it and runs in the worktree.
                 let (path, place) = match agent::worktree::of_cwd(&cwd) {
-                    Some((workspace, _)) => (workspace, Place::Tree(cwd)),
-                    None => (cwd, Place::Folder),
+                    Some((workspace, _)) => (workspace, StartFolder::Tree(cwd)),
+                    None => (cwd, StartFolder::Folder),
                 };
                 let marker = Starting::Saved(id.clone());
                 // Counted already, above, while the folder was being found.
@@ -453,7 +453,7 @@ impl Shell {
         }
         let key = self.lists.groups[group].key.clone();
         let marker = Starting::New(key.clone(), self.sessions.closes_of(&key));
-        self.start_carrying(path, marker, Place::Folder, carry, window, cx);
+        self.start_carrying(path, marker, StartFolder::Folder, carry, window, cx);
     }
 
     /// A session in a worktree made for it, in the workspace at `path`; with
@@ -467,7 +467,7 @@ impl Shell {
     ) {
         let key = directory::resolve(&path);
         let marker = Starting::NewTree(key.clone(), self.sessions.closes_of(&key));
-        self.start_carrying(path, marker, Place::New, carry, window, cx);
+        self.start_carrying(path, marker, StartFolder::New, carry, window, cx);
     }
 
     /// Start the agent for `marker`, with what the session that comes is to
@@ -478,7 +478,7 @@ impl Shell {
         &mut self,
         path: PathBuf,
         marker: Starting,
-        place: Place,
+        place: StartFolder,
         carry: Option<Carry>,
         window: &mut Window,
         cx: &mut Context<Self>,

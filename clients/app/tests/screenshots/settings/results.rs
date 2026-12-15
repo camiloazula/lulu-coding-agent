@@ -28,7 +28,7 @@ pub(crate) fn the_scroll_to_a_row_is_dropped_when_the_sheet_has_moved_on(
                 settings.show(
                     &Show {
                         section: Some(Section::Capabilities),
-                        place: settings::Place::Row(settings::Spot {
+                        place: settings::SettingsTarget::Row(settings::Spot {
                             id: ("capability", last).into(),
                             field: None,
                             needs: settings::Needs::Nothing,
@@ -168,7 +168,7 @@ fn family(id: &gpui_kit::ElementId) -> Option<String> {
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn the_index_and_the_pages_agree(mut cx: HeadlessAppContext) {
     use agent::capabilities_core::CapabilityGroup;
-    use lulu_app::views::settings::index::{self, Place};
+    use lulu_app::views::settings::index::{self, SettingsTarget};
     use lulu_app::views::settings::kit::{self, Part};
 
     // Choice lists the index holds no row of their own for: the Protocol and
@@ -213,7 +213,7 @@ pub(crate) fn the_index_and_the_pages_agree(mut cx: HeadlessAppContext) {
             .iter()
             .filter(|setting| setting.section == section)
             .filter_map(|setting| match &setting.show.place {
-                Place::Row(spot) => Some((setting, spot)),
+                SettingsTarget::Row(spot) => Some((setting, spot)),
                 _ => None,
             })
             .collect();
@@ -228,7 +228,7 @@ pub(crate) fn the_index_and_the_pages_agree(mut cx: HeadlessAppContext) {
                     .into_iter()
                     .map(|id| Show {
                         section: Some(section),
-                        place: Place::Server(id),
+                        place: SettingsTarget::Server(id),
                     })
                     .collect();
             }
