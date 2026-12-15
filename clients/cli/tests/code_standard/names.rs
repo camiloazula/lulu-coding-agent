@@ -1,13 +1,14 @@
 //! The naming rules (GUIDELINES.md, "Code standard"), read from a file's
 //! items and tokens: how many child modules a module has, whether two of
-//! them share a meaning, the names that say nothing, the short forms, and
-//! the parameters of a type not named its word.
+//! them share a meaning, the names that say nothing, the short forms, the
+//! parameters of a type not named its word, and the calls that pass bare
+//! `bool`s.
 //! Every item is walked with `syn`'s visitor, also in a function body; a
 //! macro's body is not read. The token rules read macro bodies too.
 
 use std::collections::BTreeSet;
 
-use proc_macro2::{TokenStream, TokenTree};
+use proc_macro2::{Delimiter, TokenStream, TokenTree};
 use syn::ext::IdentExt;
 use syn::visit::{self, Visit};
 use syn::{
@@ -89,6 +90,15 @@ const PARAM_WORDS: &[(&str, &str)] = &[
     ("ConfigWriter", "writer"),
 ];
 
+/// The keywords a parenthesis can follow that make it no call (`if (a, b)`,
+/// `return (true, false)`, `in (..)`).
+const KEYWORDS: &[&str] = &[
+    "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern",
+    "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub",
+    "ref", "return", "self", "static", "struct", "super", "trait", "true", "type", "unsafe", "use",
+    "where", "while", "yield",
+];
+
 /// The rows the naming rules find in one file, each `(rule, key, count)`.
 /// `test_file` makes the whole file test code, which the production rules
 /// do not read.
@@ -125,6 +135,11 @@ pub(crate) fn rows(
     );
     row("short-name", path.to_string(), short_names(stream.clone()));
     row("param-name", path.to_string(), walk.misnamed_params);
+    row(
+        "bool-literals",
+        path.to_string(),
+        bool_calls(stream.clone()),
+    );
     if children.len() > MAX_CHILD_MODULES {
         row("wide-module", path.to_string(), children.len());
     }
@@ -444,4 +459,69 @@ fn short_names(stream: TokenStream) -> usize {
 
 fn is_punct(tree: &TokenTree, expected: char) -> bool {
     matches!(tree, TokenTree::Punct(punct) if punct.as_char() == expected)
+}
+
+/// The calls of `stream`, at every nesting level, macro bodies included,
+/// that pass two or more arguments that are the bare literal `true` or
+/// `false`: a parenthesis right after a name that is no keyword (`f(..)`,
+/// `.fold(..)`, `Self(..)`), or after a turbofish (`f::<T>(..)`). A macro's
+/// own arguments (`assert_eq!(a, true)`) and a tuple are not a call.
+fn bool_calls(stream: TokenStream) -> usize {
+    let trees: Vec<TokenTree> = stream.into_iter().collect();
+    let mut count = 0;
+    for (at, tree) in trees.iter().enumerate() {
+        let TokenTree::Group(group) = tree else {
+            continue;
+        };
+        count += bool_calls(group.stream());
+        let called = callee_end(&trees, at).is_some_and(|before| {
+            matches!(&trees[before], TokenTree::Ident(name)
+                if !KEYWORDS.contains(&name.to_string().as_str()))
+        });
+        if called && group.delimiter() == Delimiter::Parenthesis && bare_bools(group.stream()) >= 2
+        {
+            count += 1;
+        }
+    }
+    count
+}
+
+/// Where the callee's name ends before the group at `at`: the token before
+/// it, or, past a turbofish `::<..>`, the token before the `::`.
+fn callee_end(trees: &[TokenTree], at: usize) -> Option<usize> {
+    let before = at.checked_sub(1)?;
+    if !is_punct(&trees[before], '>') {
+        return Some(before);
+    }
+    let mut depth = 0_usize;
+    let mut back = before;
+    loop {
+        if is_punct(&trees[back], '>') {
+            depth += 1;
+        } else if is_punct(&trees[back], '<') {
+            depth -= 1;
+            if depth == 0 {
+                break;
+            }
+        }
+        back = back.checked_sub(1)?;
+    }
+    let colons = back.checked_sub(2)?;
+    if is_punct(&trees[colons], ':') && is_punct(&trees[colons + 1], ':') {
+        colons.checked_sub(1)
+    } else {
+        None
+    }
+}
+
+/// How many of the comma-separated arguments in `arguments` are the bare
+/// literal `true` or `false`.
+fn bare_bools(arguments: TokenStream) -> usize {
+    let trees: Vec<TokenTree> = arguments.into_iter().collect();
+    trees
+        .split(|tree| is_punct(tree, ','))
+        .filter(|argument| {
+            matches!(argument, [TokenTree::Ident(literal)] if literal == "true" || literal == "false")
+        })
+        .count()
 }

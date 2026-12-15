@@ -174,7 +174,10 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
   become a named struct.
 - **A function takes at most 3 `bool` parameters**
   (`clippy::fn_params_excessive_bools`, clippy's default limit): a choice is an
-  enum.
+  enum. A call passes at most one bare `true` or `false` (also after a
+  turbofish): two say nothing at the call site, so the callee takes a named value *(ratchet:
+  `bool-literals`, tests included)*. One `bool` parameter is review's: named
+  for what `true` means, or an enum when the call does not say.
 - **No one-letter names but `i`, `j`, `n`, `x` and `y`**
   (`clippy::min_ident_chars`, `allowed-idents-below-min-chars` in
   `clippy.toml`), and at most 4 one-letter bindings in a scope
