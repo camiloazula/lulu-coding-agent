@@ -60,8 +60,8 @@ impl PackageRegistry for HttpRegistry {
     async fn exists(&self, ecosystem: Ecosystem, name: &str) -> Option<bool> {
         let client = self.client()?;
         match client.get(ecosystem.url(name)).send().await {
-            Ok(resp) => {
-                let status = resp.status();
+            Ok(response) => {
+                let status = response.status();
                 if status.as_u16() == 404 {
                     Some(false)
                 } else if status.is_success() {

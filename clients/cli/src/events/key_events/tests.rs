@@ -8,7 +8,7 @@ use crate::panels::{ActivePanel, KeysSheet, ProfileSheet, SettingsTab};
 fn help_panel() -> ActivePanel {
     let mut keys = KeysSheet::new(&[crate::slash::Cmd {
         name: "status".to_string(),
-        desc: "Show status".to_string(),
+        description: "Show status".to_string(),
         usage: String::new(),
         aliases: Vec::new(),
         shortcut: None,

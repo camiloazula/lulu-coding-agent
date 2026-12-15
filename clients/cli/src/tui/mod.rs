@@ -444,11 +444,11 @@ fn render_queue_stack(app: &App, frame: &mut crate::runtime::terminal::Frame, ar
 
     let mut lines: Vec<Line<'static>> = Vec::with_capacity(area.height as usize);
     for i in 0..visible {
-        let msg = &app.turn.pending_user_msgs[i];
+        let message = &app.turn.pending_user_msgs[i];
         // Take the first line only — multi-line submissions render
         // their leading line as the preview so each parked message
         // stays one row tall.
-        let first = msg.text.lines().next().unwrap_or("");
+        let first = message.text.lines().next().unwrap_or("");
         let prefix = Glyph::Queued.marker();
         let body_budget = usable_w.saturating_sub(crate::ui_text::display_width(&prefix));
         let shown = crate::ui_text::truncate_to_width(first, body_budget);

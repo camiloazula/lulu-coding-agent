@@ -187,8 +187,8 @@ fn facts_row(
                         gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
                     })
                     .child(div().min_w_0().truncate().child(name))
-                    .when(failing, |el| {
-                        el.child(
+                    .when(failing, |element| {
+                        element.child(
                             div()
                                 .id("fact-provider-alert")
                                 .test_support()
@@ -308,7 +308,7 @@ fn fact(
         .rounded(px(4.))
         .cursor_pointer()
         .hover(move |style| style.bg(raised))
-        .when(pressed, |el| el.bg(t.raised))
+        .when(pressed, |element| element.bg(t.raised))
         .on_click(cx.listener(move |session_view, _, window, cx| {
             if session_view.composer.shut_by_press.take() == Some(which) {
                 return;

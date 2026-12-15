@@ -26,12 +26,12 @@ pub(crate) async fn run_slash(
     app: &mut App,
     op_tx: &mpsc::Sender<AgentOp>,
     pending_tx: &PendingReplySender,
-    cmd: &str,
+    line: &str,
 ) -> SlashAction {
-    // `cmd` is as typed, so a paste can never be the verb (§9.1); the
+    // `line` is as typed, so a paste can never be the verb (§9.1); the
     // arguments get their pastes back here, and `/aside` alone also keeps
     // what was typed, for its card (§9.17).
-    let (verb, typed_arg) = command_parts(cmd);
+    let (verb, typed_arg) = command_parts(line);
     let expanded = app.expand_pastes(typed_arg);
     let arg = expanded.trim();
     let verb = verb.to_lowercase();

@@ -216,7 +216,7 @@ pub(super) async fn consume_stream<D: Deps>(
     use futures::StreamExt;
 
     let StreamAsk {
-        request: req,
+        request,
         think_limit,
         budget,
         prior,
@@ -227,7 +227,7 @@ pub(super) async fn consume_stream<D: Deps>(
     let result: Result<(), RunError> = async {
         let sent = std::time::Instant::now();
         let mut watch = StreamWatch::new(budget, tokio::time::Instant::now());
-        let mut stream = runner.model.stream(req);
+        let mut stream = runner.model.stream(request);
         loop {
             let next = match watch.next_wake() {
                 None => stream.next().await,

@@ -55,7 +55,7 @@ pub(in crate::views) fn layer(
         look.size,
     );
     let list = items(&menu.target);
-    let cur = menu.cur;
+    let current = menu.current;
     let mut sheet = v_flex()
         .id("row-menu")
         .test_support()
@@ -92,7 +92,7 @@ pub(in crate::views) fn layer(
         let line = MenuLine {
             item,
             label: item.label(&menu.target),
-            current: at == cur,
+            current: at == current,
             checked,
             why_not: (item == Item::SwitchProject)
                 .then(|| menu.target.chip.as_ref().and_then(|chip| chip.why_not))

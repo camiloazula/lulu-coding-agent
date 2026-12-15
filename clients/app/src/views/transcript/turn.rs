@@ -30,7 +30,7 @@ const MESSAGE_MAX_LINES: usize = 6;
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn work_row(
     p: &RowPaint,
-    ix: usize,
+    row_index: usize,
     at: usize,
     turn: &FrameTurn,
     open: bool,
@@ -51,7 +51,7 @@ pub(super) fn work_row(
     h_flex()
         .child(
             h_flex()
-                .id(("work", ix))
+                .id(("work", row_index))
                 .test_support()
                 .aria_label(format!("Work of turn {}", at + 1))
                 .aria_value(meta)
@@ -134,7 +134,7 @@ pub(super) fn shown(text: &str, whole: bool) -> (&str, usize) {
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn user_bubble(
     p: &RowPaint,
-    ix: usize,
+    row_index: usize,
     at: usize,
     text: &str,
     verb_len: Option<usize>,
@@ -168,10 +168,10 @@ pub(super) fn user_bubble(
         }
     }
     let words: SharedString = cut.to_string().into();
-    let group: SharedString = format!("user-{ix}").into();
+    let group: SharedString = format!("user-{row_index}").into();
     let long = text.trim_end().lines().count() > MESSAGE_MAX_LINES;
     let bubble = v_flex()
-        .id(("bubble", ix))
+        .id(("bubble", row_index))
         .test_support()
         .flex_shrink(1.)
         .min_w_0()
@@ -186,7 +186,7 @@ pub(super) fn user_bubble(
         .when(long, |bubble| {
             bubble.child(
                 div()
-                    .id(("more-lines", ix))
+                    .id(("more-lines", row_index))
                     .test_support()
                     .aria_label(if whole {
                         "Show less"
@@ -205,7 +205,7 @@ pub(super) fn user_bubble(
                     }),
             )
         })
-        .children((!pictures.is_empty()).then(|| images::row(p, ix, at, pictures, cx)));
+        .children((!pictures.is_empty()).then(|| images::row(p, row_index, at, pictures, cx)));
     // The bubble and its copy are one box at the column's right edge, so the
     // pointer over either shows the copy; the room left of the bubble is
     // always free.
@@ -214,7 +214,7 @@ pub(super) fn user_bubble(
         .justify_end()
         .child(
             h_flex()
-                .id(("user", ix))
+                .id(("user", row_index))
                 .test_support()
                 .group(group.clone())
                 .items_end()

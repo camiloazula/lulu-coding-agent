@@ -27,7 +27,7 @@ use super::{
 const fn builtin_row(builtin: Builtin) -> SlashCmd {
     SlashCmd {
         name: builtin.name(),
-        desc: builtin.description(),
+        description: builtin.description(),
         aliases: builtin.aliases(),
         input_hint: builtin.usage(),
         starts_model_turn: false,
@@ -45,7 +45,7 @@ const BUILTINS: &[SlashCmd] = &[
     // an editor never lists this row.
     SlashCmd {
         name: "help",
-        desc: "List available commands",
+        description: "List available commands",
         aliases: &[],
         input_hint: None,
         starts_model_turn: false,

@@ -52,7 +52,7 @@ pub(super) fn tab(
     let mut shown = 0;
     // A row keeps its place in the whole list as its id, so a filter never
     // renames a row.
-    for (ix, row) in rows.iter().enumerate() {
+    for (row_index, row) in rows.iter().enumerate() {
         if words
             .as_deref()
             .is_some_and(|words| !matches(&row.path, words))
@@ -62,7 +62,7 @@ pub(super) fn tab(
         shown += 1;
         let open = session_view.pane.changes.is_expanded(&row.path);
         let current = chosen.as_deref() == Some(row.path.as_str());
-        list = list.child(file_row(ix, row, open, current, t, cx));
+        list = list.child(file_row(row_index, row, open, current, t, cx));
         if open {
             let diff: AnyElement = match session_view.pane.changes.diff(&row.path) {
                 Some(compared) => {
@@ -71,7 +71,7 @@ pub(super) fn tab(
                         .pl(px(22.))
                         .pb(px(8.))
                         .child(render_diff(
-                            ("pane-diff", ix),
+                            ("pane-diff", row_index),
                             &block,
                             t,
                             &mono,
@@ -226,7 +226,7 @@ pub(super) fn toolbar_buttons(
 /// shuts its diff.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn file_row(
-    ix: usize,
+    row_index: usize,
     row: &ChangeRow,
     open: bool,
     current: bool,
@@ -241,7 +241,7 @@ fn file_row(
     };
     let (path, menu_path) = (row.path.clone(), row.path.clone());
     h_flex()
-        .id(("change", ix))
+        .id(("change", row_index))
         .test_support()
         .aria_label(row.path.clone())
         .aria_value(format!("{} {}", row.letter, row.counts()))
@@ -282,7 +282,7 @@ fn file_row(
         )
         .child(
             div()
-                .id(("change-menu", ix))
+                .id(("change-menu", row_index))
                 .test_support()
                 .aria_label("More actions")
                 .flex()

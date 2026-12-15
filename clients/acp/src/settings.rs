@@ -133,10 +133,10 @@ impl AcpState {
         }
     }
 
-    /// The folders `/skills` acts in for thread `sid`: the agent's own; a
+    /// The folders `/skills` acts in for thread `session_id`: the agent's own; a
     /// server started without them (the protocol tests) reads the folder
     /// the thread was opened in.
-    pub(crate) fn skills_folders(&self, sid: &SessionId) -> Vec<std::path::PathBuf> {
+    pub(crate) fn skills_folders(&self, session_id: &SessionId) -> Vec<std::path::PathBuf> {
         let held = self
             .workspace_dirs
             .lock()
@@ -145,7 +145,7 @@ impl AcpState {
         if !held.is_empty() {
             return held;
         }
-        self.cwd_for(sid)
+        self.cwd_for(session_id)
             .or_else(|| std::env::current_dir().ok())
             .into_iter()
             .collect()
@@ -585,22 +585,22 @@ impl AcpState {
             .unwrap_or_else(|| self.current_config().default_permission_mode())
     }
 
-    /// Tell the editor thread `sid` its mode changed from a command or a
+    /// Tell the editor thread `session_id` its mode changed from a command or a
     /// session boundary, so the mode picker (and the `mode` config option)
     /// follow it.
     pub(super) fn announce_mode(
         &self,
         cx: &ConnectionTo<Client>,
-        sid: &SessionId,
+        session_id: &SessionId,
         conversation: &str,
     ) -> Result<()> {
         let mode = self.session_mode(conversation);
         self.chunk(
             cx,
-            sid,
+            session_id,
             SessionUpdate::CurrentModeUpdate(CurrentModeUpdate::new(mode.as_str())),
         )?;
-        self.announce_config_options(cx, sid, conversation)
+        self.announce_config_options(cx, session_id, conversation)
     }
 
     /// The options as they go to the editor: [`Self::config_options`], their
@@ -649,17 +649,17 @@ impl AcpState {
         }
     }
 
-    /// Tell the editor thread `sid` its config options changed from a
+    /// Tell the editor thread `session_id` its config options changed from a
     /// command, so its pickers (the effort selector among them) follow.
     pub(super) fn announce_config_options(
         &self,
         cx: &ConnectionTo<Client>,
-        sid: &SessionId,
+        session_id: &SessionId,
         conversation: &str,
     ) -> Result<()> {
         self.chunk(
             cx,
-            sid,
+            session_id,
             SessionUpdate::ConfigOptionUpdate(ConfigOptionUpdate::new(
                 self.options_for_client(conversation),
             )),

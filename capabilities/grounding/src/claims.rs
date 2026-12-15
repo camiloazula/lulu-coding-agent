@@ -6,8 +6,8 @@ use capabilities_core::ShellLine;
 /// "test" substring, so an incidental `grep -rn test src/` or `ls test/` can't
 /// masquerade as a test run.
 #[cfg(test)]
-pub(super) fn is_verify_command(cmd: &str) -> bool {
-    !verify_hints(cmd).is_empty()
+pub(super) fn is_verify_command(command: &str) -> bool {
+    !verify_hints(command).is_empty()
 }
 
 /// The runner phrases that make a command a build/test verifier.

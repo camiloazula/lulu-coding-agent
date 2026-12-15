@@ -159,17 +159,17 @@ mod tests {
     #[test]
     fn a_symlink_as_the_last_part_is_refused() {
         use tempfile::tempdir;
-        let ws = tempdir().unwrap();
+        let workspace = tempdir().unwrap();
         let outside = tempdir().unwrap();
         std::fs::write(outside.path().join("secret.txt"), b"top secret").unwrap();
         // A symlinked file and a symlinked dir, both escaping the workspace.
         std::os::unix::fs::symlink(
             outside.path().join("secret.txt"),
-            ws.path().join("link.txt"),
+            workspace.path().join("link.txt"),
         )
         .unwrap();
-        std::os::unix::fs::symlink(outside.path(), ws.path().join("escape")).unwrap();
-        let roots = [ws.path().to_path_buf()];
+        std::os::unix::fs::symlink(outside.path(), workspace.path().join("escape")).unwrap();
+        let roots = [workspace.path().to_path_buf()];
         assert!(resolve_path_in(&roots, Some("link.txt")).is_err());
         assert!(resolve_path_in(&roots, Some("escape")).is_err());
         assert_eq!(
@@ -177,7 +177,7 @@ mod tests {
             outside.path().canonicalize().unwrap().join("secret.txt"),
         );
         // A genuine in-workspace file is allowed.
-        std::fs::write(ws.path().join("real.rs"), b"fn x() {}").unwrap();
+        std::fs::write(workspace.path().join("real.rs"), b"fn x() {}").unwrap();
         assert!(resolve_path_in(&roots, Some("real.rs")).is_ok());
     }
 }

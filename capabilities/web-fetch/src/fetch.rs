@@ -60,9 +60,9 @@ pub(super) enum FetchError {
 /// Read a response body chunk by chunk, aborting as soon as the running total
 /// passes [`MAX_BYTES`]. What has been read so far is dropped, not returned.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-async fn read_body_capped(mut resp: primp::Response) -> Result<Vec<u8>, FetchError> {
+async fn read_body_capped(mut response: primp::Response) -> Result<Vec<u8>, FetchError> {
     let mut body: Vec<u8> = Vec::new();
-    while let Some(chunk) = resp
+    while let Some(chunk) = response
         .chunk()
         .await
         .map_err(|e| FetchError::Transport(e.to_string()))?
@@ -143,19 +143,19 @@ pub(super) async fn fetch(raw_url: &str, workspace: &[PathBuf]) -> Result<FetchO
             .map_err(|e| FetchError::Transport(e.to_string()))?;
 
         let send = client.get(current.as_str()).send();
-        let resp = match tokio::time::timeout(Duration::from_secs(DEFAULT_TIMEOUT_SECS), send).await
-        {
-            Ok(Ok(r)) => r,
-            Ok(Err(e)) => return Err(FetchError::Transport(e.to_string())),
-            Err(_) => return Err(FetchError::Timeout(DEFAULT_TIMEOUT_SECS)),
-        };
+        let response =
+            match tokio::time::timeout(Duration::from_secs(DEFAULT_TIMEOUT_SECS), send).await {
+                Ok(Ok(r)) => r,
+                Ok(Err(e)) => return Err(FetchError::Transport(e.to_string())),
+                Err(_) => return Err(FetchError::Timeout(DEFAULT_TIMEOUT_SECS)),
+            };
 
-        let status = resp.status();
+        let status = response.status();
 
         // Manual redirect: re-resolve the Location against the current URL
         // and loop so the next hop goes through the same SSRF gate.
         if status.is_redirection() {
-            let location = resp
+            let location = response
                 .headers()
                 .get("location")
                 .and_then(|v| v.to_str().ok())
@@ -178,7 +178,7 @@ pub(super) async fn fetch(raw_url: &str, workspace: &[PathBuf]) -> Result<FetchO
             continue;
         }
 
-        let content_type = resp
+        let content_type = response
             .headers()
             .get("content-type")
             .and_then(|v| v.to_str().ok())
@@ -186,14 +186,14 @@ pub(super) async fn fetch(raw_url: &str, workspace: &[PathBuf]) -> Result<FetchO
             .to_lowercase();
 
         // Reject before download if the server advertises an oversized body.
-        if resp.content_length().is_some_and(|len| len > MAX_BYTES) {
+        if response.content_length().is_some_and(|len| len > MAX_BYTES) {
             return Err(FetchError::Blocked("response too large"));
         }
 
         // Stream the body against a running total: Content-Length can be
         // absent (chunked) or lie, and buffering first would let the server
         // make us hold the whole oversized body before the check.
-        let body_bytes = read_body_capped(resp).await?;
+        let body_bytes = read_body_capped(response).await?;
 
         if !status.is_success() {
             let body_preview = String::from_utf8_lossy(&body_bytes);

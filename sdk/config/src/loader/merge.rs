@@ -14,16 +14,16 @@ use std::collections::{BTreeMap, HashMap};
 /// seeding it when empty and inserting a blank-line separator when it
 /// already holds content. No-op for empty `text` so missing files don't
 /// leave stray separators.
-pub(super) fn append_instructions(dst: &mut Option<String>, text: &str) {
+pub(super) fn append_instructions(target: &mut Option<String>, text: &str) {
     if text.is_empty() {
         return;
     }
-    match dst {
+    match target {
         Some(existing) => {
             existing.push_str("\n\n");
             existing.push_str(text);
         }
-        None => *dst = Some(text.to_string()),
+        None => *target = Some(text.to_string()),
     }
 }
 

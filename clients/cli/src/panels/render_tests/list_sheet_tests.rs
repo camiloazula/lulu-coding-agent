@@ -391,7 +391,7 @@ async fn the_status_sheet_counts_the_files_the_session_changed() {
 fn the_keys_sheet_names_the_clear_and_esc_keys() {
     let mut sheet = KeysSheet::new(&[crate::slash::Cmd {
         name: "status".to_string(),
-        desc: "Show workspace, model, and configuration status".to_string(),
+        description: "Show workspace, model, and configuration status".to_string(),
         usage: String::new(),
         aliases: vec!["st".to_string()],
         shortcut: None,

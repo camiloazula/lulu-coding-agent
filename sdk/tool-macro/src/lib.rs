@@ -407,8 +407,8 @@ fn lit_str(expr: &Expr) -> Option<String> {
     }
 }
 
-fn compile_err(tokens: impl ToTokens, msg: &str) -> TokenStream {
-    syn::Error::new_spanned(tokens, msg)
+fn compile_err(tokens: impl ToTokens, message: &str) -> TokenStream {
+    syn::Error::new_spanned(tokens, message)
         .to_compile_error()
         .into()
 }

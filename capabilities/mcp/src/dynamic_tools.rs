@@ -27,7 +27,7 @@ pub(super) fn discovered_tool(
             == Some(true);
     let description = tool.description.as_deref().map_or_else(
         || format!("Call MCP tool `{}` on server `{name}`.", tool.name),
-        |desc| format!("MCP `{name}` tool `{}`: {desc}", tool.name),
+        |description| format!("MCP `{name}` tool `{}`: {description}", tool.name),
     );
     let mut parameters = Value::Object((*tool.input_schema).clone());
     backfill_param_descriptions(&mut parameters);

@@ -133,11 +133,11 @@ impl ModelSettings {
     }
 }
 
-/// Overlay a set (`Some`) `src` field onto `dst`, leaving `dst` intact when
+/// Overlay a set (`Some`) `src` field onto `target`, leaving `target` intact when
 /// `src` is `None`. The per-field primitive of [`ModelSettings::merge_from`].
-fn overlay<T>(dst: &mut Option<T>, src: Option<T>) {
+fn overlay<T>(target: &mut Option<T>, src: Option<T>) {
     if src.is_some() {
-        *dst = src;
+        *target = src;
     }
 }
 

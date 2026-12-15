@@ -152,8 +152,8 @@ async fn call_tool<D: Deps>(
     let name = resolve_tool_name(runner, name);
     for tool in &runner.tools {
         if tool.def.name == name {
-            let fut = (tool.handler)(deps, args.clone());
-            return match crate::panics::catch_async(fut).await {
+            let future = (tool.handler)(deps, args.clone());
+            return match crate::panics::catch_async(future).await {
                 Ok(result) => result,
                 Err(payload) => Err(format!(
                     "tool '{name}' panicked: {}",
@@ -389,6 +389,6 @@ impl OutcomeKind {
 /// failed outside its tool: the envelope every tool answers with
 /// ([`capabilities_core::error_envelope`]), so a refusal reads as a failure
 /// it can adapt to.
-pub(in crate::run) fn error_result(msg: impl Into<String>) -> String {
-    capabilities_core::error_envelope(&msg.into())
+pub(in crate::run) fn error_result(message: impl Into<String>) -> String {
+    capabilities_core::error_envelope(&message.into())
 }

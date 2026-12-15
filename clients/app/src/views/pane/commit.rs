@@ -49,10 +49,10 @@ pub(in crate::views) fn render(
         .files
         .iter()
         .enumerate()
-        .map(|(ix, (path, checked))| {
+        .map(|(file_index, (path, checked))| {
             let checked = *checked;
             h_flex()
-                .id(("commit-file", ix))
+                .id(("commit-file", file_index))
                 .test_support()
                 .aria_label(path.clone())
                 .aria_expanded(checked)
@@ -65,7 +65,7 @@ pub(in crate::views) fn render(
                 .code(TextRole::Ui, &t, mono(cx))
                 .hover(move |row| row.bg(t.raised))
                 .on_click(cx.listener(move |session_view, _, _, cx| {
-                    session_view.toggle_commit_file(ix, cx);
+                    session_view.toggle_commit_file(file_index, cx);
                 }))
                 .child(
                     div()

@@ -141,13 +141,13 @@ impl Inner {
         *self.secret_env.write().recover_poisoned() = variables;
     }
 
-    /// Remove every credential variable from `cmd`'s environment.
-    fn scrub_secrets(&self, cmd: &mut tokio::process::Command) {
+    /// Remove every credential variable from `process`'s environment.
+    fn scrub_secrets(&self, process: &mut tokio::process::Command) {
         for variable in config::SECRET_ENV_VARS {
-            cmd.env_remove(variable);
+            process.env_remove(variable);
         }
         for variable in self.secret_env.read().recover_poisoned().iter() {
-            cmd.env_remove(variable);
+            process.env_remove(variable);
         }
     }
 }
@@ -445,7 +445,7 @@ impl Inner {
         let sandboxed = settings.enabled && crate::sandbox::PLATFORM_HAS_SANDBOX;
         let mut nonce = None;
         let mut grant_notes: Vec<String> = Vec::new();
-        let mut cmd = if sandboxed {
+        let mut process = if sandboxed {
             if let Some(refusal) = crate::sandbox::blocked() {
                 return Err(SandboxError::SandboxUnavailable(refusal));
             }
@@ -466,17 +466,18 @@ impl Inner {
             if let Some(refusal) = plan.refusal(input.home.as_deref(), &launcher) {
                 return Err(SandboxError::SandboxUnavailable(refusal));
             }
-            let mut cmd = tokio::process::Command::new(launcher);
-            crate::sandbox::launch(&mut cmd, &plan)
+            let mut process = tokio::process::Command::new(launcher);
+            crate::sandbox::launch(&mut process, &plan)
                 .map_err(|reason| SandboxError::SandboxUnavailable(Refusal::said(reason)))?;
             nonce = Some(plan.nonce);
-            cmd
+            process
         } else {
-            let mut cmd = tokio::process::Command::new(&shell);
-            cmd.arg("-c").arg(&wrapped);
-            cmd
+            let mut process = tokio::process::Command::new(&shell);
+            process.arg("-c").arg(&wrapped);
+            process
         };
-        cmd.current_dir(&cwd)
+        process
+            .current_dir(&cwd)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
@@ -487,14 +488,14 @@ impl Inner {
         // the like — but not the provider/search credentials, which a
         // model-written `env` or `printenv` would otherwise read straight
         // back into the transcript.
-        self.scrub_secrets(&mut cmd);
+        self.scrub_secrets(&mut process);
         if sandboxed && settings.secrets {
             for (name, _) in std::env::vars_os() {
                 if name
                     .to_str()
                     .is_some_and(crate::sandbox::is_secret_variable)
                 {
-                    cmd.env_remove(&name);
+                    process.env_remove(&name);
                 }
             }
         }
@@ -503,10 +504,10 @@ impl Inner {
         // The launcher makes its own (`setsid`, which a group leader may not
         // call), whose group is its pid all the same.
         if !sandboxed {
-            own_process_group(&mut cmd);
+            own_process_group(&mut process);
         }
 
-        let child = cmd.spawn().map_err(SandboxError::Io)?;
+        let child = process.spawn().map_err(SandboxError::Io)?;
         let group = process_group_id(&child);
         // A call run by the run loop also reports the lines as they come
         // (`ToolProgress`); the result stays the one record of them.

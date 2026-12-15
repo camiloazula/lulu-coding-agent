@@ -690,7 +690,7 @@ impl SettingsSheet {
                 // The committed level, not the menu's cursor, which the
                 // arrows move while it is open.
                 let shown = state.read(cx).selected_value().copied();
-                if shown != at.map(|ix| levels[ix]) {
+                if shown != at.map(|level_index| levels[level_index]) {
                     state.update(cx, |state, cx| {
                         state.set_selected_index(at.map(IndexPath::new), window, cx);
                     });

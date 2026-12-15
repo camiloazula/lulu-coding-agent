@@ -36,25 +36,25 @@ impl Messages {
         MessageId::new(format!("lulu-message-{n}"))
     }
 
-    /// The message a piece of a streamed thought in thread `sid` belongs to:
+    /// The message a piece of a streamed thought in thread `session_id` belongs to:
     /// the thought streaming there, or a new one when nothing streams, or
     /// when the piece `starts` a thinking block of its own.
-    pub(super) fn streamed_thought(&self, sid: &SessionId, starts: bool) -> MessageId {
+    pub(super) fn streamed_thought(&self, session_id: &SessionId, starts: bool) -> MessageId {
         let mut streaming = self.streaming.lock().recover_poisoned();
         match &*streaming {
-            Some((thread, id)) if !starts && thread == sid => id.clone(),
+            Some((thread, id)) if !starts && thread == session_id => id.clone(),
             _ => {
                 let id = self.fresh();
-                *streaming = Some((sid.clone(), id.clone()));
+                *streaming = Some((session_id.clone(), id.clone()));
                 id
             }
         }
     }
 
-    /// `update`, about to go to thread `sid`, with its message: a chunk with
+    /// `update`, about to go to thread `session_id`, with its message: a chunk with
     /// none is a message of its own. Anything the thread shows but a piece of
     /// the thought streaming there ends that thought.
-    pub(super) fn stamp(&self, sid: &SessionId, mut update: SessionUpdate) -> SessionUpdate {
+    pub(super) fn stamp(&self, session_id: &SessionId, mut update: SessionUpdate) -> SessionUpdate {
         let chunk = match &mut update {
             SessionUpdate::UserMessageChunk(chunk)
             | SessionUpdate::AgentMessageChunk(chunk)
@@ -66,7 +66,7 @@ impl Messages {
         let mut streaming = self.streaming.lock().recover_poisoned();
         let continues = matches!(
             (&*streaming, chunk.as_ref().and_then(|chunk| chunk.message_id.as_ref())),
-            (Some((thread, open)), Some(id)) if thread == sid && open == id
+            (Some((thread, open)), Some(id)) if thread == session_id && open == id
         );
         if !continues {
             *streaming = None;
@@ -95,10 +95,10 @@ mod tests {
         }
     }
 
-    fn thought(messages: &Messages, sid: &SessionId, starts: bool) -> SessionUpdate {
-        let id = messages.streamed_thought(sid, starts);
+    fn thought(messages: &Messages, session_id: &SessionId, starts: bool) -> SessionUpdate {
+        let id = messages.streamed_thought(session_id, starts);
         messages.stamp(
-            sid,
+            session_id,
             SessionUpdate::AgentThoughtChunk(text_chunk("…").message_id(id)),
         )
     }
@@ -108,37 +108,37 @@ mod tests {
     #[test]
     fn a_thoughts_pieces_share_a_message_and_every_other_chunk_has_its_own() {
         let messages = Messages::default();
-        let sid = SessionId::from("t");
+        let session_id = SessionId::from("t");
         let answer = messages.stamp(
-            &sid,
+            &session_id,
             SessionUpdate::AgentMessageChunk(text_chunk("Let me look.")),
         );
-        let first = thought(&messages, &sid, true);
-        let second = thought(&messages, &sid, false);
+        let first = thought(&messages, &session_id, true);
+        let second = thought(&messages, &session_id, false);
         assert_eq!(id_of(&first), id_of(&second), "one thought");
         assert_ne!(id_of(&answer), id_of(&first));
         // A call ends the thought: the next piece is another message.
         messages.stamp(
-            &sid,
+            &session_id,
             SessionUpdate::ToolCall(
                 ToolCall::new("c", "Read a.rs").status(ToolCallStatus::Pending),
             ),
         );
-        let after = thought(&messages, &sid, false);
+        let after = thought(&messages, &session_id, false);
         assert_ne!(id_of(&after), id_of(&first));
         // So does a chunk of another message, and a thinking block that
         // starts.
         let footer = messages.stamp(
-            &sid,
+            &session_id,
             SessionUpdate::AgentThoughtChunk(text_chunk("1 step · 2.0s")),
         );
         assert_ne!(id_of(&footer), id_of(&after));
-        let next = thought(&messages, &sid, false);
+        let next = thought(&messages, &session_id, false);
         assert_ne!(id_of(&next), id_of(&after));
-        assert_ne!(id_of(&thought(&messages, &sid, true)), id_of(&next));
+        assert_ne!(id_of(&thought(&messages, &session_id, true)), id_of(&next));
         // An id given already is kept.
         let kept = messages.stamp(
-            &sid,
+            &session_id,
             SessionUpdate::UserMessageChunk(text_chunk("hi").message_id("lulu-saved-r1-you")),
         );
         assert_eq!(id_of(&kept), Some(MessageId::new("lulu-saved-r1-you")));

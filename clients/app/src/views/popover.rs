@@ -186,8 +186,8 @@ fn title_row(sheet: &PopoverSheet, t: &Tokens, cx: &mut Context<SessionView>) ->
                 .text_color(t.hint)
                 .child(sheet.scope.words()),
         )
-        .when_some(sheet.corner.clone(), |el, (label, id)| {
-            el.child(
+        .when_some(sheet.corner.clone(), |element, (label, id)| {
+            element.child(
                 div()
                     .id("popover-corner")
                     .slot(TextRole::Meta, t)
@@ -292,9 +292,10 @@ fn item(row: &PopoverRow, focused: bool, t: &Tokens, cx: &mut Context<SessionVie
         .py(px(6.))
         .gap(px(10.))
         .rounded(px(4.))
-        .when(focused, |el| el.bg(t.raised))
-        .when(actionable, |el| {
-            el.cursor_pointer()
+        .when(focused, |element| element.bg(t.raised))
+        .when(actionable, |element| {
+            element
+                .cursor_pointer()
                 .hover(|style| style.bg(t.raised))
                 .on_click(cx.listener(move |session_view, _, window, cx| {
                     session_view.click_popover_row(&id, window, cx);
@@ -493,11 +494,13 @@ fn menu(
                 session_view.popover_key(event, window, cx);
             }),
         )
-        .when(sheet.filterable(), |el| el.child(search_field(sheet, &t)))
+        .when(sheet.filterable(), |element| {
+            element.child(search_field(sheet, &t))
+        })
         // The pointer over the Add menu moves its one highlight and opens or
         // keeps its submenu.
-        .when(which == TrayFact::Add, |el| {
-            el.on_mouse_move(cx.listener(
+        .when(which == TrayFact::Add, |element| {
+            element.on_mouse_move(cx.listener(
                 |session_view, event: &gpui_kit::MouseMoveEvent, window, cx| {
                     session_view.add_pointer(event.position, window, cx);
                 },
@@ -827,7 +830,7 @@ fn submenu(
         cx,
     );
     let bounds = session_view.composer.fact_bounds.clone();
-    let el = panel(sub.kind.element(), SUBMENU_WIDTH, t)
+    let element = panel(sub.kind.element(), SUBMENU_WIDTH, t)
         .test_support()
         .relative()
         .track_focus(&sub.focus)
@@ -861,7 +864,7 @@ fn submenu(
             anchored()
                 .position(at)
                 .anchor(side.anchor(gpui_kit::Anchor::BottomLeft))
-                .child(el),
+                .child(element),
         )
         .with_priority(2)
         .into_any_element(),
@@ -1035,22 +1038,23 @@ fn menu_item(
         .aria_label(SharedString::from(row.label.clone()))
         .aria_expanded(chosen || expanded)
         .min_h(px(space::row(t.size)))
-        .when(reason, |el| el.py(px(6.)))
+        .when(reason, |element| element.py(px(6.)))
         .px(px(10.))
         .gap(px(8.))
         .items_center()
         .rounded(px(5.))
         .text_color(paint)
-        .when(focused || expanded, |el| el.bg(t.raised))
-        .when(!tip.is_empty(), |el| {
-            el.tooltip(move |window, cx| {
+        .when(focused || expanded, |element| element.bg(t.raised))
+        .when(!tip.is_empty(), |element| {
+            element.tooltip(move |window, cx| {
                 gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
             })
         })
-        .when(actionable, |el| {
-            el.cursor_pointer()
-                .when(!follows_pointer, |el| {
-                    el.hover(move |style| style.bg(raised))
+        .when(actionable, |element| {
+            element
+                .cursor_pointer()
+                .when(!follows_pointer, |element| {
+                    element.hover(move |style| style.bg(raised))
                 })
                 .on_click(cx.listener(move |session_view, _, window, cx| match list {
                     List::Menu(_) => session_view.click_popover_row(&id, window, cx),
@@ -1058,16 +1062,16 @@ fn menu_item(
                 }))
         })
         // The pointer on a submenu row moves its focus.
-        .when(matches!(list, List::Sub(_)) && actionable, |el| {
-            el.on_hover(cx.listener(move |session_view, hovered: &bool, _, cx| {
+        .when(matches!(list, List::Sub(_)) && actionable, |element| {
+            element.on_hover(cx.listener(move |session_view, hovered: &bool, _, cx| {
                 if *hovered {
                     session_view.submenu_pointer(&hover_id, cx);
                 }
             }))
         })
-        .when_some(key, |el, key| {
+        .when_some(key, |element, key| {
             let bounds = bounds.clone();
-            el.child(
+            element.child(
                 gpui_kit::canvas(
                     move |drawn, _, _| {
                         bounds.borrow_mut().insert(key, drawn);
@@ -1092,45 +1096,48 @@ fn menu_item(
                         .when(!reason, gpui_kit::Styled::truncate)
                         .child(words),
                 )
-                .when(which == Some(TrayFact::Provider) && row.failing, |el| {
-                    el.child(
-                        div()
-                            .id(SharedString::from(format!("popover-alert-{}", row.id)))
-                            .test_support()
-                            .flex()
-                            .child(crate::icons::Glyph::Faulty.icon(&t).text_color(paint)),
-                    )
-                }),
+                .when(
+                    which == Some(TrayFact::Provider) && row.failing,
+                    |element| {
+                        element.child(
+                            div()
+                                .id(SharedString::from(format!("popover-alert-{}", row.id)))
+                                .test_support()
+                                .flex()
+                                .child(crate::icons::Glyph::Faulty.icon(&t).text_color(paint)),
+                        )
+                    },
+                ),
         )
         // The workspace menu: the branch in mono, then the tick's place, kept
         // by the rows that have none so the branches line up.
-        .when(workspace && !row.value.is_empty(), |el| {
+        .when(workspace && !row.value.is_empty(), |element| {
             let branch = row.id != tray_popovers::OPEN_FOLDER;
-            el.child(
+            element.child(
                 div()
                     .flex_none()
-                    .when(branch, |el| el.code(TextRole::Meta, &t, mono(cx)))
+                    .when(branch, |element| element.code(TextRole::Meta, &t, mono(cx)))
                     .text_color(t.hint)
                     .child(row.value.clone()),
             )
         })
-        .when(workspace && !chosen, |el| {
-            el.child(div().flex_none().w(px(14.)).h(px(14.)))
+        .when(workspace && !chosen, |element| {
+            element.child(div().flex_none().w(px(14.)).h(px(14.)))
         })
-        .when(chosen && !toggle, |el| {
-            el.child(crate::icons::Chrome::Checked.painted(t.accent))
+        .when(chosen && !toggle, |element| {
+            element.child(crate::icons::Chrome::Checked.painted(t.accent))
         })
-        .when(toggle, |el| el.child(switch_look(chosen, &t)))
-        .when(add && !row.value.is_empty(), |el| {
-            el.child(
+        .when(toggle, |element| element.child(switch_look(chosen, &t)))
+        .when(add && !row.value.is_empty(), |element| {
+            element.child(
                 div()
                     .flex_none()
                     .text_color(t.hint)
                     .child(row.value.clone()),
             )
         })
-        .when(opens.is_some(), |el| {
-            el.child(crate::icons::Glyph::Folded.icon(&t))
+        .when(opens.is_some(), |element| {
+            element.child(crate::icons::Glyph::Folded.icon(&t))
         })
         .into_any_element()
 }

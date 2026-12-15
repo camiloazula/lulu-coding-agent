@@ -216,7 +216,7 @@ async fn gate(set: &CapabilitySet, read_only: bool) -> GateOutcome {
 
 static X_COMMANDS: &[SlashCmd] = &[SlashCmd {
     name: "x",
-    desc: "static x",
+    description: "static x",
     aliases: &["ex"],
     input_hint: None,
     starts_model_turn: false,

@@ -108,7 +108,7 @@ fn skill_slash_commands_appear_in_palette_when_capability_active() {
     let matches = palette(&app);
     assert!(matches
         .iter()
-        .any(|cmd| { cmd.name == "manual-test" && cmd.desc == "Manual smoke-test skill" }));
+        .any(|cmd| { cmd.name == "manual-test" && cmd.description == "Manual smoke-test skill" }));
 }
 
 #[test]

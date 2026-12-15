@@ -244,7 +244,7 @@ pub(super) struct RowMenu {
     /// `at` is the sheet's top-right corner.
     pub(super) right: bool,
     /// The item the keyboard is on.
-    pub(super) cur: usize,
+    pub(super) current: usize,
 }
 
 /// A key of the open menu.
@@ -448,8 +448,8 @@ impl RowMenus {
         };
         let count = items(&menu.target).len().max(1);
         match step {
-            MenuKey::Up => menu.cur = (menu.cur + count - 1) % count,
-            MenuKey::Down => menu.cur = (menu.cur + 1) % count,
+            MenuKey::Up => menu.current = (menu.current + count - 1) % count,
+            MenuKey::Down => menu.current = (menu.current + 1) % count,
             MenuKey::Choose | MenuKey::Leave => {}
         }
         true
@@ -458,7 +458,7 @@ impl RowMenus {
     /// The item the keyboard is on in the open menu.
     pub(super) fn current(&self) -> Option<Item> {
         let menu = self.menu.as_ref()?;
-        items(&menu.target).get(menu.cur).copied()
+        items(&menu.target).get(menu.current).copied()
     }
 
     /// The target of the open menu.

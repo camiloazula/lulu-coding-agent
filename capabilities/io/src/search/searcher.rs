@@ -64,7 +64,7 @@ impl Default for SearchOptions {
 /// changing under a concurrent build/git op, a transient stat failure, a
 /// permission error) is skipped, NOT fatal — aborting the whole walk on one
 /// bad entry would silently turn a populated repo into an empty result.
-pub(crate) fn search(query: &Query, root: &Path, opts: &SearchOptions) -> SearchOutcome {
+pub(crate) fn search(query: &Query, root: &Path, options: &SearchOptions) -> SearchOutcome {
     let mut hits = Vec::new();
     let mut files_scanned = 0;
     let strip_base = strip_base(root);
@@ -75,7 +75,7 @@ pub(crate) fn search(query: &Query, root: &Path, opts: &SearchOptions) -> Search
         };
     };
     for entry in walker {
-        if hits.len() >= opts.limit.unwrap_or(usize::MAX) {
+        if hits.len() >= options.limit.unwrap_or(usize::MAX) {
             break;
         }
         // Skip a per-entry walk error rather than aborting the scan.
@@ -90,7 +90,7 @@ pub(crate) fn search(query: &Query, root: &Path, opts: &SearchOptions) -> Search
         if lang != query.language {
             continue;
         }
-        if entry.len > opts.max_file_bytes {
+        if entry.len > options.max_file_bytes {
             continue;
         }
         // Skip files we can't read as UTF-8 (binary, vanished, locked).
@@ -101,7 +101,7 @@ pub(crate) fn search(query: &Query, root: &Path, opts: &SearchOptions) -> Search
         // Count only files we actually parse — past every filter above.
         files_scanned += 1;
         let file = rel_path(path, strip_base);
-        search_file(query, &file, &source, opts, &mut hits);
+        search_file(query, &file, &source, options, &mut hits);
     }
     SearchOutcome {
         hits,
@@ -116,7 +116,7 @@ pub(crate) fn search(query: &Query, root: &Path, opts: &SearchOptions) -> Search
 pub(crate) fn search_all(
     queries: &[&Query],
     root: &Path,
-    opts: &SearchOptions,
+    options: &SearchOptions,
 ) -> Vec<SearchOutcome> {
     if queries.is_empty() {
         return Vec::new();
@@ -124,14 +124,14 @@ pub(crate) fn search_all(
 
     // Group queries by language: language -> Vec<(original_query_index, &Query)>
     let mut queries_by_lang: HashMap<Language, Vec<(usize, &Query)>> = HashMap::new();
-    for (idx, q) in queries.iter().enumerate() {
+    for (query_index, q) in queries.iter().enumerate() {
         queries_by_lang
             .entry(q.language)
             .or_default()
-            .push((idx, q));
+            .push((query_index, q));
     }
 
-    let limit = opts.limit.unwrap_or(usize::MAX);
+    let limit = options.limit.unwrap_or(usize::MAX);
     let mut hits: Vec<Vec<Hit>> = queries.iter().map(|_| Vec::new()).collect();
     let mut files_scanned = vec![0; queries.len()];
     let strip_base = strip_base(root);
@@ -162,7 +162,7 @@ pub(crate) fn search_all(
             continue;
         };
 
-        if entry.len > opts.max_file_bytes {
+        if entry.len > options.max_file_bytes {
             continue;
         }
 
@@ -185,7 +185,7 @@ pub(crate) fn search_all(
                 if bucket.len() >= limit {
                     break;
                 }
-                bucket.push(hit_from_match(&file, &matched, opts));
+                bucket.push(hit_from_match(&file, &matched, options));
             }
         }
     }
@@ -204,12 +204,12 @@ pub(crate) fn search_all(
 fn hit_from_match(
     file: &str,
     matched: &ast_grep_core::NodeMatch<'_, impl ast_grep_core::Doc>,
-    opts: &SearchOptions,
+    options: &SearchOptions,
 ) -> Hit {
-    let pos = matched.start_pos();
+    let position = matched.start_pos();
     let end = matched.end_pos();
     let raw_text = matched.text();
-    let truncated = truncate_text(raw_text.as_ref(), opts.text_budget);
+    let truncated = truncate_text(raw_text.as_ref(), options.text_budget);
 
     // Extract `$NAME` / `$$$NAME` captures. Anonymous metavars
     // (`$_`, `$$$`) are not surfaced.
@@ -228,7 +228,7 @@ fn hit_from_match(
 
     Hit {
         file: file.to_string(),
-        line: pos.line() + 1,
+        line: position.line() + 1,
         end_line: end.line() + 1,
         text: truncated,
         captures,
@@ -255,16 +255,22 @@ pub(crate) fn rel_path(path: &Path, strip_base: &Path) -> String {
         .into_owned()
 }
 
-fn search_file(query: &Query, file: &str, source: &str, opts: &SearchOptions, hits: &mut Vec<Hit>) {
+fn search_file(
+    query: &Query,
+    file: &str,
+    source: &str,
+    options: &SearchOptions,
+    hits: &mut Vec<Hit>,
+) {
     let ast = AstGrep::new(source, query.language);
     let root = ast.root();
-    let limit = opts.limit.unwrap_or(usize::MAX);
+    let limit = options.limit.unwrap_or(usize::MAX);
 
     for matched in root.find_all(&query.inner) {
         if hits.len() >= limit {
             break;
         }
-        hits.push(hit_from_match(file, &matched, opts));
+        hits.push(hit_from_match(file, &matched, options));
     }
 }
 

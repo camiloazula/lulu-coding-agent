@@ -204,7 +204,9 @@ impl Rasterizer {
     fn draw_fallback(&self, img: &mut RgbImage, ch: char, px: u32, py: u32, fg: Rgb<u8>) {
         let w = self.cell_w as f32;
         let h = self.cell_h as f32;
-        let at = |fx: f32, fy: f32| (px as f32 + w * fx, py as f32 + h * fy);
+        let at = |fraction_x: f32, fraction_y: f32| {
+            (px as f32 + w * fraction_x, py as f32 + h * fraction_y)
+        };
         match ch {
             '\u{2800}'..='\u{28FF}' => {
                 let bits = u32::from(ch) - BRAILLE_BASE;

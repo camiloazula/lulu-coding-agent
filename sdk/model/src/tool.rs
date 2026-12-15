@@ -356,7 +356,7 @@ impl<D: Clone + Send + 'static> Tool<D> {
         let check_schema = Arc::clone(&schema);
         let mut tool = Self::from_def(def, move |deps, args| {
             let f = f.clone();
-            let fut: BoxFuture<Result<String, String>> = match decode_args::<A>(args, &schema) {
+            let future: BoxFuture<Result<String, String>> = match decode_args::<A>(args, &schema) {
                 Ok(parsed) => Box::pin(async move {
                     let out = (f)(deps, parsed).await?;
                     serde_json::to_string_pretty(&out)
@@ -364,7 +364,7 @@ impl<D: Clone + Send + 'static> Tool<D> {
                 }),
                 Err(err) => Box::pin(async move { Err(err) }),
             };
-            fut
+            future
         });
         // The same decode the handler does, so the two never disagree on
         // which arguments are acceptable.
@@ -529,7 +529,7 @@ pub fn coerce_loose_args(
         obj.remove(&k);
     }
 
-    for (key, val) in obj.iter_mut() {
+    for (key, value) in obj.iter_mut() {
         let Some(field) = props.get(key) else {
             continue;
         };
@@ -537,8 +537,8 @@ pub fn coerce_loose_args(
         if is_nullable(field, key, &required) && !types.iter().any(|t| t == "null") {
             types.push("null".to_string());
         }
-        if let Some(coerced) = coerce_one(val, &types) {
-            *val = coerced;
+        if let Some(coerced) = coerce_one(value, &types) {
+            *value = coerced;
         }
     }
     args
@@ -564,10 +564,10 @@ fn is_nullable(field: &serde_json::Value, name: &str, required: &[&str]) -> bool
 }
 
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn coerce_one(val: &serde_json::Value, types: &[String]) -> Option<serde_json::Value> {
+fn coerce_one(value: &serde_json::Value, types: &[String]) -> Option<serde_json::Value> {
     use serde_json::Value;
     // Only string values are coercion candidates; take an owned, trimmed copy.
-    let s = val.as_str()?.trim().to_owned();
+    let s = value.as_str()?.trim().to_owned();
     let allows = |t: &str| types.iter().any(|x| x == t);
 
     if allows("null") && is_null_literal(&s) {

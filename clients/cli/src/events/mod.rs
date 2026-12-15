@@ -288,13 +288,13 @@ pub(crate) async fn run_loop(
             // terminal agent failure; settle the active row once, then keep
             // the TUI responsive so the error is visible and the user can
             // exit normally.
-            ev = event_rx.recv(), if agent_events_open => {
-                if let Some(ev) = ev {
-                    apply_agent_event(app, ev).await;
+            event = event_rx.recv(), if agent_events_open => {
+                if let Some(event) = event {
+                    apply_agent_event(app, event).await;
                     // Drain any additional buffered events in one pass so a
                     // burst of deltas renders as a single frame.
-                    while let Ok(ev) = event_rx.try_recv() {
-                        apply_agent_event(app, ev).await;
+                    while let Ok(event) = event_rx.try_recv() {
+                        apply_agent_event(app, event).await;
                     }
                 } else {
                     agent_events_open = false;
@@ -329,8 +329,17 @@ pub(crate) async fn run_loop(
         // finish. One pop per loop iteration is enough — the next
         // agent `Done`/`Error` will land here again.
         if can_dispatch_queued_turn(app) {
-            if let Some(msg) = app.turn.pending_user_msgs.pop_front() {
-                match submit_input(app, op_tx, &local_tx, &pending_tx, msg.text, msg.images).await {
+            if let Some(message) = app.turn.pending_user_msgs.pop_front() {
+                match submit_input(
+                    app,
+                    op_tx,
+                    &local_tx,
+                    &pending_tx,
+                    message.text,
+                    message.images,
+                )
+                .await
+                {
                     SlashAction::Continue => {}
                     SlashAction::ClearScreen => {
                         terminal.clear_and_anchor_top()?;

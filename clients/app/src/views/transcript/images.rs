@@ -18,18 +18,18 @@ use crate::theme::{self, Type as _};
 /// The box a thumbnail is drawn in.
 pub(super) const BOX: (f32, f32) = (144., 96.);
 
-/// The thumbnails of turn `turn`'s message, drawn in row `ix`.
+/// The thumbnails of turn `turn`'s message, drawn in row `row_index`.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn row(
     p: &RowPaint,
-    ix: usize,
+    row_index: usize,
     turn: usize,
     pictures: &[Picture],
     cx: &mut App,
 ) -> AnyElement {
     let t = p.t;
     h_flex()
-        .id(("pictures", ix))
+        .id(("pictures", row_index))
         .test_support()
         .flex_wrap()
         .gap(px(8.))

@@ -220,7 +220,7 @@ fn thinking(p: f32) -> Vec<RigLayer> {
     let hop = bump(p, 0.5, 0.62);
     let dip = bump(p, 0.44, 0.5);
     let rub = c01(1. - seg(p, 0.44, 0.52) + seg(p, 0.94, 1.));
-    let st = wave(p, 5., 0.) * rub;
+    let sway = wave(p, 5., 0.) * rub;
     let (_, mut out) = start(
         &Body {
             whole: whole(0., -14. * hop + 6. * dip, 1.6 * wave1(p)),
@@ -232,8 +232,8 @@ fn thinking(p: f32) -> Vec<RigLayer> {
         .with(
             L,
             Reach::To([
-                lerp(70., 116. + 6. * st, rub),
-                lerp(110., 94. - 12. * st, rub),
+                lerp(70., 116. + 6. * sway, rub),
+                lerp(110., 94. - 12. * sway, rub),
             ]),
         )
         .with(R, Reach::Turn(62.))
@@ -576,7 +576,7 @@ fn calling(p: f32, tool: Prop) -> Vec<RigLayer> {
     out.extend(fly("bit:1", &BIT_SQUARE, 0.08, 0.34, 200., -140.));
     out.extend(fly("bit:2", &BIT_STICK, 0.20, 0.44, 340., 160.));
     // The tool for the verb follows the right hand from inside the box.
-    let ts = kf(
+    let tool_scale = kf(
         p,
         &[
             k(0., 0.5),
@@ -605,8 +605,8 @@ fn calling(p: f32, tool: Prop) -> Vec<RigLayer> {
             x: grip[0],
             y: grip[1],
             r: tr,
-            sx: ts,
-            sy: ts,
+            sx: tool_scale,
+            sy: tool_scale,
             o: if p > 0.45 && p < 0.985 { 1. } else { 0. },
         },
     ));

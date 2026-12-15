@@ -12,7 +12,7 @@ use super::PluginsCapability;
 /// reload answer, which is all a run with no client of its own has.
 const PLUGINS_SLASH: [SlashCmd; 1] = [SlashCmd {
     name: "plugins",
-    desc: "List, switch, trust, remove or reload plugins",
+    description: "List, switch, trust, remove or reload plugins",
     aliases: &[],
     input_hint: Some("text | reload | on | off | trust | untrust | remove <name>"),
     starts_model_turn: false,

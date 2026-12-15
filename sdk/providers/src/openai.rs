@@ -288,8 +288,8 @@ impl OpenAIModel {
         self
     }
 
-    fn build_messages(&self, msgs: &[Message]) -> Vec<Value> {
-        request::encode_messages(msgs)
+    fn build_messages(&self, messages: &[Message]) -> Vec<Value> {
+        request::encode_messages(messages)
     }
 
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]

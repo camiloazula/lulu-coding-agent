@@ -255,7 +255,7 @@ impl Agent {
     /// resolved model name.
     async fn rebuild_and_adopt(
         &mut self,
-        opts: BundleOptions,
+        options: BundleOptions,
         err_label: &str,
         session_id: &str,
     ) -> Result<Option<ModelRef>, String> {
@@ -264,7 +264,7 @@ impl Agent {
         // The defaults before: a session that never chose keeps them.
         let before = self.bundle.live_settings();
         self.pending_build = Some(
-            spawn_agent_build(opts)
+            spawn_agent_build(options)
                 .map_err(|error| format!("{label}: failed to start build thread: {error}"))?,
         );
         let result = match self.pending_build.as_mut() {
@@ -410,9 +410,9 @@ impl Agent {
             .filter(|model| !removed(model))
             .or_else(|| cfg.model.clone());
         let gone = crate::bundle::effort::removed_providers(&self.bundle.config, &cfg, renames);
-        let opts = build_main_agent_options(model, cfg, Some(&self.bundle));
+        let options = build_main_agent_options(model, cfg, Some(&self.bundle));
         let result = self
-            .rebuild_and_adopt(opts, "failed to apply config change", session_id)
+            .rebuild_and_adopt(options, "failed to apply config change", session_id)
             .await;
         if result.is_ok() {
             crate::bundle::effort::forget_session_reasoning(&self.bundle.session_states(), &gone);
@@ -607,9 +607,9 @@ impl Agent {
         // The caller's config is the newest one: a provider it no
         // longer has is gone here as in a reload.
         let gone = crate::bundle::effort::removed_providers(&self.bundle.config, &cfg, &[]);
-        let opts = build_main_agent_options(Some(model), cfg, Some(&self.bundle));
+        let options = build_main_agent_options(Some(model), cfg, Some(&self.bundle));
         let result = self
-            .rebuild_and_adopt(opts, "failed to build agent for that model", session_id)
+            .rebuild_and_adopt(options, "failed to build agent for that model", session_id)
             .await;
         self.emit_after_rebuild(event_tx).await;
         if result.is_ok() {

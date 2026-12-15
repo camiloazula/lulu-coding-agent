@@ -11,12 +11,12 @@ use uuid::Uuid;
 /// across processes. This is the single owner of the id shape.
 #[must_use]
 pub fn mint_session_id(cwd: &Path) -> String {
-    let ts = Utc::now().format("%Y%m%d-%H%M%S");
+    let stamp = Utc::now().format("%Y%m%d-%H%M%S");
     let name = cwd.file_name().map_or_else(
         || "session".to_string(),
         |n| n.to_string_lossy().to_string(),
     );
-    format!("{ts}-{}-{}", slugify(&name, 24), Uuid::new_v4().simple())
+    format!("{stamp}-{}-{}", slugify(&name, 24), Uuid::new_v4().simple())
 }
 
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]

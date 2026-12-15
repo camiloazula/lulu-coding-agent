@@ -91,14 +91,14 @@ impl model::Model for OpenAIModel {
         )
     }
 
-    async fn count_tokens(&self, req: &CompletionRequest) -> Option<usize> {
+    async fn count_tokens(&self, request: &CompletionRequest) -> Option<usize> {
         // The prompt as it would be sent: messages and tools; the engine's
         // count endpoint applies its own template (`engine::count_request_tokens`).
         let mut body = json!({
             "model": self.model_name,
-            "messages": self.build_messages(&req.messages),
+            "messages": self.build_messages(&request.messages),
         });
-        let tools = self.build_tools(&req.tools);
+        let tools = self.build_tools(&request.tools);
         if !tools.is_empty() {
             body["tools"] = Value::Array(tools);
         }
@@ -114,23 +114,26 @@ impl model::Model for OpenAIModel {
         .await
     }
 
-    async fn complete(&self, req: CompletionRequest) -> Result<CompletionResponse, ModelError> {
-        crate::http::complete_from_stream(self.stream(req)).await
+    async fn complete(&self, request: CompletionRequest) -> Result<CompletionResponse, ModelError> {
+        crate::http::complete_from_stream(self.stream(request)).await
     }
 
-    fn stream(&self, req: CompletionRequest) -> BoxStream {
+    fn stream(&self, request: CompletionRequest) -> BoxStream {
         let client = self.client.clone();
         let base_url = self.base_url.clone();
         let api_key = self.api_key.clone();
-        let thinking_active = req.reasoning.as_ref().is_some_and(model::Reasoning::is_on);
-        let messages = self.build_messages(&req.messages);
-        let tools = self.build_tools(&req.tools);
+        let thinking_active = request
+            .reasoning
+            .as_ref()
+            .is_some_and(model::Reasoning::is_on);
+        let messages = self.build_messages(&request.messages);
+        let tools = self.build_tools(&request.tools);
         let settings = self.settings.clone();
         let extra_body = self.extra_body.clone();
-        let req_max_tokens = req.max_tokens;
+        let req_max_tokens = request.max_tokens;
         let official_cloud = self.official_cloud;
         let keyring_note = self.keyring_note;
-        let effort = req
+        let effort = request
             .reasoning
             .as_ref()
             .and_then(model::Reasoning::effort)
@@ -147,8 +150,8 @@ impl model::Model for OpenAIModel {
                     level,
                 )
             });
-        let reasoning = req.reasoning;
-        let tool_choice = req.tool_choice;
+        let reasoning = request.reasoning;
+        let tool_choice = request.tool_choice;
         let model_name = self.model_name.clone();
 
         let stream = async_stream::try_stream! {
@@ -210,7 +213,7 @@ impl model::Model for OpenAIModel {
             let url = format!("{base_url}/chat/completions");
             let (client, url, api_key, learn) = (&client, &url, &api_key, &learn);
             let attempt = |body: Value| async move {
-                let resp = crate::http::send_with_retry(|| {
+                let response = crate::http::send_with_retry(|| {
                     crate::engine::adapter::authorize(
                         BackendProtocol::OpenAi,
                         client.post(url).json(&body),
@@ -220,11 +223,11 @@ impl model::Model for OpenAIModel {
                 })
                 .await
                 .inspect_err(|error| learn(error))?;
-                crate::http::ensure_success(resp)
+                crate::http::ensure_success(response)
                     .await
                     .inspect_err(|error| learn(error))
             };
-            let resp = crate::engine::send_failing_soft(
+            let response = crate::engine::send_failing_soft(
                 BackendProtocol::OpenAi,
                 &base_url,
                 body,
@@ -233,7 +236,7 @@ impl model::Model for OpenAIModel {
                 attempt,
             ).await?;
 
-            let decoded = super::openai_stream::decode(resp, thinking_active);
+            let decoded = super::openai_stream::decode(response, thinking_active);
             let mut decoded = std::pin::pin!(decoded);
             while let Some(event) = decoded.next().await {
                 yield event?;

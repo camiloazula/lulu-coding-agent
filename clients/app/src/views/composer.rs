@@ -1673,8 +1673,8 @@ pub(super) fn render(
                         session_view.attach_paths(paths.paths(), window, cx);
                     }),
                 )
-                .when(!images.is_empty() || !pastes.is_empty(), |el| {
-                    el.child(attachments(&images, &pastes, &t, cx))
+                .when(!images.is_empty() || !pastes.is_empty(), |element| {
+                    element.child(attachments(&images, &pastes, &t, cx))
                 })
                 .child(
                     h_flex()

@@ -211,25 +211,37 @@ pub(super) fn content(pane: &mut Pane, t: &Tokens, cx: &mut Context<SessionView>
                 .collect()
         });
         let mut rows = Vec::with_capacity(lines.len());
-        for (ix, row) in lines.iter().enumerate() {
-            let marks = marks_in(&row.text, ix, &found, current, query_len, t);
-            let fold = folds
-                .as_ref()
-                .and_then(|read| read.fold_of(ix).map(|at| (at, read.folds[at].clone())));
-            let group = folds
-                .as_ref()
-                .and_then(|read| read.groups.iter().find(|group| group.row == ix).cloned());
+        for (row_index, row) in lines.iter().enumerate() {
+            let marks = marks_in(&row.text, row_index, &found, current, query_len, t);
+            let fold = folds.as_ref().and_then(|read| {
+                read.fold_of(row_index)
+                    .map(|at| (at, read.folds[at].clone()))
+            });
+            let group = folds.as_ref().and_then(|read| {
+                read.groups
+                    .iter()
+                    .find(|group| group.row == row_index)
+                    .cloned()
+            });
             rows.push(match (fold, group) {
                 // A row of a folded tool: kept as an empty row, so a row's
                 // place among the rows is still its number.
-                (Some((at, fold)), _) if fold.body.contains(&ix) && !open.contains(&at) => div()
-                    .id(("pane-row", ix))
-                    .h(px(0.))
-                    .overflow_hidden()
-                    .into_any_element(),
-                (Some((at, fold)), _) if fold.head == ix => {
-                    fold_head(ix, row, marks, open.contains(&at), &fold.summary, t, cx)
+                (Some((at, fold)), _) if fold.body.contains(&row_index) && !open.contains(&at) => {
+                    div()
+                        .id(("pane-row", row_index))
+                        .h(px(0.))
+                        .overflow_hidden()
+                        .into_any_element()
                 }
+                (Some((at, fold)), _) if fold.head == row_index => fold_head(
+                    row_index,
+                    row,
+                    marks,
+                    open.contains(&at),
+                    &fold.summary,
+                    t,
+                    cx,
+                ),
                 (_, Some(group)) => {
                     let names: Vec<String> = folds.as_ref().map_or_else(Vec::new, |read| {
                         read.folds[group.folds.clone()]
@@ -238,7 +250,7 @@ pub(super) fn content(pane: &mut Pane, t: &Tokens, cx: &mut Context<SessionView>
                             .collect()
                     });
                     let all_open = group.folds.clone().all(|at| open.contains(&at));
-                    group_head(ix, row, names, all_open, t, cx)
+                    group_head(row_index, row, names, all_open, t, cx)
                 }
                 _ => {
                     let colour = match row.tone {
@@ -248,7 +260,7 @@ pub(super) fn content(pane: &mut Pane, t: &Tokens, cx: &mut Context<SessionView>
                         PieceTone::Err => t.err,
                     };
                     div()
-                        .id(("pane-row", ix))
+                        .id(("pane-row", row_index))
                         .test_support()
                         .aria_label(row.text.clone())
                         .min_h(px(row_height(t.size)))
@@ -349,7 +361,7 @@ const COPY_ROOM: f32 = 20.;
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn fold_head(
-    ix: usize,
+    row_index: usize,
     row: &detail::DetailRow,
     marks: Vec<(Range<usize>, HighlightStyle)>,
     open: bool,
@@ -360,7 +372,7 @@ fn fold_head(
     let name = row.text.clone();
     let raised = t.raised;
     h_flex()
-        .id(("pane-row", ix))
+        .id(("pane-row", row_index))
         .test_support()
         .aria_label(row.text.clone())
         .aria_expanded(open)
@@ -408,7 +420,7 @@ fn fold_head(
 /// every one of them is open.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn group_head(
-    ix: usize,
+    row_index: usize,
     row: &detail::DetailRow,
     names: Vec<String>,
     all_open: bool,
@@ -418,12 +430,12 @@ fn group_head(
     let raised = t.raised;
     let words = if all_open { "Fold all" } else { "Expand all" };
     h_flex()
-        .id(("pane-row", ix))
+        .id(("pane-row", row_index))
         .test_support()
         .aria_label(row.text.clone())
         .min_h(px(row_height(t.size)))
         .items_center()
-        .when(ix > 0, |head| head.mt(px(space::S)))
+        .when(row_index > 0, |head| head.mt(px(space::S)))
         .child(
             div()
                 .flex_1()
@@ -435,7 +447,7 @@ fn group_head(
         )
         .child(
             div()
-                .id(("pane-fold-all", ix))
+                .id(("pane-fold-all", row_index))
                 .test_support()
                 .aria_label(words)
                 .flex_none()

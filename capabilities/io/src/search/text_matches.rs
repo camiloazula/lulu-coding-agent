@@ -132,51 +132,51 @@ impl Default for TextSearchOptions {
 pub(crate) fn text_search(
     pattern: &str,
     root: &Path,
-    opts: &TextSearchOptions,
+    options: &TextSearchOptions,
 ) -> Result<TextSearchOutcome, TextSearchError> {
     // A literal is just an escaped regex — one engine, two modes.
-    let needle = if opts.regex {
+    let needle = if options.regex {
         pattern.to_string()
     } else {
         regex::escape(pattern)
     };
     let matcher = RegexMatcherBuilder::new()
-        .case_insensitive(opts.case_insensitive)
-        .word(opts.whole_word)
+        .case_insensitive(options.case_insensitive)
+        .word(options.whole_word)
         .build(&needle)
         .map_err(|e| TextSearchError::Regex(e.to_string()))?;
 
     let mut searcher = SearcherBuilder::new()
         .line_number(true)
-        .before_context(opts.context)
-        .after_context(opts.context)
+        .before_context(options.context)
+        .after_context(options.context)
         // Treat any NUL byte as "binary, stop" — matches the old behaviour
         // of skipping files that aren't valid UTF-8 text.
         .binary_detection(BinaryDetection::quit(b'\x00'))
         .build();
 
     let strip_base = super::searcher::strip_base(root);
-    let limit = opts.limit.unwrap_or(usize::MAX);
+    let limit = options.limit.unwrap_or(usize::MAX);
     let mut hits: Vec<TextSearchHit> = Vec::new();
     let mut files_scanned = 0;
     let mut matches = 0;
     let mut by_file: Vec<(String, usize)> = Vec::new();
 
-    for entry in build_walker(root, opts)? {
+    for entry in build_walker(root, options)? {
         // Skip a per-entry walk error rather than aborting the scan.
         let Ok(entry) = entry else { continue };
         if entry.kind != WalkEntryKind::File {
             continue;
         }
         let path = &entry.path;
-        if entry.len > opts.max_file_bytes {
+        if entry.len > options.max_file_bytes {
             continue;
         }
         let mut collector = Collector {
             file: super::searcher::rel_path(path, strip_base),
             hits: Vec::new(),
             pending_before: Vec::new(),
-            line_budget: opts.line_budget,
+            line_budget: options.line_budget,
             // What is left of the global limit: past it the file's matching
             // lines are counted and not kept.
             limit: limit.saturating_sub(hits.len()),
@@ -213,12 +213,15 @@ pub(crate) fn text_search(
 
 /// Build the gitignore-respecting walker, applying include/exclude globs as
 /// ripgrep-style overrides when present.
-fn build_walker(root: &Path, opts: &TextSearchOptions) -> Result<WorkspaceWalk, TextSearchError> {
+fn build_walker(
+    root: &Path,
+    options: &TextSearchOptions,
+) -> Result<WorkspaceWalk, TextSearchError> {
     walk_nofollow(
         root,
         &WalkOptions {
-            include_globs: opts.include_globs.clone(),
-            exclude_globs: opts.exclude_globs.clone(),
+            include_globs: options.include_globs.clone(),
+            exclude_globs: options.exclude_globs.clone(),
             ..WalkOptions::default()
         },
     )

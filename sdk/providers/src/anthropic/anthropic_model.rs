@@ -88,14 +88,14 @@ impl model::Model for AnthropicModel {
         )
     }
 
-    async fn count_tokens(&self, req: &CompletionRequest) -> Option<usize> {
+    async fn count_tokens(&self, request: &CompletionRequest) -> Option<usize> {
         // The prompt as it would be sent: system, messages and tools.
-        let (system, messages) = self.build_messages(&req.messages);
+        let (system, messages) = self.build_messages(&request.messages);
         let mut body = json!({ "model": self.model_name, "messages": messages });
         if let Some(system) = system {
             body["system"] = json!([{ "type": "text", "text": system }]);
         }
-        let tools = self.build_tools(&req.tools);
+        let tools = self.build_tools(&request.tools);
         if !tools.is_empty() {
             body["tools"] = Value::Array(tools);
         }
@@ -111,18 +111,18 @@ impl model::Model for AnthropicModel {
         .await
     }
 
-    async fn complete(&self, req: CompletionRequest) -> Result<CompletionResponse, ModelError> {
-        crate::http::complete_from_stream(self.stream(req)).await
+    async fn complete(&self, request: CompletionRequest) -> Result<CompletionResponse, ModelError> {
+        crate::http::complete_from_stream(self.stream(request)).await
     }
 
-    fn stream(&self, req: CompletionRequest) -> BoxStream {
+    fn stream(&self, request: CompletionRequest) -> BoxStream {
         let client = self.client.clone();
         let base_url = self.base_url.clone();
         let api_key = self.api_key.clone();
         let model_name = self.model_name.clone();
-        let (system, messages) = self.build_messages(&req.messages);
-        let tools = self.build_tools(&req.tools);
-        let effort = req
+        let (system, messages) = self.build_messages(&request.messages);
+        let tools = self.build_tools(&request.tools);
+        let effort = request
             .reasoning
             .as_ref()
             .and_then(model::Reasoning::effort)
@@ -142,9 +142,9 @@ impl model::Model for AnthropicModel {
         let official_cloud = self.official_cloud;
         let keyring_note = self.keyring_note;
         let settings = self.settings.clone();
-        let req_max_tokens = req.max_tokens;
-        let reasoning = req.reasoning;
-        let tool_choice = req.tool_choice;
+        let req_max_tokens = request.max_tokens;
+        let reasoning = request.reasoning;
+        let tool_choice = request.tool_choice;
 
         let stream = async_stream::try_stream! {
             crate::validate_effort(
@@ -224,7 +224,7 @@ impl model::Model for AnthropicModel {
             let url = format!("{base_url}/v1/messages");
             let (client, url, api_key, learn) = (&client, &url, &api_key, &learn);
             let attempt = |body: Value| async move {
-                let resp = crate::http::send_with_retry(|| {
+                let response = crate::http::send_with_retry(|| {
                     crate::engine::adapter::authorize(
                         BackendProtocol::Anthropic,
                         client
@@ -237,11 +237,11 @@ impl model::Model for AnthropicModel {
                 })
                 .await
                 .inspect_err(|error| learn(error))?;
-                crate::http::ensure_success(resp)
+                crate::http::ensure_success(response)
                     .await
                     .inspect_err(|error| learn(error))
             };
-            let resp = crate::engine::send_failing_soft(
+            let response = crate::engine::send_failing_soft(
                 BackendProtocol::Anthropic,
                 &base_url,
                 body,
@@ -250,7 +250,7 @@ impl model::Model for AnthropicModel {
                 attempt,
             ).await?;
 
-            let decoded = super::anthropic_stream::decode(resp);
+            let decoded = super::anthropic_stream::decode(response);
             let mut decoded = std::pin::pin!(decoded);
             while let Some(event) = decoded.next().await {
                 yield event?;

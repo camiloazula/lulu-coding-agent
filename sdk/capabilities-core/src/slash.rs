@@ -12,7 +12,7 @@ pub struct SlashCmd {
     /// Verb without the leading slash. e.g. `"model"` for `/model`.
     pub name: &'static str,
     /// One-line description shown in the palette + `/help`.
-    pub desc: &'static str,
+    pub description: &'static str,
     /// Additional accepted verbs, without a leading slash.
     pub aliases: &'static [&'static str],
     /// Optional hint for the free-form text accepted after the verb.
@@ -143,7 +143,7 @@ impl SlashCmd {
 impl From<&SlashCmd> for SlashCommandSpec {
     fn from(command: &SlashCmd) -> Self {
         let mut spec =
-            Self::new(command.name, command.desc).aliases(command.aliases.iter().copied());
+            Self::new(command.name, command.description).aliases(command.aliases.iter().copied());
         if let Some(hint) = command.input_hint {
             spec = spec.input_hint(hint);
         }

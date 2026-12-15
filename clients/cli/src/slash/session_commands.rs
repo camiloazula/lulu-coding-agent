@@ -324,18 +324,18 @@ pub(crate) fn copy_to_clipboard(text: &str) -> Result<(), String> {
 
     let text = text.to_owned();
     std::thread::spawn(move || {
-        let Ok(mut cb) = arboard::Clipboard::new() else {
+        let Ok(mut clipboard) = arboard::Clipboard::new() else {
             return;
         };
 
         #[cfg(target_os = "linux")]
         {
             use arboard::SetExtLinux;
-            let _ = cb.set().wait().text(text);
+            let _ = clipboard.set().wait().text(text);
         }
         #[cfg(not(target_os = "linux"))]
         {
-            let _ = cb.set_text(text);
+            let _ = clipboard.set_text(text);
         }
     });
     Ok(())
