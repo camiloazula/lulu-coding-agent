@@ -1,10 +1,13 @@
 //! The naming rules (GUIDELINES.md, "Code standard"), read from a file's
-//! items: how many child modules a module has, whether two of them share a
-//! meaning, and the names that say nothing. Every item is walked with
-//! `syn`'s visitor, also in a function body; a macro's body is not read.
+//! items and tokens: how many child modules a module has, whether two of
+//! them share a meaning, the names that say nothing, and the short forms.
+//! Every item is walked with `syn`'s visitor, also in a function body; a
+//! macro's body is not read. The token rules read macro bodies too.
 
 use std::collections::BTreeSet;
 
+use proc_macro2::{TokenStream, TokenTree};
+use syn::ext::IdentExt;
 use syn::visit::{self, Visit};
 use syn::{Attribute, ImplItem, Item, Signature, TraitItem};
 
@@ -46,12 +49,23 @@ const VAGUE_FUNCTIONS: &[&str] = &[
 const VAGUE_FUNCTION_STARTS: &[&str] = &["handle_", "do_", "run_with_"];
 const VAGUE_FUNCTION_ENDS: &[&str] = &["_inner", "_impl", "_helper", "_2"];
 
+/// Short forms a name does not use, in production code or tests: the full
+/// word is written. Commit 63 of phase 8 moves the list to `clippy.toml`'s
+/// `disallowed-names`, which this rule then reads, so there is one list.
+const SHORT_FORMS: &[&str] = &[
+    "ws", "fx", "ev", "evt", "tc", "sid", "req", "resp", "res", "cap", "caps", "msg", "msgs",
+    "cmd", "opt", "opts", "idx", "ix", "el", "elem", "fut", "tok", "toks", "desc", "val", "acc",
+    "dt", "ts", "cur", "curr", "prev", "ret", "pos", "dst", "cb", "st", "conf", "win", "btn",
+    "lbl", "cnt", "mgr", "svc", "sess", "conv", "perm", "perms", "num",
+];
+
 /// The rows the naming rules find in one file, each `(rule, key, count)`.
 /// `test_file` makes the whole file test code, which the production rules
 /// do not read.
 pub(crate) fn rows(
     path: &str,
     syntax: &syn::File,
+    stream: &TokenStream,
     test_file: bool,
 ) -> Vec<(String, String, usize)> {
     let in_test = test_file || is_cfg_test(&syntax.attrs);
@@ -78,6 +92,7 @@ pub(crate) fn rows(
         path.to_string(),
         walk.vague + usize::from(vague_stem),
     );
+    row("short-name", path.to_string(), short_names(stream.clone()));
     if children.len() > MAX_CHILD_MODULES {
         row("wide-module", path.to_string(), children.len());
     }
@@ -261,4 +276,33 @@ pub(crate) fn child_modules(items: &[Item]) -> Vec<String> {
             _ => None,
         })
         .collect()
+}
+
+/// The identifiers of `stream` that are one of [`SHORT_FORMS`], at every
+/// nesting level, a raw one (`r#ws`) too, but a field or method after `.`
+/// and a name after `::` (another crate's, or a path's).
+fn short_names(stream: TokenStream) -> usize {
+    let trees: Vec<TokenTree> = stream.into_iter().collect();
+    let mut count = 0;
+    for (at, tree) in trees.iter().enumerate() {
+        match tree {
+            TokenTree::Group(group) => count += short_names(group.stream()),
+            TokenTree::Ident(ident) => {
+                let name = ident.unraw().to_string();
+                let before = |back: usize| at.checked_sub(back).map(|before| &trees[before]);
+                let after_dot = before(1).is_some_and(|tree| is_punct(tree, '.'));
+                let after_path = before(1).is_some_and(|tree| is_punct(tree, ':'))
+                    && before(2).is_some_and(|tree| is_punct(tree, ':'));
+                if SHORT_FORMS.contains(&name.as_str()) && !after_dot && !after_path {
+                    count += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    count
+}
+
+fn is_punct(tree: &TokenTree, expected: char) -> bool {
+    matches!(tree, TokenTree::Punct(punct) if punct.as_char() == expected)
 }

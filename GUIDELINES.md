@@ -179,6 +179,14 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
   (`clippy::min_ident_chars`, `allowed-idents-below-min-chars` in
   `clippy.toml`), and at most 4 one-letter bindings in a scope
   (`clippy::many_single_char_names`).
+- **A name is written in full words**: no short form of the list `SHORT_FORMS`
+  in `clients/cli/tests/code_standard/names.rs` (`ws`, `cap`, `fx`, `sid`,
+  `req`, `msg`, `cmd`, `opts` and more) as a binding, parameter, field or
+  use, raw (`r#ws`) too, tests included; a field or method after `.` and a name after `::` are
+  another's and not read *(ratchet: `short-name`)*. The code keeps its own
+  short words: `cfg`, `ctx`, `cx`, `tx`, `rx`, `id`, `io`, `fs`, `ui`, `os`,
+  `op`, `at`, `ch`, `buf`, `tmp`, `pid`, `env`, `dir`, `args`, `def`, `src`,
+  `len`, `fmt`, and the geometry pairs (`dx`, `dy`, `sx`, `sy`).
 - **Imports are named, not globbed** (`clippy::wildcard_imports`);
   `use super::*` in a test module is fine.
 - **A file is at most 800 lines, tests included** *(ratchet: `long-file`,
