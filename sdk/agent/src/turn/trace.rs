@@ -85,9 +85,10 @@ pub use caption::{
     group_label, list_groups, Caption, Fact, FactTone, ListGroup, Share, CAPTION_FACTS,
 };
 pub use changes::{
-    CallRef, Change, ContextAside, NudgeFacts, Rewrite, Setting, ShedFacts, ToolChange, Unplaced,
+    CallRef, Change, ContextAside, NudgeFacts, RewrittenCall, SettingName, ShedFacts, ToolChange,
+    Unplaced,
 };
-pub use lanes::{Bar, Lanes, Tone, Track};
+pub use lanes::{Bar, BarTone, Lanes, Track};
 use layout::Clock;
 pub use nodes::steps_of;
 use nodes::{live, saved};
@@ -101,8 +102,8 @@ pub use sent_store::KEPT_BYTES;
 pub(in crate::turn) use record_body::Restored;
 pub use record_body::{NotKept, Recorded, ARGS_BYTES, PIECE_BYTES, RECORD_SCHEMA, TURN_MAX_BYTES};
 pub use saved::RecordWriter;
-pub use summary::{Standing, TurnSummary};
-pub use walk::{stop_place, Opens, Stop};
+pub use summary::{TurnStanding, TurnSummary};
+pub use walk::{stop_place, Opens, WalkStop};
 
 use super::{steps, Block, Transcript, TurnView};
 use crate::{present, RequestEnding};
@@ -127,7 +128,7 @@ pub struct Trace {
 
 /// How a turn ended, or that it has not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Outcome {
+pub enum TurnOutcome {
     Running,
     Done,
     /// You stopped it (a cancel, a deny).
@@ -154,7 +155,7 @@ pub struct TraceTurn {
     /// How many of its requests ended without the server reporting their
     /// tokens: `tokens_in` and `tokens_out` leave them out.
     pub unreported: usize,
-    pub outcome: Outcome,
+    pub outcome: TurnOutcome,
     /// It was replayed from a saved session with no record of it, which
     /// keeps your message and the answer only (`present::UNRECORDED`): its
     /// two nodes are all there is.
@@ -192,19 +193,19 @@ impl NodeStatus {
             Self::Waiting => present::WAITING_ON_YOU,
             Self::Done => "done",
             Self::Failed => "failed",
-            Self::Denied => super::Unfinished::Denied.words(),
+            Self::Denied => super::UnfinishedStep::Denied.words(),
             Self::Held => present::STEP_HELD,
-            Self::Stopped => super::Unfinished::Stopped.words(),
+            Self::Stopped => super::UnfinishedStep::Stopped.words(),
         }
     }
 }
 
-impl From<super::Unfinished> for NodeStatus {
-    fn from(why: super::Unfinished) -> Self {
+impl From<super::UnfinishedStep> for NodeStatus {
+    fn from(why: super::UnfinishedStep) -> Self {
         match why {
-            super::Unfinished::Denied => Self::Denied,
-            super::Unfinished::Stopped => Self::Stopped,
-            super::Unfinished::NoResult => Self::Failed,
+            super::UnfinishedStep::Denied => Self::Denied,
+            super::UnfinishedStep::Stopped => Self::Stopped,
+            super::UnfinishedStep::NoResult => Self::Failed,
         }
     }
 }
@@ -279,7 +280,7 @@ pub struct ToolFacts {
     /// How long it waited on you before it ran: not part of its time.
     pub waited_ms: u64,
     /// What the model sent, when a hook rewrote it before it ran.
-    pub rewrite: Option<Rewrite>,
+    pub rewrite: Option<RewrittenCall>,
     /// Which guard of lulu's refused to run it, when one did (its status is
     /// then [`NodeStatus::Held`]).
     pub held: Option<crate::Held>,
@@ -335,7 +336,7 @@ pub enum NodeKind {
     /// What the turn's trace could not place, counted by kind.
     Unplaced(Vec<(Unplaced, u32)>),
     /// How the turn ended.
-    End(Outcome),
+    End(TurnOutcome),
 }
 
 /// What a question on a call said beyond the call, and how far its allow
@@ -373,7 +374,7 @@ pub enum Lane {
 
 /// A node's place: its row (its step in time, from 0) and its lane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Cell {
+pub struct NodeCell {
     pub row: usize,
     pub lane: Lane,
 }
@@ -406,7 +407,7 @@ pub struct TraceNode {
     /// made the call. `None` for your message, the end, and what came before
     /// any request.
     pub request: Option<u32>,
-    pub cell: Cell,
+    pub cell: NodeCell,
     /// The node it rides in by default: a request for its text and a
     /// thought with no words, a fold for its calls (and the waits on them). Such a node has
     /// no edges of its own; it takes its container's place when opened.
@@ -598,11 +599,11 @@ impl TraceTurn {
             NodeKind::Unplaced(_) => ("Not placed".to_string(), node.label.clone(), None, None),
             NodeKind::End(outcome) => (
                 match outcome {
-                    Outcome::Running => "Running",
-                    Outcome::Done => "Done",
-                    Outcome::Cancelled => "Stopped",
-                    Outcome::Incomplete => "Stopped early",
-                    Outcome::Failed => "Failed",
+                    TurnOutcome::Running => "Running",
+                    TurnOutcome::Done => "Done",
+                    TurnOutcome::Cancelled => "Stopped",
+                    TurnOutcome::Incomplete => "Stopped early",
+                    TurnOutcome::Failed => "Failed",
                 }
                 .to_string(),
                 node.label.clone(),
@@ -701,13 +702,13 @@ impl Transcript {
 /// time while it runs, no time for a saved turn, no tokens when it has none.
 fn turn_title(
     n: usize,
-    outcome: Outcome,
+    outcome: TurnOutcome,
     saved: bool,
     elapsed_ms: u64,
     (tokens_in, tokens_out): (u32, u32),
 ) -> String {
     let mut facts = vec![format!("Turn {n}")];
-    if outcome == Outcome::Running {
+    if outcome == TurnOutcome::Running {
         facts.push("running".to_string());
     } else if !saved {
         facts.push(present::duration(elapsed_ms));
@@ -722,13 +723,13 @@ fn turn_title(
 }
 
 /// How `view` ended.
-fn outcome(view: &TurnView<'_>) -> Outcome {
+fn outcome(view: &TurnView<'_>) -> TurnOutcome {
     match view.problem {
-        _ if !view.done => Outcome::Running,
-        None => Outcome::Done,
-        Some(Block::Cancelled { .. }) => Outcome::Cancelled,
-        Some(Block::Incomplete { .. }) => Outcome::Incomplete,
-        Some(_) => Outcome::Failed,
+        _ if !view.done => TurnOutcome::Running,
+        None => TurnOutcome::Done,
+        Some(Block::Cancelled { .. }) => TurnOutcome::Cancelled,
+        Some(Block::Incomplete { .. }) => TurnOutcome::Incomplete,
+        Some(_) => TurnOutcome::Failed,
     }
 }
 

@@ -19,13 +19,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::changes::{
-    Change, ContextAside, NudgeFacts, Rewrite, Setting, ShedFacts, ToolChange, Unplaced,
+    Change, ContextAside, NudgeFacts, RewrittenCall, SettingName, ShedFacts, ToolChange, Unplaced,
 };
 pub(super) use super::log::{
     AsideKind, AsideLog, CallLog, ChangeLog, LocalLog, NudgeLog, PartKind, PartLog, Placed,
     PromptLog, RequestLog, WaitLog,
 };
-use super::sent_ledger::Taken;
+use super::sent_ledger::TakenSent;
 use super::{NodeId, NodeStatus};
 use crate::turn::{Block, Transcript};
 use crate::{present, AgentEvent, ApprovalAnswer, RequestEnding};
@@ -547,7 +547,7 @@ fn changes_of(
             value,
             was,
         } if ours(session_id) => vec![Change::Setting {
-            setting: Setting::named(name),
+            setting: SettingName::named(name),
             was: was.clone(),
             is: value.clone(),
         }],
@@ -560,7 +560,7 @@ fn changes_of(
             provider: kept_for,
         } if ours(session_id) && (kept_for.is_none() || kept_for.as_ref() == provider) => {
             vec![Change::Kept {
-                setting: Setting::named(name),
+                setting: SettingName::named(name),
                 value: value.clone(),
             }]
         }
@@ -670,7 +670,7 @@ impl Transcript {
         }
         // What a request was sent is kept whether or not a turn is open, so
         // a later request that refers to it finds it.
-        let mut taken: Option<Taken> = match event {
+        let mut taken: Option<TakenSent> = match event {
             AgentEvent::RequestStart { n, sent, .. } => Some(self.take_sent(*n, sent)),
             _ => None,
         };
@@ -1275,8 +1275,8 @@ impl Transcript {
             .filter(|call| call.ended.is_none())
         {
             match &mut call.rewrite {
-                Some(rewrite) => rewrite.ran = Rewrite::shown(ran),
-                None => call.rewrite = Some(Rewrite::of(label.clone(), args, ran)),
+                Some(rewrite) => rewrite.ran = RewrittenCall::shown(ran),
+                None => call.rewrite = Some(RewrittenCall::of(label.clone(), args, ran)),
             }
         }
     }

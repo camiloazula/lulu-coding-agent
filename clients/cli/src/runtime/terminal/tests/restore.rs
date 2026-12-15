@@ -54,7 +54,7 @@ fn the_progress_bar_shows_what_the_conversation_does() {
     let at = |ms| start + Duration::from_millis(ms);
     term.report_activity(Activity::Working, at(0));
     term.report_activity(Activity::Waiting, at(10));
-    term.report_activity(Activity::Stopped(Stop::Failed), at(20));
+    term.report_activity(Activity::Stopped(TurnStop::Failed), at(20));
     term.report_activity(Activity::Idle, at(30));
     term.draw(|_| {}).unwrap();
     let written = term.backend().written();

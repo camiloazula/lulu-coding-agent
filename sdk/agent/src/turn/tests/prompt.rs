@@ -8,7 +8,7 @@ use std::sync::Arc;
 use super::support::{done, request_end, Held};
 use crate::conversation::sent::{RequestSent, Source};
 use crate::present;
-use crate::turn::detail::Tone;
+use crate::turn::detail::PieceTone;
 use crate::turn::trace::{NodeKind, PageTab, PromptFacts, TraceTurn};
 use crate::AgentEvent;
 
@@ -269,7 +269,7 @@ fn the_diff_and_the_views_read_what_was_sent() {
     }
     assert_eq!(
         diff.rows[0].tone,
-        Tone::Strong,
+        PieceTone::Strong,
         "a section's title leads it"
     );
     // The tool kept at the end of a list is not taken for a change.
@@ -305,14 +305,14 @@ fn the_diff_and_the_views_read_what_was_sent() {
     );
     let tools = page(*second, PageTab::Tools);
     assert_eq!(tools.rows[0].text, "read");
-    assert_eq!(tools.rows[0].tone, Tone::Strong);
+    assert_eq!(tools.rows[0].tone, PieceTone::Strong);
     assert_eq!(tools.rows[1].text, "Read a file");
     assert!(tools.rows.iter().any(|row| row.text == "edit"));
     assert!(
         tools
             .rows
             .iter()
-            .any(|row| row.tone == Tone::Muted && row.text.contains("\"type\"")),
+            .any(|row| row.tone == PieceTone::Muted && row.text.contains("\"type\"")),
         "the schema, laid out"
     );
     let context = page(*second, PageTab::Context);
@@ -424,7 +424,7 @@ fn the_store_is_bounded_and_says_what_it_let_go() {
         .prompt_page(0, ids[0], PageTab::SystemPrompt)
         .expect("a page");
     assert_eq!(oldest.rows[0].text, present::SENT_NOT_KEPT);
-    assert_eq!(oldest.rows[0].tone, Tone::Hint);
+    assert_eq!(oldest.rows[0].tone, PieceTone::Hint);
     let newest = held
         .t
         .prompt_page(0, ids[3], PageTab::SystemPrompt)
@@ -598,7 +598,7 @@ fn the_tools_view_folds_each_tool_under_its_server() {
     assert_eq!(tools.folds.len(), 3);
     let read = &tools.folds[0];
     assert_eq!(text(read.head), "read");
-    assert_eq!(tools.rows[read.head].tone, Tone::Strong);
+    assert_eq!(tools.rows[read.head].tone, PieceTone::Strong);
     assert_eq!(read.summary, "Read a UTF-8 text file");
     assert_eq!(text(read.body.start), "Read a UTF-8 text file");
     assert_eq!(text(read.body.end - 1), "", "a blank row ends it");

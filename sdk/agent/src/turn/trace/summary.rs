@@ -4,14 +4,14 @@
 //! the turn's record and its blocks, never its nodes, so a frontend that
 //! draws no trace (the conversation) pays for no graph.
 
-use super::{ms, outcome, turn_title, Outcome};
+use super::{ms, outcome, turn_title, TurnOutcome};
 use crate::present;
 use crate::turn::Transcript;
 
 /// What a turn's mark says of it, beyond where it is: nothing, or the one
 /// thing a reader should see from afar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Standing {
+pub enum TurnStanding {
     /// It ended (well, or stopped by you), or it was saved: nothing to see.
     Quiet,
     /// It runs.
@@ -27,8 +27,8 @@ pub enum Standing {
 pub struct TurnSummary {
     /// Its number, from 1.
     pub n: usize,
-    pub outcome: Outcome,
-    pub standing: Standing,
+    pub outcome: TurnOutcome,
+    pub standing: TurnStanding,
     /// It was replayed from a saved session.
     pub saved: bool,
     /// Its frame's title (`TraceTurn::title`): `Turn 3 · 7.8s · 19k → 140`,
@@ -44,19 +44,19 @@ impl TurnSummary {
     /// may keep it.
     #[must_use]
     pub fn ended(&self) -> bool {
-        self.outcome != Outcome::Running
+        self.outcome != TurnOutcome::Running
     }
 }
 
-impl Standing {
+impl TurnStanding {
     /// Where a turn that `outcome`, and `waiting` on you, stands.
     #[must_use]
-    pub const fn of(outcome: Outcome, waiting: bool) -> Self {
+    pub const fn of(outcome: TurnOutcome, waiting: bool) -> Self {
         match outcome {
-            Outcome::Running if waiting => Self::Waiting,
-            Outcome::Running => Self::Running,
-            Outcome::Failed | Outcome::Incomplete => Self::Failed,
-            Outcome::Done | Outcome::Cancelled => Self::Quiet,
+            TurnOutcome::Running if waiting => Self::Waiting,
+            TurnOutcome::Running => Self::Running,
+            TurnOutcome::Failed | TurnOutcome::Incomplete => Self::Failed,
+            TurnOutcome::Done | TurnOutcome::Cancelled => Self::Quiet,
         }
     }
 
@@ -90,7 +90,7 @@ impl Transcript {
         Some(TurnSummary {
             n: turn + 1,
             outcome,
-            standing: Standing::of(outcome, mark.log.waits_on_you()),
+            standing: TurnStanding::of(outcome, mark.log.waits_on_you()),
             saved: mark.saved,
             title: turn_title(turn + 1, outcome, mark.saved, elapsed_ms, tokens),
             message: mark

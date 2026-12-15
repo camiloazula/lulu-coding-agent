@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use agent::sent::{RequestSent, Source};
-use agent::turn::trace::{NodeId, NodeKind, Stop, TraceNode};
+use agent::turn::trace::{NodeId, NodeKind, TraceNode, WalkStop};
 use agent::{AgentEvent, ToolLabel};
 use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt as _;
@@ -435,7 +435,7 @@ fn first_title_clear(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
 // ── One walk, one selection ───────────────────────────────────────────
 
 /// The stop the pane holds (shown or not), as the trace's walk has it.
-fn pane_stop(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> Stop {
+fn pane_stop(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> WalkStop {
     cx.update(|cx| {
         let ws = ws.read(cx);
         let key = ws.pane_shown().expect("a stop in the pane");
@@ -450,7 +450,7 @@ fn pane_stop(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> Stop {
 
 /// The pane's stop and the plane's choice are one: the node chosen is the
 /// card drawn for the stop, and the stop chosen is it. The stop, for more.
-fn one_selection(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> Stop {
+fn one_selection(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> WalkStop {
     let stop = pane_stop(cx, ws);
     cx.update(|cx| {
         let state = ws.read(cx).trace_state();

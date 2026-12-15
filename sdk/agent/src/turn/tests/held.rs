@@ -5,7 +5,7 @@
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
 use super::support::{request_end, request_start, start_read, turn, Held as Harness};
-use crate::turn::trace::{NodeKind, NodeStatus, Tone, ToolFacts};
+use crate::turn::trace::{BarTone, NodeKind, NodeStatus, ToolFacts};
 use crate::turn::{detail, steps, Block, ToolStatus};
 use crate::{present, AgentEvent, Held};
 
@@ -93,7 +93,7 @@ fn a_held_step_reads_as_a_notice_for_the_person() {
             detail::Content::Pieces(pieces) => {
                 assert_eq!(pieces.len(), 1);
                 assert_eq!(pieces[0].text, held.notice());
-                assert_ne!(pieces[0].tone, detail::Tone::Err);
+                assert_ne!(pieces[0].tone, detail::PieceTone::Err);
             }
             other => panic!("pieces expected, got {other:?}"),
         }
@@ -151,11 +151,11 @@ fn the_trace_says_held_and_why() {
 
     // Its bar is the held tone, not the failure's.
     let lanes = turn.lanes();
-    let tones: Vec<Tone> = lanes
+    let tones: Vec<BarTone> = lanes
         .bars
         .iter()
         .filter(|bar| bar.node == held.id)
         .map(|bar| bar.tone)
         .collect();
-    assert_eq!(tones, vec![Tone::Held]);
+    assert_eq!(tones, vec![BarTone::Held]);
 }

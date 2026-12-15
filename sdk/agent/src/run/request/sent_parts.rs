@@ -16,12 +16,12 @@ use crate::conversation::sent::{
 
 /// The system suffix and the request's end as they were before a
 /// capability edited the request.
-pub(crate) struct Mark {
+pub(crate) struct RequestMark {
     suffix: String,
     tail: Option<String>,
 }
 
-impl Mark {
+impl RequestMark {
     pub(crate) fn of(edit: &RequestEdit<'_>) -> Self {
         Self {
             suffix: edit.system_suffix.clone(),
@@ -45,7 +45,7 @@ impl Added {
     /// the tail grew by, or, when it rewrote rather than appended (a plugin
     /// that replaced the messages, a capability that put its block first),
     /// the whole region it changed.
-    pub(crate) fn note(&mut self, name: &str, before: &Mark, edit: &RequestEdit<'_>) {
+    pub(crate) fn note(&mut self, name: &str, before: &RequestMark, edit: &RequestEdit<'_>) {
         if let Some(text) = changed(&before.suffix, edit.system_suffix) {
             self.system
                 .push((Source::Capability(name.to_string()), text.to_string()));

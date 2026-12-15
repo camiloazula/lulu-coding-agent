@@ -412,6 +412,6 @@ async fn a_cancelled_turn_keeps_its_record() {
     assert_eq!(shape(&back.trace()), shape(&frontend.trace()));
     assert_eq!(
         back.trace().turns[0].outcome,
-        crate::turn::trace::Outcome::Cancelled
+        crate::turn::trace::TurnOutcome::Cancelled
     );
 }

@@ -37,7 +37,7 @@ impl Track {
 
 /// What a bar is, which its colour says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Tone {
+pub enum BarTone {
     /// Your message.
     Mark,
     /// A request before it wrote: it thought, or had not begun to answer.
@@ -74,7 +74,7 @@ pub struct Bar {
     pub began_ms: u64,
     /// How long it took, or has taken so far.
     pub took_ms: u64,
-    pub tone: Tone,
+    pub tone: BarTone,
 }
 
 impl Bar {
@@ -135,20 +135,20 @@ impl TraceTurn {
                 continue;
             }
             match &node.kind {
-                NodeKind::You => bars.push(bar(Track::You, node, 0, 0, Tone::Mark)),
+                NodeKind::You => bars.push(bar(Track::You, node, 0, 0, BarTone::Mark)),
                 NodeKind::Text { .. } if self.saved => {
-                    bars.push(bar(Track::Model, node, 0, 0, Tone::Writing));
+                    bars.push(bar(Track::Model, node, 0, 0, BarTone::Writing));
                 }
                 NodeKind::Request(_) => self.model_bars(node, &mut bars),
                 NodeKind::Tool(_) => {
                     let tone = match node.status {
                         // Not run yet: its wait is the time it has.
                         NodeStatus::Waiting => continue,
-                        NodeStatus::Running => Tone::Running,
-                        NodeStatus::Done => Tone::Call,
-                        NodeStatus::Failed | NodeStatus::Denied => Tone::Failed,
-                        NodeStatus::Held => Tone::Held,
-                        NodeStatus::Stopped => Tone::Stopped,
+                        NodeStatus::Running => BarTone::Running,
+                        NodeStatus::Done => BarTone::Call,
+                        NodeStatus::Failed | NodeStatus::Denied => BarTone::Failed,
+                        NodeStatus::Held => BarTone::Held,
+                        NodeStatus::Stopped => BarTone::Stopped,
                     };
                     bars.push(bar(
                         Track::Tools,
@@ -163,19 +163,25 @@ impl TraceTurn {
                     node,
                     node.began_ms,
                     node.elapsed_ms,
-                    Tone::Wait,
+                    BarTone::Wait,
                 )),
                 // Lulu's own message, between two of the model's requests.
                 NodeKind::Nudge(_) => {
-                    bars.push(bar(Track::Model, node, node.began_ms, 0, Tone::Nudge));
+                    bars.push(bar(Track::Model, node, node.began_ms, 0, BarTone::Nudge));
                 }
                 // A change to the session is yours, or the agent's: a mark
                 // on your lane; what a request was shed of, on the model's.
                 NodeKind::Setting(_) => {
-                    bars.push(bar(Track::You, node, node.began_ms, 0, Tone::Machinery));
+                    bars.push(bar(Track::You, node, node.began_ms, 0, BarTone::Machinery));
                 }
                 NodeKind::Context(super::ContextAside::Shed(_)) => {
-                    bars.push(bar(Track::Model, node, node.began_ms, 0, Tone::Machinery));
+                    bars.push(bar(
+                        Track::Model,
+                        node,
+                        node.began_ms,
+                        0,
+                        BarTone::Machinery,
+                    ));
                 }
                 _ => {}
             }
@@ -230,7 +236,7 @@ impl TraceTurn {
                 request,
                 began,
                 split - began,
-                Tone::Thinking,
+                BarTone::Thinking,
             ));
         }
         if split < ended || split == began {
@@ -239,13 +245,13 @@ impl TraceTurn {
                 request,
                 split,
                 ended - split,
-                Tone::Writing,
+                BarTone::Writing,
             ));
         }
     }
 }
 
-const fn bar(track: Track, node: &TraceNode, began_ms: u64, took_ms: u64, tone: Tone) -> Bar {
+const fn bar(track: Track, node: &TraceNode, began_ms: u64, took_ms: u64, tone: BarTone) -> Bar {
     Bar {
         track,
         node: node.id,

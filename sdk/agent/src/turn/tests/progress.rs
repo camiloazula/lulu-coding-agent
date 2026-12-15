@@ -2,7 +2,7 @@
 //! stays there as a partial output when the step settles without its own.
 
 use super::support::*;
-use crate::turn::detail::{self, Tone};
+use crate::turn::detail::{self, PieceTone};
 use crate::turn::{Block, ToolStatus};
 use crate::{present, AgentEvent};
 
@@ -28,7 +28,7 @@ fn settled<'a>(turn: &'a Turn, call_id: &str) -> &'a Block {
         .expect("the step settled")
 }
 
-fn rows(block: &Block) -> Vec<(String, Tone)> {
+fn rows(block: &Block) -> Vec<(String, PieceTone)> {
     detail::content(block)
         .lines()
         .into_iter()
@@ -90,20 +90,20 @@ fn a_step_that_settles_without_its_output_keeps_the_lines_as_a_partial_output() 
     let mut turn = turn();
     turn.apply(&start_bash("c2"));
     turn.apply(&progress("c2", "half\n"));
-    turn.settle_running_steps(crate::turn::Unfinished::Stopped);
+    turn.settle_running_steps(crate::turn::UnfinishedStep::Stopped);
     turn.apply(&progress("c2", "after the stop\n"));
     let stopped = settled(&turn, "c2");
     assert_eq!(printed(stopped), "half\n", "late lines change nothing");
     let rows = rows(stopped);
     assert!(
-        rows.contains(&(present::STEP_STOPPED.to_string(), Tone::Err)),
+        rows.contains(&(present::STEP_STOPPED.to_string(), PieceTone::Err)),
         "{rows:?}"
     );
     assert!(
-        rows.contains(&(present::PARTIAL_OUTPUT.to_string(), Tone::Hint)),
+        rows.contains(&(present::PARTIAL_OUTPUT.to_string(), PieceTone::Hint)),
         "{rows:?}"
     );
-    assert_eq!(rows.last(), Some(&("half".to_string(), Tone::Text)));
+    assert_eq!(rows.last(), Some(&("half".to_string(), PieceTone::Text)));
 
     // Timed out: an error result with no data.
     let mut turn = super::support::turn();
@@ -182,8 +182,8 @@ fn a_spent_budget_is_said_under_the_lines() {
     assert_eq!(
         &rows[rows.len() - 2..],
         [
-            ("last shown".to_string(), Tone::Text),
-            (present::OUTPUT_AT_END.to_string(), Tone::Hint)
+            ("last shown".to_string(), PieceTone::Text),
+            (present::OUTPUT_AT_END.to_string(), PieceTone::Hint)
         ]
     );
 }

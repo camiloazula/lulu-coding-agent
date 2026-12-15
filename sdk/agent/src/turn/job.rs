@@ -83,7 +83,7 @@ impl JobLinks {
 
 /// One job as the steps show it: the `bash` steps that carry it, and the
 /// ones that wait on it.
-struct Group {
+struct JobSteps {
     job: u32,
     /// The command line, as the first step that carried the job sent it.
     command: String,
@@ -99,7 +99,7 @@ struct Group {
 /// order they ran, each by its [`CallRef`] ([`super::trace::steps_of`]).
 #[must_use]
 pub fn links<'a>(steps: impl IntoIterator<Item = (CallRef, &'a Block)>) -> JobLinks {
-    let mut groups: Vec<Group> = Vec::new();
+    let mut groups: Vec<JobSteps> = Vec::new();
     // The `wait` and `stop` steps, by the group they were put in.
     let mut abouts: Vec<(CallRef, usize, Option<String>)> = Vec::new();
     for (call, block) in steps {
@@ -130,7 +130,7 @@ pub fn links<'a>(steps: impl IntoIterator<Item = (CallRef, &'a Block)>) -> JobLi
                     .flatten();
                 match repeated {
                     Some(at) => groups[at].runs.push(call),
-                    None => groups.push(Group {
+                    None => groups.push(JobSteps {
                         job,
                         command,
                         runs: vec![call],
@@ -140,14 +140,14 @@ pub fn links<'a>(steps: impl IntoIterator<Item = (CallRef, &'a Block)>) -> JobLi
                 }
             }
             Some(ToolIdentity::Wait | ToolIdentity::Stop) => {
-                let settled = result.as_deref().map(Settled::of);
+                let settled = result.as_deref().map(JobSettled::of);
                 // A result with no job in it (an error: there was no job)
                 // is about nothing.
-                if matches!(settled, Some(Settled::NoJob)) {
+                if matches!(settled, Some(JobSettled::NoJob)) {
                     abouts.push((call, usize::MAX, None));
                     continue;
                 }
-                let named = settled.as_ref().and_then(Settled::job);
+                let named = settled.as_ref().and_then(JobSettled::job);
                 let at = match named {
                     Some(job) => groups.iter().rposition(|group| group.job == job),
                     None => groups
@@ -156,12 +156,12 @@ pub fn links<'a>(steps: impl IntoIterator<Item = (CallRef, &'a Block)>) -> JobLi
                         .or(groups.len().checked_sub(1)),
                 };
                 let command = settled.as_ref().and_then(|settled| match settled {
-                    Settled::Result { command, .. } => command.clone(),
-                    Settled::NoJob => None,
+                    JobSettled::Result { command, .. } => command.clone(),
+                    JobSettled::NoJob => None,
                 });
                 if let Some(at) = at {
                     groups[at].waited_by.push(call.clone());
-                    if matches!(settled, Some(Settled::Result { running: false, .. })) {
+                    if matches!(settled, Some(JobSettled::Result { running: false, .. })) {
                         groups[at].ended = true;
                     }
                 }
@@ -198,7 +198,7 @@ pub fn links<'a>(steps: impl IntoIterator<Item = (CallRef, &'a Block)>) -> JobLi
 }
 
 /// What the result of a `wait` or a `stop` says of its job.
-enum Settled {
+enum JobSettled {
     /// No job: an error with no data.
     NoJob,
     Result {
@@ -211,7 +211,7 @@ enum Settled {
     },
 }
 
-impl Settled {
+impl JobSettled {
     fn of(raw: &str) -> Self {
         let Some(data) = serde_json::from_str::<Value>(raw)
             .ok()
@@ -271,10 +271,10 @@ pub fn settle_label(name: &str, label: &mut ToolLabel, result: &str) {
     else {
         return;
     };
-    if let Settled::Result {
+    if let JobSettled::Result {
         command: Some(command),
         ..
-    } = Settled::of(result)
+    } = JobSettled::of(result)
     {
         *label = job_label(identity, &command);
     }

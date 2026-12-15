@@ -78,7 +78,7 @@ fn instance(call_id: &str, body: &str) -> Instance {
 /// What `SeenCalls` keeps to forget one call by: the signature the repeat
 /// guard counts it under, the result body the redundant-result guard hashed
 /// (a call that ran), and the name and arguments its ledger line is keyed by.
-struct Settled {
+struct SettledCall {
     signature: String,
     hash: Option<u64>,
     gathered: Option<u64>,
@@ -154,7 +154,7 @@ pub(in crate::run) struct SeenCalls {
     summaries: HashMap<String, String>,
     /// Every call that settled since the workspace last changed, by the
     /// instance its result is in the history.
-    settled: HashMap<Instance, Settled>,
+    settled: HashMap<Instance, SettledCall>,
     /// The signatures whose result was shed once this run: their one free
     /// re-run was given. Kept across changes of the workspace.
     shed_once: HashSet<String>,
@@ -313,7 +313,7 @@ impl SeenCalls {
         self.shed_results.remove(&key);
         self.settled.insert(
             key,
-            Settled {
+            SettledCall {
                 signature: call.signature.to_string(),
                 hash: call.result_hash,
                 gathered: call.gathered,
@@ -419,7 +419,7 @@ impl SeenCalls {
         kind
     }
 
-    fn forget(&mut self, call: &Settled) {
+    fn forget(&mut self, call: &SettledCall) {
         self.counts.remove(&call.signature);
         self.counts
             .remove(&format!("{DENIED_MARK}{}", call.signature));

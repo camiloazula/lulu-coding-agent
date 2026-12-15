@@ -3,7 +3,7 @@
 //! node kinds): lulu speaking to the model on its own ([`NudgeFacts`]), a
 //! change to the session ([`Change`]), what was shed to fit the window or
 //! compacted ([`ContextAside`]), what the reducer could not place
-//! ([`Unplaced`]), and a call a hook rewrote ([`Rewrite`]). Their words are here, so every
+//! ([`Unplaced`]), and a call a hook rewrote ([`RewrittenCall`]). Their words are here, so every
 //! frontend that draws the trace says the same.
 
 use model::{ModelRef, ToolLabel};
@@ -80,7 +80,7 @@ const MODE_SETTING: &str = "mode";
 /// A live setting of a session, by its name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Setting {
+pub enum SettingName {
     /// The permission mode.
     Mode,
     Effort,
@@ -91,7 +91,7 @@ pub enum Setting {
     Other(String),
 }
 
-impl Setting {
+impl SettingName {
     /// The setting called `name` (`AgentEvent::SessionSettingChanged`).
     #[must_use]
     pub fn named(name: &str) -> Self {
@@ -143,13 +143,13 @@ pub enum Change {
     },
     /// A live setting the session chose: `is` now, `was` before when known.
     Setting {
-        setting: Setting,
+        setting: SettingName,
         was: Option<String>,
         is: String,
     },
     /// A new default reached the agent, and the session keeps `value`, the
     /// one it ran at.
-    Kept { setting: Setting, value: String },
+    Kept { setting: SettingName, value: String },
     /// Tools a rebuild added, removed or changed, by name.
     Tools { how: ToolChange, names: Vec<String> },
 }
@@ -360,7 +360,7 @@ impl Unplaced {
 /// A call whose arguments a hook rewrote before it ran: what the model sent,
 /// and what ran, each as JSON on one line with secrets redacted.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Rewrite {
+pub struct RewrittenCall {
     /// The model's own label.
     pub label: ToolLabel,
     /// The model's own arguments.
@@ -369,7 +369,7 @@ pub struct Rewrite {
     pub ran: String,
 }
 
-impl Rewrite {
+impl RewrittenCall {
     /// The rewrite of a call the model sent as `label` and `args`, run with
     /// `ran`: both arguments redacted as they are kept, so no reader of the
     /// trace is shown a secret either held.
@@ -439,10 +439,13 @@ mod tests {
     #[test]
     fn a_setting_is_named_as_its_capability_names_it() {
         assert_eq!(MODE_SETTING, capability_permission::MODE_SETTING);
-        assert_eq!(Setting::named("mode"), Setting::Mode);
-        assert_eq!(Setting::named(crate::EFFORT_SETTING), Setting::Effort);
+        assert_eq!(SettingName::named("mode"), SettingName::Mode);
         assert_eq!(
-            Setting::named("style").word(),
+            SettingName::named(crate::EFFORT_SETTING),
+            SettingName::Effort
+        );
+        assert_eq!(
+            SettingName::named("style").word(),
             "Style",
             "a setting with no word of its own is named by its name"
         );

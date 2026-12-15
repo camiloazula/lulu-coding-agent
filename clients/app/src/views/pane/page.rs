@@ -17,9 +17,9 @@
 use std::rc::Rc;
 
 use agent::present;
-use agent::turn::detail::{Row, Tone};
+use agent::turn::detail::{DetailRow, PieceTone};
 use agent::turn::trace::{
-    Fact, FactTone, NodeKind, Outcome, PageRead, PageTab, SentWith, Share, TraceTurn, Track,
+    Fact, FactTone, NodeKind, PageRead, PageTab, SentWith, Share, TraceTurn, Track, TurnOutcome,
 };
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -265,7 +265,7 @@ impl PageReads {
         }
         self.traced.push(Traced {
             turn,
-            ended: read.outcome != Outcome::Running,
+            ended: read.outcome != TurnOutcome::Running,
             revision,
             tick,
             read: read.clone(),
@@ -1024,11 +1024,11 @@ fn sent_part(sent: &SentWith, t: &Tokens, cx: &mut Context<SessionView>) -> AnyE
 }
 
 /// The text a page holds as the rows the search looks in and `y` copies.
-fn rows_of(text: &str) -> Vec<Row> {
+fn rows_of(text: &str) -> Vec<DetailRow> {
     text.split('\n')
-        .map(|line| Row {
+        .map(|line| DetailRow {
             text: line.to_string(),
-            tone: Tone::Text,
+            tone: PieceTone::Text,
         })
         .collect()
 }

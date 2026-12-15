@@ -3,8 +3,8 @@
 use super::*;
 
 use agent::turn::trace::{
-    Cell, ContextAside, EdgeKind, NodeId, NodeKind, NodeStatus, Outcome, TraceEdge, TraceNode,
-    TraceTurn,
+    ContextAside, EdgeKind, NodeCell, NodeId, NodeKind, NodeStatus, TraceEdge, TraceNode,
+    TraceTurn, TurnOutcome,
 };
 
 mod walking;
@@ -23,7 +23,7 @@ fn node(id: u64, kind: NodeKind, row: usize, lane: Lane) -> TraceNode {
         elapsed_ms: 0,
         status: NodeStatus::Done,
         request: None,
-        cell: Cell { row, lane },
+        cell: NodeCell { row, lane },
         inside: None,
         step: None,
     }
@@ -37,7 +37,7 @@ fn turn(nodes: Vec<TraceNode>, edges: &[(u64, u64)]) -> TraceTurn {
         tokens_in: 0,
         tokens_out: 0,
         unreported: 0,
-        outcome: Outcome::Done,
+        outcome: TurnOutcome::Done,
         saved: false,
         nodes,
         edges: edges
@@ -87,7 +87,7 @@ fn the_spine_runs_down_the_middle() {
         vec![
             node(1, NodeKind::You, 0, Lane::Spine),
             node(2, NodeKind::Thinking, 1, Lane::Spine),
-            node(3, NodeKind::End(Outcome::Done), 2, Lane::Spine),
+            node(3, NodeKind::End(TurnOutcome::Done), 2, Lane::Spine),
         ],
         &[(1, 2), (2, 3)],
     )]);

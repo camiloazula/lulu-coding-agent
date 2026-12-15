@@ -91,7 +91,7 @@ impl RenderCache {
     /// `trim_trailing_blanks`) stays in the `scrollback` module.
     pub(crate) fn rendered(
         &mut self,
-        cell: &agent::turn::Cell,
+        cell: &agent::turn::TakenBlock,
         width: usize,
         render: impl FnOnce(&TurnBlock, usize) -> Vec<Line<'static>>,
     ) -> &[Line<'static>] {
@@ -111,7 +111,7 @@ impl RenderCache {
     }
 
     /// Forget the renders of cells that are no longer in `cells`.
-    pub(crate) fn retain(&mut self, cells: &[agent::turn::Cell]) {
+    pub(crate) fn retain(&mut self, cells: &[agent::turn::TakenBlock]) {
         let alive: std::collections::HashSet<u64> = cells.iter().map(|cell| cell.id).collect();
         self.lines.retain(|id, _| alive.contains(id));
     }

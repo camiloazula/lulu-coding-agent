@@ -3,7 +3,7 @@
 //! nodes.
 
 use super::support::{ask_bash, request_end, request_start, start_bash, stopped, Held};
-use crate::turn::trace::{Outcome, Standing, TurnSummary};
+use crate::turn::trace::{TurnOutcome, TurnStanding, TurnSummary};
 use crate::{AgentErrorSource, AgentEvent, IncompleteReason, TurnIncomplete};
 
 fn idle() -> AgentEvent {
@@ -31,8 +31,8 @@ fn a_turn_runs_then_ends_with_its_time_and_tokens() {
     held.on(900, &request_end(1, 1_200, 40, 600, 290));
     let running = summary(&held, 0);
     assert_eq!(running.n, 1);
-    assert_eq!(running.standing, Standing::Running);
-    assert_eq!(running.outcome, Outcome::Running);
+    assert_eq!(running.standing, TurnStanding::Running);
+    assert_eq!(running.outcome, TurnOutcome::Running);
     assert!(!running.ended());
     assert_eq!(running.title, "Turn 1 · running · 1.2k → 40");
     assert_eq!(running.message, "explain the reducer", "its first line");
@@ -40,7 +40,7 @@ fn a_turn_runs_then_ends_with_its_time_and_tokens() {
     held.on(950, &totals(1_200, 40));
     held.on(1_000, &idle());
     let ended = summary(&held, 0);
-    assert_eq!(ended.standing, Standing::Quiet);
+    assert_eq!(ended.standing, TurnStanding::Quiet);
     assert!(ended.ended());
     assert_eq!(ended.title, "Turn 1 · 1s · 1.2k → 40");
     // The same words as the turn's frame in the trace.
@@ -58,13 +58,13 @@ fn a_question_stands_the_turn_as_waiting() {
     held.on(500, &request_end(1, 900, 60, 0, 120));
     held.on(1_000, &start_bash("c1"));
     held.on(1_010, &ask_bash("c1"));
-    assert_eq!(summary(&held, 0).standing, Standing::Waiting);
-    assert_eq!(Standing::Waiting.words(), "waiting on you");
+    assert_eq!(summary(&held, 0).standing, TurnStanding::Waiting);
+    assert_eq!(TurnStanding::Waiting.words(), "waiting on you");
     assert_eq!(summary(&held, 0).title, "Turn 1 · running · 900 → 60");
     let at = held.at(2_000);
     held.t
         .answered_at("c1", crate::ApprovalAnswer::AllowOnce, at);
-    assert_eq!(summary(&held, 0).standing, Standing::Running);
+    assert_eq!(summary(&held, 0).standing, TurnStanding::Running);
 }
 
 /// A turn that failed, or that the model left unfinished, stands as
@@ -83,8 +83,8 @@ fn a_failed_or_unfinished_turn_stands_apart_and_a_stopped_one_does_not() {
         source: AgentErrorSource::Run,
         message: "the model went away".to_string(),
     });
-    assert_eq!(failed.outcome, Outcome::Failed);
-    assert_eq!(failed.standing, Standing::Failed);
+    assert_eq!(failed.outcome, TurnOutcome::Failed);
+    assert_eq!(failed.standing, TurnStanding::Failed);
     let unfinished = ended(AgentEvent::TurnIncomplete {
         ending: TurnIncomplete {
             reason: IncompleteReason::Stalled,
@@ -92,21 +92,21 @@ fn a_failed_or_unfinished_turn_stands_apart_and_a_stopped_one_does_not() {
             recovery_spent: false,
         },
     });
-    assert_eq!(unfinished.outcome, Outcome::Incomplete);
-    assert_eq!(unfinished.standing, Standing::Failed);
-    assert_eq!(Standing::Failed.words(), "failed");
-    assert_eq!(Standing::Running.words(), "running");
-    assert_eq!(Standing::Quiet.words(), "", "a quiet turn says nothing");
+    assert_eq!(unfinished.outcome, TurnOutcome::Incomplete);
+    assert_eq!(unfinished.standing, TurnStanding::Failed);
+    assert_eq!(TurnStanding::Failed.words(), "failed");
+    assert_eq!(TurnStanding::Running.words(), "running");
+    assert_eq!(TurnStanding::Quiet.words(), "", "a quiet turn says nothing");
     let stopped = ended(stopped());
-    assert_eq!(stopped.outcome, Outcome::Cancelled);
-    assert_eq!(stopped.standing, Standing::Quiet);
+    assert_eq!(stopped.outcome, TurnOutcome::Cancelled);
+    assert_eq!(stopped.standing, TurnStanding::Quiet);
 
     let mut held = Held::new();
     held.t
         .replay_saved("what is this?".to_string(), "A reducer.".to_string());
     let saved = summary(&held, 0);
     assert!(saved.saved && saved.ended());
-    assert_eq!(saved.standing, Standing::Quiet);
+    assert_eq!(saved.standing, TurnStanding::Quiet);
     assert_eq!(saved.title, "Turn 1", "a saved turn kept no time or tokens");
     assert_eq!(saved.message, "what is this?");
 }

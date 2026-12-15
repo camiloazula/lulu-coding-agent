@@ -3,7 +3,7 @@
 //! kept, the caption, and what each kind of node opens.
 
 use super::*;
-use agent::turn::trace::Outcome;
+use agent::turn::trace::TurnOutcome;
 
 /// The view starts on the chat; the switch puts the trace on and back,
 /// and the trace opens following its turn until the reader moves it.
@@ -612,7 +612,7 @@ fn a_caption_goes_on_a_press_a_pan_or_a_zoom() {
 /// request's page is the screenshot suite's, with its facts).
 #[test]
 fn each_kind_opens_its_step_or_its_page() {
-    use agent::turn::trace::{Cell, Lane, NodeKind, NodeStatus, StepRef, ToolFacts, TraceNode};
+    use agent::turn::trace::{Lane, NodeCell, NodeKind, NodeStatus, StepRef, ToolFacts, TraceNode};
     let node = |kind: NodeKind, step: Option<StepRef>| TraceNode {
         id: NodeId(7),
         kind,
@@ -621,7 +621,7 @@ fn each_kind_opens_its_step_or_its_page() {
         elapsed_ms: 0,
         status: NodeStatus::Done,
         request: None,
-        cell: Cell {
+        cell: NodeCell {
             row: 0,
             lane: Lane::Spine,
         },
@@ -635,7 +635,7 @@ fn each_kind_opens_its_step_or_its_page() {
         tokens_in: 0,
         tokens_out: 0,
         unreported: 0,
-        outcome: Outcome::Done,
+        outcome: TurnOutcome::Done,
         saved: false,
         nodes: Vec::new(),
         edges: Vec::new(),
@@ -688,7 +688,7 @@ fn each_kind_opens_its_step_or_its_page() {
         "a thought is read on its request's Thinking tab"
     );
     assert_eq!(
-        key(node(NodeKind::End(Outcome::Done), None)),
+        key(node(NodeKind::End(TurnOutcome::Done), None)),
         Some(StepKey::Turn(2))
     );
     let page = Some(StepKey::Node {
@@ -717,7 +717,7 @@ fn each_kind_opens_its_step_or_its_page() {
             calls: Vec::new(),
         }),
         NodeKind::Setting(agent::turn::trace::Change::Kept {
-            setting: agent::turn::trace::Setting::Mode,
+            setting: agent::turn::trace::SettingName::Mode,
             value: "auto".to_string(),
         }),
         NodeKind::Unplaced(Vec::new()),

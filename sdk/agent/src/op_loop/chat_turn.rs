@@ -87,7 +87,7 @@ struct RunningTurn<'a> {
 
 /// How a turn that made no answer ended, for the record the next message
 /// resumes.
-enum Unfinished<'a> {
+enum UnfinishedTurn<'a> {
     /// The user stopped it. `stopped_job` is the command of the background job
     /// that stop ended, when the run's own teardown did not journal it.
     Cancelled { stopped_job: Option<&'a str> },
@@ -243,7 +243,7 @@ impl Agent {
     /// resume it.
     async fn record_unfinished_turn(
         &self,
-        ending: Unfinished<'_>,
+        ending: UnfinishedTurn<'_>,
         turn: RunningTurn<'_>,
         event_tx: &impl EventOut,
     ) {
@@ -254,12 +254,12 @@ impl Agent {
             span: turn_span,
         } = turn;
         let recorded = match ending {
-            Unfinished::Cancelled { stopped_job } => {
+            UnfinishedTurn::Cancelled { stopped_job } => {
                 self.bundle
                     .record_cancelled_turn(session_id, &run_id, &text, images, stopped_job)
                     .await
             }
-            Unfinished::Errored => {
+            UnfinishedTurn::Errored => {
                 self.bundle
                     .record_errored_turn(session_id, &run_id, &text, images)
                     .await
@@ -624,7 +624,7 @@ impl Agent {
         // loaded cannot be saved over.
         if source != AgentErrorSource::Agent {
             let session_id = turn.session_id;
-            self.record_unfinished_turn(Unfinished::Errored, turn, event_tx)
+            self.record_unfinished_turn(UnfinishedTurn::Errored, turn, event_tx)
                 .await;
             // The request may still have loaded the model.
             self.reread_limits_after_turn(session_id, false);
@@ -659,7 +659,7 @@ impl Agent {
                 .journal_stopped_job(session_id, &turn.run_id, command)
                 .await;
         }
-        let ending = Unfinished::Cancelled {
+        let ending = UnfinishedTurn::Cancelled {
             stopped_job: stopped_job.as_deref(),
         };
         self.record_unfinished_turn(ending, turn, event_tx).await;

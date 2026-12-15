@@ -4,7 +4,7 @@
 //! SDK's (`TraceTurn::lanes`); this places them in their tracks and colours
 //! them.
 
-use agent::turn::trace::{Bar, Lanes, Tone, TraceTurn, Track};
+use agent::turn::trace::{Bar, BarTone, Lanes, TraceTurn, Track};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -39,19 +39,19 @@ pub fn bar_span(track_w: f32, (from, to): (f32, f32)) -> (f32, f32) {
 /// session or a shed a mark in `chip_paste`, the machinery's colour.
 #[must_use]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn tone(tone: Tone, t: &Tokens) -> Colour {
+pub fn tone(tone: BarTone, t: &Tokens) -> Colour {
     match tone {
-        Tone::Nudge => t.accent,
-        Tone::Machinery => t.chip_paste,
-        Tone::Mark => t.muted,
-        Tone::Thinking => t.trace_thinking(),
-        Tone::Writing => t.ahead,
-        Tone::Call => t.tag_path,
-        Tone::Running => t.accent,
-        Tone::Failed => t.err,
-        Tone::Stopped => t.hint,
-        Tone::Held => t.muted,
-        Tone::Wait => t.warn,
+        BarTone::Nudge => t.accent,
+        BarTone::Machinery => t.chip_paste,
+        BarTone::Mark => t.muted,
+        BarTone::Thinking => t.trace_thinking(),
+        BarTone::Writing => t.ahead,
+        BarTone::Call => t.tag_path,
+        BarTone::Running => t.accent,
+        BarTone::Failed => t.err,
+        BarTone::Stopped => t.hint,
+        BarTone::Held => t.muted,
+        BarTone::Wait => t.warn,
     }
 }
 
@@ -61,7 +61,7 @@ pub fn tone(tone: Tone, t: &Tokens) -> Colour {
 #[must_use]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn painting_order(bars: &[Bar], track: Track) -> Vec<&Bar> {
-    let loud = |bar: &Bar| matches!(bar.tone, Tone::Failed | Tone::Running);
+    let loud = |bar: &Bar| matches!(bar.tone, BarTone::Failed | BarTone::Running);
     let mut order: Vec<&Bar> = bars.iter().filter(|bar| bar.track == track).collect();
     order.sort_by(|a, b| b.took_ms.cmp(&a.took_ms).then(loud(a).cmp(&loud(b))));
     order
@@ -194,8 +194,8 @@ mod tests {
     #[test]
     fn a_held_calls_bar_is_muted_and_never_the_failures() {
         for t in [Tokens::dark(), Tokens::light()] {
-            assert_eq!(tone(Tone::Held, &t), t.muted);
-            assert_ne!(tone(Tone::Held, &t), tone(Tone::Failed, &t));
+            assert_eq!(tone(BarTone::Held, &t), t.muted);
+            assert_ne!(tone(BarTone::Held, &t), tone(BarTone::Failed, &t));
         }
     }
 
@@ -212,10 +212,10 @@ mod tests {
             tone,
         };
         let bars = [
-            bar(1, 40, Tone::Call),
-            bar(2, 4_200, Tone::Failed),
-            bar(3, 4_200, Tone::Call),
-            bar(4, 900, Tone::Running),
+            bar(1, 40, BarTone::Call),
+            bar(2, 4_200, BarTone::Failed),
+            bar(3, 4_200, BarTone::Call),
+            bar(4, 900, BarTone::Running),
         ];
         let order: Vec<u64> = painting_order(&bars, Track::Tools)
             .iter()

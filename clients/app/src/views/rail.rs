@@ -10,7 +10,7 @@
 //!   the default text size), on one vertical line, evenly spaced and centred
 //!   down the content. The current turn's is in `text`, the others on screen
 //!   in `muted`, the rest in `hint`; a turn that runs, waits on you or failed
-//!   in its colour (the SDK says which, `agent::turn::trace::Standing`).
+//!   in its colour (the SDK says which, `agent::turn::trace::TurnStanding`).
 //! - A long session tightens the spacing down to a floor, then shows a
 //!   window of dots round the current turn, its open ends fading in steps.
 //! - Under the pointer nothing grows and nothing is painted behind the
@@ -30,7 +30,7 @@ use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
 
-use agent::turn::trace::{Standing, TurnSummary};
+use agent::turn::trace::{TurnStanding, TurnSummary};
 use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -394,14 +394,14 @@ pub enum Ink {
 
 /// How a turn standing as `standing` is inked, `current` or `on_screen`.
 #[must_use]
-pub const fn ink(standing: Standing, current: bool, on_screen: bool) -> Ink {
+pub const fn ink(standing: TurnStanding, current: bool, on_screen: bool) -> Ink {
     match standing {
-        Standing::Running => Ink::Running,
-        Standing::Waiting => Ink::Waiting,
-        Standing::Failed => Ink::Failed,
-        Standing::Quiet if current => Ink::Current,
-        Standing::Quiet if on_screen => Ink::Seen,
-        Standing::Quiet => Ink::Rest,
+        TurnStanding::Running => Ink::Running,
+        TurnStanding::Waiting => Ink::Waiting,
+        TurnStanding::Failed => Ink::Failed,
+        TurnStanding::Quiet if current => Ink::Current,
+        TurnStanding::Quiet if on_screen => Ink::Seen,
+        TurnStanding::Quiet => Ink::Rest,
     }
 }
 
@@ -1189,10 +1189,10 @@ fn facts_of(title: &str) -> Option<&str> {
 /// of its facts: the SDK's words for a turn that waits on you or failed;
 /// nothing for a quiet turn, or one that runs (its title says `running`).
 #[must_use]
-pub const fn said_of(standing: Standing) -> Option<&'static str> {
+pub const fn said_of(standing: TurnStanding) -> Option<&'static str> {
     match standing {
-        Standing::Waiting | Standing::Failed => Some(standing.words()),
-        Standing::Running | Standing::Quiet => None,
+        TurnStanding::Waiting | TurnStanding::Failed => Some(standing.words()),
+        TurnStanding::Running | TurnStanding::Quiet => None,
     }
 }
 

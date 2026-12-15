@@ -245,7 +245,7 @@ by default.
   never touch). The turn at the middle of what is on screen is the current
   one, its dot in `text`; the other turns on screen are `muted`, the rest
   `hint`. A turn that runs is `accent`, one that waits on you `warn`, one that
-  failed or ended unfinished `err` (the SDK's `Standing`, from
+  failed or ended unfinished `err` (the SDK's `TurnStanding`, from
   `Transcript::turn_summary`); that colour wins over the greys. As
   turns come the spacing tightens to an 8 px floor; past it the rail shows a window of the dots round the current
   turn, which follows it, its open ends fading over three dots to 75 %,

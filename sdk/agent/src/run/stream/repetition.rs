@@ -164,7 +164,7 @@ const MAX_CANDIDATES: usize = 8;
 
 /// A finished line: its words, spaced singly, where it began in the reply, and
 /// whether it is in a fenced code block or is a fence marker.
-struct Line {
+struct FinishedLine {
     words: String,
     at: usize,
     fenced: bool,
@@ -225,7 +225,7 @@ pub(in crate::run) struct RepeatWatch {
     /// off for the rest of the stream.
     in_call: bool,
     /// Every finished line of the reply.
-    lines: Vec<Line>,
+    lines: Vec<FinishedLine>,
     /// For each line of prose long enough to count, where it has been said
     /// (indices into `lines`).
     said: HashMap<String, Vec<usize>>,
@@ -478,7 +478,7 @@ impl RepeatWatch {
             && !line.starts_with('|')
             && solid_chars(&words) >= MIN_LINE_CHARS;
         let index = self.lines.len();
-        self.lines.push(Line {
+        self.lines.push(FinishedLine {
             words: words.clone(),
             at,
             fenced: was_in_fence || at_fence || self.unsure,

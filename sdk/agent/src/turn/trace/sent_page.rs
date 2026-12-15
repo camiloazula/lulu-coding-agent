@@ -6,11 +6,11 @@ use super::sent_ledger::{BlockRef, ToolRef};
 use super::sent_store::SentStore;
 use super::{Fact, NodeId};
 use crate::present::{self, FileChange};
-use crate::turn::detail::{Content, Row, Tone};
+use crate::turn::detail::{Content, DetailRow, PieceTone};
 
 /// A row of a page's text.
-pub(super) fn row(text: impl Into<String>, tone: Tone) -> Row {
-    Row {
+pub(super) fn row(text: impl Into<String>, tone: PieceTone) -> DetailRow {
+    DetailRow {
         text: text.into(),
         tone,
     }
@@ -43,7 +43,7 @@ pub(super) fn tools_read(store: &SentStore, tools: &[ToolRef]) -> PageRead {
                     present::FACT_SEPARATOR,
                     present::count_of(group.rests.len(), "tool", "tools")
                 ),
-                Tone::Muted,
+                PieceTone::Muted,
             ));
             read.rows.len() - 1
         });
@@ -53,17 +53,18 @@ pub(super) fn tools_read(store: &SentStore, tools: &[ToolRef]) -> PageRead {
                 continue;
             };
             let head = read.rows.len();
-            read.rows.push(row(name, Tone::Strong));
+            read.rows.push(row(name, PieceTone::Strong));
             let summary = if let Some(kept) = store.tool(tool.version) {
-                read.rows.extend(text_rows(&kept.description, Tone::Text));
+                read.rows
+                    .extend(text_rows(&kept.description, PieceTone::Text));
                 let schema = serde_json::to_string_pretty(&kept.parameters).unwrap_or_default();
-                read.rows.extend(text_rows(&schema, Tone::Muted));
+                read.rows.extend(text_rows(&schema, PieceTone::Muted));
                 crate::first_line(&kept.description).to_string()
             } else {
-                read.rows.push(row(present::SENT_NOT_KEPT, Tone::Hint));
+                read.rows.push(row(present::SENT_NOT_KEPT, PieceTone::Hint));
                 present::SENT_NOT_KEPT.to_string()
             };
-            read.rows.push(row("", Tone::Text));
+            read.rows.push(row("", PieceTone::Text));
             read.folds.push(RowFold {
                 head,
                 body: head + 1..read.rows.len(),
@@ -83,20 +84,20 @@ pub(super) fn tools_read(store: &SentStore, tools: &[ToolRef]) -> PageRead {
 /// The heading of the tools no MCP server offers.
 const BUILT_IN: &str = "Built in";
 
-pub(super) fn text_rows(text: &str, tone: Tone) -> Vec<Row> {
+pub(super) fn text_rows(text: &str, tone: PieceTone) -> Vec<DetailRow> {
     text.split('\n').map(|line| row(line, tone)).collect()
 }
 
 /// `blocks` each under who added it and its size, whole; `none` when there
 /// are none.
-pub(super) fn blocks_rows(store: &SentStore, blocks: &[BlockRef], none: &str) -> Vec<Row> {
+pub(super) fn blocks_rows(store: &SentStore, blocks: &[BlockRef], none: &str) -> Vec<DetailRow> {
     if blocks.is_empty() {
-        return vec![row(none, Tone::Hint)];
+        return vec![row(none, PieceTone::Hint)];
     }
     let mut rows = Vec::new();
     for block in blocks {
         if !rows.is_empty() {
-            rows.push(row("", Tone::Text));
+            rows.push(row("", PieceTone::Text));
         }
         rows.push(row(
             format!(
@@ -105,11 +106,11 @@ pub(super) fn blocks_rows(store: &SentStore, blocks: &[BlockRef], none: &str) ->
                 present::FACT_SEPARATOR,
                 tokens_in(block.bytes)
             ),
-            Tone::Strong,
+            PieceTone::Strong,
         ));
         match store.text(block.version) {
-            Some(text) => rows.extend(text_rows(text, Tone::Text)),
-            None => rows.push(row(present::SENT_NOT_KEPT, Tone::Hint)),
+            Some(text) => rows.extend(text_rows(text, PieceTone::Text)),
+            None => rows.push(row(present::SENT_NOT_KEPT, PieceTone::Hint)),
         }
     }
     rows
@@ -220,11 +221,11 @@ impl DiffSection {
     /// Its rows as search and copy read them: its title, then the change's
     /// lines (as a step's diff gives them) or the note.
     #[must_use]
-    pub fn rows(&self) -> Vec<Row> {
-        let mut rows = vec![row(self.title.clone(), Tone::Strong)];
+    pub fn rows(&self) -> Vec<DetailRow> {
+        let mut rows = vec![row(self.title.clone(), PieceTone::Strong)];
         match (&self.change, self.note) {
             (Some(change), _) => rows.extend(Content::Diff(change.clone()).lines()),
-            (None, Some(note)) => rows.push(row(note, Tone::Hint)),
+            (None, Some(note)) => rows.push(row(note, PieceTone::Hint)),
             (None, None) => {}
         }
         rows
@@ -237,7 +238,7 @@ impl DiffSection {
 /// heading of its server.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PageRead {
-    pub rows: Vec<Row>,
+    pub rows: Vec<DetailRow>,
     pub diff: Vec<DiffSection>,
     pub folds: Vec<RowFold>,
     pub groups: Vec<RowGroup>,
@@ -263,7 +264,7 @@ pub struct RowGroup {
 }
 
 impl PageRead {
-    pub(super) fn rows(rows: Vec<Row>) -> Self {
+    pub(super) fn rows(rows: Vec<DetailRow>) -> Self {
         Self {
             rows,
             diff: Vec::new(),

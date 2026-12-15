@@ -196,7 +196,7 @@ impl CapabilitySet {
         added: &mut super::request::sent_parts::Added,
     ) {
         for cap in self.caps.iter() {
-            let before = super::request::sent_parts::Mark::of(edit);
+            let before = super::request::sent_parts::RequestMark::of(edit);
             hook_guard::before_request(cap.as_ref(), ctx, edit).await;
             added.note(cap.name(), &before, edit);
         }

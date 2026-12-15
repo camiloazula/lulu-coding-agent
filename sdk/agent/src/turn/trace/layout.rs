@@ -3,7 +3,8 @@
 use std::time::Instant;
 
 use super::{
-    ms, steps, Cell, EdgeKind, Lane, NodeId, NodeKind, NodeStatus, TraceEdge, TraceNode, FAN_MAX,
+    ms, steps, EdgeKind, Lane, NodeCell, NodeId, NodeKind, NodeStatus, TraceEdge, TraceNode,
+    FAN_MAX,
 };
 use crate::present;
 
@@ -59,7 +60,7 @@ impl Layout {
     /// `node` alone on the spine, in a row of its own, joined to the row
     /// before.
     pub(super) fn spine(&mut self, mut node: TraceNode) {
-        node.cell = Cell {
+        node.cell = NodeCell {
             row: self.rows.len(),
             lane: Lane::Spine,
         };
@@ -111,7 +112,7 @@ impl Layout {
                 elapsed_ms: ended - began,
                 status: fold_status(&calls),
                 request: calls[0].request,
-                cell: Cell {
+                cell: NodeCell {
                     row,
                     lane: Lane::Spine,
                 },
@@ -120,7 +121,7 @@ impl Layout {
             };
             for (at, call) in calls.iter_mut().enumerate() {
                 call.inside = Some(fold);
-                call.cell = Cell {
+                call.cell = NodeCell {
                     row,
                     lane: Lane::Fan { at, of },
                 };
@@ -129,7 +130,7 @@ impl Layout {
             vec![fold]
         } else {
             for (at, call) in calls.iter_mut().enumerate() {
-                call.cell = Cell {
+                call.cell = NodeCell {
                     row,
                     lane: if of == 1 {
                         Lane::Spine
@@ -166,7 +167,7 @@ impl Layout {
     /// `node` on the spine in a row of its own, joined to nothing: what
     /// happened before the turn's first message, or after its end.
     pub(super) fn loose(&mut self, mut node: TraceNode) {
-        node.cell = Cell {
+        node.cell = NodeCell {
             row: self.rows.len(),
             lane: Lane::Spine,
         };

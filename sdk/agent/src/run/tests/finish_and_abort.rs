@@ -142,7 +142,7 @@ async fn a_rewrite_after_a_veto_drops_the_cut_off_prefix() {
         vetoed.last().map(Message::text_content),
         Some(sent_back_note(&reply::bounce::note(
             "try again",
-            reply::bounce::Rewrite::Text
+            reply::bounce::BounceForm::Text
         ))),
         "the third request carries the veto of the continued answer"
     );

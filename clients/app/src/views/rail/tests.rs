@@ -257,13 +257,19 @@ fn the_middle_turn_is_current_and_the_met_ones_on_screen() {
 #[test]
 fn a_dot_is_inked_by_its_standing_then_by_where_it_is() {
     let t = Tokens::dark();
-    assert_eq!(ink(Standing::Quiet, true, true).colour(&t), t.text);
-    assert_eq!(ink(Standing::Quiet, false, true).colour(&t), t.muted);
-    assert_eq!(ink(Standing::Quiet, false, false).colour(&t), t.hint);
+    assert_eq!(ink(TurnStanding::Quiet, true, true).colour(&t), t.text);
+    assert_eq!(ink(TurnStanding::Quiet, false, true).colour(&t), t.muted);
+    assert_eq!(ink(TurnStanding::Quiet, false, false).colour(&t), t.hint);
     for current in [true, false] {
-        assert_eq!(ink(Standing::Running, current, true).colour(&t), t.accent);
-        assert_eq!(ink(Standing::Waiting, current, false).colour(&t), t.warn);
-        assert_eq!(ink(Standing::Failed, current, true).colour(&t), t.err);
+        assert_eq!(
+            ink(TurnStanding::Running, current, true).colour(&t),
+            t.accent
+        );
+        assert_eq!(
+            ink(TurnStanding::Waiting, current, false).colour(&t),
+            t.warn
+        );
+        assert_eq!(ink(TurnStanding::Failed, current, true).colour(&t), t.err);
     }
 }
 
@@ -360,13 +366,13 @@ fn a_short_card_holds_to_the_edge_its_box_was_held_at() {
 /// there but its facts.
 #[test]
 fn a_caption_says_a_failed_or_waiting_turn() {
-    assert_eq!(said_of(Standing::Failed), Some("failed"));
-    assert_eq!(said_of(Standing::Waiting), Some("waiting on you"));
-    assert_eq!(said_of(Standing::Running), None);
-    assert_eq!(said_of(Standing::Quiet), None);
+    assert_eq!(said_of(TurnStanding::Failed), Some("failed"));
+    assert_eq!(said_of(TurnStanding::Waiting), Some("waiting on you"));
+    assert_eq!(said_of(TurnStanding::Running), None);
+    assert_eq!(said_of(TurnStanding::Quiet), None);
     let t = Tokens::dark();
-    assert_eq!(ink(Standing::Failed, false, false).colour(&t), t.err);
-    assert_eq!(ink(Standing::Waiting, false, false).colour(&t), t.warn);
+    assert_eq!(ink(TurnStanding::Failed, false, false).colour(&t), t.err);
+    assert_eq!(ink(TurnStanding::Waiting, false, false).colour(&t), t.warn);
 }
 
 /// The footer's facts are the title's after `Turn N`, whole; a title that
@@ -387,12 +393,12 @@ fn the_facts_follow_the_turns_number() {
 #[test]
 fn only_a_grey_dot_takes_text_under_the_pointer() {
     for (standing, current, on_screen, grey) in [
-        (Standing::Quiet, true, true, true),
-        (Standing::Quiet, false, true, true),
-        (Standing::Quiet, false, false, true),
-        (Standing::Running, false, true, false),
-        (Standing::Waiting, true, true, false),
-        (Standing::Failed, false, false, false),
+        (TurnStanding::Quiet, true, true, true),
+        (TurnStanding::Quiet, false, true, true),
+        (TurnStanding::Quiet, false, false, true),
+        (TurnStanding::Running, false, true, false),
+        (TurnStanding::Waiting, true, true, false),
+        (TurnStanding::Failed, false, false, false),
     ] {
         assert_eq!(ink(standing, current, on_screen).is_grey(), grey);
     }

@@ -229,7 +229,7 @@ fn ask_call(turn: &mut Turn, call_id: &str, command: &str, ago_ms: u64) {
 fn a_denied_announced_call_keeps_its_time() {
     let mut turn = turn();
     ask_call(&mut turn, "c1", "make", 250);
-    turn.settle_unfinished("c1", crate::turn::Unfinished::Denied, None);
+    turn.settle_unfinished("c1", crate::turn::UnfinishedStep::Denied, None);
     let Some(Block::ToolCall {
         elapsed_ms: Some(ms),
         status,

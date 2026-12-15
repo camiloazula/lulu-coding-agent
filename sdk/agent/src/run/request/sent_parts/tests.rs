@@ -27,20 +27,20 @@ fn what_grew_while_a_capability_ran_is_its_own() {
     let mut added = Added::default();
     let mut edit = edit_of(&mut messages, &mut suffix, &mut tools);
 
-    let before = Mark::of(&edit);
+    let before = RequestMark::of(&edit);
     edit.append_system_context("# Workspace\n- Today's date: 2026-11-30");
     edit.append_tail_context("Files you read this turn: a.rs");
     added.note("workspace-context", &before, &edit);
 
-    let before = Mark::of(&edit);
+    let before = RequestMark::of(&edit);
     // As the tool-search capability writes its note: by hand.
     edit.system_suffix.push_str("\n\nMore tools can be loaded.");
     added.note("tool-search", &before, &edit);
 
-    let before = Mark::of(&edit);
+    let before = RequestMark::of(&edit);
     added.note("quiet", &before, &edit);
 
-    let before = Mark::of(&edit);
+    let before = RequestMark::of(&edit);
     edit.append_tail_context("# Outputs saved to files");
     added.note("memory", &before, &edit);
 
@@ -80,7 +80,7 @@ fn the_tail_is_found_in_a_message_of_its_own() {
     let (mut suffix, mut tools) = (String::new(), Vec::new());
     let mut added = Added::default();
     let mut edit = edit_of(&mut messages, &mut suffix, &mut tools);
-    let before = Mark::of(&edit);
+    let before = RequestMark::of(&edit);
     edit.append_tail_context("# Current task state");
     added.note("memory", &before, &edit);
     assert_eq!(
@@ -295,18 +295,18 @@ fn a_rewrite_is_given_the_region_it_changed() {
     let mut added = Added::default();
     let edit = edit_of(&mut messages, &mut suffix, &mut tools);
 
-    let before = Mark::of(&edit);
+    let before = RequestMark::of(&edit);
     *edit.system_suffix = format!("# First\n\n{}", edit.system_suffix);
     added.note("first", &before, &edit);
 
-    let before = Mark::of(&edit);
+    let before = RequestMark::of(&edit);
     *edit.messages = vec![Message::system("sys"), ended("mine\n\nrecall")];
     added.note("replacer", &before, &edit);
 
-    let before = Mark::of(&edit);
+    let before = RequestMark::of(&edit);
     *edit.system_suffix = edit.system_suffix.replace("First", "Firsté");
     added.note("accent", &before, &edit);
-    let before = Mark::of(&edit);
+    let before = RequestMark::of(&edit);
     *edit.system_suffix = edit.system_suffix.replace("Firsté", "Firstè");
     added.note("grave", &before, &edit);
 

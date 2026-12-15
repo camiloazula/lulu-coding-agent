@@ -10,7 +10,7 @@
 //! The ring that turns, the git icon of a session's row, the meter's ring and the
 //! send/stop button are here too, since they are drawn from the same rules.
 
-use agent::turn::trace::{NodeKind, Outcome};
+use agent::turn::trace::{NodeKind, TurnOutcome};
 use agent::worktree::Standing;
 use capability_permission::Mode;
 use gpui_kit::assets::IconName;
@@ -594,12 +594,12 @@ impl Kind {
             NodeKind::Nudge(_) => Self::Nudge,
             NodeKind::Setting(_) => Self::Setting,
             NodeKind::Unplaced(_) => Self::Unplaced,
-            NodeKind::End(Outcome::Done) => Self::Done,
-            NodeKind::End(Outcome::Failed) => Self::Failed,
-            NodeKind::End(Outcome::Cancelled) => Self::Stopped,
+            NodeKind::End(TurnOutcome::Done) => Self::Done,
+            NodeKind::End(TurnOutcome::Failed) => Self::Failed,
+            NodeKind::End(TurnOutcome::Cancelled) => Self::Stopped,
             // A turn has its end only once it ended; one that has not reads
             // as one that did not finish.
-            NodeKind::End(Outcome::Incomplete | Outcome::Running) => Self::StoppedEarly,
+            NodeKind::End(TurnOutcome::Incomplete | TurnOutcome::Running) => Self::StoppedEarly,
         }
     }
 

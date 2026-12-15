@@ -5,10 +5,10 @@ use super::support::{
     ask_bash, end_ok, request_end, request_start, start_bash, start_read, stopped, text_delta,
     thinking, Held,
 };
-use crate::turn::trace::{Bar, Lanes, NodeKind, Tone, TraceTurn, Track};
+use crate::turn::trace::{Bar, BarTone, Lanes, NodeKind, TraceTurn, Track};
 use crate::AgentEvent;
 
-fn of(lanes: &Lanes, track: Track) -> Vec<(u64, u64, Tone)> {
+fn of(lanes: &Lanes, track: Track) -> Vec<(u64, u64, BarTone)> {
     lanes
         .bars
         .iter()
@@ -43,10 +43,10 @@ fn a_request_thinks_then_writes() {
     let trace = held.trace(5_000);
     let lanes = trace.turns[0].lanes();
     assert_eq!(lanes.span_ms, 1_000, "the turn's own clock");
-    assert_eq!(of(&lanes, Track::You), [(0, 0, Tone::Mark)]);
+    assert_eq!(of(&lanes, Track::You), [(0, 0, BarTone::Mark)]);
     assert_eq!(
         of(&lanes, Track::Model),
-        [(10, 390, Tone::Thinking), (400, 500, Tone::Writing)]
+        [(10, 390, BarTone::Thinking), (400, 500, BarTone::Writing)]
     );
     assert!(of(&lanes, Track::Tools).is_empty());
     let tracks: Vec<Track> = lanes.bars.iter().map(|bar| bar.track).collect();
@@ -89,13 +89,13 @@ fn a_request_with_no_text_splits_where_its_thought_ended() {
     assert_eq!(
         of(&lanes, Track::Model),
         [
-            (10, 290, Tone::Thinking),
-            (300, 200, Tone::Writing),
-            (710, 190, Tone::Writing),
-            (910, 90, Tone::Writing),
+            (10, 290, BarTone::Thinking),
+            (300, 200, BarTone::Writing),
+            (710, 190, BarTone::Writing),
+            (910, 90, BarTone::Writing),
         ]
     );
-    assert_eq!(of(&lanes, Track::Tools), [(600, 100, Tone::Call)]);
+    assert_eq!(of(&lanes, Track::Tools), [(600, 100, BarTone::Call)]);
 }
 
 /// A request that wrote, thought again and wrote again is split at its
@@ -116,7 +116,7 @@ fn a_request_with_several_texts_splits_at_the_first() {
     let lanes = trace.turns[0].lanes();
     assert_eq!(
         of(&lanes, Track::Model),
-        [(10, 190, Tone::Thinking), (200, 700, Tone::Writing)]
+        [(10, 190, BarTone::Thinking), (200, 700, BarTone::Writing)]
     );
 }
 
@@ -139,9 +139,9 @@ fn a_continued_reply_writes_from_the_start_of_the_next_request() {
     assert_eq!(
         of(&lanes, Track::Model),
         [
-            (10, 90, Tone::Thinking),
-            (100, 400, Tone::Writing),
-            (510, 390, Tone::Writing),
+            (10, 90, BarTone::Thinking),
+            (100, 400, BarTone::Writing),
+            (510, 390, BarTone::Writing),
         ]
     );
 }
@@ -159,7 +159,7 @@ fn a_live_turn_at_its_start_has_its_bars_at_the_start() {
     assert!(!lanes.saved);
     assert_eq!(
         of(&lanes, Track::Model),
-        [(0, 0, Tone::Writing)],
+        [(0, 0, BarTone::Writing)],
         "{lanes:?}"
     );
     for bar in &lanes.bars {
@@ -181,14 +181,14 @@ fn calls_and_waits_are_bars_in_the_tone_of_how_they_ended() {
     // Waiting: the call has no bar yet, the wait has.
     let lanes = held.trace(2_000).turns[0].lanes();
     assert!(of(&lanes, Track::Tools).is_empty(), "{lanes:?}");
-    assert_eq!(of(&lanes, Track::Waiting), [(1_010, 990, Tone::Wait)]);
+    assert_eq!(of(&lanes, Track::Waiting), [(1_010, 990, BarTone::Wait)]);
 
     let at = held.at(4_010);
     held.t
         .answered_at("c1", crate::ApprovalAnswer::AllowOnce, at);
     let lanes = held.trace(4_200).turns[0].lanes();
-    assert_eq!(of(&lanes, Track::Tools), [(4_010, 190, Tone::Running)]);
-    assert_eq!(of(&lanes, Track::Waiting), [(1_010, 3_000, Tone::Wait)]);
+    assert_eq!(of(&lanes, Track::Tools), [(4_010, 190, BarTone::Running)]);
+    assert_eq!(of(&lanes, Track::Waiting), [(1_010, 3_000, BarTone::Wait)]);
     assert_eq!(lanes.span_ms, 4_200, "a running turn's clock is now");
 
     held.on(
@@ -204,7 +204,10 @@ fn calls_and_waits_are_bars_in_the_tone_of_how_they_ended() {
     let lanes = held.trace(5_000).turns[0].lanes();
     assert_eq!(
         of(&lanes, Track::Tools),
-        [(4_010, 490, Tone::Failed), (4_600, 300, Tone::Stopped)]
+        [
+            (4_010, 490, BarTone::Failed),
+            (4_600, 300, BarTone::Stopped)
+        ]
     );
 }
 
@@ -219,10 +222,14 @@ fn a_saved_turn_is_a_mark_and_one_bar() {
     let lanes = trace.turns[0].lanes();
     assert_eq!(lanes.span_ms, 0);
     assert!(lanes.saved);
-    let tracks: Vec<(Track, Tone)> = lanes.bars.iter().map(|bar| (bar.track, bar.tone)).collect();
+    let tracks: Vec<(Track, BarTone)> =
+        lanes.bars.iter().map(|bar| (bar.track, bar.tone)).collect();
     assert_eq!(
         tracks,
-        [(Track::You, Tone::Mark), (Track::Model, Tone::Writing)]
+        [
+            (Track::You, BarTone::Mark),
+            (Track::Model, BarTone::Writing)
+        ]
     );
     assert_eq!(lanes.share(&lanes.bars[0]), (0., 0.));
     assert_eq!(lanes.share(&lanes.bars[1]), (0., 1.));
@@ -239,7 +246,7 @@ fn a_bar_lies_at_its_share_of_the_clock() {
         tokens_in: 0,
         tokens_out: 0,
         unreported: 0,
-        outcome: crate::turn::trace::Outcome::Done,
+        outcome: crate::turn::trace::TurnOutcome::Done,
         saved: false,
         nodes: Vec::new(),
         edges: Vec::new(),
@@ -254,7 +261,7 @@ fn a_bar_lies_at_its_share_of_the_clock() {
         node: crate::turn::trace::NodeId(1),
         began_ms,
         took_ms,
-        tone: Tone::Call,
+        tone: BarTone::Call,
     };
     assert_eq!(lanes.share(&bar(500, 500)), (0.25, 0.5));
     assert_eq!(lanes.share(&bar(1_500, 5_000)), (0.75, 1.));
