@@ -34,30 +34,34 @@ fn config(projects: Vec<ProjectConfig>) -> Config {
 }
 
 fn show(config: &mut Config, cwd: &Path, in_effect: &[PathBuf]) -> String {
-    match run(config, cwd, in_effect, None, Request::Show) {
-        Outcome::Show(words) => words,
+    match run(config, cwd, in_effect, None, ProjectRequest::Show) {
+        ProjectAnswer::Show(words) => words,
         other => panic!("{other:?}"),
     }
 }
 
 #[test]
 fn the_forms_are_parsed_and_anything_else_says_the_usage() {
-    assert_eq!(Request::parse(""), Ok(Request::Show));
-    assert_eq!(Request::parse("  show "), Ok(Request::Show));
+    assert_eq!(ProjectRequest::parse(""), Ok(ProjectRequest::Show));
+    assert_eq!(ProjectRequest::parse("  show "), Ok(ProjectRequest::Show));
     assert_eq!(
-        Request::parse("add /work/my lib"),
-        Ok(Request::Add("/work/my lib".to_string()))
+        ProjectRequest::parse("add /work/my lib"),
+        Ok(ProjectRequest::Add("/work/my lib".to_string()))
     );
     assert_eq!(
-        Request::parse("REMOVE   /work/lib"),
-        Ok(Request::Remove("/work/lib".to_string()))
+        ProjectRequest::parse("REMOVE   /work/lib"),
+        Ok(ProjectRequest::Remove("/work/lib".to_string()))
     );
     assert_eq!(
-        Request::parse("new My project"),
-        Ok(Request::New("My project".to_string()))
+        ProjectRequest::parse("new My project"),
+        Ok(ProjectRequest::New("My project".to_string()))
     );
     for bad in ["add", "remove", "new", "frob x", "show x"] {
-        assert_eq!(Request::parse(bad), Err(present::PROJECT_USAGE), "{bad}");
+        assert_eq!(
+            ProjectRequest::parse(bad),
+            Err(present::PROJECT_USAGE),
+            "{bad}"
+        );
     }
 }
 
@@ -123,11 +127,11 @@ fn add_makes_a_record_of_an_implicit_project_and_adds_to_a_defined_one() {
         &app,
         std::slice::from_ref(&app),
         None,
-        Request::Add(lib.display().to_string()),
+        ProjectRequest::Add(lib.display().to_string()),
     );
     assert_eq!(
         first,
-        Outcome::Saved {
+        ProjectAnswer::Saved {
             words: "Saved project \"app\". Restart lulu to use its folders.".to_string()
         }
     );
@@ -138,7 +142,7 @@ fn add_makes_a_record_of_an_implicit_project_and_adds_to_a_defined_one() {
         &app,
         &[],
         None,
-        Request::Add(docs.display().to_string()),
+        ProjectRequest::Add(docs.display().to_string()),
     );
     assert_eq!(cfg.projects, [entry("app", &[&app, &lib, &docs])]);
 }
@@ -157,9 +161,9 @@ fn add_is_refused_in_the_sdks_words_and_changes_nothing() {
         &app,
         &[],
         None,
-        Request::Add(path.to_string()),
+        ProjectRequest::Add(path.to_string()),
     ) {
-        Outcome::Refused(words) => words,
+        ProjectAnswer::Refused(words) => words,
         other => panic!("{other:?}"),
     };
     assert_eq!(
@@ -203,9 +207,12 @@ fn remove_keeps_the_project_and_its_other_folders() {
         &app,
         &[],
         None,
-        Request::Remove(lib.canonicalize().unwrap().display().to_string()),
+        ProjectRequest::Remove(lib.canonicalize().unwrap().display().to_string()),
     );
-    assert!(matches!(outcome, Outcome::Saved { .. }), "{outcome:?}");
+    assert!(
+        matches!(outcome, ProjectAnswer::Saved { .. }),
+        "{outcome:?}"
+    );
     assert_eq!(cfg.projects, [entry("lulu", &[&app, &docs])]);
 
     run(
@@ -213,7 +220,7 @@ fn remove_keeps_the_project_and_its_other_folders() {
         &app,
         &[],
         None,
-        Request::Remove(docs.display().to_string()),
+        ProjectRequest::Remove(docs.display().to_string()),
     );
     assert_eq!(
         cfg.projects,
@@ -234,9 +241,9 @@ fn remove_refuses_the_primary_a_folder_that_is_no_source_and_a_relative_path() {
         &app,
         &[],
         None,
-        Request::Remove(path.to_string()),
+        ProjectRequest::Remove(path.to_string()),
     ) {
-        Outcome::Refused(words) => words,
+        ProjectAnswer::Refused(words) => words,
         other => panic!("{other:?}"),
     };
     assert_eq!(
@@ -266,9 +273,9 @@ fn remove_refuses_the_primary_a_folder_that_is_no_source_and_a_relative_path() {
         &app,
         &[],
         None,
-        Request::Remove(lib.display().to_string()),
+        ProjectRequest::Remove(lib.display().to_string()),
     );
-    assert!(matches!(outcome, Outcome::Refused(_)), "{outcome:?}");
+    assert!(matches!(outcome, ProjectAnswer::Refused(_)), "{outcome:?}");
     assert!(none.projects.is_empty());
 }
 
@@ -283,11 +290,11 @@ fn new_makes_the_folder_the_primary_of_a_named_project_once() {
         &app,
         &[],
         None,
-        Request::New("  My app ".to_string()),
+        ProjectRequest::New("  My app ".to_string()),
     );
     assert_eq!(
         outcome,
-        Outcome::Saved {
+        ProjectAnswer::Saved {
             words: "Saved project \"My app\". Restart lulu to use its folders.".to_string()
         }
     );
@@ -297,10 +304,16 @@ fn new_makes_the_folder_the_primary_of_a_named_project_once() {
     );
 
     // The folder already has a project: nothing is made.
-    let again = run(&mut cfg, &app, &[], None, Request::New("Other".to_string()));
+    let again = run(
+        &mut cfg,
+        &app,
+        &[],
+        None,
+        ProjectRequest::New("Other".to_string()),
+    );
     assert_eq!(
         again,
-        Outcome::Refused(format!(
+        ProjectAnswer::Refused(format!(
             "The project is not saved: {} is already the primary folder of project \"My app\".",
             app.display()
         ))
@@ -313,11 +326,11 @@ fn new_makes_the_folder_the_primary_of_a_named_project_once() {
         &app,
         &[],
         None,
-        Request::New(" ".to_string()),
+        ProjectRequest::New(" ".to_string()),
     );
     assert_eq!(
         blank,
-        Outcome::Refused("The project is not saved: it has no name.".to_string())
+        ProjectAnswer::Refused("The project is not saved: it has no name.".to_string())
     );
 }
 
@@ -330,7 +343,13 @@ fn in_a_worktree_new_and_add_use_the_owning_primary() {
     let tree = dirs.at("app/.lulu/worktrees/3fa2c1d0");
     let mut cfg = config(Vec::new());
 
-    run(&mut cfg, &tree, &[], None, Request::New("lulu".to_string()));
+    run(
+        &mut cfg,
+        &tree,
+        &[],
+        None,
+        ProjectRequest::New("lulu".to_string()),
+    );
     assert_eq!(cfg.projects, [entry("lulu", &[&app])]);
 
     run(
@@ -338,7 +357,7 @@ fn in_a_worktree_new_and_add_use_the_owning_primary() {
         &tree,
         &[],
         None,
-        Request::Add(lib.display().to_string()),
+        ProjectRequest::Add(lib.display().to_string()),
     );
     assert_eq!(cfg.projects, [entry("lulu", &[&app, &lib])]);
 
@@ -349,7 +368,7 @@ fn in_a_worktree_new_and_add_use_the_owning_primary() {
         &tree,
         &[],
         None,
-        Request::Add(lib.display().to_string()),
+        ProjectRequest::Add(lib.display().to_string()),
     );
     assert_eq!(cfg.projects, [entry("app", &[&app, &lib])]);
 }
@@ -369,7 +388,7 @@ fn add_and_remove_keep_the_guide_scope_of_the_record() {
         &app,
         &[],
         None,
-        Request::Add(lib.display().to_string()),
+        ProjectRequest::Add(lib.display().to_string()),
     );
     assert_eq!(cfg.projects[0].folders, [app.clone(), lib.clone()]);
     assert_eq!(cfg.projects[0].guides, Some(GuideScope::All));
@@ -379,7 +398,7 @@ fn add_and_remove_keep_the_guide_scope_of_the_record() {
         &app,
         &[],
         None,
-        Request::Remove(lib.display().to_string()),
+        ProjectRequest::Remove(lib.display().to_string()),
     );
     assert_eq!(cfg.projects[0].folders, [app]);
     assert_eq!(cfg.projects[0].guides, Some(GuideScope::All));
@@ -400,19 +419,40 @@ fn a_typed_path_is_tidied_to_the_folder_it_names() {
         format!("{}/../lib/.", app.display()),
     ] {
         let mut cfg = config(Vec::new());
-        let outcome = run(&mut cfg, &app, &[], None, Request::Add(typed.clone()));
+        let outcome = run(
+            &mut cfg,
+            &app,
+            &[],
+            None,
+            ProjectRequest::Add(typed.clone()),
+        );
         assert!(
-            matches!(outcome, Outcome::Saved { .. }),
+            matches!(outcome, ProjectAnswer::Saved { .. }),
             "{typed}: {outcome:?}"
         );
         assert_eq!(cfg.projects, [entry("app", &[&app, &lib])], "{typed}");
         // And it is removed by any of the spellings.
-        let gone = run(&mut cfg, &app, &[], None, Request::Remove(typed.clone()));
-        assert!(matches!(gone, Outcome::Saved { .. }), "{typed}: {gone:?}");
+        let gone = run(
+            &mut cfg,
+            &app,
+            &[],
+            None,
+            ProjectRequest::Remove(typed.clone()),
+        );
+        assert!(
+            matches!(gone, ProjectAnswer::Saved { .. }),
+            "{typed}: {gone:?}"
+        );
         assert_eq!(cfg.projects, [entry("app", &[&app])], "{typed}");
     }
     // A relative path is still refused, not placed.
     let mut cfg = config(Vec::new());
-    let outcome = run(&mut cfg, &app, &[], None, Request::Add("lib/".to_string()));
-    assert!(matches!(outcome, Outcome::Refused(_)), "{outcome:?}");
+    let outcome = run(
+        &mut cfg,
+        &app,
+        &[],
+        None,
+        ProjectRequest::Add("lib/".to_string()),
+    );
+    assert!(matches!(outcome, ProjectAnswer::Refused(_)), "{outcome:?}");
 }

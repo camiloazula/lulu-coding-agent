@@ -1,6 +1,6 @@
 //! Lulu's notices: retry, copy, clear, saved turns, compaction, thinking cut-offs, reverts.
 
-use super::{count_of, glyph, tokens, Setting};
+use super::{count_of, glyph, tokens, SessionSetting};
 
 /// The notice `/retry` leaves where the new turn begins (§9.9): the last
 /// question is run again from scratch.
@@ -129,7 +129,7 @@ pub const COMPACTED_STILL_FULL: &str =
 /// choices depend on (the provider, for an effort).
 #[must_use]
 pub fn unknown_setting(
-    setting: Setting,
+    setting: SessionSetting,
     value: &str,
     scope: Option<&str>,
     choices: &[&str],

@@ -25,7 +25,7 @@ use crate::{Agent, AgentBuilder, AgentBundle, Config, Message, ModelRef, RunEnd,
 
 mod card;
 
-pub use card::{Asides, Card, Status};
+pub use card::{AsideStatus, Asides, Card};
 
 /// The side agent's whole system prompt: the one-line definition, with the
 /// agent's instruction list (which is about calling tools) left out. A small

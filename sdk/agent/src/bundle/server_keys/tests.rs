@@ -188,7 +188,7 @@ fn editing_writes_the_store_and_an_empty_edit_forgets_the_entry() {
     assert_eq!(book.state(&row.account), KeyState::Set);
 
     let said = block(book.edit(&row, ""));
-    assert_eq!(said, Said::ok("Forgot Tavily API key.".to_string()));
+    assert_eq!(said, KeyNotice::ok("Forgot Tavily API key.".to_string()));
     assert_eq!(store.get(&row.account).unwrap().map(|_| ()), None);
     assert_eq!(book.state(&row.account), KeyState::Missing);
 }

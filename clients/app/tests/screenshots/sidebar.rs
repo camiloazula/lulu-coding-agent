@@ -203,7 +203,7 @@ const WORKTREE_AHEAD: &str = "ef56ab78";
 /// and the other has two commits of its own. Every state of a row's git icon is
 /// on the board.
 pub(crate) fn board_git(shell: &mut Shell, lulu: &Path, coco: &Path) {
-    let status = |branch: &str, changed: usize, ahead: usize| agent::worktree::Status {
+    let status = |branch: &str, changed: usize, ahead: usize| agent::worktree::WorktreeStatus {
         branch: Some(branch.to_string()),
         changed,
         ahead,

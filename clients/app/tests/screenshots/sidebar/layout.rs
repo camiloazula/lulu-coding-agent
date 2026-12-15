@@ -301,7 +301,7 @@ pub(crate) fn a_worktree_that_comes_into_the_list_is_a_folder_to_read(mut cx: He
     });
     let unread =
         |cx: &mut HeadlessAppContext| cx.update(|cx| rig.shell.read(cx).unread_git_folders());
-    let given = agent::worktree::Status {
+    let given = agent::worktree::WorktreeStatus {
         branch: Some("main".to_string()),
         changed: 0,
         ahead: 0,
@@ -441,7 +441,7 @@ pub(crate) fn the_slot_holds_a_needs_you_icon_else_the_git_icon(mut cx: Headless
     let rig = states(&mut cx, 1440.);
     let handle = rig.handle;
     let (lulu, coco) = (crate::boards::repo_dir(), folder_dir("coco-mcp-inspector"));
-    let state_of = |changed: usize, ahead: usize| agent::worktree::Status {
+    let state_of = |changed: usize, ahead: usize| agent::worktree::WorktreeStatus {
         branch: Some("main".to_string()),
         changed,
         ahead,

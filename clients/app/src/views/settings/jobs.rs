@@ -14,7 +14,7 @@
 use std::sync::Arc;
 
 use agent::credentials::{CredentialError, CredentialStore};
-use agent::provider_ops::{KeyAnswer, KeyJob, KeyWrite, Next, Settled};
+use agent::provider_ops::{KeyAnswer, KeyJob, KeyJobEnd, KeyWrite, Next};
 use agent::{AgentOp, Config, ModelRef, ProviderName};
 use tokio::sync::mpsc::Sender;
 
@@ -130,7 +130,7 @@ pub enum KeyEnd {
 /// A key job run to its end: what the form is told on the way (a rename's form
 /// follows the new name before the last step ends), and how it ended.
 pub struct KeyRun {
-    pub settled: Vec<Settled>,
+    pub settled: Vec<KeyJobEnd>,
     pub end: KeyEnd,
 }
 

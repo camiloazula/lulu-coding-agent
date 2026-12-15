@@ -14,7 +14,7 @@ use std::sync::Arc;
 use crate::credentials::{provider_account, CredentialStore, ExposeSecret, SecretString};
 use config::{Config, ProviderName, Removal};
 
-use super::{copy, Finished, KeyAnswer, KeyJob, Next, Op, Settled, Then};
+use super::{copy, Finished, KeyAnswer, KeyJob, KeyJobEnd, Next, Op, Then};
 use crate::settings::config_writer::{ConfigWriter, FlushError};
 
 /// Said when a keyring that holds one entry for two spellings of a name lost
@@ -167,7 +167,7 @@ pub(super) fn after_copy(
     writer: &ConfigWriter,
 ) -> Finished {
     let refused = |words: String| Finished {
-        settled: Settled::new(old.clone(), false, false),
+        settled: KeyJobEnd::new(old.clone(), false, false),
         next: Next::Refused(words),
     };
     let moved = match answer {
@@ -195,7 +195,7 @@ pub(super) fn after_copy(
         (Err(error), Some(key)) => {
             let done = failed_words(&old, &error);
             Finished {
-                settled: Settled::new(old.clone(), false, false),
+                settled: KeyJobEnd::new(old.clone(), false, false),
                 next: Next::Step(KeyJob {
                     provider: old.clone(),
                     op: Op::Drop {
@@ -211,10 +211,10 @@ pub(super) fn after_copy(
         // The file has the new name: the old entry goes last. The form follows
         // the name now and says `saving…` until that ends.
         (Ok(()), Some(key)) => Finished {
-            settled: Settled {
+            settled: KeyJobEnd {
                 renamed_to: Some(new.clone()),
                 step_left: true,
-                ..Settled::new(old.clone(), false, false)
+                ..KeyJobEnd::new(old.clone(), false, false)
             },
             next: Next::Step(KeyJob {
                 provider: new.clone(),
@@ -227,9 +227,9 @@ pub(super) fn after_copy(
             }),
         },
         (Ok(()), None) => Finished {
-            settled: Settled {
+            settled: KeyJobEnd {
                 renamed_to: Some(new.clone()),
-                ..Settled::new(old.clone(), false, false)
+                ..KeyJobEnd::new(old.clone(), false, false)
             },
             next: Next::Renamed {
                 message: renamed_words(&old, &new),
@@ -253,9 +253,9 @@ pub(super) fn after_cleanup(
         _ => message.push_str(" Its old keyring entry could not be removed."),
     }
     Finished {
-        settled: Settled {
+        settled: KeyJobEnd {
             renamed_to: Some(to.clone()),
-            ..Settled::new(from.clone(), false, false)
+            ..KeyJobEnd::new(from.clone(), false, false)
         },
         next: Next::Renamed { from, to, message },
     }

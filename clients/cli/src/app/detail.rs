@@ -11,7 +11,7 @@
 
 use std::sync::Arc;
 
-use agent::field::{Edit, Field};
+use agent::field::{FieldEdit, TextField};
 use agent::turn::detail::{self as shared, Search};
 use agent::turn::job;
 use ratatui::text::Line;
@@ -321,7 +321,7 @@ impl App {
     /// Edit the search field around its caret (§6.1), then, when the query
     /// changed, go to the first occurrence at or below the top row. A caret
     /// move alone keeps the occurrence the view is on.
-    pub(crate) fn type_detail_search(&mut self, edit: Edit) {
+    pub(crate) fn type_detail_search(&mut self, edit: FieldEdit) {
         self.edit_detail_search(|query| query.apply(edit));
     }
 
@@ -331,7 +331,7 @@ impl App {
         self.edit_detail_search(|query| query.paste(line));
     }
 
-    fn edit_detail_search(&mut self, edit: impl FnOnce(&mut Field)) {
+    fn edit_detail_search(&mut self, edit: impl FnOnce(&mut TextField)) {
         let Some(search) = self.detail.as_mut().and_then(|view| view.search.as_mut()) else {
             return;
         };

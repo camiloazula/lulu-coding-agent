@@ -845,7 +845,7 @@ card, and how they are built:
   (`agent::shell`: finished, saved, skipped, the parts that go with a
   message, the card's tail), the aside (`agent::commands::aside::Asides`), the order of
   `esc` and of `enter` on an empty composer (`agent::ladder`) and the buttons
-  after a problem (`agent::present::Problem::ways`) are the SDK's, and the
+  after a problem (`agent::present::TurnProblem::ways`) are the SDK's, and the
   terminal calls the same code with its goldens unchanged. The window adds
   the buttons, the keys and who has the keyboard (`views/transcript/cards*`).
 - **A revert's question has two choices.** The pane's revert (and any revert

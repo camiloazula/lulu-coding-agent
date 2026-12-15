@@ -12,15 +12,18 @@ fn prompt(tool: &str, args: Value, workspace: &Path) -> Prompt {
 
 #[test]
 fn each_choice_has_its_answer_and_the_safe_one_denies() {
-    assert_eq!(Choice::AllowOnce.answer(), ApprovalAnswer::AllowOnce);
     assert_eq!(
-        Choice::AllowForSession.answer(),
+        ApprovalChoice::AllowOnce.answer(),
+        ApprovalAnswer::AllowOnce
+    );
+    assert_eq!(
+        ApprovalChoice::AllowForSession.answer(),
         ApprovalAnswer::AllowForSession
     );
-    assert_eq!(Choice::Deny.answer(), ApprovalAnswer::Deny);
+    assert_eq!(ApprovalChoice::Deny.answer(), ApprovalAnswer::Deny);
     assert_eq!(
-        Choice::SAFE,
-        Choice::Deny,
+        ApprovalChoice::SAFE,
+        ApprovalChoice::Deny,
         "a question dismissed is never answered yes"
     );
 }
@@ -29,27 +32,42 @@ fn each_choice_has_its_answer_and_the_safe_one_denies() {
 #[test]
 fn the_session_choice_follows_the_rule() {
     let mut with_rule = prompt("bash", json!({"command": "ls"}), Path::new("/w"));
-    assert_eq!(with_rule.choices(), [Choice::AllowOnce, Choice::Deny]);
+    assert_eq!(
+        with_rule.choices(),
+        [ApprovalChoice::AllowOnce, ApprovalChoice::Deny]
+    );
     assert_eq!(with_rule.allow_for_session(), None);
     with_rule.session_rule = Some("ls".to_string());
     assert_eq!(
         with_rule.choices(),
-        [Choice::AllowOnce, Choice::AllowForSession, Choice::Deny]
+        [
+            ApprovalChoice::AllowOnce,
+            ApprovalChoice::AllowForSession,
+            ApprovalChoice::Deny
+        ]
     );
     assert_eq!(
         with_rule.allow_for_session().as_deref(),
         Some("Allow ls for this session")
     );
-    assert_eq!(with_rule.focused(), Choice::AllowOnce);
+    assert_eq!(with_rule.focused(), ApprovalChoice::AllowOnce);
     with_rule.move_focus(true);
-    assert_eq!(with_rule.focused(), Choice::AllowForSession);
+    assert_eq!(with_rule.focused(), ApprovalChoice::AllowForSession);
     with_rule.move_focus(true);
     with_rule.move_focus(true);
-    assert_eq!(with_rule.focused(), Choice::Deny, "stops at the end");
+    assert_eq!(
+        with_rule.focused(),
+        ApprovalChoice::Deny,
+        "stops at the end"
+    );
     for _ in 0..4 {
         with_rule.move_focus(false);
     }
-    assert_eq!(with_rule.focused(), Choice::AllowOnce, "and at the start");
+    assert_eq!(
+        with_rule.focused(),
+        ApprovalChoice::AllowOnce,
+        "and at the start"
+    );
 }
 
 #[test]
@@ -196,7 +214,7 @@ fn a_deny_settles_the_step_and_stops_the_turn_and_an_allow_does_neither() {
         || prompt("bash", json!({"command": "ls"}), Path::new("/w")).with_call_id("c1".to_string());
 
     let mut allowed = call(Transcript::new());
-    let ops = ask().answer(Choice::AllowOnce, &mut allowed);
+    let ops = ask().answer(ApprovalChoice::AllowOnce, &mut allowed);
     assert!(matches!(
         ops.as_slice(),
         [AgentOp::ApprovalResponse {
@@ -207,7 +225,7 @@ fn a_deny_settles_the_step_and_stops_the_turn_and_an_allow_does_neither() {
     assert!(!allowed.is_settled("c1"), "the call still runs");
 
     let mut denied = call(Transcript::new());
-    let ops = ask().answer(Choice::SAFE, &mut denied);
+    let ops = ask().answer(ApprovalChoice::SAFE, &mut denied);
     assert!(matches!(
         ops.as_slice(),
         [
@@ -273,7 +291,7 @@ fn the_findings_are_rows_under_the_command() {
     );
     assert_eq!(
         risky.choices(),
-        [Choice::AllowOnce, Choice::Deny],
+        [ApprovalChoice::AllowOnce, ApprovalChoice::Deny],
         "the gate named no session rule"
     );
     let safe = prompt("bash", json!({"command": "ls"}), Path::new("/w"));

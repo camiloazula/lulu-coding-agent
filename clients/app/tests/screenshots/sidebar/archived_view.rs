@@ -19,7 +19,7 @@ fn archive_through_the_sdk(
         })
         .unwrap();
     assert!(
-        matches!(said, agent::sessions::Outcome::Archived(_)),
+        matches!(said, agent::sessions::SessionChange::Archived(_)),
         "{said:?}"
     );
     cx.update(|cx| rig.shell.update(cx, Shell::refresh_groups));

@@ -8,8 +8,8 @@
 //! again changes nothing, and what to do instead.
 //!
 //! Two things can end a question without an allow, and they read differently:
-//! a person said no ([`Refusal::PersonSaidNo`]), and nobody could be asked
-//! ([`Refusal::NobodyToAsk`]: a one-shot run, a channel that closed, a request
+//! a person said no ([`ApprovalRefusal::PersonSaidNo`]), and nobody could be asked
+//! ([`ApprovalRefusal::NobodyToAsk`]: a one-shot run, a channel that closed, a request
 //! dropped before an answer). Saying "the user denied" of the second would be
 //! false, and it would tell the model nothing to act on.
 //!
@@ -66,7 +66,7 @@ const FRONTEND_NOBODY_TO_ASK: &str = "nobody was there to answer";
 
 /// How an approval question ended without an allow.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Refusal {
+pub(crate) enum ApprovalRefusal {
     /// A person answered no.
     PersonSaidNo,
     /// Nobody could be asked: the frontend has no one to ask
@@ -102,20 +102,22 @@ fn is_inline_code(tool_name: &str, findings: &[RiskFinding]) -> bool {
 /// change, or the Auto classifier said ask) and the tool it was a call of.
 pub(crate) fn reason(
     reader: Reader,
-    refusal: Refusal,
+    refusal: ApprovalRefusal,
     tool_name: &str,
     findings: &[RiskFinding],
 ) -> String {
     match (reader, refusal) {
-        (Reader::Frontend, Refusal::PersonSaidNo) => FRONTEND_PERSON_SAID_NO.to_string(),
-        (Reader::Frontend, Refusal::NobodyToAsk) => FRONTEND_NOBODY_TO_ASK.to_string(),
-        (Reader::Model, Refusal::PersonSaidNo) => {
+        (Reader::Frontend, ApprovalRefusal::PersonSaidNo) => FRONTEND_PERSON_SAID_NO.to_string(),
+        (Reader::Frontend, ApprovalRefusal::NobodyToAsk) => FRONTEND_NOBODY_TO_ASK.to_string(),
+        (Reader::Model, ApprovalRefusal::PersonSaidNo) => {
             "the user said no to this call. It did not run. Do not send it again; \
              do what the user says next."
                 .to_string()
         }
-        (Reader::Model, Refusal::NobodyToAsk) if findings.is_empty() => NOBODY_TO_ASK.to_string(),
-        (Reader::Model, Refusal::NobodyToAsk) => format!(
+        (Reader::Model, ApprovalRefusal::NobodyToAsk) if findings.is_empty() => {
+            NOBODY_TO_ASK.to_string()
+        }
+        (Reader::Model, ApprovalRefusal::NobodyToAsk) => format!(
             "{} Why it needs approval: {}.",
             if is_inline_code(tool_name, findings) {
                 NOBODY_TO_ASK_INLINE_CODE

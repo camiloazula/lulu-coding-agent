@@ -1,6 +1,6 @@
 use super::*;
 
-fn state(field: &Field) -> (&str, usize) {
+fn state(field: &TextField) -> (&str, usize) {
     (field.text(), field.caret())
 }
 
@@ -8,34 +8,34 @@ fn state(field: &Field) -> (&str, usize) {
 /// around it, in chars, and nothing happens past either end.
 #[test]
 fn edits_work_around_the_caret_in_chars_and_stop_at_the_ends() {
-    let mut field = Field::new("cé");
+    let mut field = TextField::new("cé");
     assert_eq!(state(&field), ("cé", 2));
     assert!(field.at_end() && !field.at_start());
 
-    field.apply(Edit::Left);
-    field.apply(Edit::Insert('x'));
+    field.apply(FieldEdit::Left);
+    field.apply(FieldEdit::Insert('x'));
     assert_eq!(state(&field), ("cxé", 2));
-    field.apply(Edit::Delete);
+    field.apply(FieldEdit::Delete);
     assert_eq!(state(&field), ("cx", 2));
-    field.apply(Edit::Delete);
+    field.apply(FieldEdit::Delete);
     assert_eq!(state(&field), ("cx", 2), "nothing after the end");
-    field.apply(Edit::Right);
+    field.apply(FieldEdit::Right);
     assert_eq!(field.caret(), 2, "no further than the end");
-    field.apply(Edit::Backspace);
+    field.apply(FieldEdit::Backspace);
     assert_eq!(state(&field), ("c", 1));
-    field.apply(Edit::Start);
+    field.apply(FieldEdit::Start);
     assert!(field.at_start());
-    field.apply(Edit::Backspace);
+    field.apply(FieldEdit::Backspace);
     assert_eq!(state(&field), ("c", 0), "nothing before the start");
-    field.apply(Edit::Left);
+    field.apply(FieldEdit::Left);
     assert_eq!(field.caret(), 0, "no further than the start");
-    field.apply(Edit::Insert('a'));
-    field.apply(Edit::End);
-    field.apply(Edit::Insert('t'));
+    field.apply(FieldEdit::Insert('a'));
+    field.apply(FieldEdit::End);
+    field.apply(FieldEdit::Insert('t'));
     assert_eq!(state(&field), ("act", 3));
 
     field.clear();
-    assert_eq!(field, Field::default());
+    assert_eq!(field, TextField::default());
     assert!(field.is_empty(), "a field reads as its text");
     assert_eq!(field, "");
 }
@@ -43,13 +43,13 @@ fn edits_work_around_the_caret_in_chars_and_stop_at_the_ends() {
 /// A paste lands at the caret, its control characters dropped.
 #[test]
 fn a_paste_lands_at_the_caret_without_control_characters() {
-    let mut field = Field::new("sk-DEF");
-    field.apply(Edit::Left);
-    field.apply(Edit::Left);
-    field.apply(Edit::Left);
+    let mut field = TextField::new("sk-DEF");
+    field.apply(FieldEdit::Left);
+    field.apply(FieldEdit::Left);
+    field.apply(FieldEdit::Left);
     field.paste("abc123\tX\n");
     assert_eq!(state(&field), ("sk-abc123XDEF", 10));
-    let mut field = Field::default();
+    let mut field = TextField::default();
     field.paste("café\r\n");
     assert_eq!(state(&field), ("café", 4));
     assert_eq!(field.into_text(), "café");
@@ -76,8 +76,8 @@ fn the_window_follows_the_caret() {
     assert_eq!(window("日本語", 0, 4), ("日…".into(), 0));
     assert_eq!(window("", 0, 6), (String::new(), 0));
     // The field's own.
-    let mut field = Field::new(text);
+    let mut field = TextField::new(text);
     assert_eq!(field.window(6), ("…fghij".into(), 6));
-    field.apply(Edit::Start);
+    field.apply(FieldEdit::Start);
     assert_eq!(field.window(6), ("abcde…".into(), 0));
 }

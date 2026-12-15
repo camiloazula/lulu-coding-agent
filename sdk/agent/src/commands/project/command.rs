@@ -4,7 +4,7 @@
 //!
 //! The project is the one of the folder the session runs in, by its primary:
 //! in a worktree, the primary the worktree is of. Nothing is written here:
-//! [`run`] changes the config it is handed and says so ([`Outcome::Saved`]),
+//! [`run`] changes the config it is handed and says so ([`ProjectAnswer::Saved`]),
 //! and the client saves it to the user's config alone, never to a repository's
 //! `.lulu/config.yaml`. The folders a session works in were fixed when it
 //! started, so what is saved reaches the next start, and the words say so.
@@ -19,7 +19,7 @@ use crate::sessions::worktree::same_folder;
 
 /// What `/project` was asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Request {
+pub enum ProjectRequest {
     /// `/project`: show the project.
     Show,
     /// `/project add <path>`: a source folder for the project.
@@ -30,7 +30,7 @@ pub enum Request {
     New(String),
 }
 
-impl Request {
+impl ProjectRequest {
     /// The request a line after `/project` makes; the words of its usage
     /// when it makes none. The rest of the line is the path or the name, as
     /// typed (it may hold spaces).
@@ -87,7 +87,7 @@ fn tidy(typed: &str) -> PathBuf {
 
 /// What a request came to.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Outcome {
+pub enum ProjectAnswer {
     /// The project, to be shown; nothing changed.
     Show(String),
     /// The config holds the change: the client saves it, then says `words`.
@@ -99,21 +99,21 @@ pub enum Outcome {
 /// Do `request` for the session that runs in `cwd` against `config` (the
 /// user's own, which holds the projects), `in_effect` being the folders the
 /// session started with, `home` shortening the paths shown. The config is
-/// changed only when the outcome is [`Outcome::Saved`].
+/// changed only when the outcome is [`ProjectAnswer::Saved`].
 pub fn run(
     config: &mut Config,
     cwd: &Path,
     in_effect: &[PathBuf],
     home: Option<&Path>,
-    request: Request,
-) -> Outcome {
+    request: ProjectRequest,
+) -> ProjectAnswer {
     let primary = owning_primary(cwd);
     let project = Project::find(config, &primary);
     let mut folders = project.folders.clone();
     let record = match request {
-        Request::Show => {
+        ProjectRequest::Show => {
             let saved = project.sources(cwd);
-            return Outcome::Show(present::project_report(
+            return ProjectAnswer::Show(present::project_report(
                 &project.name,
                 project.defined,
                 &project.folders,
@@ -122,7 +122,7 @@ pub fn run(
                 home,
             ));
         }
-        Request::Add(path) => {
+        ProjectRequest::Add(path) => {
             folders.push(tidy(&path));
             // `guides` unset: `set` keeps the entry's own scope.
             ProjectConfig {
@@ -131,7 +131,7 @@ pub fn run(
                 guides: None,
             }
         }
-        Request::Remove(path) => {
+        ProjectRequest::Remove(path) => {
             let folder = tidy(&path);
             if !folder.is_absolute() {
                 return refused(ProjectError::RelativeFolder(folder));
@@ -153,7 +153,7 @@ pub fn run(
                 guides: None,
             }
         }
-        Request::New(name) => {
+        ProjectRequest::New(name) => {
             if project.defined {
                 return refused(ProjectError::PrimaryTaken {
                     folder: primary,
@@ -175,7 +175,7 @@ pub fn run(
     match set(&mut changed, record) {
         Ok(()) => {
             *config = changed;
-            Outcome::Saved {
+            ProjectAnswer::Saved {
                 words: present::project_saved_restart(&name),
             }
         }
@@ -183,8 +183,8 @@ pub fn run(
     }
 }
 
-fn refused(error: ProjectError) -> Outcome {
-    Outcome::Refused(error.to_string())
+fn refused(error: ProjectError) -> ProjectAnswer {
+    ProjectAnswer::Refused(error.to_string())
 }
 
 #[cfg(test)]

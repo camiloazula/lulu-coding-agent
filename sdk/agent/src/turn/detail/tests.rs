@@ -4,7 +4,7 @@
 use serde_json::{json, Value};
 
 use super::*;
-use crate::input::field::Edit;
+use crate::input::field::FieldEdit;
 use crate::turn::job::JobLink;
 use crate::turn::steps::LOCAL_RUN;
 
@@ -520,10 +520,10 @@ fn occurrences_ignore_case_and_come_in_reading_order() {
 fn the_search_field_edits_and_steps() {
     let mut search = Search::default();
     for ch in "ab".chars() {
-        search.query.apply(Edit::Insert(ch));
+        search.query.apply(FieldEdit::Insert(ch));
     }
     assert_eq!(search.query, "ab");
-    search.query.apply(Edit::Backspace);
+    search.query.apply(FieldEdit::Backspace);
     assert_eq!(search.query, "a");
     assert_eq!(search.place(3), "1 of 3");
 
@@ -541,7 +541,7 @@ fn the_search_field_edits_and_steps() {
     assert_eq!(search, Search::default());
     assert_eq!(search.place(5), "", "an empty query says nothing");
 
-    search.query.apply(Edit::Insert('z'));
+    search.query.apply(FieldEdit::Insert('z'));
     assert_eq!(search.place(0), "no matches");
 }
 

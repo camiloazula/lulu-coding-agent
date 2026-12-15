@@ -22,7 +22,7 @@ use std::collections::HashMap;
 use agent::capabilities_core::sandbox as sandbox_keys;
 use agent::capabilities_core::Registry;
 use agent::capability_rows::{
-    build_rows, capability_page_fields, setting_fields, web_search_members, Row as Node,
+    build_rows, capability_page_fields, setting_fields, web_search_members, CapabilityRow as Node,
     SettingField, SettingFieldKind, SLOT_DESCRIPTION,
 };
 use agent::choices::{

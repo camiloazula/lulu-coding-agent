@@ -394,7 +394,7 @@ fn a_saved_session_is_replayed_as_settled_turns() {
 
 /// A saved run, as the text it is sent in with the next message.
 fn saved_run(command: &str, output: &str) -> agent::model::Part {
-    let run = agent::shell::Run {
+    let run = agent::shell::ShellRun {
         block: agent::shell::local_tool_block(
             agent::turn::LOCAL_RUN,
             serde_json::json!({ "value": command }),

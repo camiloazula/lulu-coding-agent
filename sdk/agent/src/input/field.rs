@@ -2,7 +2,7 @@
 //! a sheet's field being edited and the detail view's search hold, edited the
 //! same way everywhere. The caret counts chars, so a multi-byte character is
 //! one step and one deletion; a frontend decides which key is which
-//! [`Edit`], and how the field looks.
+//! [`FieldEdit`], and how the field looks.
 
 use std::ops::Deref;
 
@@ -10,7 +10,7 @@ use crate::present::text::{display_width, truncate_start_to_width, truncate_to_w
 
 /// One edit of a field: what the typing keys do (§6.1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Edit {
+pub enum FieldEdit {
     /// A character typed at the caret.
     Insert(char),
     /// `backspace`: the character before the caret.
@@ -29,12 +29,12 @@ pub enum Edit {
 
 /// The text and the caret, in chars from the text's start.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Field {
+pub struct TextField {
     text: String,
     caret: usize,
 }
 
-impl Field {
+impl TextField {
     /// A field holding `text`, its caret after it.
     #[must_use]
     pub fn new(text: impl Into<String>) -> Self {
@@ -75,30 +75,30 @@ impl Field {
     }
 
     /// Apply `edit`. Nothing happens past either end.
-    pub fn apply(&mut self, edit: Edit) {
+    pub fn apply(&mut self, edit: FieldEdit) {
         match edit {
-            Edit::Insert(ch) => {
+            FieldEdit::Insert(ch) => {
                 let byte = self.byte_at(self.caret);
                 self.text.insert(byte, ch);
                 self.caret += 1;
             }
-            Edit::Backspace => {
+            FieldEdit::Backspace => {
                 if self.caret > 0 {
                     let byte = self.byte_at(self.caret - 1);
                     self.text.remove(byte);
                     self.caret -= 1;
                 }
             }
-            Edit::Delete => {
+            FieldEdit::Delete => {
                 if !self.at_end() {
                     let byte = self.byte_at(self.caret);
                     self.text.remove(byte);
                 }
             }
-            Edit::Left => self.caret = self.caret.saturating_sub(1),
-            Edit::Right => self.caret = (self.caret + 1).min(self.text.chars().count()),
-            Edit::Start => self.caret = 0,
-            Edit::End => self.caret = self.text.chars().count(),
+            FieldEdit::Left => self.caret = self.caret.saturating_sub(1),
+            FieldEdit::Right => self.caret = (self.caret + 1).min(self.text.chars().count()),
+            FieldEdit::Start => self.caret = 0,
+            FieldEdit::End => self.caret = self.text.chars().count(),
         }
     }
 
@@ -134,7 +134,7 @@ impl Field {
     }
 }
 
-impl Deref for Field {
+impl Deref for TextField {
     type Target = str;
 
     fn deref(&self) -> &str {
@@ -142,13 +142,13 @@ impl Deref for Field {
     }
 }
 
-impl PartialEq<str> for Field {
+impl PartialEq<str> for TextField {
     fn eq(&self, other: &str) -> bool {
         self.text == other
     }
 }
 
-impl PartialEq<&str> for Field {
+impl PartialEq<&str> for TextField {
     fn eq(&self, other: &&str) -> bool {
         self.text == *other
     }

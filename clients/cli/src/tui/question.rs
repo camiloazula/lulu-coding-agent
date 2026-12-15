@@ -24,7 +24,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Paragraph};
 
 use crate::app::question::{
-    action_of, ApprovalPrompt, Choice, Confirmation, Preview, COMMAND_ROWS,
+    action_of, ApprovalChoice, ApprovalPrompt, Confirmation, Preview, COMMAND_ROWS,
 };
 use crate::app::App;
 use crate::glyph::Glyph;
@@ -298,7 +298,7 @@ fn preview_lines(prompt: &ApprovalPrompt, width: usize) -> Vec<Line<'static>> {
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn choice_line(
     prompt: &ApprovalPrompt,
-    choice: Choice,
+    choice: ApprovalChoice,
     focused: bool,
     letter: &str,
     width: usize,
@@ -317,8 +317,8 @@ fn choice_line(
         Span::raw("   ")
     }];
     match choice {
-        Choice::AllowOnce => left.push(Span::styled(present::ALLOW_ONCE, label_style)),
-        Choice::AllowForSession => {
+        ApprovalChoice::AllowOnce => left.push(Span::styled(present::ALLOW_ONCE, label_style)),
+        ApprovalChoice::AllowForSession => {
             let rule = prompt.session_rule.clone().unwrap_or_default();
             let [before, after] = present::ALLOW_FOR_SESSION;
             left.extend([
@@ -327,7 +327,7 @@ fn choice_line(
                 Span::styled(after, label_style),
             ]);
         }
-        Choice::Deny => left.push(Span::styled(present::DENY_AND_SAY_WHY, label_style)),
+        ApprovalChoice::Deny => left.push(Span::styled(present::DENY_AND_SAY_WHY, label_style)),
     }
     let right = vec![
         Span::styled(

@@ -10,10 +10,10 @@ use std::time::Duration;
 use agent::present::{provider_summaries, Frontend, ProviderKey};
 use agent::provider_form::{
     self, engine_field, engine_options, engine_words, protocol_detail, protocol_words,
-    variable_field, Form, Outcome, NAME_DETAIL_NEW, STRICT_DETAIL,
+    variable_field, Form, FormEnd, NAME_DETAIL_NEW, STRICT_DETAIL,
 };
-use agent::provider_ops::connection_test::{Standing, Test, ASKING, TESTING};
-use agent::provider_ops::{delete_consequence, not_yours_words, Effect, Settled};
+use agent::provider_ops::connection_test::{ConnectionTestStanding, Test, ASKING, TESTING};
+use agent::provider_ops::{delete_consequence, not_yours_words, Effect, KeyJobEnd};
 use agent::{BackendProtocol, ProviderName};
 use gpui_kit::component::h_flex;
 use gpui_kit::component::v_flex;
@@ -125,14 +125,14 @@ impl SettingsSheet {
     }
 
     /// The key write this page started ended as `settled` says.
-    pub(super) fn key_settled(&mut self, settled: &Settled, cx: &mut Context<Self>) {
+    pub(super) fn key_settled(&mut self, settled: &KeyJobEnd, cx: &mut Context<Self>) {
         let Some(form) = self.providers.form.as_mut() else {
             return;
         };
         match form.settle(settled) {
-            Outcome::Stay => {}
-            Outcome::Created(name) => self.select_provider(name, cx),
-            Outcome::Deleted => {
+            FormEnd::Stay => {}
+            FormEnd::Created(name) => self.select_provider(name, cx),
+            FormEnd::Deleted => {
                 self.providers.form = None;
                 self.providers.asking_delete = false;
                 self.enter_providers(cx);
@@ -217,7 +217,7 @@ impl SettingsSheet {
         };
         let (effect, outcome) =
             saver.with_docs(|cfg, global, writer| form.create(cfg, global, writer));
-        if let Outcome::Created(name) = outcome {
+        if let FormEnd::Created(name) = outcome {
             self.select_provider(name, cx);
         }
         self.effect(effect, cx);
@@ -260,7 +260,7 @@ impl SettingsSheet {
         };
         let (effect, outcome) =
             saver.with_docs(|cfg, global, writer| form.delete(cfg, global, writer, Frontend::App));
-        if outcome == Outcome::Deleted {
+        if outcome == FormEnd::Deleted {
             self.providers.form = None;
             self.enter_providers(cx);
         }
@@ -551,16 +551,16 @@ impl SettingsSheet {
             });
 
         let test_words = match &test {
-            Standing::Idle => None,
-            Standing::Asking => Some((Tone::Hint, format!("{TESTING} {ASKING}"))),
+            ConnectionTestStanding::Idle => None,
+            ConnectionTestStanding::Asking => Some((Tone::Hint, format!("{TESTING} {ASKING}"))),
             // A failure is a pill under the button, with its details when
             // asked; what beside the button stays the server's good news.
-            Standing::Answered(outcome) if outcome.problem.is_some() => None,
-            Standing::Answered(outcome) => Some((Tone::Hint, outcome.words.clone())),
+            ConnectionTestStanding::Answered(outcome) if outcome.problem.is_some() => None,
+            ConnectionTestStanding::Answered(outcome) => Some((Tone::Hint, outcome.words.clone())),
         };
         let test_problem = match &test {
-            Standing::Answered(outcome) => outcome.problem.clone(),
-            Standing::Idle | Standing::Asking => None,
+            ConnectionTestStanding::Answered(outcome) => outcome.problem.clone(),
+            ConnectionTestStanding::Idle | ConnectionTestStanding::Asking => None,
         };
         let key_tone = if key.failing { Tone::Err } else { Tone::Hint };
 

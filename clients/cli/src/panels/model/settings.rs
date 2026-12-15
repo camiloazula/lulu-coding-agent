@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use agent::config::{Config, ModelRef, ModelSettings, AGENT_DEFAULT_TEMPERATURE};
-use agent::model_ops::settings::Field;
+use agent::model_ops::settings::SamplingField;
 
 use super::super::sheet::Row;
 use super::super::PanelAction;
@@ -21,10 +21,10 @@ pub(super) fn rows(model: &ModelRef, cfg: &Config) -> Vec<Row> {
     // Temperature is the one field lulu defaults: unset, it still sends
     // `AGENT_DEFAULT_TEMPERATURE`.
     let temperature = AGENT_DEFAULT_TEMPERATURE.to_string();
-    Field::ALL
+    SamplingField::ALL
         .into_iter()
         .map(|field| {
-            let unset = if field == Field::Temperature {
+            let unset = if field == SamplingField::Temperature {
                 Unset::Default(Some(&temperature))
             } else {
                 Unset::NotSet
@@ -69,20 +69,22 @@ pub(super) fn save_over(
     global_cfg: &mut Arc<Config>,
     writer: &ConfigWriter,
 ) -> PanelAction {
-    use agent::model_ops::settings::Saved;
+    use agent::model_ops::settings::SavedSampling;
     let saved =
         agent::model_ops::settings::save(model, row, text, project, cfg, global_cfg, writer);
-    let Some(field) = Field::of(row) else {
+    let Some(field) = SamplingField::of(row) else {
         return PanelAction::None;
     };
     match saved {
-        Saved::Nothing => PanelAction::None,
-        Saved::Refused(why) => PanelAction::Message(agent::present::setting_refused(field, why)),
-        Saved::Written if field.is_limit() => PanelAction::ReloadConfigWithMessage(
+        SavedSampling::Nothing => PanelAction::None,
+        SavedSampling::Refused(why) => {
+            PanelAction::Message(agent::present::setting_refused(field, why))
+        }
+        SavedSampling::Written if field.is_limit() => PanelAction::ReloadConfigWithMessage(
             agent::present::limit_saved(field, &model.to_string(), text),
         ),
-        Saved::Written => PanelAction::ReloadConfig,
-        Saved::Overridden(project) => PanelAction::ReloadConfigWithMessage(
+        SavedSampling::Written => PanelAction::ReloadConfig,
+        SavedSampling::Overridden(project) => PanelAction::ReloadConfigWithMessage(
             agent::present::setting_overridden(field, &model.to_string(), &project),
         ),
     }

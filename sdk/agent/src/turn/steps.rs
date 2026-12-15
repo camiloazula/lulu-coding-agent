@@ -70,11 +70,11 @@ impl Verb {
 /// tool `name` (by its identity, when it has one). Every frontend names a
 /// step through it, so a `!cmd` reads the same in each.
 #[must_use]
-pub fn present_step(name: &str) -> present::Step {
+pub fn present_step(name: &str) -> present::StepSource {
     if name == LOCAL_RUN {
-        present::Step::Shell
+        present::StepSource::Shell
     } else {
-        present::Step::Call(ToolIdentity::parse(name))
+        present::StepSource::Call(ToolIdentity::parse(name))
     }
 }
 

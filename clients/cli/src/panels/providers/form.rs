@@ -18,7 +18,7 @@ use agent::provider_form::{
     KeyField, KeyValue, AUTO, BASE_URL_DETAIL, CREATE_DETAIL, NAME_DETAIL, NAME_DETAIL_NEW,
     PROTOCOL_DETAIL, STRICT_DETAIL, TEST_DETAIL,
 };
-use agent::provider_ops::{self, Effect, Settled};
+use agent::provider_ops::{self, Effect, KeyJobEnd};
 
 use crate::format::Unset;
 use crate::panels::sheet::{Row, Scope, Sheet, SheetEvent};
@@ -55,12 +55,12 @@ pub(crate) enum Outcome {
     Deleted,
 }
 
-impl From<provider_form::Outcome> for Outcome {
-    fn from(outcome: provider_form::Outcome) -> Self {
+impl From<provider_form::FormEnd> for Outcome {
+    fn from(outcome: provider_form::FormEnd) -> Self {
         match outcome {
-            provider_form::Outcome::Stay => Self::Stay,
-            provider_form::Outcome::Created(provider) => Self::Created(provider),
-            provider_form::Outcome::Deleted => Self::Deleted,
+            provider_form::FormEnd::Stay => Self::Stay,
+            provider_form::FormEnd::Created(provider) => Self::Created(provider),
+            provider_form::FormEnd::Deleted => Self::Deleted,
         }
     }
 }
@@ -185,7 +185,7 @@ impl ProviderForm {
     /// stops saying `saving…`, and a creation that went through is the form's
     /// outcome. A write that was another form's (this one was left, and
     /// another opened) is none of its business.
-    pub(crate) fn settle(&mut self, settled: &Settled) -> Outcome {
+    pub(crate) fn settle(&mut self, settled: &KeyJobEnd) -> Outcome {
         self.model.settle(settled).into()
     }
 

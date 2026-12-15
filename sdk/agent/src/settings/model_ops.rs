@@ -19,7 +19,7 @@ use capabilities_core::RecoverPoisonedLock;
 use config::{BackendProtocol, Config, ProviderName};
 
 use crate::present::{Frontend, Unset, FACT_SEPARATOR};
-use crate::settings::provider_ops::{strict_tools, Problem};
+use crate::settings::provider_ops::{strict_tools, ProviderProblem};
 
 pub mod sampling;
 // `sampling` at the path the clients name.
@@ -38,7 +38,7 @@ pub enum ModelListState {
     Loaded(Vec<String>),
     /// The fetch failed, or was never started: what is wrong, in a short line
     /// and the raw words behind it.
-    Error(Problem),
+    Error(ProviderProblem),
 }
 
 impl ModelListState {
@@ -46,7 +46,7 @@ impl ModelListState {
     /// was never started ([`provider_problem`]). `None` while it loads, and
     /// for a provider that answered, with models or none.
     #[must_use]
-    pub fn problem(&self) -> Option<&Problem> {
+    pub fn problem(&self) -> Option<&ProviderProblem> {
         match self {
             Self::Error(why) => Some(why),
             Self::Loading | Self::Loaded(_) => None,
@@ -62,14 +62,18 @@ impl ModelListState {
 /// ([`ModelListState::problem`]). A frontend marks a provider with either as
 /// one that does not work.
 #[must_use]
-pub fn provider_problem(provider: &ProviderName, cfg: &Config, words: Frontend) -> Option<Problem> {
+pub fn provider_problem(
+    provider: &ProviderName,
+    cfg: &Config,
+    words: Frontend,
+) -> Option<ProviderProblem> {
     if let Err(why) = providers::resolver::protocol_for(provider, cfg) {
-        return Some(Problem::plain(format!("It cannot be used: {why}.")));
+        return Some(ProviderProblem::plain(format!("It cannot be used: {why}.")));
     }
     if !providers::resolver::api_key_missing(provider, cfg) {
         return None;
     }
-    Some(Problem::plain(if cfg.keyring_unavailable() {
+    Some(ProviderProblem::plain(if cfg.keyring_unavailable() {
         cfg.keyring_unavailable_note(provider)
     } else if let Some(unused) = crate::present::KeyNotUsed::of(cfg, provider) {
         unused.line(words)
@@ -88,7 +92,7 @@ pub fn problem_of(
     cfg: &Config,
     words: Frontend,
     list: Option<&ModelListState>,
-) -> Option<Problem> {
+) -> Option<ProviderProblem> {
     provider_problem(provider, cfg, words)
         .or_else(|| list.and_then(ModelListState::problem).cloned())
 }
@@ -100,7 +104,7 @@ pub fn problem_in(
     provider: &ProviderName,
     cfg: &Config,
     words: Frontend,
-) -> Option<Problem> {
+) -> Option<ProviderProblem> {
     let list = lists.iter().find(|list| &list.provider == provider);
     let state = list.map(|list| list.state.lock().recover_poisoned());
     problem_of(provider, cfg, words, state.as_deref())
@@ -210,7 +214,7 @@ pub fn spawn_models_fetch_within(
 ) -> Option<tokio::task::JoinHandle<()>> {
     if providers::resolver::api_key_missing(provider, cfg) {
         let problem = provider_problem(provider, cfg, words)
-            .unwrap_or_else(|| Problem::plain(words.no_api_key()));
+            .unwrap_or_else(|| ProviderProblem::plain(words.no_api_key()));
         *state.lock().recover_poisoned() = ModelListState::Error(problem);
         return None;
     }
@@ -229,7 +233,7 @@ pub fn spawn_models_fetch_within(
                     cfg.api_key(&provider).as_ref(),
                     cfg.provider_base_url(&provider).as_deref(),
                 );
-                ModelListState::Error(Problem::of(&error, &host, &secrets))
+                ModelListState::Error(ProviderProblem::of(&error, &host, &secrets))
             }
         };
         if let Ok(mut guard) = state.lock() {

@@ -42,7 +42,7 @@ pub(crate) fn a_worktree_session_is_listed_under_its_workspace(mut cx: HeadlessA
             // The worktree is a clean checkout on its branch.
             shell.set_git(
                 &tree,
-                Some(agent::worktree::Status {
+                Some(agent::worktree::WorktreeStatus {
                     branch: Some("lulu/chips-wrap".to_string()),
                     changed: 0,
                     ahead: 0,

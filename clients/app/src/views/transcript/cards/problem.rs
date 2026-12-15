@@ -1,9 +1,9 @@
 //! The buttons after a problem (`app.md` §9.10): the ways forward the TUI
-//! offers as `enter` and as commands (`agent::present::Problem::ways`), the
+//! offers as `enter` and as commands (`agent::present::TurnProblem::ways`), the
 //! first one primary. They are on the last problem of the conversation while
 //! nothing runs; an older one has been answered by what came after it.
 
-use agent::present::{Problem, Way};
+use agent::present::{TurnProblem, Way};
 use agent::turn::Block;
 use gpui_kit::component::h_flex;
 use gpui_kit::{px, AnyElement, IntoElement as _, ParentElement as _, Styled as _};
@@ -13,11 +13,11 @@ use super::super::Paint;
 use super::button::pill;
 
 /// The problem a block is, if it is one a turn ends in.
-pub(in crate::views) fn problem_of(block: &Block) -> Option<Problem> {
+pub(in crate::views) fn problem_of(block: &Block) -> Option<TurnProblem> {
     match block {
-        Block::Incomplete { ending } => Some(Problem::incomplete(ending)),
-        Block::Failed { failure, .. } => Some(Problem::of_failure(*failure)),
-        Block::AgentGone => Some(Problem::AgentGone),
+        Block::Incomplete { ending } => Some(TurnProblem::incomplete(ending)),
+        Block::Failed { failure, .. } => Some(TurnProblem::of_failure(*failure)),
+        Block::AgentGone => Some(TurnProblem::AgentGone),
         _ => None,
     }
 }

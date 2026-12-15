@@ -564,7 +564,7 @@ pub(crate) fn mcp_reads_a_plugins_servers_by_the_name_the_model_is_shown(
         let id = agent::mcp_config::add_server(cfg, global, writer, agent::mcp_config::STDIO);
         agent::mcp_config::save_field(
             &id,
-            agent::mcp_config::Field::Name,
+            agent::mcp_config::ServerField::Name,
             "lulu-exa",
             cfg,
             global,

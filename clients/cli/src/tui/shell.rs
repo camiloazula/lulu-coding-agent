@@ -30,7 +30,7 @@ use crate::runtime::terminal::Frame;
 use crate::sanitize::sanitize_text;
 use crate::theme::theme;
 use crate::ui_text::fit_line_to_width;
-use agent::shell::{tail, Run, GOES_WITH};
+use agent::shell::{tail, ShellRun, GOES_WITH};
 
 /// Cells from the section's edge to the card's border: the content column.
 const MARGIN: u16 = 2;
@@ -62,7 +62,7 @@ pub(crate) fn least_height(app: &App) -> u16 {
 
 /// A run's row: its glyph, the command in `muted`, its size in `hint`.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn run_row(run: &Run, width: usize) -> Line<'static> {
+fn run_row(run: &ShellRun, width: usize) -> Line<'static> {
     let t = theme();
     let size = run.size();
     let glyph = if run.failed() {

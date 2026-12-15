@@ -15,7 +15,7 @@ use agent::{Config, Registry};
 use capability_permission::Mode;
 
 use crate::panels::integrations::IntegrationsSheet;
-use crate::panels::providers::Settled;
+use crate::panels::providers::KeyJobEnd;
 use crate::panels::security::SecuritySheet;
 use crate::panels::sheet::{Row, Sheet, SheetEvent, SheetOwner};
 use crate::panels::{CapabilitiesSheet, ModelSheet, PanelAction, ProvidersSheet};
@@ -399,7 +399,7 @@ impl SheetOwner for SettingsSheet {
         self.place();
     }
 
-    fn key_write_settled(&mut self, settled: &Settled, cfg: &Config) {
+    fn key_write_settled(&mut self, settled: &KeyJobEnd, cfg: &Config) {
         self.page.owner_mut().key_write_settled(settled, cfg);
         self.place();
     }

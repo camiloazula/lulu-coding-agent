@@ -659,12 +659,15 @@ fn each_kind_opens_its_step_or_its_page() {
         })
     };
     assert_eq!(
-        key(node(tool(agent::present::Step::Shell), Some(call.clone()))),
+        key(node(
+            tool(agent::present::StepSource::Shell),
+            Some(call.clone())
+        )),
         Some(StepKey::Call(call_ref.clone()))
     );
     // Your own run whose row is not in the conversation has a page.
     assert_eq!(
-        key(node(tool(agent::present::Step::Shell), None)),
+        key(node(tool(agent::present::StepSource::Shell), None)),
         Some(StepKey::Node {
             turn: 2,
             id: NodeId(7),

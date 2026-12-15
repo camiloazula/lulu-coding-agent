@@ -12,7 +12,12 @@ fn finding(reason: &str, target: Option<&str>, instead: Option<&str>) -> RiskFin
 }
 
 fn nobody(findings: &[RiskFinding]) -> String {
-    reason(Reader::Model, Refusal::NobodyToAsk, "bash", findings)
+    reason(
+        Reader::Model,
+        ApprovalRefusal::NobodyToAsk,
+        "bash",
+        findings,
+    )
 }
 
 /// The two sentences every call nobody could be asked about starts with.
@@ -28,15 +33,20 @@ fn nobody_to_ask_and_no_findings_is_the_two_sentences() {
 #[test]
 fn a_person_saying_no_is_not_nobody_to_ask() {
     assert_eq!(
-        reason(Reader::Model, Refusal::PersonSaidNo, "bash", &[]),
+        reason(Reader::Model, ApprovalRefusal::PersonSaidNo, "bash", &[]),
         "the user said no to this call. It did not run. Do not send it again; \
          do what the user says next."
     );
     // The findings change nothing: a person already saw them.
     let finding = finding("deletes your home directory", Some("~"), None);
     assert_eq!(
-        reason(Reader::Model, Refusal::PersonSaidNo, "bash", &[finding]),
-        reason(Reader::Model, Refusal::PersonSaidNo, "bash", &[]),
+        reason(
+            Reader::Model,
+            ApprovalRefusal::PersonSaidNo,
+            "bash",
+            &[finding]
+        ),
+        reason(Reader::Model, ApprovalRefusal::PersonSaidNo, "bash", &[]),
     );
 }
 
@@ -245,7 +255,7 @@ fn guard_findings(line: &str) -> Vec<RiskFinding> {
 fn nobody_for(tool: &str, line: &str) -> String {
     reason(
         Reader::Model,
-        Refusal::NobodyToAsk,
+        ApprovalRefusal::NobodyToAsk,
         tool,
         &guard_findings(line),
     )
@@ -284,7 +294,12 @@ fn inline_code_the_guard_cannot_read_is_told_to_use_a_file() {
     // Another tool's findings are never told to write a file.
     let findings = guard_findings("python3 -c \"import requests; requests.get('x')\"");
     assert!(!findings.is_empty());
-    let words = reason(Reader::Model, Refusal::NobodyToAsk, "write", &findings);
+    let words = reason(
+        Reader::Model,
+        ApprovalRefusal::NobodyToAsk,
+        "write",
+        &findings,
+    );
     assert!(words.starts_with(HEAD), "{words}");
 }
 
@@ -296,15 +311,30 @@ fn a_persons_no_to_inline_code_is_unchanged() {
     let said_no = "the user said no to this call. It did not run. Do not send it again; \
          do what the user says next.";
     assert_eq!(
-        reason(Reader::Model, Refusal::PersonSaidNo, "bash", &findings),
+        reason(
+            Reader::Model,
+            ApprovalRefusal::PersonSaidNo,
+            "bash",
+            &findings
+        ),
         said_no
     );
     assert_eq!(
-        reason(Reader::Frontend, Refusal::PersonSaidNo, "bash", &findings),
+        reason(
+            Reader::Frontend,
+            ApprovalRefusal::PersonSaidNo,
+            "bash",
+            &findings
+        ),
         "user denied"
     );
     assert_eq!(
-        reason(Reader::Frontend, Refusal::NobodyToAsk, "bash", &findings),
+        reason(
+            Reader::Frontend,
+            ApprovalRefusal::NobodyToAsk,
+            "bash",
+            &findings
+        ),
         "nobody was there to answer"
     );
 }
@@ -325,13 +355,13 @@ fn the_way_through_survives_the_later_cut_whole() {
 #[test]
 fn a_frontends_own_action_reads_a_short_reason() {
     assert_eq!(
-        reason(Reader::Frontend, Refusal::PersonSaidNo, "bash", &[]),
+        reason(Reader::Frontend, ApprovalRefusal::PersonSaidNo, "bash", &[]),
         "user denied"
     );
     assert_eq!(
         reason(
             Reader::Frontend,
-            Refusal::NobodyToAsk,
+            ApprovalRefusal::NobodyToAsk,
             "bash",
             &[finding("x", None, None)]
         ),

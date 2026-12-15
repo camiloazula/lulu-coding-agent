@@ -75,7 +75,7 @@ fn a_saved_turn_replays_as_the_updates_a_live_turn_sends() {
 #[test]
 fn a_saved_run_replays_as_a_call_before_the_words_it_went_with() {
     let run = |command: &str, status, output: &str| {
-        let run = agent::shell::Run {
+        let run = agent::shell::ShellRun {
             block: agent::shell::local_tool_block(
                 agent::turn::LOCAL_RUN,
                 json!({ "value": command }),

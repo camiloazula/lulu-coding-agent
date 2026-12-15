@@ -47,7 +47,7 @@ pub const OUTPUT_ROWS: usize = 10;
 /// The card's right-hand words: what saving, and sending, do with the runs.
 pub const GOES_WITH: &str = "goes with your next message";
 
-/// The label of the user's own `!command` row: `Run` and the command.
+/// The label of the user's own `!command` row: `ShellRun` and the command.
 #[must_use]
 pub fn local_run_label(command: &str) -> ToolLabel {
     ToolLabel {
@@ -263,7 +263,7 @@ pub fn skipped(command: &str) -> String {
 
 /// One finished `!cmd` run.
 #[derive(Clone, Debug)]
-pub struct Run {
+pub struct ShellRun {
     /// Its step row, as `!cmd` draws it (§9.6).
     pub block: Block,
     /// It ended while a turn ran: the tree may have been half-edited, so the
@@ -273,7 +273,7 @@ pub struct Run {
     pub printed: bool,
 }
 
-impl Run {
+impl ShellRun {
     /// The command, as typed after the `!`.
     #[must_use]
     pub fn command(&self) -> &str {
@@ -352,7 +352,7 @@ impl Run {
 }
 
 /// How the text a saved run is sent as begins, ends its first line and opens
-/// its output ([`Run::for_model`]).
+/// its output ([`ShellRun::for_model`]).
 const PREFIX: &str = "The user ran a shell command ";
 const BETWEEN_TURNS: &str = "before this message";
 const DURING_TURN: &str =
@@ -382,7 +382,7 @@ pub struct SavedRun {
 
 impl SavedRun {
     /// The run `text` is, when it is the text of a saved run
-    /// ([`Run::for_model`]); `None` for any other text, your words included.
+    /// ([`ShellRun::for_model`]); `None` for any other text, your words included.
     #[must_use]
     pub fn read(text: &str) -> Option<Self> {
         let (header, body) = text.strip_prefix(PREFIX)?.split_once(".\n$ ")?;
@@ -450,7 +450,7 @@ fn clamp(text: &str, budget: usize) -> String {
 /// the note `… N more lines` (N counts the row it stands in for), so the card
 /// never grows past its rows.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Tail<'a> {
+pub struct OutputTail<'a> {
     /// Lines the card does not show, the note's `N`; `None` when all fit.
     pub more: Option<usize>,
     /// The rows after the note, in order.
@@ -459,16 +459,16 @@ pub struct Tail<'a> {
 
 /// The tail of `output` the card shows (empty for no output).
 #[must_use]
-pub fn tail(output: &str) -> Tail<'_> {
+pub fn tail(output: &str) -> OutputTail<'_> {
     let rows: Vec<&str> = output.lines().collect();
     let shown = rows.len().min(OUTPUT_ROWS);
     if rows.len() > shown {
-        Tail {
+        OutputTail {
             more: Some(rows.len() - shown + 1),
             rows: rows[rows.len() - shown + 1..].to_vec(),
         }
     } else {
-        Tail { more: None, rows }
+        OutputTail { more: None, rows }
     }
 }
 
@@ -480,9 +480,9 @@ pub type Print = Vec<Block>;
 #[derive(Debug, Default)]
 pub struct Runs {
     /// Finished, no choice made yet: the card shows them.
-    asking: Vec<Run>,
+    asking: Vec<ShellRun>,
     /// Saved, in the order they ran, to go with the next message.
-    saved: Vec<Run>,
+    saved: Vec<ShellRun>,
     /// Stopped while a turn ran, so not printed yet; they ask nothing and
     /// are never sent.
     stopped: Vec<Block>,
@@ -519,7 +519,7 @@ pub fn saved_call_id(n: u64) -> String {
 
 /// The saved runs taken for a message being sent.
 #[derive(Debug)]
-pub struct Taken {
+pub struct TakenRuns {
     /// Runs not in the conversation yet that go above the message.
     pub print: Print,
     /// One text part per saved run, in the order they ran.
@@ -612,20 +612,20 @@ impl Runs {
 
     /// The runs asking, in the order they ran.
     #[must_use]
-    pub fn asking(&self) -> &[Run] {
+    pub fn asking(&self) -> &[ShellRun] {
         &self.asking
     }
 
     /// The runs saved for the next message.
     #[must_use]
-    pub fn saved(&self) -> &[Run] {
+    pub fn saved(&self) -> &[ShellRun] {
         &self.saved
     }
 
     /// The latest run asking whose row is not in the conversation yet: the
     /// one whose output the card shows.
     #[must_use]
-    pub fn unprinted(&self) -> Option<&Run> {
+    pub fn unprinted(&self) -> Option<&ShellRun> {
         self.asking.iter().rev().find(|run| !run.printed)
     }
 
@@ -639,7 +639,7 @@ impl Runs {
         } else {
             vec![block.clone()]
         };
-        self.asking.push(Run {
+        self.asking.push(ShellRun {
             block,
             during_turn: turn_running,
             printed: !turn_running,
@@ -690,7 +690,7 @@ impl Runs {
     /// The saved runs as parts for the message being sent (a card still up
     /// counts as saved: sending is saving), in the order they ran, each cut
     /// to `budget` characters. Empties the saved list.
-    pub fn take_parts(&mut self, turn_running: bool, budget: usize) -> Taken {
+    pub fn take_parts(&mut self, turn_running: bool, budget: usize) -> TakenRuns {
         let print = self.save(turn_running);
         let parts = std::mem::take(&mut self.saved)
             .iter()
@@ -698,7 +698,7 @@ impl Runs {
                 content: run.for_model(budget).into(),
             })
             .collect();
-        Taken { print, parts }
+        TakenRuns { print, parts }
     }
 
     /// A conversation left: the runs asking or saved go with it, and a run

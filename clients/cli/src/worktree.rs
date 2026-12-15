@@ -53,7 +53,7 @@ pub(crate) async fn leave_if_empty(
     // only one kept for what is in it, or a failure, is said.
     if matches!(
         outcome,
-        agent::worktree::Outcome::Kept(_) | agent::worktree::Outcome::Failed(_)
+        agent::worktree::LeaveOutcome::Kept(_) | agent::worktree::LeaveOutcome::Failed(_)
     ) {
         if let Some(words) = agent::worktree::summary(&[outcome]) {
             eprintln!("lulu: {}", crate::sanitize::sanitize_text(&words));
@@ -67,13 +67,15 @@ async fn settle(
     workspace: &Path,
     name: &str,
     memory: &dyn agent::capabilities_core::SessionMemory,
-) -> agent::worktree::Outcome {
+) -> agent::worktree::LeaveOutcome {
     let saved = agent::worktree::used_elsewhere(memory, workspace, name, &[]).await;
     let (workspace, name) = (workspace.to_path_buf(), name.to_string());
     tokio::task::spawn_blocking(move || agent::worktree::abandon(&workspace, &name, saved))
         .await
         .unwrap_or_else(|error| {
-            agent::worktree::Outcome::Failed(agent::worktree::Refusal::Failed(error.to_string()))
+            agent::worktree::LeaveOutcome::Failed(agent::worktree::WorktreeRefusal::Failed(
+                error.to_string(),
+            ))
         })
 }
 

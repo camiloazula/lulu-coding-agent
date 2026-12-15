@@ -175,7 +175,8 @@ fn a_switch_between_turns_follows_the_turn_and_one_inside_is_at_its_time() {
     assert_eq!(inside.len(), 1, "only the mode change is turn 2's");
     assert!(matches!(
         &inside[0].kind,
-        NodeKind::Setting(Change::Setting { setting: SettingName::Mode, was: Some(was), is }) if was == "auto" && is == "bypass"
+        NodeKind::Setting(Change::Setting { setting: SettingName::Mode, was: Some(was), is })
+            if was == "auto" && is == "bypass"
     ));
     assert!(matches!(inside[0].cell.lane, Lane::Aside { .. }));
     assert_eq!(inside[0].cell.row, row_of_request(second, 1), "at its time");
@@ -404,10 +405,12 @@ fn your_own_command_is_a_node_mid_turn_and_between_turns() {
     held.t.ran_locally(&skipped);
     let trace = held.trace(200);
     let turn = &trace.turns[0];
-    let runs = all(
-        turn,
-        |node| matches!(&node.kind, NodeKind::Tool(call) if call.family == crate::present::Step::Shell),
-    );
+    let runs = all(turn, |node| {
+        matches!(
+            &node.kind,
+            NodeKind::Tool(call) if call.family == crate::present::StepSource::Shell
+        )
+    });
     assert_eq!(runs.len(), 3);
     let by = |id: &str| {
         runs.iter()

@@ -2,7 +2,7 @@
 //! until its closing tag, and what becomes of it when that never comes.
 
 use super::scan::{self, Angle, Tag};
-use super::{tick_run, Cursor, Held, Mode, Step, StreamFilter, MAX_TICKS};
+use super::{tick_run, Cursor, FilterNext, FilterState, Held, StreamFilter, MAX_TICKS};
 
 /// Why a block that has not closed is let go.
 pub(super) enum Release {
@@ -24,10 +24,10 @@ impl StreamFilter {
         };
         match (why, self.mode) {
             (Release::Cap, _) => self.gave_up_blocks = true,
-            (Release::Unclosed, Mode::Suppress(tag)) => self.unclosed.push(tag),
+            (Release::Unclosed, FilterState::Suppress(tag)) => self.unclosed.push(tag),
             (Release::Unclosed, _) => {}
         }
-        self.mode = Mode::Prose;
+        self.mode = FilterState::Prose;
         self.had_leaked = true;
         let after = held.text.split_off(held.open_len);
         self.reread(c, Held::of(after, false));
@@ -41,7 +41,7 @@ impl StreamFilter {
             return;
         };
         let after = held.text.split_off(held.closer.unwrap_or(held.text.len()));
-        self.mode = Mode::Prose;
+        self.mode = FilterState::Prose;
         self.had_leaked = true;
         self.reread(c, Held::of(after, false));
     }
@@ -57,13 +57,13 @@ impl StreamFilter {
     }
 
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    pub(super) fn suppress(&mut self, c: &mut Cursor, tag: &'static Tag) -> Step {
+    pub(super) fn suppress(&mut self, c: &mut Cursor, tag: &'static Tag) -> FilterNext {
         match self.opens_fence(c) {
             Err(step) => return step,
             Ok(Some(_)) => {
                 // The sanitizer reads the prose on each side of a fence apart.
                 self.settle_block(c);
-                return Step::Again;
+                return FilterNext::Again;
             }
             Ok(None) => {}
         }
@@ -79,25 +79,25 @@ impl StreamFilter {
             b'<' => match scan::angle(rest, c.last) {
                 Angle::Close(closing, len) if closing.is(tag) => {
                     let Some(held) = self.held.as_mut() else {
-                        return Step::Again;
+                        return FilterNext::Again;
                     };
                     if span.is_none() {
                         self.held = None;
-                        self.mode = Mode::Prose;
+                        self.mode = FilterState::Prose;
                         self.hide(c, len);
-                        return Step::Again;
+                        return FilterNext::Again;
                     }
                     // In a span: code, unless the span turns out never to close.
                     held.closer.get_or_insert(held.text.len() + len);
                     self.sink(c, len);
                 }
-                Angle::Partial => return Step::Stop,
+                Angle::Partial => return FilterNext::Stop,
                 _ => self.sink(c, 1),
             },
             b'`' => {
                 let run = tick_run(rest);
                 if run == rest.len() && run < MAX_TICKS && !c.last {
-                    return Step::Stop;
+                    return FilterNext::Stop;
                 }
                 self.sink(c, run);
                 if let Some(held) = self.held.as_mut() {
@@ -112,7 +112,7 @@ impl StreamFilter {
                 }
             }
             _ if span.is_some() => match scan::blank_line_follows(&rest[1..], c.last) {
-                None => return Step::Stop,
+                None => return FilterNext::Stop,
                 Some(blank) => {
                     self.sink(c, 1);
                     if blank {

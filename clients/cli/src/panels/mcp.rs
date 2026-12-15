@@ -15,7 +15,7 @@
 use std::sync::Arc;
 
 use agent::capabilities_core::{SecretEnv, ServerSecrets};
-use agent::mcp_config::{self, Field, ServerFormField, ServerFormKind, SECONDS_UNIT};
+use agent::mcp_config::{self, ServerField, ServerFormField, ServerFormKind, SECONDS_UNIT};
 use agent::server_keys::{KeyBook, KeyRow};
 use agent::Config;
 
@@ -51,30 +51,30 @@ const TOOL_TIMEOUT: &str = "tool-timeout";
 const DELETE: &str = "delete";
 
 /// The row id of a typed field.
-const fn field_id(field: Field) -> &'static str {
+const fn field_id(field: ServerField) -> &'static str {
     match field {
-        Field::Name => NAME,
-        Field::Primary => PRIMARY,
-        Field::BearerToken => TOKEN,
-        Field::Secondary => SECONDARY,
-        Field::Map => MAP,
-        Field::MapFrom => MAP_FROM,
-        Field::StartupTimeout => STARTUP,
-        Field::ToolTimeout => TOOL_TIMEOUT,
+        ServerField::Name => NAME,
+        ServerField::Primary => PRIMARY,
+        ServerField::BearerToken => TOKEN,
+        ServerField::Secondary => SECONDARY,
+        ServerField::Map => MAP,
+        ServerField::MapFrom => MAP_FROM,
+        ServerField::StartupTimeout => STARTUP,
+        ServerField::ToolTimeout => TOOL_TIMEOUT,
     }
 }
 
 /// The typed field a row id names.
-fn field_of(row: &str) -> Option<Field> {
+fn field_of(row: &str) -> Option<ServerField> {
     Some(match row {
-        NAME => Field::Name,
-        PRIMARY => Field::Primary,
-        TOKEN => Field::BearerToken,
-        SECONDARY => Field::Secondary,
-        MAP => Field::Map,
-        MAP_FROM => Field::MapFrom,
-        STARTUP => Field::StartupTimeout,
-        TOOL_TIMEOUT => Field::ToolTimeout,
+        NAME => ServerField::Name,
+        PRIMARY => ServerField::Primary,
+        TOKEN => ServerField::BearerToken,
+        SECONDARY => ServerField::Secondary,
+        MAP => ServerField::Map,
+        MAP_FROM => ServerField::MapFrom,
+        STARTUP => ServerField::StartupTimeout,
+        TOOL_TIMEOUT => ServerField::ToolTimeout,
         _ => return None,
     })
 }

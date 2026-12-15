@@ -506,7 +506,7 @@ pub fn toggle_trusted(
 
 /// A field of a server's form that is typed: what [`save_field`] saves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Field {
+pub enum ServerField {
     /// The server's id: saving renames it.
     Name,
     /// The command (stdio) or the URL (HTTP).
@@ -535,7 +535,7 @@ pub const NOT_A_TOKEN: &str =
 /// A field saved: the notice to show, and the new id when the server was
 /// renamed (the form follows it).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Saved {
+pub struct SavedField {
     pub message: String,
     pub renamed_to: Option<String>,
 }
@@ -550,34 +550,34 @@ pub struct Saved {
 /// already exists.``, [`NOT_A_VARIABLE`] or [`NOT_A_TOKEN`].
 pub fn save_field(
     id: &str,
-    field: Field,
+    field: ServerField,
     raw: &str,
     cfg: &mut Arc<Config>,
     global_cfg: &mut Arc<Config>,
     writer: &ConfigWriter,
-) -> Result<Option<Saved>, String> {
+) -> Result<Option<SavedField>, String> {
     let raw = raw.trim().to_string();
     let http = server_transport(global_cfg, id) == HTTP;
     let (key, value) = match field {
-        Field::Name => return rename(id, &raw, cfg, global_cfg, writer),
-        Field::Primary => (if http { "url" } else { "command" }, Value::String(raw)),
+        ServerField::Name => return rename(id, &raw, cfg, global_cfg, writer),
+        ServerField::Primary => (if http { "url" } else { "command" }, Value::String(raw)),
         // The mask means "as saved"; so does a token field on a transport
         // that has none. Typing after the mask replaces the token.
-        Field::BearerToken if !http || raw == REDACTED_VALUE => return Ok(None),
-        Field::BearerToken => {
+        ServerField::BearerToken if !http || raw == REDACTED_VALUE => return Ok(None),
+        ServerField::BearerToken => {
             let token = raw.strip_prefix(REDACTED_VALUE).unwrap_or(&raw).trim();
             if token.contains(char::is_whitespace) {
                 return Err(NOT_A_TOKEN.to_string());
             }
             ("bearer_token", non_empty(token.to_string()))
         }
-        Field::Secondary if http => {
+        ServerField::Secondary if http => {
             if !raw.is_empty() && !is_variable_name(&raw) {
                 return Err(NOT_A_VARIABLE.to_string());
             }
             ("bearer_token_env", non_empty(raw))
         }
-        Field::Secondary => (
+        ServerField::Secondary => (
             "args",
             Value::Array(
                 raw.split_whitespace()
@@ -585,8 +585,8 @@ pub fn save_field(
                     .collect(),
             ),
         ),
-        Field::Map | Field::MapFrom => {
-            let key = match (field == Field::Map, http) {
+        ServerField::Map | ServerField::MapFrom => {
+            let key = match (field == ServerField::Map, http) {
                 (true, true) => "headers",
                 (true, false) => "env",
                 (false, true) => "headers_from",
@@ -595,11 +595,11 @@ pub fn save_field(
             let parsed = parse_map_preserving_redacted(&raw, server_map_value(global_cfg, id, key));
             (key, Value::Object(parsed))
         }
-        Field::StartupTimeout => (
+        ServerField::StartupTimeout => (
             "startup_timeout_secs",
             json!(parse_timeout(&raw, STARTUP_DEFAULT)),
         ),
-        Field::ToolTimeout => (
+        ServerField::ToolTimeout => (
             "tool_timeout_secs",
             json!(parse_timeout(&raw, TOOL_DEFAULT)),
         ),
@@ -613,7 +613,7 @@ pub fn save_field(
             }
         });
     });
-    Ok(Some(Saved {
+    Ok(Some(SavedField {
         message: format!("Saved MCP `{key}`."),
         renamed_to: None,
     }))
@@ -634,7 +634,7 @@ fn rename(
     cfg: &mut Arc<Config>,
     global_cfg: &mut Arc<Config>,
     writer: &ConfigWriter,
-) -> Result<Option<Saved>, String> {
+) -> Result<Option<SavedField>, String> {
     let new_id = sanitize_server_id(raw);
     if new_id.is_empty() {
         return Err("Server id cannot be empty.".to_string());
@@ -652,7 +652,7 @@ fn rename(
             }
         });
     });
-    Ok(Some(Saved {
+    Ok(Some(SavedField {
         message: format!("Renamed MCP server to `{new_id}`."),
         renamed_to: Some(new_id),
     }))

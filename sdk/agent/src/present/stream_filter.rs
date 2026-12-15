@@ -45,7 +45,7 @@ const MAX_TICKS: usize = 256;
 
 /// Where the text the filter has passed stands.
 #[derive(Clone, Copy)]
-enum Mode {
+enum FilterState {
     /// Prose: markup is hidden.
     Prose,
     /// Inside what may be an inline code span, opened by a run of `ticks`
@@ -95,7 +95,7 @@ impl Held {
 }
 
 /// What a step of [`StreamFilter::run`] leaves to do.
-enum Step {
+enum FilterNext {
     Again,
     /// More text is needed to decide what is at the front.
     Stop,
@@ -121,7 +121,7 @@ impl Cursor {
 pub struct StreamFilter {
     /// Text received and not yet decided: read again from its start.
     work: String,
-    mode: Mode,
+    mode: FilterState,
     held: Option<Held>,
     /// Whether the text before `work` ended a line (or there is none).
     line_start: bool,
@@ -143,7 +143,7 @@ impl StreamFilter {
     pub fn new() -> Self {
         Self {
             work: String::new(),
-            mode: Mode::Prose,
+            mode: FilterState::Prose,
             held: None,
             line_start: true,
             fence_line: String::new(),
@@ -188,12 +188,12 @@ impl StreamFilter {
                 break;
             }
             let step = match self.mode {
-                Mode::Prose => self.prose(&mut c),
-                Mode::Span { ticks } => self.span(&mut c, ticks),
-                Mode::Fence(fence) => self.fence(&mut c, fence),
-                Mode::Suppress(tag) => self.suppress(&mut c, tag),
+                FilterState::Prose => self.prose(&mut c),
+                FilterState::Span { ticks } => self.span(&mut c, ticks),
+                FilterState::Fence(fence) => self.fence(&mut c, fence),
+                FilterState::Suppress(tag) => self.suppress(&mut c, tag),
             };
-            if matches!(step, Step::Stop) {
+            if matches!(step, FilterNext::Stop) {
                 break;
             }
         }
@@ -246,11 +246,11 @@ impl StreamFilter {
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn settle(&mut self, c: &mut Cursor) -> bool {
         match self.mode {
-            Mode::Span { .. } if self.held.is_some() => {
+            FilterState::Span { .. } if self.held.is_some() => {
                 self.end_span(c);
                 true
             }
-            Mode::Suppress(_) => {
+            FilterState::Suppress(_) => {
                 self.settle_block(c);
                 true
             }
@@ -261,7 +261,7 @@ impl StreamFilter {
     /// The span was a stray backtick: what was held in it is prose.
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     fn end_span(&mut self, c: &mut Cursor) {
-        self.mode = Mode::Prose;
+        self.mode = FilterState::Prose;
         c.checked = usize::MAX;
         if let Some(held) = self.held.take() {
             self.reread(c, held);
@@ -270,52 +270,52 @@ impl StreamFilter {
 
     /// Give up on what is held if it has outgrown its cap.
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn cap_held(&mut self, c: &mut Cursor) -> Step {
+    fn cap_held(&mut self, c: &mut Cursor) -> FilterNext {
         if self
             .held
             .as_ref()
             .is_some_and(|h| h.text.len() > MAX_HELD_LEN)
         {
             match self.mode {
-                Mode::Suppress(_) => self.release_block(c, Release::Cap),
+                FilterState::Suppress(_) => self.release_block(c, Release::Cap),
                 _ => self.end_span(c),
             }
         }
-        Step::Again
+        FilterNext::Again
     }
 
     /// At the start of a line outside a fence, whether it opens one.
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn opens_fence(&self, c: &mut Cursor) -> Result<Option<(usize, CodeFence)>, Step> {
+    fn opens_fence(&self, c: &mut Cursor) -> Result<Option<(usize, CodeFence)>, FilterNext> {
         if !self.starts_line(c) || c.checked == c.at {
             return Ok(None);
         }
         c.checked = c.at;
         match scan::fence_line(c.rest(), c.last) {
-            FenceLine::Wait => Err(Step::Stop),
+            FenceLine::Wait => Err(FilterNext::Stop),
             FenceLine::No => Ok(None),
             FenceLine::Opens(len, fence) => Ok(Some((len, fence))),
         }
     }
 
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn prose(&mut self, c: &mut Cursor) -> Step {
+    fn prose(&mut self, c: &mut Cursor) -> FilterNext {
         match self.opens_fence(c) {
             Err(step) => return step,
             Ok(Some((len, fence))) => {
                 self.sink(c, len);
                 self.unclosed.clear();
-                self.mode = Mode::Fence(fence);
+                self.mode = FilterState::Fence(fence);
                 self.fence_line.clear();
                 self.fence_line_long = false;
-                return Step::Again;
+                return FilterNext::Again;
             }
             Ok(None) => {}
         }
         let rest = c.rest();
         let Some(event) = rest.find(['`', '<', '[', '\n']) else {
             self.sink(c, rest.len());
-            return Step::Again;
+            return FilterNext::Again;
         };
         self.sink(c, event);
         let rest = c.rest();
@@ -323,14 +323,14 @@ impl StreamFilter {
             b'`' => {
                 let ticks = tick_run(rest);
                 if ticks == rest.len() && ticks < MAX_TICKS && !c.last {
-                    return Step::Stop;
+                    return FilterNext::Stop;
                 }
                 self.sink(c, ticks);
-                self.mode = Mode::Span { ticks };
+                self.mode = FilterState::Span { ticks };
             }
             b'<' => match scan::angle(rest, c.last) {
                 Angle::Plain => self.sink(c, 1),
-                Angle::Partial => return Step::Stop,
+                Angle::Partial => return FilterNext::Stop,
                 Angle::Cut => {
                     let len = rest.len();
                     self.hide(c, len);
@@ -347,13 +347,13 @@ impl StreamFilter {
                         open_len: len,
                         ..Held::new(self.starts_line(c))
                     });
-                    self.mode = Mode::Suppress(tag);
+                    self.mode = FilterState::Suppress(tag);
                     self.sink(c, len);
                 }
             },
             b'[' => match scan::leak(rest, c.last) {
                 Leak::Plain => self.sink(c, 1),
-                Leak::Partial => return Step::Stop,
+                Leak::Partial => return FilterNext::Stop,
                 Leak::Marker(len) => self.hide(c, len),
                 Leak::Cut => {
                     let len = rest.len();
@@ -362,17 +362,17 @@ impl StreamFilter {
             },
             _ => self.sink(c, 1),
         }
-        Step::Again
+        FilterNext::Again
     }
 
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn span(&mut self, c: &mut Cursor, ticks: usize) -> Step {
+    fn span(&mut self, c: &mut Cursor, ticks: usize) -> FilterNext {
         // A fence line ends the paragraph: what is held was never code.
         match self.opens_fence(c) {
             Err(step) => return step,
             Ok(Some(_)) => {
                 self.end_span(c);
-                return Step::Again;
+                return FilterNext::Again;
             }
             Ok(None) => {}
         }
@@ -392,19 +392,19 @@ impl StreamFilter {
             b'`' => {
                 let run = tick_run(rest);
                 if run == rest.len() && run < MAX_TICKS && !c.last {
-                    return Step::Stop;
+                    return FilterNext::Stop;
                 }
                 self.sink(c, run);
                 if run == ticks {
                     // The span is code: so is what was held in it.
-                    self.mode = Mode::Prose;
+                    self.mode = FilterState::Prose;
                     if let Some(held) = self.held.take() {
                         c.out.push_str(&held.text);
                     }
                 }
             }
             b'\n' => match scan::blank_line_follows(&rest[1..], c.last) {
-                None => return Step::Stop,
+                None => return FilterNext::Stop,
                 Some(blank) => {
                     self.sink(c, 1);
                     if blank {
@@ -422,7 +422,7 @@ impl StreamFilter {
                     (matches!(leak, Leak::Partial), !matches!(leak, Leak::Plain))
                 };
                 if partial {
-                    return Step::Stop;
+                    return FilterNext::Stop;
                 }
                 if marker {
                     self.held = Some(Held::new(self.starts_line(c)));
@@ -434,12 +434,12 @@ impl StreamFilter {
     }
 
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-    fn fence(&mut self, c: &mut Cursor, fence: CodeFence) -> Step {
+    fn fence(&mut self, c: &mut Cursor, fence: CodeFence) -> FilterNext {
         let rest = c.rest();
         let Some(newline) = rest.find('\n') else {
             self.note_fence_line(rest);
             self.sink(c, rest.len());
-            return Step::Again;
+            return FilterNext::Again;
         };
         self.note_fence_line(&rest[..newline]);
         let closes = !self.fence_line_long && fence.closes(&self.fence_line);
@@ -447,9 +447,9 @@ impl StreamFilter {
         self.fence_line.clear();
         self.fence_line_long = false;
         if closes {
-            self.mode = Mode::Prose;
+            self.mode = FilterState::Prose;
         }
-        Step::Again
+        FilterNext::Again
     }
 
     fn note_fence_line(&mut self, piece: &str) {

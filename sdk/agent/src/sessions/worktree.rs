@@ -24,7 +24,7 @@ mod status;
 
 use manage::git;
 pub use manage::{add, changes, current_branch, list, remove, rename_branch, used_elsewhere};
-pub use status::{status, Standing, Status};
+pub use status::{status, WorktreeStanding, WorktreeStatus};
 
 /// The folders under a workspace that hold its worktrees, in order.
 const FOLDERS: [&str; 2] = [".lulu", "worktrees"];
@@ -51,7 +51,7 @@ pub struct Worktree {
 
 /// Why something was not done. The words are [`Self::words`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Refusal {
+pub enum WorktreeRefusal {
     /// `git` is not installed (or not on the path).
     NoGit,
     /// The folder is not in a git repository.
@@ -74,7 +74,7 @@ pub enum Refusal {
     Failed(String),
 }
 
-impl Refusal {
+impl WorktreeRefusal {
     /// The words of the refusal, for a notice.
     #[must_use]
     pub fn words(&self) -> String {
@@ -93,13 +93,13 @@ impl Refusal {
     }
 }
 
-impl std::fmt::Display for Refusal {
+impl std::fmt::Display for WorktreeRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.words())
     }
 }
 
-impl std::error::Error for Refusal {}
+impl std::error::Error for WorktreeRefusal {}
 
 /// What leaving a session's worktree (archiving or deleting the session, or
 /// closing one that never saved anything) comes to, before anything is done:
@@ -120,12 +120,12 @@ pub enum Plan {
     /// The folder is gone already: only git's record of it is left.
     Gone,
     /// `git` could not say.
-    Failed(Refusal),
+    Failed(WorktreeRefusal),
 }
 
 /// What leaving a worktree did.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Outcome {
+pub enum LeaveOutcome {
     /// The worktree is removed, its branch (here) kept. `asked`: the person
     /// was asked, so it is said; a silent removal is not.
     Removed { branch: Option<String>, asked: bool },
@@ -137,10 +137,10 @@ pub enum Outcome {
     /// There was no folder; git's record of it is pruned.
     Gone,
     /// Not done, for this reason.
-    Failed(Refusal),
+    Failed(WorktreeRefusal),
 }
 
-impl Outcome {
+impl LeaveOutcome {
     /// The words to say, when something is to be said: that a removal the
     /// person was asked about is done, that another session keeps the
     /// worktree, or why it failed. A silent removal, a gone folder and the
@@ -163,17 +163,17 @@ impl Outcome {
 /// with files not committed, how many because another session works in them,
 /// and the first thing that failed. `None` when nothing is to be said.
 #[must_use]
-pub fn summary(outcomes: &[Outcome]) -> Option<String> {
+pub fn summary(outcomes: &[LeaveOutcome]) -> Option<String> {
     let kept = outcomes
         .iter()
-        .filter(|outcome| matches!(outcome, Outcome::Kept(_)))
+        .filter(|outcome| matches!(outcome, LeaveOutcome::Kept(_)))
         .count();
     let in_use = outcomes
         .iter()
-        .filter(|outcome| matches!(outcome, Outcome::InUse))
+        .filter(|outcome| matches!(outcome, LeaveOutcome::InUse))
         .count();
     let failed = outcomes.iter().find_map(|outcome| match outcome {
-        Outcome::Failed(refusal) => Some(refusal.words()),
+        LeaveOutcome::Failed(refusal) => Some(refusal.words()),
         _ => None,
     });
     let parts: Vec<String> = [
@@ -188,7 +188,7 @@ pub fn summary(outcomes: &[Outcome]) -> Option<String> {
 }
 
 /// How [`leave`] settles a worktree that has files not committed.
-pub enum Answer<'a> {
+pub enum LeaveAnswer<'a> {
     /// Ask the person: `true` removes the worktree with its files.
     Ask(&'a mut dyn FnMut(&[String]) -> bool),
     /// Do not ask (a batch): keep it.
@@ -342,7 +342,7 @@ pub async fn leaving(
     let (planned_in, planned_name) = (workspace.clone(), name.clone());
     let plan = tokio::task::spawn_blocking(move || plan(&planned_in, &planned_name, in_use))
         .await
-        .unwrap_or_else(|failed| Plan::Failed(Refusal::Failed(failed.to_string())));
+        .unwrap_or_else(|failed| Plan::Failed(WorktreeRefusal::Failed(failed.to_string())));
     Some(Leaving {
         workspace,
         name,
@@ -352,13 +352,13 @@ pub async fn leaving(
 
 /// Remove the worktree `name`, with its uncommitted files when `force`; its
 /// branch stays. `asked` says whether the person was asked, which decides
-/// whether the [`Outcome`] has words.
+/// whether the [`LeaveOutcome`] has words.
 #[must_use]
-pub fn discard(workspace: &Path, name: &str, force: bool, asked: bool) -> Outcome {
+pub fn discard(workspace: &Path, name: &str, force: bool, asked: bool) -> LeaveOutcome {
     let branch = current_branch(workspace, name);
     match remove(workspace, name, force) {
-        Ok(()) => Outcome::Removed { branch, asked },
-        Err(refusal) => Outcome::Failed(refusal),
+        Ok(()) => LeaveOutcome::Removed { branch, asked },
+        Err(refusal) => LeaveOutcome::Failed(refusal),
     }
 }
 
@@ -367,26 +367,26 @@ pub fn discard(workspace: &Path, name: &str, force: bool, asked: bool) -> Outcom
 /// clean worktree is removed without a word; one with files not committed is
 /// removed only if `answer` says so, and kept with its files otherwise. The
 /// branch is kept in every case.
-pub fn leave(workspace: &Path, name: &str, in_use: bool, answer: Answer<'_>) -> Outcome {
+pub fn leave(workspace: &Path, name: &str, in_use: bool, answer: LeaveAnswer<'_>) -> LeaveOutcome {
     match plan(workspace, name, in_use) {
         Plan::Remove => discard(workspace, name, false, false),
         Plan::Ask(lines) => {
             let remove = match answer {
-                Answer::Ask(ask) => ask(&lines),
-                Answer::Keep => false,
+                LeaveAnswer::Ask(ask) => ask(&lines),
+                LeaveAnswer::Keep => false,
             };
             if remove {
                 discard(workspace, name, true, true)
             } else {
-                Outcome::Kept(lines.len())
+                LeaveOutcome::Kept(lines.len())
             }
         }
-        Plan::InUse => Outcome::InUse,
+        Plan::InUse => LeaveOutcome::InUse,
         Plan::Gone => {
             let _ = remove(workspace, name, false);
-            Outcome::Gone
+            LeaveOutcome::Gone
         }
-        Plan::Failed(refusal) => Outcome::Failed(refusal),
+        Plan::Failed(refusal) => LeaveOutcome::Failed(refusal),
     }
 }
 
@@ -394,10 +394,10 @@ pub fn leave(workspace: &Path, name: &str, in_use: bool, answer: Answer<'_>) -> 
 /// empty, or its agent did not start): nothing in it is anyone's, so a clean
 /// one goes, its branch with it, since the branch has no commit of its own;
 /// `git branch -d` refuses a branch that has one. A worktree the person
-/// touched by hand is kept and counted ([`Outcome::Kept`]).
-pub fn abandon(workspace: &Path, name: &str, in_use: bool) -> Outcome {
-    let outcome = leave(workspace, name, in_use, Answer::Keep);
-    if matches!(outcome, Outcome::Removed { .. }) {
+/// touched by hand is kept and counted ([`LeaveOutcome::Kept`]).
+pub fn abandon(workspace: &Path, name: &str, in_use: bool) -> LeaveOutcome {
+    let outcome = leave(workspace, name, in_use, LeaveAnswer::Keep);
+    if matches!(outcome, LeaveOutcome::Removed { .. }) {
         let _ = git(workspace, &["branch", "-d", &branch_for(name)]);
     }
     outcome

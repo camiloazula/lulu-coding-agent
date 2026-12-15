@@ -182,24 +182,24 @@ fn enter_on_an_empty_input_has_one_meaning_at_a_time() {
         running: false,
         redo: Some(Redo::Resume),
     };
-    assert_eq!(enter(all), Step::SaveRun);
+    assert_eq!(enter(all), EnterAction::SaveRun);
     let all = Enter {
         shell: false,
         ..all
     };
-    assert_eq!(enter(all), Step::KeepAnswer);
+    assert_eq!(enter(all), EnterAction::KeepAnswer);
     let all = Enter {
         answered: false,
         ..all
     };
-    assert_eq!(enter(all), Step::Redo(Redo::Resume));
+    assert_eq!(enter(all), EnterAction::Redo(Redo::Resume));
     assert_eq!(
         enter(Enter {
             running: true,
             ..all
         }),
-        Step::Nothing,
+        EnterAction::Nothing,
         "a turn is not resumed while it runs"
     );
-    assert_eq!(enter(Enter::default()), Step::Nothing);
+    assert_eq!(enter(Enter::default()), EnterAction::Nothing);
 }

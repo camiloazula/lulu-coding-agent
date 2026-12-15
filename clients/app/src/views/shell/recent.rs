@@ -279,7 +279,7 @@ struct Chosen {
     state: crate::directory::State,
     /// Where the folder it works in stands with git, for the icon of its slot
     /// when no state needs you.
-    git: Option<agent::worktree::Status>,
+    git: Option<agent::worktree::WorktreeStatus>,
 }
 
 impl Chosen {

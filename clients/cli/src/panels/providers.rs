@@ -22,7 +22,7 @@ use agent::config_writer::ConfigWriter;
 
 pub(crate) mod form;
 
-pub(crate) use agent::provider_ops::Settled;
+pub(crate) use agent::provider_ops::KeyJobEnd;
 use form::Outcome;
 pub(crate) use form::ProviderForm;
 
@@ -160,7 +160,7 @@ impl SheetOwner for ProvidersSheet {
         Some(PanelAction::Message(not_yours_words(&provider)))
     }
 
-    fn key_write_settled(&mut self, settled: &Settled, cfg: &Config) {
+    fn key_write_settled(&mut self, settled: &KeyJobEnd, cfg: &Config) {
         let outcome = self
             .details
             .as_mut()

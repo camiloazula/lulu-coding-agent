@@ -21,8 +21,8 @@ use crate::credentials::{KeyRefusal, SecretString};
 use crate::present::text::path_text;
 use crate::present::{Frontend, Unset};
 use crate::settings::config_writer::ConfigWriter;
-use crate::settings::provider_ops::connection_test::{Request, Test};
-use crate::settings::provider_ops::{self, Created, Effect, NameCheck, NewProvider, Settled};
+use crate::settings::provider_ops::connection_test::{Test, TestRequest};
+use crate::settings::provider_ops::{self, Created, Effect, KeyJobEnd, NameCheck, NewProvider};
 
 pub use fields::{
     engine_field, engine_options, engine_words, key_field, protocol_detail, protocol_words,
@@ -172,7 +172,7 @@ impl FormView {
 
 /// Which provider a form is about.
 #[derive(Debug)]
-pub enum Mode {
+pub enum FormSubject {
     /// A provider that does not exist yet: its fields are held until
     /// `Create provider`.
     New(NewProvider),
@@ -182,7 +182,7 @@ pub enum Mode {
 
 /// How a form ended an answer, for its owner.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Outcome {
+pub enum FormEnd {
     /// The form stays open.
     Stay,
     /// A new provider was created: the form is done.
@@ -203,7 +203,7 @@ pub enum Outcome {
 /// [`provider_ops::Effect::Nothing`]. A refusal is [`provider_ops::Effect::Say`].
 #[derive(Debug)]
 pub struct Form {
-    pub mode: Mode,
+    pub mode: FormSubject,
     /// A key is being written to the OS keyring off the event loop: the key
     /// field says `saving…` and the form changes nothing until it answers.
     pub saving: bool,
@@ -216,7 +216,7 @@ impl Form {
     #[must_use]
     pub fn new_provider() -> Self {
         Self {
-            mode: Mode::New(NewProvider::default()),
+            mode: FormSubject::New(NewProvider::default()),
             saving: false,
             test: Test::default(),
         }
@@ -226,7 +226,7 @@ impl Form {
     #[must_use]
     pub fn edit(provider: ProviderName) -> Self {
         Self {
-            mode: Mode::Edit(provider),
+            mode: FormSubject::Edit(provider),
             saving: false,
             test: Test::default(),
         }
@@ -236,8 +236,8 @@ impl Form {
     #[must_use]
     pub fn provider(&self) -> Option<&ProviderName> {
         match &self.mode {
-            Mode::Edit(provider) => Some(provider),
-            Mode::New(_) => None,
+            FormSubject::Edit(provider) => Some(provider),
+            FormSubject::New(_) => None,
         }
     }
 
@@ -245,8 +245,8 @@ impl Form {
     #[must_use]
     pub fn named(&self) -> Option<ProviderName> {
         match &self.mode {
-            Mode::Edit(provider) => Some(provider.clone()),
-            Mode::New(draft) => draft.name.clone(),
+            FormSubject::Edit(provider) => Some(provider.clone()),
+            FormSubject::New(draft) => draft.name.clone(),
         }
     }
 
@@ -254,8 +254,8 @@ impl Form {
     #[must_use]
     pub fn title(&self) -> String {
         match &self.mode {
-            Mode::New(_) => "New provider".to_string(),
-            Mode::Edit(provider) => provider.to_string(),
+            FormSubject::New(_) => "New provider".to_string(),
+            FormSubject::Edit(provider) => provider.to_string(),
         }
     }
 
@@ -271,8 +271,8 @@ impl Form {
     #[must_use]
     pub fn view_in(&self, cfg: &Config, env: EnvReader) -> FormView {
         match &self.mode {
-            Mode::New(draft) => FormView::of_draft(draft),
-            Mode::Edit(provider) => FormView::of_provider(provider, cfg, env),
+            FormSubject::New(draft) => FormView::of_draft(draft),
+            FormSubject::Edit(provider) => FormView::of_provider(provider, cfg, env),
         }
     }
 
@@ -297,30 +297,31 @@ impl Form {
     /// The key write this form started ended as `settled` says: the key field
     /// stops saying `saving…`, and a creation or deletion that went through is
     /// the outcome. A write that was another form's is none of its business.
-    pub fn settle(&mut self, settled: &Settled) -> Outcome {
+    pub fn settle(&mut self, settled: &KeyJobEnd) -> FormEnd {
         let current = self.named();
         // A rename's last word names the provider as the form may know it by
         // either name: it follows the first as soon as the config has it.
         let mine = current.as_ref() == Some(&settled.provider)
             || (current.is_some() && current == settled.renamed_to);
         if !mine {
-            return Outcome::Stay;
+            return FormEnd::Stay;
         }
-        if let (Mode::Edit(provider), Some(renamed)) = (&mut self.mode, &settled.renamed_to) {
+        if let (FormSubject::Edit(provider), Some(renamed)) = (&mut self.mode, &settled.renamed_to)
+        {
             provider.clone_from(renamed);
         }
         if settled.step_left {
-            return Outcome::Stay;
+            return FormEnd::Stay;
         }
         self.saving = false;
         // The key it asked with may be another one now.
         self.test.forget();
         if settled.created {
-            Outcome::Created(settled.provider.clone())
+            FormEnd::Created(settled.provider.clone())
         } else if settled.deleted {
-            Outcome::Deleted
+            FormEnd::Deleted
         } else {
-            Outcome::Stay
+            FormEnd::Stay
         }
     }
 
@@ -335,11 +336,11 @@ impl Form {
     ) -> Effect {
         self.test.forget();
         match &mut self.mode {
-            Mode::New(draft) => {
+            FormSubject::New(draft) => {
                 draft.set_protocol(protocol);
                 Effect::Nothing
             }
-            Mode::Edit(provider) => {
+            FormSubject::Edit(provider) => {
                 let effect =
                     provider_ops::set_protocol(provider, protocol, cfg, global_cfg, writer);
                 self.started(effect)
@@ -358,11 +359,11 @@ impl Form {
     ) -> Effect {
         self.test.forget();
         match &mut self.mode {
-            Mode::New(draft) => {
+            FormSubject::New(draft) => {
                 draft.set_engine(choice);
                 Effect::Nothing
             }
-            Mode::Edit(provider) => {
+            FormSubject::Edit(provider) => {
                 let effect = provider_ops::set_engine(provider, choice, cfg, global_cfg, writer);
                 self.started(effect)
             }
@@ -378,11 +379,11 @@ impl Form {
     ) -> Effect {
         self.test.forget();
         match &mut self.mode {
-            Mode::New(draft) => {
+            FormSubject::New(draft) => {
                 draft.toggle_strict_tools();
                 Effect::Nothing
             }
-            Mode::Edit(provider) => {
+            FormSubject::Edit(provider) => {
                 let effect = provider_ops::toggle_strict_tools(provider, cfg, global_cfg, writer);
                 self.started(effect)
             }
@@ -404,16 +405,16 @@ impl Form {
             NameCheck::Refused(words) => return Effect::Say(words),
         };
         match &mut self.mode {
-            Mode::New(draft) => {
+            FormSubject::New(draft) => {
                 draft.name = Some(name);
                 Effect::Nothing
             }
-            Mode::Edit(old) => {
+            FormSubject::Edit(old) => {
                 let old = old.clone();
                 let effect = provider_ops::rename_provider(&old, name, cfg, global_cfg, writer);
                 // A rename done at once names the form's provider anew.
                 if let Effect::Renamed { to, .. } = &effect {
-                    self.mode = Mode::Edit(to.clone());
+                    self.mode = FormSubject::Edit(to.clone());
                 }
                 self.started(effect)
             }
@@ -436,11 +437,11 @@ impl Form {
         }
         let value = (!value.is_empty()).then(|| value.to_string());
         match &mut self.mode {
-            Mode::New(draft) => {
+            FormSubject::New(draft) => {
                 draft.base_url = value;
                 Effect::Nothing
             }
-            Mode::Edit(provider) => {
+            FormSubject::Edit(provider) => {
                 let effect = provider_ops::set_base_url(provider, value, cfg, global_cfg, writer);
                 self.started(effect)
             }
@@ -462,11 +463,11 @@ impl Form {
         }
         let key = SecretString::from(value.to_string());
         match &mut self.mode {
-            Mode::New(draft) => {
+            FormSubject::New(draft) => {
                 draft.key = Some(key);
                 Effect::Nothing
             }
-            Mode::Edit(provider) => {
+            FormSubject::Edit(provider) => {
                 let effect = provider_ops::save_key(provider, key, cfg, global_cfg);
                 self.started(effect)
             }
@@ -489,11 +490,11 @@ impl Form {
             Err(words) => return Effect::Say(words),
         };
         match &mut self.mode {
-            Mode::New(draft) => {
+            FormSubject::New(draft) => {
                 draft.key_env = value;
                 Effect::Nothing
             }
-            Mode::Edit(provider) => {
+            FormSubject::Edit(provider) => {
                 let effect =
                     provider_ops::set_key_variable(provider, value, cfg, global_cfg, writer);
                 self.started(effect)
@@ -508,15 +509,15 @@ impl Form {
         cfg: &mut Arc<Config>,
         global_cfg: &mut Arc<Config>,
         writer: &ConfigWriter,
-    ) -> (Effect, Outcome) {
-        let Mode::New(draft) = &self.mode else {
-            return (Effect::Nothing, Outcome::Stay);
+    ) -> (Effect, FormEnd) {
+        let FormSubject::New(draft) = &self.mode else {
+            return (Effect::Nothing, FormEnd::Stay);
         };
         let Created { effect, created } =
             provider_ops::create_provider(draft, cfg, global_cfg, writer);
         (
             self.started(effect),
-            created.map_or(Outcome::Stay, Outcome::Created),
+            created.map_or(FormEnd::Stay, FormEnd::Created),
         )
     }
 
@@ -528,9 +529,9 @@ impl Form {
         global_cfg: &mut Arc<Config>,
         writer: &ConfigWriter,
         words: Frontend,
-    ) -> (Effect, Outcome) {
-        let Mode::Edit(provider) = &self.mode else {
-            return (Effect::Nothing, Outcome::Stay);
+    ) -> (Effect, FormEnd) {
+        let FormSubject::Edit(provider) = &self.mode else {
+            return (Effect::Nothing, FormEnd::Stay);
         };
         let provider = provider.clone();
         let (effect, deleted) =
@@ -538,9 +539,9 @@ impl Form {
         (
             self.started(effect),
             if deleted {
-                Outcome::Deleted
+                FormEnd::Deleted
             } else {
-                Outcome::Stay
+                FormEnd::Stay
             },
         )
     }
@@ -553,8 +554,8 @@ impl Form {
             return Effect::Nothing;
         }
         let request = match &self.mode {
-            Mode::New(draft) => Request::for_draft(draft, cfg),
-            Mode::Edit(provider) => Request::for_provider(provider, cfg),
+            FormSubject::New(draft) => TestRequest::for_draft(draft, cfg),
+            FormSubject::Edit(provider) => TestRequest::for_provider(provider, cfg),
         };
         match request {
             Ok(request) => {

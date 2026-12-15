@@ -53,7 +53,7 @@ pub enum GroupState {
 
 /// One renderable row in the capability tree.
 #[derive(Debug, Clone)]
-pub enum Row {
+pub enum CapabilityRow {
     /// A slot with alternatives (none of lulu's own has one; a host that
     /// registers a second `io` or `web-fetch` gets it): one switch for its
     /// members.
@@ -73,9 +73,9 @@ pub enum Row {
 
 /// Build the row list from the agent's registry + config state: by group,
 /// then in registration order; a slot with more than one member is a
-/// [`Row::Group`] followed by its members one level down.
+/// [`CapabilityRow::Group`] followed by its members one level down.
 #[must_use]
-pub fn build_rows(cfg: &Config, registry: &Registry) -> Vec<Row> {
+pub fn build_rows(cfg: &Config, registry: &Registry) -> Vec<CapabilityRow> {
     let statuses = capability_statuses(cfg, registry);
     let nodes: Vec<CapabilityNode> = statuses
         .iter()
@@ -88,7 +88,7 @@ pub fn build_rows(cfg: &Config, registry: &Registry) -> Vec<Row> {
             .cloned()
             .collect::<Vec<_>>()
     };
-    let mut entries: Vec<(CapabilityGroup, Vec<Row>)> = Vec::new();
+    let mut entries: Vec<(CapabilityGroup, Vec<CapabilityRow>)> = Vec::new();
     let mut slots_seen: Vec<&'static str> = Vec::new();
     for node in &nodes {
         match node.slot {
@@ -98,7 +98,7 @@ pub fn build_rows(cfg: &Config, registry: &Registry) -> Vec<Row> {
                 }
                 slots_seen.push(slot);
                 let children = members(slot);
-                let mut rows = vec![Row::Group {
+                let mut rows = vec![CapabilityRow::Group {
                     slot,
                     label: slot_label(slot),
                     group: node.group,
@@ -108,13 +108,13 @@ pub fn build_rows(cfg: &Config, registry: &Registry) -> Vec<Row> {
                 rows.extend(
                     children
                         .into_iter()
-                        .map(|cap| Row::Capability { level: 1, cap }),
+                        .map(|cap| CapabilityRow::Capability { level: 1, cap }),
                 );
                 entries.push((node.group, rows));
             }
             _ => entries.push((
                 node.group,
-                vec![Row::Capability {
+                vec![CapabilityRow::Capability {
                     level: 0,
                     cap: node.clone(),
                 }],
@@ -201,9 +201,9 @@ fn group_state(caps: &[CapabilityNode]) -> GroupState {
 
 /// The capability `id` among `nodes`.
 #[must_use]
-pub fn find_capability<'a>(nodes: &'a [Row], id: &str) -> Option<&'a CapabilityNode> {
+pub fn find_capability<'a>(nodes: &'a [CapabilityRow], id: &str) -> Option<&'a CapabilityNode> {
     nodes.iter().find_map(|node| match node {
-        Row::Capability { cap, .. } if cap.id == id => Some(cap),
+        CapabilityRow::Capability { cap, .. } if cap.id == id => Some(cap),
         _ => None,
     })
 }
@@ -255,13 +255,13 @@ impl Member {
 /// The capabilities of `slot` among `nodes`: a group's members, or the one
 /// capability of a slot without alternatives.
 #[must_use]
-pub fn members_of(nodes: &[Row], slot: &str) -> Vec<CapabilityNode> {
+pub fn members_of(nodes: &[CapabilityRow], slot: &str) -> Vec<CapabilityNode> {
     nodes
         .iter()
         .flat_map(|node| match node {
-            Row::Group { children, .. } => children.clone(),
-            Row::Capability { level: 0, cap } => vec![cap.clone()],
-            Row::Capability { .. } => Vec::new(),
+            CapabilityRow::Group { children, .. } => children.clone(),
+            CapabilityRow::Capability { level: 0, cap } => vec![cap.clone()],
+            CapabilityRow::Capability { .. } => Vec::new(),
         })
         .filter(|cap| cap.slot == Some(slot))
         .collect()
@@ -397,7 +397,7 @@ pub fn capability_page_fields(cap: &CapabilityNode) -> (Vec<SettingField>, Optio
 /// unknown or locked capability.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn toggle_capability(
-    nodes: &[Row],
+    nodes: &[CapabilityRow],
     id: &str,
     cfg: &mut Arc<Config>,
     global_cfg: &mut Arc<Config>,
@@ -423,14 +423,14 @@ pub fn toggle_capability(
 /// again. Whether anything changed: none does for an unknown or locked slot.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn toggle_slot(
-    nodes: &[Row],
+    nodes: &[CapabilityRow],
     slot: &str,
     cfg: &mut Arc<Config>,
     global_cfg: &mut Arc<Config>,
     writer: &ConfigWriter,
 ) -> bool {
     let Some((children, state)) = nodes.iter().find_map(|node| match node {
-        Row::Group {
+        CapabilityRow::Group {
             slot: id,
             children,
             state,
@@ -481,7 +481,7 @@ impl SettingChange {
 /// it is and says why.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn set_setting(
-    nodes: &[Row],
+    nodes: &[CapabilityRow],
     row_id: &str,
     text: Option<&str>,
     cfg: &mut Arc<Config>,

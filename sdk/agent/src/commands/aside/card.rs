@@ -12,7 +12,7 @@ use crate::turn::Block;
 
 /// Where an aside is.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Status {
+pub enum AsideStatus {
     /// Asked, no answer yet.
     Waiting,
     /// The model's answer.
@@ -28,7 +28,7 @@ pub struct Card {
     /// ignored.
     pub id: u64,
     pub question: String,
-    pub status: Status,
+    pub status: AsideStatus,
 }
 
 impl Card {
@@ -36,7 +36,7 @@ impl Card {
     #[must_use]
     pub fn answer(&self) -> Option<&str> {
         match &self.status {
-            Status::Answered(answer) => Some(answer),
+            AsideStatus::Answered(answer) => Some(answer),
             _ => None,
         }
     }
@@ -77,7 +77,7 @@ impl Asides {
         self.card = Some(Card {
             id,
             question: question.to_string(),
-            status: Status::Waiting,
+            status: AsideStatus::Waiting,
         });
         id
     }
@@ -90,8 +90,8 @@ impl Asides {
             return false;
         };
         card.status = match result {
-            Ok(answer) => Status::Answered(answer),
-            Err(reason) => Status::Failed(reason),
+            Ok(answer) => AsideStatus::Answered(answer),
+            Err(reason) => AsideStatus::Failed(reason),
         };
         true
     }
@@ -109,7 +109,7 @@ impl Asides {
         let Some(card) = self.card.take() else {
             return Vec::new();
         };
-        let Status::Answered(answer) = card.status else {
+        let AsideStatus::Answered(answer) = card.status else {
             self.card = Some(card);
             return Vec::new();
         };
@@ -126,7 +126,7 @@ impl Asides {
 mod tests {
     use super::*;
 
-    fn status(asides: &Asides) -> Option<Status> {
+    fn status(asides: &Asides) -> Option<AsideStatus> {
         asides.card().map(|card| card.status.clone())
     }
 
@@ -134,13 +134,13 @@ mod tests {
     fn an_answer_settles_the_card_it_names() {
         let mut asides = Asides::default();
         let id = asides.open("what is a hook?");
-        assert_eq!(status(&asides), Some(Status::Waiting));
+        assert_eq!(status(&asides), Some(AsideStatus::Waiting));
 
         assert!(asides.settle(id, Ok("A script git runs.".to_string())));
 
         assert_eq!(
             status(&asides),
-            Some(Status::Answered("A script git runs.".to_string()))
+            Some(AsideStatus::Answered("A script git runs.".to_string()))
         );
         assert!(asides.has_answer());
     }
@@ -154,7 +154,7 @@ mod tests {
 
         assert_eq!(
             status(&asides),
-            Some(Status::Failed("The model gave no answer.".to_string()))
+            Some(AsideStatus::Failed("The model gave no answer.".to_string()))
         );
         assert!(!asides.has_answer(), "a failure is not kept");
     }
@@ -169,7 +169,7 @@ mod tests {
         assert_ne!(first, second);
 
         assert!(!asides.settle(first, Ok("late".to_string())));
-        assert_eq!(status(&asides), Some(Status::Waiting));
+        assert_eq!(status(&asides), Some(AsideStatus::Waiting));
 
         asides.dismiss();
         assert!(!asides.settle(second, Ok("later".to_string())));

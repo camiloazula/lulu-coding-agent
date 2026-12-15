@@ -98,7 +98,7 @@ fn ids(rows: &[&TestRow]) -> Vec<&'static str> {
 
 fn type_text(list: &mut List<TestRow>, text: &str) {
     for ch in text.chars() {
-        assert!(list.edit_filter(Edit::Insert(ch)));
+        assert!(list.edit_filter(FieldEdit::Insert(ch)));
     }
 }
 
@@ -128,7 +128,7 @@ fn the_filter_matches_any_word_trimmed_and_in_any_case() {
 fn without_a_filter_letters_do_nothing_and_every_row_shows() {
     let mut list = fruit();
     list.set_filtering(Filtering::Off);
-    assert!(!list.edit_filter(Edit::Insert('z')));
+    assert!(!list.edit_filter(FieldEdit::Insert('z')));
     assert!(!list.paste_into_filter("zz"));
     assert_eq!(list.filter().text(), "");
     assert_eq!(list.filtering(), Filtering::Off);
@@ -185,8 +185,8 @@ fn the_focus_rests_on_its_row_or_falls_to_the_first_it_can() {
         Some("locked"),
         "no cursor row: one that holds it"
     );
-    list.edit_filter(Edit::Backspace);
-    list.edit_filter(Edit::Backspace);
+    list.edit_filter(FieldEdit::Backspace);
+    list.edit_filter(FieldEdit::Backspace);
     type_text(&mut list, "ruit");
     assert_eq!(focus(&list), None, "only the heading is shown");
 }
@@ -201,7 +201,7 @@ fn pinning_names_the_resolved_row_and_keeps_the_name_when_none_is_shown() {
     list.pin_focus();
     assert_eq!(list.focus_name(), Some("cherry"), "nothing shown");
     for _ in 0..3 {
-        list.edit_filter(Edit::Backspace);
+        list.edit_filter(FieldEdit::Backspace);
     }
     assert_eq!(focus(&list), Some("cherry"));
     type_text(&mut list, "yellow");
@@ -275,6 +275,6 @@ fn a_row_holds_the_focus_where_the_cursor_stops_and_is_not_chosen_by_default() {
     assert!(list.chosen().is_none());
     list.name_focus(Some("two"));
     assert_eq!(list.focused().map(ListRow::id), Some("two"));
-    assert!(list.edit_filter(Edit::Insert('o')));
+    assert!(list.edit_filter(FieldEdit::Insert('o')));
     assert_eq!(list.shown().len(), 2);
 }

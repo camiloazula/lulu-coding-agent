@@ -224,7 +224,7 @@ impl AgentBundle {
             .map_err(|error| crate::present::memory_failure(&error))?;
         let restored = match crate::sessions::restore_if_archived(memory.as_ref(), session_id).await
         {
-            Some(crate::sessions::Outcome::Failed(words)) => return Err(words),
+            Some(crate::sessions::SessionChange::Failed(words)) => return Err(words),
             Some(restored) => Some(restored.words().to_string()),
             None => None,
         };

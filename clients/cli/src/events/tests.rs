@@ -61,7 +61,7 @@ fn keeps_only_text_from_a_mixed_user_message() {
 #[test]
 fn recalls_the_typed_words_not_a_saved_shell_run() {
     let run = |command: &str| {
-        let run = agent::shell::Run {
+        let run = agent::shell::ShellRun {
             block: agent::shell::local_tool_block(
                 agent::turn::LOCAL_RUN,
                 serde_json::json!({ "value": command }),

@@ -171,7 +171,7 @@ fn a_learned_memory_limit_reads_as_the_input_limit() {
 fn an_unknown_setting_names_its_choices() {
     assert_eq!(
         super::unknown_setting(
-            super::Setting::Effort,
+            super::SessionSetting::Effort,
             "max",
             Some("openai"),
             &["low", "medium", "high"]
@@ -179,7 +179,12 @@ fn an_unknown_setting_names_its_choices() {
         "Unknown effort 'max' for openai. Use one of: low, medium, high"
     );
     assert_eq!(
-        super::unknown_setting(super::Setting::Profile, "x", None, &["agents", "claude"]),
+        super::unknown_setting(
+            super::SessionSetting::Profile,
+            "x",
+            None,
+            &["agents", "claude"]
+        ),
         "Unknown profile 'x'. Use one of: agents, claude"
     );
 }

@@ -250,12 +250,12 @@ pub fn compaction_preview(estimate: &capabilities_core::CompactionEstimate) -> S
 /// most. Blank is automatic: 262,144 tokens, reported by the engine.`
 #[must_use]
 pub fn limit_hint(
-    field: crate::settings::model_ops::sampling::Field,
+    field: crate::settings::model_ops::sampling::SamplingField,
     automatic: &crate::bundle::model_facts::ModelFacts,
 ) -> String {
-    use crate::settings::model_ops::sampling::Field;
+    use crate::settings::model_ops::sampling::SamplingField;
     match field {
-        Field::ContextWindow => match automatic.limits.window {
+        SamplingField::ContextWindow => match automatic.limits.window {
             Some(window) => format!(
                 "Tokens the model reads at most. Blank is automatic: {}.",
                 limit_words(Some(window))
@@ -263,11 +263,11 @@ pub fn limit_hint(
             None => "Tokens the model reads at most. Blank is automatic, and nothing says the window yet."
                 .to_string(),
         },
-        Field::MaxTokens => format!(
+        SamplingField::MaxTokens => format!(
             "The room held for one reply's answer. Blank is automatic: {} tokens.",
             exact_tokens(automatic.plan.reply)
         ),
-        Field::ReasoningBudget => format!(
+        SamplingField::ReasoningBudget => format!(
             "Tokens a reply may spend thinking, on top of the answer's room. Blank is automatic: {}.",
             allowance_words(&automatic.plan)
         ),
@@ -279,17 +279,17 @@ pub fn limit_hint(
 /// automatic gives no number (an unknown window, no thinking allowance).
 #[must_use]
 pub fn limit_placeholder(
-    field: crate::settings::model_ops::sampling::Field,
+    field: crate::settings::model_ops::sampling::SamplingField,
     automatic: &crate::bundle::model_facts::ModelFacts,
 ) -> String {
-    use crate::settings::model_ops::sampling::Field;
+    use crate::settings::model_ops::sampling::SamplingField;
     let value = match field {
-        Field::ContextWindow => automatic
+        SamplingField::ContextWindow => automatic
             .limits
             .window
             .map(|window| exact_tokens(window.tokens)),
-        Field::MaxTokens => Some(exact_tokens(automatic.plan.reply)),
-        Field::ReasoningBudget => (automatic.plan.reasoning_allowance > 0)
+        SamplingField::MaxTokens => Some(exact_tokens(automatic.plan.reply)),
+        SamplingField::ReasoningBudget => (automatic.plan.reasoning_allowance > 0)
             .then(|| exact_tokens(automatic.plan.reasoning_allowance)),
         _ => None,
     };
@@ -303,27 +303,32 @@ pub fn limit_placeholder(
 /// and why: nothing was changed.
 #[must_use]
 pub fn setting_refused(
-    field: crate::settings::model_ops::sampling::Field,
-    refusal: crate::settings::model_ops::sampling::Refusal,
+    field: crate::settings::model_ops::sampling::SamplingField,
+    refusal: crate::settings::model_ops::sampling::SamplingRefusal,
 ) -> String {
-    use crate::settings::model_ops::sampling::{Field, Refusal};
+    use crate::settings::model_ops::sampling::{SamplingField, SamplingRefusal};
     let title = field.label();
     match (refusal, field) {
-        (Refusal::NotANumber, Field::ContextWindow | Field::MaxTokens | Field::ReasoningBudget) => {
+        (
+            SamplingRefusal::NotANumber,
+            SamplingField::ContextWindow
+            | SamplingField::MaxTokens
+            | SamplingField::ReasoningBudget,
+        ) => {
             format!("{title} takes a whole number of tokens, or nothing for automatic.")
         }
-        (Refusal::NotANumber, _) => {
+        (SamplingRefusal::NotANumber, _) => {
             format!("{title} takes a number, or nothing for the default.")
         }
-        (Refusal::Zero, Field::ReasoningBudget) => format!(
+        (SamplingRefusal::Zero, SamplingField::ReasoningBudget) => format!(
             "A {} of 0 is ignored: use a number above 0, or nothing for automatic. Thinking is turned off with the Thinking switch.",
             title.to_lowercase()
         ),
-        (Refusal::Zero, _) => format!(
+        (SamplingRefusal::Zero, _) => format!(
             "A {} of 0 is ignored: use a number above 0, or nothing for automatic.",
             title.to_lowercase()
         ),
-        (Refusal::ImplausibleWindow, _) => format!(
+        (SamplingRefusal::ImplausibleWindow, _) => format!(
             "{title} must be between 1 and {} tokens; a window outside that is ignored. Leave it blank for automatic.",
             exact_tokens(providers::MAX_REASONABLE_CONTEXT_WINDOW as usize)
         ),
@@ -334,7 +339,7 @@ pub fn setting_refused(
 /// for local:qwen is 32768 tokens.`; a cleared box says it is automatic again.
 #[must_use]
 pub fn limit_saved(
-    field: crate::settings::model_ops::sampling::Field,
+    field: crate::settings::model_ops::sampling::SamplingField,
     model: &str,
     value: &str,
 ) -> String {
@@ -352,7 +357,7 @@ pub fn limit_saved(
 /// and the next start do not use it.
 #[must_use]
 pub fn setting_overridden(
-    field: crate::settings::model_ops::sampling::Field,
+    field: crate::settings::model_ops::sampling::SamplingField,
     model: &str,
     project: &str,
 ) -> String {

@@ -14,7 +14,7 @@ use crate::credentials::{
 };
 use config::{Config, ProviderName, Removal};
 
-use super::{Finished, KeyAnswer, KeyJob, Next, Op, Settled, Then};
+use super::{Finished, KeyAnswer, KeyJob, KeyJobEnd, Next, Op, Then};
 use crate::present::Frontend;
 use crate::settings::config_writer::{ConfigWriter, FlushError};
 
@@ -109,7 +109,7 @@ pub(super) fn after_removal(
     writer: &ConfigWriter,
 ) -> Finished {
     let refused = |words: String| Finished {
-        settled: Settled::new(provider.clone(), false, false),
+        settled: KeyJobEnd::new(provider.clone(), false, false),
         next: Next::Refused(words),
     };
     let (entry, remains) = match answer {
@@ -141,9 +141,9 @@ pub(super) fn after_removal(
             }
         )),
         Ok(cleared_model) => Finished {
-            settled: Settled {
+            settled: KeyJobEnd {
                 deleted: true,
-                ..Settled::new(provider.clone(), false, false)
+                ..KeyJobEnd::new(provider.clone(), false, false)
             },
             next: Next::Reload(Some(deleted_words(
                 &provider,
@@ -188,7 +188,7 @@ pub(super) fn after_removal(
             match restore {
                 None => refused(done),
                 Some(op) => Finished {
-                    settled: Settled::new(provider.clone(), false, false),
+                    settled: KeyJobEnd::new(provider.clone(), false, false),
                     next: Next::Step(KeyJob {
                         provider: provider.clone(),
                         op,

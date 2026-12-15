@@ -32,7 +32,7 @@ pub struct Facts {
     agent_providers: BTreeSet<ProviderName>,
     /// What each provider's model list last said, where one was read: why it
     /// failed, or `None` for a provider that answered.
-    heard: HashMap<ProviderName, Option<agent::provider_ops::Problem>>,
+    heard: HashMap<ProviderName, Option<agent::provider_ops::ProviderProblem>>,
     used_tokens: usize,
     window_tokens: usize,
     split: agent::ContextSplit,
@@ -376,7 +376,7 @@ impl Facts {
     pub fn provider_problem(
         &self,
         provider: &ProviderName,
-    ) -> Option<agent::provider_ops::Problem> {
+    ) -> Option<agent::provider_ops::ProviderProblem> {
         agent::model_ops::provider_problem(provider, &self.config, Frontend::App)
             .or_else(|| self.heard.get(provider).cloned().flatten())
     }
@@ -386,7 +386,7 @@ impl Facts {
     pub fn heard_from(
         &mut self,
         provider: ProviderName,
-        problem: Option<agent::provider_ops::Problem>,
+        problem: Option<agent::provider_ops::ProviderProblem>,
     ) {
         self.heard.insert(provider, problem);
     }

@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use gpui_kit::{App, Context, Window};
 
-use agent::question::Choice;
+use agent::question::ApprovalChoice;
 
 use super::{Glance, Shell};
 use crate::directory::{self, State};
@@ -505,9 +505,9 @@ impl Shell {
             }
             (Action::AllowOnce | Action::Deny, Kind::Question { approval_id }) => {
                 let choice = if action == Action::Deny {
-                    Choice::Deny
+                    ApprovalChoice::Deny
                 } else {
-                    Choice::AllowOnce
+                    ApprovalChoice::AllowOnce
                 };
                 let ws = self.sessions.open[at].ws.clone();
                 let waits = ws

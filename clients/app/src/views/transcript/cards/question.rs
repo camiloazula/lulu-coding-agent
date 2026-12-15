@@ -8,7 +8,7 @@
 use std::rc::Rc;
 
 use agent::present::{self, FileChange};
-use agent::question::{Choice, Gate, Preview, Prompt, COMMAND_ROWS};
+use agent::question::{ApprovalChoice, Gate, Preview, Prompt, COMMAND_ROWS};
 use capability_permission::Mode;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -24,16 +24,16 @@ use crate::theme::{highlight_theme, Slot, Tokens, Type as _};
 use crate::views::SessionView;
 
 /// The letter a choice is answered with.
-pub(super) const fn letter(choice: Choice) -> &'static str {
+pub(super) const fn letter(choice: ApprovalChoice) -> &'static str {
     match choice {
-        Choice::AllowOnce => "y",
-        Choice::AllowForSession => "a",
-        Choice::Deny => "n",
+        ApprovalChoice::AllowOnce => "y",
+        ApprovalChoice::AllowForSession => "a",
+        ApprovalChoice::Deny => "n",
     }
 }
 
 /// The choice a letter answers with, if it is one the question offers.
-pub(super) fn choice_for(prompt: &Prompt, key: &str) -> Option<Choice> {
+pub(super) fn choice_for(prompt: &Prompt, key: &str) -> Option<ApprovalChoice> {
     prompt
         .choices()
         .into_iter()
@@ -295,9 +295,11 @@ fn choices(
                 .map(|(at, choice)| {
                     let current = choice == focused;
                     let label = match choice {
-                        Choice::AllowOnce => present::ALLOW_ONCE.to_string(),
-                        Choice::AllowForSession => prompt.allow_for_session().unwrap_or_default(),
-                        Choice::Deny => present::DENY_AND_SAY_WHY.to_string(),
+                        ApprovalChoice::AllowOnce => present::ALLOW_ONCE.to_string(),
+                        ApprovalChoice::AllowForSession => {
+                            prompt.allow_for_session().unwrap_or_default()
+                        }
+                        ApprovalChoice::Deny => present::DENY_AND_SAY_WHY.to_string(),
                     };
                     h_flex()
                         .id(("choice", at))
@@ -381,9 +383,12 @@ mod tests {
     #[test]
     fn each_choice_is_answered_with_its_letter() {
         let prompt = ask(Some("ls"));
-        assert_eq!(choice_for(&prompt, "y"), Some(Choice::AllowOnce));
-        assert_eq!(choice_for(&prompt, "a"), Some(Choice::AllowForSession));
-        assert_eq!(choice_for(&prompt, "n"), Some(Choice::Deny));
+        assert_eq!(choice_for(&prompt, "y"), Some(ApprovalChoice::AllowOnce));
+        assert_eq!(
+            choice_for(&prompt, "a"),
+            Some(ApprovalChoice::AllowForSession)
+        );
+        assert_eq!(choice_for(&prompt, "n"), Some(ApprovalChoice::Deny));
         assert_eq!(choice_for(&prompt, "x"), None);
     }
 
@@ -399,7 +404,11 @@ mod tests {
             .iter()
             .find(|binding| binding.context == crate::keymap::Context::Question)
             .expect("the question's row");
-        for choice in [Choice::AllowOnce, Choice::AllowForSession, Choice::Deny] {
+        for choice in [
+            ApprovalChoice::AllowOnce,
+            ApprovalChoice::AllowForSession,
+            ApprovalChoice::Deny,
+        ] {
             assert!(row.typed.contains(letter(choice)), "{choice:?}");
         }
     }

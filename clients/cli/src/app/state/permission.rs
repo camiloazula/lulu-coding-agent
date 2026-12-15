@@ -83,7 +83,7 @@ impl App {
         }
         let waiting = self.save_permission_mode(op_tx, next).await.err()?;
         Some(agent::present::for_this_session_only(
-            agent::present::Setting::Mode,
+            agent::present::SessionSetting::Mode,
             next.as_str(),
             waiting,
         ))

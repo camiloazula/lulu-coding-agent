@@ -91,7 +91,7 @@ fn a_call_the_gate_refused_ends_as_a_failed_step_that_says_why() {
     assert_eq!(steps[0].1, ToolStatus::Error);
     assert_eq!(steps[0].2.as_deref(), Some(result));
     assert!(!present::is_unfinished_step(result), "not a user's deny");
-    let rows = present::output(present::Step::Shell, true, result);
+    let rows = present::output(present::StepSource::Shell, true, result);
     assert!(
         rows.iter()
             .any(|row| row.error && row.text.contains("denied: deletes your home directory (~)")),

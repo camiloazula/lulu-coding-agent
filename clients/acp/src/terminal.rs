@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use agent::present::{self, Step};
+use agent::present::{self, StepSource};
 use agent::shell::{Ended, SavedRun};
 use agent::turn::Block;
 
@@ -225,7 +225,7 @@ fn ended_title(cmd: &str, status: ToolCallStatus, elapsed: Duration) -> String {
     let failed = status == ToolCallStatus::Failed;
     present::with_meta(
         &call_title(cmd),
-        &present::meta(Step::Shell, failed, "", Some(millis(elapsed))),
+        &present::meta(StepSource::Shell, failed, "", Some(millis(elapsed))),
     )
 }
 

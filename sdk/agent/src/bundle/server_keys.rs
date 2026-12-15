@@ -87,13 +87,13 @@ pub fn find_row<'a>(rows: &'a [KeyRow], row_id: &str) -> Option<&'a KeyRow> {
 
 /// What an operation said, for the frontend to show.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Said {
+pub struct KeyNotice {
     pub text: String,
     /// The operation did not do what was asked.
     pub failed: bool,
 }
 
-impl Said {
+impl KeyNotice {
     fn ok(text: String) -> Self {
         Self {
             text,
@@ -111,8 +111,8 @@ impl Said {
 pub struct Done(DoneInner);
 
 enum DoneInner {
-    Now(Option<Said>),
-    Later(tokio::sync::oneshot::Receiver<Said>),
+    Now(Option<KeyNotice>),
+    Later(tokio::sync::oneshot::Receiver<KeyNotice>),
 }
 
 impl std::fmt::Debug for Done {
@@ -122,16 +122,16 @@ impl std::fmt::Debug for Done {
 }
 
 impl Future for Done {
-    type Output = Said;
+    type Output = KeyNotice;
 
-    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Said> {
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<KeyNotice> {
         match &mut self.0 {
             DoneInner::Now(said) => Poll::Ready(said.take().unwrap_or_else(|| {
-                Said::refused("The key was not written: the answer was lost.".to_string())
+                KeyNotice::refused("The key was not written: the answer was lost.".to_string())
             })),
             DoneInner::Later(receiver) => Pin::new(receiver).poll(cx).map(|answer| {
                 answer.unwrap_or_else(|_| {
-                    Said::refused(
+                    KeyNotice::refused(
                         "The key was not written: the keyring did not answer.".to_string(),
                     )
                 })
@@ -143,7 +143,7 @@ impl Future for Done {
 type Wake = Arc<dyn Fn() + Send + Sync>;
 
 #[derive(Default)]
-struct State {
+struct ServerKeysState {
     known: HashMap<String, KeyState>,
     reading: HashSet<String>,
     working: HashMap<String, KeyState>,
@@ -158,7 +158,7 @@ struct Inner {
     /// Run on the calling thread (tests): the answer is there when the call
     /// returns.
     inline: bool,
-    state: Mutex<State>,
+    state: Mutex<ServerKeysState>,
 }
 
 /// What the credential store is known to keep for the keys servers are owed,
@@ -194,7 +194,7 @@ impl KeyBook {
             inner: Arc::new(Inner {
                 store,
                 inline,
-                state: Mutex::new(State::default()),
+                state: Mutex::new(ServerKeysState::default()),
             }),
         }
     }
@@ -238,7 +238,7 @@ impl KeyBook {
         self.lock().wake = Some(Arc::new(wake));
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, State> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, ServerKeysState> {
         self.inner.state.lock().recover_poisoned()
     }
 
@@ -320,7 +320,7 @@ impl KeyBook {
                 }
             }
             book.changed();
-            Said::ok(String::new())
+            KeyNotice::ok(String::new())
         })
     }
 
@@ -330,14 +330,14 @@ impl KeyBook {
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn edit(&self, row: &KeyRow, typed: &str) -> Done {
         if let Some(words) = self.edit_refusal(row) {
-            return Done(DoneInner::Now(Some(Said::refused(words))));
+            return Done(DoneInner::Now(Some(KeyNotice::refused(words))));
         }
         let typed = typed.trim();
         if typed.is_empty() {
             return self.forget(row);
         }
         if typed.chars().any(|c| c.is_whitespace() || c.is_control()) {
-            return Done(DoneInner::Now(Some(Said::refused(
+            return Done(DoneInner::Now(Some(KeyNotice::refused(
                 "A key has no spaces or line breaks. Paste only the key.".to_string(),
             ))));
         }
@@ -359,11 +359,11 @@ impl KeyBook {
                     // request even before the server is spawned.
                     redaction::learn_secret(value.expose_secret());
                     book.finish(&account, KeyState::Set);
-                    Said::ok(saved_words(&label))
+                    KeyNotice::ok(saved_words(&label))
                 }
                 Err(error) => {
                     book.finish_unchanged(&account);
-                    Said::refused(save_failed_words(&label, &error.to_string()))
+                    KeyNotice::refused(save_failed_words(&label, &error.to_string()))
                 }
             };
             book.changed();
@@ -382,11 +382,11 @@ impl KeyBook {
             let said = match book.inner.store.delete(&account) {
                 Ok(()) => {
                     book.finish(&account, KeyState::Missing);
-                    Said::ok(forgot_words(&label))
+                    KeyNotice::ok(forgot_words(&label))
                 }
                 Err(error) => {
                     book.finish_unchanged(&account);
-                    Said::refused(forget_failed_words(&label, &error.to_string()))
+                    KeyNotice::refused(forget_failed_words(&label, &error.to_string()))
                 }
             };
             book.changed();
@@ -446,14 +446,14 @@ impl KeyBook {
         &self,
         name: &str,
         accounts: Vec<String>,
-        work: impl FnOnce() -> Said + Send + 'static,
+        work: impl FnOnce() -> KeyNotice + Send + 'static,
     ) -> Done {
         let book = self.clone();
         let held = accounts.clone();
         let guarded = move || {
             crate::panics::catch(work).unwrap_or_else(|_| {
                 book.release(&held);
-                Said::refused("The keyring call failed unexpectedly.".to_string())
+                KeyNotice::refused("The keyring call failed unexpectedly.".to_string())
             })
         };
         if self.inner.inline {
@@ -469,7 +469,7 @@ impl KeyBook {
             Ok(_) => Done(DoneInner::Later(rx)),
             Err(error) => {
                 self.release(&accounts);
-                Done(DoneInner::Now(Some(Said::refused(format!(
+                Done(DoneInner::Now(Some(KeyNotice::refused(format!(
                     "The keyring call could not be started: {error}."
                 )))))
             }
@@ -478,7 +478,7 @@ impl KeyBook {
 }
 
 fn busy(label: &str) -> Done {
-    Done(DoneInner::Now(Some(Said::refused(format!(
+    Done(DoneInner::Now(Some(KeyNotice::refused(format!(
         "Still working on {label}; try again in a moment."
     )))))
 }

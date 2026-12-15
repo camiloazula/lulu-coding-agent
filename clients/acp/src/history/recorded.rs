@@ -298,8 +298,8 @@ fn a_recorded_turn_that_stopped_short_says_what_it_said_live() {
     ];
     let recorded = Recorded::of(&live, &["r1", "r2"]);
     let shown = texts(&history_updates(&messages, None, &recorded));
-    let problem = present::Problem::incomplete(&ending).text(&ending.detail(), true);
-    let failed = present::Problem::Failed.text("Model unreachable", true);
+    let problem = present::TurnProblem::incomplete(&ending).text(&ending.detail(), true);
+    let failed = present::TurnProblem::Failed.text("Model unreachable", true);
     let kinds: Vec<&str> = shown.iter().map(|(kind, _)| *kind).collect();
     assert_eq!(
         kinds,
@@ -317,7 +317,7 @@ fn a_recorded_turn_that_stopped_short_says_what_it_said_live() {
 #[test]
 fn a_turn_without_a_record_is_its_words_beside_recorded_ones() {
     let (mut messages, recorded) = two_turns();
-    let run = agent::shell::Run {
+    let run = agent::shell::ShellRun {
         block: agent::shell::local_tool_block(
             agent::turn::LOCAL_RUN,
             json!({ "value": "ls" }),

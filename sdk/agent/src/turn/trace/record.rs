@@ -21,7 +21,7 @@ use serde_json::Value;
 use super::changes::{
     Change, ContextAside, NudgeFacts, RewrittenCall, SettingName, ShedFacts, ToolChange, Unplaced,
 };
-pub(super) use super::log::{
+pub(super) use super::record_parts::{
     AsideKind, AsideLog, CallLog, ChangeLog, LocalLog, NudgeLog, PartKind, PartLog, Placed,
     PromptLog, RequestLog, WaitLog,
 };

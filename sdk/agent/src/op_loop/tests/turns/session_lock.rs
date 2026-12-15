@@ -118,7 +118,7 @@ async fn the_lock_moves_with_the_thread_a_turn_runs_in() {
     // next id. Taking it lets go of the archived session.
     assert!(matches!(
         crate::sessions::archive(store.as_ref(), &left, true, false).await,
-        crate::sessions::Outcome::Archived(_)
+        crate::sessions::SessionChange::Archived(_)
     ));
     assert!(busy(&other.hold_session(&left).await));
     let next = reserve(&op_tx, workspace.path()).await;

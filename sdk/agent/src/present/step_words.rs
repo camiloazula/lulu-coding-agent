@@ -7,7 +7,7 @@ use super::{duration, plural, FACT_SEPARATOR};
 
 /// What ran a step, which decides the words its result gives (§9.6).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Step {
+pub enum StepSource {
     /// The model's call to a tool: its canonical identity, `None` for a
     /// tool with none (an MCP server's, a call to a missing tool).
     Call(Option<ToolIdentity>),
@@ -18,22 +18,22 @@ pub enum Step {
 
 /// The kind of step a size or a failure's rows depend on.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
+enum StepKind {
     Read,
     Search,
     Run,
     Other,
 }
 
-impl Step {
-    const fn kind(self) -> Kind {
+impl StepSource {
+    const fn kind(self) -> StepKind {
         match self {
-            Self::Call(Some(ToolIdentity::Read)) => Kind::Read,
+            Self::Call(Some(ToolIdentity::Read)) => StepKind::Read,
             Self::Call(Some(
                 ToolIdentity::TextSearch | ToolIdentity::AstSearch | ToolIdentity::WebSearch,
-            )) => Kind::Search,
-            Self::Call(Some(ToolIdentity::Bash)) | Self::Shell => Kind::Run,
-            Self::Call(_) => Kind::Other,
+            )) => StepKind::Search,
+            Self::Call(Some(ToolIdentity::Bash)) | Self::Shell => StepKind::Run,
+            Self::Call(_) => StepKind::Other,
         }
     }
 }
@@ -89,7 +89,7 @@ pub const QUIET_CALL: &str = "writing a tool call, no output yet";
 /// a `write` of what the file held `unchanged`.
 /// `None` when the result says no size.
 #[must_use]
-pub fn size(step: Step, failed: bool, result: &str) -> Option<String> {
+pub fn size(step: StepSource, failed: bool, result: &str) -> Option<String> {
     let parsed: Value = serde_json::from_str(result).ok()?;
     let data = parsed.get("data")?;
     if !failed && is_unchanged_write(data) {
@@ -97,13 +97,13 @@ pub fn size(step: Step, failed: bool, result: &str) -> Option<String> {
     }
     let count = |key: &str| data.get(key).and_then(Value::as_u64);
     match (step.kind(), failed) {
-        (Kind::Read, false) => count("lines").map(|n| plural(n, "line", "lines")),
-        (Kind::Search, false) => count("count").map(|n| {
+        (StepKind::Read, false) => count("lines").map(|n| plural(n, "line", "lines")),
+        (StepKind::Search, false) => count("count").map(|n| {
             let more = data.get("truncated").and_then(Value::as_bool) == Some(true);
             let noun = if n == 1 && !more { "match" } else { "matches" };
             format!("{n}{} {noun}", if more { "+" } else { "" })
         }),
-        (Kind::Run, true) => {
+        (StepKind::Run, true) => {
             let exit = data.get("exit").and_then(Value::as_i64);
             let stage = data
                 .get("pipe_status")
@@ -141,7 +141,7 @@ const BROKEN_PIPE: i64 = 141;
 /// 12ms`, a failed run's `exit 101 · 2.1s`; either alone when the other is
 /// unknown (a replayed step has no time), empty when both are.
 #[must_use]
-pub fn meta(step: Step, failed: bool, result: &str, elapsed_ms: Option<u64>) -> String {
+pub fn meta(step: StepSource, failed: bool, result: &str, elapsed_ms: Option<u64>) -> String {
     let mut facts: Vec<String> = size(step, failed, result).into_iter().collect();
     facts.extend(elapsed_ms.map(duration));
     facts.join(FACT_SEPARATOR)
@@ -242,7 +242,7 @@ pub fn is_unfinished_step(result: &str) -> bool {
 /// keeps its output: all of it when it worked, its whole error when it
 /// printed nothing.
 #[must_use]
-pub fn output(step: Step, failed: bool, result: &str) -> Vec<OutputRow> {
+pub fn output(step: StepSource, failed: bool, result: &str) -> Vec<OutputRow> {
     let parsed: Option<Value> = serde_json::from_str(result).ok();
     let field = |key: &str| {
         parsed
@@ -251,7 +251,7 @@ pub fn output(step: Step, failed: bool, result: &str) -> Vec<OutputRow> {
             .and_then(Value::as_str)
             .map(ToString::to_string)
     };
-    let shell = step == Step::Shell;
+    let shell = step == StepSource::Shell;
     if !failed {
         if !shell {
             return Vec::new();
@@ -266,7 +266,7 @@ pub fn output(step: Step, failed: bool, result: &str) -> Vec<OutputRow> {
             })
             .collect();
     }
-    let run = step.kind() == Kind::Run;
+    let run = step.kind() == StepKind::Run;
     let run_output = parsed
         .as_ref()
         .and_then(|value| value.pointer("/data/output"))

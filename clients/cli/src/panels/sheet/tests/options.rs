@@ -223,7 +223,7 @@ fn the_field_editor_edits_clears_cancels_and_saves() {
         sheet.step,
         Step::Editing {
             row: "timeout".into(),
-            field: Field::new("45"),
+            field: TextField::new("45"),
             revealed: false
         }
     );

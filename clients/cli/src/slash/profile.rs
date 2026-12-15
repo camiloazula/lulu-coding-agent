@@ -8,7 +8,7 @@ use crate::app::App;
 use crate::panels::SettingsTab;
 
 use super::feedback::{error_msg, sys_msg};
-use super::permissions::{plan, Ask};
+use super::permissions::{plan, SettingAsk};
 
 /// `/profile`: open Settings › Profile. `/profile <profile>` switches the
 /// convention profile: the session takes it at once (the next model request
@@ -16,10 +16,10 @@ use super::permissions::{plan, Ask};
 /// it is saved as the configured default, so a new session starts with it.
 pub(crate) async fn profile(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, arg: &str) {
     match plan::profile(arg) {
-        Ask::Open { .. } => super::info::open(app, SettingsTab::Profile, None),
-        Ask::Set { value } => set_profile(app, op_tx, value).await,
-        Ask::Notice(words) => sys_msg(app, words),
-        Ask::Error(words) => error_msg(app, words),
+        SettingAsk::Open { .. } => super::info::open(app, SettingsTab::Profile, None),
+        SettingAsk::Set { value } => set_profile(app, op_tx, value).await,
+        SettingAsk::Notice(words) => sys_msg(app, words),
+        SettingAsk::Error(words) => error_msg(app, words),
     }
 }
 

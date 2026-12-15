@@ -7,27 +7,27 @@ use std::time::{Duration, Instant};
 use capabilities_core::SessionMemory;
 
 use super::{
-    branch_for, folder_of, of_cwd, same_folder, valid_name, Refusal, Worktree, BRANCH_PREFIX,
-    EXCLUDE_LINE,
+    branch_for, folder_of, of_cwd, same_folder, valid_name, Worktree, WorktreeRefusal,
+    BRANCH_PREFIX, EXCLUDE_LINE,
 };
 use crate::present;
 
 // -- git ---------------------------------------------------------------------
 
 /// What `git` printed on success, without its final newline.
-pub(super) fn git(dir: &Path, args: &[&str]) -> Result<String, Refusal> {
+pub(super) fn git(dir: &Path, args: &[&str]) -> Result<String, WorktreeRefusal> {
     let output = run(dir, args)?;
     if output.status.success() {
         Ok(String::from_utf8_lossy(&output.stdout)
             .trim_end()
             .to_string())
     } else {
-        Err(Refusal::Failed(reason(&output)))
+        Err(WorktreeRefusal::Failed(reason(&output)))
     }
 }
 
 /// Whether `git` succeeded; its refusal to run is the only error.
-fn git_ok(dir: &Path, args: &[&str]) -> Result<bool, Refusal> {
+fn git_ok(dir: &Path, args: &[&str]) -> Result<bool, WorktreeRefusal> {
     Ok(run(dir, args)?.status.success())
 }
 
@@ -48,25 +48,25 @@ fn command(dir: &Path, args: &[&str]) -> Command {
 }
 
 /// `current_dir` on a folder that is gone fails like a missing program does.
-fn require_folder(dir: &Path) -> Result<(), Refusal> {
+fn require_folder(dir: &Path) -> Result<(), WorktreeRefusal> {
     if dir.is_dir() {
         Ok(())
     } else {
-        Err(Refusal::Failed(present::worktree_folder_gone(
+        Err(WorktreeRefusal::Failed(present::worktree_folder_gone(
             &dir.to_string_lossy(),
         )))
     }
 }
 
-fn spawn_refusal(error: &std::io::Error) -> Refusal {
+fn spawn_refusal(error: &std::io::Error) -> WorktreeRefusal {
     if error.kind() == std::io::ErrorKind::NotFound {
-        Refusal::NoGit
+        WorktreeRefusal::NoGit
     } else {
-        Refusal::Failed(error.to_string())
+        WorktreeRefusal::Failed(error.to_string())
     }
 }
 
-fn run(dir: &Path, args: &[&str]) -> Result<Output, Refusal> {
+fn run(dir: &Path, args: &[&str]) -> Result<Output, WorktreeRefusal> {
     require_folder(dir)?;
     command(dir, args)
         .output()
@@ -76,11 +76,15 @@ fn run(dir: &Path, args: &[&str]) -> Result<Output, Refusal> {
 /// [`run`] that is stopped after `limit`: for what a frontend asks while the
 /// person works, over a repository that may be slow or stuck (a network volume,
 /// a hung filter). A run past the limit is killed and refused.
-pub(super) fn run_within(dir: &Path, args: &[&str], limit: Duration) -> Result<Output, Refusal> {
+pub(super) fn run_within(
+    dir: &Path,
+    args: &[&str],
+    limit: Duration,
+) -> Result<Output, WorktreeRefusal> {
     require_folder(dir)?;
     match output_within(command(dir, args), limit) {
         Ok(Some(output)) => Ok(output),
-        Ok(None) => Err(Refusal::Failed(present::GIT_TOO_SLOW.to_string())),
+        Ok(None) => Err(WorktreeRefusal::Failed(present::GIT_TOO_SLOW.to_string())),
         Err(error) => Err(spawn_refusal(&error)),
     }
 }
@@ -140,13 +144,13 @@ fn reason(output: &Output) -> String {
 }
 
 /// The repository's own folder (`.git` of the main checkout), absolute.
-fn common_dir(workspace: &Path) -> Result<PathBuf, Refusal> {
+fn common_dir(workspace: &Path) -> Result<PathBuf, WorktreeRefusal> {
     let found = run(
         workspace,
         &["rev-parse", "--path-format=absolute", "--git-common-dir"],
     )?;
     if !found.status.success() {
-        return Err(Refusal::NotARepository);
+        return Err(WorktreeRefusal::NotARepository);
     }
     Ok(PathBuf::from(
         String::from_utf8_lossy(&found.stdout).trim().to_string(),
@@ -155,14 +159,15 @@ fn common_dir(workspace: &Path) -> Result<PathBuf, Refusal> {
 
 /// Make sure the repository ignores `.lulu/`, writing it to its exclude file
 /// (never to a file the project tracks) when it does not already.
-fn ensure_ignored(workspace: &Path, common: &Path) -> Result<(), Refusal> {
+fn ensure_ignored(workspace: &Path, common: &Path) -> Result<(), WorktreeRefusal> {
     let probe = folder_of(Path::new(""), "probe");
     let probe = probe.to_string_lossy();
     if git_ok(workspace, &["check-ignore", "-q", &probe])? {
         return Ok(());
     }
     let file = common.join("info").join("exclude");
-    let io = |error: std::io::Error| Refusal::Failed(format!("{}: {error}", file.display()));
+    let io =
+        |error: std::io::Error| WorktreeRefusal::Failed(format!("{}: {error}", file.display()));
     let mut text = std::fs::read_to_string(&file).unwrap_or_default();
     if !text.is_empty() && !text.ends_with('\n') {
         text.push('\n');
@@ -182,21 +187,23 @@ fn ensure_ignored(workspace: &Path, common: &Path) -> Result<(), Refusal> {
 /// repository's exclude file if it does not ignore it.
 ///
 /// # Errors
-/// [`Refusal::NoGit`] without git, [`Refusal::NotARepository`] outside one,
-/// [`Refusal::Exists`] when the folder is there, [`Refusal::NoCommit`] in a
-/// repository with no commit, [`Refusal::Failed`] with git's own words
+/// [`WorktreeRefusal::NoGit`] without git, [`WorktreeRefusal::NotARepository`] outside one,
+/// [`WorktreeRefusal::Exists`] when the folder is there, [`WorktreeRefusal::NoCommit`] in a
+/// repository with no commit, [`WorktreeRefusal::Failed`] with git's own words
 /// otherwise.
-pub fn add(workspace: &Path, name: &str) -> Result<Worktree, Refusal> {
+pub fn add(workspace: &Path, name: &str) -> Result<Worktree, WorktreeRefusal> {
     if !valid_name(name) {
-        return Err(Refusal::Failed(format!("`{name}` is not a usable name")));
+        return Err(WorktreeRefusal::Failed(format!(
+            "`{name}` is not a usable name"
+        )));
     }
     let common = common_dir(workspace)?;
     let folder = folder_of(workspace, name);
     if folder.exists() {
-        return Err(Refusal::Exists(name.to_string()));
+        return Err(WorktreeRefusal::Exists(name.to_string()));
     }
     if !git_ok(workspace, &["rev-parse", "--verify", "-q", "HEAD"])? {
-        return Err(Refusal::NoCommit);
+        return Err(WorktreeRefusal::NoCommit);
     }
     let branch = branch_for(name);
     git(
@@ -268,10 +275,12 @@ pub fn list(workspace: &Path) -> Vec<Worktree> {
 /// only has git's record dropped.
 ///
 /// # Errors
-/// [`Refusal::Failed`] with git's words, or [`Refusal::NoGit`].
-pub fn remove(workspace: &Path, name: &str, force: bool) -> Result<(), Refusal> {
+/// [`WorktreeRefusal::Failed`] with git's words, or [`WorktreeRefusal::NoGit`].
+pub fn remove(workspace: &Path, name: &str, force: bool) -> Result<(), WorktreeRefusal> {
     if !valid_name(name) {
-        return Err(Refusal::Failed(format!("`{name}` is not a usable name")));
+        return Err(WorktreeRefusal::Failed(format!(
+            "`{name}` is not a usable name"
+        )));
     }
     let folder = folder_of(workspace, name);
     if !folder.exists() {
@@ -299,7 +308,7 @@ pub fn current_branch(workspace: &Path, name: &str) -> Option<String> {
 
 /// How many commits `branch` has that no other branch has: the work that
 /// exists nowhere else.
-fn own_commits(dir: &Path, branch: &str) -> Result<usize, Refusal> {
+fn own_commits(dir: &Path, branch: &str) -> Result<usize, WorktreeRefusal> {
     let count = git(
         dir,
         &[
@@ -316,7 +325,7 @@ fn own_commits(dir: &Path, branch: &str) -> Result<usize, Refusal> {
 }
 
 /// Whether `branch` has a remote-tracking branch of its name or an upstream.
-fn pushed(dir: &Path, branch: &str) -> Result<bool, Refusal> {
+fn pushed(dir: &Path, branch: &str) -> Result<bool, WorktreeRefusal> {
     let tracking = git(
         dir,
         &[
@@ -339,25 +348,25 @@ fn pushed(dir: &Path, branch: &str) -> Result<bool, Refusal> {
 /// name is a no-op.
 ///
 /// # Errors
-/// The [`Refusal`] that says why the branch stays as it is.
-pub fn rename_branch(workspace: &Path, name: &str, slug: &str) -> Result<String, Refusal> {
+/// The [`WorktreeRefusal`] that says why the branch stays as it is.
+pub fn rename_branch(workspace: &Path, name: &str, slug: &str) -> Result<String, WorktreeRefusal> {
     if !valid_name(slug) {
-        return Err(Refusal::NoName);
+        return Err(WorktreeRefusal::NoName);
     }
     let folder = folder_of(workspace, name);
     let current = git(&folder, &["branch", "--show-current"])?;
     if !current.starts_with(BRANCH_PREFIX) {
-        return Err(Refusal::NotOurs(current));
+        return Err(WorktreeRefusal::NotOurs(current));
     }
     let target = branch_for(slug);
     if target == current {
         return Ok(target);
     }
     if own_commits(&folder, &current)? > 0 {
-        return Err(Refusal::HasCommits(current));
+        return Err(WorktreeRefusal::HasCommits(current));
     }
     if pushed(&folder, &current)? {
-        return Err(Refusal::Pushed(current));
+        return Err(WorktreeRefusal::Pushed(current));
     }
     if git_ok(
         &folder,
@@ -368,7 +377,7 @@ pub fn rename_branch(workspace: &Path, name: &str, slug: &str) -> Result<String,
             &format!("refs/heads/{target}"),
         ],
     )? {
-        return Err(Refusal::Taken(target));
+        return Err(WorktreeRefusal::Taken(target));
     }
     git(&folder, &["branch", "-m", &current, &target])?;
     Ok(target)
@@ -382,8 +391,8 @@ pub fn rename_branch(workspace: &Path, name: &str, slug: &str) -> Result<String,
 /// Files git ignores are not in it: removing the worktree takes them too.
 ///
 /// # Errors
-/// [`Refusal::Failed`] when the folder is not a worktree.
-pub fn changes(workspace: &Path, name: &str) -> Result<Vec<String>, Refusal> {
+/// [`WorktreeRefusal::Failed`] when the folder is not a worktree.
+pub fn changes(workspace: &Path, name: &str) -> Result<Vec<String>, WorktreeRefusal> {
     let status = git(
         &folder_of(workspace, name),
         &[

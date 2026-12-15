@@ -24,8 +24,8 @@
 //! The words are `agent::present`'s. The plan's thresholds are the plan's:
 //! nothing here edits them.
 
-use agent::capability_rows::{build_rows, Row};
-use agent::model_ops::settings::{self as model_settings, Field, Saved};
+use agent::capability_rows::{build_rows, CapabilityRow};
+use agent::model_ops::settings::{self as model_settings, SamplingField, SavedSampling};
 use agent::{AgentOp, Config, ContextBreakdown, ModelRef};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
@@ -53,7 +53,7 @@ pub(super) const COMPACT_DESCRIPTION: &str = agent::present::COMPACT_ROW_DESCRIP
 /// the key of its text box (`m.` for the model settings' page of the sheet).
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Limit {
-    pub field: Field,
+    pub field: SamplingField,
     pub id: &'static str,
     pub key: &'static str,
 }
@@ -61,17 +61,17 @@ pub(super) struct Limit {
 /// The limits, in the order the page draws them.
 pub(super) const LIMITS: [Limit; 3] = [
     Limit {
-        field: Field::ContextWindow,
+        field: SamplingField::ContextWindow,
         id: "context-window",
         key: "m.context-window",
     },
     Limit {
-        field: Field::MaxTokens,
+        field: SamplingField::MaxTokens,
         id: "context-reply",
         key: "m.context-reply",
     },
     Limit {
-        field: Field::ReasoningBudget,
+        field: SamplingField::ReasoningBudget,
         id: "context-thinking",
         key: "m.context-thinking",
     },
@@ -275,19 +275,19 @@ impl SettingsSheet {
         });
         let model_name = model.to_string();
         match saved {
-            Saved::Nothing => {}
-            Saved::Refused(why) => {
+            SavedSampling::Nothing => {}
+            SavedSampling::Refused(why) => {
                 self.say(
                     Tone::Err,
                     agent::present::setting_refused(limit.field, why),
                     cx,
                 );
             }
-            Saved::Written => {
+            SavedSampling::Written => {
                 let said = agent::present::limit_saved(limit.field, &model_name, text);
                 self.saved(Some(said), Vec::new(), cx);
             }
-            Saved::Overridden(project) => {
+            SavedSampling::Overridden(project) => {
                 let said = agent::present::setting_overridden(limit.field, &model_name, &project);
                 self.saved(Some(said), Vec::new(), cx);
             }
@@ -513,7 +513,7 @@ impl SettingsSheet {
         let found = build_rows(config, &integ.registry)
             .into_iter()
             .find_map(|node| match node {
-                Row::Capability { level: 0, cap } if cap.id == COMPACTION => Some(cap),
+                CapabilityRow::Capability { level: 0, cap } if cap.id == COMPACTION => Some(cap),
                 _ => None,
             });
         let Some(cap) = found else {

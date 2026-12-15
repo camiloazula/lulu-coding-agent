@@ -488,7 +488,12 @@ async fn local_command_failures_are_marked_without_marking_information() {
         .collect();
     assert!(profile_error.starts_with(&format!(
         "✗ {}",
-        present::unknown_setting(present::Setting::Profile, "not-a-profile", None, &profiles)
+        present::unknown_setting(
+            present::SessionSetting::Profile,
+            "not-a-profile",
+            None,
+            &profiles
+        )
     )));
     assert!(profile_failure.starts_with("✗ Profile unchanged"));
     assert!(!changed);
@@ -507,7 +512,7 @@ async fn local_command_failures_are_marked_without_marking_information() {
         .starts_with(&format!(
             "✗ {}",
             present::unknown_setting(
-                present::Setting::Mode,
+                present::SessionSetting::Mode,
                 "unsafe",
                 None,
                 &["manual", "auto", "bypass"]
@@ -530,7 +535,7 @@ async fn local_command_failures_are_marked_without_marking_information() {
         .starts_with(&format!(
             "✗ {}",
             present::unknown_setting(
-                present::Setting::Effort,
+                present::SessionSetting::Effort,
                 "impossible",
                 Some("openai"),
                 &agent::providers::effort_level_names(agent::BackendProtocol::OpenAi)
