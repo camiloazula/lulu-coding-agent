@@ -15,7 +15,7 @@ bool-literals	capabilities/io/src/state.rs	1
 bool-literals	capabilities/mcp/src/tests/discovery.rs	2
 bool-literals	capabilities/mcp/src/tests/unreachable.rs	2
 bool-literals	capabilities/plugins/src/sheet/tests.rs	7
-bool-literals	clients/acp/src/commands/handlers.rs	2
+bool-literals	clients/acp/src/commands/builtins.rs	2
 bool-literals	clients/acp/src/protocol_tests/command_output.rs	1
 bool-literals	clients/acp/src/protocol_tests/load.rs	1
 bool-literals	clients/acp/src/protocol_tests/sessions.rs	1
@@ -723,7 +723,7 @@ expect-too_many_lines	capabilities/plugins/tests/live_chrome.rs	1
 expect-too_many_lines	capabilities/plugins/tests/mcp/listing.rs	1
 expect-too_many_lines	capabilities/plugins/tests/parity_search_plugin.rs	1
 expect-too_many_lines	capabilities/skills/src/ops/tests.rs	1
-expect-too_many_lines	clients/acp/src/commands/handlers.rs	1
+expect-too_many_lines	clients/acp/src/commands/builtins.rs	1
 expect-too_many_lines	clients/acp/src/server.rs	1
 expect-too_many_lines	clients/acp/src/tests.rs	1
 expect-too_many_lines	clients/acp/src/turn.rs	1
@@ -867,7 +867,7 @@ long-file	capabilities/plugins/src/hooks.rs	1
 long-file	capabilities/plugins/src/install.rs	1
 long-file	capabilities/plugins/src/sheet.rs	1
 long-file	capabilities/skills/src/ops.rs	1
-long-file	clients/acp/src/commands/handlers.rs	1
+long-file	clients/acp/src/commands/builtins.rs	1
 long-file	clients/acp/src/settings.rs	1
 long-file	clients/acp/src/turn.rs	1
 long-file	clients/app/src/icons.rs	1
@@ -951,8 +951,8 @@ param-name	capabilities/plugins/tests/web_search_alias.rs	2
 param-name	capabilities/skills/src/folders.rs	1
 param-name	capabilities/vision/src/analyze.rs	2
 param-name	capabilities/vision/src/analyze/tests.rs	4
+param-name	clients/acp/src/commands/builtins.rs	10
 param-name	clients/acp/src/commands/catalog.rs	4
-param-name	clients/acp/src/commands/handlers.rs	10
 param-name	clients/acp/src/history.rs	1
 param-name	clients/acp/src/lib.rs	2
 param-name	clients/acp/src/message.rs	3
@@ -1338,8 +1338,8 @@ short-name	capabilities/workspace-context/src/tests/guide_guard.rs	43
 short-name	capabilities/workspace-context/src/tests/nested_guides.rs	89
 short-name	capabilities/workspace-context/src/tests/off_profile.rs	24
 short-name	capabilities/workspace-context/src/tests/source_folders.rs	8
+short-name	clients/acp/src/commands/builtins.rs	70
 short-name	clients/acp/src/commands/catalog.rs	8
-short-name	clients/acp/src/commands/handlers.rs	70
 short-name	clients/acp/src/history.rs	2
 short-name	clients/acp/src/message.rs	18
 short-name	clients/acp/src/presentation.rs	4
@@ -1824,7 +1824,6 @@ ticket-number	sdk/providers/src/withheld_key_wire_tests.rs	1
 ticket-number	sdk/telemetry/src/lib.rs	1
 ticket-number	sdk/telemetry/src/tests.rs	1
 ticket-number	sdk/tool-types/src/external_content.rs	1
-vague-name	clients/acp/src/commands/handlers.rs	1
 vague-name	sdk/agent/src/run/api.rs	2
 wide-module	capabilities/plugins/src/lib.rs	21
 wide-module	clients/app/src/lib.rs	36
