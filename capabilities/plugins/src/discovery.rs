@@ -157,7 +157,8 @@ fn list_root(root: &RootSpec) -> Vec<PathBuf> {
     if dirs.len() > MAX_PLUGINS {
         tracing::warn!(
             count = dirs.len(),
-            cap = MAX_PLUGINS,
+            // The log field stays `cap`: a log label is read outside the code.
+            "cap" = MAX_PLUGINS,
             "plugins folder exceeds cap; ignoring the rest"
         );
         dirs.truncate(MAX_PLUGINS);

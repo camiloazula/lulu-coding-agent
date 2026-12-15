@@ -225,16 +225,16 @@ pub fn reasoning_words(reasoning: Option<&model::Reasoning>) -> String {
         Some(model::Reasoning::Off) => "off".to_string(),
         Some(model::Reasoning::Effort(level)) => level.clone(),
         Some(model::Reasoning::Capped {
-            tokens: cap,
+            tokens: limit,
             effort,
         }) => {
-            let cap = format!(
+            let limit_words = format!(
                 "up to {} tokens",
-                tokens(u64::try_from(*cap).unwrap_or(u64::MAX))
+                tokens(u64::try_from(*limit).unwrap_or(u64::MAX))
             );
             match effort {
-                Some(level) => format!("{cap}{FACT_SEPARATOR}{level}"),
-                None => cap,
+                Some(level) => format!("{limit_words}{FACT_SEPARATOR}{level}"),
+                None => limit_words,
             }
         }
     }

@@ -28,9 +28,9 @@ pub(super) fn find_tool_name_collision(
     tools: &[(String, String)],
 ) -> Option<(String, String, String)> {
     let mut owner: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
-    for (name, cap) in tools {
-        if let Some(prev) = owner.insert(name.as_str(), cap.as_str()) {
-            return Some((name.clone(), prev.to_string(), cap.clone()));
+    for (name, capability) in tools {
+        if let Some(prev) = owner.insert(name.as_str(), capability.as_str()) {
+            return Some((name.clone(), prev.to_string(), capability.clone()));
         }
     }
     None
@@ -392,10 +392,11 @@ pub(super) const CHECK_ORDER: [&str; 9] = [
     <dyn ToolClaims>::NAME,
 ];
 
-/// What each of `caps` offers ([`Capability::provide`]), beside its name, in
+/// What each of `capabilities` offers ([`Capability::provide`]), beside its name, in
 /// registration order.
-pub(super) fn offers(caps: &[Arc<dyn Capability>]) -> Vec<(&str, Provided)> {
-    caps.iter()
+pub(super) fn offers(capabilities: &[Arc<dyn Capability>]) -> Vec<(&str, Provided)> {
+    capabilities
+        .iter()
         .map(|capability| (capability.name(), Provided::of(capability.as_ref())))
         .collect()
 }
@@ -506,13 +507,16 @@ fn collect_tools(
     let tools_generation = crate::run::tools_generation_of(loaded_caps).unwrap_or(0);
     let mut cap_tools: Vec<Tool<CapabilityContext>> = vec![];
     let mut tool_origins: Vec<(String, String)> = vec![];
-    let offered: Vec<_> = loaded_caps.iter().map(|cap| (cap, cap.tools())).collect();
-    for (cap, tools) in offered {
+    let offered: Vec<_> = loaded_caps
+        .iter()
+        .map(|capability| (capability, capability.tools()))
+        .collect();
+    for (capability, tools) in offered {
         for tool in tools {
             if withheld_by_ownership(&tool.def.name, owners.as_deref(), &switched_off) {
                 continue;
             }
-            tool_origins.push((tool.def.name.clone(), cap.name().to_string()));
+            tool_origins.push((tool.def.name.clone(), capability.name().to_string()));
             cap_tools.push(tool);
         }
     }
@@ -553,8 +557,8 @@ fn bind_and_configure(
         .with_guide_scope(guide_scope)
         .with_storage(storage)
         .with_credentials(secret_store);
-    for cap in loaded_caps {
-        cap.bind_resources(&resources);
+    for capability in loaded_caps {
+        capability.bind_resources(&resources);
     }
 
     // Let capabilities seed/refresh their live state from the merged runtime
@@ -562,8 +566,8 @@ fn bind_and_configure(
     // discovery fingerprint is unchanged and `loaded_caps` were reused, so
     // config reloads can update process-global capability state without a
     // bespoke seeding block in the CLI.
-    for cap in loaded_caps {
-        cap.configure(cfg);
+    for capability in loaded_caps {
+        capability.configure(cfg);
     }
 }
 

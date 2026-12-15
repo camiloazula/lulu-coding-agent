@@ -177,8 +177,8 @@ pub fn expand_at_refs(text: &str, cwd: &Path) -> (String, Vec<Part>) {
     // Replace quote-wrapped image paths first (their inner spaces would defeat
     // the whitespace-bounded `bare_img_re`).
     result = quoted_img_re()
-        .replace_all(&result, |caps: &regex::Captures| {
-            let raw = caps.get(1).map_or("", |m| m.as_str());
+        .replace_all(&result, |captures: &regex::Captures| {
+            let raw = captures.get(1).map_or("", |m| m.as_str());
             if let Some(p) = resolve_image_path(raw, cwd) {
                 if let Some(part) = load_image_part(&p) {
                     images.borrow_mut().push(part);
@@ -186,16 +186,16 @@ pub fn expand_at_refs(text: &str, cwd: &Path) -> (String, Vec<Part>) {
                 }
                 return format!("[image too large to attach: {}]", p.display());
             }
-            caps[0].to_string()
+            captures[0].to_string()
         })
         .to_string();
 
     // Replace bare absolute image paths
     result = bare_img_re()
-        .replace_all(&result, |caps: &regex::Captures| {
-            let raw = caps.get(3).map_or("", |m| m.as_str());
-            let lead = caps.get(1).map_or("", |m| m.as_str());
-            let trail = caps.get(4).map_or("", |m| m.as_str());
+        .replace_all(&result, |captures: &regex::Captures| {
+            let raw = captures.get(3).map_or("", |m| m.as_str());
+            let lead = captures.get(1).map_or("", |m| m.as_str());
+            let trail = captures.get(4).map_or("", |m| m.as_str());
             if let Some(p) = resolve_image_path(raw, cwd) {
                 if let Some(part) = load_image_part(&p) {
                     images.borrow_mut().push(part);
@@ -206,14 +206,14 @@ pub fn expand_at_refs(text: &str, cwd: &Path) -> (String, Vec<Part>) {
                     p.display()
                 );
             }
-            caps[0].to_string()
+            captures[0].to_string()
         })
         .to_string();
 
     // Replace @refs
     result = at_re()
-        .replace_all(&result, |caps: &regex::Captures| {
-            let raw = &caps[1];
+        .replace_all(&result, |captures: &regex::Captures| {
+            let raw = &captures[1];
             let unescaped = unescape(raw);
             let mention = Path::new(&unescaped);
             let full = if mention.is_absolute() {
@@ -223,14 +223,14 @@ pub fn expand_at_refs(text: &str, cwd: &Path) -> (String, Vec<Part>) {
                     &[cwd.to_path_buf()],
                     Some(mention),
                 ) else {
-                    return caps[0].to_string();
+                    return captures[0].to_string();
                 };
                 resolved.path
             };
             let Ok(metadata) =
                 capabilities_core::workspace_fs::metadata_nofollow(&full, "@ mention")
             else {
-                return caps[0].to_string();
+                return captures[0].to_string();
             };
 
             if metadata.is_file() {
@@ -260,13 +260,13 @@ pub fn expand_at_refs(text: &str, cwd: &Path) -> (String, Vec<Part>) {
                         };
                         format!("\n[file: {unescaped}]\n```{lang}\n{content}{note}\n```")
                     }
-                    None => caps[0].to_string(),
+                    None => captures[0].to_string(),
                 }
             } else if metadata.is_dir() {
                 let listing = list_dir(&full);
                 format!("\n[folder: {unescaped}/]\n{listing}")
             } else {
-                caps[0].to_string()
+                captures[0].to_string()
             }
         })
         .to_string();

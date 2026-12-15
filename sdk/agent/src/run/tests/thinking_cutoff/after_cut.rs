@@ -141,7 +141,7 @@ async fn an_engine_that_thinks_past_every_limit_ends_the_turn() {
 #[tokio::test]
 async fn a_capped_request_is_cut_at_half_as_long_again_and_names_that_limit() {
     let mut profile = off_switch_profile();
-    profile.thinking.cap = model::Fact::Measured(true);
+    profile.thinking.token_limit = model::Fact::Measured(true);
     // 640 tokens: past the 512 cap, within the 768 the run waits for.
     let within = run_on(profile, vec![thinks_then_answers(2_560, "alpha-marker")]).await;
     assert_eq!(within.requests.len(), 1);

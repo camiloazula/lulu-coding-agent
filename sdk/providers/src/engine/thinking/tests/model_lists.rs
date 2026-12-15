@@ -7,7 +7,7 @@ fn listed(off: bool, cap: bool) -> EngineProfile {
     let mut profile = EngineProfile::UNKNOWN;
     profile.thinking = model::ThinkingControl {
         off: D(off),
-        cap: D(cap),
+        token_limit: D(cap),
         effort: D(true),
         toggle: D(off),
     };
@@ -227,7 +227,7 @@ fn ollama_writes_what_the_models_show_says_it_takes() {
     // written by `Off`, and over Messages nothing is claimed.
     let capable = profile_for(BackendProtocol::OpenAi, endpoint, Engine::Ollama, "capable");
     assert!(capable.thinking.has_off_switch());
-    assert_eq!(capable.thinking.cap, model::Fact::Unknown);
+    assert_eq!(capable.thinking.token_limit, model::Fact::Unknown);
     let (body, written) = write(BackendProtocol::OpenAi, "capable", &off, chat()).expect("none");
     assert_eq!(body["reasoning_effort"], "none");
     assert!(!written.is_empty());
@@ -310,7 +310,7 @@ fn a_models_profile_carries_its_own_list_entry() {
     let endpoint = "http://profile-for.test/messages";
     let control = |off| model::ThinkingControl {
         off: D(off),
-        cap: D(off),
+        token_limit: D(off),
         effort: D(true),
         toggle: D(off),
     };
@@ -335,9 +335,9 @@ fn a_models_profile_carries_its_own_list_entry() {
         )
     };
     assert!(profile("takes").thinking.has_off_switch());
-    assert_eq!(profile("takes").thinking.cap, D(true));
+    assert_eq!(profile("takes").thinking.token_limit, D(true));
     assert!(!profile("refuses").thinking.has_off_switch());
-    assert_eq!(profile("refuses").thinking.cap, D(false));
+    assert_eq!(profile("refuses").thinking.token_limit, D(false));
     assert_eq!(
         profile("unlisted"),
         profile_on(BackendProtocol::Anthropic, Engine::Anthropic)

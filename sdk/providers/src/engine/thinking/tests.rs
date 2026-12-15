@@ -142,7 +142,7 @@ fn omlx_writes_no_budget_beside_a_persons_own_thinking_off() {
 #[test]
 fn a_cap_is_written_where_the_profile_claims_it() {
     for engine in Engine::ALL {
-        let claimed = engine_profile(engine).thinking.cap.value() == Some(true);
+        let claimed = engine_profile(engine).thinking.token_limit.value() == Some(true);
         for protocol in [BackendProtocol::OpenAi, BackendProtocol::Anthropic] {
             let mut body = chat();
             body["max_tokens"] = json!(8_192);

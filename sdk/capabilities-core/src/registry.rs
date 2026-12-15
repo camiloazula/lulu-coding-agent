@@ -161,8 +161,8 @@ pub fn discover_external(cfg: &Config, registry: &Registry) -> Vec<Arc<dyn Capab
 /// Project every capability in `registry` into the same effective state used
 /// by [`discover_external`], without dropping inactive choices.
 pub fn capability_statuses(cfg: &Config, registry: &Registry) -> Vec<CapabilityStatus> {
-    let caps = instantiate_all(cfg, registry);
-    let (statuses, findings) = resolve(cfg, &caps);
+    let capabilities = instantiate_all(cfg, registry);
+    let (statuses, findings) = resolve(cfg, &capabilities);
     say(findings);
     statuses
 }
@@ -174,9 +174,9 @@ pub fn capability_statuses(cfg: &Config, registry: &Registry) -> Vec<CapabilityS
 /// [`capability_statuses`] knows.
 pub fn capability_statuses_from(
     cfg: &Config,
-    caps: &[Arc<dyn Capability>],
+    capabilities: &[Arc<dyn Capability>],
 ) -> Vec<CapabilityStatus> {
-    resolve(cfg, caps).0
+    resolve(cfg, capabilities).0
 }
 
 /// What is wrong with one configured slot pick, or with a slot's candidates.
@@ -222,7 +222,7 @@ impl SlotFinding {
 
 fn resolve(
     cfg: &Config,
-    caps: &[Arc<dyn Capability>],
+    capabilities: &[Arc<dyn Capability>],
 ) -> (Vec<CapabilityStatus>, Vec<SlotFinding>) {
     let mut findings = Vec::new();
     // Bucket candidates by slot. For each Slot(s), pick exactly one
@@ -233,44 +233,49 @@ fn resolve(
     let slot_pick = cfg.capability_slots();
     let mut slot_winners: HashMap<&'static str, String> = HashMap::new();
     let mut by_slot: HashMap<&'static str, Vec<&Arc<dyn Capability>>> = HashMap::new();
-    for cap in caps {
-        if let CapabilityKind::Slot(slot) = cap.kind() {
-            by_slot.entry(slot).or_default().push(cap);
+    for capability in capabilities {
+        if let CapabilityKind::Slot(slot) = capability.kind() {
+            by_slot.entry(slot).or_default().push(capability);
         }
     }
     for (slot, candidates) in by_slot {
         if let Some(configured) = configured_slot_pick(slot_pick, slot) {
-            match candidates.iter().find(|cap| cap.name() == configured) {
-                Some(cap) if capability_enabled(cfg, cap.as_ref()) => {
-                    slot_winners.insert(slot, cap.name().to_string());
+            match candidates
+                .iter()
+                .find(|capability| capability.name() == configured)
+            {
+                Some(capability) if capability_enabled(cfg, capability.as_ref()) => {
+                    slot_winners.insert(slot, capability.name().to_string());
                 }
-                Some(cap) => findings.push(SlotFinding::Disabled {
+                Some(capability) => findings.push(SlotFinding::Disabled {
                     slot: slot.to_owned(),
-                    capability: cap.name().to_owned(),
+                    capability: capability.name().to_owned(),
                 }),
                 None => findings.push(SlotFinding::NotRegistered {
                     slot: slot.to_owned(),
                     capability: configured.to_owned(),
                 }),
             }
-        } else if let Some(cap) = candidates
+        } else if let Some(capability) = candidates
             .iter()
-            .find(|cap| capability_enabled(cfg, cap.as_ref()))
+            .find(|capability| capability_enabled(cfg, capability.as_ref()))
         {
-            slot_winners.insert(slot, cap.name().to_string());
-        } else if let Some(cap) = candidates.first() {
+            slot_winners.insert(slot, capability.name().to_string());
+        } else if let Some(capability) = candidates.first() {
             findings.push(SlotFinding::AllDisabled {
                 slot: slot.to_owned(),
-                first: cap.name().to_owned(),
+                first: capability.name().to_owned(),
             });
         }
     }
     for (slot, configured) in slot_pick {
         if !slot_winners.contains_key(slot.as_str())
-            && !caps.iter().any(|cap| match cap.kind() {
-                CapabilityKind::Slot(candidate_slot) => candidate_slot == slot.as_str(),
-                CapabilityKind::Mandatory | CapabilityKind::Open => false,
-            })
+            && !capabilities
+                .iter()
+                .any(|capability| match capability.kind() {
+                    CapabilityKind::Slot(candidate_slot) => candidate_slot == slot.as_str(),
+                    CapabilityKind::Mandatory | CapabilityKind::Open => false,
+                })
         {
             findings.push(SlotFinding::UnknownSlot {
                 slot: slot.clone(),
@@ -279,23 +284,23 @@ fn resolve(
         }
     }
 
-    let statuses = caps
+    let statuses = capabilities
         .iter()
-        .map(|cap| {
-            let enabled = capability_enabled(cfg, cap.as_ref());
-            let selected = match cap.kind() {
+        .map(|capability| {
+            let enabled = capability_enabled(cfg, capability.as_ref());
+            let selected = match capability.kind() {
                 CapabilityKind::Slot(slot) => {
-                    slot_winners.get(slot).map(String::as_str) == Some(cap.name())
+                    slot_winners.get(slot).map(String::as_str) == Some(capability.name())
                 }
                 CapabilityKind::Mandatory | CapabilityKind::Open => false,
             };
-            let active = match cap.kind() {
+            let active = match capability.kind() {
                 CapabilityKind::Mandatory => true,
                 CapabilityKind::Slot(_) => selected,
                 CapabilityKind::Open => enabled,
             };
             CapabilityStatus {
-                capability: Arc::clone(cap),
+                capability: Arc::clone(capability),
                 enabled,
                 active,
                 selected,
@@ -316,8 +321,8 @@ fn unknown_slot_pick(slot: &str, configured: &str) -> String {
     )
 }
 
-fn capability_enabled(cfg: &Config, cap: &dyn Capability) -> bool {
-    cap.locked() || cfg.capability_enabled(cap.name())
+fn capability_enabled(cfg: &Config, capability: &dyn Capability) -> bool {
+    capability.locked() || cfg.capability_enabled(capability.name())
 }
 
 fn configured_slot_pick<'a>(
@@ -327,13 +332,13 @@ fn configured_slot_pick<'a>(
     slot_pick.get(slot).map(String::as_str)
 }
 
-fn dedup_by_name(caps: Vec<Arc<dyn Capability>>) -> Vec<Arc<dyn Capability>> {
+fn dedup_by_name(capabilities: Vec<Arc<dyn Capability>>) -> Vec<Arc<dyn Capability>> {
     let mut seen = HashSet::new();
-    let mut deduped = Vec::with_capacity(caps.len());
-    for cap in caps {
-        let name = cap.name().to_string();
+    let mut deduped = Vec::with_capacity(capabilities.len());
+    for capability in capabilities {
+        let name = capability.name().to_string();
         if seen.insert(name.clone()) {
-            deduped.push(cap);
+            deduped.push(capability);
         } else {
             tracing::warn!(
                 capability.name = %name,

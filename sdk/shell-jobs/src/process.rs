@@ -206,12 +206,12 @@ impl Drop for KillGroupOnDrop {
 /// memory backstop, not the primary truncation mechanism.
 pub const MAX_STREAM_BYTES: usize = 8 * 1024 * 1024;
 
-/// Read `reader` into a `Vec<u8>` capped at `cap` bytes. Once the cap is hit,
+/// Read `reader` into a `Vec<u8>` capped at `limit` bytes. Once the cap is hit,
 /// further bytes are read and discarded (not buffered) rather than stopping
 /// outright — the child process would otherwise block forever writing to a
 /// full OS pipe buffer once nothing drains it.
-pub async fn read_capped(reader: impl tokio::io::AsyncRead + Unpin, cap: usize) -> Vec<u8> {
-    read_capped_each(reader, cap, |_| {}).await
+pub async fn read_capped(reader: impl tokio::io::AsyncRead + Unpin, limit: usize) -> Vec<u8> {
+    read_capped_each(reader, limit, |_| {}).await
 }
 
 /// [`read_capped`] that also hands `each` every chunk as it is read, the
@@ -219,7 +219,7 @@ pub async fn read_capped(reader: impl tokio::io::AsyncRead + Unpin, cap: usize) 
 /// runs bounds what it shows itself.
 pub async fn read_capped_each(
     mut reader: impl tokio::io::AsyncRead + Unpin,
-    cap: usize,
+    limit: usize,
     mut each: impl FnMut(&[u8]),
 ) -> Vec<u8> {
     let mut buf = Vec::new();
@@ -230,8 +230,8 @@ pub async fn read_capped_each(
             Ok(n) => n,
         };
         each(&chunk[..n]);
-        if buf.len() < cap {
-            let take = (cap - buf.len()).min(n);
+        if buf.len() < limit {
+            let take = (limit - buf.len()).min(n);
             buf.extend_from_slice(&chunk[..take]);
         }
     }

@@ -311,9 +311,9 @@ impl Transcript {
         }
     }
 
-    /// Keep at most `cap` taken blocks, the oldest dropping first.
-    pub fn set_taken_cap(&mut self, cap: usize) {
-        self.taken_cap = cap;
+    /// Keep at most `limit` taken blocks, the oldest dropping first.
+    pub fn set_taken_cap(&mut self, limit: usize) {
+        self.taken_cap = limit;
         self.trim_taken();
     }
 

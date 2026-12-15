@@ -450,7 +450,7 @@ async fn ollama_keeps_the_thinking_controls_its_show_publishes() {
         for model in ["qwen3-coder:30b", "not-loaded:7b"] {
             let thinking = profile_for(proto, &base, Engine::Ollama, model).thinking;
             assert_eq!(thinking.has_off_switch(), off, "{show} {model}");
-            assert_eq!(thinking.cap, model::Fact::Unknown, "{show} {model}");
+            assert_eq!(thinking.token_limit, model::Fact::Unknown, "{show} {model}");
             assert_eq!(
                 effort_levels_of(proto, &base, model, Some(Engine::Ollama), &[]),
                 effort_levels,

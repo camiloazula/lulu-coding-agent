@@ -158,9 +158,9 @@ pub fn is_global_only(capability: &str, key: &str) -> bool {
 /// [`PROJECT_MAY_SET`]).
 #[must_use]
 pub fn project_may_set(capability: &str, key: &str) -> bool {
-    PROJECT_MAY_SET
-        .iter()
-        .any(|(cap, listed)| *cap == capability && (*listed == key || *listed == "*"))
+    PROJECT_MAY_SET.iter().any(|(listed_capability, listed)| {
+        *listed_capability == capability && (*listed == key || *listed == "*")
+    })
 }
 
 /// Settings a project may only turn off: `(capability, key)`, switches that

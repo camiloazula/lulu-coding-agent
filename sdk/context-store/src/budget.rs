@@ -308,14 +308,14 @@ impl WindowPlan {
         // The whole output cap, at most half the window: what a reasoning
         // request used to ask for, and the base of the default allowance.
         let ceiling = output_cap
-            .filter(|cap| cap.source != LimitSource::Configured)
-            .map_or(reply, |cap| {
-                let cap = if window == 0 {
-                    cap.tokens
+            .filter(|output_limit| output_limit.source != LimitSource::Configured)
+            .map_or(reply, |output_limit| {
+                let whole = if window == 0 {
+                    output_limit.tokens
                 } else {
-                    cap.tokens.min(window / 2)
+                    output_limit.tokens.min(window / 2)
                 };
-                cap.max(reply)
+                whole.max(reply)
             });
         // The answer's room plus the allowance, never past the engine's own
         // cap on a reply nor half the window.
@@ -328,8 +328,8 @@ impl WindowPlan {
         // `reasoning_budget` comes on top of it; with no budget it is the
         // whole reply. Any other cap is the engine's own and always holds.
         let limit = output_cap
-            .filter(|cap| cap.source != LimitSource::Configured || reasoning_budget.is_none());
-        let wanted = limit.map_or(wanted, |cap| wanted.min(cap.tokens));
+            .filter(|limit| limit.source != LimitSource::Configured || reasoning_budget.is_none());
+        let wanted = limit.map_or(wanted, |limit| wanted.min(limit.tokens));
         let wanted = if window == 0 {
             wanted
         } else {
@@ -500,8 +500,10 @@ pub fn effective_plan(model: &dyn Model) -> WindowPlan {
 /// then clamped to any output cap the model has. An unknown window gets
 /// `DEFAULT_REPLY_TOKENS`.
 fn reply_tokens(window: usize, output_cap: Option<Limit>) -> usize {
-    if let Some(cap) = output_cap.filter(|cap| cap.source == LimitSource::Configured) {
-        return cap.tokens;
+    if let Some(output_limit) =
+        output_cap.filter(|output_limit| output_limit.source == LimitSource::Configured)
+    {
+        return output_limit.tokens;
     }
     let default = if window == 0 {
         DEFAULT_REPLY_TOKENS
@@ -512,7 +514,7 @@ fn reply_tokens(window: usize, output_cap: Option<Limit>) -> usize {
             .min(MAX_DEFAULT_REPLY_TOKENS)
     };
     output_cap
-        .map_or(default, |cap| default.min(cap.tokens))
+        .map_or(default, |output_limit| default.min(output_limit.tokens))
         .max(1)
 }
 

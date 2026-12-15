@@ -151,7 +151,12 @@ fn each_engines_thinking_row_is_what_its_spec_states() {
     for engine in Engine::ALL {
         let thinking = engine_profile(engine).thinking;
         assert_eq!(
-            (thinking.off, thinking.cap, thinking.effort, thinking.toggle),
+            (
+                thinking.off,
+                thinking.token_limit,
+                thinking.effort,
+                thinking.toggle
+            ),
             row(engine),
             "{engine}"
         );

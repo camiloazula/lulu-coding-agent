@@ -79,8 +79,8 @@ pub(crate) async fn run_write(
 
     let (before_capture, before_truncated) = match before_str {
         Some(s) => {
-            let (cap, t) = capture_for_diff(&s);
-            (Some(cap), t)
+            let (capture, t) = capture_for_diff(&s);
+            (Some(capture), t)
         }
         None => (None, false),
     };

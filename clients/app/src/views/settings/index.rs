@@ -662,7 +662,10 @@ fn capability_rows(config: &Config, registry: &Registry) -> Vec<Setting> {
     for (at, node) in build_rows(config, registry).iter().enumerate() {
         let (name, description) = match node {
             Node::Group { label, .. } => (label.clone(), SLOT_DESCRIPTION.to_string()),
-            Node::Capability { level: 0, cap } => (cap.name.clone(), cap.description.clone()),
+            Node::Capability {
+                level: 0,
+                capability,
+            } => (capability.name.clone(), capability.description.clone()),
             // A slot's members are on the Web search page.
             Node::Capability { .. } => continue,
         };
@@ -671,25 +674,30 @@ fn capability_rows(config: &Config, registry: &Registry) -> Vec<Setting> {
                 .row(("capability", at)),
         );
         // Compaction's switch is on the Context page too.
-        if matches!(node, Node::Capability { level: 0, cap } if cap.id == context::COMPACTION) {
+        if matches!(node, Node::Capability { level: 0, capability } if capability.id == context::COMPACTION)
+        {
             rows.push(
                 Setting::new(NavSection::Context, name, description).row(context::COMPACTION_ID),
             );
         }
         // The page offers a capability's settings, a locked one's too (io's
         // are the sandbox's switches).
-        if let Node::Capability { level: 0, cap } = node {
+        if let Node::Capability {
+            level: 0,
+            capability,
+        } = node
+        {
             rows.extend(
                 setting_rows(
                     NavSection::Capabilities,
-                    capability_page_fields(cap).0,
-                    |_| cap.name.clone(),
+                    capability_page_fields(capability).0,
+                    |_| capability.name.clone(),
                 )
-                .map(|setting| setting.needing(Needs::Expanded(cap.id.clone()))),
+                .map(|setting| setting.needing(Needs::Expanded(capability.id.clone()))),
             );
             // The sandbox's switches are io's, and the Security page's.
-            if cap.id == sandbox_keys::CAPABILITY {
-                let sandbox: Vec<SettingField> = setting_fields(cap)
+            if capability.id == sandbox_keys::CAPABILITY {
+                let sandbox: Vec<SettingField> = setting_fields(capability)
                     .into_iter()
                     .filter(|field| SANDBOX_KEYS.contains(&field.key))
                     .collect();

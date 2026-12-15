@@ -89,7 +89,7 @@ fn the_rows_are_ordered_by_group_with_a_slot_as_one_group() {
         .iter()
         .map(|row| match row {
             CapabilityRow::Group { slot, .. } => format!("group {slot}"),
-            CapabilityRow::Capability { level, cap } => format!("{level} {}", cap.id),
+            CapabilityRow::Capability { level, capability } => format!("{level} {}", capability.id),
         })
         .collect();
     let position = |what: &str| shape.iter().position(|entry| entry == what).unwrap();

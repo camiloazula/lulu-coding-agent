@@ -107,8 +107,8 @@ impl<O: TypedOutput> RunnerBuilder<CapabilityContext, O> {
     /// This method deliberately exists only for `CapabilityContext` builders:
     /// lifecycle hooks and capability-owned context mutation cannot be enabled
     /// for an unrelated generic dependency type.
-    pub fn capabilities(mut self, caps: Vec<Arc<dyn Capability>>) -> Self {
-        self.capabilities = caps;
+    pub fn capabilities(mut self, capabilities: Vec<Arc<dyn Capability>>) -> Self {
+        self.capabilities = capabilities;
         self.capability_adapter = Some(CapabilityAdapter::production());
         self
     }

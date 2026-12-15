@@ -268,9 +268,11 @@ mod tests {
 
     #[test]
     fn the_instruction_says_why_and_what_to_report() {
-        let cap = ReportFor::IterationCap { max: 100 }.instruction();
-        assert!(cap.starts_with("You have used all 100 steps of this turn, so tool calls are"));
-        assert!(cap.contains("what you found and did so far, what is left to do"));
+        let instruction = ReportFor::IterationCap { max: 100 }.instruction();
+        assert!(
+            instruction.starts_with("You have used all 100 steps of this turn, so tool calls are")
+        );
+        assert!(instruction.contains("what you found and did so far, what is left to do"));
         let repeat = ReportFor::RepeatLoop { streak: 3 }.instruction();
         assert!(repeat.contains("Your last 3 steps were tool calls that were refused"));
         assert_eq!(ReportFor::IterationCap { max: 7 }.promised(), "7");

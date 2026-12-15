@@ -46,7 +46,7 @@ pub struct Depth {
     /// cells, small and faint, are drawn with fewer.
     pub step: f32,
     /// How many points round the end of a fibre.
-    pub cap: usize,
+    pub end_points: usize,
 }
 
 /// The three depths, far to near.
@@ -65,7 +65,7 @@ pub const DEPTHS: [Depth; 3] = [
         thinnest: 1.4,
         axon: 1.3,
         step: 7.,
-        cap: 0,
+        end_points: 0,
     },
     Depth {
         alpha: 0.5,
@@ -81,7 +81,7 @@ pub const DEPTHS: [Depth; 3] = [
         thinnest: 0.9,
         axon: 1.5,
         step: 6.,
-        cap: 1,
+        end_points: 1,
     },
     Depth {
         alpha: 0.55,
@@ -97,7 +97,7 @@ pub const DEPTHS: [Depth; 3] = [
         thinnest: 1.3,
         axon: 2.6,
         step: 3.,
-        cap: 3,
+        end_points: 3,
     },
 ];
 
@@ -297,8 +297,8 @@ impl Fibre {
             let n = normal(at);
             outline.push([point[0] + n[0] * half[at], point[1] + n[1] * half[at]]);
         }
-        let round = DEPTHS[self.depth].cap;
-        cap(
+        let round = DEPTHS[self.depth].end_points;
+        half_circle(
             &mut outline,
             points[count - 1],
             normal(count - 1),
@@ -310,7 +310,7 @@ impl Fibre {
             outline.push([point[0] - n[0] * half[at], point[1] - n[1] * half[at]]);
         }
         let n = normal(0);
-        cap(&mut outline, points[0], [-n[0], -n[1]], half[0], round);
+        half_circle(&mut outline, points[0], [-n[0], -n[1]], half[0], round);
         outline
     }
 }
@@ -322,30 +322,30 @@ impl Fibre {
     /// finding where outlines cross.
     #[must_use]
     pub fn triangles(&self, inset: f32) -> Vec<[At; 3]> {
-        ribbon(&self.outline(inset), DEPTHS[self.depth].cap)
+        ribbon(&self.outline(inset), DEPTHS[self.depth].end_points)
     }
 }
 
-/// An outline made by [`Fibre::outline`], `cap` points round each end, as
+/// An outline made by [`Fibre::outline`], `end_points` points round each end, as
 /// triangles.
-fn ribbon(outline: &[At], cap: usize) -> Vec<[At; 3]> {
-    if outline.len() < 4 + 2 * cap {
+fn ribbon(outline: &[At], end_points: usize) -> Vec<[At; 3]> {
+    if outline.len() < 4 + 2 * end_points {
         return Vec::new();
     }
-    let n = (outline.len() - 2 * cap) / 2;
+    let n = (outline.len() - 2 * end_points) / 2;
     let left = |i: usize| outline[i];
-    let right = |i: usize| outline[n + cap + (n - 1 - i)];
+    let right = |i: usize| outline[n + end_points + (n - 1 - i)];
     let mut triangles = Vec::with_capacity(outline.len());
     for i in 0..n - 1 {
         triangles.push([left(i), right(i), left(i + 1)]);
         triangles.push([right(i), right(i + 1), left(i + 1)]);
     }
     let end: Vec<At> = std::iter::once(left(n - 1))
-        .chain(outline[n..n + cap].iter().copied())
+        .chain(outline[n..n + end_points].iter().copied())
         .chain(std::iter::once(right(n - 1)))
         .collect();
     let start: Vec<At> = std::iter::once(right(0))
-        .chain(outline[2 * n + cap..].iter().copied())
+        .chain(outline[2 * n + end_points..].iter().copied())
         .chain(std::iter::once(left(0)))
         .collect();
     fan(&mut triangles, &end);
@@ -363,7 +363,7 @@ pub fn fan(triangles: &mut Vec<[At; 3]>, polygon: &[At]) {
 
 /// A half circle round `point` from its `normal` side to the other, leaving
 /// the way `normal` turns to, as `points` points without its two ends.
-fn cap(outline: &mut Vec<At>, point: At, normal: At, half: f32, points: usize) {
+fn half_circle(outline: &mut Vec<At>, point: At, normal: At, half: f32, points: usize) {
     let steps = points + 1;
     // The way on is the normal turned a quarter clockwise.
     let ahead = [normal[1], -normal[0]];

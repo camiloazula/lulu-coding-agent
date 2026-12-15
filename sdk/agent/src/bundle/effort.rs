@@ -222,7 +222,7 @@ impl Ceiling {
 /// whether or not there is an effort setting; `Off` while the
 /// session holds thinking `off` and the engine has an off switch
 /// (`off_switch`); else, with an effort setting, `Capped` where the engine
-/// takes a cap on its thinking (`cap`: the plan's allowance, with the effort
+/// takes a cap on its thinking (`limit`: the plan's allowance, with the effort
 /// level beside it where the engine honours one too) and the effort level,
 /// verbatim, where it does not; no instruction without an effort setting. The
 /// level is the session's, or the turn's ceiling where that is weaker, so a
@@ -233,7 +233,7 @@ pub(crate) fn request_reasoning(
     effort: Option<&LiveSetting>,
     thinking: Option<&LiveSetting>,
     off_switch: bool,
-    cap: Option<Cap>,
+    limit: Option<Cap>,
     state: &SessionState,
     ceiling: Ceiling,
 ) -> Option<Reasoning> {
@@ -253,10 +253,10 @@ pub(crate) fn request_reasoning(
             }
         }
     }
-    Some(match cap {
-        Some(cap) => Reasoning::Capped {
-            tokens: cap.tokens,
-            effort: cap.with_level.then_some(level),
+    Some(match limit {
+        Some(limit) => Reasoning::Capped {
+            tokens: limit.tokens,
+            effort: limit.with_level.then_some(level),
         },
         None => Reasoning::Effort(level),
     })

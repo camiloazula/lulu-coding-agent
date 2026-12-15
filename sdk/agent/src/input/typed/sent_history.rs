@@ -111,7 +111,7 @@ impl<A> SentHistory<A> {
     /// not kept. Always stops browsing.
     pub fn record(&mut self, text: &str) {
         if self.push(text) {
-            self.cap();
+            self.drop_oldest();
         }
         self.browsing = None;
     }
@@ -123,7 +123,7 @@ impl<A> SentHistory<A> {
         for prompt in prompts {
             self.push(&prompt);
         }
-        self.cap();
+        self.drop_oldest();
         self.browsing = None;
     }
 
@@ -137,7 +137,7 @@ impl<A> SentHistory<A> {
         }
         if !self.entries.iter().any(|entry| entry == text) {
             self.entries.push(text.to_owned());
-            self.cap();
+            self.drop_oldest();
         }
         self.attachments.insert(text.to_owned(), attachments);
     }
@@ -182,7 +182,7 @@ impl<A> SentHistory<A> {
 
     /// Drop the oldest entries past [`SENT_HISTORY_CAP`], and the
     /// attachments of the texts no entry has any more.
-    fn cap(&mut self) {
+    fn drop_oldest(&mut self) {
         let excess = self.entries.len().saturating_sub(SENT_HISTORY_CAP);
         if excess == 0 {
             return;
