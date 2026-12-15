@@ -7,20 +7,20 @@ use std::ops::ControlFlow;
 use model::{Message, StopReason, ToolChoice};
 
 use super::bounce;
-use super::capability_set::FinishVeto;
-use super::context::{run_after_finish, run_before_finish, run_finish_notes};
-use super::ending::{AnsweredBy, Ending, FailedAt, LoopStep};
-use super::finish::{
+use super::incomplete::{promised_action, IncompleteReason, TurnIncomplete};
+use super::Reply;
+use crate::run::capability_set::FinishVeto;
+use crate::run::close::{AnsweredBy, Ending, FailedAt, LoopStep};
+use crate::run::context::{run_after_finish, run_before_finish, run_finish_notes};
+use crate::run::finish::{
     log_incomplete, note, nudge, record_finish_veto, record_stall, warn_finish_budget_spent,
     EMPTY_REPLY_NUDGE, MAX_TOKENS_ANSWER_NUDGE, MAX_TOKENS_CONTINUE_NUDGE,
 };
-use super::incomplete::{promised_action, IncompleteReason, TurnIncomplete};
-use super::open_run::OpenRun;
-use super::output_spec::output_parse;
-use super::reply::Reply;
-use super::tool_recovery::{announces_action, looks_like_tool_call, StallSignal};
-use super::turn_history::backfill_placeholder;
-use super::{
+use crate::run::open_run::OpenRun;
+use crate::run::output_spec::output_parse;
+use crate::run::tool_recovery::{announces_action, looks_like_tool_call, StallSignal};
+use crate::run::turn_history::backfill_placeholder;
+use crate::run::{
     AgentError, Deps, RunEvent, FINISH_RETRY_LIMIT, MALFORMED_TOOL_RETRY_LIMIT,
     MAX_TOKENS_CONTINUE_LIMIT, RUN_LOOP_NAME, STALL_NUDGE_LIMIT, STALL_PROGRESS_CALLS,
 };
@@ -35,7 +35,10 @@ use super::{
 /// [`LoopStep::Again`]; the accept and error paths end the run on its output
 /// or its error, and a cut-off reply or a stall whose one retry is spent
 /// ends it incomplete.
-pub(super) async fn finish_text<D: Deps>(run: &mut OpenRun<'_, D>, reply: Reply) -> LoopStep {
+pub(in crate::run) async fn finish_text<D: Deps>(
+    run: &mut OpenRun<'_, D>,
+    reply: Reply,
+) -> LoopStep {
     // `Continue` carries `Infallible`, which has no value: this always matches.
     let ControlFlow::Break(step) = text_policies(run, reply.last_stop).await;
     step
@@ -286,8 +289,8 @@ async fn hold_for_job<D: Deps>(run: &mut OpenRun<'_, D>) -> ControlFlow<LoopStep
             note(
                 run,
                 crate::NudgeKind::JobEndedEarlier,
-                super::job_news::ended_text(&news.other),
-                &super::job_news::ended_log(&news.other),
+                crate::run::job_news::ended_text(&news.other),
+                &crate::run::job_news::ended_log(&news.other),
             )
             .await;
         }
@@ -296,7 +299,7 @@ async fn hold_for_job<D: Deps>(run: &mut OpenRun<'_, D>) -> ControlFlow<LoopStep
             nudge(
                 run,
                 crate::NudgeKind::JobEnded,
-                super::job_news::ended_text(&news.own),
+                crate::run::job_news::ended_text(&news.own),
             )
             .await;
             return ControlFlow::Break(LoopStep::Again);
@@ -311,7 +314,7 @@ async fn hold_for_job<D: Deps>(run: &mut OpenRun<'_, D>) -> ControlFlow<LoopStep
                 nudge(
                     run,
                     crate::NudgeKind::JobRunning,
-                    super::job_news::running_text(&job),
+                    crate::run::job_news::running_text(&job),
                 )
                 .await;
                 return ControlFlow::Break(LoopStep::Again);

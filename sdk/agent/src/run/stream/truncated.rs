@@ -3,10 +3,10 @@
 
 use std::ops::ControlFlow;
 
-use crate::run::ending::{Ending, FailedAt, LoopStep};
+use crate::run::close::{Ending, FailedAt, LoopStep};
 use crate::run::finish::log_incomplete;
-use crate::run::incomplete::{IncompleteReason, TurnIncomplete};
 use crate::run::open_run::OpenRun;
+use crate::run::reply::incomplete::{IncompleteReason, TurnIncomplete};
 use crate::run::reply::Reply;
 use crate::run::request::build_assistant_message;
 use crate::run::turn_history::backfill_placeholder;

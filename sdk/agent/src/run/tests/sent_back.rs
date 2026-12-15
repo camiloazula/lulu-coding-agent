@@ -1,5 +1,5 @@
 //! An answer a check sends back goes to the model as lulu's note, and the
-//! rewrite is held to the answer it replaces (`run/bounce.rs`).
+//! rewrite is held to the answer it replaces (`run/reply/bounce.rs`).
 
 use super::*;
 use capabilities_core::FinishHooks;
@@ -138,7 +138,10 @@ async fn turn_6_ends_on_the_whole_answer_not_on_the_reply_to_the_note() {
     let second = &ran.requests[1].messages;
     assert_eq!(
         last_text(&ran.requests[1]),
-        sent_back_note(&bounce::note(TURN6_REASON, bounce::Rewrite::Text))
+        sent_back_note(&reply::bounce::note(
+            TURN6_REASON,
+            reply::bounce::Rewrite::Text
+        ))
     );
     let draft = &second[second.len() - 2];
     assert_eq!(
@@ -148,13 +151,13 @@ async fn turn_6_ends_on_the_whole_answer_not_on_the_reply_to_the_note() {
     );
     assert_eq!(draft.text_content(), TURN6_DRAFT);
 
-    let again = bounce::Shortfall::RepliesToNote {
+    let again = reply::bounce::Shortfall::RepliesToNote {
         opener: "You're right".to_string(),
     }
     .feedback();
     assert_eq!(
         last_text(&ran.requests[2]),
-        sent_back_note(&bounce::note(&again, bounce::Rewrite::Text))
+        sent_back_note(&reply::bounce::note(&again, reply::bounce::Rewrite::Text))
     );
     assert_eq!(
         ran.rejected,
@@ -183,7 +186,10 @@ async fn a_second_reply_to_the_note_is_accepted_with_lulus_line() {
     )
     .await;
     assert_eq!(ran.requests.len(), 3);
-    assert_eq!(ran.output, format!("{stub}\n\n{}", bounce::LEFT_OUT_NOTE));
+    assert_eq!(
+        ran.output,
+        format!("{stub}\n\n{}", reply::bounce::LEFT_OUT_NOTE)
+    );
 }
 
 /// The run's bounce takes none of the finish retries: the check still judges

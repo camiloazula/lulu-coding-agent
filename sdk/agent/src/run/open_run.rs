@@ -7,8 +7,8 @@ use capabilities_core::jobs::JobBoard;
 use capabilities_core::CapabilityContext;
 use model::{CallDecision, Message, Part, ToolDef};
 
+use super::close::{close, RunOutcome};
 use super::context::{all_tool_defs, caller_run_id, hook_ctx, last_sent_for, request_count_for};
-use super::ending::{close, RunOutcome};
 use super::event_sink::Events;
 use super::lifecycle::AfterTurnGuard;
 use super::output_spec::OutputSpec;

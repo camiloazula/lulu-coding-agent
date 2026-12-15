@@ -983,7 +983,7 @@ time. Each poll also fills the context with output the model reads once. What
 the model should do is call `wait`, which blocks until the job ends and returns
 its output. The run loop does four things for that (`run/polling.rs`,
 `run/job_news.rs`, `run/call_guards.rs`, `run/tool_calls.rs`,
-`run/tool_batch.rs`, `run/text_finish.rs`):
+`run/tool_batch.rs`, `run/reply/text_finish.rs`):
 
 - **The poll guard.** While a job runs, a `bash` call that reads a path with
   `tail`, `head`, `cat`, `less`, `more`, `wc`, `stat`, `ls` or `grep PATTERN
@@ -1142,7 +1142,7 @@ the user correcting it and answered the correction: in session 1ead766d, turn
 reply, `You're right — I cited the wrong line. …`, became the answer, while
 the findings were lost (in turn 2 the first reply after the bounce opened the
 same way). So the run, not each check, frames every veto's feedback, in one
-place (`FinishVeto::send_back`, `run/bounce.rs`), on the text and the
+place (`FinishVeto::send_back`, `run/reply/bounce.rs`), on the text and the
 structured paths alike, and under the one label every note of lulu's wears
 ([below](#lulus-notes-wear-one-label)):
 
@@ -1843,7 +1843,7 @@ A turn ends at `agent.max_iterations` (default 100, a user config key; a
 project's `.lulu/config.yaml` may not set it and the notice of ignored project
 keys names it) or when the refused-call streak reaches its limit
 (`REFUSED_CALL_STREAK_LIMIT`). It ends with a report of what was found
-(`run/final_report.rs`):
+(`run/finish/final_report.rs`):
 
 1. A WARN log line says the cap was reached: run id, reason, iterations, the
    maximum and the last tool.

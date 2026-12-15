@@ -14,11 +14,11 @@ use capabilities_core::{
     SlashCommandSpec, SlashOutcome, StatusRow, ToolGate, WorkingSet,
 };
 
+pub use super::close::shutdown_boundary::ShutdownBoundary;
 use super::hook_guard::{
     self, apply_verdict, dynamic_slash_commands, gate_failed, merge_reads, panic_message,
     static_slash_commands,
 };
-pub use super::shutdown_boundary::ShutdownBoundary;
 
 /// Deadline each capability gets for [`Lifecycle::reset_session`] and
 /// [`Lifecycle::shutdown`]. A hook that overruns it is cancelled and logged,

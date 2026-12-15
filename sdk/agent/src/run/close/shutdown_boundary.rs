@@ -2,7 +2,7 @@
 
 use capabilities_core::plugin_wire::SessionEndReason;
 
-/// Which boundary a [`CapabilitySet::shutdown`](super::CapabilitySet::shutdown) closes: the words in the log,
+/// Which boundary a [`CapabilitySet::shutdown`](crate::run::CapabilitySet::shutdown) closes: the words in the log,
 /// and the [`SessionEndReason`] every capability is told.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShutdownBoundary {

@@ -161,8 +161,8 @@ pub fn first_line(text: &str) -> &str {
 }
 
 /// A turn that ended without finishing: why, and what the model had promised
-/// to do. Carried by [`super::RunEnd::Incomplete`] and
-/// [`super::RunEvent::TurnIncomplete`].
+/// to do. Carried by [`crate::run::RunEnd::Incomplete`] and
+/// [`crate::run::RunEvent::TurnIncomplete`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct TurnIncomplete {
     pub reason: IncompleteReason,

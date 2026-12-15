@@ -1,6 +1,6 @@
 # Bounced answers
 
-Fixtures for the check of a sent-back answer's rewrite (`run/bounce.rs`).
+Fixtures for the check of a sent-back answer's rewrite (`run/reply/bounce.rs`).
 
 All six are recorded, from session `20261208-130513-…-1ead766d` (2026-12-08,
 lulu on its own repository, Tiel-Coder-35B-A3B served by oMLX). In each of its

@@ -3,19 +3,19 @@
 
 use std::ops::ControlFlow;
 
-use super::ending::{close, LoopStep, RunOutcome};
-use super::final_report::{check_iteration_budget, take_report};
+use super::close::{close, LoopStep, RunOutcome};
+use super::finish::final_report::{check_iteration_budget, take_report};
 use super::finish::finish_structured;
 use super::iteration::request_reply;
 use super::open_run::{open, OpenRun, Opened, RunStart};
-use super::quoted_call::recover_text_call;
+use super::reply::quoted_call::recover_text_call;
+use super::reply::text_finish::finish_text;
 use super::reply::{record_reply, ReplyKind};
 use super::request::in_turn_compaction::recover_overflow;
 use super::resume::run_resumed_calls;
 use super::stream::cut_reply::settle_cut;
 use super::stream::thinking_stop::recover_thinking;
 use super::stream::truncated::{settle_error, settle_truncated};
-use super::text_finish::finish_text;
 use super::tool_calls::run_calls;
 use super::{AgentError, Deps, RunnerCore};
 

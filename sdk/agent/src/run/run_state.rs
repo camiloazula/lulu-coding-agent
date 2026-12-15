@@ -9,8 +9,8 @@ use crate::effort::Ceiling;
 
 use super::call_memory::CallMemory;
 use super::gathering::Gathering;
-use super::incomplete::IncompleteReason;
 use super::poison::EditStreaks;
+use super::reply::incomplete::IncompleteReason;
 
 /// The meta-tool that loads the tools a request does not advertise.
 const TOOL_SEARCH: &str = "search_tools";
@@ -154,7 +154,7 @@ pub(super) struct RunState {
     pub(super) valid_tool_names: HashSet<String>,
     pub(super) budgets: RetryBudgets,
     /// The answers checks sent back this run, to judge the rewrite against.
-    pub(super) sent_back: super::bounce::SentBack,
+    pub(in crate::run) sent_back: super::reply::bounce::SentBack,
     pub(super) gathering: Gathering,
     /// Consecutive iterations in which every tool call was refused by a
     /// guard of the run (see [`super::REFUSED_CALL_STREAK_LIMIT`]).
@@ -238,8 +238,8 @@ pub(super) struct SessionSent {
 pub(super) struct FinalReport {
     /// The turn ran out of steps (or of calls the guards allow) and the model
     /// is being asked for a report with its tools withdrawn
-    /// ([`super::final_report`]).
-    pub(super) reporting: Option<super::final_report::ReportFor>,
+    /// ([`super::finish::final_report`]).
+    pub(in crate::run) reporting: Option<super::finish::final_report::ReportFor>,
     /// Requests spent on that report: bounded, so a model that keeps calling
     /// tools instead of reporting ends the turn on the summary the run writes
     /// from the calls it made (`final_report::fallback_report`).
@@ -283,7 +283,7 @@ impl RunState {
             } else {
                 0
             }),
-            sent_back: super::bounce::SentBack::default(),
+            sent_back: super::reply::bounce::SentBack::default(),
             gathering: Gathering::default(),
             refused_streak: 0,
             edit_streaks: EditStreaks::default(),
