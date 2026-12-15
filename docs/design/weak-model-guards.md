@@ -1266,7 +1266,7 @@ read as the user's wish. So there is one label, one builder and one rule.
   through the real `read` tool and pins that it arrives unchanged and in the
   tool result alone). The user's own message is the opposite case: it is the
   one place a label would have authority, so what lulu did not write is
-  defanged where the opening message is built (`text::user_message`, in
+  defanged where the opening message is built (`present::text::user_message`, in
   `start_turn`, and where the same words are recorded): the typed text, a
   `!cmd` run's output (a saved run is a text part of the message), and what an
   editor attached over ACP (embedded resource text). No source is special: every

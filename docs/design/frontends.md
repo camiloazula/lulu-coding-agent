@@ -157,7 +157,7 @@ a rule it wants changed is changed there (below).
   its id alone; the model and ACP are sent the id alone. A call a hook
   rewrote keeps what the model sent beside what ran, both redacted. Your own
   `!cmd` is a node once the frontend that ran it says so
-  (`Transcript::ran_locally`, with the step `shell::Runs` gave an id of its
+  (`Transcript::ran_locally`, with the step `commands::shell::Runs` gave an id of its
   own), and so is a run the window starts between turns through its events
   (a revert, a commit) and says is its own (`Transcript::window_run`); a
   call's start with no turn open that no frontend said is its own is
@@ -214,12 +214,12 @@ down, which is the proof it moved rather than changed.
   `agent::choices`): which characters of a line are a command, a path, an
   image chip or a held paste; what a long paste is swapped for when sent; the
   messages sent that `↑` and `↓` walk, with the attachments each brings back
-  (`typed::SentHistory`: a repeat of the newest is kept once, the last 2,000
+  (`input::typed::SentHistory`: a repeat of the newest is kept once, the last 2,000
   are kept, and an entry's attachments are found by its exact text; both
   composers walk it); a
   one-line field edited around its caret (a sheet's filter and field editor,
   the detail view's search); the list inside a sheet, how its filter matches
-  and where its focus rests and moves (`agent::sheet::List`, behind each
+  and where its focus rests and moves (`agent::input::sheet::List`, behind each
   client's own row type; the TUI's sheet and the app's popovers each hold
   one); the effort groups and their
   locked rows; `agent::commands::fuzzy`, the palette's matching;
@@ -299,7 +299,7 @@ did is kept beside the transcript"). The SDK writes it for every frontend: the
 session layer folds every event it sends into a reducer of its own for the
 session (`EventSink`, a `Recorder` running the same `Transcript`), an
 approval's answer settles it as a frontend's does
-(`Transcript::answer_question`, which `question::Prompt::settle` uses), and a
+(`Transcript::answer_question`, which `input::question::Prompt::settle` uses), and a
 saved turn's line is written through the memory capability before its
 `TurnIdle` goes out. The events reach a frontend in the same order and at the
 same time, except `TurnIdle` (and a change between turns, written as it
@@ -309,12 +309,12 @@ layer, so they are not in it.
 One reader opens a saved transcript for every frontend: `agent::turn::saved`
 reads its messages into turns (`saved::turns`), and takes a user message apart
 (`saved::said`) into the words typed, the images that went with them and the
-`!cmd` runs saved into it (`shell::SavedRun`, read back from the text part each
+`!cmd` runs saved into it (`commands::shell::SavedRun`, read back from the text part each
 was sent as, `Run::for_model`). A saved run is no part of what you said: live,
 the app prints its step after the turn before it and above the message, and ACP
 sends it as a call of its own, so a replay shows each the same way
 (`SavedRun::block` is the step). The runs are numbered over the transcript, so
-each step has an id of its own (`shell::saved_call_id`), as a live run's does:
+each step has an id of its own (`commands::shell::saved_call_id`), as a live run's does:
 the trace and the detail view never take one run for another. A frontend never
 joins a message's text parts itself.
 

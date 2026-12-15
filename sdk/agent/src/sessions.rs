@@ -12,6 +12,9 @@
 //! turn runs is never deleted (its save would bring it back) or archived (a
 //! session in use is not put away under the person using it)
 //! (`docs/design/sessions.md`).
+//!
+//! The group also holds where a saved session runs (`session_folder`), naming
+//! it (`title`) and a session in a worktree of its own (`worktree`).
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -20,6 +23,10 @@ use std::path::{Path, PathBuf};
 use capabilities_core::{MemoryError, SessionMemory, SessionMeta};
 
 use crate::present;
+
+pub mod session_folder;
+pub mod title;
+pub mod worktree;
 
 /// What deleting or archiving a session came to, with the words to say.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -339,7 +346,7 @@ where
 #[must_use]
 pub fn same_directory(saved: &str, wanted: &Path) -> bool {
     let saved = Path::new(saved);
-    crate::worktree::belongs_to(saved, wanted) || crate::worktree::same_folder(saved, wanted)
+    worktree::belongs_to(saved, wanted) || worktree::same_folder(saved, wanted)
 }
 
 #[cfg(test)]

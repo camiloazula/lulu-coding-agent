@@ -8,7 +8,7 @@
 //! 1. close what is open over the conversation (the detail view first, then
 //!    a sheet, a picker, a popover or a list: one level at a time);
 //! 2. answer an open question with its safe choice
-//!    ([`crate::question::Choice::SAFE`]);
+//!    ([`crate::input::question::Choice::SAFE`]);
 //! 3. leave the shell card's runs out of the conversation, then close the
 //!    aside card (the turn goes on);
 //! 4. stop the `!cmd` runs going (the turn goes on: a command is smaller than

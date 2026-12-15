@@ -4,8 +4,8 @@
 
 use crate::{
     bundle::session_states::SessionStates,
+    commands::status_report::StatusReport,
     run::{CapabilitySet, Runner},
-    status_report::StatusReport,
 };
 use capabilities_core::plugin_wire::SessionSource;
 use capabilities_core::{
@@ -562,7 +562,7 @@ impl AgentBundle {
         } else {
             self.detached_context(session_id, "status")
         };
-        crate::status_report::status_report(
+        crate::commands::status_report::status_report(
             &self.config,
             self.model.as_ref(),
             self.capability_count(),

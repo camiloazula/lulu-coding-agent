@@ -101,8 +101,8 @@ one-shot (`sdk/agent/src/present/provider.rs`).
 **gate**: the check a tool call passes before it runs: a `ToolGates` hook
 (`sdk/capabilities-core/src/hook_traits.rs`), which answers a `ToolGate`
 (`sdk/capabilities-core/src/hooks.rs`).
-Also used for: the permission mode, `question::Gate`
-(`sdk/agent/src/question.rs`); grounding as a draft gate on answer text
+Also used for: the permission mode, `input::question::Gate`
+(`sdk/agent/src/input/question.rs`); grounding as a draft gate on answer text
 (`docs/design/acp.md`, its opening section); `just verify` (`CONTRIBUTING.md`
 "The gates").
 
@@ -145,7 +145,7 @@ tools and approval included.
 
 **notice**: a line lulu says in its own voice: the `→` row
 (`NOTICE`, `sdk/agent/src/present.rs`) and `<lulu_notice>`
-(`sdk/agent/src/text.rs`, `user_message`).
+(`sdk/agent/src/present/text.rs`, `user_message`).
 Also used for: a macOS notification, `Notice` (`clients/app/src/notify.rs`);
 the third-party notices files (`THIRD-PARTY-NOTICES-lulu.md`).
 
@@ -180,7 +180,7 @@ Also used for: what lulu records about an engine, `EngineProfile`
 (`sdk/model/src/engine_profile.rs`).
 
 **project**: a name and the folders a session may work in:
-`agent::project::Project` (`sdk/agent/src/project.rs`), recorded as
+`agent::commands::project::Project` (`sdk/agent/src/commands/project.rs`), recorded as
 `ProjectConfig` (`sdk/config/src/schema.rs`).
 Also used for: a repository's `.lulu/` folder, as in `ProjectFile`
 (`sdk/config/src/loader/project_file.rs`) and `Scope::Project`.
@@ -194,8 +194,8 @@ Also used for: the crate `sdk/providers`, the protocol backends;
 **run**: one pass of the run loop, to an output, a deferral or an incomplete
 end: `Runner` and `RunEnd` (`sdk/agent/src/run.rs`).
 Also used for: a process, `jobs::Run`
-(`sdk/shell-jobs/src/jobs.rs`); a finished `!cmd`, `shell::Run`
-(`sdk/agent/src/shell.rs`); a run of settled reads, `steps::fold_runs`.
+(`sdk/shell-jobs/src/jobs.rs`); a finished `!cmd`, `commands::shell::Run`
+(`sdk/agent/src/commands/shell.rs`); a run of settled reads, `steps::fold_runs`.
 
 **sandbox**: the OS sandbox a `bash` child runs in: `capability_io::sandbox`,
 entered with `sandbox::enter()` (`capabilities/io/src/sandbox.rs`).
@@ -279,7 +279,7 @@ Also used for: three types named `View`: the sidebar's list
 (`sdk/context-store/src/budget.rs`).
 Also used for: the app's OS window (`docs/design/app/foundations.md` "2. What
 the terminal decided, and the window undoes"); a frontend's screen ("The asides
-of a window", `Asides`, `sdk/agent/src/aside/card.rs`).
+of a window", `Asides`, `sdk/agent/src/commands/aside/card.rs`).
 
 **workspace**: the folder a session works in, `SessionScope::workspace_dirs`
 (`sdk/capabilities-core/src/context.rs`), which the capability that anchors

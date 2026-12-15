@@ -264,7 +264,7 @@ Part of [the app design](../app.md).
   an empty composer; when something is written the draft stays and the
   message, typed or not, is in the history for `↑`) and remove. `SessionView::queue_message`
   holds one, and the composer sends the queue when the turn ends. At most 100
-  wait (`agent::typed::QUEUE_CAP`, the TUI's number); at the cap `enter` takes
+  wait (`agent::input::typed::QUEUE_CAP`, the TUI's number); at the cap `enter` takes
   nothing, the words, images and pastes stay in the composer and the tray says
   `The queue is full (100 messages wait); your message stays here.` A prompt
   nobody typed (a skill's, Resume) is not queued at the cap, and the tray says

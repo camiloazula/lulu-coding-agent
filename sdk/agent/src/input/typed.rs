@@ -10,7 +10,7 @@
 
 use std::ops::Range;
 
-use crate::paste;
+use crate::input::paste;
 
 mod sent_history;
 pub use sent_history::{Newer, Recalled, SentHistory, SENT_HISTORY_CAP};

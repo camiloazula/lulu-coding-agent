@@ -38,14 +38,14 @@ projects:
 - An entry the SDK cannot use (no name, no folders, a relative folder, a
   folder inside another of its own folders, a primary an earlier entry already
   has) is skipped, and the frontend says so
-  once at start, in `agent::project`'s words (`project::unusable`), as it says
+  once at start, in `agent::project`'s words (`commands::project::unusable`), as it says
   what a project file may not set. A folder that is not there today (a disk
   not mounted) does not skip its entry. The app's dialog and the terminal's
-  `/project` save through `project::set` (the terminal's `/project add` and
+  `/project` save through `commands::project::set` (the terminal's `/project add` and
   `remove` tidy the path first: quotes, a trailing `/` and `..` go, and an
   existing folder is named as the file system names it), which adds an entry or replaces the
   first with the same primary (dropping any later one, which was skipped), and
-  `project::remove`; `set` refuses, in the same words, an entry with no name,
+  `commands::project::remove`; `set` refuses, in the same words, an entry with no name,
   no folders, a relative folder, a folder that is not a folder on this machine,
   a folder listed twice, the primary listed again as a source, and a folder
   inside, or containing, another one the project lists (a search would find each
@@ -53,18 +53,18 @@ projects:
   folders (`set` clones it and changes those two), so a field a later change
   adds (`guides`, which the dialog and `/project` do not edit) is not lost by
   a rename or a folder edit, so saving never turns `guides: all` back to the
-  default. `project::owning_primary(folder)`
+  default. `commands::project::owning_primary(folder)`
   is the folder a project is found by for a session in `folder`: the primary a
   worktree is of, else the folder itself.
 
 ## A folder finds its project
 
-`agent::project::Project::find(config, folder)` is the one rule, for every
+`agent::commands::project::Project::find(config, folder)` is the one rule, for every
 frontend:
 
 1. The defined project whose primary is `folder` (compared as the file system
    names them, `canonicalize` where it can), or whose primary owns the worktree
-   `folder` is (`agent::worktree::of_cwd`: `<primary>/.lulu/worktrees/<name>`,
+   `folder` is (`agent::sessions::worktree::of_cwd`: `<primary>/.lulu/worktrees/<name>`,
    the worktree's own folder; a worktree of a worktree walks up to the primary
    the first was made from). Skipped entries are never found, and the folder is
    absolute.
@@ -227,12 +227,12 @@ What counts is a rule of the project, not of the file system:
   and builds the io capability on the sources. The
   welcome names the project when it is defined. `/project` shows it, and
   `/project add <path>`, `remove <path>` and `new <name>` edit the record
-  (`agent::project::command`, in the SDK's words and refusals), saved to the
+  (`agent::commands::project::command`, in the SDK's words and refusals), saved to the
   user's `config.yaml`; a running session keeps the folders it started with, so
   a save says to restart lulu, and `/project` says which folders are in effect
   while they differ from the saved ones. The name is reserved: a skill or plugin
   command called `project` is hidden, and the start says so once
-  (`project::hidden_command_notice`). The record can still be edited in
+  (`commands::project::hidden_command_notice`). The record can still be edited in
   `config.yaml` or in the desktop app.
 - **ACP** changes nothing on the wire: `session/new` and `session/load` carry
   one folder, as the protocol has them, and the agent's folder finds the

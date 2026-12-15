@@ -28,9 +28,9 @@ use thiserror::Error;
 use tokio::sync::mpsc;
 use tracing::warn;
 
-use crate::context_report::{build_breakdown_from_request, ContextBreakdown};
+use crate::commands::context_report::{build_breakdown_from_request, ContextBreakdown};
+use crate::present::text::trim_blank_lines;
 use crate::run::{RunEnd, RunError, RunEvent, RunRequest, TurnIncomplete};
-use crate::text::trim_blank_lines;
 use crate::{AgentBundle, CapabilityContext};
 
 use durable_pair::{durable_pair, filter_text, last_assistant_text};
@@ -180,7 +180,7 @@ impl AgentBundle {
     /// root, off the async runtime. Returns the expanded text plus any
     /// images inlined as [`Part::Image`].
     pub async fn expand_input(&self, text: &str) -> (String, Vec<Part>) {
-        crate::at_expand::expand_input(text, &self.primary_workspace()).await
+        crate::input::at_expand::expand_input(text, &self.primary_workspace()).await
     }
 
     /// The context-window size everything is sized against: the active
@@ -524,7 +524,7 @@ impl AgentBundle {
             (!session_id.is_empty()).then(|| Arc::from(session_id));
         let run_id: Option<Arc<str>> = (!run_id.is_empty()).then(|| Arc::from(run_id));
         history.push(
-            crate::text::user_message("", text, images)
+            crate::present::text::user_message("", text, images)
                 .stamped(run_id.as_ref(), conversation_id.as_ref()),
         );
         history.push(

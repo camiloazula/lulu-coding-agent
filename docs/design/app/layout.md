@@ -320,7 +320,7 @@ by default.
   and a new-session button, its sessions under it (or, in the By time view
   below, every project's sessions under the day groups). A project is a
   **project** ([projects.md](../projects.md)): its name is the project's, from
-  the user's `projects:` (`agent::project::Project::find` on its folder), and
+  the user's `projects:` (`agent::commands::project::Project::find` on its folder), and
   the folder's own for a folder no project has, so with no `projects:` entry
   nothing changes. Needs you, Pinned and By time name it the same
   way; the strip keeps the folder and the branch is the primary's. The name is
@@ -517,7 +517,7 @@ by default.
     (below), `esc` goes back to the composer; with the menu up, `esc` closes it
     first, and with rows selected it clears them first. Help names each.
   - **Rename** edits the title in the row: it becomes a field with an `accent`
-    border, `⏎` saves it through `/title`'s own code (`agent::title::set`),
+    border, `⏎` saves it through `/title`'s own code (`agent::sessions::title::set`),
     `esc` leaves it, and the keyboard goes back to the row. **Delete…** asks
     once on the Close ask's card, centred in the window on a scrim, with the TUI's words,
     `Delete session <id>?` over the title, Delete and Keep, and only its button
@@ -623,7 +623,7 @@ by default.
     branch is the session's (`Shell::front_branch`) and the project header's
     stays the folder's. The branch of an open session and of each saved row is
     read from its worktree off the window's thread every few seconds and after
-    a title. **Titling renames the branch**: `agent::title::set` (Rename,
+    a title. **Titling renames the branch**: `agent::sessions::title::set` (Rename,
     `/title`) renames `lulu/<name>` to `lulu/<title-slug>` (letters, digits and
     `-`, 40 at most) while the branch is one lulu made, has no commit of its own
     and is not pushed, with no model call and no word said when it may not.

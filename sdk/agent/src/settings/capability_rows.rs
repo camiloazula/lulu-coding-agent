@@ -319,7 +319,7 @@ pub struct SettingField {
     /// The row id: [`setting_id`] of the capability and the key.
     pub id: String,
     pub key: &'static str,
-    /// The label in the one sentence-case style ([`crate::text::label`]).
+    /// The label in the one sentence-case style ([`crate::present::text::label`]).
     pub label: String,
     pub kind: SettingFieldKind,
 }
@@ -366,7 +366,7 @@ pub fn setting_fields(cap: &CapabilityNode) -> Vec<SettingField> {
             SettingField {
                 id: setting_id(&cap.id, setting.key()),
                 key: setting.key(),
-                label: crate::text::label(setting.label()),
+                label: crate::present::text::label(setting.label()),
                 kind,
             }
         })
@@ -504,7 +504,7 @@ pub fn set_setting(
     let value = match setting.normalize_input(&input) {
         Ok(value) => value,
         Err(why) => {
-            let label = crate::text::label(setting.label());
+            let label = crate::present::text::label(setting.label());
             return SettingChange::Rejected(format!("{label} {why}."));
         }
     };

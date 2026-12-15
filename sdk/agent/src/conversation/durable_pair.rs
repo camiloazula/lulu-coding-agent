@@ -6,7 +6,7 @@ use std::sync::Arc;
 use model::{Message, Part, Role};
 use tracing::warn;
 
-use crate::stream_filter::StreamFilter;
+use crate::present::stream_filter::StreamFilter;
 
 /// The durable user/answer pair for a settled turn, taken from the run's new
 /// messages so both keep the run and conversation ids they were stamped with.
@@ -36,7 +36,8 @@ pub(super) fn durable_pair(
         .filter(|message| message.role == Role::User)
         .unwrap_or_else(|| {
             warn!("the turn returned no user message; rebuilding it from the request");
-            crate::text::user_message("", text, images).stamped(None, conversation_id.as_ref())
+            crate::present::text::user_message("", text, images)
+                .stamped(None, conversation_id.as_ref())
         });
     let (run_id, answer_conversation) =
         answer_ids.unwrap_or_else(|| (user.run_id.clone(), user.conversation_id.clone()));

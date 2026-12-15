@@ -29,9 +29,9 @@ use config::{BackendProtocol, Config, ProviderName};
 use model::{Engine, EngineChoice};
 
 use crate::credentials::{bound_key, key_address, same_key_address, ExposeSecret, SecretString};
+use crate::present::text::path_text;
 use crate::present::Frontend;
 use crate::settings::config_writer::{apply_config_change, ConfigWriter, FlushError};
-use crate::text::path_text;
 
 pub mod connection_test;
 mod key_job;

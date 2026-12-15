@@ -18,11 +18,11 @@ use config::{BackendProtocol, Config, ProviderName};
 use model::EngineChoice;
 
 use crate::credentials::{KeyRefusal, SecretString};
+use crate::present::text::path_text;
 use crate::present::{Frontend, Unset};
 use crate::settings::config_writer::ConfigWriter;
 use crate::settings::provider_ops::connection_test::{Request, Test};
 use crate::settings::provider_ops::{self, Created, Effect, NameCheck, NewProvider, Settled};
-use crate::text::path_text;
 
 pub use fields::{
     engine_field, engine_options, engine_words, key_field, protocol_detail, protocol_words,

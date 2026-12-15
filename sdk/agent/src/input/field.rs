@@ -6,7 +6,7 @@
 
 use std::ops::Deref;
 
-use crate::text::{display_width, truncate_start_to_width, truncate_to_width};
+use crate::present::text::{display_width, truncate_start_to_width, truncate_to_width};
 
 /// One edit of a field: what the typing keys do (§6.1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

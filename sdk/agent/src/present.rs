@@ -5,6 +5,10 @@
 //! first; ACP and one-shot as they show these parts of a turn), so an
 //! editor and the terminal read a turn in the same words; how each lays
 //! them out (colours, keys, rows) stays in the frontend.
+//!
+//! The group also holds the notices a client says once at its start, text
+//! measured in terminal cells (`text`), and the live filter between the model's
+//! text and the screen (`stream_filter`).
 
 /// The status glyphs a turn's words carry in every frontend (design spec
 /// §5). The TUI's `Glyph` vocabulary draws these same symbols; one meaning
@@ -54,7 +58,10 @@ mod project_words;
 mod provider;
 mod session_words;
 mod setting_words;
+pub mod start_notices;
 mod step_words;
+pub mod stream_filter;
+pub mod text;
 mod trace_words;
 mod worktree_words;
 

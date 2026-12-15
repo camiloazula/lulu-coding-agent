@@ -149,7 +149,7 @@ fn the_work_runs_up_to_the_answer_and_no_further() {
     let call = || Block::ToolCall {
         call_id: "c1".to_string(),
         name: "edit".to_string(),
-        label: crate::shell::local_run_label("x"),
+        label: crate::commands::shell::local_run_label("x"),
         args: serde_json::json!({}),
         status: crate::turn::ToolStatus::Done,
         result: None,
@@ -224,7 +224,7 @@ fn a_command_printed_after_a_turn_is_not_its_work() {
     turn.push(Block::ToolCall {
         call_id: "local-command-1".to_string(),
         name: crate::turn::LOCAL_RUN.to_string(),
-        label: crate::shell::local_run_label("git status"),
+        label: crate::commands::shell::local_run_label("git status"),
         args: serde_json::json!({ "value": "git status" }),
         status: crate::turn::ToolStatus::Done,
         result: Some(r#"{"code":"ok","summary":"clean"}"#.to_string()),
@@ -276,7 +276,7 @@ fn a_command_after_a_turn_with_no_footer_is_not_its_work() {
     turn.push(Block::ToolCall {
         call_id: "local-command-1".to_string(),
         name: crate::turn::LOCAL_RUN.to_string(),
-        label: crate::shell::local_run_label("git status"),
+        label: crate::commands::shell::local_run_label("git status"),
         args: serde_json::json!({ "value": "git status" }),
         status: crate::turn::ToolStatus::Done,
         result: Some(r#"{"code":"ok","summary":"clean"}"#.to_string()),

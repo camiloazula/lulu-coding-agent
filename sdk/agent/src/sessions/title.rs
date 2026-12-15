@@ -8,7 +8,7 @@ use std::path::Path;
 
 use capabilities_core::{tidy_title, MemoryError, SessionMemory};
 
-use crate::{present, worktree};
+use crate::{present, sessions::worktree};
 
 /// Name the session `session_id` what `words` say. `Ok` is the notice to
 /// show; `Err` the reason it could not be done, also a notice.
@@ -52,7 +52,7 @@ pub async fn set(
     }
 }
 
-/// A session in a worktree of its own (`crate::worktree`) has its branch
+/// A session in a worktree of its own (`crate::sessions::worktree`) has its branch
 /// renamed `lulu/<title-slug>` while the branch may be: no commit of its own,
 /// not pushed. When it may not, or the title has nothing to name a branch
 /// with, the branch keeps its name and the title is set all the same; the

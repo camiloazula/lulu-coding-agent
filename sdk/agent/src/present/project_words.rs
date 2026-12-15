@@ -200,7 +200,7 @@ fn same_folders(saved: &[std::path::PathBuf], in_effect: &[std::path::PathBuf]) 
         && saved.iter().all(|path| {
             in_effect
                 .iter()
-                .any(|other| crate::worktree::same_folder(path, other))
+                .any(|other| crate::sessions::worktree::same_folder(path, other))
         })
 }
 

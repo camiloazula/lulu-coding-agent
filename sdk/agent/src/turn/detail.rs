@@ -16,7 +16,7 @@ use super::diff::{self, Extent, Item, Sign};
 use super::job::JobLink;
 use super::steps::{Verb, LOCAL_RUN};
 use super::{Block, Progress, ToolStatus};
-use crate::field::Field;
+use crate::input::field::Field;
 use crate::present::{self, FileChange};
 
 /// The steps among `blocks`, in order, a folded run as each of its steps.
@@ -437,7 +437,7 @@ fn fold_case(ch: char) -> char {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Search {
     /// The query, edited around its caret like every one-line field
-    /// ([`crate::field`]).
+    /// ([`crate::input::field`]).
     pub query: Field,
     /// The occurrence the view is on, counted in reading order.
     pub current: usize,

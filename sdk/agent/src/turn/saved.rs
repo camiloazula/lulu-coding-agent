@@ -4,7 +4,7 @@
 //! A user message of a saved transcript is the person's words and whatever
 //! went with them: the images they attached and the `!cmd` runs saved into
 //! it, each a text part of its own after the words
-//! ([`crate::shell::Runs::take_parts`]). Live, a frontend shows the words as
+//! ([`crate::commands::shell::Runs::take_parts`]). Live, a frontend shows the words as
 //! your message and each run as the step it ended as; a replay does the
 //! same, so the typed words are kept apart from the rest here and a run is
 //! read back as a [`SavedRun`] ([`SavedRun::block`] is its step).
@@ -19,7 +19,7 @@ use std::ops::Range;
 
 use model::{Message, Part, Role};
 
-use crate::shell::SavedRun;
+use crate::commands::shell::SavedRun;
 
 /// One turn of a saved transcript.
 #[derive(Debug, Clone, Default)]

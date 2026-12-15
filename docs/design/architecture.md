@@ -105,11 +105,11 @@ The seam to understand first is **agent -> capabilities**.
     job it is about). The one place a turn's rules live.
   - `typed` and `paste` - which characters of a line are a command, a path, an
     image chip or a held paste, what a long paste becomes when sent, and the
-    messages sent that `↑` and `↓` walk (`typed::SentHistory`, both
+    messages sent that `↑` and `↓` walk (`input::typed::SentHistory`, both
     composers');
     `field` - a one-line field with a caret (a sheet's filter, a field being
     edited, the detail view's search) and what each typing key does to it;
-    `sheet` - the list inside a sheet (`sheet::List`): its rows, behind the
+    `sheet` - the list inside a sheet (`input::sheet::List`): its rows, behind the
     client's own row type (`ListRow`), the filter and how it matches, and
     where the focus rests and moves;
     `file_picker` - the `@` picker's files, rows, mention and what a choice writes;
@@ -134,7 +134,7 @@ The seam to understand first is **agent -> capabilities**.
     settings of the model in use.
   - `boot_keys` - the keyring at boot and the notices about keys;
     `start_notices` - every notice a start says, in their one order and
-    through the sanitiser (`start_notices::gather`; the TUI's start and the
+    through the sanitiser (`present::start_notices::gather`; the TUI's start and the
     app's).
   - `capability_rows`, `mcp_config` and `settings_fields` - the rows of the
     capabilities, MCP and logging settings, shared by the TUI's sheets

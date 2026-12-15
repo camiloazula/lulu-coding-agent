@@ -103,55 +103,41 @@ pub use config::credentials;
 pub use model;
 pub use providers;
 pub use telemetry;
-
-pub mod aside;
-pub mod at_expand;
 pub mod bundle;
 pub mod commands;
-pub mod context_report;
 pub mod conversation;
-pub mod field;
-pub mod file_picker;
+pub mod input;
 pub mod settings;
 pub use capabilities_core::held;
-pub mod ladder;
 pub mod op_loop;
 pub mod panics;
-pub mod paste;
 pub mod present;
-pub mod project;
-pub mod question;
 pub mod run;
-pub mod session_folder;
 pub mod sessions;
-pub mod sheet;
-pub mod shell;
-pub mod start_notices;
-pub mod status_report;
-pub mod stream_filter;
-pub mod text;
-pub mod title;
 pub mod turn;
-pub mod typed;
 #[cfg(test)]
 mod window_plan_tests;
-pub mod worktree;
 
 // The modules that moved into the root's groups, at the paths the clients
 // name.
-pub use bundle::builder::AgentBuilder;
 pub use bundle::{
     boot_keys, builder, effort, model_facts, server_keys, session_states, system_prompt,
     tool_offload,
 };
-pub use bundle::{
-    build_bundle, detect_model_engine, preload_model_metadata, read_model_engine_limits,
-    AgentBundle, BundleBuildError, BundleOptions, RereadWhy, RevertError, ShellError,
-};
+pub use commands::{aside, context_report, project, shell, status_report};
 pub use conversation::{nudge, sent};
+pub use input::{at_expand, field, file_picker, ladder, paste, question, sheet, typed};
+pub use present::{start_notices, stream_filter, text};
+pub use sessions::{session_folder, title, worktree};
 pub use settings::{
     capability_rows, choices, config_writer, mcp_config, model_ops, project_config, provider_form,
     provider_ops, settings_fields,
+};
+
+pub use bundle::builder::AgentBuilder;
+pub use bundle::{
+    build_bundle, detect_model_engine, preload_model_metadata, read_model_engine_limits,
+    AgentBundle, BundleBuildError, BundleOptions, RereadWhy, RevertError, ShellError,
 };
 
 // What the builder takes, so an agent described in code needs no other
@@ -163,12 +149,13 @@ pub use bundle::effort::{
     EFFORT_SETTING, THINKING_SETTING,
 };
 pub use capabilities_core::{profile_setting, PROFILE_SETTING};
-pub use commands::Builtin;
-pub use config::{schema::ProviderConfig, Config, StorageDirs};
-pub use context_report::{
+pub use commands::context_report::{
     ContextBreakdown, ContextDetail, ContextSegment, ContextSplit, HISTORY_SEGMENT, SYSTEM_SEGMENT,
     TOOLS_SEGMENT,
 };
+pub use commands::status_report::{StatusReport, StatusRow};
+pub use commands::Builtin;
+pub use config::{schema::ProviderConfig, Config, StorageDirs};
 pub use conversation::{
     HistoryMaintenancePass, SettledTurn, TurnEnd, TurnError, TurnRecord, TurnRequest,
 };
@@ -176,16 +163,16 @@ pub use model::{
     BackendProtocol, LabelTarget, Model, ProviderName, Tool, ToolDef, ToolDisplay, ToolLabel,
     ToolTarget,
 };
+pub use present::stream_filter::StreamFilter;
 pub use run::{
     first_line, BrokenCall, CapabilitySet, Deps, IncompleteReason, RequestEnding, RunEnd, RunError,
     RunEvent, RunRequest, RunResult, Runner, RunnerBuildError, ShutdownBoundary, StreamBreak,
     ThinkingRecovery, TurnIncomplete, TypedOutput,
 };
+
 // The names `RunError` and `RunResult` had before, kept for one release.
 #[expect(deprecated, reason = "the old names stay exported for one release")]
 pub use run::{AgentError, AgentResult};
-pub use status_report::{StatusReport, StatusRow};
-pub use stream_filter::StreamFilter;
 
 // The approval data a run exchanges with its caller: the calls a deferred
 // run ended on, and the decisions a resumed run takes.
