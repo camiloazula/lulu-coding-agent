@@ -1,7 +1,7 @@
 //! `AgentOp::RunShell`: a frontend's shell run is gated as a `bash` call and
 //! is ordered against turns like any other write.
 
-use super::record::EventOut;
+use super::recorder::EventOut;
 use std::ops::ControlFlow;
 
 use tokio::sync::mpsc;

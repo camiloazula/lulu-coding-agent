@@ -10,7 +10,7 @@
 //! agent says so (`AgentEvent::SessionSettingKept`), so that every frontend
 //! shows what the session runs at.
 
-use super::record::EventOut;
+use super::recorder::EventOut;
 use capabilities_core::LiveSetting;
 
 use super::{Agent, AgentEvent};

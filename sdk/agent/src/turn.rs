@@ -20,7 +20,7 @@
 //!   the job it is about;
 //! - [`detail`] holds what the detail view shows of a step: which steps exist,
 //!   what a step opens on, stepping, search and copy;
-//! - [`saved`] reads a saved transcript into turns, your words apart from
+//! - [`saved_turn`] reads a saved transcript into turns, your words apart from
 //!   the images and `!cmd` runs saved with them;
 //! - [`Transcript::trace`] reads the turns as a graph of typed nodes with
 //!   their times and the cells they sit in ([`trace`]).
@@ -39,12 +39,14 @@ mod fold;
 pub mod job;
 mod phase;
 mod release;
-pub mod saved;
 pub mod steps;
 pub mod trace;
 mod turns;
 
+pub mod saved_turn;
 mod transcript;
+// `saved_turn` by the name it had before, kept for one release.
+pub use saved_turn as saved;
 
 #[cfg(test)]
 mod tests;

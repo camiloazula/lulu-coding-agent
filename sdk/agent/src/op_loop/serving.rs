@@ -1,6 +1,6 @@
 //! Serving an op: the table for an idle agent and the table for one with work in flight.
 
-use super::record::{EventOut, EventSink};
+use super::recorder::{EventOut, EventSink};
 
 use std::ops::ControlFlow;
 

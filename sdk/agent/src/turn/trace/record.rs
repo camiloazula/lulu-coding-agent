@@ -25,7 +25,7 @@ pub(super) use super::log::{
     AsideKind, AsideLog, CallLog, ChangeLog, LocalLog, NudgeLog, PartKind, PartLog, Placed,
     PromptLog, RequestLog, WaitLog,
 };
-use super::sent::Taken;
+use super::sent_ledger::Taken;
 use super::{NodeId, NodeStatus};
 use crate::turn::{Block, Transcript};
 use crate::{present, AgentEvent, ApprovalAnswer, RequestEnding};

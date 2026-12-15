@@ -1,7 +1,7 @@
 //! Serving `Chat` and `Retry`: a turn from its op to its record, the task
 //! that runs it, and how a turn that made no answer is recorded.
 
-use super::record::EventOut;
+use super::recorder::EventOut;
 use std::ops::ControlFlow;
 
 use crate::{SettledTurn, TurnError, TurnRecord, TurnRequest};

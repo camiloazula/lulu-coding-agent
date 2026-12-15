@@ -8,7 +8,7 @@ use model::{StopReason, ToolLabel, Usage};
 use serde::{Deserialize, Serialize};
 
 use super::changes::{Change, ContextAside, NudgeFacts, Rewrite};
-use super::sent::SentRefs;
+use super::sent_ledger::SentRefs;
 use super::{NodeId, NodeStatus, PromptFacts};
 use crate::{RequestEnding, StreamBreak};
 

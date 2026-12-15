@@ -543,10 +543,10 @@ pub struct SavedTurn {
     pub run: Option<String>,
 }
 
-/// The turns a saved transcript holds, as `agent::turn::saved` reads them,
+/// The turns a saved transcript holds, as `agent::turn::saved_turn` reads them,
 /// with the images of each as pictures.
 pub fn saved_turns(messages: &[agent::model::Message]) -> Vec<SavedTurn> {
-    agent::turn::saved::turns(messages)
+    agent::turn::saved_turn::turns(messages)
         .into_iter()
         .map(|turn| SavedTurn {
             said: turn.said,
@@ -561,7 +561,7 @@ pub fn saved_turns(messages: &[agent::model::Message]) -> Vec<SavedTurn> {
 /// [`saved_turns`] for a reader of the words alone (a search hit's place in
 /// a session): the turns with no pictures made.
 pub fn saved_words(messages: &[agent::model::Message]) -> Vec<SavedTurn> {
-    agent::turn::saved::turns(messages)
+    agent::turn::saved_turn::turns(messages)
         .into_iter()
         .map(|turn| SavedTurn {
             said: turn.said,

@@ -3,7 +3,7 @@
 //! ACP asks the agent to stream the reopened session's transcript as
 //! `session/update` notifications before answering `session/load`, so the
 //! editor can render it as if it had watched the turns happen. A turn is
-//! read by `agent::turn::saved`, and put back as every frontend puts one
+//! read by `agent::turn::saved_turn`, and put back as every frontend puts one
 //! back (`Transcript::replay_turn`): from the session's record of what it
 //! did where it has one, else your words and the answer. Each `!cmd` run
 //! saved into the message comes first, as the call it was live.

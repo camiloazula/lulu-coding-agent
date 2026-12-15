@@ -24,11 +24,11 @@ use std::mem;
 
 use capabilities_core::CodeFence;
 
-use block::Release;
+use markup_block::Release;
 use scan::{Angle, FenceLine, Leak, Tag};
-
-mod block;
 mod scan;
+
+mod markup_block;
 
 /// The most a block waiting for its closing tag, or a tag held after a lone
 /// backtick, may hold before it is let go as a mention that never closes:

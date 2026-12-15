@@ -8,7 +8,7 @@
 //! activity, and the streamed answer live. This layer adds event translation
 //! and the inline route's approval policy: a run that defers is an error here.
 
-use super::record::{EventOut, EventSink};
+use super::recorder::{EventOut, EventSink};
 use std::sync::Arc;
 
 use crate::{

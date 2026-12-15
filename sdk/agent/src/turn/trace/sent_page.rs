@@ -2,7 +2,7 @@
 //! [`PageRead`] and its rows, [`DiffSection`], [`SentWith`] and the row helpers
 //! the pages are made with.
 
-use super::sent::{BlockRef, ToolRef};
+use super::sent_ledger::{BlockRef, ToolRef};
 use super::sent_store::SentStore;
 use super::{Fact, NodeId};
 use crate::present::{self, FileChange};

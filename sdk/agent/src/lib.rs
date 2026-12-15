@@ -121,7 +121,7 @@ mod window_plan_tests;
 // The modules that moved into the root's groups, at the paths the clients
 // name.
 pub use bundle::{
-    boot_keys, builder, effort, model_facts, server_keys, session_states, system_prompt,
+    agent_builder, boot_keys, effort, model_facts, server_keys, session_states, system_prompt,
     tool_offload,
 };
 pub use commands::{aside, context_report, project, shell, status_report};
@@ -134,7 +134,9 @@ pub use settings::{
     provider_ops, settings_fields,
 };
 
-pub use bundle::builder::AgentBuilder;
+pub use bundle::agent_builder::AgentBuilder;
+// `agent_builder` by the name it had before, kept for one release.
+pub use bundle::agent_builder as builder;
 pub use bundle::{
     build_bundle, detect_model_engine, preload_model_metadata, read_model_engine_limits,
     AgentBundle, BundleBuildError, BundleOptions, RereadWhy, RevertError, ShellError,

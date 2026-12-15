@@ -36,7 +36,7 @@ use crate::settings::config_writer::{apply_config_change, ConfigWriter, FlushErr
 pub mod connection_test;
 mod key_job;
 mod problem;
-mod project;
+mod project_scope;
 
 use key_job::{
     commit_creation, commit_deletion, commit_rename, deleted_words, failed_words, renamed_words,
@@ -310,7 +310,7 @@ pub fn rename_provider(
     };
     // A project that also sets this provider (or the model on it) keeps the
     // old name there: renaming here would leave it pointing at nothing.
-    if project::project_sets_provider(cfg, global_cfg, old) {
+    if project_scope::project_sets_provider(cfg, global_cfg, old) {
         return Effect::Say(format!(
             "{old} is also set in this project's config: rename it there first."
         ));

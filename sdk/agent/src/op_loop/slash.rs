@@ -7,7 +7,7 @@
 //! only covers what has a meaningful headless form — the agent's built-in
 //! verbs plus every capability verb, routed through the bundle.
 
-use super::record::EventOut;
+use super::recorder::EventOut;
 use std::collections::HashSet;
 
 use capabilities_core::plugin_wire::SessionSource;

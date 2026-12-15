@@ -1,4 +1,4 @@
-use super::record::EventOut;
+use super::recorder::EventOut;
 use capabilities_core::{HistoryMaintenanceOutcome, HistoryMaintenanceTrigger};
 use std::ops::ControlFlow;
 

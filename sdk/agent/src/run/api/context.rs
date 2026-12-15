@@ -60,7 +60,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                 tool_defs: &mut tools,
             };
             // Nothing of who added what is kept for a preview.
-            let mut added = crate::run::request::sent::Added::default();
+            let mut added = crate::run::request::sent_parts::Added::default();
             self.core
                 .capabilities
                 .before_request(ctx, &mut edit, &mut added)
@@ -192,12 +192,12 @@ pub(in crate::run) fn request_count_for<D: Deps>(
 pub(in crate::run) fn last_sent_for<D: Deps>(
     runner: &RunnerCore<D>,
     deps: &D,
-) -> Arc<std::sync::Mutex<crate::run::request::sent::LastSent>> {
+) -> Arc<std::sync::Mutex<crate::run::request::sent_parts::LastSent>> {
     runner
         .capability_adapter
         .as_ref()
         .map_or_else(Arc::default, |adapter| {
-            crate::run::request::sent::LastSent::for_session(
+            crate::run::request::sent_parts::LastSent::for_session(
                 &(adapter.hook_context)(deps).session.state,
             )
         })

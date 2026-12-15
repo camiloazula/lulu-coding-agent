@@ -3,7 +3,7 @@ use model::{CompletionRequest, Part, Role, ToolChoice};
 
 use crate::bundle::effort::Ceiling;
 
-use super::sent::{Added, Parts, Unscrubbed};
+use super::sent_parts::{Added, Parts, Unscrubbed};
 use super::shed_report::ShedReport;
 use super::{
     append_transient_user_context, fold_system_suffix, post_hook_request_tokens,

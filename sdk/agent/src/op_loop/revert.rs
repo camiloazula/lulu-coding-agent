@@ -1,7 +1,7 @@
 //! `AgentOp::RevertChange`: a revert is a write of the session's, so it asks
 //! the permission gate and is ordered against turns like any other write.
 
-use super::record::EventOut;
+use super::recorder::EventOut;
 use std::ops::ControlFlow;
 
 use tokio::sync::mpsc;
