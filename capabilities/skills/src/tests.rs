@@ -6,7 +6,7 @@ use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{
     Capability, CapabilityContext, RequestHooks, SlashCommands, SlashOutcome, TurnHooks,
 };
-use model::{ApprovalDecision, ApprovalProvider, Decision, RiskFinding};
+use model::{ApprovalDecision, ApprovalProvider, ResumeDecision, RiskFinding};
 use serde_json::Value;
 
 use crate::policy::TrustMode;

@@ -4,7 +4,7 @@
 use super::*;
 use async_trait::async_trait;
 use capabilities_core::{CapabilityContext, DeniedApproval, ToolGate, ToolGates};
-use model::{ApprovalDecision, ApprovalProvider, Decision, RiskFinding};
+use model::{ApprovalDecision, ApprovalProvider, ResumeDecision, RiskFinding};
 use serde_json::Value;
 
 mod addresses;

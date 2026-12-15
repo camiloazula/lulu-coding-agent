@@ -135,7 +135,7 @@ async fn rebuild_awaits_shutdown_for_a_disabled_capability() {
         None,
     );
     initial.registry = Some(registry.clone());
-    let bundle = build_agent(initial).expect("initial capability bundle builds");
+    let bundle = build_bundle(initial).expect("initial capability bundle builds");
     let mut agent = Agent::new(bundle);
 
     let mut disabled = config::Config::default();
@@ -222,7 +222,7 @@ async fn shutdown_joins_and_retires_an_in_progress_candidate_build() {
         None,
     );
     initial.registry = Some(registry);
-    let agent = Agent::new(build_agent(initial).expect("disabled initial bundle builds"));
+    let agent = Agent::new(build_bundle(initial).expect("disabled initial bundle builds"));
     let (op_tx, mut event_rx, agent_task) = agent.start();
     assert!(matches!(
         event_rx.recv().await,
@@ -279,7 +279,7 @@ async fn a_reload_without_the_models_provider_leaves_no_model() {
     );
     let initial =
         build_main_agent_options(Some("Groq:llama".parse().unwrap()), with_groq.clone(), None);
-    let agent = Agent::new(build_agent(initial).expect("the initial bundle builds"));
+    let agent = Agent::new(build_bundle(initial).expect("the initial bundle builds"));
     let (op_tx, mut event_rx, agent_task) = agent.start();
     assert!(matches!(
         event_rx.recv().await,

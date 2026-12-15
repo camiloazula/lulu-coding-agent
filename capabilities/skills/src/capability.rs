@@ -13,7 +13,7 @@ use capabilities_core::{
     ToolIdentity, ToolResponse, TurnFrozen, TurnHooks,
 };
 use config::Profile;
-use model::{ApprovalDecision, Decision, Tool};
+use model::{ApprovalDecision, ResumeDecision, Tool};
 use serde_json::Value;
 use tool_macro::tool;
 
@@ -278,8 +278,8 @@ impl SkillsCapability {
         // (it grants nothing for the session), and no channel is asked. It
         // answers only a prompt, so `never` mode above still refuses.
         match &ctx.call.decision {
-            Some(Decision::Approve | Decision::ApproveWith { .. }) => return Ok(()),
-            Some(Decision::Deny { reason }) => return Err(reason.clone()),
+            Some(ResumeDecision::Approve | ResumeDecision::ApproveWith { .. }) => return Ok(()),
+            Some(ResumeDecision::Deny { reason }) => return Err(reason.clone()),
             None => {}
         }
 

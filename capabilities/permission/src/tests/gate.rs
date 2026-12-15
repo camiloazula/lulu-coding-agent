@@ -100,8 +100,8 @@ async fn an_approve_decision_allows_without_asking() {
     // An approval of the model's own call is the answer. An edit with no
     // finding is too (`the_edited_arguments_are_judged_again` has the rest).
     for decision in [
-        Decision::Approve,
-        Decision::ApproveWith {
+        ResumeDecision::Approve,
+        ResumeDecision::ApproveWith {
             args: serde_json::json!({"command": "ls"}),
         },
     ] {
@@ -122,7 +122,7 @@ async fn an_approve_decision_allows_without_asking() {
 #[tokio::test]
 async fn a_deny_decision_wins_over_bypass_and_read_only() {
     let mut ctx = CapabilityContext::detached();
-    ctx.call.decision = Some(Decision::Deny {
+    ctx.call.decision = Some(ResumeDecision::Deny {
         reason: "not that file".into(),
     });
     in_mode(&ctx, Mode::Bypass);

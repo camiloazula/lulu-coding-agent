@@ -18,7 +18,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ops::ControlFlow;
 
-use model::{CallDecision, Decision, Message, Part, Role};
+use model::{CallDecision, Message, Part, ResumeDecision, Role};
 
 use crate::run::close::LoopNext;
 use crate::run::open::open_run::OpenRun;
@@ -40,7 +40,7 @@ pub(in crate::run) struct PendingCall {
 #[derive(Debug)]
 pub(in crate::run) struct ResumePlan {
     pub(in crate::run) calls: Vec<PendingCall>,
-    pub(in crate::run) decisions: HashMap<String, Decision>,
+    pub(in crate::run) decisions: HashMap<String, ResumeDecision>,
 }
 
 /// The tool calls of the history's last assistant message that no later

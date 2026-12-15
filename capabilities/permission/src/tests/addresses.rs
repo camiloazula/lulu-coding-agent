@@ -1,7 +1,7 @@
 //! The arguments a call carries that are not a fetch's own `url` (#629): an
 //! MCP tool's `url`, `uri` and `href` arguments, its path and command
 //! arguments, and the arguments a caller edited
-//! on a resumed run (`Decision::ApproveWith`), which are judged like the
+//! on a resumed run (`ResumeDecision::ApproveWith`), which are judged like the
 //! model's.
 #![expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 
@@ -338,7 +338,7 @@ async fn an_allow_for_the_session_of_an_mcp_tool_is_bound_to_its_server() {
 /// A call decision with edited arguments, as the run loop sets it: the gate
 /// sees the edited arguments.
 fn edited(ctx: &mut CapabilityContext, args: &Value) {
-    ctx.call.decision = Some(Decision::ApproveWith { args: args.clone() });
+    ctx.call.decision = Some(ResumeDecision::ApproveWith { args: args.clone() });
 }
 
 /// An edit with no finding runs with no question in every mode, for every
@@ -376,7 +376,7 @@ async fn an_edit_with_no_finding_runs_and_an_approval_of_the_models_call_is_fina
         }
         // The model's own call, risky as it is, was shown to the user with its
         // findings: their approval is final.
-        ctx.call.decision = Some(Decision::Approve);
+        ctx.call.decision = Some(ResumeDecision::Approve);
         for (tool, args) in [
             ("bash", serde_json::json!({ "command": "rm -rf ~" })),
             ("web_fetch", serde_json::json!({ "url": METADATA })),

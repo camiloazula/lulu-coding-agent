@@ -24,7 +24,7 @@ fn ids(calls: &[PendingCall]) -> Vec<&str> {
 fn decide(id: &str) -> CallDecision {
     CallDecision {
         call_id: id.into(),
-        decision: Decision::Approve,
+        decision: ResumeDecision::Approve,
     }
 }
 
@@ -89,5 +89,5 @@ fn a_resume_may_leave_pending_calls_undecided() {
     let plan = plan_resume(&history, vec![decide("b")]).expect("valid resume");
     assert_eq!(ids(&plan.calls), ["a", "b"]);
     assert_eq!(plan.decisions.len(), 1);
-    assert_eq!(plan.decisions.get("b"), Some(&Decision::Approve));
+    assert_eq!(plan.decisions.get("b"), Some(&ResumeDecision::Approve));
 }

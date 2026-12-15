@@ -134,7 +134,7 @@ pub enum ToolGate {
     /// The call needs a decision this run cannot obtain (no interactive
     /// approval channel reached the user). Stops every gate phase like `Deny`,
     /// but instead of refusing, the run ends with the call deferred and the
-    /// caller resumes it with a [`model::Decision`]. Carries what made the
+    /// caller resumes it with a [`model::ResumeDecision`]. Carries what made the
     /// gate ask (empty when it found nothing), for the caller to show with
     /// the question.
     Defer(Vec<RiskFinding>),

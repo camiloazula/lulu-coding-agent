@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use crate::{build_agent, AgentBundle};
+use crate::{build_bundle, AgentBundle};
 use model::{Message, ModelRef, ProviderName};
 use tokio::sync::mpsc;
 
@@ -11,11 +11,11 @@ use super::interruption::{CompactionEnd, Interrupted};
 use super::*;
 use std::ops::ControlFlow;
 
-// A real bundle built offline: `build_agent` only constructs a provider
+// A real bundle built offline: `build_bundle` only constructs a provider
 // client (no network) and discovers the built-in capabilities, so this is
 // a fast, deterministic way to get an `Agent` for the busy-op tests.
 fn test_agent() -> Agent {
-    let bundle = build_agent(build_main_agent_options(
+    let bundle = build_bundle(build_main_agent_options(
         Some("openai:test-model".parse().unwrap()),
         config::Config::default(),
         None,
@@ -38,7 +38,7 @@ fn test_agent_with_window_and_registry(
     );
     let mut opts = build_main_agent_options(Some("openai:test-model".parse().unwrap()), cfg, None);
     opts.registry = registry;
-    let bundle = build_agent(opts).expect("valid test bundle");
+    let bundle = build_bundle(opts).expect("valid test bundle");
     Agent::new(bundle)
 }
 

@@ -8,7 +8,7 @@ use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{
     Capability, CapabilityContext, CapabilityKind, Hooks, LiveSetting, ToolGate, ToolGates,
 };
-use model::{ApprovalDecision, Decision, RiskFinding};
+use model::{ApprovalDecision, ResumeDecision, RiskFinding};
 use serde_json::Value;
 
 use crate::{auto, policy, session_rules, Mode, PermissionConfigExt, ID};
@@ -124,7 +124,7 @@ impl ToolGates for PermissionCapability {
         // edit is the caller's own words, which no guard has read, so it is
         // judged like a call the model made, and only a finding asks again.
         match &ctx.call.decision {
-            Some(Decision::Approve) => {
+            Some(ResumeDecision::Approve) => {
                 // What the user approved, the sandbox lets this run write.
                 let mode = self.mode(ctx);
                 let risks = policy::judge(ctx, mode, tool_name, read_only, args)
@@ -134,12 +134,12 @@ impl ToolGates for PermissionCapability {
                 grant_approved(ctx, tool_name, args, &risks);
                 return ToolGate::Allow;
             }
-            Some(Decision::ApproveWith { .. }) => {
+            Some(ResumeDecision::ApproveWith { .. }) => {
                 return self.judge_edited(ctx, tool_name, read_only, args).await;
             }
             // The caller said no to a call it was shown with its findings:
             // the refusal carries them, as a deny at the prompt does.
-            Some(Decision::Deny { reason }) => {
+            Some(ResumeDecision::Deny { reason }) => {
                 let mode = self.mode(ctx);
                 let risks = policy::judge(ctx, mode, tool_name, read_only, args)
                     .as_ref()
@@ -206,7 +206,7 @@ impl ToolGates for PermissionCapability {
 
 impl PermissionCapability {
     /// The gate for a call the caller approved with edited arguments
-    /// (`Decision::ApproveWith`): `args` are the edited ones. The edit is
+    /// (`ResumeDecision::ApproveWith`): `args` are the edited ones. The edit is
     /// judged by the same guards, in the same mode, as a call the model made,
     /// and a finding in it asks again, with that finding on the question, or
     /// in `Bypass` is denied for the seven rules `Bypass` denies. An edit with

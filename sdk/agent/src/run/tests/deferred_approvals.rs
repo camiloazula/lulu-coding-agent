@@ -8,7 +8,7 @@
 use super::*;
 use capabilities_core::ToolGates;
 use capability_permission::{Mode, PermissionCapability};
-use model::{CallDecision, Decision, DeferredCall};
+use model::{CallDecision, DeferredCall, ResumeDecision};
 
 type Calls = Arc<HookMutex<Vec<serde_json::Value>>>;
 
@@ -131,7 +131,7 @@ fn result_body<'a>(message: &'a Message, id: &str) -> &'a str {
         .expect("a result for the call")
 }
 
-fn decide(call_id: &str, decision: Decision) -> CallDecision {
+fn decide(call_id: &str, decision: ResumeDecision) -> CallDecision {
     CallDecision {
         call_id: call_id.into(),
         decision,
@@ -202,7 +202,7 @@ async fn an_approval_round_trips_through_two_runs_with_no_provider() {
             session_ctx("s-1"),
             RunRequest::resume(vec![decide(
                 "c1",
-                Decision::ApproveWith {
+                ResumeDecision::ApproveWith {
                     args: serde_json::json!({"path": "b"}),
                 },
             )])
@@ -251,7 +251,7 @@ async fn a_deny_decision_reaches_the_model_as_the_refusal() {
             session_ctx("s-1"),
             RunRequest::resume(vec![decide(
                 "c1",
-                Decision::Deny {
+                ResumeDecision::Deny {
                     reason: "not that file".into(),
                 },
             )])
@@ -325,10 +325,10 @@ async fn a_batch_stops_at_its_first_deferred_call_and_resumes_the_rest() {
         .run_request(
             session_ctx("s-1"),
             RunRequest::resume(vec![
-                decide("c2", Decision::Approve),
+                decide("c2", ResumeDecision::Approve),
                 decide(
                     "c4",
-                    Decision::Deny {
+                    ResumeDecision::Deny {
                         reason: "no".into(),
                     },
                 ),
@@ -380,7 +380,7 @@ async fn a_deny_decision_holds_even_in_bypass_mode() {
             bypass_ctx("s-1"),
             RunRequest::resume(vec![decide(
                 "c1",
-                Decision::Deny {
+                ResumeDecision::Deny {
                     reason: "the user said no".into(),
                 },
             )])
@@ -405,7 +405,8 @@ async fn an_invalid_resume_fails_before_anything_runs() {
     let unknown = agent
         .run_request(
             session_ctx("s-1"),
-            RunRequest::resume(vec![decide("c9", Decision::Approve)]).history(&first.messages),
+            RunRequest::resume(vec![decide("c9", ResumeDecision::Approve)])
+                .history(&first.messages),
         )
         .await;
     assert!(matches!(unknown, Err(RunError::Resume(_))));
@@ -414,7 +415,7 @@ async fn an_invalid_resume_fails_before_anything_runs() {
     let nothing_pending = agent
         .run_request(
             session_ctx("s-1"),
-            RunRequest::resume(vec![decide("c1", Decision::Approve)]).history(&finished),
+            RunRequest::resume(vec![decide("c1", ResumeDecision::Approve)]).history(&finished),
         )
         .await;
     assert!(matches!(nothing_pending, Err(RunError::Resume(_))));
@@ -452,7 +453,7 @@ async fn a_deny_behind_a_deferred_call_is_answered_and_never_runs_later() {
             session_ctx("s-1"),
             RunRequest::resume(vec![decide(
                 "c4",
-                Decision::Deny {
+                ResumeDecision::Deny {
                     reason: "not that one".into(),
                 },
             )])
@@ -476,7 +477,8 @@ async fn a_deny_behind_a_deferred_call_is_answered_and_never_runs_later() {
     let third = agent_with(model, &saved, &peeked)
         .run_request(
             bypass_ctx("s-1"),
-            RunRequest::resume(vec![decide("c2", Decision::Approve)]).history(&second.messages),
+            RunRequest::resume(vec![decide("c2", ResumeDecision::Approve)])
+                .history(&second.messages),
         )
         .await
         .expect("the resume succeeds");
@@ -501,7 +503,8 @@ async fn an_approval_behind_a_deferred_call_waits_and_stays_listed() {
     let second = agent_with(model, &saved, &peeked)
         .run_request(
             session_ctx("s-1"),
-            RunRequest::resume(vec![decide("c4", Decision::Approve)]).history(&first.messages),
+            RunRequest::resume(vec![decide("c4", ResumeDecision::Approve)])
+                .history(&first.messages),
         )
         .await
         .expect("the resume succeeds");
@@ -561,7 +564,7 @@ async fn the_handler_of_a_decided_call_sees_the_decision() {
     let (saved, peeked) = (Calls::default(), Calls::default());
     let first = deferred_save(&saved, &peeked, &[]).await;
 
-    let seen: Arc<HookMutex<Vec<Option<Decision>>>> = Arc::default();
+    let seen: Arc<HookMutex<Vec<Option<ResumeDecision>>>> = Arc::default();
     let handler_seen = seen.clone();
     let tool = Tool::from_def(
         ToolDef::new(
@@ -589,12 +592,13 @@ async fn the_handler_of_a_decided_call_sees_the_decision() {
     agent
         .run_request(
             session_ctx("s-1"),
-            RunRequest::resume(vec![decide("c1", Decision::Approve)]).history(&first.messages),
+            RunRequest::resume(vec![decide("c1", ResumeDecision::Approve)])
+                .history(&first.messages),
         )
         .await
         .expect("the resume succeeds");
 
-    assert_eq!(*seen.lock().unwrap(), [Some(Decision::Approve)]);
+    assert_eq!(*seen.lock().unwrap(), [Some(ResumeDecision::Approve)]);
 }
 
 type SeenArgs = Arc<HookMutex<Vec<(String, serde_json::Value)>>>;
@@ -648,10 +652,10 @@ async fn a_pure_gate_sees_the_edited_arguments_of_an_approve_with() {
     .run_request(
         session_ctx("s-1"),
         RunRequest::resume(vec![
-            decide("c2", Decision::Approve),
+            decide("c2", ResumeDecision::Approve),
             decide(
                 "c4",
-                Decision::ApproveWith {
+                ResumeDecision::ApproveWith {
                     args: serde_json::json!({"path": "edited"}),
                 },
             ),

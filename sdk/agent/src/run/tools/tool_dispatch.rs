@@ -2,7 +2,7 @@ use opentelemetry::trace::Status;
 use tracing_opentelemetry::OpenTelemetrySpanExt;
 
 use capabilities_core::{job_label, ToolIdentity, ToolProgress};
-use model::{Decision, ToolLabel, ToolTarget};
+use model::{ResumeDecision, ToolLabel, ToolTarget};
 
 use super::tool_gate::authorize_tool_call;
 use super::tool_recovery::tool_alias;
@@ -27,7 +27,7 @@ pub(in crate::run) struct PreparedCall<'c> {
     pub(in crate::run) args: serde_json::Value,
     pub(super) args_text: String,
     pub(super) served_by_read: bool,
-    pub(super) decision: Option<&'c Decision>,
+    pub(super) decision: Option<&'c ResumeDecision>,
 }
 
 /// What a person sees of a call of `name` (design spec §9.6): the label
@@ -119,7 +119,7 @@ pub(in crate::run) fn resolve_tool_name<'a, D: Deps>(
 fn handler_deps<D: Deps>(
     run: &OpenRun<'_, D>,
     id: &str,
-    decision: Option<&Decision>,
+    decision: Option<&ResumeDecision>,
     progress: ToolProgress,
 ) -> D {
     let Some(adapter) = run.runner.capability_adapter.as_ref() else {

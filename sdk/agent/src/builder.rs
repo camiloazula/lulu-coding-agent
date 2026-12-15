@@ -5,7 +5,7 @@
 //! use agent::{Agent, Capability, CapabilityContext, StorageDirs, Tool, ToolDef};
 //! # fn io() -> std::sync::Arc<dyn Capability> { unimplemented!() }
 //!
-//! # fn build(storage: &std::path::Path) -> Result<(), agent::BuildAgentError> {
+//! # fn build(storage: &std::path::Path) -> Result<(), agent::BundleBuildError> {
 //! let my_tool = Tool::<CapabilityContext>::from_def(
 //!     ToolDef::new("ping", "Answer pong.", serde_json::json!({"type": "object"})),
 //!     |_ctx, _args| async { Ok("pong".to_string()) },
@@ -31,7 +31,7 @@ use config::credentials::SecretString;
 use config::{schema::ProviderConfig, Config, StorageDirs};
 use model::{Model, ModelRef, ProviderName, Tool};
 
-use crate::{build_agent, AgentBundle, BuildAgentError, BuildAgentOptions};
+use crate::{build_bundle, AgentBundle, BundleBuildError, BundleOptions};
 
 /// Builds an [`AgentBundle`] from code: [`crate::Agent::builder`] starts one.
 ///
@@ -199,13 +199,13 @@ impl AgentBuilder {
     /// When two tools share a name, a tool's metadata is invalid, two
     /// capabilities contribute the same singleton resource, or a provider the
     /// configuration declares has no resolvable `protocol`.
-    pub fn build(self) -> Result<AgentBundle, BuildAgentError> {
+    pub fn build(self) -> Result<AgentBundle, BundleBuildError> {
         let mut config = self.config.unwrap_or_default();
         for (provider, key) in self.keys {
             config.set_resolved_key(&provider, Some(key));
         }
         if let Some(name) = config.unresolved_protocol() {
-            return Err(BuildAgentError::UnresolvedProvider {
+            return Err(BundleBuildError::UnresolvedProvider {
                 name: name.to_string(),
             });
         }
@@ -213,7 +213,7 @@ impl AgentBuilder {
         for capability in self.capabilities {
             registry.register(move |_| capability.clone());
         }
-        build_agent(BuildAgentOptions {
+        build_bundle(BundleOptions {
             model: self.model,
             model_impl: self.model_impl,
             config: Some(config),

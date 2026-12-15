@@ -6,7 +6,8 @@ use crate::{
     ToolProgress,
 };
 use model::{
-    ApprovalProvider, Decision, EngineProfile, Model, ModelLimits, ProviderName, StopReason, Usage,
+    ApprovalProvider, EngineProfile, Model, ModelLimits, ProviderName, ResumeDecision, StopReason,
+    Usage,
 };
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -150,7 +151,7 @@ pub struct CallScope {
     /// a tool call. The approval gate honours it before any mode logic; a
     /// handler that asks its own approval (a skill's trust check) takes it
     /// as the answer.
-    pub decision: Option<Decision>,
+    pub decision: Option<ResumeDecision>,
     /// The arguments a guard reads in the call named by
     /// [`Self::id`], as its tool declared them
     /// (`model::ToolDef::guarded`), set by the run loop for the

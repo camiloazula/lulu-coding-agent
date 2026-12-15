@@ -1,4 +1,4 @@
-//! [`build_agent`]: the options it takes, the errors it returns, and its
+//! [`build_bundle`]: the options it takes, the errors it returns, and its
 //! phases, which assemble an [`AgentBundle`].
 
 use std::collections::BTreeSet;
@@ -37,13 +37,13 @@ pub(super) fn find_tool_name_collision(
 }
 
 /// The owner a tool-name collision names for the caller's own tools
-/// ([`BuildAgentOptions::tools`]).
+/// ([`BundleOptions::tools`]).
 const OWN_TOOLS_OWNER: &str = "agent";
 
-pub(super) fn ensure_unique_tool_names(tools: &[(String, String)]) -> Result<(), BuildAgentError> {
+pub(super) fn ensure_unique_tool_names(tools: &[(String, String)]) -> Result<(), BundleBuildError> {
     if let Some((tool_name, first_capability, second_capability)) = find_tool_name_collision(tools)
     {
-        return Err(BuildAgentError::ToolNameCollision {
+        return Err(BundleBuildError::ToolNameCollision {
             tool_name,
             first_capability,
             second_capability,
@@ -73,20 +73,20 @@ pub(super) fn withheld_by_ownership(
 
 pub(super) fn ensure_tool_metadata(
     tools: &[Tool<CapabilityContext>],
-) -> Result<(), BuildAgentError> {
-    capabilities_core::check_tool_metadata(tools).map_err(BuildAgentError::InvalidToolMetadata)
+) -> Result<(), BundleBuildError> {
+    capabilities_core::check_tool_metadata(tools).map_err(BundleBuildError::InvalidToolMetadata)
 }
 
 pub(super) fn ensure_singleton_resource<'a>(
     resource: &'static str,
     owners: impl IntoIterator<Item = &'a str>,
-) -> Result<(), BuildAgentError> {
+) -> Result<(), BundleBuildError> {
     let mut owners = owners.into_iter();
     let Some(first_capability) = owners.next() else {
         return Ok(());
     };
     if let Some(second_capability) = owners.next() {
-        return Err(BuildAgentError::SingletonResourceCollision {
+        return Err(BundleBuildError::SingletonResourceCollision {
             resource,
             first_capability: first_capability.to_string(),
             second_capability: second_capability.to_string(),
@@ -95,11 +95,11 @@ pub(super) fn ensure_singleton_resource<'a>(
     Ok(())
 }
 
-/// Expected configuration and assembly failures returned by [`build_agent`].
+/// Expected configuration and assembly failures returned by [`build_bundle`].
 /// Programming panics from capability implementations are deliberately not
 /// folded into this type; callers can distinguish those from invalid config.
 #[derive(Debug, Error)]
-pub enum BuildAgentError {
+pub enum BundleBuildError {
     // There is no `ModelResolution` variant. Routing a selection to a provider
     // used to be a fallible parse discovered here, at build time; `ModelRef`
     // validates the provider where it is accepted, so `resolve_model` is
@@ -132,7 +132,7 @@ pub enum BuildAgentError {
 }
 
 /// A previous bundle's config + discovered capabilities + per-session state,
-/// passed into [`BuildAgentOptions::existing_capabilities`] so a rebuild can
+/// passed into [`BundleOptions::existing_capabilities`] so a rebuild can
 /// reuse the capability set instead of re-discovering it, and always keeps
 /// every session's state.
 pub type ExistingCapabilities = (Arc<Config>, CapabilitySet, SessionStates);
@@ -144,7 +144,7 @@ pub type ExistingCapabilities = (Arc<Config>, CapabilitySet, SessionStates);
 /// read from disk: a client that wants Lulu's config file loads it and passes
 /// it as `config`.
 #[derive(Default)]
-pub struct BuildAgentOptions {
+pub struct BundleOptions {
     /// The model to resolve; `None` takes the config's selection.
     pub model: Option<ModelRef>,
     /// The caller's own model, used as is instead of resolving `model` or
@@ -165,7 +165,7 @@ pub struct BuildAgentOptions {
     pub registry: Option<Arc<Registry>>,
     /// The previous bundle's config + discovered capabilities, if any. When
     /// `config`'s discovery-relevant fields (slot picks, enable flags) match
-    /// this config, `build_agent` reuses the capability set instead of
+    /// this config, `build_bundle` reuses the capability set instead of
     /// re-instantiating every registered factory — see
     /// [`capabilities_core::discover_external_cached`]. `None` on the very
     /// first build (no previous bundle to compare against).
@@ -174,7 +174,7 @@ pub struct BuildAgentOptions {
     /// fetched from; `None` fetches none (the keys `config` already holds are
     /// used as they are). The CLIENT picks the store (the SDK picks no
     /// location): the OS keyring for lulu, a `MemoryStore` for a host. The
-    /// fetch is blocking, so `build_agent` is called off the async workers, as
+    /// fetch is blocking, so `build_bundle` is called off the async workers, as
     /// ever; a rebuild fetches the keys of marked providers that hold none (a
     /// key the config already holds wins over the keyring).
     pub credentials: Option<Arc<dyn CredentialStore>>,
@@ -215,6 +215,20 @@ pub async fn read_model_engine_limits(model: Option<&ModelRef>, cfg: &Config) ->
     providers::read_model_engine_limits(reference, cfg).await
 }
 
+/// The name [`BundleOptions`] had before it was the bundle's.
+#[deprecated(since = "0.1.0", note = "renamed `BundleOptions`")]
+pub type BuildAgentOptions = BundleOptions;
+
+/// The name [`BundleBuildError`] had before it was the bundle's.
+#[deprecated(since = "0.1.0", note = "renamed `BundleBuildError`")]
+pub type BuildAgentError = BundleBuildError;
+
+/// [`build_bundle`] under the name it had before.
+#[deprecated(since = "0.1.0", note = "renamed `build_bundle`")]
+pub fn build_agent(options: BundleOptions) -> Result<AgentBundle, BundleBuildError> {
+    build_bundle(options)
+}
+
 /// Build an agent: a single free-text (`O = String`) capability agent with
 /// the full discovered tool set, the composed system prompt, and the approval
 /// gateway. There is no role/decision variant — one agent runs every turn.
@@ -222,7 +236,7 @@ pub async fn read_model_engine_limits(model: Option<&ModelRef>, cfg: &Config) ->
 /// The phases run in this order on purpose: nothing is bound or configured
 /// until the singletons and the tools are validated, so a failed rebuild
 /// leaves a reused capability untouched.
-pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentError> {
+pub fn build_bundle(opts: BundleOptions) -> Result<AgentBundle, BundleBuildError> {
     let mut config = opts.config.unwrap_or_default();
     if let Some(store) = &opts.credentials {
         // A key that cannot be fetched stays unset; the frontends report the
@@ -278,7 +292,7 @@ pub fn build_agent(opts: BuildAgentOptions) -> Result<AgentBundle, BuildAgentErr
 
 /// The model a bundle runs ([`choose_model`]).
 struct ChosenModel {
-    /// The caller's own model ([`BuildAgentOptions::model_impl`]), when it
+    /// The caller's own model ([`BundleOptions::model_impl`]), when it
     /// gave one.
     custom: Option<Arc<dyn Model>>,
     /// The selection, `None` for the caller's own model or when nothing is
@@ -391,9 +405,9 @@ pub(super) fn offers(caps: &[Arc<dyn Capability>]) -> Vec<(&str, Provided)> {
 /// names, and typed resources deserve the same fail-loud assembly rule. The
 /// resources of [`CHECK_ORDER`] are checked in its order, then any other
 /// resource in the order first offered; the first collision is the error.
-/// [`build_agent`] and [`AgentBundle::new`](super::AgentBundle::new) both
+/// [`build_bundle`] and [`AgentBundle::new`](super::AgentBundle::new) both
 /// check this way.
-pub(super) fn check_singletons(offers: &[(&str, Provided)]) -> Result<(), BuildAgentError> {
+pub(super) fn check_singletons(offers: &[(&str, Provided)]) -> Result<(), BundleBuildError> {
     let mut names: Vec<&'static str> = CHECK_ORDER.to_vec();
     for (_, provided) in offers {
         for name in provided.names() {
@@ -425,7 +439,7 @@ pub(super) fn offered(offers: Vec<(&str, Provided)>) -> CapabilityResources {
 /// Resolve singleton resources once per bundle: each capability is asked
 /// what it offers, no resource may have two owners ([`check_singletons`]),
 /// and each one's handle is its sole owner's.
-fn singletons_of(loaded_caps: &[Arc<dyn Capability>]) -> Result<Singletons, BuildAgentError> {
+fn singletons_of(loaded_caps: &[Arc<dyn Capability>]) -> Result<Singletons, BundleBuildError> {
     let offers = offers(loaded_caps);
     check_singletons(&offers)?;
     let offered = offered(offers);
@@ -460,7 +474,7 @@ fn collect_tools(
     singletons: &Singletons,
     storage: Option<&StorageDirs>,
     cfg: &Config,
-) -> Result<CollectedTools, BuildAgentError> {
+) -> Result<CollectedTools, BundleBuildError> {
     // A canonical name a plugin owns is served by the plugin's alias (the MCP
     // capability publishes it). With no owner no tool of that name stands: an
     // alias still standing from before (MCP reads its new servers after this,
@@ -562,7 +576,7 @@ fn assemble_runner(
     reference: Option<&ModelRef>,
     loaded_caps: Vec<Arc<dyn Capability>>,
     tools: Vec<Tool<CapabilityContext>>,
-) -> Result<Arc<Runner<CapabilityContext, String>>, BuildAgentError> {
+) -> Result<Arc<Runner<CapabilityContext, String>>, BundleBuildError> {
     // Compose the system prompt: the one-line base persona, then the workflow
     // and rules with each loaded capability's guidance in the workflow step
     // where the model uses its tools. The agent receives all tools AND all

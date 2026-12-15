@@ -37,7 +37,7 @@ pub enum LocalIoBuildError {
 impl LocalIo {
     /// Build a sandbox rooted at the process's current working
     /// directory. The workspace roots are surfaced via
-    /// [`Capability::provide`]; `build_agent` installs them into
+    /// [`Capability::provide`]; `build_bundle` installs them into
     /// the bundle and capability resources after discovery — construction has no side
     /// effects.
     pub fn new() -> Self {

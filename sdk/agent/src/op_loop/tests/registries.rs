@@ -42,7 +42,7 @@ fn agent_from(registry: Option<Arc<Registry>>) -> Agent {
         None,
     );
     options.registry = registry;
-    Agent::new(build_agent(options).expect("test agent builds"))
+    Agent::new(build_bundle(options).expect("test agent builds"))
 }
 
 fn loaded(agent: &Agent) -> Vec<String> {

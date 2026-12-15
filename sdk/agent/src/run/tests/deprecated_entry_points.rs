@@ -33,7 +33,7 @@ fn deferred() -> (Vec<Message>, Vec<CallDecision>) {
     ];
     let decisions = vec![CallDecision {
         call_id: "c1".into(),
-        decision: Decision::Approve,
+        decision: ResumeDecision::Approve,
     }];
     (history, decisions)
 }

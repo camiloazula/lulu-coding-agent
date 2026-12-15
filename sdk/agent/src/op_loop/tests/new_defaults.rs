@@ -224,7 +224,7 @@ async fn tools_found_after_the_build_reach_the_next_turn_not_the_one_in_flight()
     let mut opts = build_main_agent_options(None, config::Config::default(), None);
     opts.model_impl = Some(model);
     opts.registry = Some(registry);
-    let bundle = build_agent(opts).expect("valid test bundle");
+    let bundle = build_bundle(opts).expect("valid test bundle");
     assert!(!bundle.tools_are_stale());
     let (op_tx, mut event_rx, agent_task) = Agent::new(bundle).start();
     assert!(matches!(

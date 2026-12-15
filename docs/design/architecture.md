@@ -78,7 +78,7 @@ The seam to understand first is **agent -> capabilities**.
     durable pair (`record_turn`, `save_turn`), measures the context gauge, and
     prepares compaction passes.
   - `bundle.rs` - the `AgentBundle`: the runner and the capabilities, as
-    `bundle/build.rs` assembles them (`build_agent`).
+    `bundle/build.rs` assembles them (`build_bundle`).
   - `run.rs` - the run loop: `Runner`/`RunnerBuilder`, and
     `driver::drive`, which takes one run from its start to its end,
     streaming `RunEvent`s. `open` starts the run (an `OpenRun`, which holds
@@ -409,7 +409,7 @@ guard release first, then a version bump here.
   may offer each resource (the workspace roots, code intelligence, the history
   maintainer, session memory and the rest, listed in
   [capability-hooks.md](capability-hooks.md#resources-what-one-capability-offers-the-others));
-  bundle assembly (`build_agent` and `AgentBundle::new` alike) rejects
+  bundle assembly (`build_bundle` and `AgentBundle::new` alike) rejects
   ambiguous contributors. Alternative providers share a `Slot`. A slot with
   alternatives gets one command and one settings section, its providers' rows
   listed from the registry; no command names one.

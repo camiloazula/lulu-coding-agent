@@ -11,7 +11,7 @@ use config::Config;
 use model::{ApprovalDecision, ApprovalProvider, RiskFinding};
 use serde_json::{json, Value};
 
-use super::{build_agent, AgentBundle, BuildAgentError, BuildAgentOptions, ShellError};
+use super::{build_bundle, AgentBundle, BundleBuildError, BundleOptions, ShellError};
 
 /// An approval channel with a fixed answer that remembers what it was asked.
 struct Answer {
@@ -87,12 +87,12 @@ impl Session {
                 capability_permission::register()
             });
         }
-        let bundle = build_agent(BuildAgentOptions {
+        let bundle = build_bundle(BundleOptions {
             model: None,
             config: Some(manual_config()),
             registry: Some(registry),
             existing_capabilities: None,
-            ..BuildAgentOptions::default()
+            ..BundleOptions::default()
         })
         .expect("valid bundle");
         Self { dir, bundle }
@@ -238,12 +238,12 @@ async fn without_a_permission_capability_nothing_authorizes_the_run() {
 
 #[tokio::test]
 async fn a_bundle_with_no_shell_says_so() {
-    let bare = build_agent(BuildAgentOptions {
+    let bare = build_bundle(BundleOptions {
         model: None,
         config: Some(Config::default()),
         registry: Some(Arc::new(Registry::new())),
         existing_capabilities: None,
-        ..BuildAgentOptions::default()
+        ..BundleOptions::default()
     })
     .expect("valid bundle");
     assert_eq!(
@@ -277,18 +277,18 @@ fn two_shell_providers_are_refused() {
             Arc::new(Shells(name, shell.clone())) as Arc<dyn Capability>
         });
     }
-    let error = build_agent(BuildAgentOptions {
+    let error = build_bundle(BundleOptions {
         model: None,
         config: Some(Config::default()),
         registry: Some(registry),
         existing_capabilities: None,
-        ..BuildAgentOptions::default()
+        ..BundleOptions::default()
     })
     .err()
     .expect("two providers must fail assembly");
     assert!(matches!(
         error,
-        BuildAgentError::SingletonResourceCollision {
+        BundleBuildError::SingletonResourceCollision {
             resource: "shell",
             ..
         }

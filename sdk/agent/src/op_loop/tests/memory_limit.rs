@@ -149,7 +149,7 @@ async fn a_model_switch_forgets_the_learned_limit() {
     let before: ModelRef = "openai:memory-switch-before".parse().unwrap();
     let cfg = config::Config::default();
     let agent = Agent::new(
-        build_agent(build_main_agent_options(
+        build_bundle(build_main_agent_options(
             Some(before.clone()),
             cfg.clone(),
             None,
@@ -193,7 +193,7 @@ async fn a_rebuild_keeps_the_limit_unless_the_model_settings_change() {
         ..config::Config::default()
     };
     let agent = Agent::new(
-        build_agent(build_main_agent_options(
+        build_bundle(build_main_agent_options(
             Some(model.clone()),
             cfg.clone(),
             None,
