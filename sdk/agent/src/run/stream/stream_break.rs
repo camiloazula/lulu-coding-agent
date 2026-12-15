@@ -7,7 +7,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::StreamedCall;
-use crate::run::AgentError;
+use crate::run::RunError;
 
 /// The most bytes of a call's arguments kept (the record's bound for a
 /// call's arguments).
@@ -68,10 +68,10 @@ impl StreamBreak {
     /// and bounded here: the server's words and the model's arguments are
     /// both data.
     pub(in crate::run) fn of(
-        result: &Result<(), AgentError>,
+        result: &Result<(), RunError>,
         calls: &[StreamedCall],
     ) -> Option<Self> {
-        let Err(AgentError::Model(model::ModelError::Stream {
+        let Err(RunError::Model(model::ModelError::Stream {
             kind: model::StreamErrorKind::Truncated | model::StreamErrorKind::BrokenCall,
             message,
             code,
@@ -118,8 +118,8 @@ mod tests {
         StreamedCall::whole(id.into(), name.into(), args.into())
     }
 
-    fn truncated(message: &str, code: Option<&str>) -> Result<(), AgentError> {
-        Err(AgentError::Model(
+    fn truncated(message: &str, code: Option<&str>) -> Result<(), RunError> {
+        Err(RunError::Model(
             model::ModelError::stream(model::StreamErrorKind::Truncated, message, true)
                 .with_code(code),
         ))
@@ -141,7 +141,7 @@ mod tests {
         assert_eq!(held.calls[0].bytes, 16);
         assert_eq!(held.calls[1].bytes, 0, "a call that sent no arguments");
 
-        let provider: Result<(), AgentError> = Err(AgentError::Model(model::ModelError::stream(
+        let provider: Result<(), RunError> = Err(RunError::Model(model::ModelError::stream(
             model::StreamErrorKind::Provider,
             "gone",
             false,

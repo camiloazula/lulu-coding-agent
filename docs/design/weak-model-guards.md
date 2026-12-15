@@ -1238,7 +1238,7 @@ read as the user's wish. So there is one label, one builder and one rule.
   joining before its close), and `unfinished_turn` (a resumed turn's note: the
   question restated inside the label, the user's own words after it).
 - **One way in.** The run appends a user-role message of its own only through
-  `TurnHistory::push_notice`; the prompt and the tool results are the other
+  `RunHistory::push_notice`; the prompt and the tool results are the other
   user-role messages, and neither is lulu's. `bad_model/notices.rs` drives
   the nudges a plain run reaches, the gathering notice, the job notes, a veto,
   the ledger and a recall, and checks that in every request each text of a
@@ -1879,7 +1879,7 @@ report above is what it found and that a call made after the report was asked
 for was held, not that no answer was given), so the next message resumes it
 like any unfinished turn. The next turn's view leaves the turn's own messages
 out, so its note carries the report, and the message is not forced to start
-with a tool call: it answers from the report and calls only if it needs to. `AgentError::IterationCap` and `RepeatLoop` are
+with a tool call: it answers from the report and calls only if it needs to. `RunError::IterationCap` and `RepeatLoop` are
 defined but never emitted. A frontend shows the report as the words of
 an incomplete turn ([Frontends](frontends.md)). If building the report request
 itself fails (the context is full), that error is still the turn's end.

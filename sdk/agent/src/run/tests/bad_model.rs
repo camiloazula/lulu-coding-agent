@@ -279,7 +279,7 @@ fn stall_nudges(request: &CompletionRequest) -> usize {
 
 /// Run `turns` against a notes workspace and return the result and every
 /// request the model received.
-async fn run_stall(turns: Vec<Vec<StreamEvent>>) -> (AgentResult<String>, Vec<CompletionRequest>) {
+async fn run_stall(turns: Vec<Vec<StreamEvent>>) -> (RunResult<String>, Vec<CompletionRequest>) {
     let (dir, ctx) = workspace(&[("notes.md", "alpha-marker\n")]);
     let model = ScriptedModel::new(turns);
     let requests = model.requests.clone();
@@ -326,7 +326,7 @@ fn journaled(
 }
 
 /// [`run_reasoning`] on a scripted model the test prepared.
-async fn run_reasoning_on(model: ScriptedModel) -> (AgentResult<String>, Vec<CompletionRequest>) {
+async fn run_reasoning_on(model: ScriptedModel) -> (RunResult<String>, Vec<CompletionRequest>) {
     let (dir, ctx) = workspace(&[("notes.md", "alpha-marker\n")]);
     let requests = model.requests.clone();
     let effort = LiveSetting::new("effort", vec!["low", "high"], "high");

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use model::{DeferredCall, Usage};
 
-use super::{AgentError, StreamBreak, ThinkingRecovery, TurnIncomplete};
+use super::{RunError, StreamBreak, ThinkingRecovery, TurnIncomplete};
 
 pub(super) mod sink;
 
@@ -236,7 +236,7 @@ pub enum RunEvent<O> {
     /// The run failed with this error, which it also returns; a failed model
     /// stream sends none. Or, in place of [`Self::FinalOutput`], the output
     /// did not decode as `O` on its way to the caller, and the run went on.
-    Error(AgentError),
+    Error(RunError),
 }
 
 impl<O> RunEvent<O> {

@@ -21,7 +21,7 @@ use crate::run::open::open_run::OpenRun;
 use crate::run::run_history::backfill_placeholder;
 use crate::run::tools::tool_recovery::{announces_action, looks_like_tool_call, StallSignal};
 use crate::run::{
-    AgentError, Deps, RunEvent, FINISH_RETRY_LIMIT, MALFORMED_TOOL_RETRY_LIMIT,
+    Deps, RunError, RunEvent, FINISH_RETRY_LIMIT, MALFORMED_TOOL_RETRY_LIMIT,
     MAX_TOKENS_CONTINUE_LIMIT, RUN_LOOP_NAME, STALL_NUDGE_LIMIT, STALL_PROGRESS_CALLS,
 };
 
@@ -104,7 +104,7 @@ async fn require_finish_call<D: Deps>(run: &mut OpenRun<'_, D>) -> ControlFlow<L
             return ControlFlow::Break(LoopStep::Again);
         }
         return ControlFlow::Break(LoopStep::End(Ending::failed(
-            AgentError::OutputParse(format!("model did not call {finish_tool}")),
+            RunError::OutputParse(format!("model did not call {finish_tool}")),
             FailedAt::TextReply,
         )));
     }

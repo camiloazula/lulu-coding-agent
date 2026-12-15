@@ -37,7 +37,7 @@ fn arguments_that_are_not_an_object_are_written_as_they_arrived() {
 
 fn outcome(text: &str, calls: &[(usize, &str, &str)]) -> StreamOutcome {
     let mut stream = StreamOutcome {
-        result: Err(AgentError::Model(model::ModelError::stream(
+        result: Err(RunError::Model(model::ModelError::stream(
             model::StreamErrorKind::BrokenCall,
             "broke",
             true,

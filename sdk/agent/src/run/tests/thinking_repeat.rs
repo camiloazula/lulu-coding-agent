@@ -36,7 +36,7 @@ fn repeats_then_answers(copies: usize, answer: &str) -> Vec<StreamEvent> {
 }
 
 struct Run {
-    result: AgentResult<String>,
+    result: RunResult<String>,
     requests: Vec<CompletionRequest>,
     events: Vec<RunEvent<String>>,
 }

@@ -138,7 +138,7 @@ fn decide(call_id: &str, decision: Decision) -> CallDecision {
     }
 }
 
-fn deferred_ids(result: &AgentResult<String>) -> Vec<&str> {
+fn deferred_ids(result: &RunResult<String>) -> Vec<&str> {
     result
         .deferred()
         .iter()
@@ -148,7 +148,7 @@ fn deferred_ids(result: &AgentResult<String>) -> Vec<&str> {
 
 /// The calls a deferred run lists are exactly the calls its history leaves
 /// unanswered: the ones the next resume has to answer.
-fn assert_deferred_are_pending(result: &AgentResult<String>) {
+fn assert_deferred_are_pending(result: &RunResult<String>) {
     let pending: Vec<String> = api::resume::pending_calls(&result.messages)
         .into_iter()
         .map(|call| call.id)
@@ -157,7 +157,7 @@ fn assert_deferred_are_pending(result: &AgentResult<String>) {
 }
 
 /// Run one: a writable call with nobody to ask ends the run deferred.
-async fn deferred_save(saved: &Calls, peeked: &Calls, prefix: &[Message]) -> AgentResult<String> {
+async fn deferred_save(saved: &Calls, peeked: &Calls, prefix: &[Message]) -> RunResult<String> {
     let model = ScriptedModel::new(vec![call_turn("c1", "save_note", r#"{"path":"a"}"#)]);
     agent_with(model, saved, peeked)
         .run_request(
@@ -408,7 +408,7 @@ async fn an_invalid_resume_fails_before_anything_runs() {
             RunRequest::resume(vec![decide("c9", Decision::Approve)]).history(&first.messages),
         )
         .await;
-    assert!(matches!(unknown, Err(AgentError::Resume(_))));
+    assert!(matches!(unknown, Err(RunError::Resume(_))));
 
     let finished = [Message::user("hi"), Message::assistant_text("hello")];
     let nothing_pending = agent
@@ -417,14 +417,14 @@ async fn an_invalid_resume_fails_before_anything_runs() {
             RunRequest::resume(vec![decide("c1", Decision::Approve)]).history(&finished),
         )
         .await;
-    assert!(matches!(nothing_pending, Err(AgentError::Resume(_))));
+    assert!(matches!(nothing_pending, Err(RunError::Resume(_))));
 
     assert_eq!(model_calls.load(HookOrdering::SeqCst), 0);
     assert!(saved.lock().unwrap().is_empty());
 }
 
 /// Run one for the tests below: two writable calls, so both are pending.
-async fn two_deferred_saves(saved: &Calls, peeked: &Calls) -> AgentResult<String> {
+async fn two_deferred_saves(saved: &Calls, peeked: &Calls) -> RunResult<String> {
     let model = ScriptedModel::new(vec![calls_turn(&[
         ("c2", "save_note", r#"{"path":"a"}"#),
         ("c4", "save_note", r#"{"path":"z"}"#),

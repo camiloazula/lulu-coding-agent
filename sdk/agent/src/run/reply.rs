@@ -9,7 +9,7 @@ use super::open::open_run::OpenRun;
 use super::request::build_assistant_message;
 use super::stream::cut_reply::{CutEnding, CutKind};
 use super::stream::{StreamStop, StreamedCall};
-use super::{AgentError, Deps};
+use super::{Deps, RunError};
 
 pub(super) mod bounce;
 pub(super) mod incomplete;
@@ -23,7 +23,7 @@ pub(super) struct Reply {
     /// in it, and it closes when the reply is done with.
     pub(super) span: tracing::Span,
     /// How its stream ended: `Err` for a model or stream error.
-    pub(super) result: Result<(), AgentError>,
+    pub(super) result: Result<(), RunError>,
     /// The text it wrote; empty once [`record_reply`] has put it in the
     /// history.
     pub(super) text: String,

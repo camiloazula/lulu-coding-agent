@@ -29,7 +29,7 @@ use tokio::sync::mpsc;
 use tracing::warn;
 
 use crate::context_report::{build_breakdown_from_request, ContextBreakdown};
-use crate::run::{AgentError, RunEnd, RunEvent, RunRequest, TurnIncomplete};
+use crate::run::{RunEnd, RunError, RunEvent, RunRequest, TurnIncomplete};
 use crate::stream_filter::StreamFilter;
 use crate::text::trim_blank_lines;
 use crate::{AgentBundle, CapabilityContext};
@@ -85,7 +85,7 @@ pub enum TurnError {
     Load(MemoryError),
     /// The agent's run failed.
     #[error(transparent)]
-    Agent(#[from] AgentError),
+    Agent(#[from] RunError),
 }
 
 /// A turn whose answer is final but not yet recorded. Opaque: the durable

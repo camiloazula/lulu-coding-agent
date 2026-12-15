@@ -126,7 +126,7 @@ pub(super) fn request_floor_tokens(messages: &[Message], tools: &[ToolDef]) -> u
 /// goes down to every tool-result body once there are more than
 /// `PROACTIVE_KEEP_RECENT` of them, and sheds none of a few. The floor
 /// ("context full") measures this copy, and so does the choice of what to
-/// compact (`TurnHistory::carried_is_larger`). Messages stay in place.
+/// compact (`RunHistory::carried_is_larger`). Messages stay in place.
 pub(super) fn shed_for_send(mut messages: Vec<Message>) -> Vec<Message> {
     let results = messages
         .iter()
@@ -279,7 +279,7 @@ pub(super) fn build_assistant_message(
 /// (when set), followed by the frozen prefix and current-turn tail.
 ///
 /// The system prompt is injected only into this disposable request copy and is
-/// never stored in either part of [`TurnHistory`].
+/// never stored in either part of [`RunHistory`].
 pub(super) fn request_messages(
     system_prompt: &str,
     prefix: &[Message],

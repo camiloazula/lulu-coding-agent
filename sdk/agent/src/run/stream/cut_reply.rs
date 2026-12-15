@@ -40,7 +40,7 @@ use crate::run::reply::Reply;
 use crate::run::request::build_assistant_message;
 use crate::run::run_history::backfill_placeholder;
 use crate::run::tools::tool_dispatch::resolve_tool_name;
-use crate::run::{AgentError, Deps, CUT_REPLY_LIMIT};
+use crate::run::{Deps, RunError, CUT_REPLY_LIMIT};
 
 /// Why the run itself stopped a stream.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,7 +80,7 @@ impl CutKind {
     /// cut at the length limit with only text is a continuation, not this).
     /// The server's broken-call error is not a cut here.
     pub(in crate::run) fn of(
-        result: &Result<(), AgentError>,
+        result: &Result<(), RunError>,
         stop: Option<&StopReason>,
         run_stop: Option<&StreamStop>,
         has_calls: bool,
@@ -100,7 +100,7 @@ impl CutKind {
             | None => {}
         }
         match result {
-            Err(AgentError::Model(model::ModelError::Stream {
+            Err(RunError::Model(model::ModelError::Stream {
                 kind: model::StreamErrorKind::Truncated,
                 ..
             })) => Some(Self::Dropped),

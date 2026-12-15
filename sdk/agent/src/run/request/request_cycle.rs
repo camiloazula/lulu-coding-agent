@@ -13,7 +13,7 @@ use super::{
 use crate::run::close::{Ending, FailedAt, JournalLine};
 use crate::run::open::open_run::OpenRun;
 use crate::run::tools::tool_dispatch::{resolve_tool_name, tool_label};
-use crate::run::{AgentError, Deps, RunnerCore, PROACTIVE_KEEP_RECENT};
+use crate::run::{Deps, RunError, RunnerCore, PROACTIVE_KEEP_RECENT};
 
 /// Why no request was built.
 pub(in crate::run) enum RequestBuildAbort {
@@ -190,7 +190,7 @@ impl<'build, 'run, D: Deps> RequestBuild<'build, 'run, D> {
             self.run.state.in_turn_pass.refusal_words(),
         );
         RequestBuildAbort::Failed(Ending::Failed {
-            error: AgentError::Budget(message),
+            error: RunError::Budget(message),
             at: FailedAt::Request,
             journal,
         })
@@ -541,7 +541,7 @@ fn validate_working_copy(messages: &mut Vec<model::Message>) -> Result<(), Reque
         }
         Ok(_) => {}
         Err(reason) => {
-            let err = AgentError::Capability(format!(
+            let err = RunError::Capability(format!(
                 "before_request hooks produced an invalid request: {reason}"
             ));
             return Err(RequestBuildAbort::Failed(Ending::failed(

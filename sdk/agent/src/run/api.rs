@@ -13,8 +13,8 @@ use super::driver::drive;
 use super::event::sink::Events;
 use super::open::open_run::{RunInput, RunStart};
 use super::{
-    AgentError, AgentResult, CapabilitySet, Deps, RunEnd, RunEvent, RunStream, Runner,
-    RunnerBuilder, TypedOutput,
+    CapabilitySet, Deps, RunEnd, RunError, RunEvent, RunResult, RunStream, Runner, RunnerBuilder,
+    TypedOutput,
 };
 use output_spec::{output_parse, OutputSpec};
 use run_request::RunRequest;
@@ -135,7 +135,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         deps: D,
         user_prompt: &str,
         history: &[Message],
-    ) -> Result<AgentResult<O>, AgentError> {
+    ) -> Result<RunResult<O>, RunError> {
         self.run_request(deps, RunRequest::prompt(user_prompt).history(history))
             .await
     }
@@ -155,7 +155,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         user_prompt: &str,
         history: &[Message],
         events: Option<mpsc::Sender<RunEvent<O>>>,
-    ) -> Result<AgentResult<O>, AgentError> {
+    ) -> Result<RunResult<O>, RunError> {
         let request = RunRequest::prompt(user_prompt).history(history);
         self.run_request(deps, request.events_opt(events)).await
     }
@@ -174,14 +174,14 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         images: Vec<Part>,
         history: &[Message],
         events: Option<mpsc::Sender<RunEvent<O>>>,
-    ) -> Result<AgentResult<O>, AgentError> {
+    ) -> Result<RunResult<O>, RunError> {
         let request = RunRequest::prompt(user_prompt).images(images);
         self.run_request(deps, request.history(history).events_opt(events))
             .await
     }
 
     /// Resume a run that ended [`RunEnd::Deferred`]: `history` is that run's
-    /// [`AgentResult::messages`] (or the same conversation reloaded from
+    /// [`RunResult::messages`] (or the same conversation reloaded from
     /// anywhere, since nothing is kept in process), and `decisions` answer
     /// some or all of the deferred calls by their original ids.
     ///
@@ -189,7 +189,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
     /// the same gates as any call: the approval gate honours a decision, and
     /// a call left without one is gated again (and may defer again). Their
     /// results are appended as a new message, then the model loop continues.
-    /// Fails with [`AgentError::Resume`], before any hook fires, when the
+    /// Fails with [`RunError::Resume`], before any hook fires, when the
     /// history does not end on unanswered tool calls or a decision names
     /// another call.
     ///
@@ -201,7 +201,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         deps: D,
         decisions: Vec<CallDecision>,
         history: &[Message],
-    ) -> Result<AgentResult<O>, AgentError> {
+    ) -> Result<RunResult<O>, RunError> {
         self.run_request(deps, RunRequest::resume(decisions).history(history))
             .await
     }
@@ -218,12 +218,12 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         decisions: Vec<CallDecision>,
         history: &[Message],
         events: Option<mpsc::Sender<RunEvent<O>>>,
-    ) -> Result<AgentResult<O>, AgentError> {
+    ) -> Result<RunResult<O>, RunError> {
         let request = RunRequest::resume(decisions).history(history);
         self.run_request(deps, request.events_opt(events)).await
     }
 
-    /// Drive the run `request` asks for to its [`AgentResult`], forwarding
+    /// Drive the run `request` asks for to its [`RunResult`], forwarding
     /// intermediate events to its sink when it has one: a prompt to answer
     /// ([`RunRequest::prompt`]) or deferred calls to resume
     /// ([`RunRequest::resume`]). The one entry point that waits for the run's
@@ -234,7 +234,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
         &self,
         deps: D,
         request: RunRequest<'_, O>,
-    ) -> Result<AgentResult<O>, AgentError> {
+    ) -> Result<RunResult<O>, RunError> {
         let RunRequest {
             input,
             history,
@@ -261,7 +261,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             messages,
             usage,
         } = outcome?;
-        Ok(AgentResult {
+        Ok(RunResult {
             end: decode_end(end)?,
             messages: messages.all,
             new_messages: messages.new,
@@ -273,7 +273,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
 /// How the run ended, its output decoded as `O`. The loop checked that it
 /// decodes (`OutputSpec::check`); were it not to (a `Deserialize` that is
 /// not a function of its input), the run fails with that decode's text.
-fn decode_end<O: TypedOutput>(end: RunEnd<serde_json::Value>) -> Result<RunEnd<O>, AgentError> {
+fn decode_end<O: TypedOutput>(end: RunEnd<serde_json::Value>) -> Result<RunEnd<O>, RunError> {
     Ok(match end {
         RunEnd::Output(value) => {
             RunEnd::Output(serde_json::from_value(value).map_err(|error| output_parse(&error))?)

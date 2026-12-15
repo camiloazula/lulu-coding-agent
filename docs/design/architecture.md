@@ -92,7 +92,7 @@ The seam to understand first is **agent -> capabilities**.
     result: a `RunOutcome` (how the run ended, its messages and what it
     spent), or the error of a run that failed, wherever it failed.
     `Runner::run_request` runs a `RunRequest` and returns that result as an
-    `AgentResult`, its output decoded; with `RunRequest::resume` it
+    `RunResult`, its output decoded; with `RunRequest::resume` it
     continues a deferred run.
 
   Beside the layers sit the operations every frontend shares, with no screen

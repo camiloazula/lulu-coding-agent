@@ -29,7 +29,7 @@
 //! already shows it as a rejected draft.
 
 use crate::run::hooks::FinishVeto;
-use crate::run::run_history::TurnHistory;
+use crate::run::run_history::RunHistory;
 
 /// An answer sent back is substantial from this many characters: a shorter
 /// one has little to lose, and a rewrite may well be shorter.
@@ -80,7 +80,7 @@ impl FinishVeto {
     /// Send the model this veto's note ([`note`]) as lulu's own, under its
     /// label. Every sent-back answer, whatever check sent it, goes to the
     /// model through this.
-    pub(in crate::run) fn send_back(&self, history: &mut TurnHistory, rewrite: Rewrite<'_>) {
+    pub(in crate::run) fn send_back(&self, history: &mut RunHistory, rewrite: Rewrite<'_>) {
         history.push_notice(SENT_BACK_KIND, &note(&self.feedback, rewrite));
     }
 }

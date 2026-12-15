@@ -71,7 +71,7 @@ fn nothing_is_pending_once_the_conversation_moved_on() {
 fn a_resume_rejects_a_history_with_nothing_pending() {
     let history = vec![Message::user("go"), Message::assistant_text("done")];
     let error = plan_resume(&history, vec![decide("a")]).unwrap_err();
-    assert!(matches!(error, AgentError::Resume(_)), "{error}");
+    assert!(matches!(error, RunError::Resume(_)), "{error}");
 }
 
 #[test]

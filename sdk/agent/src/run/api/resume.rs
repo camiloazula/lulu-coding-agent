@@ -25,7 +25,7 @@ use crate::run::open::open_run::OpenRun;
 use crate::run::stream::StreamedCall;
 use crate::run::tools::tool_batch::settle_batch;
 use crate::run::tools::tool_calls::run_tool_calls;
-use crate::run::{AgentError, Deps};
+use crate::run::{Deps, RunError};
 
 /// One unanswered tool call at the end of a history.
 #[derive(Debug, Clone, PartialEq)]
@@ -87,22 +87,22 @@ pub(in crate::run) fn pending_calls(history: &[Message]) -> Vec<PendingCall> {
 pub(in crate::run) fn plan_resume(
     history: &[Message],
     decisions: Vec<CallDecision>,
-) -> Result<ResumePlan, AgentError> {
+) -> Result<ResumePlan, RunError> {
     let calls = pending_calls(history);
     if calls.is_empty() {
-        return Err(AgentError::Resume(
+        return Err(RunError::Resume(
             "the history does not end on unanswered tool calls".to_string(),
         ));
     }
     let mut by_id = HashMap::new();
     for CallDecision { call_id, decision } in decisions {
         if !calls.iter().any(|call| call.id == call_id) {
-            return Err(AgentError::Resume(format!(
+            return Err(RunError::Resume(format!(
                 "no unanswered tool call has id `{call_id}`"
             )));
         }
         if by_id.insert(call_id.clone(), decision).is_some() {
-            return Err(AgentError::Resume(format!(
+            return Err(RunError::Resume(format!(
                 "more than one decision for tool call `{call_id}`"
             )));
         }

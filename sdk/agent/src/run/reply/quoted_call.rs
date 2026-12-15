@@ -22,7 +22,7 @@ use crate::run::open::open_run::OpenRun;
 use crate::run::stream::{StreamOutcome, StreamedCall};
 use crate::run::tools::tool_dispatch::resolve_tool_name;
 use crate::run::tools::tool_recovery::recover_tool_call;
-use crate::run::{AgentError, Deps, RECOVERED_CALL_LIMIT, TRUNCATED_RESEND_LIMIT};
+use crate::run::{Deps, RunError, RECOVERED_CALL_LIMIT, TRUNCATED_RESEND_LIMIT};
 
 /// lulu's rendering of a call the server parsed, in the form the quote had
 /// (`<function=NAME><parameter=KEY>VALUE</parameter></function>`, not
@@ -98,7 +98,7 @@ pub(in crate::run) fn took_text_for_a_call<D: Deps>(
     let real = |name: &str| names_a_real_tool(run, name);
     matches!(
         &stream.result,
-        Err(AgentError::Model(model::ModelError::Stream {
+        Err(RunError::Model(model::ModelError::Stream {
             kind: model::StreamErrorKind::BrokenCall,
             ..
         }))

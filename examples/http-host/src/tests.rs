@@ -337,7 +337,7 @@ fn an_incomplete_run_ends_in_an_incomplete_frame() {
         Frame::progress(agent::RunEvent::TurnIncomplete(ending.clone())).is_none(),
         "the terminal frame carries it"
     );
-    let frame = Frame::terminal(Ok(agent::AgentResult {
+    let frame = Frame::terminal(Ok(agent::RunResult {
         end: agent::RunEnd::Incomplete(ending.clone()),
         messages: Vec::new(),
         new_messages: Vec::new(),

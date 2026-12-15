@@ -27,9 +27,9 @@ use model::Model;
 use crate::run::close::LoopStep;
 use crate::run::open::open_run::OpenRun;
 use crate::run::reply::Reply;
-use crate::run::run_history::{without_runs, TurnHistory};
+use crate::run::run_history::{without_runs, RunHistory};
 use crate::run::state::InTurnPass;
-use crate::run::{AgentError, Deps, RunEvent};
+use crate::run::{Deps, RunError, RunEvent};
 
 /// Whether `ctx` can compact the saved conversation: a session with a
 /// memory store and a history maintainer.
@@ -55,7 +55,7 @@ pub(super) struct Pass {
 pub(super) async fn prepare(
     ctx: &CapabilityContext,
     model: Arc<dyn Model>,
-    history: &TurnHistory,
+    history: &RunHistory,
 ) -> Option<Pass> {
     let memory = ctx.session.memory.clone()?;
     let maintainer = ctx.session.history_maintainer.clone()?;
@@ -97,7 +97,7 @@ impl Pass {
     /// conversation too.
     pub(super) async fn run(
         self,
-        history: &mut TurnHistory,
+        history: &mut RunHistory,
     ) -> Option<(usize, usize, Option<capabilities_core::SummaryCall>)> {
         let Self {
             maintainer,
@@ -182,7 +182,7 @@ pub(in crate::run) async fn recover_overflow<D: Deps>(
     // refusal) shares its iteration.
     if matches!(
         &reply.result,
-        Err(AgentError::Model(model::ModelError::ContextOverflow { .. }))
+        Err(RunError::Model(model::ModelError::ContextOverflow { .. }))
     ) {
         // The refused request took its tool choice: the retry asks the
         // same (a recovering turn's `Required`, say).

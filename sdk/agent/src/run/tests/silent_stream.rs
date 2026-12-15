@@ -38,7 +38,7 @@ fn stub(name: &str, calls: &Arc<AtomicUsize>) -> Tool<CapabilityContext> {
 }
 
 struct Run {
-    result: AgentResult<String>,
+    result: RunResult<String>,
     requests: Vec<CompletionRequest>,
     events: Vec<RunEvent<String>>,
     elapsed: Duration,

@@ -15,7 +15,7 @@
 //! text reply cut at the length limit twice ends through the same
 //! `Incomplete` arm as the stalled reply. And a stream that overflows after an
 //! in-turn compaction pass ran is the stream error's exit with its error
-//! mapped to `AgentError::Budget` (`overflow_after_pass`).
+//! mapped to `RunError::Budget` (`overflow_after_pass`).
 
 use super::*;
 use capabilities_core::jobs::JobBoard;

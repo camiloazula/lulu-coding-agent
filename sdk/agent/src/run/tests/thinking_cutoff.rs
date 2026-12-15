@@ -39,7 +39,7 @@ pub(super) fn thinks_then_answers(bytes: usize, answer: &str) -> Vec<StreamEvent
 }
 
 pub(super) struct Run {
-    pub(super) result: AgentResult<String>,
+    pub(super) result: RunResult<String>,
     pub(super) requests: Vec<CompletionRequest>,
     pub(super) events: Vec<RunEvent<String>>,
 }
