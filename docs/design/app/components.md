@@ -496,7 +496,7 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   (`agent::settings::model_ops::sampling::save`, then the agent is rebuilt as a default
   is): **Context window**, **Reply room** (`max_tokens`) and **Thinking
   budget** (`reasoning_budget`), the names the terminal's Model settings use
-  too (`Field::label`; the plan's rows beside them say `Reply room` and
+  too (`SamplingField::label`; the plan's rows beside them say `Reply room` and
   `Thinking allowance`), for the model of the session in front, or the default
   model when the session has none or none is in front (a note over them says
   which). What the boxes show, the `Window:` line and the hints are read from
@@ -594,7 +594,7 @@ The sheet (`clients/app/src/views/settings/`, its sections and commands in
   fact row, `Commands cannot run`, gives the reason with the fix on its detail
   line; the settings below stay. While `sandbox`
   is off the four under its switch have no effect, and the page's model marks
-  them (`Row::dormant`): each is drawn dimmed (`theme::dimmed`) with its saved
+  them (`SecurityRow::dormant`): each is drawn dimmed (`theme::dimmed`) with its saved
   value, its switch disabled (`kit::switch_disabled`) and the writable field not
   editable (`kit::input_box_disabled`), and the group's line `Applies when
   Sandbox is on.` stands under them (`security-footnote`); turning Sandbox on

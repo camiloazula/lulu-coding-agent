@@ -127,7 +127,7 @@ fn sweep(line: &LiveLine<'_>, t: &Tokens) -> Vec<(std::ops::Range<usize>, Highli
 /// that the line's row, which centres what it holds, centres the word and
 /// the time on the critter and not on the stage, which has the room for
 /// props above it.
-fn mark_slot(slot: &Rc<MarkBox>) -> impl gpui_kit::IntoElement {
+fn mark_box(slot: &Rc<MarkBox>) -> impl gpui_kit::IntoElement {
     let slot = slot.clone();
     let (width, height) = scene::stage_px();
     div()
@@ -164,7 +164,7 @@ fn live_line(line: &LiveLine<'_>, t: &Tokens, still: bool, slot: &Rc<MarkBox>) -
         .test_support()
         .items_center()
         .gap(px(10.))
-        .child(mark_slot(slot))
+        .child(mark_box(slot))
         .child(div().strong().text_color(t.accent).child(word))
         .child(div().text_color(t.hint).child(facts(line)))
         .into_any_element()

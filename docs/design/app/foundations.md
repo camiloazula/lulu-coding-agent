@@ -366,7 +366,7 @@ window, that each icon is 14 px wide and high.
   so the critter never shifts when the phase changes and its props have room
   to reach out), set at the line's left in a column 46 px tall, so the line
   grows from 22 to 46 and the word and the time are centred on the critter's
-  middle, not on the box (`transcript::live::mark_slot`; a test reads the
+  middle, not on the box (`transcript::live::mark_box`; a test reads the
   mark's size and middle on the Working board). The phase's word comes after
   it, 10 px on, as before.
 - **The scenes** (`src/scene.rs`, one for each `Phase`; each is flat

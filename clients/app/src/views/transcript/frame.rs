@@ -20,7 +20,7 @@ use agent::turn::{steps, Block, ToolStatus, TurnView};
 /// One block, and what it was when it was taken: if the stamp is the same
 /// the next time, the block is the same.
 #[derive(Debug, Clone)]
-pub(super) struct TakenBlock {
+pub(super) struct FrameBlock {
     pub block: Arc<Block>,
     pub stamp: u64,
     /// The calls it is, as the trace and the pane know them
@@ -35,7 +35,7 @@ pub(super) struct FrameTurn {
     /// What the person said; `None` for a turn nobody asked for.
     pub message: Option<String>,
     /// The turn's blocks, the person's message first.
-    pub blocks: Vec<TakenBlock>,
+    pub blocks: Vec<FrameBlock>,
     pub done: bool,
     /// How many steps its work ran, and the lines the work's edits added and
     /// removed (`agent::turn::TurnView`): a `!cmd` printed after the turn is
@@ -155,11 +155,11 @@ impl FrameTurn {
         self.saved = view.saved;
         let old = std::mem::take(&mut self.blocks);
         let blocks = &view.blocks;
-        let mut entries: Vec<TakenBlock> = Vec::with_capacity(blocks.len());
+        let mut entries: Vec<FrameBlock> = Vec::with_capacity(blocks.len());
         // Reuse what the last frame held at this place if it is the same.
         let take = |at: usize, stamp: u64, make: &dyn Fn() -> Block| match old.get(at) {
             Some(kept) if kept.stamp == stamp => kept.clone(),
-            _ => TakenBlock {
+            _ => FrameBlock {
                 block: Arc::new(make()),
                 stamp,
                 calls: Vec::new(),

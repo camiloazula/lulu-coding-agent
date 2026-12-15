@@ -47,7 +47,8 @@ impl Opened {
     }
 }
 
-/// A row's place.
+/// Which row of the transcript's list a row is: a notice, the saved line, a
+/// turn's folded work, a block, or a step of an unfolded run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum RowId {
     /// One of the start's notices, above the conversation.

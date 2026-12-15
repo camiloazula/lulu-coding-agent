@@ -262,7 +262,7 @@ by default.
   control's row at the content's top and foot (12 px, a control's height and
   8 px): the list's `Latest`.
   At rest the part that hears the pointer is 38 px across (a 26 px reach,
-  `Metrics::reach`, and 4 px before and 8 px after it), inside the
+  `RailMetrics::reach`, and 4 px before and 8 px after it), inside the
   transcript's gutter (§15); the gutter and the plane's room are counted from
   that reach and the 32 px the hit area widens to, whatever the dots' sizes.
   Under the pointer the hit area is 48 px across, the 32 px reach and 8 px

@@ -629,8 +629,8 @@ pub fn highlight_theme(cx: &App) -> Arc<HighlightTheme> {
 }
 
 /// The type scale (`app.md` §4): Inter is the face of the window and Geist
-/// Mono the face of code, and a piece of text is one of these slots, each a
-/// size with its line. A view asks for a slot ([`Type`]) and never writes a
+/// Mono the face of code, and a piece of text has one of these roles, each a
+/// size with its line. A view asks for a role ([`Type`]) and never writes a
 /// size; a test below fails on one written anywhere else.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextRole {
