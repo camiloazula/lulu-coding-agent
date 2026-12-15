@@ -2,9 +2,9 @@
 
 use super::*;
 
-const STRADDLE: &str = include_str!("../../tests/looping_replies/straddle.txt");
+const STRADDLE: &str = include_str!("../../../tests/looping_replies/straddle.txt");
 
-const FENCED_CALL: &str = include_str!("../../tests/looping_replies/fenced_call.txt");
+const FENCED_CALL: &str = include_str!("../../../tests/looping_replies/fenced_call.txt");
 
 /// A list marker or a quote mark opens a fence, but a content line of an
 /// open fence is not read as one: markdown or a diff shown in a fence has

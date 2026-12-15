@@ -60,7 +60,7 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
                 tool_defs: &mut tools,
             };
             // Nothing of who added what is kept for a preview.
-            let mut added = super::sent::Added::default();
+            let mut added = super::request::sent::Added::default();
             self.core
                 .capabilities
                 .before_request(ctx, &mut edit, &mut added)
@@ -185,12 +185,12 @@ pub(super) fn request_count_for<D: Deps>(
 pub(super) fn last_sent_for<D: Deps>(
     runner: &RunnerCore<D>,
     deps: &D,
-) -> Arc<std::sync::Mutex<super::sent::LastSent>> {
+) -> Arc<std::sync::Mutex<super::request::sent::LastSent>> {
     runner
         .capability_adapter
         .as_ref()
         .map_or_else(Arc::default, |adapter| {
-            super::sent::LastSent::for_session(&(adapter.hook_context)(deps).session.state)
+            super::request::sent::LastSent::for_session(&(adapter.hook_context)(deps).session.state)
         })
 }
 

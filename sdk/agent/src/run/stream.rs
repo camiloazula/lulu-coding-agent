@@ -1,3 +1,7 @@
+//! A model's stream, read as it arrives: the watches on it (silence, a reply
+//! or arguments that repeat, thinking too long), and what a stream that broke
+//! or was cut leaves.
+
 use std::collections::HashMap;
 use std::ops::ControlFlow;
 
@@ -6,13 +10,21 @@ use tracing::Instrument;
 use capabilities_core::ToolIdentity;
 use model::{CompletionRequest, StopReason, StreamEvent, Usage};
 
-use super::args_repeat::ArgsRepeatWatch;
-use super::cut_reply::RunCut;
 use super::event_sink::Events;
-use super::repetition::RepeatWatch;
-use super::stream_watch::{StreamBudget, StreamWatch};
 use super::tool_dispatch::{calling_verb, resolve_tool_name};
 use super::{AgentError, Deps, RunEvent, RunnerCore};
+use args_repeat::ArgsRepeatWatch;
+use cut_reply::RunCut;
+use repetition::RepeatWatch;
+use stream_watch::{StreamBudget, StreamWatch};
+
+mod args_repeat;
+pub(super) mod cut_reply;
+pub(super) mod repetition;
+pub(super) mod stream_break;
+pub(super) mod stream_watch;
+pub(super) mod thinking_stop;
+pub(super) mod truncated;
 
 /// The accumulated state of one consumed model-completion stream, returned by
 /// [`consume_stream`] so the run loop can assemble the assistant message
@@ -59,7 +71,7 @@ pub(super) struct StreamOutcome {
 pub(super) enum StreamStop {
     /// The thinking passed its limit: `thought` tokens streamed against
     /// `limit`. The reply is unfinished and is not to be recorded: the run
-    /// asks again as [`super::thinking_stop::ThinkingRecovery`] says.
+    /// asks again as [`thinking_stop::ThinkingRecovery`] says.
     ThinkingTooLong { thought: usize, limit: usize },
     /// The thinking began to repeat itself (the `RepeatWatch` on the
     /// thinking) after `thought` tokens, `looped` of them the loop. As a
@@ -77,7 +89,7 @@ pub(super) enum StreamStop {
     /// while a call may have been under way ([`RunCut`]). A transport that
     /// timed out waiting for bytes reads as the first. The reply is
     /// unfinished: the calls that arrived whole are kept and the rest
-    /// dropped ([`super::cut_reply`]).
+    /// dropped ([`cut_reply`]).
     Cut(RunCut),
 }
 
@@ -193,7 +205,7 @@ pub(super) struct StreamAsk<'a> {
 /// session spent its whole allowance on three sentences coming round, and
 /// a thought with no limit would never end), so the stream is dropped
 /// there instead ([`StreamStop::ThinkingRepeated`]). How the run goes on
-/// is [`super::thinking_stop::ThinkingRecovery`]'s. With no `think_limit` only
+/// is [`thinking_stop::ThinkingRecovery`]'s. With no `think_limit` only
 /// the watch ends a thought.
 pub(super) async fn consume_stream<D: Deps>(
     runner: &RunnerCore<D>,

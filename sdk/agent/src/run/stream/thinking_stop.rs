@@ -6,17 +6,17 @@ use std::ops::ControlFlow;
 
 use crate::effort::Ceiling;
 
-use super::ending::{Ending, LoopStep};
-use super::finish::log_incomplete;
-use super::open_run::OpenRun;
-use super::reply::Reply;
-use super::stream::StreamStop;
-use super::{Deps, RunEvent, RUN_LOOP_NAME};
+use super::StreamStop;
+use crate::run::ending::{Ending, LoopStep};
+use crate::run::finish::log_incomplete;
+use crate::run::open_run::OpenRun;
+use crate::run::reply::Reply;
+use crate::run::{Deps, RunEvent, RUN_LOOP_NAME};
 
 /// A stream the run stopped in the thinking goes again, lowered or told
 /// ([`recover_thinking_stop`]); one it stopped for repeated text goes on,
 /// cut back, with the cut shown.
-pub(super) async fn recover_thinking<D: Deps>(
+pub(in crate::run) async fn recover_thinking<D: Deps>(
     run: &mut OpenRun<'_, D>,
     reply: Reply,
 ) -> ControlFlow<LoopStep, Reply> {
@@ -114,12 +114,12 @@ fn thinking_limit(reasoning: Option<&model::Reasoning>, allowance: usize) -> Opt
 /// the profile's off switch, and the step of the level the request carries
 /// ([`model::Model::effort_step`]).
 #[derive(Debug, Clone, Copy, Default)]
-pub(super) struct ThinkingFacts {
+pub(in crate::run) struct ThinkingFacts {
     /// The engine can turn its thinking off on its own.
-    pub(super) off_switch: bool,
+    pub(in crate::run) off_switch: bool,
     /// The level the request carries really goes on the wire, and the level
     /// under it: `None` where no level is sent or the request has none.
-    pub(super) step: Option<model::EffortStep>,
+    pub(in crate::run) step: Option<model::EffortStep>,
 }
 
 /// What stops a stream's thinking, and how the run goes on after: the limit
@@ -151,7 +151,7 @@ pub(super) struct ThinkingFacts {
 /// allows it, since the count is of bytes, not tokens. A request with no
 /// `max_tokens` has no length limit. What stops a thought before the backstop
 /// is the repeat watch.
-pub(super) fn thinking_guard(
+pub(in crate::run) fn thinking_guard(
     reasoning: Option<&model::Reasoning>,
     facts: ThinkingFacts,
     plan: &capabilities_core::budget::WindowPlan,
@@ -247,7 +247,7 @@ impl ThinkingStop {
 /// stopped again, while a loop-guard stop ([`ThinkingStop::Repeated`]) is
 /// of that thought alone and lowers the next request only. Nothing is said
 /// to the model. The third such stop in a turn ends it incomplete
-/// ([`super::THINKING_STOP_LIMIT`]): lowering is not a cure for a model
+/// ([`crate::run::THINKING_STOP_LIMIT`]): lowering is not a cure for a model
 /// that cannot stop thinking. While the turn is asked for its final
 /// report the stops are not counted: the report's own request limit bounds
 /// them. A request that cannot ask for less is told instead
@@ -266,7 +266,7 @@ async fn recover_thinking_stop<D: Deps>(
     };
     if run.state.report.reporting.is_none() {
         run.state.budgets.thinking_stops += 1;
-        if run.state.budgets.thinking_stops >= super::THINKING_STOP_LIMIT {
+        if run.state.budgets.thinking_stops >= crate::run::THINKING_STOP_LIMIT {
             // Not a cut counted with the others: calls cut before it
             // would turn the reason into the mixed `CutOff`.
             return LoopStep::End(
@@ -275,7 +275,7 @@ async fn recover_thinking_stop<D: Deps>(
                     step,
                     stop,
                     drafted,
-                    super::incomplete::IncompleteReason::ThinkingStopped,
+                    crate::run::incomplete::IncompleteReason::ThinkingStopped,
                 )
                 .await,
             );
@@ -328,14 +328,14 @@ async fn tell_thinking_stopped<D: Deps>(
     let reason = run
         .state
         .budgets
-        .count_cut(super::incomplete::IncompleteReason::ThinkingStopped);
-    if run.state.budgets.cuts_in_a_row >= super::CUT_REPLY_LIMIT {
+        .count_cut(crate::run::incomplete::IncompleteReason::ThinkingStopped);
+    if run.state.budgets.cuts_in_a_row >= crate::run::CUT_REPLY_LIMIT {
         return LoopStep::End(end_on_thinking_stop(run, step, stop, drafted, reason).await);
     }
     name_thinking_stop(run, step, stop, ThinkingRecovery::Told, drafted).await;
     run.history
         .push(model::Message::assistant_text(model::NO_OUTPUT));
-    super::finish::nudge(
+    crate::run::finish::nudge(
         run,
         crate::NudgeKind::ThinkingStopped,
         stop.note(!run.state.carried.continued_text.is_empty()),
@@ -351,10 +351,10 @@ async fn end_on_thinking_stop<D: Deps>(
     step: u32,
     stop: ThinkingStop,
     drafted: &str,
-    reason: super::incomplete::IncompleteReason,
+    reason: crate::run::incomplete::IncompleteReason,
 ) -> Ending {
     name_thinking_stop(run, step, stop, ThinkingRecovery::Ended, drafted).await;
-    let ending = super::TurnIncomplete {
+    let ending = crate::run::TurnIncomplete {
         reason,
         promised: String::new(),
         recovery_spent: run.state.recovering,

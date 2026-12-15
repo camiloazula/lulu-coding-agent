@@ -13,11 +13,11 @@ use std::hash::{Hash, Hasher};
 
 use model::{Message, Part};
 
-use super::RunEvent;
+use crate::run::RunEvent;
 
 /// The results a run's requests were already said to go without: a call and
 /// the body it had.
-pub(super) type ShedSaid = HashSet<(String, u64)>;
+pub(in crate::run) type ShedSaid = HashSet<(String, u64)>;
 
 /// One tool result of a request, where it is: its call, its size and a
 /// hash of its body.

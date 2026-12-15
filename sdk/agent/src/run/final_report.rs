@@ -17,13 +17,13 @@ use std::ops::ControlFlow;
 
 use model::{Message, Part, Role, ToolChoice};
 
-use super::cut_reply::{split_whole_calls, CutKind};
 use super::ending::{Ending, LoopStep};
 use super::finish::log_incomplete;
 use super::incomplete::{IncompleteReason, TurnIncomplete};
 use super::open_run::OpenRun;
 use super::reply::Reply;
 use super::request::build_assistant_message;
+use super::stream::cut_reply::{split_whole_calls, CutKind};
 use super::stream::StreamedCall;
 use super::turn_history::backfill_placeholder;
 use super::{Deps, RunEvent};

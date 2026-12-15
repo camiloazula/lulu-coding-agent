@@ -173,7 +173,7 @@ struct Line {
 /// Feeds on the text deltas of one stream, in order, and says when the reply
 /// has become a loop.
 #[derive(Default)]
-pub(super) struct RepeatWatch {
+pub(in crate::run) struct RepeatWatch {
     /// The line being streamed, up to its newline.
     line: String,
     /// Where that line began in the reply, in bytes.
@@ -319,7 +319,7 @@ impl RepeatWatch {
     /// A watch for the stream that continues `prior`, the text of the reply
     /// cut off at the length limit before it: the two are one reply, and what
     /// `feed` returns counts from the start of `prior`.
-    pub(super) fn after(prior: &str) -> Self {
+    pub(in crate::run) fn after(prior: &str) -> Self {
         let mut watch = Self::default();
         watch.take(prior, false);
         watch.reopens = watch.fence.is_some();
@@ -331,7 +331,7 @@ impl RepeatWatch {
     /// loop: the first `keep` bytes of it (counting from the start of the
     /// prior text, when there is one) are the reply without the loop; they end
     /// where the block's second copy began.
-    pub(super) fn feed(&mut self, delta: &str) -> Option<usize> {
+    pub(in crate::run) fn feed(&mut self, delta: &str) -> Option<usize> {
         self.take(delta, true)
     }
 

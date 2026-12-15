@@ -8,16 +8,16 @@ use capabilities_core::budget::Observed;
 use model::LimitSource;
 
 use super::ending::LoopStep;
-use super::in_turn_compaction::compact_in_turn;
 use super::open_run::OpenRun;
 use super::quoted_call::took_text_for_a_call;
 use super::reply::Reply;
+use super::request::in_turn_compaction::compact_in_turn;
+use super::request::request_cycle::{build_iteration_request, RequestBuildAbort};
 use super::request::request_floor_tokens;
-use super::request_cycle::{build_iteration_request, RequestBuildAbort};
+use super::request::sent::Parts;
 use super::run_state::Advertised;
-use super::sent::Parts;
+use super::stream::thinking_stop::{thinking_guard, ThinkingFacts};
 use super::stream::{consume_stream, StreamAsk, StreamOutcome};
-use super::thinking_stop::{thinking_guard, ThinkingFacts};
 use super::{Deps, RunEvent, RunnerCore, StreamBreak};
 
 /// Ask for this iteration's reply: build and send the request and read its
@@ -180,7 +180,7 @@ async fn read_reply<D: Deps>(
         .await;
     // How long the stream may be silent: the model's setting, the first
     // output's allowance growing with what the engine has to read.
-    let budget = super::stream_watch::StreamBudget::of(
+    let budget = super::stream::stream_watch::StreamBudget::of(
         &runner.model.settings(),
         run.state
             .sent
@@ -203,7 +203,7 @@ async fn read_reply<D: Deps>(
     // trace keeps the evidence of a stream the run goes on to read as an
     // answer.
     let broke = StreamBreak::of(&stream.result, &stream.calls)
-        .or_else(|| super::cut_reply::held_cut(&stream));
+        .or_else(|| super::stream::cut_reply::held_cut(&stream));
     // The server took quoted text for a call (`quoted_call`): its text is
     // the answer, the calls it delivered put back in it, and the request
     // ended well, as the rest of this method and the run loop read it.

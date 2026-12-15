@@ -20,7 +20,7 @@
 //! once (`TRUNCATED_RESEND_LIMIT`). The server's own broken-call error
 //! (`BrokenCall`) is read as before (`quoted_call`).
 //!
-//! A second cut in a row ([`super::CUT_REPLY_LIMIT`]) ends the turn
+//! A second cut in a row ([`crate::run::CUT_REPLY_LIMIT`]) ends the turn
 //! incomplete, with the results of the calls that ran kept.
 
 use std::collections::HashSet;
@@ -29,22 +29,22 @@ use std::time::Duration;
 
 use model::StopReason;
 
-use super::ending::{Ending, LoopStep};
-use super::finish::log_incomplete;
-use super::incomplete::{IncompleteReason, TurnIncomplete};
-use super::open_run::OpenRun;
-use super::quoted_call::names_a_real_tool;
-use super::reply::Reply;
-use super::request::build_assistant_message;
-use super::stream::{call_by_id, StreamOutcome, StreamStop, StreamedCall};
 use super::stream_break::StreamBreak;
-use super::tool_dispatch::resolve_tool_name;
-use super::turn_history::backfill_placeholder;
-use super::{AgentError, Deps, CUT_REPLY_LIMIT};
+use super::{call_by_id, StreamOutcome, StreamStop, StreamedCall};
+use crate::run::ending::{Ending, LoopStep};
+use crate::run::finish::log_incomplete;
+use crate::run::incomplete::{IncompleteReason, TurnIncomplete};
+use crate::run::open_run::OpenRun;
+use crate::run::quoted_call::names_a_real_tool;
+use crate::run::reply::Reply;
+use crate::run::request::build_assistant_message;
+use crate::run::tool_dispatch::resolve_tool_name;
+use crate::run::turn_history::backfill_placeholder;
+use crate::run::{AgentError, Deps, CUT_REPLY_LIMIT};
 
 /// Why the run itself stopped a stream.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum RunCut {
+pub(in crate::run) enum RunCut {
     /// No output for `waited`: the watchdog's budget ran out, or the transport
     /// timed out waiting for bytes. `output_started` says whether the model
     /// had written anything yet.
@@ -63,7 +63,7 @@ pub(super) enum RunCut {
 
 /// How a reply was cut while a call was being written.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum CutKind {
+pub(in crate::run) enum CutKind {
     /// The server stopped it at the length limit.
     Length,
     /// The connection dropped; no reason given.
@@ -79,7 +79,7 @@ impl CutKind {
     /// `run_stop` was cut, if it was. `has_calls`: the reply had begun at least one call (a reply
     /// cut at the length limit with only text is a continuation, not this).
     /// The server's broken-call error is not a cut here.
-    pub(super) fn of(
+    pub(in crate::run) fn of(
         result: &Result<(), AgentError>,
         stop: Option<&StopReason>,
         run_stop: Option<&StreamStop>,
@@ -172,7 +172,7 @@ impl CutKind {
 /// limit with calls begun: the calls delivered and why it ended. `None`
 /// for a stream that ended any other way (a broken one is held by
 /// [`StreamBreak::of`]).
-pub(super) fn held_cut(stream: &StreamOutcome) -> Option<StreamBreak> {
+pub(in crate::run) fn held_cut(stream: &StreamOutcome) -> Option<StreamBreak> {
     let (code, message) = match (&stream.stop, &stream.result) {
         (Some(StreamStop::Cut(RunCut::Silent { waited, output_started })), _) => (
             "silent",
@@ -246,7 +246,7 @@ pub(super) fn is_whole_call<D: Deps>(
 
 /// Split the calls of a cut reply into the ones that arrived whole (their
 /// ids) and the ones that did not (their tool names, in order).
-pub(super) fn split_whole_calls<D: Deps>(
+pub(in crate::run) fn split_whole_calls<D: Deps>(
     run: &OpenRun<'_, D>,
     calls: &[StreamedCall],
     looped: Option<&str>,
@@ -266,10 +266,10 @@ pub(super) fn split_whole_calls<D: Deps>(
 /// What a cut with whole calls to run comes to once they have run: the turn
 /// ends incomplete on `ending` when the cuts are `spent`, or the model is
 /// told `note`.
-pub(super) struct CutEnding {
-    pub(super) ending: TurnIncomplete,
-    pub(super) note: String,
-    pub(super) spent: bool,
+pub(in crate::run) struct CutEnding {
+    pub(in crate::run) ending: TurnIncomplete,
+    pub(in crate::run) note: String,
+    pub(in crate::run) spent: bool,
 }
 
 /// The reply was cut while a call was being written (the length
@@ -277,7 +277,7 @@ pub(super) struct CutEnding {
 /// arguments looped): the calls that arrived whole are kept and
 /// the rest never ran. The same request is never sent again for
 /// it, since it would be cut the same way (`cut_reply`).
-pub(super) async fn settle_cut<D: Deps>(
+pub(in crate::run) async fn settle_cut<D: Deps>(
     run: &mut OpenRun<'_, D>,
     mut reply: Reply,
 ) -> ControlFlow<LoopStep, Reply> {
@@ -332,7 +332,7 @@ pub(super) async fn settle_cut<D: Deps>(
                     // The next request is this one's again, told.
                     run.state.request.tool_choice = run.state.request.last_tool_choice;
                     run.state.request.once_ceiling = run.state.request.last_once_ceiling;
-                    super::finish::nudge(run, crate::NudgeKind::CallCut, note).await;
+                    crate::run::finish::nudge(run, crate::NudgeKind::CallCut, note).await;
                     return ControlFlow::Break(LoopStep::Again);
                 }
                 reply.cut_ending = Some(CutEnding {

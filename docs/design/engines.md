@@ -864,7 +864,7 @@ the engine takes a budget (the cap), and held client-side where it cannot be.
 The two safety nets stay everywhere: the repeat watch, and the length backstop.
 
 What the limit is, and how the run goes on after the stop, is
-`run::thinking_stop::thinking_guard`, from the request's reasoning, the
+`run::stream::thinking_stop::thinking_guard`, from the request's reasoning, the
 profile's off switch, the model's `effort_step` for the request's level and
 the plan (`WindowPlan::reasoning_budget_set` says whether the allowance is the
 person's budget or the default quarter of the reply):
@@ -1062,7 +1062,7 @@ length limit ends it (the 2026-10-04 session; it was not kept, and the tests
 script replies of the shapes below; one real loop, recorded on 2026-10-08, is a
 shape the watch does not read, also below). The same stream check that counts
 thinking also watches the text
-(`run::repetition::RepeatWatch`). The unit is a block of lines
+(`run::stream::repetition::RepeatWatch`). The unit is a block of lines
 coming round, back to back, with the same lines between its copies each time.
 Three shapes of a block coming round are read, and a fourth of blank space
 (below). A line of prose of at least 60 non-space characters,
@@ -1229,7 +1229,7 @@ arguments. A comment line, an empty delta (`{"delta":{}}`,
 `Done` do not. The decoders yield nothing for the first two, so a server's
 keepalive of either kind never reaches the clock.
 
-**The budget** (`run/stream_watch.rs`, `StreamBudget::of`):
+**The budget** (`run/stream/stream_watch.rs`, `StreamBudget::of`):
 
 | | Default | Setting |
 |---|---|---|
@@ -1303,7 +1303,7 @@ while the request is still waiting for its first output (the engine reading its
 prompt), where the row already says so.
 
 **Looping arguments.** The text watch above is off once a call has begun. The
-arguments of a call have a watch of their own (`run/args_repeat.rs`): they
+arguments of a call have a watch of their own (`run/stream/args_repeat.rs`): they
 end in one unit said at least eight times back to back over at least 512
 bytes. It is not applied to a call that writes a file (`write`, `edit`), to a
 `bash` call that holds a here-document (`<<`), or to a tool lulu does not know

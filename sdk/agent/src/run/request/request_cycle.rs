@@ -3,20 +3,20 @@ use model::{CompletionRequest, Part, Role, ToolChoice};
 
 use crate::effort::Ceiling;
 
-use super::ending::{Ending, FailedAt, JournalLine};
-use super::open_run::OpenRun;
-use super::request::{
+use super::sent::{Added, Parts, Unscrubbed};
+use super::shed_report::ShedReport;
+use super::{
     append_transient_user_context, fold_system_suffix, post_hook_request_tokens,
     request_floor_tokens, shed_for_send, swap_transient_user_context,
     validate_and_repair_request_working_copy, work_done,
 };
-use super::sent::{Added, Parts, Unscrubbed};
-use super::shed_report::ShedReport;
-use super::tool_dispatch::{resolve_tool_name, tool_label};
-use super::{AgentError, Deps, RunnerCore, PROACTIVE_KEEP_RECENT};
+use crate::run::ending::{Ending, FailedAt, JournalLine};
+use crate::run::open_run::OpenRun;
+use crate::run::tool_dispatch::{resolve_tool_name, tool_label};
+use crate::run::{AgentError, Deps, RunnerCore, PROACTIVE_KEEP_RECENT};
 
 /// Why no request was built.
-pub(super) enum RequestBuildAbort {
+pub(in crate::run) enum RequestBuildAbort {
     /// Refused for its size, but the saved conversation is the larger part
     /// of the request: compact it and build again before refusing.
     CompactFirst,
@@ -69,7 +69,7 @@ fn reasoning_for<D: Deps>(
 /// what no shedding can fit, assemble the working copy the capabilities edit,
 /// check it, forget a memory limit no request could pass, count exactly near
 /// the limits, shed the request to fit, and seal it.
-pub(super) async fn build_iteration_request<D: Deps>(
+pub(in crate::run) async fn build_iteration_request<D: Deps>(
     run: &mut OpenRun<'_, D>,
     ceiling: Ceiling,
     gathering_stopped: bool,
@@ -422,7 +422,7 @@ impl<'build, 'run, D: Deps> RequestBuild<'build, 'run, D> {
                 break;
             }
             self.shed_report.before(size, &copy.messages);
-            if super::poison::shed_poisoned(&mut copy.messages, &resolve) {
+            if crate::run::poison::shed_poisoned(&mut copy.messages, &resolve) {
                 continue;
             }
             let shed = capabilities_core::budget::shed_stale_tool_results(
@@ -627,7 +627,7 @@ fn pass_words(pass: Option<&str>) -> (String, &'static str) {
 /// in-turn compaction ran (`pass`, from `InTurnPass::refusal_words`): the
 /// words of [`context_full`], for a request whose size the server did not
 /// say.
-pub(super) fn overflow_after_pass(pass: &str) -> String {
+pub(in crate::run) fn overflow_after_pass(pass: &str) -> String {
     let (tried, run) = pass_words(Some(pass));
     format!(
         "context full: the server refused this request as too large for its context \

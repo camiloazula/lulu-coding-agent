@@ -3,14 +3,14 @@
 
 use std::ops::ControlFlow;
 
-use super::ending::{Ending, FailedAt, LoopStep};
-use super::finish::log_incomplete;
-use super::incomplete::{IncompleteReason, TurnIncomplete};
-use super::open_run::OpenRun;
-use super::reply::Reply;
-use super::request::build_assistant_message;
-use super::turn_history::backfill_placeholder;
-use super::{AgentError, Deps, RunEvent, RUN_LOOP_NAME, TRUNCATED_RESEND_LIMIT};
+use crate::run::ending::{Ending, FailedAt, LoopStep};
+use crate::run::finish::log_incomplete;
+use crate::run::incomplete::{IncompleteReason, TurnIncomplete};
+use crate::run::open_run::OpenRun;
+use crate::run::reply::Reply;
+use crate::run::request::build_assistant_message;
+use crate::run::turn_history::backfill_placeholder;
+use crate::run::{AgentError, Deps, RunEvent, RUN_LOOP_NAME, TRUNCATED_RESEND_LIMIT};
 
 /// Whether a stream ended because it broke in the middle of a tool call: it
 /// stopped before the call's arguments were whole, or the server said the
@@ -30,7 +30,7 @@ fn is_truncated(result: &Result<(), AgentError>) -> bool {
 /// call did not parse and kept it back. Send the same request once
 /// more; broken again, the turn ends incomplete instead of in an error.
 /// The broken reply is never recorded: its call has no result.
-pub(super) async fn settle_truncated<D: Deps>(
+pub(in crate::run) async fn settle_truncated<D: Deps>(
     run: &mut OpenRun<'_, D>,
     reply: Reply,
 ) -> ControlFlow<LoopStep, Reply> {
@@ -98,7 +98,7 @@ pub(super) async fn settle_truncated<D: Deps>(
 /// leave cleanup to the unawaited `Drop` path (best-effort, detached,
 /// cancellation-only by design) for what is usually a routine
 /// HTTP/rate-limit/stream error rather than a cancellation.
-pub(super) fn settle_error<D: Deps>(
+pub(in crate::run) fn settle_error<D: Deps>(
     run: &OpenRun<'_, D>,
     reply: Reply,
 ) -> ControlFlow<LoopStep, Reply> {
@@ -107,7 +107,9 @@ pub(super) fn settle_error<D: Deps>(
         // became of the pass, as a refusal before sending does.
         let error = match (&error, run.state.in_turn_pass.refusal_words()) {
             (AgentError::Model(model::ModelError::ContextOverflow { .. }), Some(pass)) => {
-                AgentError::Budget(super::request_cycle::overflow_after_pass(pass))
+                AgentError::Budget(crate::run::request::request_cycle::overflow_after_pass(
+                    pass,
+                ))
             }
             _ => error,
         };

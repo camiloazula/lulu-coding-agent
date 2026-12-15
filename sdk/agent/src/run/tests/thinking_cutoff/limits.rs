@@ -58,7 +58,7 @@ async fn a_healthy_thought_late_in_a_turn_is_left_alone_where_the_engine_has_no_
 #[test]
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 fn the_guard_picks_a_limit_and_a_recovery_for_each_request() {
-    use super::super::super::thinking_stop::{thinking_guard, ThinkingFacts};
+    use crate::run::stream::thinking_stop::{thinking_guard, ThinkingFacts};
     use capabilities_core::budget::WindowPlan;
     use model::EffortStep;
     use ThinkingRecovery::{ReasoningOff, SteppedDown, Told};

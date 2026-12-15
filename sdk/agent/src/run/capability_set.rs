@@ -190,10 +190,10 @@ impl CapabilitySet {
         &self,
         ctx: &CapabilityContext,
         edit: &mut RequestEdit<'_>,
-        added: &mut super::sent::Added,
+        added: &mut super::request::sent::Added,
     ) {
         for cap in self.caps.iter() {
-            let before = super::sent::Mark::of(edit);
+            let before = super::request::sent::Mark::of(edit);
             hook_guard::before_request(cap.as_ref(), ctx, edit).await;
             added.note(cap.name(), &before, edit);
         }

@@ -9,7 +9,6 @@ use model::{Decision, DeferredCall};
 
 use super::call_guards::{refusal_before_dispatch, unchanged_result};
 use super::call_memory::{CallMemory, SameBody, Settling};
-use super::cut_reply::CutEnding;
 use super::ending::{Ending, LoopStep};
 use super::finish::log_incomplete;
 use super::gathering::Call;
@@ -17,6 +16,7 @@ use super::job_news::jobs_ended;
 use super::open_run::OpenRun;
 use super::reply::Reply;
 use super::shell_read::{gathers, read_tool, shell_read, workspace_place};
+use super::stream::cut_reply::CutEnding;
 use super::stream::StreamedCall;
 use super::tool_batch::{settle_batch, CallRefusal, ToolBatch};
 use super::tool_dispatch::{
