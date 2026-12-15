@@ -171,10 +171,10 @@ impl FrontHistory {
     /// copy, so the cursor stays on the session in front when none is left to
     /// reach, and drops them whatever happens.
     pub(super) fn walk(&mut self, way: Way, open: &[u64]) -> Option<u64> {
-        let mut walk = self.history.clone();
+        let mut copy = self.history.clone();
         let mut stale = Vec::new();
         let reached = loop {
-            let Some(key) = walk.walk(way) else {
+            let Some(key) = copy.walk(way) else {
                 break None;
             };
             if open.contains(&key) {
@@ -183,7 +183,7 @@ impl FrontHistory {
             stale.push(key);
         };
         if reached.is_some() {
-            self.history = walk;
+            self.history = copy;
         }
         self.history.forget(&stale);
         reached

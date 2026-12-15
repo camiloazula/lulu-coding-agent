@@ -79,7 +79,7 @@ Part of [the app design](../app.md).
   parts; history keeps image parts as they were, and a turn that compaction
   replaced by its summary is one turn of words, so it has no thumbnail.
 - **Folding.** What folds is a turn's work, never the turn. A done turn
-  splits where its answer begins (`agent::turn::TurnView::work`):
+  splits where its answer begins (`agent::turn::TurnView::work_blocks`):
   your message first, then the work, everything between your message and the
   answer: the thoughts, steps and narration up to the last step, and the
   thoughts, blank text and rejected drafts that directly follow it, so a thought

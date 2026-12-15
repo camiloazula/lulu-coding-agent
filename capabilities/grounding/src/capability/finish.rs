@@ -41,12 +41,7 @@ impl FinishHooks for GroundingCapability {
             work.verify.as_ref(),
             discloses,
         ));
-        problems.extend(rules::fabricated_change(
-            work.did_work,
-            work.wrote,
-            work.ran_bash,
-            &lower,
-        ));
+        problems.extend(rules::fabricated_change(&work, &lower));
 
         // The unverified-change rule — claims success without a check to back
         // it: one of the changed-after-failure, unrun-change and
@@ -101,19 +96,19 @@ async fn run_pass(input: PassInput) -> Vec<claims_pass::Issue> {
 }
 
 /// What the turn did, read once from the ledger for the rules that ask.
-struct WorkSeen {
+pub(crate) struct WorkSeen {
     /// Whether the model called a tool this turn. The fabricated-change and
     /// unverified-change rules only fire when the model actually worked this
     /// turn, so a pure-recall turn ("what did you change?" describing a prior
     /// turn) isn't bounced — the ledger is reset every turn.
-    did_work: bool,
+    pub(crate) did_work: bool,
     /// Whether a `write` or `edit` changed a file.
-    wrote: bool,
+    pub(crate) wrote: bool,
     /// Whether a `bash` call ran. It exempts the fabricated-change rule: a bash
     /// turn may legitimately mutate files (sed -i, redirects, codegen) the
     /// write/edit ledger can't see, so we don't accuse it of a fabricated
     /// change.
-    ran_bash: bool,
+    pub(crate) ran_bash: bool,
     /// Whether the code changed and nothing ran since.
     unchecked: bool,
     /// The outstanding failed check, and whether the code changed after it.

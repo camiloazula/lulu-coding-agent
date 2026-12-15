@@ -946,7 +946,7 @@ the other facts keep their widths (the tray, above).
 
 tui.md §8, unchanged: the same formatters, from `agent::present` and the
 SDK. A turn's work and its answer are told apart by the SDK too
-(`agent::turn::TurnView::work`: everything between your message and the
+(`agent::turn::TurnView::work_blocks`: everything between your message and the
 answer, a thought after the last step included; the answer is what follows
 it), and the window draws no summary of a
 turn in the list. The answer's first sentence, or the problem's title when it

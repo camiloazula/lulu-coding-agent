@@ -9,6 +9,7 @@ pub(crate) mod unread_spill;
 use capabilities_core::{history::shown_command, CapabilityContext};
 use model::StopReason;
 
+use crate::capability::WorkSeen;
 use crate::claims::claims_code_change;
 use crate::ledger::Observation;
 
@@ -55,13 +56,8 @@ pub(crate) fn undisclosed_tool_failure(
 
 /// The fabricated-change rule — worked this turn (without bash) and claims a
 /// code change, but nothing was written via the write/edit tools.
-pub(crate) fn fabricated_change(
-    did_work: bool,
-    wrote: bool,
-    ran_bash: bool,
-    lower: &str,
-) -> Option<String> {
-    (did_work && !wrote && !ran_bash && claims_code_change(lower)).then(|| {
+pub(crate) fn fabricated_change(work: &WorkSeen, lower: &str) -> Option<String> {
+    (work.did_work && !work.wrote && !work.ran_bash && claims_code_change(lower)).then(|| {
         "You described making a code change, but no `write` or `edit` succeeded \
          this turn. Either apply the change with the edit/write tool now, or \
          correct your answer to say it has not been made yet."

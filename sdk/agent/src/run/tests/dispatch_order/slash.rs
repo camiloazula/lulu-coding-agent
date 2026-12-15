@@ -127,7 +127,7 @@ static ANSWER_COMMANDS: &[SlashCmd] = &[
 ];
 
 #[tokio::test]
-async fn handle_slash_routes_to_the_resolved_target_and_reports_unknown_and_unhandled() {
+async fn run_slash_routes_to_the_resolved_target_and_reports_unknown_and_unhandled() {
     let set = CapabilitySet::from(vec![
         Arc::new(AnsweringCap {
             tag: "first",

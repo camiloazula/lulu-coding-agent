@@ -39,6 +39,8 @@ mod finish;
 mod tool_hooks;
 mod turn;
 
+pub(crate) use finish::WorkSeen;
+
 /// The grounding capability. Holds the turn-scoped `Ledger` behind a `Mutex`
 /// (locked only for the brief, await-free spans of a hook) and the registries
 /// the install gate's package-existence checks ask.

@@ -137,7 +137,7 @@ impl AgentBuilder {
     }
 
     /// The model to run, resolved against the configured providers. Replaces
-    /// a [`Self::model_impl`].
+    /// a [`Self::own_model`].
     pub fn model(mut self, model: ModelRef) -> Self {
         self.model = Some(model);
         self.model_impl = None;

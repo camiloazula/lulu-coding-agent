@@ -1095,6 +1095,8 @@ impl ConnectedServer {
     }
 }
 
+/// What lulu is to a server as its MCP client: it answers the server's
+/// `roots/list` with the folders the capability is bound to, and names lulu.
 #[derive(Clone)]
 pub(super) struct WorkspaceRoots {
     workspace_dirs: Arc<RwLock<Arc<[PathBuf]>>>,

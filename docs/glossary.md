@@ -243,7 +243,7 @@ Also used for: the bad-model suite, the tests that pin the weak-model guards
 (`docs/design/weak-model-guards.md`, its opening paragraph).
 
 **tool**: a function the model can call: `ToolDef` declares it
-and `Tool<D>` adds a handler (`sdk/model/src/tool.rs`);
+and `Tool<D>` adds a handler, a `ToolFn` (`sdk/model/src/tool.rs`);
 `ToolIdentity` names the canonical ones.
 Also used for: a picture in the app's scene, `Tool`
 (`clients/app/src/scene.rs`).

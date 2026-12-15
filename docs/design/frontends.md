@@ -17,7 +17,7 @@ a rule it wants changed is changed there (below).
   `Transcript::turns()` groups the blocks under it with what a done turn says
   of itself (the answer's first sentence, or the problem's title when it ended
   in one; its steps, `+A −D` and time) and where its work ends and its answer
-  begins (`TurnView::work`, `work_end`: everything between your message and
+  begins (`TurnView::work_blocks`, `work_end`: everything between your message and
   the answer, the thoughts, steps and narration up to its last step and the
   thoughts and rejected drafts right after it, then the answer; both stop
   where the turn ended, `body`,
