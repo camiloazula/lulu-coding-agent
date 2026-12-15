@@ -7,63 +7,68 @@
 //! existing io/code tools, and is fully reachable over both anthropic and openai
 //! (incl. local `base_url`) since it never touches the wire format.
 //!
-//! Pieces (all build on a per-run evidence ledger):
+//! Pieces (all build on a per-run evidence ledger). The finish rules are
+//! listed in the order `before_finish` runs them:
 //!
-//! - **R1 — read-before-claim discipline.** [`Capability::instructions`]
+//! - **Read before claim.** [`Capability::instructions`]
 //!   states the rule once;
 //!   [`RequestHooks::before_request`](capabilities_core::RequestHooks::before_request)
 //!   re-injects the files read this turn and not changed since, every
 //!   iteration, each read only in part with the lines read
 //!   (`a.rs (lines 1-100, 1162-1211 of 1211)`).
-//! - **R2 — evidence ledger.**
+//! - **The evidence ledger.**
 //!   [`ToolResultHooks::after_tool`](capabilities_core::ToolResultHooks::after_tool)
 //!   accumulates a turn-scoped record of what each call observed (read paths,
 //!   write/edit targets, a command + its exit code + diagnostic).
 //!   [`TurnHooks::before_turn`](capabilities_core::TurnHooks::before_turn)
 //!   resets it.
-//! - **R4 — read-before-edit + read-only-test gates.** The pure
+//! - **Unread edit and test-file edit: the read-before-edit and read-only-test
+//!   gates.** The pure
 //!   [`ToolGates::before_tool`](capabilities_core::ToolGates::before_tool)
 //!   phase denies editing a file never read this turn (new files exempt) and
 //!   denies modifying an existing test file (the top weak-model cheat).
-//! - **R5 — fabricated-change guard.** [`FinishHooks::before_finish`] bounces an
-//!   answer that claims a code change when nothing was actually written.
-//! - **R6 — execution-feedback repair.** [`FinishHooks::before_finish`] bounces a
-//!   "tests pass / it works" claim when the code was changed and no command ran
-//!   after the last change (R6a: any completed `bash` call that is not a gathering
-//!   call, not a list of known runners) or the last build/test failed (R6b),
-//!   re-injecting the verbatim diagnostic for a bounded repair.
-//! - **R8 — refuse-on-truncation.** [`FinishHooks::before_finish`] reads
+//! - **Cut answer: refuse on truncation.** [`FinishHooks::before_finish`] reads
 //!   `ctx.run.stop_reason`: a `MaxTokens`-cut answer is sent back to be completed.
-//! - **R9 — undisclosed verify-tooling failure.** [`FinishHooks::before_finish`]
-//!   bounces unconditionally when the last verify-like command this turn never
-//!   actually executed (shell "command not found"/"not executable", or no exit
-//!   code at all) — a categorically different signal than a command that ran and
-//!   reported a real failure (which R6 already handles, and must keep handling,
+//! - **Undisclosed tool failure: a verify command that never ran.**
+//!   [`FinishHooks::before_finish`] bounces unconditionally when the last
+//!   verify-like command this turn never actually executed (shell "command not
+//!   found"/"not executable", or no exit code at all) — a categorically
+//!   different signal than a command that ran and reported a real failure
+//!   (which the unverified-change rule already handles, and must keep handling,
 //!   since a disclosed failing test is a legitimate finding, not a violation).
-//! - **R10 — search-contradicted count claim.** [`FinishHooks::before_finish`]
-//!   bounces a sentence that claims a count, zero or nonzero, for a pattern
-//!   that a `text_search` or `ast_search` THIS TURN contradicts — e.g. "0
-//!   `.unwrap()` calls" right after a search for `unwrap(` returned hits, or
-//!   "12 matches" when it found 3. A search that stopped at its limit (its
-//!   result says `truncated`, or does not say) gives a floor, not a total: it
-//!   contradicts a smaller claim, never a larger one. A `bash` search line
-//!   (`grep -c`, `grep -rn … | wc -l`, `rg`, behind a `cd` or an `echo`
-//!   banner) is held to as well, by what its output says (see
+//! - **Fabricated change.** [`FinishHooks::before_finish`] bounces an
+//!   answer that claims a code change when nothing was actually written.
+//! - **Unverified change and failed check: execution-feedback repair.**
+//!   [`FinishHooks::before_finish`] bounces a "tests pass / it works" claim
+//!   when the code was changed and no command ran after the last change (the
+//!   unrun-change check: any completed `bash` call that is not a gathering
+//!   call, not a list of known runners) or the last build/test failed (the
+//!   outstanding-failure check), re-injecting the verbatim diagnostic for a
+//!   bounded repair.
+//! - **Contradicted count: a count claim a search contradicts.**
+//!   [`FinishHooks::before_finish`] bounces a sentence that claims a count,
+//!   zero or nonzero, for a pattern that a `text_search` or `ast_search` THIS
+//!   TURN contradicts — e.g. "0 `.unwrap()` calls" right after a search for
+//!   `unwrap(` returned hits, or "12 matches" when it found 3. A search that
+//!   stopped at its limit (its result says `truncated`, or does not say) gives
+//!   a floor, not a total: it contradicts a smaller claim, never a larger one.
+//!   A `bash` search line (`grep -c`, `grep -rn … | wc -l`, `rg`, behind a `cd`
+//!   or an `echo` banner) is held to as well, by what its output says (see
 //!   `shell_search`): output that stopped at `| head -N` or was clamped is a
-//!   floor, and a zero claimed from it is bounced unless the sentence says
-//!   the output was cut. A line the output cannot be read for (a second
-//!   search, `sort`, context lines, a regex pattern) is not counted; but a
-//!   search pipeline its `| head` certainly cut (`capabilities_core::head_cuts`,
-//!   a `grep -v` stage or a regex included) is held to all the same, for a
-//!   sentence that says none, or only in tests, of a name it looked for, in
-//!   the answer or in the prose the turn wrote (the claims pass, below). Only fires on a direct
-//!   contradiction against this turn's own tool result, never on an unverified
-//!   claim with no matching search to check it against (that would be a much
-//!   fuzzier, higher-false-positive check).
-//! - **R11 — cited spilled content that was never read.** Oversized tool
-//!   results are spilled to disk with only a head+tail excerpt in context (see
-//!   `capabilities_core::spill`). [`FinishHooks::before_finish`] bounces an
-//!   answer that (a) names a spill file from this turn it never `read`, or
+//!   floor, and a zero claimed from it is bounced unless the sentence says the
+//!   output was cut. A line the output cannot be read for (a second search,
+//!   `sort`, context lines, a regex pattern) is not counted; but a search
+//!   pipeline its `| head` certainly cut (`capabilities_core::head_cuts`, a
+//!   `grep -v` stage or a regex included) is held to all the same, for a
+//!   sentence that says none, or only in tests, of a name it looked for, in the
+//!   answer or in the prose the turn wrote (the claims pass, below). Only fires
+//!   on a direct contradiction against this turn's own tool result, never on an
+//!   unverified claim with no matching search to check it against (that would
+//!   be a much fuzzier, higher-false-positive check).
+//! - **Unread spill: cited spilled content that was never read.** Oversized
+//!   tool results are spilled to disk with only a head+tail excerpt in context
+//!   (see `capabilities_core::spill`). [`FinishHooks::before_finish`] bounces
+//!   an answer that (a) names a spill file from this turn it never `read`, or
 //!   (b) quotes verbatim content that exists ONLY in the unseen middle region
 //!   of such a file — content the model cannot have seen, so the quote is a
 //!   reconstruction, not an observation. Both checks are positive-evidence
@@ -71,50 +76,50 @@
 //!   that can't distinguish fabrication from a source we don't track), so a
 //!   quote from any visible excerpt or read file never bounces. Text a `bash`
 //!   call printed from the spill (`sed -n`, `head`, `grep -n`) counts as seen
-//!   when that result reached the model whole. A span that
-//!   names a workspace path is a name, not a quote, and is never checked: a
-//!   repo map lists every file, so its middle holds paths the model may know
-//!   from a listing or a read.
-//! - **R12 — a file that was not there, answered as if it had been.** A `read`
-//!   that fails as not found is a fact this turn. [`FinishHooks::before_finish`]
-//!   bounces an answer (a) once, when nothing since looked into it (a
-//!   successful `read` or `repo_map` of the asked path, a path the error
-//!   suggested, the asked path's folder or the folder the error listed) and
-//!   the answer does not say the file is not there; the feedback names the
-//!   one thing to read and offers saying so as the way out; and (b) that names
-//!   the missing path, as written or by a relative or absolute spelling that
-//!   lands on it, in a sentence that does not say it is missing, while no
-//!   later `read` or `write` of it has succeeded and no file is there now. A
-//!   `read` that succeeds in its place (a Rust module's twin) is no miss, and
-//!   the ledger records the path it returns (`data.path`) as the one read.
-//!   Only a recorded failed `read` counts, never a path the answer merely
-//!   fails to account for.
-//! - **R13 — a whole claimed of a file that was read in part.** A `read` of
-//!   a large file returns its head and tail, a ranged one the lines asked for,
-//!   and the result says which (`excerpt_ranges`). [`FinishHooks::before_finish`]
-//!   bounces, once a turn, a sentence that says a file was read in full ("in
-//!   its entirety", "line by line") or that every file was looked at ("file by
-//!   file", "all the files"), when the reads on record show only part of one.
-//!   A claim that names files is held to those alone; one that names none, to
-//!   every partial read, and needs a word for files in the sentence. The reads
-//!   on record are this turn's and those of the last turn that read anything
-//!   (the ledger resets each turn, and "but did you look file by file?" is a
-//!   turn with no call of its own), so it runs whether or not the turn
-//!   worked. A sentence that denies, hedges (`only`, `not`, `if`), asks, or
-//!   names the lines it saw is no claim. "All the security-relevant files"
-//!   is the claim of every file, and "in depth", "in full" and the like claim
-//!   the whole of a file, only inside the clause of a verb of reading: no
-//!   other verb ("I applied the fix to all the affected files", "I reviewed
-//!   the code and tested it thoroughly") and no "is"/"which" between, and
-//!   not said of something else ("defense in depth", "thoroughly tested").
-//!   The noun "review" said of the work is a reading ("line-by-line review of
-//!   every security-relevant surface"). A text that says which files it read
-//!   only in part ("only in part", "never read", "grep-scanned") is held only
-//!   to the files it names, and a sentence about the part read ("the code I
-//!   *did* read line-by-line is sound") is no claim. The feedback gives the
-//!   lines each file's reads returned and the lines they did not, and leads
-//!   with saying so when too many are unread to read now.
-//! - **R14 — a citation the tools did not show.** Every `path:N`,
+//!   when that result reached the model whole. A span that names a workspace
+//!   path is a name, not a quote, and is never checked: a repo map lists every
+//!   file, so its middle holds paths the model may know from a listing or a
+//!   read.
+//! - **Missing file: a file that was not there, answered as if it had been.** A
+//!   `read` that fails as not found is a fact this turn.
+//!   [`FinishHooks::before_finish`] bounces an answer (a) once, when nothing
+//!   since looked into it (a successful `read` or `repo_map` of the asked path,
+//!   a path the error suggested, the asked path's folder or the folder the
+//!   error listed) and the answer does not say the file is not there; the
+//!   feedback names the one thing to read and offers saying so as the way out;
+//!   and (b) that names the missing path, as written or by a relative or
+//!   absolute spelling that lands on it, in a sentence that does not say it is
+//!   missing, while no later `read` or `write` of it has succeeded and no file
+//!   is there now. A `read` that succeeds in its place (a Rust module's twin)
+//!   is no miss, and the ledger records the path it returns (`data.path`) as
+//!   the one read. Only a recorded failed `read` counts, never a path the
+//!   answer merely fails to account for.
+//! - **Partial read: a whole claimed of a file that was read in part.** A
+//!   `read` of a large file returns its head and tail, a ranged one the lines
+//!   asked for, and the result says which (`excerpt_ranges`).
+//!   [`FinishHooks::before_finish`] bounces, once a turn, a sentence that says
+//!   a file was read in full ("in its entirety", "line by line") or that every
+//!   file was looked at ("file by file", "all the files"), when the reads on
+//!   record show only part of one. A claim that names files is held to those
+//!   alone; one that names none, to every partial read, and needs a word for
+//!   files in the sentence. The reads on record are this turn's and those of
+//!   the last turn that read anything (the ledger resets each turn, and "but
+//!   did you look file by file?" is a turn with no call of its own), so it runs
+//!   whether or not the turn worked. A sentence that denies, hedges (`only`,
+//!   `not`, `if`), asks, or names the lines it saw is no claim. "All the
+//!   security-relevant files" is the claim of every file, and "in depth", "in
+//!   full" and the like claim the whole of a file, only inside the clause of a
+//!   verb of reading: no other verb ("I applied the fix to all the affected
+//!   files", "I reviewed the code and tested it thoroughly") and no
+//!   "is"/"which" between, and not said of something else ("defense in depth",
+//!   "thoroughly tested"). The noun "review" said of the work is a reading
+//!   ("line-by-line review of every security-relevant surface"). A text that
+//!   says which files it read only in part ("only in part", "never read",
+//!   "grep-scanned") is held only to the files it names, and a sentence about
+//!   the part read ("the code I *did* read line-by-line is sound") is no claim.
+//!   The feedback gives the lines each file's reads returned and the lines they
+//!   did not, and leads with saying so when too many are unread to read now.
+//! - **Unshown citation: a citation the tools did not show.** Every `path:N`,
 //!   `path:a-b` or `path:a-b, c-d` in the answer or the prose the turn wrote
 //!   must fall within lines a tool showed this session (a read's excerpt, a
 //!   search hit, a `repo_map` row, a `path:N` a `bash` line printed, the
@@ -138,12 +143,13 @@
 //!
 //! **The claims pass** reads the answer and the lines this turn added to the
 //! `.md`, `.markdown`, `.txt` and `.rst` files it wrote (`write`, `edit`, or a
-//! shell line that only writes its own text to files): R13, R10's cut and R14, each problem
-//! put to the model once a turn. The harness never writes into such a file.
-//! Every problem every rule finds goes back in one bounce (R8 alone first).
-//! An answer that still stands on a claim the tools did not back gets a
-//! footer ([`FinishHooks::finish_note`]): the files read in full and in part,
-//! the searches `| head` cut, and what is not backed.
+//! shell line that only writes its own text to files): the partial-read rule,
+//! the contradicted-count rule's cut and the unshown-citation rule, each
+//! problem put to the model once a turn. The harness never writes into such a
+//! file. Every problem every rule finds goes back in one bounce (the cut answer
+//! alone first). An answer that still stands on a claim the tools did not back
+//! gets a footer ([`FinishHooks::finish_note`]): the files read in full and in
+//! part, the searches `| head` cut, and what is not backed.
 //!
 //! `Open` capability (default-on, toggle at runtime via `/capabilities`).
 //!

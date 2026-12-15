@@ -1,12 +1,12 @@
-//! What a `bash` search line counted, for R10.
+//! What a `bash` search line counted, for the contradicted-count rule.
 //!
 //! A model that has `text_search` still reaches for `grep -rn … | head -30`,
-//! and states a count from it. R10 checked only the structured searches, so a
-//! claim from the shell was never held to its own output. This reads the line
-//! (`grep`, `egrep`, `fgrep`, `rg`, with `-c` or `-n`, and `head`, `tail` and
-//! `wc -l` after it) and the output it printed, and says what that count was:
-//! a total, or only a floor, because the line stopped at `| head -N`, or the
-//! output was clamped.
+//! and states a count from it. The contradicted-count rule checked only the
+//! structured searches, so a claim from the shell was never held to its own
+//! output. This reads the line (`grep`, `egrep`, `fgrep`, `rg`, with `-c` or
+//! `-n`, and `head`, `tail` and `wc -l` after it) and the output it printed,
+//! and says what that count was: a total, or only a floor, because the line
+//! stopped at `| head -N`, or the output was clamped.
 //!
 //! It abstains whenever the count cannot be read from the output alone: a
 //! second search in the line, a filter that changes the lines (`sort`, `uniq`,

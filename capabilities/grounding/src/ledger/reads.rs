@@ -114,8 +114,8 @@ pub(crate) fn carried_spans(session: &SessionState) -> Vec<ReadSpan> {
     carried_store(session).lock().recover_poisoned().clone()
 }
 
-/// Which lines of one file the reads returned: what R13 holds a claim of
-/// having read it to.
+/// Which lines of one file the reads returned: what the partial-read rule holds
+/// a claim of having read it to.
 #[derive(Clone, Debug)]
 pub(crate) struct ReadSpan {
     /// The path as the model spelled it.
@@ -126,7 +126,7 @@ pub(crate) struct ReadSpan {
 }
 
 /// A `read` this turn that failed as not found, and what the turn did about
-/// it since: what R12 holds the answer to.
+/// it since: what the missing-file rule holds the answer to.
 #[derive(Clone, Debug)]
 pub(crate) struct Miss {
     /// The path as the model asked it.
@@ -149,15 +149,17 @@ pub(crate) struct Miss {
     /// Whether the asked path has since been read or written.
     pub(crate) found: bool,
     /// Whether the asked path is under a workspace root. A folder outside
-    /// every root is not one R12 sends the model to read.
+    /// every root is not one the missing-file rule sends the model to read.
     pub(crate) inside: bool,
-    /// Whether R12 (a) has bounced an answer for this miss already.
+    /// Whether the missing-file rule's first part has bounced an answer for
+    /// this miss already.
     pub(crate) bounced: bool,
-    /// Whether R12 (b) has bounced an answer for this miss already.
+    /// Whether the missing-file rule's second part has bounced an answer for
+    /// this miss already.
     pub(crate) cited_bounced: bool,
 }
 
-/// The part of R12 that bounced an answer.
+/// The part of the missing-file rule that bounced an answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MissPart {
     /// (a): nothing looked into the miss.
@@ -178,7 +180,8 @@ pub(super) enum Touch {
     Map,
 }
 
-/// One `bash` call's command and the output it showed, as R11 evidence.
+/// One `bash` call's command and the output it showed, as evidence for the
+/// unread-spill rule.
 #[derive(Debug, Clone)]
 pub(crate) struct ShellView {
     /// The full command, not the length-capped ledger target: the spill path
@@ -214,15 +217,15 @@ pub(crate) struct Reads {
     /// this it re-`norm()`ed (`RwLock` read + `Vec` clone) and linear-scanned
     /// every observation on each call.
     pub(crate) read_norm: std::collections::HashSet<String>,
-    /// Exact source text actually returned by successful `read` calls, keyed
-    /// by normalized path. Unlike `read_norm`, this is range/preview-aware:
-    /// R11 uses it to prove a quoted span was visible rather than treating any
-    /// read of the path as access to the whole file.
+    /// Exact source text actually returned by successful `read` calls, keyed by
+    /// normalized path. Unlike `read_norm`, this is range/preview-aware: the
+    /// unread-spill rule uses it to prove a quoted span was visible rather than
+    /// treating any read of the path as access to the whole file.
     pub(crate) read_excerpts: std::collections::HashMap<String, Vec<String>>,
     /// What `bash` calls put in front of the model whole this run. Seeing a
     /// file through the shell never counts as reading it (the edit gate still
-    /// wants a `read`), but it does count as having seen the text: R11 credits
-    /// a view against the spill its command names.
+    /// wants a `read`), but it does count as having seen the text: the
+    /// unread-spill rule credits a view against the spill its command names.
     pub(crate) shell_views: Vec<ShellView>,
     /// The `read`s this turn that failed as not found ([`Miss`]), oldest first.
     pub(super) misses: Vec<Miss>,
@@ -353,8 +356,8 @@ impl Reads {
         &self.misses
     }
 
-    /// Note that R12 bounced an answer for the miss at `normalized`, for
-    /// `part`.
+    /// Note that the missing-file rule bounced an answer for the miss at
+    /// `normalized`, for `part`.
     pub(crate) fn mark_bounced(&mut self, normalized: &str, part: MissPart) {
         for miss in &mut self.misses {
             if miss.normalized == normalized {

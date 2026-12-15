@@ -141,7 +141,7 @@ pub fn offload_marker_paths(body: &str) -> impl Iterator<Item = &str> {
 /// One spilled file, as recorded in the manifest. `head_chars`/`tail_chars`
 /// are the excerpt sizes that stayed verbatim in context — everything
 /// between them is the region the model has NEVER seen unless it `read` the
-/// spill file (what grounding's R11 checks quotes against).
+/// spill file (what grounding's unread-spill rule checks quotes against).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SpillEntry {
     /// JSONL schema version. Missing in legacy manifests; new writes stamp the

@@ -1,14 +1,16 @@
 //! The claims pass: one reading of the answer and of the prose the turn
 //! wrote ([`super::prose`]) against the tool calls on record.
 //!
-//! - R13 in prose: a file that says every file was read, or a file read in
-//!   full, when the reads cover part of it ([`super::rules::partial_read`]).
-//! - R10, the cut: none, or only in tests, for a name a search looked for
-//!   and cut short with `| head` ([`super::cut_claims`]).
-//! - R14: a citation of lines the tools never showed, or of a file that is
-//!   not there ([`super::citations`], [`super::shown`]).
-//! - R14, the quote: a call the sentence quotes that is not on the lines it
-//!   cites, and code called non-test that is test code, or the other way.
+//! - The partial-read rule in prose: a file that says every file was read, or a
+//!   file read in full, when the reads cover part of it
+//!   ([`super::rules::partial_read`]).
+//! - The contradicted-count rule's cut: none, or only in tests, for a name a
+//!   search looked for and cut short with `| head` ([`super::cut_claims`]).
+//! - The unshown-citation rule: a citation of lines the tools never showed, or
+//!   of a file that is not there ([`super::citations`], [`super::shown`]).
+//! - The unshown-citation rule's quote check: a call the sentence quotes that
+//!   is not on the lines it cites, and code called non-test that is test code,
+//!   or the other way.
 //!
 //! Each problem has a key, so it is put to the model once a turn; what is
 //! left is said under the answer ([`footer`]). It reads files (the prose,
@@ -53,7 +55,7 @@ pub(super) struct PassInput {
     pub(super) shown: Shown,
     /// The names each search the turn cut with `| head` looked for.
     pub(super) cut: Vec<Vec<String>>,
-    /// The patterns R10's count rule holds the answer to (lowercase).
+    /// The patterns the count rule holds the answer to (lowercase).
     pub(super) counted: Vec<String>,
     /// The patterns a search printed all the matches of (lowercase).
     pub(super) complete: Vec<String>,
@@ -171,8 +173,8 @@ pub(super) fn run(input: &PassInput) -> Vec<Issue> {
     issues
 }
 
-/// R13 over the lines a prose file gained: the first claim of the whole in
-/// them, held to the partial reads.
+/// The partial-read rule over the lines a prose file gained: the first claim of
+/// the whole in them, held to the partial reads.
 fn coverage_in_prose(
     issues: &mut Vec<Issue>,
     input: &PassInput,
@@ -211,8 +213,8 @@ fn coverage_in_prose(
     }
 }
 
-/// R10, the cut: the sentence says none, or only in tests, of a name that
-/// only a cut search looked for.
+/// The contradicted-count rule's cut: the sentence says none, or only in tests,
+/// of a name that only a cut search looked for.
 fn cut_claim(issues: &mut Vec<Issue>, input: &PassInput, place: &Place, sentence: &str) {
     if input.cut.is_empty() {
         return;
@@ -232,7 +234,7 @@ fn cut_claim(issues: &mut Vec<Issue>, input: &PassInput, place: &Place, sentence
     }
     let named = input.cut.iter().flatten().find(|name| {
         names_pattern(&lower, name)
-            // A zero R10's count rule holds is its own.
+            // A zero the count rule holds is its own.
             && !(zero && !only_tests && input.counted.contains(name))
     });
     let Some(name) = named else {
@@ -262,7 +264,8 @@ fn cut_claim(issues: &mut Vec<Issue>, input: &PassInput, place: &Place, sentence
     });
 }
 
-/// R14: the citation's lines were shown, and its file is there.
+/// The unshown-citation rule: the citation's lines were shown, and its file is
+/// there.
 fn citation_issue(
     issues: &mut Vec<Issue>,
     resolver: &Resolver<'_>,
@@ -333,8 +336,9 @@ fn citation_issue(
     });
 }
 
-/// R14, the quote: a call the sentence quotes is on none of the lines it
-/// cites, or what it calls non-test (or only tests) is the other.
+/// The unshown-citation rule's quote check: a call the sentence quotes is on
+/// none of the lines it cites, or what it calls non-test (or only tests) is the
+/// other.
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 fn quote_issue(
     issues: &mut Vec<Issue>,

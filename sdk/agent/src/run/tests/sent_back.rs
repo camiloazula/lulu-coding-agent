@@ -228,7 +228,8 @@ async fn the_runs_bounce_takes_no_finish_retry() {
 /// nothing under it.
 #[tokio::test]
 async fn a_short_answer_a_check_asked_for_stands_when_sent_again() {
-    const R12: &str = "`src/views.rs` was not found. Say in your answer that `src/views.rs` is \
+    const NOT_THERE: &str =
+        "`src/views.rs` was not found. Say in your answer that `src/views.rs` is \
                        not there; do not describe it.";
     let described = format!(
         "`src/views.rs` renders the pages. {}",
@@ -236,7 +237,7 @@ async fn a_short_answer_a_check_asked_for_stands_when_sent_again() {
     );
     let short = "`src/views.rs` is not in this repository.";
     let ran = run_with(
-        R12,
+        NOT_THERE,
         1,
         vec![
             text_turn(&described),

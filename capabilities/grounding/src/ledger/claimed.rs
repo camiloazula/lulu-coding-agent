@@ -8,7 +8,7 @@ use crate::claims_pass::Issue;
 /// What was claimed and put back this turn, a part of the [`super::Ledger`].
 #[derive(Default, Debug)]
 pub(crate) struct Claims {
-    /// Whether R13 has bounced an answer this turn.
+    /// Whether the partial-read rule has bounced an answer this turn.
     pub(crate) coverage_bounced: bool,
     /// The keys of the claims-pass problems put to the model this turn: each
     /// goes back once ([`crate::claims_pass::Issue::key`]).

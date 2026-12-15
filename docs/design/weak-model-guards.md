@@ -1291,7 +1291,27 @@ read as the user's wish. So there is one label, one builder and one rule.
 ## Grounding
 
 Grounding keeps claims tied to what tools observed. Its checks are listed in
-the header of `capabilities/grounding/src/lib.rs`. One detail: R10 needs a
+the header of `capabilities/grounding/src/lib.rs`. The code names each rule in
+words; the numbers this page uses are the table's second column, and appear
+nowhere in the code.
+
+| Rule | Number | What it catches |
+|---|---|---|
+| Read before claim | R1 | a claim about a file not read: the rule is stated once, and the files read are listed on every request |
+| Evidence ledger | R2 | nothing itself: the turn's record of what each call observed, which the others read |
+| Unread edit, test-file edit | R4 | an edit of a file not read this turn; a change to a test file while a check fails |
+| Fabricated change | R5 | a change claimed with no `write` or `edit` |
+| Unverified change, failed check | R6 (R6a, R6b, R6c) | "it works" with nothing run after the last change, or with a check that failed |
+| Install gate | R7 | an install of a package the registry does not have |
+| Cut answer | R8 | an answer cut at the token limit, sent back alone |
+| Undisclosed tool failure | R9 | a check that never ran or never finished |
+| Contradicted count | R10 | a count a search this turn contradicts, or a zero from output `\| head` cut |
+| Unread spill | R11 | a saved output named but never read, or quoted from its unseen middle |
+| Missing file | R12 | a file a `read` did not find, answered as if it had been there |
+| Partial read | R13 | a file claimed read whole, or every file claimed looked at, after partial reads |
+| Unshown citation | R14 | a `path:N` citation of lines no tool showed |
+
+One detail: R10 needs a
 search's count to be complete (`text_search` and `ast_search` report
 `truncated`) before it rejects a claim above it.
 

@@ -46,14 +46,14 @@ pub(super) struct Observation {
     /// Process exit code, for `bash` only.
     pub(super) exit: Option<i32>,
     /// Captured diagnostic (the end of the output), for `bash` only —
-    /// what R6 re-injects verbatim.
+    /// what the unverified-change rule re-injects verbatim.
     pub(super) diagnostic: Option<String>,
-    /// Hit count, for `text_search`/`ast_search` only — what R10 checks a
-    /// count claim against.
+    /// Hit count, for `text_search`/`ast_search` only — what the
+    /// contradicted-count rule checks a count claim against.
     pub(super) hits: Option<SearchHits>,
-    /// What a `bash` search line (`grep -rn x . | head -30`) counted, one
-    /// entry for each pattern it can be told apart by (see
-    /// [`super::shell_search`]): R10 holds a claim to these as it does to a
+    /// What a `bash` search line (`grep -rn x . | head -30`) counted, one entry
+    /// for each pattern it can be told apart by (see [`super::shell_search`]):
+    /// the contradicted-count rule holds a claim to these as it does to a
     /// `text_search`. Empty for any other call.
     pub(super) shell_hits: Vec<(String, SearchHits)>,
 }
@@ -78,8 +78,8 @@ pub(super) fn extract_target(tool: Option<ToolIdentity>, args: &Value) -> Option
     }
 }
 
-/// What a `bash` call that completed is to R6a, which asks whether anything
-/// was run after the last change.
+/// What a `bash` call that completed is to the unrun-change check, which asks
+/// whether anything was run after the last change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub(super) enum ShellEffect {
     /// Not a `bash` call, or one that ran nothing: it gathered (`cat f`, `ls`),
@@ -128,11 +128,12 @@ pub(super) struct Ledger {
     /// What the turn's answers claimed and were put back for.
     pub(super) claims: Claims,
     /// Stable identities of spill-manifest entries present when this turn
-    /// started. R11 checks only identities absent from this snapshot, so
-    /// manifest compaction cannot invalidate a positional/count baseline.
+    /// started. The unread-spill rule checks only identities absent from this
+    /// snapshot, so manifest compaction cannot invalidate a positional/count
+    /// baseline.
     pub(super) manifest_baseline: std::collections::HashSet<String>,
     /// Where this run's session keeps its spill manifest; `None` without a
-    /// session or a memory resource, which disables R11.
+    /// session or a memory resource, which disables the unread-spill rule.
     pub(super) session_layout: Option<capabilities_core::SessionLayout>,
     /// Explicit owner of spills created by this agent run.
     pub(super) run_id: String,
@@ -257,7 +258,7 @@ impl Ledger {
     }
 
     /// Whether any `write`/`edit` succeeded this run — the "you actually changed
-    /// something" signal R5 checks claims against.
+    /// something" signal the fabricated-change rule checks claims against.
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn wrote_anything(&self) -> bool {
         self.observations.iter().any(|o| {
@@ -267,14 +268,15 @@ impl Ledger {
     }
 
     /// `(pattern, hits, from_shell)` for every `text_search`/`ast_search` call
-    /// and `bash` search line this run that reported a count — what R10 checks
-    /// a count claim against. `from_shell` marks the lines of a `bash` search,
-    /// whose pattern is a string the model typed into a command, not the
-    /// subject of a tool built to search: R10 holds a sentence to one only
-    /// when the sentence names it ([`super::shell_search::names_pattern`]).
-    /// A plain scan (not incrementally maintained like `last_verify`): searches
-    /// are rare per turn, so there's no hot-path cost to justify the extra
-    /// bookkeeping the bash-exit fields carry.
+    /// and `bash` search line this run that reported a count — what the
+    /// contradicted-count rule checks a count claim against. `from_shell` marks
+    /// the lines of a `bash` search, whose pattern is a string the model typed
+    /// into a command, not the subject of a tool built to search: the
+    /// contradicted-count rule holds a sentence to one only when the sentence
+    /// names it ([`super::shell_search::names_pattern`]). A plain scan (not
+    /// incrementally maintained like `last_verify`): searches are rare per
+    /// turn, so there's no hot-path cost to justify the extra bookkeeping the
+    /// bash-exit fields carry.
     #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn searches(&self) -> impl Iterator<Item = (&str, SearchHits, bool)> {
         let structured = self.observations.iter().filter_map(|o| {

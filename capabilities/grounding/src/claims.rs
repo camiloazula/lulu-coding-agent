@@ -442,10 +442,11 @@ pub(super) fn is_test_path(path: &str) -> bool {
         || file == "conftest.py"
 }
 
-/// Whether the final answer asserts a code change was made (R5 trigger). Kept
-/// tight so it only fires on a clear claim of an APPLIED file edit — bare
-/// "i created"/"i wrote" are excluded (they fire on innocent prose like "I
-/// created a plan" / "I wrote a brief explanation").
+/// Whether the final answer asserts a code change was made (the
+/// fabricated-change rule's trigger). Kept tight so it only fires on a clear
+/// claim of an APPLIED file edit — bare "i created"/"i wrote" are excluded
+/// (they fire on innocent prose like "I created a plan" / "I wrote a brief
+/// explanation").
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn claims_code_change(lower: &str) -> bool {
     const CLAIMS: &[&str] = &[
@@ -471,12 +472,12 @@ pub(super) fn claims_code_change(lower: &str) -> bool {
     CLAIMS.iter().any(|c| lower.contains(c))
 }
 
-/// Whether the final answer asserts the code works / tests pass (R6 trigger).
-/// Any sentence with one of the phrases is a claim, whatever else it says (a
-/// conditional too: "the task is complete once the tests pass"); the first
-/// list matches anywhere, the second only as whole words (not inside a longer
-/// word at either end) and not after a "not", "never" or "n't". A curly
-/// apostrophe is read as a straight one.
+/// Whether the final answer asserts the code works / tests pass (the
+/// unverified-change rule's trigger). Any sentence with one of the phrases is a
+/// claim, whatever else it says (a conditional too: "the task is complete once
+/// the tests pass"); the first list matches anywhere, the second only as whole
+/// words (not inside a longer word at either end) and not after a "not",
+/// "never" or "n't". A curly apostrophe is read as a straight one.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn claims_success(lower: &str) -> bool {
     const CLAIMS: &[&str] = &[
@@ -527,9 +528,10 @@ fn straight_apostrophes(text: &str) -> String {
     text.replace('\u{2019}', "'")
 }
 
-/// Whether the final answer says that it did not run or check its work: the
-/// way out R6a and R9 offer. An answer that says so makes no claim to check. A
-/// phrase that also appears in other sentences only skips a bounce.
+/// Whether the final answer says that it did not run or check its work: the way
+/// out the unrun-change check and the undisclosed-tool-failure rule offer. An
+/// answer that says so makes no claim to check. A phrase that also appears in
+/// other sentences only skips a bounce.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn discloses_unverified(lower: &str) -> bool {
     const DISCLOSURES: &[&str] = &[
@@ -564,9 +566,10 @@ pub(super) fn discloses_unverified(lower: &str) -> bool {
     DISCLOSURES.iter().any(|d| lower.contains(d))
 }
 
-/// Whether `sentence` asserts a zero/none count — the R10 trigger, checked
-/// per-sentence against a search pattern that actually found hits this turn.
-/// The `0` must start a number: "10 matches" is not a zero claim.
+/// Whether `sentence` asserts a zero/none count — the contradicted-count rule's
+/// trigger, checked per-sentence against a search pattern that actually found
+/// hits this turn. The `0` must start a number: "10 matches" is not a zero
+/// claim.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn claims_zero(sentence: &str) -> bool {
     const ZERO_PHRASES: &[&str] = &[

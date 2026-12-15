@@ -353,7 +353,8 @@ async fn openrouter_writes_the_field_only_for_a_model_that_lists_the_capability(
     );
     // The effort levels it published (#356): the three Haiku lists, none for
     // the model whose list is empty, nothing known for one with no reasoning
-    // object. Haiku is moved from `xhigh` to its `high`, R1 is sent no level.
+    // object. Haiku is moved from `xhigh` to its `high`, `deepseek-r1` is sent
+    // no level.
     let levels = |id: &str| crate::engine::listed_effort_levels(BackendProtocol::OpenAi, &base, id);
     assert_eq!(levels(optional), Some(vec!["low", "medium", "high"]));
     assert_eq!(levels("deepseek/deepseek-r1"), Some(Vec::new()));

@@ -1,5 +1,5 @@
-//! R13: an answer that says it read a file in full, or looked at every file,
-//! when the reads on record show only part of one.
+//! The partial-read rule: an answer that says it read a file in full, or looked
+//! at every file, when the reads on record show only part of one.
 //!
 //! A `read` of a large file returns its head and tail, and a ranged one the
 //! lines asked for; the task state used to list such a file as read, and the

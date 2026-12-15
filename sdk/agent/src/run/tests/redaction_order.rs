@@ -32,9 +32,9 @@ fn failing_test_run() -> Tool<CapabilityContext> {
     .read_only()
 }
 
-/// Run a turn where the model runs the failing test and then claims success,
-/// so grounding (R6) bounces it with the test's diagnostic. Returns the text
-/// of every message the run appended.
+/// Run a turn where the model runs the failing test and then claims success, so
+/// grounding (the unverified-change rule) bounces it with the test's
+/// diagnostic. Returns the text of every message the run appended.
 async fn claimed_success_after_a_failing_run(
     capabilities: Vec<Arc<dyn Capability>>,
 ) -> Vec<String> {

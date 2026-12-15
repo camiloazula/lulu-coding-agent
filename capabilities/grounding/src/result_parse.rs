@@ -96,8 +96,9 @@ pub(super) fn parse_bash(result: &str) -> (Option<i32>, Option<String>) {
         .and_then(|d| d.get("exit"))
         .and_then(Value::as_i64)
         .map(|n| n as i32);
-    // `exit` is the last stage's: a build piped into `tail` that failed in
-    // its first stage ran and failed, and R6 and R9 must read it so.
+    // `exit` is the last stage's: a build piped into `tail` that failed in its
+    // first stage ran and failed, and the unverified-change rule and the
+    // undisclosed-tool-failure rule must read it so.
     let exit = match (
         exit,
         data.and_then(capabilities_core::history::failed_stage),
@@ -128,9 +129,9 @@ fn tail(s: &str, max: usize) -> String {
 }
 
 /// Pull the hit count from a `text_search`/`ast_search` result envelope's
-/// `data.count` — what R10 checks a count claim against. The count is
-/// complete only when the result says `truncated: false`; a result that
-/// stopped at its limit, or does not say, gives only a floor.
+/// `data.count` — what the contradicted-count rule checks a count claim
+/// against. The count is complete only when the result says `truncated: false`;
+/// a result that stopped at its limit, or does not say, gives only a floor.
 pub(super) fn parse_search_hits(result: &str) -> Option<SearchHits> {
     let data = parse_tool_response(result)?.data?;
     let count = data.get("count")?.as_u64()? as usize;

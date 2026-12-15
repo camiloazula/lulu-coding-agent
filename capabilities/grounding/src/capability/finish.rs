@@ -21,9 +21,9 @@ use super::GroundingCapability;
 
 #[async_trait]
 impl FinishHooks for GroundingCapability {
-    /// R8, R9, R5, R6, R10-R14: gate the final answer against truncation,
-    /// fabricated edits, unverified success claims and claims the tools do not
-    /// back. R8 sends the answer back alone (a cut answer is not one to
+    /// The finish rules: gate the final answer against truncation, fabricated
+    /// edits, unverified success claims and claims the tools do not back. The
+    /// cut-answer rule sends the answer back alone (a cut answer is not one to
     /// judge); every other rule that finds a problem adds it to one bounce
     /// (`one_bounce`), so that a model is not sent back once per problem.
     /// Bounded by the run loop's `FINISH_RETRY_LIMIT`. A rule is a function,
@@ -48,8 +48,9 @@ impl FinishHooks for GroundingCapability {
             &lower,
         ));
 
-        // R6 — claims success without a check to back it: one of R6c, R6a
-        // and R6b, the first that applies.
+        // The unverified-change rule — claims success without a check to back
+        // it: one of the changed-after-failure, unrun-change and
+        // outstanding-failure checks, the first that applies.
         problems.extend(feedback::unverified_change_feedback(
             claims_success(&lower),
             discloses,
@@ -66,10 +67,10 @@ impl FinishHooks for GroundingCapability {
     }
 
     /// The coverage footer: an answer that still says it read files in full
-    /// though the reads on record cover part of them (R13), or that still
-    /// stands on what the tools did not show (the claims pass), is left
-    /// standing (it was put back once, or the finish budget was spent) and
-    /// says under it, in lulu's words, how many files were read in full and
+    /// though the reads on record cover part of them (the partial-read rule),
+    /// or that still stands on what the tools did not show (the claims pass),
+    /// is left standing (it was put back once, or the finish budget was spent)
+    /// and says under it, in lulu's words, how many files were read in full and
     /// in part, how many searches `| head` cut, which files were read in part
     /// and what is not backed. It does not depend on a bounce, so it covers
     /// every way a claim got through.
@@ -101,16 +102,17 @@ async fn run_pass(input: PassInput) -> Vec<claims_pass::Issue> {
 
 /// What the turn did, read once from the ledger for the rules that ask.
 struct WorkSeen {
-    /// Whether the model called a tool this turn. R5/R6 only fire when the
-    /// model actually worked this turn, so a pure-recall turn ("what did you
-    /// change?" describing a prior turn) isn't bounced — the ledger is reset
-    /// every turn.
+    /// Whether the model called a tool this turn. The fabricated-change and
+    /// unverified-change rules only fire when the model actually worked this
+    /// turn, so a pure-recall turn ("what did you change?" describing a prior
+    /// turn) isn't bounced — the ledger is reset every turn.
     did_work: bool,
     /// Whether a `write` or `edit` changed a file.
     wrote: bool,
-    /// Whether a `bash` call ran. It exempts R5: a bash turn may legitimately
-    /// mutate files (sed -i, redirects, codegen) the write/edit ledger can't
-    /// see, so we don't accuse it of a fabricated change.
+    /// Whether a `bash` call ran. It exempts the fabricated-change rule: a bash
+    /// turn may legitimately mutate files (sed -i, redirects, codegen) the
+    /// write/edit ledger can't see, so we don't accuse it of a fabricated
+    /// change.
     ran_bash: bool,
     /// Whether the code changed and nothing ran since.
     unchecked: bool,
@@ -163,7 +165,7 @@ impl ReadsSeen {
     }
 }
 
-/// R10 — a count the answer claims for a pattern that a
+/// The contradicted-count rule — a count the answer claims for a pattern that a
 /// `text_search`/`ast_search` THIS TURN contradicts: zero/none when it found
 /// hits (e.g. "0 `.unwrap()` calls" right after a search for `unwrap(`
 /// returned hits), or a number it did not find ("12 matches" when it
@@ -184,11 +186,11 @@ fn contradicted_count(grounding: &GroundingCapability, lower: &str) -> Vec<Strin
     feedback::contradicted_count_feedback(lower, &searches)
 }
 
-/// R11 — the answer leans on spilled output it never read: it names a
-/// spill file from this turn without a `read`, or quotes content that
-/// only exists in a spill file's unseen middle. Snapshot the ledger
-/// state first (guards are never held across an await), then do the
-/// file I/O. Abstains on any I/O trouble — R7's philosophy.
+/// The unread-spill rule — the answer leans on spilled output it never read: it
+/// names a spill file from this turn without a `read`, or quotes content that
+/// only exists in a spill file's unseen middle. Snapshot the ledger state first
+/// (guards are never held across an await), then do the file I/O. Abstains on
+/// any I/O trouble — the install gate's philosophy.
 async fn unread_spill(
     grounding: &GroundingCapability,
     ctx: &CapabilityContext,
@@ -209,7 +211,8 @@ async fn unread_spill(
     unread_spill_feedback(output, &evidence, layout, &reads.run_id, workspace).await
 }
 
-/// R12 — the answer leans on a file a `read` this turn did not find.
+/// The missing-file rule — the answer leans on a file a `read` this turn did
+/// not find.
 async fn missing_file(grounding: &GroundingCapability, output: &str) -> Option<String> {
     let (misses, workspace) = {
         let ledger = grounding.lock();
@@ -224,11 +227,11 @@ async fn missing_file(grounding: &GroundingCapability, output: &str) -> Option<S
     Some(bounce.feedback)
 }
 
-/// R13 — the answer says it read a file in full, or looked at every
-/// file, when the reads on record cover part of one. Held to this turn
-/// and to the last turn that read anything, and so independent of
-/// `did_work`. Once a turn: the feedback names what to do, and an
-/// answer that still claims it has been told.
+/// The partial-read rule — the answer says it read a file in full, or looked at
+/// every file, when the reads on record cover part of one. Held to this turn
+/// and to the last turn that read anything, and so independent of `did_work`.
+/// Once a turn: the feedback names what to do, and an answer that still claims
+/// it has been told.
 fn partial_read(
     grounding: &GroundingCapability,
     ctx: &CapabilityContext,
@@ -243,10 +246,10 @@ fn partial_read(
     Some(feedback)
 }
 
-/// The claims pass — R13 in the prose the turn wrote, R10's cut, R14:
-/// each problem once a turn.
-/// A problem only the footer names (a file no call on record showed)
-/// is not sent back.
+/// The claims pass — the partial-read rule in the prose the turn wrote, the
+/// contradicted-count rule's cut, the unshown-citation rule: each problem once
+/// a turn. A problem only the footer names (a file no call on record showed) is
+/// not sent back.
 async fn claims(
     grounding: &GroundingCapability,
     ctx: &CapabilityContext,

@@ -1,7 +1,7 @@
 use super::*;
 use crate::rules::unread_spill::norm_at;
 
-// ── R11 ──────────────────────────────────────────────────────────────
+// ── The unread-spill rule ──────────────────────────────────────────
 
 pub(super) const SPILL_SESSION: &str = "session-r11";
 

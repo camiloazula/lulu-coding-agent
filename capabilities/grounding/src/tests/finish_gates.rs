@@ -40,7 +40,8 @@ const UNVERIFIED_CHANGE: &str =
                    test, the build or the program) and say what the result was, or say in your \
                    answer that you did not verify it.";
 
-/// The bounce for a failed check whose code changed after it (R6c).
+/// The bounce for a failed check whose code changed after it (the
+/// changed-after-failure check).
 fn failed_check_changed_since(cmd: &str) -> String {
     format!(
         "You said it works, but `{cmd}` failed and has not been run since your last change. Run \

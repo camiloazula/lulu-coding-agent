@@ -1,8 +1,8 @@
-//! R7 abstains where a private index may be in play: a package that is not on
-//! the public registry may be on one the model's project is set to use, which
-//! is not ours to check. The environment lulu runs in and the project's and
-//! the user's config files are looked at before any lookup, and only when a
-//! command names a package to look up.
+//! The install gate abstains where a private index may be in play: a package
+//! that is not on the public registry may be on one the model's project is set
+//! to use, which is not ours to check. The environment lulu runs in and the
+//! project's and the user's config files are looked at before any lookup, and
+//! only when a command names a package to look up.
 
 use std::ffi::OsStr;
 use std::io::Read as _;

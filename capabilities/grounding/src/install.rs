@@ -1,4 +1,4 @@
-// ── R7: install-command parsing + registries ─────────────────────────────────
+// ── The install gate: install-command parsing + registries ───────────────────
 
 use capabilities_core::ShellLine;
 

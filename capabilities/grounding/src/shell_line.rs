@@ -93,7 +93,7 @@ pub(super) fn shell_kind(ctx: &CapabilityContext, command: &str) -> ShellLineKin
 }
 
 /// What the `bash` call `command` of line kind `kind`, which exited `exit`, is
-/// to R6a. A call that
+/// to the unrun-change check. A call that
 /// never completed (no exit code) or never started (126, 127) ran nothing. The
 /// run loop's own classification of the line decides the rest
 /// ([`ShellLineKind`], with the scope the run loop builds): a line that only
