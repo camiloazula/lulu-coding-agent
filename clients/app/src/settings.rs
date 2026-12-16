@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use agent::capabilities_core::RecoverPoisonedLock;
 use agent::config::ProjectFile;
-use agent::config_writer::{apply_config_change, ConfigWriter};
+use agent::config_writer::{apply_config_change, ConfigWriter, FlushError};
 use agent::credentials::{CredentialError, CredentialStore};
 use agent::provider_ops::{Finished, KeyAnswer, KeyJob};
 use agent::{Config, ProviderName};
@@ -82,20 +82,37 @@ pub struct Saver {
     file: Option<std::path::PathBuf>,
 }
 
+/// Why the config file was not written: the writer's failure, or the
+/// thread or the bridged call that waited for it ended first.
+#[derive(Debug, thiserror::Error)]
+pub enum SaveError {
+    /// The writer's own failure ([`Saver::flush`]).
+    #[error(transparent)]
+    Flush(#[from] FlushError),
+    /// The blocking thread that waited for the writer did not finish.
+    #[error(transparent)]
+    Wait(#[from] tokio::task::JoinError),
+    /// The bridged call that ran the save gave back nothing.
+    #[error(transparent)]
+    Bridge(#[from] crate::bridge::Failed),
+}
+
 /// Why [`Saver::save_project`] saved nothing.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub enum ProjectSave {
     /// The SDK refused the record (`agent::project::set`).
     Refused(agent::project::ProjectError),
-    /// The file could not be written: the writer's words.
-    NotWritten(String),
+    /// The file could not be written.
+    NotWritten(SaveError),
 }
 
 impl std::fmt::Display for ProjectSave {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Refused(error) => error.fmt(formatter),
-            Self::NotWritten(why) => formatter.write_str(&agent::present::config_not_saved(why)),
+            Self::NotWritten(why) => {
+                formatter.write_str(&agent::present::config_not_saved(&why.to_string()))
+            }
         }
     }
 }
@@ -116,7 +133,7 @@ pub struct Landed {
     pub op_tx: tokio::sync::mpsc::Sender<agent::AgentOp>,
     pub config: Config,
     pub renames: Vec<(ProviderName, ProviderName)>,
-    pub answer: Result<Option<agent::ModelRef>, String>,
+    pub answer: Result<Option<agent::ModelRef>, agent::op_loop::RebuildError>,
 }
 
 struct Docs {
@@ -342,7 +359,8 @@ impl Saver {
         &self,
         project: &agent::config::ProjectConfig,
     ) -> Result<Config, ProjectSave> {
-        self.flush().map_err(ProjectSave::NotWritten)?;
+        self.flush()
+            .map_err(|error| ProjectSave::NotWritten(SaveError::Flush(error)))?;
         self.with_docs(|runtime, global, writer| {
             let mut config = (**global).clone();
             if let Some(file) = &self.file {
@@ -358,7 +376,8 @@ impl Saver {
             });
             Ok(())
         })?;
-        self.flush().map_err(ProjectSave::NotWritten)?;
+        self.flush()
+            .map_err(|error| ProjectSave::NotWritten(SaveError::Flush(error)))?;
         Ok(self.global())
     }
 
@@ -399,7 +418,7 @@ impl Saver {
 
     /// Wait for what was handed to the writer to reach the file. Blocks, so
     /// the window calls it from a blocking task, never on its own thread.
-    pub fn flush(&self) -> Result<(), String> {
+    pub fn flush(&self) -> Result<(), FlushError> {
         let flushed = self.writer.flush();
         let mut docs = self.docs();
         let Docs { runtime, global } = &mut *docs;
@@ -408,7 +427,7 @@ impl Saver {
             Ok(()) => self.writer.settle_documents(global, runtime),
             Err(_) => self.writer.abandon_claims(global, runtime),
         }
-        flushed.map_err(|error| error.to_string())
+        flushed
     }
 }
 

@@ -590,7 +590,7 @@ impl SessionView {
             };
             let _ = this.update(cx, |session_view, cx| {
                 if let Err(why) = &reloaded.flushed {
-                    session_view.say(agent::present::config_not_saved(why), cx);
+                    session_view.say(agent::present::config_not_saved(&why.to_string()), cx);
                 }
                 match reloaded.agent {
                     Some(Ok(model)) => {

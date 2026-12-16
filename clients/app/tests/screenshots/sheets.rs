@@ -264,7 +264,11 @@ fn registry_says(
     cx: &mut HeadlessAppContext,
     answer: Result<lulu_sdk::capabilities::plugins::registry::Index, String>,
 ) {
-    cx.update(|cx| cx.set_global(settings::plugins::RegistryFeed::fixed(answer)));
+    cx.update(|cx| {
+        cx.set_global(settings::plugins::RegistryFeed::fixed(
+            answer.map_err(Into::into),
+        ));
+    });
 }
 
 /// A global plugin `name`, written straight into the Lulu home.

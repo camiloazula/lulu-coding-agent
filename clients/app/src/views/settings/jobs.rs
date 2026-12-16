@@ -18,7 +18,22 @@ use agent::provider_ops::{KeyAnswer, KeyJob, KeyJobEnd, KeyWrite, Next};
 use agent::{AgentOp, Config, ModelRef, ProviderName};
 use tokio::sync::mpsc::Sender;
 
-use crate::settings::Saver;
+use crate::settings::{SaveError, Saver};
+
+/// Why the agent did not take a config handed to it: it is not running, it
+/// did not answer, or its rebuild failed.
+#[derive(Debug, thiserror::Error)]
+pub enum ReloadError {
+    /// The agent's op channel is closed.
+    #[error("the agent is not running")]
+    NotRunning,
+    /// The agent took the config and dropped the reply.
+    #[error("the agent did not answer")]
+    NoAnswer,
+    /// The rebuild failed, in the agent's words.
+    #[error(transparent)]
+    Rebuild(agent::op_loop::RebuildError),
+}
 
 /// What a save came to: the file written, and the agent's answer to the
 /// config it was given.
@@ -29,9 +44,9 @@ pub struct Reloaded {
     pub renames: Vec<(ProviderName, ProviderName)>,
     /// The agent's answer: the model it runs on, or why it could not rebuild.
     /// `None` when no agent is behind the window.
-    pub agent: Option<Result<Option<ModelRef>, String>>,
+    pub agent: Option<Result<Option<ModelRef>, ReloadError>>,
     /// The file as the writer left it.
-    pub flushed: Result<(), String>,
+    pub flushed: Result<(), SaveError>,
 }
 
 /// Write the file, then hand the agent `saver`'s config to rebuild from
@@ -46,8 +61,8 @@ pub async fn reload_agent(
         let saver = Arc::clone(&saver);
         tokio::task::spawn_blocking(move || saver.flush())
             .await
-            .map_err(|failed| failed.to_string())
-            .and_then(|flushed| flushed)
+            .map_err(SaveError::from)
+            .and_then(|flushed| flushed.map_err(SaveError::from))
     };
     // The agent of a folder other than the one the app started in runs on the
     // user's own file alone (`Saver::config_in`).
@@ -85,7 +100,7 @@ pub async fn reload_agent(
                             op_tx: other.op_tx,
                             config: cfg,
                             renames,
-                            answer: answer.map_err(|error| error.to_string()),
+                            answer,
                         });
                     }
                 });
@@ -101,10 +116,10 @@ pub async fn reload_agent(
                 .await;
             Some(match sent {
                 Ok(()) => match answer.await {
-                    Ok(answered) => answered.map_err(|error| error.to_string()),
-                    Err(_) => Err("the agent did not answer".to_string()),
+                    Ok(answered) => answered.map_err(ReloadError::Rebuild),
+                    Err(_) => Err(ReloadError::NoAnswer),
                 },
-                Err(_) => Err("the agent is not running".to_string()),
+                Err(_) => Err(ReloadError::NotRunning),
             })
         }
     };

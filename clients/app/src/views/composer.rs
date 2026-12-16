@@ -1470,13 +1470,14 @@ impl SessionView {
             }
             tokio::task::spawn_blocking(move || saver.flush())
                 .await
-                .map_err(|failed| failed.to_string())?
+                .map_err(crate::settings::SaveError::from)?
+                .map_err(crate::settings::SaveError::from)
         });
         cx.spawn(async move |this, cx| {
             let outcome = written.await;
             let failure = match outcome {
                 Ok(Ok(())) => return,
-                Ok(Err(why)) => why,
+                Ok(Err(why)) => why.to_string(),
                 Err(failed) => failed.to_string(),
             };
             let _ = this.update(cx, |session_view, cx| {

@@ -36,10 +36,10 @@ fn a_project_is_saved_to_the_file_and_a_refused_one_changes_nothing() {
         folders: vec![dir.path().to_path_buf()],
         guides: None,
     });
-    assert_eq!(
-        refused.map(|_| ()),
+    assert!(matches!(
+        refused,
         Err(ProjectSave::Refused(agent::project::ProjectError::NoName))
-    );
+    ));
     assert!(saver.global().projects.is_empty(), "nothing changed");
     let project = agent::config::ProjectConfig {
         name: "lulu".to_string(),

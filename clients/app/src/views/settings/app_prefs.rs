@@ -101,6 +101,12 @@ pub(super) fn standing(notifications: bool, authorization: Authorization) -> Not
     }
 }
 
+/// An editor name that would be read as an option of `open`, or holds a
+/// control character.
+#[derive(Debug, thiserror::Error)]
+#[error("Editor: the name of an application (Zed, Visual Studio Code) or the path of its bundle.")]
+struct EditorRefused;
+
 /// Why an editor name is refused, or the name to save (`None`: the default
 /// text editor).
 ///
@@ -108,16 +114,13 @@ pub(super) fn standing(notifications: bool, authorization: Authorization) -> Not
 ///
 /// A name that would be read as an option of `open`, or holds a control
 /// character.
-fn check_editor(text: &str) -> Result<Option<String>, String> {
+fn check_editor(text: &str) -> Result<Option<String>, EditorRefused> {
     let text = text.trim();
     if text.is_empty() {
         return Ok(None);
     }
     if text.starts_with('-') || text.chars().any(char::is_control) {
-        return Err(
-            "Editor: the name of an application (Zed, Visual Studio Code) or the path of its bundle."
-                .to_string(),
-        );
+        return Err(EditorRefused);
     }
     Ok(Some(text.to_string()))
 }
@@ -137,7 +140,7 @@ impl SettingsSheet {
                     saver.change(move |cfg| cfg.app.editor.clone_from(&editor));
                     self.written(Some("Paths open in the editor you chose.".to_string()), cx);
                 }
-                Err(words) => self.say(Tone::Err, words, cx),
+                Err(refused) => self.say(Tone::Err, refused.to_string(), cx),
             },
             "endpoint" => {
                 saver
@@ -489,8 +492,8 @@ mod tests {
 
     #[test]
     fn an_editor_is_a_name_or_empty_and_never_an_option() {
-        assert_eq!(check_editor("  "), Ok(None));
-        assert_eq!(check_editor(" Zed "), Ok(Some("Zed".to_string())));
+        assert_eq!(check_editor("  ").unwrap(), None);
+        assert_eq!(check_editor(" Zed ").unwrap(), Some("Zed".to_string()));
         assert!(check_editor("-a").is_err());
         assert!(check_editor("Zed\nVim").is_err());
     }
