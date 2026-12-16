@@ -263,7 +263,7 @@ impl LlmSummaryCompactor {
         // by `split_keeping_tool_pairs`), landing it right after the assistant
         // summary — two consecutive same-role messages, which the API rejects
         // (HTTP 400). Coalesce to restore strict alternation, same as the
-        // mechanical path (H6).
+        // mechanical path.
         let result = crate::compact::coalesce_consecutive_roles(result);
 
         // Sanity: compare ESTIMATED TOKEN size, not message count — an LLM

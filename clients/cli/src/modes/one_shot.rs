@@ -366,7 +366,7 @@ fn answer_of(blocks: &[agent::turn::Block]) -> String {
 /// Until the run has printed something (`started` is false), the blank lines
 /// a segment opens with are not printed, and a segment that is only white
 /// space prints nothing: a model's newline before a tool call is not the
-/// answer, and stdout must start with the answer's first line (#759). That
+/// answer, and stdout must start with the answer's first line. That
 /// line keeps its indentation, which may be Markdown's.
 fn print_segment(out: &mut impl Write, pending: &mut String, started: bool) -> bool {
     if !started {

@@ -178,7 +178,7 @@ impl Default for CapabilityHandles {
 
 /// A config for tests that show or set a reasoning effort: the two legacy
 /// providers declare their protocols' levels, because lulu offers and sends an
-/// effort only for levels it can back (#356) and a bare default config backs
+/// effort only for levels it can back and a bare default config backs
 /// none.
 #[cfg(test)]
 pub(crate) fn test_config() -> Config {

@@ -17,8 +17,8 @@
 //! and the system, not names, so a file inside the workspace runs unasked
 //! whatever it holds (`cat .env`, `cat secrets/id_rsa`, `cat server.pem`), as
 //! the `read` tool allows. The guard judges a path as written, never on disk,
-//! so `judge` looks at the places such a line reads on the disk too (`reach`,
-//! lulu#631): a symlink in the workspace that points out of it makes the line
+//! so `judge` looks at the places such a line reads on the disk too (`reach`):
+//! a symlink in the workspace that points out of it makes the line
 //! read beyond it. A line that reads beyond
 //! the workspace (`cat /etc/passwd`, `grep -r password ~`,
 //! `cat ~/.ssh/id_ed25519`), that changes the machine (`mkdir build`,
@@ -551,11 +551,11 @@ pub(crate) fn judge(
     let mut findings = classify(command, shell, &paths).findings().to_vec();
     // The guard trusts a project's own scripts and reads no file: what
     // `npm run clean` or `just clean` runs is read here, from the disk, and
-    // judged as lines of their own (lulu#608).
+    // judged as lines of their own.
     findings.extend(scripts::findings(command, shell, &paths));
     let mut effect = effect(command, shell, &paths);
     // The guard places each read by its spelling, so a read it calls inside
-    // the workspace is looked at on the disk (lulu#631): a link that leads
+    // the workspace is looked at on the disk: a link that leads
     // out, or anything that cannot be confirmed, is a read beyond it. Only a
     // line that would run unasked is looked at: Default is the one mode that
     // reads the effect, and the others ask anyway.
@@ -823,7 +823,7 @@ fn judge_declared(ctx: &CapabilityContext, args: &Value) -> Option<Judged> {
 
 /// Whether the file a `write` or `edit` names is one that holds credentials by
 /// design: a `.env` file or one of its environments inside the workspace, where a project
-/// keeps them, so a key in its text is no finding (lulu#623). It is judged by
+/// keeps them, so a key in its text is no finding. It is judged by
 /// the name as written and, when the disk resolves the path to another place,
 /// by that name and place too: a link called `.env` that leads to `src/main.rs`
 /// is no `.env`. Inside is a workspace folder, not the temporary folders the

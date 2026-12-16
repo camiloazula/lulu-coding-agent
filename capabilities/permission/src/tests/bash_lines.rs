@@ -223,7 +223,7 @@ async fn the_findings_reach_the_request() {
 /// A refusal carries what the guard found, whoever said no: the person
 /// at the prompt, the mode, or the caller of a resumed run. The reason
 /// the model reads is not changed by it. A refusal of a line no guard
-/// has a finding for carries none (#758).
+/// has a finding for carries none.
 #[tokio::test]
 async fn a_refusal_carries_the_findings_whoever_said_no() {
     let delete_of_home = |gate: ToolGate, who: &str| -> String {

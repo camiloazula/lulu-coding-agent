@@ -402,7 +402,7 @@ async fn a_notice_before_a_rejection_never_sends_the_draft_as_a_message() {
 }
 
 /// Text cut for repeating itself, new text after its notice, then a rejection
-/// of both (#318): the editor reads neither piece as a message, only the draft
+/// of both: the editor reads neither piece as a message, only the draft
 /// in the thoughts (without the loop), the notice, then the accepted answer.
 #[tokio::test]
 async fn a_draft_split_by_a_repeat_cut_notice_is_never_a_message() {
@@ -588,7 +588,7 @@ const CUT_NOTICE: &str =
     "\n\n→ The model thought for 2.5k tokens, past its 2k limit; turned thinking off for the rest of this turn\n\n";
 
 /// A reply cut at the length limit and continued keeps its first part when the
-/// continuation is stopped for thinking too long (#319): only the stream that
+/// continuation is stopped for thinking too long: only the stream that
 /// was stopped is a draft, so the editor reads the first part as a message,
 /// the draft in the thoughts, the notice, then the rest of the reply.
 #[tokio::test]
@@ -665,7 +665,7 @@ async fn an_incomplete_turn_after_a_cut_continuation_has_no_answer_text() {
     );
 }
 
-/// Thoughts around the stopped stream's text (#319), in the order the TUI shows
+/// Thoughts around the stopped stream's text, in the order the TUI shows
 /// them: the one before its text stays with the first part of the reply, then
 /// the draft's notice, then the one inside the draft.
 #[tokio::test]
@@ -688,7 +688,7 @@ async fn thoughts_around_a_cut_streams_text_stay_with_the_part_they_follow() {
     );
 }
 
-/// Text, a thought, more text, then a rejection (#318): all of the text is the
+/// Text, a thought, more text, then a rejection: all of the text is the
 /// draft, though a thought came between its pieces, and none of it is sent as
 /// a message.
 #[tokio::test]

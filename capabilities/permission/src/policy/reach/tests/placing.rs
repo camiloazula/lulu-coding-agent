@@ -192,8 +192,8 @@ fn a_dotdot_after_a_link_asks() {
 }
 
 /// `pushd` moves to the folder after its options, so a read after it is placed
-/// from there: through a link out of the workspace it asks, and inside it runs
-/// (camiloazula/milo-guards#130). The workspace is a temporary folder,
+/// from there: through a link out of the workspace it asks, and inside it runs.
+/// The workspace is a temporary folder,
 /// which counts as inside, so the rows leave it through the link.
 #[test]
 fn a_read_after_pushd_is_placed_from_its_folder() {
@@ -221,7 +221,7 @@ fn a_read_after_pushd_is_placed_from_its_folder() {
 }
 
 /// A redirect on a `cd` opens from where the line started, not where the `cd`
-/// goes (camiloazula/milo-guards#131).
+/// goes.
 #[test]
 fn a_redirect_on_a_cd_is_placed_from_where_the_line_starts() {
     let workspace = plain_workspace();
@@ -235,7 +235,7 @@ fn a_redirect_on_a_cd_is_placed_from_where_the_line_starts() {
 }
 
 /// A substitution in a `cd`'s folder or redirect cannot be read, so the line
-/// asks (camiloazula/milo-guards#140 is the guard's side of it).
+/// asks (the guard reads it as unknown too).
 #[test]
 fn a_substitution_on_a_cd_asks() {
     let workspace = plain_workspace();
@@ -253,7 +253,7 @@ fn a_substitution_on_a_cd_asks() {
 }
 
 /// A redirect on a group or a loop opens before its body runs a `cd`, so it is
-/// placed from where the line was (camiloazula/milo-guards#141).
+/// placed from where the line was.
 #[test]
 fn a_redirect_on_a_group_that_runs_a_cd_asks() {
     let workspace = plain_workspace();
@@ -274,7 +274,7 @@ fn a_redirect_on_a_group_that_runs_a_cd_asks() {
 
 /// A script a redirected group, branch or loop writes is run from a folder a
 /// `cd` in it may or may not have moved to, so running it is unknown and Auto
-/// asks rather than running it unasked (camiloazula/milo-guards#153).
+/// asks rather than running it unasked.
 #[test]
 fn a_script_written_by_a_compound_that_may_cd_asks_in_auto() {
     let workspace = plain_workspace();
@@ -294,7 +294,7 @@ fn a_script_written_by_a_compound_that_may_cd_asks_in_auto() {
 
 /// A `cd` that may not have run between writing a script and running it
 /// leaves the line in either folder, so a run of a file with the written name
-/// is unknown (camiloazula/milo-guards#157). A run of another name, and
+/// is unknown. A run of another name, and
 /// an everyday line that moves and reads, still run.
 #[test]
 fn a_script_run_after_a_cd_that_may_not_have_run_asks_in_auto() {
@@ -331,7 +331,7 @@ fn a_script_run_after_a_cd_that_may_not_have_run_asks_in_auto() {
 }
 
 /// A plain `cd` that fails leaves the line where it was, so the run after it
-/// may be of the file the line just wrote (camiloazula/milo-guards#165). A run
+/// may be of the file the line just wrote. A run
 /// of another name, a read, and a line with no earlier write still run.
 #[test]
 fn a_script_run_after_a_plain_cd_asks_in_auto() {
@@ -364,7 +364,7 @@ fn a_script_run_after_a_plain_cd_asks_in_auto() {
 }
 
 /// PowerShell writes with a redirect written against the file name too: such
-/// a line is no read (camiloazula/milo-guards#142).
+/// a line is no read.
 #[test]
 fn a_powershell_write_with_no_space_is_no_read() {
     let workspace = plain_workspace();

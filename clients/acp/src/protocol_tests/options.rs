@@ -467,7 +467,7 @@ async fn a_save_waiting_for_the_config_lock_does_not_stall_the_runtime() {
 }
 
 /// A server config whose `openai` provider names the oMLX engine, which has a
-/// thinking switch and ignores an effort hint (measured, #356).
+/// thinking switch and ignores an effort hint (measured).
 fn omlx_config() -> Config {
     let mut cfg = llamacpp_config();
     if let Some(provider) = cfg.providers.get_mut(&ProviderName::openai()) {
@@ -478,7 +478,7 @@ fn omlx_config() -> Config {
     cfg
 }
 
-/// #356: on an engine that ignores the effort hint the editor gets no `effort`
+/// On an engine that ignores the effort hint the editor gets no `effort`
 /// option (only `thinking`), `/effort` says why and changes nothing, and
 /// `/settings` shows only the thinking.
 #[tokio::test]
@@ -534,7 +534,7 @@ async fn effort_is_not_offered_where_the_engine_ignores_it() {
     assert!(!text.contains("effort:"), "{text}");
 }
 
-/// #356, line 2: the editor's `effort` select lists the model's published
+/// The editor's `effort` select lists the model's published
 /// levels; a level kept from another model shows as the nearest it takes (the
 /// select never holds a value that is not an option), and `/effort` refuses
 /// the others naming the ones it has.
@@ -605,7 +605,7 @@ async fn effort_options_are_the_models_published_levels() {
     );
 }
 
-/// #356, line 4: an engine that reads the hint but whose levels lulu cannot
+/// An engine that reads the hint but whose levels lulu cannot
 /// tell (nothing published, nothing declared) gets no `effort` option; `/effort`
 /// and a stale request say how to get one; declaring levels lists them.
 #[tokio::test]

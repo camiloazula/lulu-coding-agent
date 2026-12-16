@@ -50,7 +50,7 @@ pub(super) fn the_last_answer() -> Vec<TurnBlock> {
 /// An idle session on `cfg` after a turn, 47% of its context used.
 pub(super) fn after_a_turn(cfg: Config) -> App {
     // With no provider configured, the model's own provider declares the levels
-    // lulu then backs (#356): the status line shows an effort
+    // lulu then backs: the status line shows an effort
     // only for levels it can. A config that lists providers of its own
     // (the Providers screens) is left as it is, and the model's provider, which
     // it does not list, declares none.

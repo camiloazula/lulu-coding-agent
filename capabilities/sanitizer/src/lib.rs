@@ -20,8 +20,8 @@
 //! runs of 3 or more blank lines, trims trailing spaces, removes control and
 //! zero-width characters, and drops tool markup the model wrote as text,
 //! never inside a fenced code block. It runs only after the stall checks and
-//! every `before_finish` have judged the raw reply (the blank lines of #38
-//! were the clue that a call went missing), and the provider's raw capture
+//! every `before_finish` have judged the raw reply (a run of blank lines
+//! can be the clue that a call went missing), and the provider's raw capture
 //! keeps the reply as the model sent it.
 //!
 //! It is tidiness, not a guarantee, so it is its own capability (separate

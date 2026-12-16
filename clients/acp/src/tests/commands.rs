@@ -418,7 +418,7 @@ async fn unset_model_with_one_configured_model_still_advertises_selector() {
 
 /// A project config that lists a model with no setting of its own (`models:
 /// {qwen3: {}}`) still has it in the picker: the project merge filters a model's
-/// fields, never the entry (#287).
+/// fields, never the entry.
 #[tokio::test]
 async fn a_model_a_project_lists_without_settings_is_in_the_picker() {
     let dir = std::env::temp_dir().join(format!("lulu-acp-project-model-{}", std::process::id()));

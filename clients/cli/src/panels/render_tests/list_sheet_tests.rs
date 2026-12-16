@@ -335,7 +335,7 @@ fn the_status_sheet_groups_facts_and_opens_on_a_warning() {
     );
 }
 
-/// `/status` shows how many files the session's tools changed (#459): the
+/// `/status` shows how many files the session's tools changed: the
 /// io capability's own row for a session that wrote two files and edited one,
 /// drawn in the Capabilities group.
 #[tokio::test]

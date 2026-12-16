@@ -15,8 +15,8 @@ use agent_client_protocol::schema::v1::{SessionConfigKind, SessionConfigSelectOp
 use std::time::Duration;
 
 /// The effort levels a test provider declares under `effort_levels` (its
-/// protocol's): lulu offers and sends an effort only for levels it can back
-/// (#356), and a bare provider backs none.
+/// protocol's): lulu offers and sends an effort only for levels it can back,
+/// and a bare provider backs none.
 fn declared_levels(protocol: agent::BackendProtocol) -> Vec<String> {
     agent::providers::effort_level_names(protocol)
         .into_iter()

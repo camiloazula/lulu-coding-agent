@@ -199,7 +199,7 @@ fn an_input_limit_below_the_window_moves_the_trigger() {
 
 /// The trigger under an input limit keeps its headroom, as on a plain
 /// window: a conversation still under the limit but past nine tenths of it
-/// compacts, so the pass runs before a request is refused (#304).
+/// compacts, so the pass runs before a request is refused.
 #[test]
 fn an_input_limit_below_the_window_trips_before_the_limit() {
     let at = |used_tokens| {

@@ -266,7 +266,7 @@ async fn a_mid_turn_change_shows_even_when_the_load_names_the_same_session() {
 
 /// `/resume` leaves a session: once the load lands the agent is asked to
 /// end the session left (its state with it), which
-/// the load itself does not (#510). A load that fails leaves it alone.
+/// the load itself does not. A load that fails leaves it alone.
 #[tokio::test]
 async fn resuming_ends_the_session_left_once_the_load_lands() {
     let mut app = test_app();

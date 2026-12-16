@@ -1,4 +1,4 @@
-//! The arguments a call carries that are not a fetch's own `url` (#629): an
+//! The arguments a call carries that are not a fetch's own `url`: an
 //! MCP tool's `url`, `uri` and `href` arguments, its path and command
 //! arguments, and the arguments a caller edited
 //! on a resumed run (`ResumeDecision::ApproveWith`), which are judged like the
@@ -111,8 +111,8 @@ fn mcp_calls(key: &str, address: &str) -> Vec<(&'static str, bool, Value)> {
 
 /// An address with a finding in an MCP call asks in `Manual` and `Auto`, with
 /// the guard's rule on the question and no classifier request, whatever the
-/// key's case; `Bypass` runs it and asks nothing. Each address the probes
-/// found open in #629 is a row.
+/// key's case; `Bypass` runs it and asks nothing. Each address a probe
+/// found open is a row.
 #[tokio::test]
 async fn an_mcp_address_with_a_finding_asks_in_default_and_auto_and_runs_in_bypass() {
     let cases = [

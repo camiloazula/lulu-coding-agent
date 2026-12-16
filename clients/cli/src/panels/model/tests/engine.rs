@@ -459,7 +459,7 @@ async fn serve_model_list() -> (String, Arc<Mutex<Vec<String>>>) {
 
 /// A provider with a custom `base_url` and no key is asked for its models:
 /// local servers need no key, so the sheet must not refuse them with "No API
-/// key" before sending anything (#194), and the request carries no credential.
+/// key" before sending anything, and the request carries no credential.
 #[tokio::test]
 async fn a_keyless_custom_endpoint_is_asked_for_its_models() {
     for provider in [ProviderName::anthropic(), ProviderName::openai()] {

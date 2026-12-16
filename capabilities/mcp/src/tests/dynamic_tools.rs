@@ -110,7 +110,7 @@ fn discovered_tool_backfills_missing_param_descriptions() {
 
 #[test]
 fn proxy_tool_is_built_from_the_server_schema_without_the_derives() {
-    // A proxy tool is exempt from `ToolArgs`/`ToolResult` (#394): its parameters
+    // A proxy tool is exempt from `ToolArgs`/`ToolResult`: its parameters
     // are the server's own schema. The only change allowed is a description
     // filled in for a property that has none, so the model reads the server's
     // text wherever it wrote one.
@@ -198,7 +198,7 @@ fn trusted_tool_can_use_read_only_hint() {
 }
 
 /// The permission gate reads an MCP call's `url`, `uri` and `href` arguments
-/// by the names `capabilities-core` spells once (#629): a discovered tool is
+/// by the names `capabilities-core` spells once: a discovered tool is
 /// `mcp__server__tool`, and `mcp_call_tool` carries the called tool's
 /// arguments in `arguments`. The gate and this capability cannot disagree.
 #[test]

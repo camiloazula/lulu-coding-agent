@@ -217,7 +217,7 @@ fn a_learned_memory_limit_moves_the_meters_warning() {
     assert!(!context_near_full(&app), "just under 80% of the limit");
 }
 
-/// The gauge plans from the profile the agent's model reports (#328):
+/// The gauge plans from the profile the agent's model reports:
 /// with an engine named in config and nothing detected yet, and over the
 /// Messages API where `SGLang` records no thinking switch.
 #[test]

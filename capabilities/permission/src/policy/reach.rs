@@ -1,5 +1,5 @@
 //! Whether a line the shell guard calls a workspace read really reads inside
-//! the workspace, with the disk looked at (lulu#631).
+//! the workspace, with the disk looked at.
 //!
 //! The guard judges a path by its spelling, so a symlink in the workspace that
 //! points out of it reads as inside: with `link -> /etc`, `cat link/hosts` is

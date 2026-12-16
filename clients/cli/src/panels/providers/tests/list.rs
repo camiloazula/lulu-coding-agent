@@ -38,7 +38,7 @@ fn each_configured_provider_is_a_link_then_add_provider() {
 }
 
 /// The list's value, the detail line and ACP's `/provider` say the same of a key a
-/// project config took away (#310), and the row is drawn in `err`.
+/// project config took away, and the row is drawn in `err`.
 #[test]
 fn a_key_a_project_took_away_is_named_in_the_list() {
     let mut cfg = config(None);

@@ -191,7 +191,7 @@ mod tests {
 
     /// Every tool of the fetcher returns text from outside the session, so each
     /// declares it and the run loop marks its results as evidence, never
-    /// instructions (#388). A new web tool that forgets the flag fails here.
+    /// instructions. A new web tool that forgets the flag fails here.
     /// (`web_search` is no tool of lulu's: the contract in `capabilities-core`
     /// declares it for whichever plugin serves it.)
     #[test]
@@ -232,7 +232,7 @@ mod tests {
     /// `default_config()`) is classified for a project config: read from the
     /// user's own file only, or harmless to set per project. A new setting that
     /// is in neither list fails here, so the question "what could a malicious
-    /// repository do with it?" is asked when the setting is added (#278).
+    /// repository do with it?" is asked when the setting is added.
     #[test]
     fn every_capability_setting_is_classified_for_project_configs() {
         for capability in &registered() {
@@ -427,7 +427,7 @@ mod tests {
             .collect()
     }
 
-    /// A cloned repository cannot choose which backend a slot uses (#287): its
+    /// A cloned repository cannot choose which backend a slot uses: its
     /// `capability_slots` would change who gates writes, where commands run or
     /// which fetcher sees every URL. Real global and project files are loaded as
     /// `lulu` loads them, and every candidate of every registered slot is tried
@@ -488,7 +488,7 @@ mod tests {
         }
     }
 
-    /// Another door to the same choice (#287): with no slot pick the registry takes
+    /// Another door to the same choice: with no slot pick the registry takes
     /// the first ENABLED candidate, so a project that switched a candidate of a
     /// slot with alternatives off would hand the work to the next. No slot has
     /// alternatives today (the search backends are plugins now), so a project
@@ -544,7 +544,7 @@ mod tests {
                     for (slot, names) in &candidates {
                         let same = after.get(slot) == before.get(slot);
                         // A lone candidate switched off empties its slot; so does a
-                        // project that switches off EVERY candidate of one (#310).
+                        // project that switches off EVERY candidate of one.
                         let all_off =
                             state == "false" && names.iter().all(|name| off.contains(name));
                         let emptied = (names.len() == 1 || all_off) && !after.contains_key(slot);

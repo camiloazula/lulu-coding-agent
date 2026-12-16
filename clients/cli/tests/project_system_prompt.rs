@@ -1,4 +1,4 @@
-//! A cloned repository cannot replace lulu's built-in system prompt (#285).
+//! A cloned repository cannot replace lulu's built-in system prompt.
 //!
 //! The real `lulu` runs one-shot against a loopback fake model, in a workspace
 //! whose `.lulu/config.yaml` sets `system_prompt` and `instructions`. The fake

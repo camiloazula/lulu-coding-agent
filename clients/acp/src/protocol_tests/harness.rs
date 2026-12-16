@@ -275,7 +275,7 @@ pub(super) fn write_project_plugin(workspace: &Path, name: &str) -> PathBuf {
 }
 
 /// The `OpenAI` protocol's levels, declared by the test providers: lulu offers
-/// and sends an effort only for levels it can back (#356).
+/// and sends an effort only for levels it can back.
 pub(super) fn openai_levels() -> Vec<String> {
     agent::providers::effort_level_names(agent::BackendProtocol::OpenAi)
         .into_iter()

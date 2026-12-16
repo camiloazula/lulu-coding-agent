@@ -478,7 +478,7 @@ fn format_file(
     let end = end_line.map_or(total, |n| (n.max(1) as usize).min(total));
     // An inverted request (`start_line > end_line`) or a start past EOF would
     // panic a bare slice. Clamp so `lo <= hi <= total` and use `get`, which
-    // yields an empty view instead of blowing up the read tool (M11).
+    // yields an empty view instead of blowing up the read tool.
     let lo = start.saturating_sub(1).min(total);
     let hi = end.min(total).max(lo);
     let sliced = lines.get(lo..hi).unwrap_or(&[]);
