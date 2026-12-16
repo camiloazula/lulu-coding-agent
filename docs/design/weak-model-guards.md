@@ -1014,8 +1014,11 @@ its output. The run loop does four things for that (`runtime/polling.rs`,
 - **`wait` is exempt from the repeat and redundant-result guards while a job
   runs**, like a read the retry guard asked for (`awaited`): the model is told
   to call it again when it returns `still running`, and its result may be the
-  same. With no job running it blocks on nothing, and a `wait` the model
-  repeats is a repeat like any other call (refused the second time).
+  same. So it is while a job that ended has a result not yet given
+  (`JobBoard::subject`), as when a `bash` call of the same reply ended the job
+  a `wait` before had found running. With no job running and no result to
+  give it blocks on nothing, and a `wait` the model repeats is a repeat like
+  any other call (refused the second time).
 - **A job's end is a change of the world; its start is not.** A job that
   ended since the last batch (`JobBoard::ended` rose) clears what the guards
   remember, as a command that wrote a file does, so the same `cat` after the
@@ -1029,10 +1032,13 @@ its output. The run loop does four things for that (`runtime/polling.rs`,
   has an `exit` that is not its command's. A run starts
   counting from the jobs that had ended when it began, so one that ended
   between two turns is no change inside the next.
-- **A job the model never waited on is told to it, in the run that owns
-  it.** A job that ended while the model did something else puts "Job N (`command`) exited with code C after Ns.
-  The end of its output: …" in the next request as lulu's own message
-  (`NudgeKind::JobEnded`), once. A final answer given while a job the model
+- **A job whose end no `wait` gave the model is told to it, in the run that
+  owns it.** A job that ended while the model did something else puts "Job N
+  (`command`) exited with code C after Ns. The end of its output: …" in the
+  next request as lulu's own message (`NudgeKind::JobEnded`), once, even when
+  the model waited on it before and was told it still ran; the next `wait`
+  then gives its whole result, once. A job whose result a `wait` gave is no
+  news (`JobBoard::take_news`). A final answer given while a job the model
   never waited on still runs is held once, with "Job N (`command`) is still
   running and you have not waited on it. Call `wait` for its result, or
   `stop` to end it, then answer." (`NudgeKind::JobRunning`); an answer given
@@ -1073,9 +1079,11 @@ Pinned by `runtime/polling.rs`'s unit tests (the third read of the job's log
 is held, a new job or a clear starts over, a source file and a call that is no
 read are no polls, the path is the last operand that is no flag or count), by
 `runtime/tests/bad_model/jobs/` (the poll pattern held and sent to `wait`,
-source files left alone, `wait` four times never refused, a slow command piped
-through `tail` loses nothing, an answer held once, the news of an unwaited job,
-a job's end letting a read run again, the one-shot end), by
+source files left alone, `wait` called four times on a running job and never
+refused as a repeat, a `wait` beside the call that ended its job not refused
+either and giving the result, a slow command piped through `tail` loses
+nothing, an answer held once, the news of a job whose end no `wait` gave, a
+job's end letting a read run again, the one-shot end), by
 `runtime/tests/exits.rs` (the one-shot end of every way a run ends) and by
 `session_states.rs` (a session's end kills its job's process group).
 

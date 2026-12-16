@@ -14,7 +14,7 @@ use std::sync::Arc;
 use crate::{
     AgentBundle, AgentError, RunEvent, SettledTurn, StreamFilter, TurnEnd, TurnError, TurnRequest,
 };
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 use super::events::AgentEvent;
 
@@ -29,6 +29,10 @@ pub(crate) struct AgentTurn {
     /// approval channel the permission capability's gate asks, and the
     /// turn's cleanup tracker.
     pub request: TurnRequest,
+    /// The approval channel's questions waiting their turn behind the run's
+    /// events ([`QuestionQueue`]); `None` for a channel that asks no one
+    /// through this turn.
+    pub questions: Option<WaitingQuestions>,
 }
 
 impl AgentTurn {
@@ -44,6 +48,10 @@ impl AgentTurn {
         // the forwarder.
         let (ev_tx, ev_rx) = mpsc::channel::<RunEvent<String>>(256);
         let run = self.bundle.run_turn(self.request, Some(ev_tx));
+        let events = RunEvents {
+            events: ev_rx,
+            questions: self.questions,
+        };
 
         // Keep forwarding inside this turn task instead of spawning a detached
         // child. `drive_turn` aborts this task on Cancel/NewSession; a plain
@@ -53,7 +61,7 @@ impl AgentTurn {
         // drops the model run and its forwarder atomically. On normal completion
         // the model sender closes and the forwarder still drains every event
         // before the outcome crosses back to the agent.
-        let (result, ()) = tokio::join!(run, forward_agent_events(ev_rx, event_tx));
+        let (result, ()) = tokio::join!(run, forward_agent_events(events, event_tx));
 
         match result? {
             TurnEnd::Settled(settled) => Ok(settled),
@@ -69,19 +77,94 @@ impl AgentTurn {
     }
 }
 
+/// The queue a model turn's questions wait in for their turn behind the run's
+/// events. The gate asks about a call while what the run sent before (the
+/// call's start among it) may still wait in the turn's queue for the
+/// forwarder: before it goes out, the question waits until the forwarder has
+/// sent all of that on, so the frontend and the record hear it first, and
+/// hear the answer right after the question (`approval.rs`). This is the
+/// approval channel's side; the forwarder's is [`WaitingQuestions`].
+#[derive(Clone)]
+pub(crate) struct QuestionQueue(mpsc::Sender<oneshot::Sender<()>>);
+
+/// The forwarder's side of [`QuestionQueue`]: the questions waiting their
+/// turn, each told when the run's events before it are sent on.
+pub(crate) struct WaitingQuestions(mpsc::Receiver<oneshot::Sender<()>>);
+
+impl QuestionQueue {
+    /// The approval channel's side, and the forwarder's.
+    pub(crate) fn pair() -> (Self, WaitingQuestions) {
+        let (waits, questions) = mpsc::channel(1);
+        (Self(waits), WaitingQuestions(questions))
+    }
+
+    /// Wait until the forwarder has sent on every event the run sent before
+    /// now; at once when the turn has no forwarder.
+    pub(crate) async fn wait_for_turn(&self) {
+        let (sent, all_sent) = oneshot::channel();
+        if self.0.send(sent).await.is_ok() {
+            let _ = all_sent.await;
+        }
+    }
+}
+
+/// What the turn's forwarder reads: the run's events, and the questions
+/// waiting their turn behind them.
+pub(crate) struct RunEvents {
+    events: mpsc::Receiver<RunEvent<String>>,
+    questions: Option<WaitingQuestions>,
+}
+
+impl From<mpsc::Receiver<RunEvent<String>>> for RunEvents {
+    /// A run's events, with no question waiting behind them.
+    fn from(events: mpsc::Receiver<RunEvent<String>>) -> Self {
+        Self {
+            events,
+            questions: None,
+        }
+    }
+}
+
+impl RunEvents {
+    /// The run's next event. A question that waits meanwhile is served only
+    /// when the run's queue is empty (`biased`: the events come first), so
+    /// every event the run sent before the question has been sent on. That
+    /// is exact because every producer of the queue (the run loop, its tools
+    /// and gates, the relay of hook words) runs in the turn's own task: while
+    /// the question waits, none of them has an event on its way that is not
+    /// in the queue yet. The one exception is a hook's word still in its own
+    /// channel (`AgentBundle::run_turn` relays it into the queue as the run
+    /// goes): it can follow the question.
+    async fn next(&mut self) -> Option<RunEvent<String>> {
+        loop {
+            let Some(WaitingQuestions(questions)) = self.questions.as_mut() else {
+                return self.events.recv().await;
+            };
+            tokio::select! {
+                biased;
+                event = self.events.recv() => return event,
+                question = questions.recv() => match question {
+                    Some(sent) => {
+                        let _ = sent.send(());
+                    }
+                    None => self.questions = None,
+                },
+            }
+        }
+    }
+}
+
 /// Forward the run loop's events to the agent event stream so the user
 /// watches it work in real time: live reasoning, every tool call's start/end,
 /// usage, and the streamed answer. `FinalOutput` / `Done` / `Error` are not
 /// forwarded — they are consumed by `Runner::run_request`'s return value
 /// (the assembled output, the usage, and any error).
-pub(crate) async fn forward_agent_events(
-    mut rx: mpsc::Receiver<RunEvent<String>>,
-    tx: impl EventOut,
-) {
+pub(crate) async fn forward_agent_events(events: impl Into<RunEvents>, tx: impl EventOut) {
+    let mut events = events.into();
     // Weak local models sometimes leak `<thinking>` / `</thinking>` / tool-call
     // markers as raw text; strip them from what reaches the screen.
     let mut filter = ShownText::new();
-    while let Some(event) = rx.recv().await {
+    while let Some(event) = events.next().await {
         let Some(event) = forward_text(event, &mut filter, &tx).await else {
             continue;
         };

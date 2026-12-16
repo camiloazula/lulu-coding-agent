@@ -496,8 +496,18 @@ async fn drive(
                 drained = tokio::time::timeout(PIPE_GRACE, &mut readers).await.is_ok();
                 break;
             }
+            let killed = shared.killed.load(Ordering::Relaxed);
+            if killed && running {
+                // A killed run kills again while its group lives: a process
+                // that joined the group after the kill (a child forked across
+                // it, which macOS does not stop) dies at the next look. The
+                // group is the run's while something runs in it.
+                if let Some(group) = shared.group {
+                    kill_process_group(group);
+                }
+            }
             // A kill is looked at closely; a long-lived server is not.
-            let poll = if shared.killed.load(Ordering::Relaxed) || began.elapsed() < FAST_POLL_FOR {
+            let poll = if killed || began.elapsed() < FAST_POLL_FOR {
                 GROUP_POLL
             } else {
                 SLOW_POLL
@@ -951,8 +961,11 @@ impl JobBoard {
     /// the model; the rest are `other` (a job an earlier turn's run started
     /// and nobody was told of): the run records them and tells the model
     /// nothing, for the model has not asked, and a run that began after the
-    /// job did must not take it for its own work. A job whose result the
-    /// model took with `wait` is not news.
+    /// job did must not take it for its own work. A job whose result a
+    /// `wait` gave the model is not news; one the model waited on that then
+    /// ended while it did something else is, for no `wait` gave its end.
+    /// Whether the model waited holds an answer for a running job (it chose
+    /// to leave it) and decides no news.
     #[must_use]
     pub fn take_news(&self, runs: &[String]) -> News {
         let mut state = self.lock();

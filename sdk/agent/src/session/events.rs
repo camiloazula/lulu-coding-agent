@@ -26,10 +26,9 @@ pub enum AgentEvent {
     /// call `call_id`, whose `ToolStart` carried the model's. `args` are the
     /// ones that would run and `label` names the call by them; the step shows
     /// these from now on ([`crate::turn`] replaces them). Sent after the
-    /// call's `ToolStart` and before the gate asks anyone, though an
-    /// `ApprovalRequest`, which comes straight from the gate, may overtake it:
-    /// the request carries the same label and arguments, and the turn renames
-    /// the step from whichever comes first.
+    /// call's `ToolStart` and before the gate asks anyone: an
+    /// `ApprovalRequest` comes after both, in its place among the run's
+    /// events, and carries the same label and arguments itself.
     ToolArgsRewritten {
         call_id: String,
         label: model::ToolLabel,

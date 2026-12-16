@@ -229,34 +229,22 @@ impl<D: Deps, O: TypedOutput> Runner<D, O> {
             history,
             events,
         } = request;
-        let (tx, mut rx) = mpsc::channel::<RunEvent<O>>(256);
-
-        // Poll the run loop and its event drain in one future tree. Cancellation
-        // now drops the model/tool future directly; there is no nested spawned
-        // task whose abort could outlive the agent's joined turn task.
+        // The loop sends each event straight to the caller's sink, with no
+        // queue of the run's own between them: an event the loop sent is in
+        // the caller's channel before the loop goes on, so a caller can put
+        // its own messages after the run's (the session layer's questions).
+        // The run is polled in the caller's future: cancellation drops the
+        // model and tool futures directly, with no spawned task to outlive it.
         // On the heap: the loop holds the whole open run, and a caller's
         // future that held it inline would be as large.
         let start = RunStart {
             deps,
             input,
             history: history.to_vec(),
-            events: Events::new(tx),
+            events: Events::to_caller(events),
             output: OutputSpec::of::<O>(self.core.finish_tool_name),
         };
-        let run_loop = Box::pin(drive(&self.core, start));
-        let drain_events = async {
-            while let Some(event) = rx.recv().await {
-                // The run's result says it failed.
-                if matches!(event, RunEvent::Error(_)) {
-                    continue;
-                }
-                if let Some(sink) = &events {
-                    sink.send(event).await.ok();
-                }
-            }
-        };
-
-        let (outcome, ()) = tokio::join!(run_loop, drain_events);
+        let outcome = Box::pin(drive(&self.core, start)).await;
         let RunOutcome {
             end,
             messages,

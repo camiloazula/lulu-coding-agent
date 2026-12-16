@@ -688,9 +688,9 @@ pub(super) struct CallFacts {
     pub(super) identity: Option<ToolIdentity>,
     /// Whether the call gathers ([`gathers`]).
     pub(super) gathers: bool,
-    /// Whether the call is one the run waits on (a `wait` while a job runs,
-    /// the read the retry guard asks for): no repeat and no redundant
-    /// result.
+    /// Whether the call is one the run waits on (a `wait` while a job runs
+    /// or its result waits, the read the retry guard asks for): no repeat
+    /// and no redundant result.
     pub(super) awaited: bool,
     /// The workspace's roots and the shell's folder, for a gathering `read`
     /// or `bash` call (empty for any other).
@@ -727,13 +727,16 @@ fn call_facts<D: Deps>(run: &OpenRun<'_, D>, call: &PreparedCall<'_>) -> CallFac
         .is_none_or(|tool| tool.check_args(&call.args).is_ok());
     // `wait` is the call a running job asks for again and again, and
     // each time it may return the same "still running": it is neither
-    // a repeat nor a redundant result. With no job running it blocks
-    // on nothing, and a model that keeps calling it is repeating.
+    // a repeat nor a redundant result. Nor is it once the job ended, its
+    // result not yet given, though an earlier call of the batch ended it
+    // and the guards remember the `wait` before. With no job running and
+    // no result to give it blocks on nothing, and a model that keeps
+    // calling it is repeating.
     let awaited = (decodes && run.state.edit_streaks.awaits_read(identity, &call.args))
         || (identity == Some(ToolIdentity::Wait)
             && run
                 .job_board()
-                .is_some_and(|board| board.running().is_some()));
+                .is_some_and(|board| board.subject().is_some()));
 
     let (roots, cwd) =
         if gathers && matches!(identity, Some(ToolIdentity::Read | ToolIdentity::Bash)) {

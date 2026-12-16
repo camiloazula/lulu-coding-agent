@@ -517,11 +517,9 @@ impl AcpState {
                     if wire.turn.apply_at(&event, arrived).started.is_none() {
                         continue;
                     }
-                    // A call that asked for permission was announced with its
-                    // request (see `ApprovalRequest`); its start adds nothing
-                    // but its time, which counts from when the start arrived
-                    // (held behind the request, it arrived during the wait,
-                    // which is part of the call's time).
+                    // A call announced with its request (see
+                    // `ApprovalRequest`): its start adds nothing but its
+                    // time, which counts from when the start arrived.
                     if announced {
                         continue;
                     }
@@ -601,11 +599,10 @@ impl AcpState {
                     let blocks = wire.turn.release();
                     self.send_blocks(cx, sid, &mut wire, blocks, cwd.as_deref(), &mut rx)
                         .await?;
-                    // The call's start reaches us through the run's relay,
-                    // its permission request straight from the gate, so
-                    // either can come first. The call is announced here when
-                    // it was not yet, so the editor has it before the request
-                    // and the answer settles it.
+                    // A model's call starts before it is asked about; a
+                    // request with no start (a frontend's own gated action)
+                    // is announced here, so the editor has the call before
+                    // the request and the answer settles it.
                     if wire.turn.started(call_id).is_none()
                         && wire.turn.announced(call_id).is_none()
                     {
@@ -619,8 +616,8 @@ impl AcpState {
                             .await?;
                     }
                     // The request names the call by the arguments that
-                    // would run, a rewrite still on its way included: the
-                    // step takes them from it, and so does the question.
+                    // would run, a rewrite's included: the step takes them
+                    // from it, and so does the question.
                     wire.turn.apply_at(&event, arrived);
                     let title = label.text();
                     let ask = PermissionAsk {
@@ -1324,9 +1321,8 @@ pub(super) async fn wait_for_permission_or_terminal(
                 Some(event) if is_terminal_event(&event) => {
                     return PermissionResolution::Terminal(event);
                 }
-                // The call's own start can still arrive (it travels apart
-                // from the request): kept for after the answer, never lost,
-                // with when it arrived.
+                // What the run sends while it waits (a hook's word) is kept
+                // for after the answer, never lost, with when it arrived.
                 Some(event) => held.push_back((event, Instant::now())),
                 None => return PermissionResolution::ChannelClosed,
             }

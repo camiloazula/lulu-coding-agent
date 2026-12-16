@@ -79,11 +79,11 @@ async fn the_clients_permission_answer_reaches_the_waiting_request() {
             })
             .collect();
         assert_eq!(titles, ["Run echo hi"], "{decision}");
-        // Announced with its request, run on the answer, then done: one
-        // entry, in order, though its start came after the request.
+        // Announced by its start, run on the answer (the request marked it
+        // pending between the two), then done: one entry, in order.
         assert_eq!(
             call_statuses(&client.updates, "call_1"),
-            [json!("pending"), json!("in_progress"), json!(status)],
+            [json!("in_progress"), json!("in_progress"), json!(status)],
             "{decision}"
         );
         assert_eq!(
@@ -222,6 +222,40 @@ fn card_choices() -> Vec<(String, String, serde_json::Value)> {
     ]
 }
 
+/// A gated call reaches the editor in the order the agent sends it: its start
+/// announces it (`in_progress`), the permission request marks it `pending`,
+/// and the answer settles it, `in_progress` on an allow (then its end) and
+/// `failed` on a deny.
+#[tokio::test]
+async fn a_gated_call_starts_then_is_asked_about_then_settles() {
+    for (decision, settled) in [
+        ("allow", vec![json!("in_progress"), json!("completed")]),
+        ("reject", vec![json!("failed")]),
+    ] {
+        let (_, harness) = answered(decision).await;
+        let client = harness.client.lock().unwrap();
+        assert_eq!(client.permission_requests.len(), 1, "{decision}");
+        let (before, after) = client.updates.split_at(client.asked_after[0]);
+        assert_eq!(
+            call_statuses(before, "call_1"),
+            [json!("in_progress")],
+            "{decision}: announced by its start"
+        );
+        let asked = &client.permission_requests[0].tool_call;
+        assert_eq!(asked.tool_call_id.0.as_ref(), "call_1", "{decision}");
+        assert_eq!(
+            serde_json::to_value(asked.fields.status).unwrap(),
+            json!("pending"),
+            "{decision}: the request marks it pending"
+        );
+        assert_eq!(
+            call_statuses(after, "call_1"),
+            settled,
+            "{decision}: the answer settles it"
+        );
+    }
+}
+
 /// A reject is the card's `Deny, and tell Lulu why`: the agent gets the
 /// deny, then a stop, and the prompt ends cancelled with no answer, so the
 /// user says why next. That next prompt runs a turn of its own.
@@ -278,12 +312,11 @@ async fn a_reject_denies_the_call_and_stops_the_turn() {
         ["Let me run it.", "Answered on the retry."],
         "the stopped turn sends no answer, and the next prompt gets its own"
     );
-    // The denied call is announced with its request and settled by the
-    // answer, so the editor's entry does not stay pending; its start,
-    // which came after the request, does not run it again.
+    // The denied call is announced by its start, and the answer settles
+    // it, so the editor's entry does not stay pending.
     assert_eq!(
         call_statuses(&client.updates, "call_1"),
-        [json!("pending"), json!("failed")]
+        [json!("in_progress"), json!("failed")]
     );
     let denied = client.updates.iter().any(|update| {
         matches!(update, SessionUpdate::ToolCallUpdate(update)
@@ -299,7 +332,7 @@ async fn a_reject_denies_the_call_and_stops_the_turn() {
 #[tokio::test]
 async fn a_call_no_rule_covers_offers_no_session_option() {
     let ask = Ask::new(bash_question("echo hi && echo there", Vec::new()));
-    let turn = approval_turn_with(Turn::default(), ask.behind(echo_hi().start()));
+    let turn = approval_turn_with(Turn::starts(&echo_hi()), ask);
     let ((), harness) = run(
         Script::new().on("run two commands", turn),
         "allow",
@@ -340,7 +373,7 @@ async fn a_risky_call_shows_its_findings_to_the_editor() {
         instead: None,
     };
     let ask = Ask::new(bash_question("rm -rf ~", vec![finding]));
-    let turn = approval_turn_with(Turn::default(), ask.behind(echo_hi().start()));
+    let turn = approval_turn_with(Turn::starts(&echo_hi()), ask);
     let ((), harness) = run(
         Script::new().on("run a risky command", turn),
         "allow",
@@ -376,8 +409,9 @@ async fn a_risky_call_shows_its_findings_to_the_editor() {
 }
 
 /// A call a gate rewrites before the person is asked: the model's arguments,
-/// then the question (it comes straight from the gate and overtakes the
-/// rewrite, carrying the arguments that run), then the rewrite, then the end.
+/// then the question ahead of the rewrite (the order a frontend must read as
+/// well as the agent's own, since the question carries the arguments that
+/// run), then the rewrite, then the end.
 fn rewrite_then_ask() -> Turn {
     let model_call = Call::new("read", json!({ "path": "a.txt" }), "call_rw");
     let run_call = Call::new("read", json!({ "path": "docs/b.txt" }), "call_rw");
@@ -394,7 +428,7 @@ fn rewrite_then_ask() -> Turn {
 }
 
 /// A gate that rewrites a call's arguments reaches the editor: the question
-/// about the call, which may overtake the rewrite, names what would run, and
+/// about the call, read before the rewrite, names what would run, and
 /// the rewrite is a `tool_call_update` with the new title and the raw input
 /// that run, before the call ends.
 #[tokio::test]

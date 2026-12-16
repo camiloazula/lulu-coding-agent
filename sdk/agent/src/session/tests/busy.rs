@@ -94,7 +94,7 @@ async fn approval_ids_do_not_repeat_and_stale_responses_do_not_route() {
     let agent = test_agent();
     let (event_tx, mut event_rx) = mpsc::channel::<AgentEvent>(16);
 
-    let first_provider = approval_channel(&agent, &event_tx);
+    let (first_provider, _) = approval_channel(&agent, &event_tx);
     let first_task = tokio::spawn(async move {
         let args = serde_json::json!({"path": "old.txt"});
         first_provider
@@ -121,7 +121,7 @@ async fn approval_ids_do_not_repeat_and_stale_responses_do_not_route() {
         "dropped approval oneshot must deny, not allow"
     );
 
-    let second_provider = approval_channel(&agent, &event_tx);
+    let (second_provider, _) = approval_channel(&agent, &event_tx);
     let second_task = tokio::spawn(async move {
         let args = serde_json::json!({"path": "new.txt"});
         second_provider

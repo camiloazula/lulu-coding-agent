@@ -104,6 +104,55 @@ async fn a_shell_that_leaves_a_process_with_closed_pipes_is_left_not_done() {
     assert!(matches!(over, Phase::Done { killed: true, .. }), "{over:?}");
 }
 
+/// A killed run kills again while its group lives: a process that joined the
+/// group after the kill, as a child forked across it can on macOS, dies at the
+/// next look, and the run ends. Unix only: a process joins a group by
+/// `setpgid`, and its signal is read from its status.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_killed_run_kills_again_what_joined_its_group_after_the_kill() {
+    let board = JobBoard::default();
+    let run = start("sleep 300");
+    let group = run.0.shared.group.expect("a group of its own");
+    board
+        .register(&run, "sleep 300", JobOrigin::Explicit, "run-1")
+        .expect("a job");
+    board.kill_now();
+    // No await since the kill: the killed shell is not reaped, so its group
+    // is still there to join.
+    let mut late = tokio::process::Command::new("sleep")
+        .arg("300")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .process_group(group)
+        .kill_on_drop(true)
+        .spawn()
+        .expect("a process joins the killed run's group");
+    let reaped = tokio::spawn(async move { late.wait().await });
+
+    let over = run.finished(Duration::from_secs(30)).await;
+    if !matches!(over, Phase::Done { .. }) {
+        // The run is not over, so the group is still its own to kill; a run
+        // that is over is not killed, for its group id may be another
+        // process's by now.
+        kill_process_group(group);
+    }
+    assert!(matches!(over, Phase::Done { killed: true, .. }), "{over:?}");
+    // Nothing but the run killed the member: the first kill came before it
+    // joined, and the test has killed nothing.
+    let status = tokio::time::timeout(Duration::from_secs(30), reaped)
+        .await
+        .expect("the late member is over")
+        .expect("the reaper")
+        .expect("its status");
+    assert_eq!(
+        std::os::unix::process::ExitStatusExt::signal(&status),
+        Some(9),
+        "the run's kill again ended the late member: {status:?}"
+    );
+}
+
 #[tokio::test]
 async fn a_background_process_holding_the_pipes_is_left_with_them_open() {
     let run = start("sleep 30 & echo started");

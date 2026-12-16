@@ -95,6 +95,28 @@ impl Model for ScriptedModel {
     }
 }
 
+/// `run`, with the events it sends to `rx` read while it goes, as a caller
+/// must (the loop waits for room in the caller's channel, so a test that read
+/// only after the run returned would hold a run that sends more than the
+/// channel holds): what the run gave, and every event it sent, in order.
+async fn reading_events<T, E>(
+    run: impl std::future::Future<Output = T>,
+    rx: &mut tokio::sync::mpsc::Receiver<E>,
+) -> (T, Vec<E>) {
+    tokio::pin!(run);
+    let mut events = Vec::new();
+    let result = loop {
+        tokio::select! {
+            result = &mut run => break result,
+            Some(event) = rx.recv() => events.push(event),
+        }
+    };
+    while let Ok(event) = rx.try_recv() {
+        events.push(event);
+    }
+    (result, events)
+}
+
 fn call(id: &str, name: &str, args: &Value) -> Vec<StreamEvent> {
     vec![
         StreamEvent::ToolCallStart {

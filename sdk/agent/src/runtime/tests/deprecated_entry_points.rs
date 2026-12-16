@@ -39,8 +39,9 @@ fn deferred() -> (Vec<Message>, Vec<CallDecision>) {
 }
 
 /// What the run sent to `events`: whether its `Done` arrived.
-fn saw_done(events: &mut mpsc::Receiver<RunEvent<String>>) -> bool {
-    std::iter::from_fn(|| events.try_recv().ok())
+fn saw_done(events: &[RunEvent<String>]) -> bool {
+    events
+        .iter()
         .any(|event| matches!(event, RunEvent::Done { .. }))
 }
 
@@ -62,15 +63,22 @@ async fn run_answers_the_prompt_over_the_history() {
 #[tokio::test]
 #[expect(deprecated, reason = "pins the deprecated entry point")]
 async fn run_with_events_forwards_the_events() {
-    let (events_tx, mut events) = mpsc::channel(64);
+    let (events_tx, mut rx) = mpsc::channel(64);
 
-    let result = runner(vec![text_turn("done")])
-        .run_with_events(CapabilityContext::detached(), "go", &[], Some(events_tx))
-        .await
-        .expect("the run ends");
+    let (result, events) = reading_events(
+        runner(vec![text_turn("done")]).run_with_events(
+            CapabilityContext::detached(),
+            "go",
+            &[],
+            Some(events_tx),
+        ),
+        &mut rx,
+    )
+    .await;
+    let result = result.expect("the run ends");
 
     assert_eq!(result.end, RunEnd::Output("done".into()));
-    assert!(saw_done(&mut events));
+    assert!(saw_done(&events));
 }
 
 #[tokio::test]
@@ -80,18 +88,20 @@ async fn run_with_events_images_sends_the_images_with_the_prompt() {
         media_type: "image/png".into(),
         data: Arc::from("iVBORw0KGgo="),
     };
-    let (events_tx, mut events) = mpsc::channel(64);
+    let (events_tx, mut rx) = mpsc::channel(64);
 
-    let result = runner(vec![text_turn("done")])
-        .run_with_events_images(
+    let (result, events) = reading_events(
+        runner(vec![text_turn("done")]).run_with_events_images(
             CapabilityContext::detached(),
             "what is this?",
             vec![image],
             &[],
             Some(events_tx),
-        )
-        .await
-        .expect("the run ends");
+        ),
+        &mut rx,
+    )
+    .await;
+    let result = result.expect("the run ends");
 
     assert_eq!(result.end, RunEnd::Output("done".into()));
     let sent = result.new_messages[0]
@@ -99,7 +109,7 @@ async fn run_with_events_images_sends_the_images_with_the_prompt() {
         .iter()
         .any(|part| matches!(part, Part::Image { media_type, .. } if media_type == "image/png"));
     assert!(sent, "the prompt carries the image");
-    assert!(saw_done(&mut events));
+    assert!(saw_done(&events));
 }
 
 #[tokio::test]
@@ -120,18 +130,20 @@ async fn resume_runs_the_deferred_call_and_goes_on() {
 #[expect(deprecated, reason = "pins the deprecated entry point")]
 async fn resume_with_events_forwards_the_events() {
     let (history, decisions) = deferred();
-    let (events_tx, mut events) = mpsc::channel(64);
+    let (events_tx, mut rx) = mpsc::channel(64);
 
-    let result = runner(vec![text_turn("done")])
-        .resume_with_events(
+    let (result, events) = reading_events(
+        runner(vec![text_turn("done")]).resume_with_events(
             CapabilityContext::detached(),
             decisions,
             &history,
             Some(events_tx),
-        )
-        .await
-        .expect("the resume ends");
+        ),
+        &mut rx,
+    )
+    .await;
+    let result = result.expect("the resume ends");
 
     assert_eq!(result.end, RunEnd::Output("done".into()));
-    assert!(saw_done(&mut events));
+    assert!(saw_done(&events));
 }

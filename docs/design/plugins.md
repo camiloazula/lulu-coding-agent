@@ -870,11 +870,11 @@ What the user approves is what runs. The second pass decides afresh: an
 `allow` given to the old arguments does not carry over. The permission
 question comes after the pure phase, so it shows the rewritten arguments, and
 the frontend's step is renamed to them (`AgentEvent::ToolArgsRewritten`). The
-question travels apart from the run's events and can arrive before the rename,
-so it says the call itself: `AgentEvent::ApprovalRequest` carries the
-arguments that would run and their label, the card is titled by them, and
-`agent::turn` renames the step from whichever comes first. A card never shows
-a stale title, and the run never waits on a frontend. An editor over ACP gets
+question comes after the rename, in its place among the run's events, and says
+the call itself: `AgentEvent::ApprovalRequest` carries the arguments that would
+run and their label, the card is titled by them, and `agent::turn` renames the
+step from whichever a frontend reads first. A card never shows a stale title,
+and the run never waits on a frontend. An editor over ACP gets
 a `tool_call_update` with the new title and the raw input. A
 call the caller already decided in a resumed run, approved as it was or with
 edited arguments, is denied when a gate rewrites it: the decision does not

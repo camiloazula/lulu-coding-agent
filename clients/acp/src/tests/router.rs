@@ -136,9 +136,8 @@ async fn agent_cancel_interrupts_and_drops_an_outstanding_permission_request() {
     );
 }
 
-/// An event that arrives while the permission request is open (the call's
-/// own start, which travels apart from the request) is kept for after the
-/// answer, in order, never dropped.
+/// An event that arrives while the permission request is open (a hook's
+/// word) is kept for after the answer, in order, never dropped.
 #[tokio::test]
 async fn events_during_a_permission_request_are_held_for_after_it() {
     let (event_tx, mut event_rx) = mpsc::channel(4);

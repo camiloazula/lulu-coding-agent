@@ -249,7 +249,7 @@ async fn the_job_notes_are_labelled() {
         .expect("a workspace root")
         .without_sandbox()
         .with_foreground_secs(3);
-    let job = "while [ ! -f go ]; do sleep 0.1; done; echo built-ok";
+    let job = "echo $$ > job.pid; while [ ! -f go ]; do sleep 0.1; done; echo built-ok";
     let model = ScriptedModel::new(vec![
         call_turn(
             "b1",
@@ -258,11 +258,15 @@ async fn the_job_notes_are_labelled() {
         ),
         // Held once for the job, which the model never waited on.
         text_turn("The build runs."),
-        // The job ends during this call; its end reaches the next request.
+        // The job ends during this call, which returns once its shell is
+        // gone; its end reaches the next request.
         call_turn(
             "g1",
             "bash",
-            &serde_json::json!({ "command": "touch go; sleep 1" }).to_string(),
+            &serde_json::json!({
+                "command": r#"touch go; while kill -0 "$(cat job.pid)" 2>/dev/null; do sleep 0.05; done"#
+            })
+            .to_string(),
         ),
         text_turn("The build finished."),
     ]);

@@ -105,8 +105,8 @@ pub(crate) async fn handle_agent_event(app: &mut App, ev: AgentEvent) {
             tool_name,
             args,
             // The card names the call as its step row does, by the
-            // arguments that would run: the request says it itself, so a
-            // rewrite still on its way cannot leave the title stale.
+            // arguments that would run: the request says it itself, so the
+            // title never waits on the rewrite.
             label,
             session_rule,
             findings,

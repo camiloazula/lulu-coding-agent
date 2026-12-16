@@ -121,10 +121,9 @@ fn a_rewrite_of_a_call_that_is_not_live_changes_nothing() {
     assert!(step_of(&app, "never").is_empty());
 }
 
-/// The question about a rewritten call can arrive before the rewrite (it
-/// comes straight from the gate): it carries the arguments that would run and
-/// their label, so the step is renamed from it, and the rewrite that follows
-/// leaves it as it is.
+/// The question about a rewritten call, read before the rewrite, carries the
+/// arguments that would run and their label, so the step is renamed from it,
+/// and the rewrite that follows leaves it as it is.
 #[test]
 fn a_question_that_overtakes_the_rewrite_renames_the_step() {
     let mut app = turn();

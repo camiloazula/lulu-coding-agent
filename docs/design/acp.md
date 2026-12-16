@@ -98,10 +98,10 @@ ACP keeps each call's tool, words and start instant.
 `tool_call_update` of the same call id with the new title (the step's words by
 the arguments that run) and the arguments as raw input, no status: the call is
 still in progress. ACP's turn also renames the step it settles as. The
-question about the call comes straight from the gate and can overtake the
-update, so `ApprovalRequest` carries the label and the arguments that would
-run itself: the `session/request_permission` is titled by them, and its title
-is never stale.
+question about the call comes after the update, and `ApprovalRequest` carries
+the label and the arguments that would run itself: the
+`session/request_permission` is titled by them, and its title is never
+stale.
 
 `HookRunning`, a plugin's hook that has run past 300 ms, is not sent: it is
 the terminal's and the window's live-line word, and an editor has none.
@@ -140,10 +140,13 @@ reply it rejects), so a `pending` call sent for it could stand in the editor
 for good. The call is announced by its `ToolStart`, once it is whole and
 dispatched; the editor shows its own working state meanwhile.
 
-A call's `ToolStart` travels apart from its `ApprovalRequest` (through the
-run's relay) and usually lands after it: a gated call is announced with its
-request (`pending`), and the answer settles it (`in_progress`, or `failed`
-on a deny). A turn that stops (a cancel, a deny's stop, a failed run) with
+A call's `ToolStart` comes before its `ApprovalRequest`: the session layer
+sends the question in its place among the run's events, after everything the
+run sent before it. A gated call is announced by its start (`in_progress`),
+the request marks it `pending`, and the answer settles it (`in_progress`, or
+`failed` on a deny). A request with no start of its own (a gated action of
+the frontend's, not the model's) announces its call (`pending`). A turn that
+stops (a cancel, a deny's stop, a failed run) with
 a call still running settles it `failed`, `└ Stopped before it finished`
 (`present::STEP_STOPPED`); a turn that finishes (`Done`) or ends incomplete
 (`TurnIncomplete`) with a call that never reported a result settles it
@@ -151,10 +154,10 @@ a call still running settles it `failed`, `└ Stopped before it finished`
 footer or the problem. No call stays in progress after the turn.
 
 A call's time counts from when its `ToolStart` reaches ACP, as the TUI's does.
-The run sends the start before the gate asks, so it often arrives during the
-wait for the answer (held until the answer, with the instant it arrived): the
-wait is then part of the call's time. A call announced by its request counts
-from that arrival, not from the request.
+The run sends the start before the gate asks, so the wait for the answer is
+part of the call's time. What arrives during that wait (a hook's word) is held
+until the answer, with the instant it arrived. A call announced by its request
+counts from its start's arrival, if one follows, not from the request.
 
 `ToolEnd` is a `tool_call_update` (`step::settled`): `completed` or
 `failed`, the parsed result as raw output, and a title that is the step's

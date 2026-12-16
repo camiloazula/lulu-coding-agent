@@ -6,6 +6,7 @@ use model::Usage;
 use std::time::Duration;
 
 mod forwarder;
+mod questions;
 
 /// A bundle around `runner` with no memory capability: turns run over an empty
 /// conversation and nothing is saved.
@@ -150,6 +151,7 @@ async fn a_deferred_run_is_an_error_for_the_inline_frontend() {
                 .expect("test agent has a model"),
         ),
         request: request(""),
+        questions: None,
     };
     let (event_tx, _event_rx) = mpsc::channel(64);
 
@@ -173,6 +175,7 @@ async fn aborting_turn_cannot_forward_deltas_after_reset_boundary() {
                 .expect("test agent has a model"),
         ),
         request: request("test-session"),
+        questions: None,
     };
 
     // Capacity one deterministically parks the event forwarder on its first
@@ -322,6 +325,7 @@ async fn a_stalled_turn_settles_incomplete_with_the_notice_after_its_text() {
                 .expect("test agent has a model"),
         ),
         request: request(""),
+        questions: None,
     };
     let (event_tx, mut event_rx) = mpsc::channel(64);
 

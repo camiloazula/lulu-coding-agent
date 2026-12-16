@@ -91,7 +91,10 @@ async fn ending_a_sessions_jobs_kills_its_whole_process_group() {
 
 /// The rows `ps` gives for the processes of `group`, under its heading:
 /// a live `sleep` (the kill missed it) reads apart from a zombie (`Z`,
-/// killed and not reaped).
+/// killed and not reaped). Kept while the cause of this test's timeout on
+/// macOS CI is only suspected (a child forked across the kill, which a
+/// killed run now kills again; or a zombie member counted as running): a
+/// red run says which.
 fn members_of(group: Option<i32>) -> String {
     let Some(group) = group else {
         return "(no group)".to_owned();

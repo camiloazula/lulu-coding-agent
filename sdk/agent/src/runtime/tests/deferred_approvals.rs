@@ -280,13 +280,15 @@ async fn a_batch_stops_at_its_first_deferred_call_and_resumes_the_rest() {
         ("c5", "peek", "{not json"),
     ])]);
     let (events_tx, mut events_rx) = mpsc::channel(64);
-    let first = agent_with(model, &saved, &peeked)
-        .run_request(
+    let (first, events) = reading_events(
+        agent_with(model, &saved, &peeked).run_request(
             session_ctx("s-1"),
             RunRequest::prompt("go").events(events_tx),
-        )
-        .await
-        .expect("a deferred run is not an error");
+        ),
+        &mut events_rx,
+    )
+    .await;
+    let first = first.expect("a deferred run is not an error");
 
     // c1 ran; c2 deferred and nothing after it ran. c3 and c4 are listed
     // with c2: every unanswered call is, whatever a gate would say of it.
@@ -305,10 +307,6 @@ async fn a_batch_stops_at_its_first_deferred_call_and_resumes_the_rest() {
 
     // The event stream ends with the deferral; c2 got a `ToolStart` (it is
     // emitted before the gate) but no `ToolEnd`.
-    let mut events = Vec::new();
-    while let Ok(event) = events_rx.try_recv() {
-        events.push(event);
-    }
     let ended: Vec<String> = events
         .iter()
         .filter_map(|event| match event {

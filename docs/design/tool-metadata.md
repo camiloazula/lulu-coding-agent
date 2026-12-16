@@ -964,7 +964,9 @@ all.
 - Teardown always kills: a session boundary (`NewSession`, `ResetSession`,
   loading another session), the agent's shutdown and `Drop` of the last handle
   to the run send `SIGKILL` to the job's process group at once (`stop` then
-  waits up to 2 s for the group to be gone), so no server started under the
+  waits up to 2 s for the group to be gone), and send it again at each look
+  while something runs in the group (a child forked across the kill, which
+  macOS does not stop), so no server started under the
   line outlives lulu. Nothing is signalled for a run that is over, whose group
   id may be another process's by now. A process that left the group with
   `setsid` or `setpgid` (GNU `timeout` does, to signal its child) is not in it,
