@@ -240,7 +240,6 @@ type Read = std::io::Result<(String, Option<secure_storage::FileStamp>)>;
 
 /// The save, with the way it reads the file a parameter (a test gives it a file
 /// that changes under the read).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn save_reading(
     path: &Path,
     cfg: &Config,
@@ -270,16 +269,16 @@ pub(super) fn save_reading(
         }
         Ok((text, stamp)) => match parse_text(path, &text) {
             Ok(disk) => (disk, stamp, true),
-            Err(e) => {
+            Err(error) => {
                 tracing::error!(
                     path = %path.display(),
-                    error = %e,
+                    error = %error,
                     "refusing to overwrite unparseable config; fix or remove it first"
                 );
-                return Err(e);
+                return Err(error);
             }
         },
-        Err(e) if path.exists() => return Err(ConfigError::io(path, e)),
+        Err(error) if path.exists() => return Err(ConfigError::io(path, error)),
         Err(_) => (Config::default(), None, false),
     };
 
@@ -334,7 +333,7 @@ pub(super) fn save_reading(
     // A config cannot hold a key, so serializing `out` writes none: no code
     // path writes a key to a file. (A line the schema does not know, such as an
     // old `api_key:`, is not carried over either; see `ignored_api_keys`.)
-    let yaml = serde_yaml::to_string(&out).map_err(|e| ConfigError::yaml(path, e))?;
+    let yaml = serde_yaml::to_string(&out).map_err(|error| ConfigError::yaml(path, error))?;
     // The stamp of what was written comes from the file before it is renamed
     // into place, not from a look at `path` after it: a save by a process that
     // does not take the lock, an instant later, would be taken for this one.
@@ -441,7 +440,6 @@ fn keep_other_writers_changes(
 
 /// [`keep_other_writers_changes`] with the deletions by other processes applied
 /// or not (`apply_deletions`).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn merge_over(
     out_cfg: &mut Config,
     disk_cfg: &Config,
@@ -470,7 +468,7 @@ fn merge_over(
             if disk_cfg
                 .model
                 .as_ref()
-                .is_some_and(|m| exists_after(&m.provider))
+                .is_some_and(|disk_model| exists_after(&disk_model.provider))
             {
                 out_cfg.model.clone_from(&disk_cfg.model);
             } else {

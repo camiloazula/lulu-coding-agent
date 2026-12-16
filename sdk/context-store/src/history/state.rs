@@ -573,7 +573,6 @@ impl LookupQuery {
 /// Look up a query in the journal: the single most recent failed or passing
 /// command, or every event that matches a `file`/`search` term, newest first.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn lookup_result(events: &[HistoryEvent], query: &LookupQuery) -> Lookup {
     let whole = |text: String| Lookup {
         text,
@@ -584,10 +583,10 @@ pub fn lookup_result(events: &[HistoryEvent], query: &LookupQuery) -> Lookup {
             events
                 .iter()
                 .rev()
-                .find(|e| {
-                    ends_a_command(e)
-                        && (e.status.as_deref() == Some("error")
-                            || e.exit_code.is_some_and(|code| code != 0))
+                .find(|event| {
+                    ends_a_command(event)
+                        && (event.status.as_deref() == Some("error")
+                            || event.exit_code.is_some_and(|code| code != 0))
                 })
                 .and_then(render_event)
                 .unwrap_or_else(|| "No failed command recorded.".to_string()),
@@ -596,10 +595,10 @@ pub fn lookup_result(events: &[HistoryEvent], query: &LookupQuery) -> Lookup {
             events
                 .iter()
                 .rev()
-                .find(|e| {
-                    ends_a_command(e)
-                        && e.status.as_deref() != Some("error")
-                        && e.exit_code.is_none_or(|code| code == 0)
+                .find(|event| {
+                    ends_a_command(event)
+                        && event.status.as_deref() != Some("error")
+                        && event.exit_code.is_none_or(|code| code == 0)
                 })
                 .and_then(render_event)
                 .unwrap_or_else(|| "No successful command recorded.".to_string()),
@@ -640,10 +639,12 @@ fn lookup_contains(events: &[HistoryEvent], needle: &str, path_only: bool) -> Lo
     Lookup { text, capped }
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render_event(event: &HistoryEvent) -> Option<String> {
     match event.kind {
-        HistoryKind::UserRequest => event.summary.as_ref().map(|s| format!("user: {s}")),
+        HistoryKind::UserRequest => event
+            .summary
+            .as_ref()
+            .map(|summary| format!("user: {summary}")),
         HistoryKind::ToolCompleted => Some(format!(
             "{} {} -> {}{}",
             event.tool.as_deref().unwrap_or("tool"),
@@ -657,7 +658,7 @@ pub(super) fn render_event(event: &HistoryEvent) -> Option<String> {
             event
                 .summary
                 .as_ref()
-                .map(|s| format!(" ({s})"))
+                .map(|summary| format!(" ({summary})"))
                 .unwrap_or_default()
         )),
         HistoryKind::TurnCompleted => Some("turn completed".to_string()),
@@ -666,7 +667,7 @@ pub(super) fn render_event(event: &HistoryEvent) -> Option<String> {
             event
                 .summary
                 .as_ref()
-                .map(|s| format!(" ({s})"))
+                .map(|summary| format!(" ({summary})"))
                 .unwrap_or_default()
         )),
         HistoryKind::TurnCancelled => Some("turn cancelled".to_string()),
@@ -675,7 +676,7 @@ pub(super) fn render_event(event: &HistoryEvent) -> Option<String> {
             event
                 .summary
                 .as_ref()
-                .map(|s| format!(" ({s})"))
+                .map(|summary| format!(" ({summary})"))
                 .unwrap_or_default()
         )),
         HistoryKind::FinishRejected => Some(format!(
@@ -683,7 +684,7 @@ pub(super) fn render_event(event: &HistoryEvent) -> Option<String> {
             event
                 .summary
                 .as_ref()
-                .map(|s| format!(" ({s})"))
+                .map(|summary| format!(" ({summary})"))
                 .unwrap_or_default()
         )),
         HistoryKind::TurnIncomplete => Some(format!(
@@ -691,7 +692,7 @@ pub(super) fn render_event(event: &HistoryEvent) -> Option<String> {
             event
                 .summary
                 .as_ref()
-                .map(|s| format!(" ({s})"))
+                .map(|summary| format!(" ({summary})"))
                 .unwrap_or_default()
         )),
         HistoryKind::StallNudged => Some(format!(
@@ -699,7 +700,7 @@ pub(super) fn render_event(event: &HistoryEvent) -> Option<String> {
             event
                 .summary
                 .as_ref()
-                .map(|s| format!(" ({s})"))
+                .map(|summary| format!(" ({summary})"))
                 .unwrap_or_default()
         )),
         HistoryKind::TurnResumed => Some(format!(
@@ -707,7 +708,7 @@ pub(super) fn render_event(event: &HistoryEvent) -> Option<String> {
             event
                 .summary
                 .as_ref()
-                .map(|s| format!(" ({s})"))
+                .map(|summary| format!(" ({summary})"))
                 .unwrap_or_default()
         )),
         HistoryKind::TurnRecovered => Some(format!(
@@ -715,7 +716,7 @@ pub(super) fn render_event(event: &HistoryEvent) -> Option<String> {
             event
                 .summary
                 .as_ref()
-                .map(|s| format!(" ({s})"))
+                .map(|summary| format!(" ({summary})"))
                 .unwrap_or_default()
         )),
     }
@@ -739,9 +740,11 @@ fn shown_path(path: &str) -> String {
 /// A list of paths, the newest [`MAX_RENDERED_ITEMS`], each whole
 /// ([`shown_path`]), under a heading that says how many there are when there
 /// are more than shown.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn push_paths(lines: &mut Vec<String>, label: &str, paths: &[String], total: usize) {
-    let shown: Vec<String> = tail(paths.to_vec()).iter().map(|p| shown_path(p)).collect();
+    let shown: Vec<String> = tail(paths.to_vec())
+        .iter()
+        .map(|path| shown_path(path))
+        .collect();
     let heading = capped_heading(label, shown.len(), total.max(paths.len()));
     push_line(lines, &heading, &shown);
 }
@@ -751,7 +754,6 @@ fn push_paths(lines: &mut Vec<String>, label: &str, paths: &[String], total: usi
 /// repeat moves to the newest place), each as [`shown_command_in`]. Two
 /// commands that show the same text are both listed. `total` is how many
 /// there were before the list was cut to the newest, or less.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn push_commands(
     lines: &mut Vec<String>,
     label: &str,
@@ -760,7 +762,7 @@ fn push_commands(
     roots: &[PathBuf],
 ) {
     let mut recent = Vec::new();
-    for command in commands.iter().filter(|c| !c.trim().is_empty()) {
+    for command in commands.iter().filter(|text| !text.trim().is_empty()) {
         push_latest_unique(&mut recent, command.clone());
     }
     let total = total.max(recent.len());
@@ -838,10 +840,9 @@ pub fn shown_command(command: &str) -> String {
 /// (or `pushd`, `popd`) anywhere in the command counts, not only a leading
 /// one. Read from the words, so a command that merely names `cd` counts too:
 /// the error is toward keeping more.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn changes_directory(command: &str) -> bool {
     command
-        .split(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | '/' | '~')))
+        .split(|ch: char| !(ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.' | '/' | '~')))
         .any(|word| matches!(word, "cd" | "pushd" | "popd"))
 }
 

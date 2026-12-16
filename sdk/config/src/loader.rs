@@ -195,18 +195,17 @@ fn find_project_config_excluding(start: &Path, global: &[PathBuf]) -> Option<Pat
     None
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn parse_file(path: &Path) -> Result<Config, ConfigError> {
-    let text = std::fs::read_to_string(path).map_err(|e| ConfigError::io(path, e))?;
+    let text = std::fs::read_to_string(path).map_err(|error| ConfigError::io(path, error))?;
     parse_text(path, &text)
 }
 
 /// The config in `text`, read from the file at `path` (named in an error). The
 /// document remembers which providers the file had
 /// ([`Config::providers_in_file`]).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn parse_text(path: &Path, text: &str) -> Result<Config, ConfigError> {
-    let mut cfg: Config = serde_yaml::from_str(text).map_err(|e| ConfigError::yaml(path, e))?;
+    let mut cfg: Config =
+        serde_yaml::from_str(text).map_err(|error| ConfigError::yaml(path, error))?;
     migrate_capability_keys(&mut cfg);
     cfg.providers_in_file = Some(cfg.providers.keys().cloned().collect());
     Ok(cfg)
@@ -266,13 +265,12 @@ pub fn save_user_config(cfg: &Config) -> Result<(), ConfigError> {
 /// capability picks never leak into the global file (the merged runtime view
 /// from [`load_config`] must NOT be persisted to the global doc).
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn load_global_config() -> Config {
     match try_load_global_config() {
         Ok(cfg) => cfg,
-        Err(e) => {
+        Err(error) => {
             tracing::error!(
-                error = %e,
+                error = %error,
                 "failed to parse global config; ignoring it for this run"
             );
             Config::default()
@@ -321,13 +319,12 @@ fn overlay_project(cfg: &Config, path: &Path) -> Result<Config, ConfigError> {
 /// 2. Nearest .lulu/config.yaml walking up from cwd (project)
 /// 3. The selected profile's project-instruction files are handled by
 ///    `capability-workspace-context`; no project-level `SYSTEM_*` files are loaded.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn load_config() -> Config {
     match read_layered_config(true) {
         Ok(loaded) => loaded.merged,
-        Err(e) => {
+        Err(error) => {
             tracing::error!(
-                error = %e,
+                error = %error,
                 "failed to parse config; ignoring invalid file(s) for this run"
             );
             load_config_lossy()
@@ -369,7 +366,6 @@ fn load_config_lossy() -> Config {
     read_layered_config(false).map_or_else(|_| Config::default(), |loaded| loaded.merged)
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn read_layered_config(strict: bool) -> Result<LoadedConfig, ConfigError> {
     // Start from the global doc (a typo there is logged, not silently dropped —
     // see `load_global_config`), then overlay the project config.
@@ -384,11 +380,11 @@ fn read_layered_config(strict: bool) -> Result<LoadedConfig, ConfigError> {
     if let Some(path) = find_project_config(&cwd) {
         match overlay_project(&cfg, &path) {
             Ok(merged) => cfg = merged,
-            Err(e) if strict => return Err(e),
-            Err(e) => {
+            Err(error) if strict => return Err(error),
+            Err(error) => {
                 tracing::error!(
                     path = %path.display(),
-                    error = %e,
+                    error = %error,
                     "failed to parse project config; ignoring it for this run"
                 );
             }
@@ -441,14 +437,13 @@ pub(crate) fn remove_config_for_tests(path: impl AsRef<Path>) {
 
 /// A unique temp path, for tests in other modules.
 #[cfg(test)]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn unique_path_for_tests() -> PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
+        .map_or(0, |elapsed| elapsed.as_nanos());
     std::env::temp_dir().join(format!("lulu-keys-{}-{nanos}-{n}.yaml", std::process::id()))
 }
 

@@ -147,8 +147,9 @@ pub(super) struct Index {
 }
 
 impl std::fmt::Debug for Index {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Index")
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Index")
             .field("on", &self.shared.is_some())
             .finish()
     }

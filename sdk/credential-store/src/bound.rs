@@ -63,8 +63,8 @@ pub enum BindError {
 }
 
 impl fmt::Display for BindError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
             Self::Unrecognised => "the saved key is not in the format lulu writes",
             Self::NewerVersion => "the saved key was written by a newer lulu",
             Self::BadAddress => "the address of the key cannot be recorded",
@@ -138,7 +138,6 @@ impl BoundKey {
 
     /// Read what [`BoundKey::encode`] wrote. Anything else is an error, and the
     /// caller does not use it.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn decode(stored: &SecretString) -> Result<Self, BindError> {
         let text = stored.expose_secret();
         let (header, rest) = text.split_once('\n').ok_or(BindError::Unrecognised)?;
@@ -150,7 +149,7 @@ impl BoundKey {
                 .filter(|version| {
                     !version.is_empty()
                         && version.len() < 10
-                        && version.bytes().all(|b| b.is_ascii_digit())
+                        && version.bytes().all(|byte| byte.is_ascii_digit())
                 })
                 .and_then(|version| version.parse::<u32>().ok())
                 .is_some_and(|version| version > 1);
@@ -182,8 +181,9 @@ impl BoundKey {
 
 /// The address only: never the key.
 impl fmt::Debug for BoundKey {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("BoundKey")
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("BoundKey")
             .field("address", &self.address)
             .finish_non_exhaustive()
     }

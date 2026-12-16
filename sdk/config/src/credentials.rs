@@ -303,11 +303,15 @@ pub fn hydrate_pair_for(
     outcome
 }
 
-/// Whether `provider` has the same address in `a` and `b`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn same_route(a: &Config, b: &Config, provider: &ProviderName) -> bool {
-    match (key_address(a, provider), key_address(b, provider)) {
-        (Some(a), Some(b)) => same_key_address(&a, &b),
+/// Whether `provider` has the same address in `global_cfg` and `merged_cfg`.
+fn same_route(global_cfg: &Config, merged_cfg: &Config, provider: &ProviderName) -> bool {
+    match (
+        key_address(global_cfg, provider),
+        key_address(merged_cfg, provider),
+    ) {
+        (Some(global_address), Some(merged_address)) => {
+            same_key_address(&global_address, &merged_address)
+        }
         _ => false,
     }
 }
@@ -345,10 +349,10 @@ pub enum KeyChangeError {
 }
 
 impl std::fmt::Display for KeyChangeError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::NotRecordable(why) => f.write_str(why),
-            Self::Keyring(error) => error.fmt(f),
+            Self::NotRecordable(why) => formatter.write_str(why),
+            Self::Keyring(error) => error.fmt(formatter),
         }
     }
 }

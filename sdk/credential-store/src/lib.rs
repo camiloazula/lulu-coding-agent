@@ -177,7 +177,6 @@ pub fn mcp_server_account(full_name: &str, env: &str) -> String {
 /// or a variable that is not a name of ASCII letters, digits and `_` that does
 /// not start with a digit.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn parse_mcp_server_account(account: &str) -> Option<(&str, &str)> {
     let rest = account.strip_prefix(MCP_ACCOUNT_PREFIX)?;
     let (server, env) = rest.rsplit_once(':')?;
@@ -185,7 +184,7 @@ pub fn parse_mcp_server_account(account: &str) -> Option<(&str, &str)> {
     let named = chars
         .next()
         .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
-        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_');
+        && chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_');
     (!server.is_empty() && named).then_some((server, env))
 }
 
@@ -209,12 +208,12 @@ pub enum CredentialError {
 }
 
 impl fmt::Display for CredentialError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Unavailable(why) => write!(f, "no OS keyring is available: {why}"),
-            Self::Off(why) => f.write_str(why),
-            Self::Denied(why) => write!(f, "the OS keyring denied access: {why}"),
-            Self::Backend(why) => write!(f, "the OS keyring failed: {why}"),
+            Self::Unavailable(why) => write!(formatter, "no OS keyring is available: {why}"),
+            Self::Off(why) => formatter.write_str(why),
+            Self::Denied(why) => write!(formatter, "the OS keyring denied access: {why}"),
+            Self::Backend(why) => write!(formatter, "the OS keyring failed: {why}"),
         }
     }
 }
@@ -328,13 +327,14 @@ impl Default for MemoryStore {
 
 /// Counts, never contents.
 impl fmt::Debug for MemoryStore {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let entries = self
             .entries
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .len();
-        f.debug_struct("MemoryStore")
+        formatter
+            .debug_struct("MemoryStore")
             .field("entries", &entries)
             .field("unavailable", &self.unavailable)
             .finish()
@@ -494,8 +494,9 @@ impl KeyringStore {
 }
 
 impl fmt::Debug for KeyringStore {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("KeyringStore")
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("KeyringStore")
             .field("service", &self.service)
             .finish_non_exhaustive()
     }
@@ -614,15 +615,14 @@ fn delete_all(entries: &[keyring_core::Entry]) -> Result<(), CredentialError> {
 /// falls back to its words, in English. The text of a platform error never
 /// holds the secret, and the bytes a store hands back with `BadEncoding` or
 /// `BadDataFormat` are wiped.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn classify(error: keyring_core::Error) -> CredentialError {
-    use keyring_core::Error as E;
+    use keyring_core::Error as KeyringError;
     match error {
-        E::BadEncoding(mut bytes) => {
+        KeyringError::BadEncoding(mut bytes) => {
             bytes.zeroize();
             return CredentialError::Backend("the stored secret is not valid UTF-8".to_string());
         }
-        E::BadDataFormat(mut bytes, _) => {
+        KeyringError::BadDataFormat(mut bytes, _) => {
             bytes.zeroize();
             return CredentialError::Backend(
                 "the stored secret is not in the format the store expects".to_string(),
@@ -632,8 +632,8 @@ fn classify(error: keyring_core::Error) -> CredentialError {
     }
     let text = error.to_string();
     match &error {
-        E::NoDefaultStore => return CredentialError::Unavailable(text),
-        E::NoStorageAccess(inner) | E::PlatformFailure(inner) => {
+        KeyringError::NoDefaultStore => return CredentialError::Unavailable(text),
+        KeyringError::NoStorageAccess(inner) | KeyringError::PlatformFailure(inner) => {
             if let Some(typed) = platform::refine(inner.as_ref(), &text) {
                 return typed;
             }
@@ -641,10 +641,12 @@ fn classify(error: keyring_core::Error) -> CredentialError {
         _ => {}
     }
     match error {
-        E::NoStorageAccess(_) if says_denied(&text) => CredentialError::Denied(text),
-        E::NoStorageAccess(_) => CredentialError::Unavailable(text),
-        E::PlatformFailure(_) if says_denied(&text) => CredentialError::Denied(text),
-        E::PlatformFailure(_) if says_no_service(&text) => CredentialError::Unavailable(text),
+        KeyringError::NoStorageAccess(_) if says_denied(&text) => CredentialError::Denied(text),
+        KeyringError::NoStorageAccess(_) => CredentialError::Unavailable(text),
+        KeyringError::PlatformFailure(_) if says_denied(&text) => CredentialError::Denied(text),
+        KeyringError::PlatformFailure(_) if says_no_service(&text) => {
+            CredentialError::Unavailable(text)
+        }
         _ => CredentialError::Backend(text),
     }
 }
@@ -798,15 +800,17 @@ mod platform {
     /// The Secret Service's own errors: a dismissed prompt is the user's "no";
     /// a locked collection, no result or a session that is gone mean there is
     /// nothing to ask right now.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn refine(
         inner: &(dyn std::error::Error + Send + Sync + 'static),
         text: &str,
     ) -> Option<CredentialError> {
-        use secret_service::Error as E;
-        match inner.downcast_ref::<E>()? {
-            E::Prompt => Some(CredentialError::Denied(text.to_string())),
-            E::Locked | E::NoResult | E::Unavailable | E::PromptDisconnected => {
+        use secret_service::Error as SecretServiceError;
+        match inner.downcast_ref::<SecretServiceError>()? {
+            SecretServiceError::Prompt => Some(CredentialError::Denied(text.to_string())),
+            SecretServiceError::Locked
+            | SecretServiceError::NoResult
+            | SecretServiceError::Unavailable
+            | SecretServiceError::PromptDisconnected => {
                 Some(CredentialError::Unavailable(text.to_string()))
             }
             _ => None,
