@@ -91,3 +91,18 @@ pub enum McpUserServerError {
     #[error("secret {env} is declared twice")]
     DeclaredTwice { env: String },
 }
+
+/// Why a plugin's server may not start, or how it was to start failed: the
+/// supplier's error (the plugins capability's trust check and egress proxy,
+/// the io capability's sandbox), whole. This crate cannot name the
+/// supplier's type, so it holds it in a box and prints it as it is.
+#[derive(Debug, Error)]
+#[error(transparent)]
+pub struct SpawnError(Box<dyn std::error::Error + Send + Sync>);
+
+impl SpawnError {
+    /// The supplier's `error`, whole. Words box as an error that prints them.
+    pub fn new(error: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> Self {
+        Self(error.into())
+    }
+}

@@ -392,7 +392,9 @@ async fn a_plugin_servers_guard_is_asked_before_each_spawn() {
         data,
         Some(SpawnGuard::new("pin", move || {
             if seen.load(Ordering::SeqCst) {
-                Err("the p plugin changed since it was trusted".to_owned())
+                Err(capabilities_core::SpawnError::new(
+                    "the p plugin changed since it was trusted",
+                ))
             } else {
                 Ok(())
             }

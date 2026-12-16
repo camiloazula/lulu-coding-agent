@@ -23,7 +23,8 @@ pub use canonical_tool::{
     MAX_RESULTS_ARG, WEB_SEARCH, WEB_SEARCH_RESULTS,
 };
 pub use error::{
-    McpUserServerError, ReadCallError, ResultsLimitError, SecretSpecError, ToolAliasError,
+    McpUserServerError, ReadCallError, ResultsLimitError, SecretSpecError, SpawnError,
+    ToolAliasError,
 };
 pub use mcp_server_status::McpServerStatus;
 pub use mcp_user_server::{

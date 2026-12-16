@@ -593,7 +593,8 @@ impl PluginFolders {
             // runtime's workers.
             tokio::task::spawn_blocking(move || guard.check())
                 .await
-                .map_err(|error| format!("the plugin's trust check failed: {error}"))??;
+                .map_err(|error| format!("the plugin's trust check failed: {error}"))?
+                .map_err(|refusal| refusal.to_string())?;
         }
         let resolve = |path: PathBuf, what: &'static str| async move {
             tokio::fs::canonicalize(&path).await.map_err(|error| {

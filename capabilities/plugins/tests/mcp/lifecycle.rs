@@ -180,14 +180,14 @@ fn a_changed_project_plugin_does_not_spawn_its_server() {
 
     assert!(guard_of("notes").is_none(), "a global plugin is not pinned");
     let guard = guard_of("proj").expect("a pinned plugin's server is guarded");
-    assert_eq!(guard.check(), Ok(()));
+    guard.check().unwrap();
     // A touch is not a change.
     let manifest = project.join("plugin.json");
     std::fs::write(&manifest, std::fs::read(&manifest).unwrap()).unwrap();
-    assert_eq!(guard.check(), Ok(()));
+    guard.check().unwrap();
 
     std::fs::write(project.join("bin/extra"), "changed after the scan").unwrap();
-    let refused = guard.check().unwrap_err();
+    let refused = guard.check().unwrap_err().to_string();
     assert!(
         refused.contains("proj plugin changed since it was trusted")
             && refused.contains("/plugins trust proj"),
@@ -231,5 +231,5 @@ fn a_rescan_keeps_a_guarded_server_and_a_new_pin_replaces_it() {
     else {
         panic!("a guarded stdio server");
     };
-    assert_eq!(guard.check(), Ok(()), "the new guard holds the new pin");
+    guard.check().expect("the new guard holds the new pin");
 }

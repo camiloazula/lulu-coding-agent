@@ -69,7 +69,7 @@ pub use integrations::{
     McpServerStatus, McpUserServer, McpUserServerError, PluginMcpServer, PluginMcpServers,
     PluginMcpTransport, PluginSkillRoot, PluginSkillRoots, ReadCallError, ResultRange,
     ResultsLimitError, SandboxedSpawn, SecretDeclaration, SecretEnv, SecretFromStore,
-    SecretSpecError, ServerEnv, ServerSecrets, SpawnGuard, SpawnSandbox, ToolAlias,
+    SecretSpecError, ServerEnv, ServerSecrets, SpawnError, SpawnGuard, SpawnSandbox, ToolAlias,
     ToolAliasDeclaration, ToolAliasError, ToolClaim, ToolClaims, ToolContract, WebSearchArgs,
     WithheldReason, WithheldTool, CONFIG_SECRET_ENV, DEFAULT_MCP_STARTUP_TIMEOUT_SECS,
     DEFAULT_MCP_TOOL_TIMEOUT_SECS, MAX_ALIAS_NAME, MAX_RESULTS_ARG, MAX_SECRET_LABEL, WEB_SEARCH,

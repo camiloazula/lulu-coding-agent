@@ -12,6 +12,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use crate::error::SpawnError;
 use crate::SecretFromStore;
 
 /// How one plugin server is reached. Every path is absolute and every
@@ -70,14 +71,14 @@ pub enum PluginMcpTransport {
 #[derive(Clone)]
 pub struct SpawnGuard {
     key: String,
-    check: std::sync::Arc<dyn Fn() -> Result<(), String> + Send + Sync>,
+    check: std::sync::Arc<dyn Fn() -> Result<(), SpawnError> + Send + Sync>,
 }
 
 impl SpawnGuard {
     #[must_use]
     pub fn new(
         key: impl Into<String>,
-        check: impl Fn() -> Result<(), String> + Send + Sync + 'static,
+        check: impl Fn() -> Result<(), SpawnError> + Send + Sync + 'static,
     ) -> Self {
         Self {
             key: key.into(),
@@ -90,7 +91,7 @@ impl SpawnGuard {
     /// # Errors
     ///
     /// The plugin may no longer run.
-    pub fn check(&self) -> Result<(), String> {
+    pub fn check(&self) -> Result<(), SpawnError> {
         (self.check)()
     }
 }
@@ -127,7 +128,7 @@ pub struct SpawnSandbox {
         reason = "one closure, named once: a trait for it would only move the signature"
     )]
     start: std::sync::Arc<
-        dyn Fn(&str, &[String]) -> Result<Option<SandboxedSpawn>, String> + Send + Sync,
+        dyn Fn(&str, &[String]) -> Result<Option<SandboxedSpawn>, SpawnError> + Send + Sync,
     >,
 }
 
@@ -157,7 +158,7 @@ impl SpawnSandbox {
     #[must_use]
     pub fn new(
         key: impl Into<String>,
-        start: impl Fn(&str, &[String]) -> Result<Option<SandboxedSpawn>, String>
+        start: impl Fn(&str, &[String]) -> Result<Option<SandboxedSpawn>, SpawnError>
             + Send
             + Sync
             + 'static,
@@ -174,7 +175,11 @@ impl SpawnSandbox {
     ///
     /// The sandbox is on and cannot be applied: the server must not start,
     /// and the reason is what its status shows.
-    pub fn start(&self, command: &str, args: &[String]) -> Result<Option<SandboxedSpawn>, String> {
+    pub fn start(
+        &self,
+        command: &str,
+        args: &[String],
+    ) -> Result<Option<SandboxedSpawn>, SpawnError> {
         (self.start)(command, args)
     }
 }
@@ -207,7 +212,7 @@ pub trait EgressProxyHost: Send + Sync {
     /// # Errors
     ///
     /// The proxy cannot run (it is shut down, or the port cannot be bound).
-    async fn address(&self) -> Result<String, String>;
+    async fn address(&self) -> Result<String, SpawnError>;
 }
 
 /// How the live proxy address reaches a server.
@@ -243,7 +248,7 @@ impl EgressProxy {
     /// # Errors
     ///
     /// See [`EgressProxyHost::address`].
-    pub async fn address(&self) -> Result<String, String> {
+    pub async fn address(&self) -> Result<String, SpawnError> {
         self.host.address().await
     }
 
@@ -368,7 +373,7 @@ mod tests {
 
     #[async_trait::async_trait]
     impl EgressProxyHost for Fixed {
-        async fn address(&self) -> Result<String, String> {
+        async fn address(&self) -> Result<String, super::SpawnError> {
             Ok("127.0.0.1:4000".to_owned())
         }
     }

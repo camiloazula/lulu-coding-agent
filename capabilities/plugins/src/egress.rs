@@ -40,8 +40,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use capabilities_core::guard_paths::{describe_findings, judge_address, workspace_guard_paths};
-use capabilities_core::EgressProxyHost;
 use capabilities_core::RecoverPoisonedLock;
+use capabilities_core::{EgressProxyHost, SpawnError};
 use milo_guards::Paths;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
@@ -125,20 +125,22 @@ impl Drop for EgressHub {
 
 #[async_trait::async_trait]
 impl EgressProxyHost for EgressHub {
-    async fn address(&self) -> Result<String, String> {
+    async fn address(&self) -> Result<String, SpawnError> {
         let mut running = self.running.lock().await;
         if self.closed.load(Ordering::SeqCst) {
-            return Err("the plugins capability is shut down".to_owned());
+            return Err(SpawnError::new("the plugins capability is shut down"));
         }
         if let Some(found) = running.as_ref() {
             return Ok(found.address.to_string());
         }
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
             .await
-            .map_err(|error| format!("cannot listen on the loopback interface: {error}"))?;
-        let address = listener
-            .local_addr()
-            .map_err(|error| format!("cannot read the proxy's address: {error}"))?;
+            .map_err(|error| {
+                SpawnError::new(format!("cannot listen on the loopback interface: {error}"))
+            })?;
+        let address = listener.local_addr().map_err(|error| {
+            SpawnError::new(format!("cannot read the proxy's address: {error}"))
+        })?;
         let paths = Arc::new(workspace_guard_paths(&[]));
         let (stop, stopped) = oneshot::channel();
         let task = tokio::spawn(serve(listener, address, paths, stopped));
