@@ -130,11 +130,10 @@ fn apply_and_exec(plan: &Plan) -> String {
         return format!("the launcher could not leave the terminal's session ({error})");
     }
     if let Err(error) = confine(plan) {
-        let error = error.to_string();
         if !(nested_refusal(&error, std::env::var_os(INSIDE_VAR).is_some())
             && already_confined(plan))
         {
-            return error;
+            return error.to_string();
         }
     }
     let mechanism = match support() {
@@ -209,13 +208,14 @@ fn quietly<T>(work: impl FnOnce() -> T) -> T {
 }
 
 /// Whether a refused sandbox is macOS refusing to nest one in a lulu sandbox
-/// this launcher already runs in: `apply`'s own refusal (not a path nono could
-/// not read), inside a command a lulu launcher started (`LULU_SANDBOXED`).
-pub(super) fn nested_refusal(error: &str, inside_lulu_sandbox: bool) -> bool {
-    inside_lulu_sandbox
-        && cfg!(target_os = "macos")
-        && error.starts_with("Sandbox initialization failed")
-        && error.contains("Operation not permitted")
+/// this launcher already runs in: `apply`'s own refusal (nono's
+/// `SandboxInit`, not a path nono could not read), inside a command a lulu
+/// launcher started (`LULU_SANDBOXED`). The OS's words in it are not typed.
+pub(super) fn nested_refusal(error: &LaunchError, inside_lulu_sandbox: bool) -> bool {
+    let LaunchError::Nono(nono::NonoError::SandboxInit(words)) = error else {
+        return false;
+    };
+    inside_lulu_sandbox && cfg!(target_os = "macos") && words.contains("Operation not permitted")
 }
 
 /// Whether this process is in a sandbox already, proven by a write it must
