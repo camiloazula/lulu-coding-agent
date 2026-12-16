@@ -340,7 +340,7 @@ expect-min_ident_chars	sdk/config/src/schema/tests.rs	1
 expect-min_ident_chars	sdk/context-store/src/budget.rs	1
 expect-min_ident_chars	sdk/context-store/src/budget/tests.rs	1
 expect-min_ident_chars	sdk/context-store/src/history.rs	4
-expect-min_ident_chars	sdk/context-store/src/history/state.rs	6
+expect-min_ident_chars	sdk/context-store/src/history/state.rs	5
 expect-min_ident_chars	sdk/context-store/src/history/tests.rs	1
 expect-min_ident_chars	sdk/context-store/src/memory.rs	3
 expect-min_ident_chars	sdk/context-store/src/spill.rs	2
