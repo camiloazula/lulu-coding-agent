@@ -45,7 +45,7 @@ impl Agent {
         session_id: &str,
         name: &str,
         value: &str,
-        reply: oneshot::Sender<Result<String, String>>,
+        reply: oneshot::Sender<Result<String, crate::SessionSettingError>>,
         event_tx: &impl EventOut,
     ) {
         // What it ran at before, for a reader of the change.
@@ -53,8 +53,7 @@ impl Agent {
         let result = self
             .bundle
             .set_session_setting(session_id, name, value)
-            .map(str::to_string)
-            .map_err(|error| error.to_string());
+            .map(str::to_string);
         if let Ok(value) = &result {
             let _ = event_tx
                 .send(AgentEvent::SessionSettingChanged {

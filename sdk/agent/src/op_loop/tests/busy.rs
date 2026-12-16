@@ -35,7 +35,10 @@ async fn set_session_setting_is_applied_at_once_while_busy() {
 
     assert!(matches!(disposition, ControlFlow::Continue(())));
     assert!(agent.deferred.is_empty(), "never deferred");
-    assert_eq!(answer.await.unwrap(), Ok("bypass".to_string()));
+    assert_eq!(
+        answer.await.unwrap().map_err(|error| error.to_string()),
+        Ok("bypass".to_string())
+    );
     assert!(matches!(
         event_rx.try_recv(),
         Ok(AgentEvent::SessionSettingChanged { session_id, name, value, .. })
@@ -81,7 +84,10 @@ async fn set_session_setting_rejects_an_unknown_name_or_value() {
                 &event_tx,
             )
             .await;
-        assert_eq!(answer.await.unwrap(), Err(reason.to_string()));
+        assert_eq!(
+            answer.await.unwrap().map_err(|error| error.to_string()),
+            Err(reason.to_string())
+        );
     }
     assert!(event_rx.try_recv().is_err(), "a rejection confirms nothing");
     assert_eq!(agent.bundle.session_setting("s-1", "mode"), Some("manual"));

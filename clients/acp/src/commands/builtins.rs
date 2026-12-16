@@ -249,7 +249,7 @@ impl AcpState {
         let outcome = match rx.await {
             Ok(Ok(outcome)) => outcome,
             Ok(Err(error)) => {
-                self.emit_agent_text(cx, session_id, command_failure(error))?;
+                self.emit_agent_text(cx, session_id, command_failure(error.to_string()))?;
                 return Ok(StopReason::EndTurn);
             }
             Err(_) => return self.agent_gone_turn(cx, session_id),

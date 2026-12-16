@@ -429,7 +429,9 @@ async fn apply_mcp_discovery(
     }
     let pending_tx = pending_tx.clone();
     tokio::spawn(async move {
-        let result = agent_reply(rx).await;
+        let result = agent_reply(rx)
+            .await
+            .map(|answer| answer.map_err(|error| error.to_string()));
         let _ = pending_tx.send(PendingReplyEvent::new(
             generation,
             PendingReplyPayload::McpApplied {

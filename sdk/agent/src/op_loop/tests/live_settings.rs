@@ -293,7 +293,7 @@ async fn set_setting(
         })
         .await
         .unwrap();
-    answer.await.unwrap()
+    answer.await.unwrap().map_err(|error| error.to_string())
 }
 
 pub(super) async fn chat(op_tx: &mpsc::Sender<AgentOp>, session_id: &str) {
@@ -501,7 +501,10 @@ async fn a_loaded_session_starts_at_the_default() {
         })
         .await
         .unwrap();
-    assert_eq!(loaded.await.unwrap(), Ok(None));
+    assert_eq!(
+        loaded.await.unwrap().map_err(|error| error.to_string()),
+        Ok(None)
+    );
     ctx.session.state = states.get(id);
     assert_eq!(
         permission.mode(&ctx),
@@ -597,7 +600,10 @@ async fn loading_or_clearing_one_session_keeps_the_others_modes() {
         })
         .await
         .unwrap();
-    assert_eq!(answer.await.unwrap(), Ok(None));
+    assert_eq!(
+        answer.await.unwrap().map_err(|error| error.to_string()),
+        Ok(None)
+    );
     assert_eq!(mode_of(loaded), capability_permission::Mode::Bypass);
     assert_eq!(mode_of("session-a"), capability_permission::Mode::Manual);
 

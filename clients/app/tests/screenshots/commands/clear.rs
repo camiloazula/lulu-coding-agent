@@ -116,7 +116,7 @@ pub(super) fn clear(mut cx: HeadlessAppContext) {
 /// written meanwhile waits for the agent's `SessionCleared` and then goes
 /// under a new session, never the old one.
 pub(super) fn clear_behind_a_turn(mut cx: HeadlessAppContext) {
-    let (link, log, _dir) = stand_in(true, Ok(None));
+    let (link, log, _dir) = stand_in(true, None);
     let (handle, session_view) = window_with(&mut cx, PathBuf::from("/Users/you/lulu"), Some(link));
     cx.update(|cx| {
         session_view.update(cx, |session_view, cx| {
@@ -227,7 +227,7 @@ pub(super) fn clear_behind_a_turn(mut cx: HeadlessAppContext) {
 /// `/clear` with the agent stopped clears the view and says so, not that it
 /// cleared the conversation.
 pub(super) fn clear_with_the_agent_stopped(mut cx: HeadlessAppContext) {
-    let (link, log, _dir) = stand_in(false, Ok(None));
+    let (link, log, _dir) = stand_in(false, None);
     let (handle, session_view) = window_with(&mut cx, PathBuf::from("/Users/you/lulu"), Some(link));
     answered(&mut cx, &session_view, &[text("An answer.")]);
     cx.update(|cx| {

@@ -16,6 +16,7 @@ use model::ModelRef;
 use tokio::sync::{mpsc, watch};
 use tracing::{debug, warn};
 
+use crate::sessions::SessionOpError;
 use crate::{AgentBundle, BundleOptions, ShutdownBoundary};
 use approval::ApprovalSenders;
 use recorder::{EventOut, EventSink};
@@ -523,15 +524,14 @@ impl Agent {
     async fn reserve_session_id(
         &mut self,
         cwd: &str,
-        reply: tokio::sync::oneshot::Sender<Result<String, String>>,
+        reply: tokio::sync::oneshot::Sender<Result<String, SessionOpError>>,
     ) {
         // Minting and the writer lock belong to session memory; the
         // caller names the id on every later op.
         let result = self
             .bundle
             .reserve_session_id(std::path::Path::new(cwd))
-            .await
-            .map_err(|error| error.to_string());
+            .await;
         let _ = reply.send(result);
     }
 
@@ -539,7 +539,7 @@ impl Agent {
     async fn load_session(
         &mut self,
         session_id: &str,
-        reply: tokio::sync::oneshot::Sender<Result<Option<String>, String>>,
+        reply: tokio::sync::oneshot::Sender<Result<Option<String>, SessionOpError>>,
         event_tx: &EventSink,
     ) {
         // Loading validates that the session exists and reads,
@@ -561,7 +561,7 @@ impl Agent {
                 let _ = reply.send(Ok(restored));
             }
             Err(error) => {
-                let _ = reply.send(Err(error.to_string()));
+                let _ = reply.send(Err(error));
             }
         }
     }
@@ -593,7 +593,7 @@ impl Agent {
         model: ModelRef,
         cfg: Option<config::Config>,
         session_id: &str,
-        reply: tokio::sync::oneshot::Sender<Result<Option<ModelRef>, String>>,
+        reply: tokio::sync::oneshot::Sender<Result<Option<ModelRef>, RebuildError>>,
         event_tx: &EventSink,
     ) {
         // `ModelRef` is only the SHAPE of a selection: any valid name
@@ -611,7 +611,7 @@ impl Agent {
         // delivered between turns.
         let mut cfg = cfg.unwrap_or_else(|| (*self.bundle.config).clone());
         if let Err(error) = providers::resolver::protocol_for(&model.provider, &cfg) {
-            let _ = reply.send(Err(error.to_string()));
+            let _ = reply.send(Err(RebuildError::Resolve(error)));
             return;
         }
         cfg.model = Some(model.clone());
@@ -621,8 +621,7 @@ impl Agent {
         let options = build_main_agent_options(Some(model), cfg, Some(&self.bundle));
         let result = self
             .rebuild_and_adopt(options, "failed to build agent for that model", session_id)
-            .await
-            .map_err(|error| error.to_string());
+            .await;
         self.emit_after_rebuild(event_tx).await;
         if result.is_ok() {
             crate::bundle::effort::forget_session_reasoning(&self.bundle.session_states(), &gone);
@@ -642,16 +641,13 @@ impl Agent {
         cfg: config::Config,
         renames: &[(model::ProviderName, model::ProviderName)],
         session_id: &str,
-        reply: tokio::sync::oneshot::Sender<Result<Option<ModelRef>, String>>,
+        reply: tokio::sync::oneshot::Sender<Result<Option<ModelRef>, RebuildError>>,
         event_tx: &EventSink,
     ) {
         // Pick up a freshly-edited config (api_key, base_url,
         // capability slots, per-model context_window, …) without a
         // restart.
-        let result = self
-            .reload_from_config(cfg, renames, session_id)
-            .await
-            .map_err(|error| error.to_string());
+        let result = self.reload_from_config(cfg, renames, session_id).await;
         self.emit_after_rebuild(event_tx).await;
         // Re-emit usage so the gauge re-renders against the new
         // window immediately (e.g. after a /model settings

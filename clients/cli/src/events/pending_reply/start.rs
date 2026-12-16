@@ -73,7 +73,9 @@ pub(crate) async fn start_model_change(
     }
     let pending_tx = pending_tx.clone();
     tokio::spawn(async move {
-        let result = agent_reply(rx).await;
+        let result = agent_reply(rx)
+            .await
+            .map(|answer| answer.map_err(|error| error.to_string()));
         let _ = pending_tx.send(PendingReplyEvent::new(
             generation,
             PendingReplyPayload::ModelChange { result },
@@ -132,7 +134,9 @@ pub(crate) async fn start_config_reload(
     }
     let pending_tx = pending_tx.clone();
     tokio::spawn(async move {
-        let result = agent_reply(rx).await;
+        let result = agent_reply(rx)
+            .await
+            .map(|answer| answer.map_err(|error| error.to_string()));
         let _ = pending_tx.send(PendingReplyEvent::new(
             generation,
             PendingReplyPayload::ConfigReload {
@@ -264,7 +268,9 @@ pub(crate) async fn start_session_load(
     tokio::spawn(async move {
         let saved = crate::scrollback::resume::Saved::read(memory.as_ref(), &session_id).await;
         let prompts = session_user_prompts(&saved.messages);
-        let result = agent_reply(rx).await;
+        let result = agent_reply(rx)
+            .await
+            .map(|answer| answer.map_err(|error| error.to_string()));
         let _ = pending_tx.send(PendingReplyEvent::new(
             generation,
             PendingReplyPayload::SessionLoad {
@@ -299,7 +305,10 @@ pub(crate) async fn start_compact(
     }
     let pending_tx = pending_tx.clone();
     tokio::spawn(async move {
-        let result = rx.await.map_err(|_| "aborted");
+        let result = rx
+            .await
+            .map_err(|_| "aborted")
+            .map(|answer| answer.map_err(|error| error.to_string()));
         let _ = pending_tx.send(PendingReplyEvent::new(
             generation,
             PendingReplyPayload::Compact { result },

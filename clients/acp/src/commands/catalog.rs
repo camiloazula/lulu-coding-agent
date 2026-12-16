@@ -57,6 +57,7 @@ impl AcpState {
             .map_err(|_| "agent channel closed".to_string())?;
         rx.await
             .map_err(|_| "agent dropped the reply".to_string())?
+            .map_err(|error| error.to_string())
     }
 
     /// Run the agent's session boundary for `conversation` alone (fresh
@@ -98,6 +99,7 @@ impl AcpState {
                 .map_err(|_| "agent channel closed".to_string())?;
             rx.await
                 .map_err(|_| "agent dropped the reply".to_string())?
+                .map_err(|error| error.to_string())
         })
         .await
     }

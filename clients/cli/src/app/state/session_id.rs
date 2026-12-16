@@ -109,6 +109,7 @@ pub(crate) async fn reserve_session_id(
     answer
         .await
         .map_err(|_| "agent dropped the reply".to_string())?
+        .map_err(|error| error.to_string())
 }
 
 /// A stand-in agent for tests: it reserves session ids (`session-1`,

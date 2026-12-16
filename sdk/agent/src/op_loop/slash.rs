@@ -176,8 +176,7 @@ impl Agent {
         };
         let result = self
             .run_slash(&session_id, &verb, &arg, op_rx, event_tx)
-            .await
-            .map_err(|error| error.to_string());
+            .await;
         let _ = reply.send(result);
     }
 }

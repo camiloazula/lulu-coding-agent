@@ -1,6 +1,6 @@
-//! [`RevertError`], [`ShellError`], [`SlashError`] and
-//! [`SessionSettingError`]: why a revert, a shell run, a slash command or a
-//! live setting a frontend asked the bundle for did not happen.
+//! [`RevertError`], [`ShellError`], [`SlashError`], [`SessionSettingError`]
+//! and [`CompactError`]: why a revert, a shell run, a slash command, a live
+//! setting or a compaction a frontend asked for did not happen.
 
 use capabilities_core::WorkingSetError;
 use thiserror::Error;
@@ -99,4 +99,20 @@ fn known_settings(known: &[&str]) -> String {
     } else {
         known.join(", ")
     }
+}
+
+/// Why the agent's `Compact` op did not compact a session. The words are
+/// the op's own, not `/compact`'s ([`SlashError`]).
+#[derive(Debug, Error)]
+pub enum CompactError {
+    /// The op was cancelled before the pass ended.
+    #[error("compaction cancelled")]
+    Cancelled,
+    /// No compaction capability is loaded.
+    #[error("compaction is unavailable: no compaction capability is loaded")]
+    Unavailable,
+    /// The pass failed, in the words the compaction capability (or the
+    /// missing session memory) gave.
+    #[error("{reason}")]
+    Failed { reason: String },
 }
