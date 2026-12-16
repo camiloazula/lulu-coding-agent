@@ -197,7 +197,7 @@ pub(crate) fn alt_cmd_n_starts_a_session_in_its_own_worktree(mut cx: HeadlessApp
             shell
                 .sessions()
                 .front()
-                .map(|ws| ws.read(cx).folder().to_path_buf()),
+                .map(|session_view| session_view.read(cx).folder().to_path_buf()),
             shell.lists().groups().len(),
         )
     });
@@ -349,7 +349,7 @@ pub(crate) fn opening_a_saved_session_in_a_worktree(mut cx: HeadlessAppContext) 
             .read(cx)
             .sessions()
             .front()
-            .map(|ws| lulu_app::directory::resolve(ws.read(cx).folder()))
+            .map(|session_view| lulu_app::directory::resolve(session_view.read(cx).folder()))
     });
     assert_eq!(
         folder_of_front,
@@ -371,7 +371,7 @@ pub(crate) fn opening_a_saved_session_in_a_worktree(mut cx: HeadlessAppContext) 
             .read(cx)
             .sessions()
             .front()
-            .map(|ws| lulu_app::directory::resolve(ws.read(cx).folder()))
+            .map(|session_view| lulu_app::directory::resolve(session_view.read(cx).folder()))
     });
     assert_eq!(
         folder_of_front,

@@ -170,7 +170,7 @@ fn every_notice(cx: &mut HeadlessAppContext, rig: &Rig) -> Vec<String> {
         let shell = rig.shell.read(cx);
         (0..shell.sessions().count())
             .filter_map(|at| shell.sessions().session(at))
-            .flat_map(|ws| ws.read(cx).notices.clone())
+            .flat_map(|session_view| session_view.read(cx).notices.clone())
             .collect()
     })
 }

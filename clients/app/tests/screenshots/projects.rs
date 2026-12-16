@@ -419,10 +419,9 @@ impl ProjectSave {
                 && cx.update(|cx| {
                     let shell = shell.read(cx);
                     lulu_app::directory::position(shell.lists().groups(), &self.other).is_some()
-                        && shell
-                            .sessions()
-                            .front()
-                            .is_some_and(|ws| ws.read(cx).folder() == self.other)
+                        && shell.sessions().front().is_some_and(|session_view| {
+                            session_view.read(cx).folder() == self.other
+                        })
                 })
         });
         assert_eq!(live.said(cx), 1, "the same folders say nothing");
@@ -502,7 +501,7 @@ pub(crate) fn open_project_writes_a_record_only_when_one_is_asked_for(mut cx: He
                 .read(cx)
                 .sessions()
                 .front()
-                .map(|ws| ws.read(cx).folder().to_path_buf())
+                .map(|session_view| session_view.read(cx).folder().to_path_buf())
         })
     };
     let before = bytes();
@@ -647,8 +646,8 @@ pub(crate) fn the_at_picker_lists_every_folder_of_the_project(mut cx: HeadlessAp
     let front = cx.update(|cx| live.shell.read(cx).sessions().front().cloned().unwrap());
     // The folders the agent started with (the fleet hands them over).
     cx.update(|cx| {
-        front.update(cx, |ws, _| {
-            ws.set_run_folders(vec![lulu.clone(), guards.clone()]);
+        front.update(cx, |session_view, _| {
+            session_view.set_run_folders(vec![lulu.clone(), guards.clone()]);
         });
     });
     let rows = |cx: &mut HeadlessAppContext| cx.update(|cx| front.read(cx).file_rows());

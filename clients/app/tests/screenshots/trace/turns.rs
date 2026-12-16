@@ -98,7 +98,7 @@ pub(super) fn fan_sized(
     width: f32,
     height: f32,
 ) -> (WindowHandle<Root>, Entity<SessionView>) {
-    let (handle, ws) = trace_sized(
+    let (handle, session_view) = trace_sized(
         cx,
         width,
         height,
@@ -115,13 +115,20 @@ pub(super) fn fan_sized(
     .unwrap();
     render(cx, handle);
     cx.update(|cx| {
-        let ws = ws.read(cx);
-        assert!(ws.conversation.question.is_none(), "answered from the card");
-        assert_eq!(ws.view(), CentreColumn::Trace, "and still on the trace");
+        let session_view = session_view.read(cx);
+        assert!(
+            session_view.conversation.question.is_none(),
+            "answered from the card"
+        );
+        assert_eq!(
+            session_view.view(),
+            CentreColumn::Trace,
+            "and still on the trace"
+        );
     });
-    play(cx, handle, &ws, fan_turn_after());
+    play(cx, handle, &session_view, fan_turn_after());
     render(cx, handle);
-    (handle, ws)
+    (handle, session_view)
 }
 
 /// A crowded turn: six reads folded into one card, long titles, a slow hook
@@ -283,15 +290,15 @@ pub(super) fn shapes_session(
     cx: &mut HeadlessAppContext,
     width: f32,
 ) -> (WindowHandle<Root>, Entity<SessionView>) {
-    let (handle, ws) = trace_of(cx, width, "make every card say skip", shapes_turn());
+    let (handle, session_view) = trace_of(cx, width, "make every card say skip", shapes_turn());
     cx.update_window(handle.into(), |_, window, cx| {
         window.click(("choice", 0usize), cx);
     })
     .unwrap();
     render(cx, handle);
-    play(cx, handle, &ws, shapes_turn_after());
+    play(cx, handle, &session_view, shapes_turn_after());
     render(cx, handle);
-    (handle, ws)
+    (handle, session_view)
 }
 
 /// A turn that read, searched and ran, the run failing, with no question.
@@ -336,9 +343,9 @@ pub(super) fn sessions_sized(
     height: f32,
     played: Vec<(&str, Vec<Beat>)>,
 ) -> (WindowHandle<Root>, Entity<SessionView>) {
-    let mut ws = None;
-    let handle = open_sized(cx, 1440., height, repo(), &mut ws);
-    let ws = ws.unwrap();
+    let mut session_view = None;
+    let handle = open_sized(cx, 1440., height, repo(), &mut session_view);
+    let session_view = session_view.unwrap();
     let saved = [
         agent::model::Message::user("what does the bridge do?"),
         agent::model::Message::assistant_text(
@@ -346,8 +353,8 @@ pub(super) fn sessions_sized(
         ),
     ];
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.resume_saved(
+        session_view.update(cx, |session_view, cx| {
+            session_view.resume_saved(
                 "s-0".to_string(),
                 &saved,
                 &agent::turn::trace::Recorded::default(),
@@ -356,12 +363,18 @@ pub(super) fn sessions_sized(
         });
     });
     for (prompt, beats) in played {
-        cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn(prompt, cx)));
-        play(cx, handle, &ws, beats);
+        cx.update(|cx| {
+            session_view.update(cx, |session_view, cx| session_view.begin_turn(prompt, cx));
+        });
+        play(cx, handle, &session_view, beats);
     }
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(CentreColumn::Trace, cx)));
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| {
+            session_view.set_view(CentreColumn::Trace, cx);
+        });
+    });
     render(cx, handle);
-    (handle, ws)
+    (handle, session_view)
 }
 
 // ── What a request was sent ───────────────────────────────────────────

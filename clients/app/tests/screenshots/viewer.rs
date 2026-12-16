@@ -79,20 +79,25 @@ fn open(
     let handle = cx
         .open_window(size(px(width), px(820.)), |window, cx| {
             let workspace = cx.new(|cx| {
-                let mut ws = SessionView::new(None, None, facts, folder.clone(), window, cx);
-                ws.hold_clock_still();
-                ws.set_sessions(super::boards::sessions(), Some("s-0".to_string()));
-                ws
+                let mut session_view =
+                    SessionView::new(None, None, facts, folder.clone(), window, cx);
+                session_view.hold_clock_still();
+                session_view.set_sessions(super::boards::sessions(), Some("s-0".to_string()));
+                session_view
             });
             entity = Some(workspace.clone());
             let shell = lulu_app::views::Shell::over(workspace, window, cx);
             cx.new(|cx| Root::new(shell, window, cx))
         })
         .unwrap();
-    let ws = entity.unwrap();
+    let session_view = entity.unwrap();
     // Nothing this test opens starts a program: the launches are kept.
     cx.update(|cx| cx.set_global(Launched::default()));
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("where is the hand-over?", cx)));
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| {
+            session_view.begin_turn("where is the hand-over?", cx);
+        });
+    });
     let beats = vec![
         Beat::Events(vec![
             read("c1", BRIDGE),
@@ -102,9 +107,9 @@ fn open(
         wait(4_200),
         Beat::Events(done(3_100, 96)),
     ];
-    play(cx, handle, &ws, beats);
+    play(cx, handle, &session_view, beats);
     frames(cx, handle, 2);
-    (handle, ws, folder)
+    (handle, session_view, folder)
 }
 
 fn frames(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, n: usize) {
@@ -125,17 +130,17 @@ fn has(
         .unwrap()
 }
 
-fn shown(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> Option<ShownFile> {
-    cx.update(|cx| ws.read(cx).pane_file(cx))
+fn shown(cx: &mut HeadlessAppContext, session_view: &Entity<SessionView>) -> Option<ShownFile> {
+    cx.update(|cx| session_view.read(cx).pane_file(cx))
 }
 
 /// Click at the start of the answer's text: on its first link.
 fn click_answer_link(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
-    ws: &Entity<SessionView>,
+    session_view: &Entity<SessionView>,
 ) {
-    let count = cx.update(|cx| ws.read(cx).transcript.row_count());
+    let count = cx.update(|cx| session_view.read(cx).transcript.row_count());
     let at = rows_of(cx, handle, "answer", count)[0];
     cx.update_window(handle.into(), |_, window, cx| {
         window.click_at(("answer", at), point(px(12.), px(10.)), cx);
@@ -165,14 +170,19 @@ pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
-    let (handle, ws, _) = open(&mut cx, 1440.);
+    let (handle, session_view, _) = open(&mut cx, 1440.);
     // A file open already: the link's is the second sub-tab.
     cx.update_window(handle.into(), |_, window, cx| {
-        ws.update(cx, |ws, cx| ws.open_file("src/lib.rs", None, window, cx));
+        session_view.update(cx, |session_view, cx| {
+            session_view.open_file("src/lib.rs", None, window, cx);
+        });
     })
     .unwrap();
-    click_answer_link(&mut cx, handle, &ws);
-    assert!(shown(&mut cx, &ws).is_some(), "the link opens the viewer");
+    click_answer_link(&mut cx, handle, &session_view);
+    assert!(
+        shown(&mut cx, &session_view).is_some(),
+        "the link opens the viewer"
+    );
     capture(
         &mut cx,
         handle,
@@ -181,7 +191,9 @@ pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     );
     // Expanded: the panel in the session's place.
     cx.update_window(handle.into(), |_, window, cx| {
-        ws.update(cx, |ws, cx| ws.set_pane_expanded(true, window, cx));
+        session_view.update(cx, |session_view, cx| {
+            session_view.set_pane_expanded(true, window, cx);
+        });
     })
     .unwrap();
     frames(&mut cx, handle, 2);
@@ -198,13 +210,15 @@ pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 /// what cannot be shown says why on one line.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn clicks_open_the_viewer(mut cx: HeadlessAppContext) {
-    let (handle, ws, folder) = open(&mut cx, 1440.);
+    let (handle, session_view, folder) = open(&mut cx, 1440.);
     let launched = cx.update(|cx| cx.global::<Launched>().clone());
-    assert!(!cx.update(|cx| ws.read(cx).pane_open()));
+    assert!(!cx.update(|cx| session_view.read(cx).pane_open()));
 
     // The Files tab, before any file is open, says how one opens.
     cx.update_window(handle.into(), |_, window, cx| {
-        ws.update(cx, |ws, cx| ws.open_pane(Tab::Files, window, cx));
+        session_view.update(cx, |session_view, cx| {
+            session_view.open_pane(Tab::Files, window, cx);
+        });
     })
     .unwrap();
     frames(&mut cx, handle, 1);
@@ -212,8 +226,8 @@ pub(crate) fn clicks_open_the_viewer(mut cx: HeadlessAppContext) {
     assert!(!has(&mut cx, handle, "pane-files"));
 
     // The answer's link: the file at its line, read-only, in the pane.
-    click_answer_link(&mut cx, handle, &ws);
-    let file = shown(&mut cx, &ws).expect("the answer's link opens the file in the pane");
+    click_answer_link(&mut cx, handle, &session_view);
+    let file = shown(&mut cx, &session_view).expect("the answer's link opens the file in the pane");
     let lines = bridge_source().lines().count();
     assert_eq!(
         file,
@@ -232,7 +246,7 @@ pub(crate) fn clicks_open_the_viewer(mut cx: HeadlessAppContext) {
         "the file has a tab"
     );
     let editor = cx
-        .update(|cx| ws.read(cx).pane_file_editor())
+        .update(|cx| session_view.read(cx).pane_file_editor())
         .expect("the code is in an editor");
     let (rows, caret) = cx.update(|cx| {
         let state = editor.read(cx);
@@ -261,7 +275,7 @@ pub(crate) fn clicks_open_the_viewer(mut cx: HeadlessAppContext) {
 
     // `/` and words: the matches in this file, from where the reader is;
     // `enter` the next. "Step 5" is in `// Step 5` and `// Step 50` to `// Step 59`.
-    let place = |cx: &mut HeadlessAppContext| cx.update(|cx| ws.read(cx).file_place(cx));
+    let place = |cx: &mut HeadlessAppContext| cx.update(|cx| session_view.read(cx).file_place(cx));
     keys(&mut cx, handle, &["/"]);
     cx.update_window(handle.into(), |_, window, cx| {
         window.input("Step 5", cx);
@@ -285,27 +299,30 @@ pub(crate) fn clicks_open_the_viewer(mut cx: HeadlessAppContext) {
     // `esc` in the field clears it and the marks; the pane stays.
     keys(&mut cx, handle, &["/", "escape"]);
     assert_eq!(place(&mut cx), None);
-    assert!(cx.update(|cx| ws.read(cx).pane_open()));
+    assert!(cx.update(|cx| session_view.read(cx).pane_open()));
 
     // Steps, then the step's target: the same file, from its top.
     click(&mut cx, handle, "tab-steps");
-    assert!(shown(&mut cx, &ws).is_none(), "the Steps tab is in front");
-    assert!(cx.update(|cx| ws.read(cx).pane_step()).is_some());
+    assert!(
+        shown(&mut cx, &session_view).is_none(),
+        "the Steps tab is in front"
+    );
+    assert!(cx.update(|cx| session_view.read(cx).pane_step()).is_some());
     assert_eq!(
-        cx.update(|cx| ws.read(cx).pane_files()),
+        cx.update(|cx| session_view.read(cx).pane_files()),
         [BRIDGE],
         "the file stays open in the Files tab"
     );
-    let count = cx.update(|cx| ws.read(cx).transcript.row_count());
+    let count = cx.update(|cx| session_view.read(cx).transcript.row_count());
     let step = rows_of(&mut cx, handle, "step", count)[0];
     click(&mut cx, handle, ("link", step));
     assert_eq!(
-        shown(&mut cx, &ws).map(|file| (file.path, file.line)),
+        shown(&mut cx, &session_view).map(|file| (file.path, file.line)),
         Some((BRIDGE.to_string(), None)),
         "the step's path opens the file in the pane"
     );
     assert_eq!(
-        cx.update(|cx| ws.read(cx).pane_files()),
+        cx.update(|cx| session_view.read(cx).pane_files()),
         [BRIDGE],
         "a file already open keeps its one tab"
     );
@@ -319,12 +336,14 @@ pub(crate) fn clicks_open_the_viewer(mut cx: HeadlessAppContext) {
         ("gone.rs", "it is not there", false),
     ] {
         cx.update_window(handle.into(), |_, window, cx| {
-            ws.update(cx, |ws, cx| ws.open_file(path, None, window, cx));
+            session_view.update(cx, |session_view, cx| {
+                session_view.open_file(path, None, window, cx);
+            });
         })
         .unwrap();
         frames(&mut cx, handle, 2);
         assert_eq!(
-            shown(&mut cx, &ws).and_then(|file| file.problem),
+            shown(&mut cx, &session_view).and_then(|file| file.problem),
             Some(why.to_string()),
             "{path}"
         );
@@ -333,36 +352,36 @@ pub(crate) fn clicks_open_the_viewer(mut cx: HeadlessAppContext) {
         assert_eq!(has(&mut cx, handle, "pane-file-open"), there, "{path}");
     }
     assert_eq!(
-        cx.update(|cx| ws.read(cx).pane_files()),
+        cx.update(|cx| session_view.read(cx).pane_files()),
         [BRIDGE, "logo.png", "big.txt", "gone.rs"]
     );
 
     // `←` and the toolbar's arrows move between the files.
     keys(&mut cx, handle, &["left"]);
     assert_eq!(
-        shown(&mut cx, &ws).map(|file| file.path),
+        shown(&mut cx, &session_view).map(|file| file.path),
         Some("big.txt".to_string())
     );
     click(&mut cx, handle, "pane-file-next");
     assert_eq!(
-        shown(&mut cx, &ws).map(|file| file.path),
+        shown(&mut cx, &session_view).map(|file| file.path),
         Some("gone.rs".to_string())
     );
 
     // A tab's close button: the tab before it comes to the front.
     click(&mut cx, handle, ("tab-file-close", 3usize));
     assert_eq!(
-        cx.update(|cx| ws.read(cx).pane_files()),
+        cx.update(|cx| session_view.read(cx).pane_files()),
         [BRIDGE, "logo.png", "big.txt"]
     );
     assert_eq!(
-        shown(&mut cx, &ws).map(|file| file.path),
+        shown(&mut cx, &session_view).map(|file| file.path),
         Some("big.txt".to_string())
     );
     // A click on another file's tab brings it to the front.
     click(&mut cx, handle, ("tab-file", 0usize));
     assert_eq!(
-        shown(&mut cx, &ws).map(|file| file.path),
+        shown(&mut cx, &session_view).map(|file| file.path),
         Some(BRIDGE.to_string())
     );
 
@@ -370,7 +389,7 @@ pub(crate) fn clicks_open_the_viewer(mut cx: HeadlessAppContext) {
     // all; Show session puts the session back beside it.
     assert!(has(&mut cx, handle, "composer"));
     click(&mut cx, handle, "pane-expand");
-    assert!(cx.update(|cx| ws.read(cx).pane_expanded()));
+    assert!(cx.update(|cx| session_view.read(cx).pane_expanded()));
     assert!(
         !has(&mut cx, handle, "composer"),
         "the session is out of sight"
@@ -381,7 +400,7 @@ pub(crate) fn clicks_open_the_viewer(mut cx: HeadlessAppContext) {
         "the file is still shown"
     );
     click(&mut cx, handle, "pane-show-session");
-    assert!(!cx.update(|cx| ws.read(cx).pane_expanded()));
+    assert!(!cx.update(|cx| session_view.read(cx).pane_expanded()));
     assert!(has(&mut cx, handle, "composer"));
     assert!(has(&mut cx, handle, "pane-expand"));
 
@@ -391,14 +410,16 @@ pub(crate) fn clicks_open_the_viewer(mut cx: HeadlessAppContext) {
         window.render_frame(cx);
     })
     .unwrap();
-    assert!(!cx.update(|cx| ws.read(cx).pane_open()));
+    assert!(!cx.update(|cx| session_view.read(cx).pane_open()));
     // What `⇧⌘O` does: the pane on the tab it was on.
     cx.update_window(handle.into(), |_, window, cx| {
-        ws.update(cx, |ws, cx| ws.open_pane(ws.pane_tab(), window, cx));
+        session_view.update(cx, |session_view, cx| {
+            session_view.open_pane(session_view.pane_tab(), window, cx);
+        });
     })
     .unwrap();
     assert_eq!(
-        shown(&mut cx, &ws).map(|file| file.path),
+        shown(&mut cx, &session_view).map(|file| file.path),
         Some(BRIDGE.to_string()),
         "the file's tab is in front again"
     );

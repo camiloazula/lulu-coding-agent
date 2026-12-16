@@ -257,8 +257,8 @@ pub(crate) fn design_rig(cx: &mut HeadlessAppContext) -> Rig {
     );
     // The light on the running title is caught mid-sweep, on a few letters.
     cx.update(|cx| {
-        rig.sessions[1].update(cx, |ws, cx| {
-            ws.hold_light(LIGHT_AT);
+        rig.sessions[1].update(cx, |session_view, cx| {
+            session_view.hold_light(LIGHT_AT);
             cx.notify();
         });
     });
@@ -621,7 +621,7 @@ fn shown_notices(cx: &mut HeadlessAppContext, rig: &Rig) -> Vec<String> {
         let shell = rig.shell.read(cx);
         (0..shell.sessions().count())
             .filter_map(|at| shell.sessions().session(at))
-            .flat_map(|ws| ws.read(cx).notices.clone())
+            .flat_map(|session_view| session_view.read(cx).notices.clone())
             .collect()
     })
 }

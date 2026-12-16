@@ -128,11 +128,11 @@ pub(crate) fn a_live_size_change_is_measured_again(mut cx: HeadlessAppContext) {
         read_end("c2", 40),
         text(paragraph),
     ])];
-    let (handle, ws) = markdown::open(&mut cx, 1100., 900., beats);
+    let (handle, session_view) = markdown::open(&mut cx, 1100., 900., beats);
     for _ in 0..3 {
         frame(&mut cx, handle);
     }
-    let count = cx.update(|cx| ws.read(cx).transcript.row_count());
+    let count = cx.update(|cx| session_view.read(cx).transcript.row_count());
     let before = transcript_rows(&mut cx, handle, count);
     assert!(before.len() >= 3, "{before:?}");
     assert_apart(&before, "at 14");
@@ -144,15 +144,15 @@ pub(crate) fn a_live_size_change_is_measured_again(mut cx: HeadlessAppContext) {
     };
 
     cx.update_window(handle.into(), |_, window, cx| {
-        ws.update(cx, |ws, cx| {
-            ws.set_composer_text("one\ntwo\nthree", window, cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.set_composer_text("one\ntwo\nthree", window, cx);
         });
     })
     .unwrap();
     frame(&mut cx, handle);
     frame(&mut cx, handle);
     let composer = height_of(&mut cx, handle, "composer");
-    let line = cx.update(|cx| ws.read(cx).composer_row_height(cx));
+    let line = cx.update(|cx| session_view.read(cx).composer_row_height(cx));
     assert_eq!(line, Some(TextRole::Body.line_at(TextSize::DEFAULT)));
 
     // The row count has not changed; the heights have.
@@ -179,7 +179,7 @@ pub(crate) fn a_live_size_change_is_measured_again(mut cx: HeadlessAppContext) {
     // three of them taller than it was.
     set_size(&mut cx, handle, 17);
     let large = TextSize::MAX;
-    let line = cx.update(|cx| ws.read(cx).composer_row_height(cx));
+    let line = cx.update(|cx| session_view.read(cx).composer_row_height(cx));
     assert_eq!(
         line,
         Some(TextRole::Body.line_at(large)),
@@ -210,11 +210,11 @@ pub(crate) fn a_live_size_change_keeps_the_reader_in_the_row_at_the_top(
         events.push(read_end(&id, 12 + at));
         events.push(text(&paragraph.repeat(8)));
     }
-    let (handle, ws) = markdown::open(&mut cx, 1100., 600., vec![Beat::Events(events)]);
+    let (handle, session_view) = markdown::open(&mut cx, 1100., 600., vec![Beat::Events(events)]);
     for _ in 0..3 {
         frame(&mut cx, handle);
     }
-    let count = cx.update(|cx| ws.read(cx).transcript.row_count());
+    let count = cx.update(|cx| session_view.read(cx).transcript.row_count());
 
     // The rows in view, as (kind, index, top, bottom), and the view's top.
     let rows = |cx: &mut HeadlessAppContext| {

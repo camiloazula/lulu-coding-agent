@@ -72,25 +72,29 @@ pub(crate) fn picker_window(
 ) -> (gpui_kit::AnyWindowHandle, Entity<SessionView>) {
     let config = board_config();
     let model = config.model.clone();
-    let (handle, ws) = window(cx, Facts::new(config, model), dark);
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_file_index(tree(), cx)));
-    (handle, ws)
+    let (handle, session_view) = window(cx, Facts::new(config, model), dark);
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| {
+            session_view.set_file_index(tree(), cx);
+        });
+    });
+    (handle, session_view)
 }
 
-fn draft(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> String {
-    cx.update(|cx| ws.read(cx).draft(cx))
+fn draft(cx: &mut HeadlessAppContext, session_view: &Entity<SessionView>) -> String {
+    cx.update(|cx| session_view.read(cx).draft(cx))
 }
 
-fn rows(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> Vec<String> {
-    cx.update(|cx| ws.read(cx).file_rows())
+fn rows(cx: &mut HeadlessAppContext, session_view: &Entity<SessionView>) -> Vec<String> {
+    cx.update(|cx| session_view.read(cx).file_rows())
 }
 
-fn open(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> bool {
-    cx.update(|cx| ws.read(cx).files_open())
+fn open(cx: &mut HeadlessAppContext, session_view: &Entity<SessionView>) -> bool {
+    cx.update(|cx| session_view.read(cx).files_open())
 }
 
-fn focus(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> usize {
-    cx.update(|cx| ws.read(cx).file_focus())
+fn focus(cx: &mut HeadlessAppContext, session_view: &Entity<SessionView>) -> usize {
+    cx.update(|cx| session_view.read(cx).file_focus())
 }
 
 /// The Files board: `@clients/cli/src/tu` typed in a message, the list over
@@ -99,7 +103,7 @@ fn focus(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> usize {
 /// its icon, the matched letters in `accent` bold and the folder each sits in
 /// muted, the second row focused.
 pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
-    let (handle, ws) = picker_window(&mut cx, dark);
+    let (handle, session_view) = picker_window(&mut cx, dark);
     // The editor's change event reaches the window once the update that typed
     // has ended, so the typing and what it showed are two updates.
     cx.update_window(handle, |_, window, cx| {
@@ -137,9 +141,9 @@ pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         }
     })
     .unwrap();
-    assert_eq!(focus(&mut cx, &ws), 1, "↓ moved the focus");
+    assert_eq!(focus(&mut cx, &session_view), 1, "↓ moved the focus");
     assert_eq!(
-        draft(&mut cx, &ws),
+        draft(&mut cx, &session_view),
         "where is the picker drawn? @clients/cli/src/tu",
         "the keys moved the list, the text is as typed"
     );
@@ -179,11 +183,11 @@ fn type_in(cx: &mut HeadlessAppContext, handle: gpui_kit::AnyWindowHandle, text:
 /// goes; `esc` hides it until the text changes; an `@` inside a word is an
 /// address.
 pub(crate) fn keys(mut cx: HeadlessAppContext) {
-    let (handle, ws) = picker_window(&mut cx, true);
+    let (handle, session_view) = picker_window(&mut cx, true);
     type_in(&mut cx, handle, "@");
-    assert!(open(&mut cx, &ws), "@ shows it");
+    assert!(open(&mut cx, &session_view), "@ shows it");
     assert_eq!(
-        rows(&mut cx, &ws),
+        rows(&mut cx, &session_view),
         [
             "clients/",
             "docs/",
@@ -195,39 +199,50 @@ pub(crate) fn keys(mut cx: HeadlessAppContext) {
         ],
         "the top level, folders first"
     );
-    assert_eq!(draft(&mut cx, &ws), "@", "typed in the text");
+    assert_eq!(draft(&mut cx, &session_view), "@", "typed in the text");
 
     // `enter` on a folder: `@clients/`, and the list is inside it.
     press(&mut cx, handle, &["enter"]);
-    assert_eq!(draft(&mut cx, &ws), "@clients/");
-    assert_eq!(rows(&mut cx, &ws), ["clients/app/", "clients/cli/"]);
+    assert_eq!(draft(&mut cx, &session_view), "@clients/");
+    assert_eq!(
+        rows(&mut cx, &session_view),
+        ["clients/app/", "clients/cli/"]
+    );
     // `↓` moves, `enter` goes on into `cli/`.
     press(&mut cx, handle, &["down", "enter"]);
-    assert_eq!(draft(&mut cx, &ws), "@clients/cli/");
+    assert_eq!(draft(&mut cx, &session_view), "@clients/cli/");
 
     // Typing narrows it; `enter` on a file writes it and a space, and the
     // list goes.
     type_in(&mut cx, handle, "src/tui.");
-    assert_eq!(rows(&mut cx, &ws), ["clients/cli/src/tui.rs"]);
+    assert_eq!(rows(&mut cx, &session_view), ["clients/cli/src/tui.rs"]);
     press(&mut cx, handle, &["enter"]);
-    assert_eq!(draft(&mut cx, &ws), "@clients/cli/src/tui.rs ");
-    assert!(!open(&mut cx, &ws), "the mention is finished");
-    cx.update(|cx| assert!(ws.read(cx).conversation.turns().is_empty(), "nothing sent"));
+    assert_eq!(draft(&mut cx, &session_view), "@clients/cli/src/tui.rs ");
+    assert!(!open(&mut cx, &session_view), "the mention is finished");
+    cx.update(|cx| {
+        assert!(
+            session_view.read(cx).conversation.turns().is_empty(),
+            "nothing sent"
+        );
+    });
 
     // `esc` hides it and keeps the text; the next edit shows it again.
     type_in(&mut cx, handle, "and @READ");
-    assert!(open(&mut cx, &ws), "a new @ shows it");
+    assert!(open(&mut cx, &session_view), "a new @ shows it");
     press(&mut cx, handle, &["escape"]);
-    assert!(!open(&mut cx, &ws), "esc hid it");
-    assert_eq!(draft(&mut cx, &ws), "@clients/cli/src/tui.rs and @READ");
+    assert!(!open(&mut cx, &session_view), "esc hid it");
+    assert_eq!(
+        draft(&mut cx, &session_view),
+        "@clients/cli/src/tui.rs and @READ"
+    );
     press(&mut cx, handle, &["backspace"]);
-    assert!(open(&mut cx, &ws), "an edit shows it again");
+    assert!(open(&mut cx, &session_view), "an edit shows it again");
     // A space finishes the mention.
     type_in(&mut cx, handle, " ");
-    assert!(!open(&mut cx, &ws));
+    assert!(!open(&mut cx, &session_view));
     // An `@` inside a word is an address, not a mention.
     type_in(&mut cx, handle, "me@");
-    assert!(!open(&mut cx, &ws), "me@ is not a mention");
+    assert!(!open(&mut cx, &session_view), "me@ is not a mention");
 }
 
 /// `⇥` writes the focused file with the caret against it, no space; a press
@@ -235,29 +250,38 @@ pub(crate) fn keys(mut cx: HeadlessAppContext) {
 /// after the mention stays.
 pub(crate) fn tab_and_presses(mut cx: HeadlessAppContext) {
     cx.update(lulu_app::keymap::bind);
-    let (handle, ws) = picker_window(&mut cx, true);
+    let (handle, session_view) = picker_window(&mut cx, true);
     type_in(&mut cx, handle, "@READ");
     press(&mut cx, handle, &["tab"]);
-    assert_eq!(draft(&mut cx, &ws), "@README.md", "no space after");
+    assert_eq!(
+        draft(&mut cx, &session_view),
+        "@README.md",
+        "no space after"
+    );
 
     // A press, in front of a word: the word stays after the mention.
     cx.update_window(handle, |_, window, cx| {
-        ws.update(cx, |ws, cx| ws.set_composer_text("", window, cx));
+        session_view.update(cx, |session_view, cx| {
+            session_view.set_composer_text("", window, cx);
+        });
     })
     .unwrap();
     type_in(&mut cx, handle, "a b");
     press(&mut cx, handle, &["left"]);
     type_in(&mut cx, handle, "@");
-    assert!(open(&mut cx, &ws), "an @ that starts a word shows it");
+    assert!(
+        open(&mut cx, &session_view),
+        "an @ that starts a word shows it"
+    );
     cx.update_window(handle, |_, window, cx| {
         window.click("files-row-README.md", cx);
         window.render_frame(cx);
     })
     .unwrap();
-    assert_eq!(draft(&mut cx, &ws), "a @README.md b");
+    assert_eq!(draft(&mut cx, &session_view), "a @README.md b");
     type_in(&mut cx, handle, "and ");
     assert_eq!(
-        draft(&mut cx, &ws),
+        draft(&mut cx, &session_view),
         "a @README.md and b",
         "the caret was after it"
     );
@@ -269,18 +293,21 @@ pub(crate) fn tab_and_presses(mut cx: HeadlessAppContext) {
         window.render_frame(cx);
     })
     .unwrap();
-    assert!(open(&mut cx, &ws));
-    assert_eq!(rows(&mut cx, &ws), ["clients/app/", "clients/cli/"]);
+    assert!(open(&mut cx, &session_view));
+    assert_eq!(
+        rows(&mut cx, &session_view),
+        ["clients/app/", "clients/cli/"]
+    );
 }
 
 /// A name with a space is written `\ ` so the loader reads it; the list
 /// finds it again by the name as it is.
 pub(crate) fn spaces(mut cx: HeadlessAppContext) {
-    let (handle, ws) = picker_window(&mut cx, true);
+    let (handle, session_view) = picker_window(&mut cx, true);
     type_in(&mut cx, handle, "@notes/pl");
-    assert_eq!(rows(&mut cx, &ws), ["notes/plan notes.md"]);
+    assert_eq!(rows(&mut cx, &session_view), ["notes/plan notes.md"]);
     press(&mut cx, handle, &["enter"]);
-    assert_eq!(draft(&mut cx, &ws), "@notes/plan\\ notes.md ");
+    assert_eq!(draft(&mut cx, &session_view), "@notes/plan\\ notes.md ");
     // The agent reads this mention back to the same name.
     assert_eq!(
         agent::capabilities_core::attach::unescape("notes/plan\\ notes.md"),
@@ -290,10 +317,10 @@ pub(crate) fn spaces(mut cx: HeadlessAppContext) {
     // A leading `~` is written `\~`, or the loader would read it as the home
     // folder.
     type_in(&mut cx, handle, "and @~");
-    assert_eq!(rows(&mut cx, &ws), ["~$plan.docx"]);
+    assert_eq!(rows(&mut cx, &session_view), ["~$plan.docx"]);
     press(&mut cx, handle, &["enter"]);
     assert_eq!(
-        draft(&mut cx, &ws),
+        draft(&mut cx, &session_view),
         "@notes/plan\\ notes.md and @\\~$plan.docx "
     );
     assert_eq!(
@@ -305,49 +332,57 @@ pub(crate) fn spaces(mut cx: HeadlessAppContext) {
 /// The esc ladder: with the list up `esc` hides only it, even over a running
 /// turn.
 pub(crate) fn the_ladder(mut cx: HeadlessAppContext) {
-    let (handle, ws) = picker_window(&mut cx, true);
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("first", cx)));
+    let (handle, session_view) = picker_window(&mut cx, true);
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| session_view.begin_turn("first", cx));
+    });
     cx.update_window(handle, |_, window, cx| window.render_frame(cx))
         .unwrap();
     type_in(&mut cx, handle, "@s");
-    assert!(open(&mut cx, &ws));
+    assert!(open(&mut cx, &session_view));
     press(&mut cx, handle, &["escape"]);
-    assert!(!open(&mut cx, &ws), "the list went first");
+    assert!(!open(&mut cx, &session_view), "the list went first");
     cx.update(|cx| {
         assert!(
-            ws.read(cx).conversation.running(),
+            session_view.read(cx).conversation.running(),
             "the turn was not stopped"
         );
     });
-    assert_eq!(draft(&mut cx, &ws), "@s", "and the text is what was typed");
+    assert_eq!(
+        draft(&mut cx, &session_view),
+        "@s",
+        "and the text is what was typed"
+    );
 }
 
 /// A question that arrives takes the list away (the composer waits on it);
 /// another overlay opening does too.
 pub(crate) fn a_question_and_other_overlays(mut cx: HeadlessAppContext) {
     cx.update(lulu_app::keymap::bind);
-    let (handle, ws) = picker_window(&mut cx, true);
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("first", cx)));
+    let (handle, session_view) = picker_window(&mut cx, true);
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| session_view.begin_turn("first", cx));
+    });
     cx.update_window(handle, |_, window, cx| window.render_frame(cx))
         .unwrap();
     type_in(&mut cx, handle, "@");
-    assert!(open(&mut cx, &ws));
+    assert!(open(&mut cx, &session_view));
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.apply_events(vec![super::cards::approval(1, "c1")], cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.apply_events(vec![super::cards::approval(1, "c1")], cx);
         });
     });
     cx.update_window(handle, |_, window, cx| window.render_frame(cx))
         .unwrap();
-    assert!(!open(&mut cx, &ws), "the question took it away");
-    cx.update(|cx| assert!(ws.read(cx).conversation.question.is_some()));
+    assert!(!open(&mut cx, &session_view), "the question took it away");
+    cx.update(|cx| assert!(session_view.read(cx).conversation.question.is_some()));
 
     // The palette takes its place.
-    let (handle, ws) = picker_window(&mut cx, true);
+    let (handle, session_view) = picker_window(&mut cx, true);
     type_in(&mut cx, handle, "@");
-    assert!(open(&mut cx, &ws));
+    assert!(open(&mut cx, &session_view));
     press(&mut cx, handle, &["cmd-k"]);
-    assert!(!open(&mut cx, &ws), "the palette closed it");
+    assert!(!open(&mut cx, &session_view), "the palette closed it");
 }
 
 pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
@@ -363,7 +398,7 @@ pub(crate) fn run(context: impl Fn() -> HeadlessAppContext) {
 pub(crate) fn then_pick_a_file_and_send(live: &mut LiveWindow<'_>) {
     let cx = &mut *live.cx;
     let handle = live.handle;
-    let ws = &live.ws;
+    let session_view = &live.session_view;
     let workspace = live.workspace.as_path();
     let requests = &live.requests;
     const MARKER: &str = "picker-marker-7731";
@@ -388,10 +423,12 @@ pub(crate) fn then_pick_a_file_and_send(live: &mut LiveWindow<'_>) {
             );
         }
     };
-    let turns_before = cx.update(|cx| ws.read(cx).conversation.turns().len());
+    let turns_before = cx.update(|cx| session_view.read(cx).conversation.turns().len());
     cx.update_window(handle, |_, window, cx| {
         // The steps before left the keyboard in the pane.
-        ws.update(cx, |ws, cx| ws.composer_takes_keyboard(window, cx));
+        session_view.update(cx, |session_view, cx| {
+            session_view.composer_takes_keyboard(window, cx);
+        });
         window.input("read @notes/pl", cx);
         window.render_frame(cx);
     })
@@ -401,8 +438,8 @@ pub(crate) fn then_pick_a_file_and_send(live: &mut LiveWindow<'_>) {
         cx,
         "the picker to list the file",
         Box::new({
-            let ws = ws.clone();
-            move |cx| cx.update(|cx| ws.read(cx).file_rows() == ["notes/plan notes.md"])
+            let session_view = session_view.clone();
+            move |cx| cx.update(|cx| session_view.read(cx).file_rows() == ["notes/plan notes.md"])
         }),
     );
     cx.update_window(handle, |_, window, cx| {
@@ -413,7 +450,7 @@ pub(crate) fn then_pick_a_file_and_send(live: &mut LiveWindow<'_>) {
     })
     .unwrap();
     assert_eq!(
-        cx.update(|cx| ws.read(cx).draft(cx)),
+        cx.update(|cx| session_view.read(cx).draft(cx)),
         "read @notes/plan\\ notes.md and say what it holds"
     );
     cx.update_window(handle, |_, window, cx| {
@@ -425,10 +462,10 @@ pub(crate) fn then_pick_a_file_and_send(live: &mut LiveWindow<'_>) {
         cx,
         "the turn with the mention",
         Box::new({
-            let ws = ws.clone();
+            let session_view = session_view.clone();
             move |cx| {
                 cx.update(|cx| {
-                    let state = ws.read(cx);
+                    let state = session_view.read(cx);
                     !state.conversation.running()
                         && state.conversation.turns().len() == turns_before + 1
                 })

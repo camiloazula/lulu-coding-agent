@@ -310,11 +310,11 @@ fn card(id: NodeId) -> (&'static str, usize) {
 /// The id of the only node of the last turn `pick` says.
 fn node_of(
     cx: &mut HeadlessAppContext,
-    ws: &Entity<SessionView>,
+    session_view: &Entity<SessionView>,
     pick: impl Fn(&TraceNode) -> bool,
 ) -> NodeId {
     cx.update(|cx| {
-        let trace = ws.read(cx).conversation.trace();
+        let trace = session_view.read(cx).conversation.trace();
         let turn = trace.turns.last().expect("a turn");
         let found: Vec<&TraceNode> = turn.nodes.iter().filter(|node| pick(node)).collect();
         assert_eq!(found.len(), 1, "{:#?}", turn.nodes);
@@ -350,14 +350,18 @@ fn trace_sized(
     prompt: &str,
     beats: Vec<Beat>,
 ) -> (WindowHandle<Root>, Entity<SessionView>) {
-    let mut ws = None;
-    let handle = open_sized(cx, width, height, repo(), &mut ws);
-    let ws = ws.unwrap();
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn(prompt, cx)));
-    play(cx, handle, &ws, beats);
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(CentreColumn::Trace, cx)));
+    let mut session_view = None;
+    let handle = open_sized(cx, width, height, repo(), &mut session_view);
+    let session_view = session_view.unwrap();
+    cx.update(|cx| session_view.update(cx, |session_view, cx| session_view.begin_turn(prompt, cx)));
+    play(cx, handle, &session_view, beats);
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| {
+            session_view.set_view(CentreColumn::Trace, cx);
+        });
+    });
     render(cx, handle);
-    (handle, ws)
+    (handle, session_view)
 }
 
 /// A press on the plane's ground, at its bottom left (its top left is the
@@ -392,12 +396,12 @@ pub(crate) fn click(
 // ── Reading a node ────────────────────────────────────────────────────
 
 /// The step the pane shows, if it is on the Steps tab.
-fn pane_step(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> Option<StepKey> {
-    cx.update(|cx| ws.read(cx).pane_step())
+fn pane_step(cx: &mut HeadlessAppContext, session_view: &Entity<SessionView>) -> Option<StepKey> {
+    cx.update(|cx| session_view.read(cx).pane_step())
 }
 
-fn chosen(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> Option<NodeId> {
-    cx.update(|cx| ws.read(cx).trace_state().chosen())
+fn chosen(cx: &mut HeadlessAppContext, session_view: &Entity<SessionView>) -> Option<NodeId> {
+    cx.update(|cx| session_view.read(cx).trace_state().chosen())
 }
 
 fn request_node(n: u32) -> impl Fn(&TraceNode) -> bool {
@@ -435,11 +439,12 @@ fn first_title_clear(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) {
 // ── One walk, one selection ───────────────────────────────────────────
 
 /// The stop the pane holds (shown or not), as the trace's walk has it.
-fn pane_stop(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> WalkStop {
+fn pane_stop(cx: &mut HeadlessAppContext, session_view: &Entity<SessionView>) -> WalkStop {
     cx.update(|cx| {
-        let ws = ws.read(cx);
-        let key = ws.pane_shown().expect("a stop in the pane");
-        ws.conversation
+        let session_view = session_view.read(cx);
+        let key = session_view.pane_shown().expect("a stop in the pane");
+        session_view
+            .conversation
             .trace()
             .walk()
             .into_iter()
@@ -450,10 +455,10 @@ fn pane_stop(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> WalkStop 
 
 /// The pane's stop and the plane's choice are one: the node chosen is the
 /// card drawn for the stop, and the stop chosen is it. The stop, for more.
-fn one_selection(cx: &mut HeadlessAppContext, ws: &Entity<SessionView>) -> WalkStop {
-    let stop = pane_stop(cx, ws);
+fn one_selection(cx: &mut HeadlessAppContext, session_view: &Entity<SessionView>) -> WalkStop {
+    let stop = pane_stop(cx, session_view);
     cx.update(|cx| {
-        let state = ws.read(cx).trace_state();
+        let state = session_view.read(cx).trace_state();
         assert_eq!(state.chosen(), Some(stop.drawn_as), "{stop:?}");
         assert_eq!(state.stop(), Some(stop.node), "{stop:?}");
     });
@@ -470,13 +475,13 @@ fn place(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) -> String {
 fn open_node(
     cx: &mut HeadlessAppContext,
     handle: WindowHandle<Root>,
-    ws: &Entity<SessionView>,
+    session_view: &Entity<SessionView>,
     turn: usize,
     id: NodeId,
 ) {
     cx.update_window(handle.into(), |_, window, cx| {
-        ws.update(cx, |ws, cx| {
-            ws.open_step(StepKey::Node { turn, id }, window, cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.open_step(StepKey::Node { turn, id }, window, cx);
         });
     })
     .unwrap();

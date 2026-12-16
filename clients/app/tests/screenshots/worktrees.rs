@@ -166,7 +166,7 @@ fn notices(cx: &mut HeadlessAppContext, rig: &Rig, at: usize) -> Vec<String> {
             .read(cx)
             .sessions()
             .session(at)
-            .map(|ws| ws.read(cx).notices.clone())
+            .map(|session_view| session_view.read(cx).notices.clone())
             .unwrap_or_default()
     })
 }

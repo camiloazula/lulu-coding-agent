@@ -27,9 +27,9 @@ const SAVED: [(&str, &str); 4] = [
 fn waiting_window(cx: &mut TestAppContext) -> Opened {
     let opened = window_of(cx, &[&SAVED], &[(0, Some("s2")), (0, None)]);
     cx.update(|cx| {
-        opened.sessions[0].update(cx, |ws, cx| {
-            ws.begin_turn("Two", cx);
-            ws.apply_events(vec![question(7, "rm -r target")], cx);
+        opened.sessions[0].update(cx, |session_view, cx| {
+            session_view.begin_turn("Two", cx);
+            session_view.apply_events(vec![question(7, "rm -r target")], cx);
         });
     });
     settle(cx);

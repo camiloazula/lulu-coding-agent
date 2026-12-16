@@ -10,7 +10,7 @@ pub(crate) fn model_popover(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
     let config = board_config();
     let model = config.model.clone();
     let facts = Facts::new(config, model);
-    let (handle, ws) = window(&mut cx, facts, dark);
+    let (handle, session_view) = window(&mut cx, facts, dark);
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         window.click("fact-model", cx);
@@ -18,8 +18,8 @@ pub(crate) fn model_popover(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
     })
     .unwrap();
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.show_model_lists(board_lists(openai_models()), cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.show_model_lists(board_lists(openai_models()), cx);
         });
     });
     cx.update_window(handle, |_, window, cx| {
@@ -53,8 +53,8 @@ pub(crate) fn model_popover(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
     })
     .unwrap();
     cx.update(|cx| {
-        let ws = ws.read(cx);
-        assert_eq!(ws.facts.model(), "nemotron-3.5-lightning");
+        let session_view = session_view.read(cx);
+        assert_eq!(session_view.facts.model(), "nemotron-3.5-lightning");
     });
     save(&mut cx, handle, out, name);
 }
@@ -68,7 +68,7 @@ pub(crate) fn provider_popover(mut cx: HeadlessAppContext, out: &Path, dark: boo
     let config = board_config();
     let model = config.model.clone();
     let facts = Facts::new(config, model);
-    let (handle, ws) = window(&mut cx, facts, dark);
+    let (handle, session_view) = window(&mut cx, facts, dark);
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         assert!(
@@ -80,8 +80,8 @@ pub(crate) fn provider_popover(mut cx: HeadlessAppContext, out: &Path, dark: boo
     })
     .unwrap();
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.show_model_lists(
+        session_view.update(cx, |session_view, cx| {
+            session_view.show_model_lists(
                 board_lists(ModelListState::Error(
                     "Could not reach http://127.0.0.1:8080/v1: connection refused.".into(),
                 )),
@@ -128,8 +128,8 @@ pub(crate) fn effort_popover(mut cx: HeadlessAppContext, out: &Path, dark: bool)
     let config = effort_config();
     let model = config.model.clone();
     let facts = Facts::new(config, model);
-    let (handle, ws) = window(&mut cx, facts, dark);
-    cx.update(|cx| assert_eq!(ws.read(cx).facts.reasoning_brief(), "Low"));
+    let (handle, session_view) = window(&mut cx, facts, dark);
+    cx.update(|cx| assert_eq!(session_view.read(cx).facts.reasoning_brief(), "Low"));
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         window.click("fact-reasoning", cx);
@@ -181,9 +181,9 @@ fn long_model_config() -> agent::Config {
 pub(crate) fn long_model_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     let config = long_model_config();
     let model = config.model.clone();
-    let (handle, ws) = window(&mut cx, Facts::new(config, model), dark);
+    let (handle, session_view) = window(&mut cx, Facts::new(config, model), dark);
     cx.update(|cx| {
-        let facts = &ws.read(cx).facts;
+        let facts = &session_view.read(cx).facts;
         assert_eq!(facts.model(), LONG_MODEL);
         assert_eq!(facts.reasoning_brief(), "Extra");
         assert_eq!(facts.profile().title(), "Agents");

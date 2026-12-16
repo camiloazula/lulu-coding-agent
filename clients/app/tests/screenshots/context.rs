@@ -199,7 +199,7 @@ fn rig(cx: &mut HeadlessAppContext, setup: &Setup) -> (Rig, settings::SettingsBa
     let handle = cx
         .open_window(size(px(1280.), px(820.)), |window, cx| {
             let workspace = cx.new(|cx| {
-                let mut ws = SessionView::new(
+                let mut session_view = SessionView::new(
                     setup.linked.then_some(link),
                     None,
                     facts,
@@ -207,8 +207,8 @@ fn rig(cx: &mut HeadlessAppContext, setup: &Setup) -> (Rig, settings::SettingsBa
                     window,
                     cx,
                 );
-                ws.hold_clock_still();
-                ws.set_sessions(
+                session_view.hold_clock_still();
+                session_view.set_sessions(
                     vec![SessionRow {
                         tree: None,
                         id: "s-1".to_string(),
@@ -220,7 +220,7 @@ fn rig(cx: &mut HeadlessAppContext, setup: &Setup) -> (Rig, settings::SettingsBa
                     }],
                     setup.session.then(|| "s-1".to_string()),
                 );
-                ws.apply_events(
+                session_view.apply_events(
                     vec![AgentEvent::ContextUsage {
                         used_tokens: SPLIT.total(),
                         window_tokens: setup.window,
@@ -228,7 +228,7 @@ fn rig(cx: &mut HeadlessAppContext, setup: &Setup) -> (Rig, settings::SettingsBa
                     }],
                     cx,
                 );
-                ws
+                session_view
             });
             entity = Some(workspace.clone());
             let shell = lulu_app::views::Shell::over(workspace, window, cx);

@@ -13,14 +13,14 @@ fn block_on<F: std::future::Future>(work: F) -> F::Output {
 /// one) by every route: the composer, the palette and the menu act; `esc`
 /// closes it and saves nothing.
 pub(super) fn project(mut cx: HeadlessAppContext) {
-    let (handle, ws) = window(&mut cx, PathBuf::from("/Users/you/lulu"));
+    let (handle, session_view) = window(&mut cx, PathBuf::from("/Users/you/lulu"));
     assert!(
         Builtin::Project.scope().in_app(),
         "the app lists it, as the TUI does"
     );
     for route in ROUTES {
         assert!(!has(&mut cx, handle, "project-dialog"));
-        ask(&mut cx, handle, &ws, Builtin::Project, route);
+        ask(&mut cx, handle, &session_view, Builtin::Project, route);
         assert!(
             has(&mut cx, handle, "project-dialog"),
             "{route:?} opens the project dialog"
@@ -31,15 +31,15 @@ pub(super) fn project(mut cx: HeadlessAppContext) {
     // Typed with words after it, the app does not do them: it says so, and
     // opens the dialog that does.
     cx.update_window(handle.into(), |_, window, cx| {
-        ws.update(cx, |ws, cx| {
-            ws.set_composer_text("/project add /Users/you/guards", window, cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.set_composer_text("/project add /Users/you/guards", window, cx);
         });
     })
     .unwrap();
     press(&mut cx, handle, "enter");
     assert!(has(&mut cx, handle, "project-dialog"));
     assert_eq!(
-        saying(&mut cx, &ws).as_deref(),
+        saying(&mut cx, &session_view).as_deref(),
         Some("In the app, /project opens the project dialog; add and remove folders there.")
     );
     press(&mut cx, handle, "escape");
@@ -53,7 +53,7 @@ pub(super) fn project(mut cx: HeadlessAppContext) {
 pub(super) fn archive(mut cx: HeadlessAppContext) {
     let (link, log, _dir) = stand_in(true, Ok(None));
     let memory = Arc::clone(&link.memory);
-    let (handle, ws) = window_with(&mut cx, PathBuf::from("/Users/you/lulu"), Some(link));
+    let (handle, session_view) = window_with(&mut cx, PathBuf::from("/Users/you/lulu"), Some(link));
     for (n, route) in ROUTES.into_iter().enumerate() {
         let id = format!("s-{n}");
         block_on(memory.save_transcript(
@@ -63,25 +63,33 @@ pub(super) fn archive(mut cx: HeadlessAppContext) {
             "/Users/you/lulu",
         ))
         .unwrap();
-        answered(&mut cx, &ws, &[text("An answer.")]);
-        cx.update(|cx| ws.update(cx, |ws, _| ws.current = Some(id.clone())));
-        ask(&mut cx, handle, &ws, Builtin::Archive, route);
+        answered(&mut cx, &session_view, &[text("An answer.")]);
+        cx.update(|cx| {
+            session_view.update(cx, |session_view, _| {
+                session_view.current = Some(id.clone());
+            });
+        });
+        ask(&mut cx, handle, &session_view, Builtin::Archive, route);
         settle(&mut cx);
         assert!(
             block_on(memory.session_meta(&id)).unwrap().archived,
             "{route:?}: kept, and put away"
         );
-        assert_eq!(turns(&mut cx, &ws), 0, "{route:?}: the view is cleared");
-        cx.update(|cx| assert_eq!(ws.read(cx).current, None, "{route:?}"));
         assert_eq!(
-            saying(&mut cx, &ws).as_deref(),
+            turns(&mut cx, &session_view),
+            0,
+            "{route:?}: the view is cleared"
+        );
+        cx.update(|cx| assert_eq!(session_view.read(cx).current, None, "{route:?}"));
+        assert_eq!(
+            saying(&mut cx, &session_view).as_deref(),
             Some("Archived fix the bridge"),
             "{route:?}"
         );
         // The agent answers the reset, as it does, which ends the wait.
         cx.update(|cx| {
-            ws.update(cx, |ws, cx| {
-                ws.apply_events(vec![AgentEvent::SessionCleared], cx);
+            session_view.update(cx, |session_view, cx| {
+                session_view.apply_events(vec![AgentEvent::SessionCleared], cx);
             });
         });
     }
@@ -96,30 +104,42 @@ pub(super) fn archive(mut cx: HeadlessAppContext) {
     ))
     .unwrap();
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.current = Some("s-busy".to_string());
-            ws.begin_turn("first", cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.current = Some("s-busy".to_string());
+            session_view.begin_turn("first", cx);
         });
     });
-    ask(&mut cx, handle, &ws, Builtin::Archive, Route::Palette);
+    ask(
+        &mut cx,
+        handle,
+        &session_view,
+        Builtin::Archive,
+        Route::Palette,
+    );
     settle(&mut cx);
     assert!(!block_on(memory.session_meta("s-busy")).unwrap().archived);
-    assert_eq!(turns(&mut cx, &ws), 1, "nothing is cleared");
+    assert_eq!(turns(&mut cx, &session_view), 1, "nothing is cleared");
     cx.update(|cx| {
         assert_eq!(
-            ws.read(cx).notices.last().map(String::as_str),
+            session_view.read(cx).notices.last().map(String::as_str),
             Some(agent::present::session_in_use("s-busy").as_str())
         );
     });
 
     // Nothing saved yet: no id to put away.
     let (link, _log, _dir) = stand_in(true, Ok(None));
-    let (handle, ws) = window_with(&mut cx, PathBuf::from("/Users/you/lulu"), Some(link));
-    ask(&mut cx, handle, &ws, Builtin::Archive, Route::Composer);
+    let (handle, session_view) = window_with(&mut cx, PathBuf::from("/Users/you/lulu"), Some(link));
+    ask(
+        &mut cx,
+        handle,
+        &session_view,
+        Builtin::Archive,
+        Route::Composer,
+    );
     settle(&mut cx);
     cx.update(|cx| {
         assert_eq!(
-            ws.read(cx).notices.last().map(String::as_str),
+            session_view.read(cx).notices.last().map(String::as_str),
             Some(agent::present::ARCHIVE_NOTHING_SAVED)
         );
     });

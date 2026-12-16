@@ -11,7 +11,7 @@ use super::*;
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(super) fn skills_are_managed_in_settings(mut cx: HeadlessAppContext) {
     let rig = rig(&mut cx);
-    let folder = cx.update(|cx| rig.ws.read(cx).folder().to_path_buf());
+    let folder = cx.update(|cx| rig.session_view.read(cx).folder().to_path_buf());
     let profile = rig.saver.config().profile();
     let write = |root: &Path, name: &str| {
         let dir = root.join(name);
@@ -30,8 +30,9 @@ pub(super) fn skills_are_managed_in_settings(mut cx: HeadlessAppContext) {
     }
     let typed = |cx: &mut HeadlessAppContext, line: &str| {
         cx.update_window(rig.handle.into(), |_, window, cx| {
-            rig.ws
-                .update(cx, |ws, cx| ws.set_composer_text(line, window, cx));
+            rig.session_view.update(cx, |session_view, cx| {
+                session_view.set_composer_text(line, window, cx);
+            });
         })
         .unwrap();
         rig.press(cx, "enter");
@@ -190,7 +191,7 @@ fn skills_folders(
     cx: &mut HeadlessAppContext,
     rig: &Rig,
 ) -> Vec<capability_skills::sheet::FolderRow> {
-    let at = cx.update(|cx| rig.ws.read(cx).skills_at());
+    let at = cx.update(|cx| rig.session_view.read(cx).skills_at());
     settings::skills::FoundSkills::read(&rig.saver.config(), at).folders
 }
 
@@ -234,7 +235,7 @@ fn add_skill_folders(rig: &Rig, paths: &[&str]) {
 /// `~/shared-skills` (global, two skills) and `.github/skills` (project, one).
 /// `~` is the run's scratch home, never the developer's.
 fn skills_board_folders(cx: &mut HeadlessAppContext, rig: &Rig) {
-    let folder = cx.update(|cx| rig.ws.read(cx).folder().to_path_buf());
+    let folder = cx.update(|cx| rig.session_view.read(cx).folder().to_path_buf());
     let home = crate::golden::clean_user_home();
     std::fs::remove_dir_all(crate::live::process_home().join("skills")).ok();
     folder_skill(&folder.join(".agents/skills"), "lint");
@@ -387,7 +388,7 @@ fn reveal(cx: &mut HeadlessAppContext, rig: &Rig, id: impl Into<gpui_kit::Elemen
 /// The folders in a crowd: a dozen the user added, global and project, with
 /// paths longer than a row, in a window wide and narrow.
 fn crowded_folders(cx: &mut HeadlessAppContext, rig: &Rig) -> Vec<String> {
-    let folder = cx.update(|cx| rig.ws.read(cx).folder().to_path_buf());
+    let folder = cx.update(|cx| rig.session_view.read(cx).folder().to_path_buf());
     let home = crate::golden::user_home();
     let mut paths = Vec::new();
     for n in 0..6 {
@@ -452,7 +453,7 @@ fn skill_folders_are_managed_in_settings(mut cx: HeadlessAppContext) {
     use capability_skills::SkillsConfigExt as _;
 
     let rig = rig(&mut cx);
-    let folder = cx.update(|cx| rig.ws.read(cx).folder().to_path_buf());
+    let folder = cx.update(|cx| rig.session_view.read(cx).folder().to_path_buf());
     let home = crate::golden::clean_user_home();
     folder_skill(&folder.join(".claude/skills"), "theirs");
     folder_skill(&folder.join(".agents/skills"), "ours");
@@ -473,7 +474,7 @@ fn skill_folders_are_managed_in_settings(mut cx: HeadlessAppContext) {
         rig.frame(cx);
     };
     let listed = |cx: &mut HeadlessAppContext, name: &str| {
-        let at = cx.update(|cx| rig.ws.read(cx).skills_at());
+        let at = cx.update(|cx| rig.session_view.read(cx).skills_at());
         settings::skills::FoundSkills::read(&rig.saver.config(), at)
             .skills
             .iter()
@@ -489,8 +490,9 @@ fn skill_folders_are_managed_in_settings(mut cx: HeadlessAppContext) {
     };
     let typed = |cx: &mut HeadlessAppContext, line: &str| {
         cx.update_window(rig.handle.into(), |_, window, cx| {
-            rig.ws
-                .update(cx, |ws, cx| ws.set_composer_text(line, window, cx));
+            rig.session_view.update(cx, |session_view, cx| {
+                session_view.set_composer_text(line, window, cx);
+            });
         })
         .unwrap();
         rig.press(cx, "enter");

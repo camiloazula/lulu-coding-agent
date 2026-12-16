@@ -106,14 +106,14 @@ pub(crate) fn closing_a_session(mut cx: HeadlessAppContext) {
     rig.play(&mut cx, 1, vec![super::boards::text("Working.")]);
     // `⌘W` with the `@` picker open closes the picker, not the session.
     cx.update(|cx| {
-        rig.sessions[1].update(cx, |ws, cx| {
+        rig.sessions[1].update(cx, |session_view, cx| {
             let entry = |path: &str| agent::file_picker::FileEntry {
                 rel_path: path.to_string(),
                 name: path.to_string(),
                 is_dir: false,
                 len: 0,
             };
-            ws.set_file_index(vec![entry("tui.rs"), entry("typed.rs")], cx);
+            session_view.set_file_index(vec![entry("tui.rs"), entry("typed.rs")], cx);
         });
     });
     cx.update_window(rig.handle.into(), |_, window, cx| {
@@ -133,14 +133,16 @@ pub(crate) fn closing_a_session(mut cx: HeadlessAppContext) {
     assert_eq!(asked(&mut cx, &rig), None, "and nothing else");
     assert_eq!(open_count(&mut cx, &rig), 3);
     cx.update_window(rig.handle.into(), |_, window, cx| {
-        rig.sessions[1].update(cx, |ws, cx| ws.set_composer_text("", window, cx));
+        rig.sessions[1].update(cx, |session_view, cx| {
+            session_view.set_composer_text("", window, cx);
+        });
     })
     .unwrap();
 
     // A message queued behind the turn and a half-written one.
     cx.update(|cx| {
-        rig.sessions[1].update(cx, |ws, cx| {
-            ws.queue_message("then the shell card".into(), cx);
+        rig.sessions[1].update(cx, |session_view, cx| {
+            session_view.queue_message("then the shell card".into(), cx);
         });
     });
     cx.update_window(rig.handle.into(), |_, window, cx| {
@@ -267,9 +269,9 @@ pub(crate) fn closing_a_session(mut cx: HeadlessAppContext) {
 
     // A question waiting asks too, and closing it takes the badge back.
     cx.update(|cx| {
-        rig.sessions[0].update(cx, |ws, cx| {
-            ws.begin_turn("make the shell card say skip", cx);
-            ws.apply_events(bridge_question(7), cx);
+        rig.sessions[0].update(cx, |session_view, cx| {
+            session_view.begin_turn("make the shell card say skip", cx);
+            session_view.apply_events(bridge_question(7), cx);
         });
     });
     cx.settle();

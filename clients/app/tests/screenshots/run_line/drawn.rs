@@ -95,13 +95,13 @@ fn light(cx: &mut HeadlessAppContext, dark: bool) {
 /// column, `accent` at 45 %. On a held clock it never asks for a frame.
 pub(crate) fn running_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     light(&mut cx, dark);
-    let (handle, ws, shell) = window(&mut cx, 1100., true, crate::boards::sessions());
+    let (handle, session_view, shell) = window(&mut cx, 1100., true, crate::boards::sessions());
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.begin_turn("how does the progress bar decide red?", cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.begin_turn("how does the progress bar decide red?", cx);
         });
     });
-    play(&mut cx, handle, &ws, reading());
+    play(&mut cx, handle, &session_view, reading());
     render(&mut cx, handle);
     let (look, bounds) = line(&mut cx, handle, &shell);
     assert_eq!(
@@ -109,7 +109,7 @@ pub(crate) fn running_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
         RunLineLook::Still,
         "a held clock holds the band still"
     );
-    let sidebar = cx.update(|cx| ws.read(cx).sidebar_width());
+    let sidebar = cx.update(|cx| session_view.read(cx).sidebar_width());
     assert_over_the_rule(bounds, sidebar, 1100. - sidebar);
     assert_drawn_over_the_rule(&mut cx, handle, look, sidebar, 1100. - sidebar, false);
     let asked = cx
@@ -130,19 +130,19 @@ pub(crate) fn running_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
 /// column in `warn`, ending at the pane's edge, which keeps its plain rule.
 pub(crate) fn waiting_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     light(&mut cx, dark);
-    let (handle, ws, shell) = window(&mut cx, 1440., true, crate::boards::sessions());
+    let (handle, session_view, shell) = window(&mut cx, 1440., true, crate::boards::sessions());
     let file = crate::boards::repo_dir().join(SHELL_RS);
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, "hint(\"esc\", \"leave out\")\n").unwrap();
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.begin_turn("the card should say esc skip", cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.begin_turn("the card should say esc skip", cx);
         });
     });
     play(
         &mut cx,
         handle,
-        &ws,
+        &session_view,
         vec![
             Beat::Events(vec![read("c1", SHELL_RS)]),
             wait(10),
@@ -151,16 +151,18 @@ pub(crate) fn waiting_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
         ],
     );
     render(&mut cx, handle);
-    let sidebar = cx.update(|cx| ws.read(cx).sidebar_width());
+    let sidebar = cx.update(|cx| session_view.read(cx).sidebar_width());
     let (look, bounds) = line(&mut cx, handle, &shell);
     assert_eq!(look, RunLineLook::Waiting);
     assert_over_the_rule(bounds, sidebar, 1440. - sidebar);
     cx.update_window(handle.into(), |_, window, cx| {
-        ws.update(cx, |ws, cx| ws.open_pane(Tab::Steps, window, cx));
+        session_view.update(cx, |session_view, cx| {
+            session_view.open_pane(Tab::Steps, window, cx);
+        });
     })
     .unwrap();
     render(&mut cx, handle);
-    let pane = cx.update(|cx| ws.read(cx).pane_shown_width(1440.));
+    let pane = cx.update(|cx| session_view.read(cx).pane_shown_width(1440.));
     let (look, bounds) = line(&mut cx, handle, &shell);
     assert_eq!(look, RunLineLook::Waiting);
     assert_over_the_rule(bounds, sidebar, 1440. - sidebar - pane);
@@ -177,8 +179,12 @@ pub(crate) fn waiting_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
 /// clock its 5 s never pass, and nothing is set to wake the line.
 pub(crate) fn failed_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     light(&mut cx, dark);
-    let (handle, ws, shell) = window(&mut cx, 1100., true, crate::boards::sessions());
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("run the screenshot tests", cx)));
+    let (handle, session_view, shell) = window(&mut cx, 1100., true, crate::boards::sessions());
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| {
+            session_view.begin_turn("run the screenshot tests", cx);
+        });
+    });
     let mut beats = reading();
     beats.push(Beat::Events(vec![text("Reading the bar's rule first.")]));
     beats.push(Beat::Events(vec![
@@ -188,12 +194,16 @@ pub(crate) fn failed_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         },
         AgentEvent::TurnIdle,
     ]));
-    play(&mut cx, handle, &ws, beats);
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(CentreColumn::Trace, cx)));
+    play(&mut cx, handle, &session_view, beats);
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| {
+            session_view.set_view(CentreColumn::Trace, cx);
+        });
+    });
     render(&mut cx, handle);
     let (look, bounds) = line(&mut cx, handle, &shell);
     assert_eq!(look, RunLineLook::Failed, "under Trace as under Chat");
-    let sidebar = cx.update(|cx| ws.read(cx).sidebar_width());
+    let sidebar = cx.update(|cx| session_view.read(cx).sidebar_width());
     assert_over_the_rule(bounds, sidebar, 1100. - sidebar);
     assert_drawn_over_the_rule(&mut cx, handle, look, sidebar, 1100. - sidebar, false);
     assert_eq!(
@@ -214,45 +224,53 @@ pub(crate) fn failed_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 /// starts at the window's edge; idle, it draws nothing. Each is drawn, and the
 /// rule under it read.
 pub(crate) fn the_line_spans_the_column(mut cx: HeadlessAppContext) {
-    let (handle, ws, shell) = window(&mut cx, 1100., true, crate::boards::sessions());
+    let (handle, session_view, shell) = window(&mut cx, 1100., true, crate::boards::sessions());
     render(&mut cx, handle);
     assert_eq!(
         line(&mut cx, handle, &shell).0,
         RunLineLook::Nothing,
         "idle"
     );
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("a turn", cx)));
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| session_view.begin_turn("a turn", cx));
+    });
     cx.update_window(handle.into(), |_, window, cx| {
-        ws.update(cx, |ws, cx| {
-            ws.open_pane(Tab::Steps, window, cx);
-            ws.set_pane_expanded(true, window, cx);
+        session_view.update(cx, |session_view, cx| {
+            session_view.open_pane(Tab::Steps, window, cx);
+            session_view.set_pane_expanded(true, window, cx);
         });
     })
     .unwrap();
     render(&mut cx, handle);
-    let sidebar = cx.update(|cx| ws.read(cx).sidebar_width());
+    let sidebar = cx.update(|cx| session_view.read(cx).sidebar_width());
     let (look, bounds) = line(&mut cx, handle, &shell);
     assert_eq!(look, RunLineLook::Still);
     assert_over_the_rule(bounds, sidebar, 1100. - sidebar);
     assert_drawn_over_the_rule(&mut cx, handle, look, sidebar, 1100. - sidebar, false);
 
     // At 1440 px the pane sits beside the column, and the line stops at it.
-    let (handle, ws, shell) = window(&mut cx, 1440., true, crate::boards::sessions());
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("a turn", cx)));
+    let (handle, session_view, shell) = window(&mut cx, 1440., true, crate::boards::sessions());
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| session_view.begin_turn("a turn", cx));
+    });
     cx.update_window(handle.into(), |_, window, cx| {
-        ws.update(cx, |ws, cx| ws.open_pane(Tab::Steps, window, cx));
+        session_view.update(cx, |session_view, cx| {
+            session_view.open_pane(Tab::Steps, window, cx);
+        });
     })
     .unwrap();
     render(&mut cx, handle);
-    let sidebar = cx.update(|cx| ws.read(cx).sidebar_width());
-    let pane = cx.update(|cx| ws.read(cx).pane_shown_width(1440.));
+    let sidebar = cx.update(|cx| session_view.read(cx).sidebar_width());
+    let pane = cx.update(|cx| session_view.read(cx).pane_shown_width(1440.));
     let (look, bounds) = line(&mut cx, handle, &shell);
     assert_over_the_rule(bounds, sidebar, 1440. - sidebar - pane);
     assert_drawn_over_the_rule(&mut cx, handle, look, sidebar, 1440. - sidebar - pane, true);
 
     // Expanded, the pane is the column at any width.
     cx.update_window(handle.into(), |_, window, cx| {
-        ws.update(cx, |ws, cx| ws.set_pane_expanded(true, window, cx));
+        session_view.update(cx, |session_view, cx| {
+            session_view.set_pane_expanded(true, window, cx);
+        });
     })
     .unwrap();
     render(&mut cx, handle);
@@ -262,7 +280,9 @@ pub(crate) fn the_line_spans_the_column(mut cx: HeadlessAppContext) {
 
     // With the sidebar hidden it runs from the window's edge.
     cx.update_window(handle.into(), |_, window, cx| {
-        ws.update(cx, |ws, cx| ws.set_pane_expanded(false, window, cx));
+        session_view.update(cx, |session_view, cx| {
+            session_view.set_pane_expanded(false, window, cx);
+        });
         window.dispatch_action(
             Box::new(lulu_app::keymap::Do(lulu_app::keymap::Act::ToggleSidebar)),
             cx,
@@ -271,8 +291,12 @@ pub(crate) fn the_line_spans_the_column(mut cx: HeadlessAppContext) {
         window.render_frame(cx);
     })
     .unwrap();
-    assert_eq!(cx.update(|cx| ws.read(cx).sidebar_width()), 0., "hidden");
-    let pane = cx.update(|cx| ws.read(cx).pane_shown_width(1440.));
+    assert_eq!(
+        cx.update(|cx| session_view.read(cx).sidebar_width()),
+        0.,
+        "hidden"
+    );
+    let pane = cx.update(|cx| session_view.read(cx).pane_shown_width(1440.));
     let (look, bounds) = line(&mut cx, handle, &shell);
     assert_over_the_rule(bounds, 0., 1440. - pane);
     assert_drawn_over_the_rule(&mut cx, handle, look, 0., 1440. - pane, true);
@@ -283,17 +307,23 @@ pub(crate) fn the_line_spans_the_column(mut cx: HeadlessAppContext) {
 /// answer the mouse, as they do between turns.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
 pub(crate) fn the_toggles_answer_while_a_turn_runs(mut cx: HeadlessAppContext) {
-    let (handle, ws, shell) = window(&mut cx, 1440., false, crate::boards::sessions());
+    let (handle, session_view, shell) = window(&mut cx, 1440., false, crate::boards::sessions());
     cx.update(|cx| shell.update(cx, |shell, cx| shell.set_active(true, cx)));
     // Turns before this one: the rail is drawn beside the chat.
     for n in 0..3 {
-        cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn(&format!("turn {n}"), cx)));
+        cx.update(|cx| {
+            session_view.update(cx, |session_view, cx| {
+                session_view.begin_turn(&format!("turn {n}"), cx);
+            });
+        });
         let mut beats = reading();
         beats.push(Beat::Events(vec![text("Done."), AgentEvent::TurnIdle]));
-        play(&mut cx, handle, &ws, beats);
+        play(&mut cx, handle, &session_view, beats);
     }
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("a turn", cx)));
-    play(&mut cx, handle, &ws, reading());
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| session_view.begin_turn("a turn", cx));
+    });
+    play(&mut cx, handle, &session_view, reading());
     render(&mut cx, handle);
     assert_eq!(
         line(&mut cx, handle, &shell).0,
@@ -324,8 +354,8 @@ pub(crate) fn the_toggles_answer_while_a_turn_runs(mut cx: HeadlessAppContext) {
             for _ in 0..n {
                 // The model writes as the frames go by.
                 cx.update(|cx| {
-                    ws.update(cx, |ws, cx| {
-                        ws.apply_events(vec![text("and the bar turns red when ")], cx);
+                    session_view.update(cx, |session_view, cx| {
+                        session_view.apply_events(vec![text("and the bar turns red when ")], cx);
                     });
                 });
                 cx.advance_clock(Duration::from_millis(16));
@@ -391,11 +421,14 @@ pub(crate) fn the_toggles_answer_while_a_turn_runs(mut cx: HeadlessAppContext) {
     };
     click(&mut cx, "pane-toggle");
     assert!(
-        cx.update(|cx| ws.read(cx).pane_open()),
+        cx.update(|cx| session_view.read(cx).pane_open()),
         "the side panel opens"
     );
     click(&mut cx, "pane-toggle");
-    assert!(!cx.update(|cx| ws.read(cx).pane_open()), "and closes");
+    assert!(
+        !cx.update(|cx| session_view.read(cx).pane_open()),
+        "and closes"
+    );
     click(&mut cx, "sidebar-toggle");
     assert!(
         cx.update(|cx| shell.read(cx).dock().is_hidden()),
@@ -408,7 +441,11 @@ pub(crate) fn the_toggles_answer_while_a_turn_runs(mut cx: HeadlessAppContext) {
     );
 
     // A question waits on the same turn.
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.apply_events(vec![approval(9, "c2")], cx)));
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| {
+            session_view.apply_events(vec![approval(9, "c2")], cx);
+        });
+    });
     render(&mut cx, handle);
     assert_eq!(
         line(&mut cx, handle, &shell).0,
@@ -417,12 +454,12 @@ pub(crate) fn the_toggles_answer_while_a_turn_runs(mut cx: HeadlessAppContext) {
     );
     click(&mut cx, "pane-toggle");
     assert!(
-        cx.update(|cx| ws.read(cx).pane_open()),
+        cx.update(|cx| session_view.read(cx).pane_open()),
         "the side panel opens (waiting)"
     );
     click(&mut cx, "pane-toggle");
     assert!(
-        !cx.update(|cx| ws.read(cx).pane_open()),
+        !cx.update(|cx| session_view.read(cx).pane_open()),
         "and closes (waiting)"
     );
     click(&mut cx, "sidebar-toggle");
@@ -470,11 +507,11 @@ pub(crate) fn the_red_goes_out_and_the_line_follows_the_front(mut cx: HeadlessAp
             b
         })
         .unwrap();
-    for ws in [&a, &b] {
+    for session_view in [&a, &b] {
         cx.update(|cx| {
-            ws.update(cx, |ws, cx| {
-                ws.begin_turn("a turn that fails", cx);
-                ws.apply_events(failure(), cx);
+            session_view.update(cx, |session_view, cx| {
+                session_view.begin_turn("a turn that fails", cx);
+                session_view.apply_events(failure(), cx);
             });
         });
     }
@@ -519,7 +556,7 @@ pub(crate) fn the_red_goes_out_and_the_line_follows_the_front(mut cx: HeadlessAp
         RunLineLook::Nothing,
         "b's old failure"
     );
-    cx.update(|cx| b.update(cx, |ws, cx| ws.begin_turn("again", cx)));
+    cx.update(|cx| b.update(cx, |session_view, cx| session_view.begin_turn("again", cx)));
     render(&mut cx, handle);
     assert_eq!(
         line(&mut cx, handle, &shell).0,
@@ -528,7 +565,11 @@ pub(crate) fn the_red_goes_out_and_the_line_follows_the_front(mut cx: HeadlessAp
     );
 
     // The last sessions close: the line follows none and is not drawn.
-    cx.update(|cx| b.update(cx, |ws, cx| ws.apply_events(vec![AgentEvent::TurnIdle], cx)));
+    cx.update(|cx| {
+        b.update(cx, |session_view, cx| {
+            session_view.apply_events(vec![AgentEvent::TurnIdle], cx);
+        });
+    });
     cx.update_window(handle.into(), |_, window, cx| {
         shell.update(cx, |shell, cx| shell.close_front_workspace(window, cx));
     })

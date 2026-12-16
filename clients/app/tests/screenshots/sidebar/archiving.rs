@@ -284,7 +284,7 @@ pub(crate) fn archiving_from_the_menu_and_the_key(mut cx: HeadlessAppContext) {
     );
 
     // A question waiting on you refuses it too, with the same notice.
-    cx.update(|cx| rig.sessions[1].update(cx, |ws, _| ws.notices.clear()));
+    cx.update(|cx| rig.sessions[1].update(cx, |session_view, _| session_view.notices.clear()));
     rig.play(&mut cx, 1, bridge_question(3));
     assert!(has(&mut cx, handle, ("needs-session", 0_usize)));
     press(&mut cx, handle, "cmd-shift-a");

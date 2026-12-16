@@ -9,8 +9,8 @@ pub(crate) fn timeline_board(mut cx: HeadlessAppContext, out: &Path, dark: bool)
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
-    let (handle, ws) = session(&mut cx, 1440.);
-    view(&mut cx, handle, &ws, CentreColumn::Trace);
+    let (handle, session_view) = session(&mut cx, 1440.);
+    view(&mut cx, handle, &session_view, CentreColumn::Trace);
     assert!(
         !has(&mut cx, handle, "turn-rail"),
         "the timeline has its place"
@@ -49,11 +49,11 @@ pub(crate) fn span_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
-    let (handle, ws) = session(&mut cx, 1440.);
-    view(&mut cx, handle, &ws, CentreColumn::Trace);
+    let (handle, session_view) = session(&mut cx, 1440.);
+    view(&mut cx, handle, &session_view, CentreColumn::Trace);
     let track = bounds_of(&mut cx, handle, "timeline-track");
     let ends = cx.update(|cx| {
-        let state = ws.read(cx).trace_state();
+        let state = session_view.read(cx).trace_state();
         (state.turns().len(), track.size.width.as_f32())
     });
     assert_eq!(ends.0, 5);
@@ -72,11 +72,11 @@ pub(crate) fn span_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     pointer(&mut cx, handle, Pointer::Up, to);
     render(&mut cx, handle);
     let range = cx
-        .update(|cx| ws.read(cx).trace_state().marked())
+        .update(|cx| session_view.read(cx).trace_state().marked())
         .expect("a span");
     assert_eq!((range.from.turn, range.to.turn), (0, 2), "{range:?}");
     let (id, began) = cx.update(|cx| {
-        let turn = ws.read(cx).trace_state().turns()[1].clone();
+        let turn = session_view.read(cx).trace_state().turns()[1].clone();
         let bar = turn
             .lanes()
             .bars
@@ -86,9 +86,10 @@ pub(crate) fn span_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         (bar.node, bar.began_ms)
     });
     click(&mut cx, handle, format!("timeline-bar-{}-{began}", id.0));
-    cx.update(|cx| assert_eq!(ws.read(cx).trace_state().chosen(), Some(id)));
+    cx.update(|cx| assert_eq!(session_view.read(cx).trace_state().chosen(), Some(id)));
     assert!(
-        cx.update(|cx| ws.read(cx).trace_state().marked()).is_some(),
+        cx.update(|cx| session_view.read(cx).trace_state().marked())
+            .is_some(),
         "a node in the span keeps it"
     );
     // The pane opened beside the plane: the track is narrower now.
@@ -111,7 +112,7 @@ pub(crate) fn caption_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
-    let (handle, ws) = session(&mut cx, 1440.);
+    let (handle, session_view) = session(&mut cx, 1440.);
     let before = bounds_of(&mut cx, handle, ("rail-tick", 0usize));
     let at_rest = bounds_of(&mut cx, handle, "turn-rail");
     cx.update_window(handle.into(), |_, window, cx| {
@@ -119,7 +120,7 @@ pub(crate) fn caption_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
     })
     .unwrap();
     render(&mut cx, handle);
-    assert!(cx.update(|cx| ws.read(cx).rail_state().is_hovered()));
+    assert!(cx.update(|cx| session_view.read(cx).rail_state().is_hovered()));
     assert!(has(&mut cx, handle, "rail-caption"));
     assert_eq!(
         label_of(&mut cx, handle, "rail-caption"),
@@ -191,13 +192,13 @@ pub(crate) fn chat_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
-    let (handle, ws) = session(&mut cx, 1440.);
+    let (handle, session_view) = session(&mut cx, 1440.);
     assert!(has(&mut cx, handle, "transcript"));
     assert!(has(&mut cx, handle, "turn-rail"));
     // Earlier turns keep their answers now, so the five no longer fit in
     // the view: the list ends on the last turn, and the current one is
     // whichever holds the view's middle.
-    let seen = cx.update(|cx| ws.read(cx).rail_state().seen().expect("drawn"));
+    let seen = cx.update(|cx| session_view.read(cx).rail_state().seen().expect("drawn"));
     assert_eq!(
         seen.on_screen.end, 5,
         "the list ends on the last turn: {seen:?}"
@@ -226,10 +227,12 @@ pub(crate) fn long_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
-    let (handle, ws) = long_session(&mut cx);
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.go_to_turn(LONG / 2, cx)));
+    let (handle, session_view) = long_session(&mut cx);
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| session_view.go_to_turn(LONG / 2, cx));
+    });
     render(&mut cx, handle);
-    let layout = cx.update(|cx| ws.read(cx).rail_state().layout().expect("drawn"));
+    let layout = cx.update(|cx| session_view.read(cx).rail_state().layout().expect("drawn"));
     assert_eq!(
         layout.shown.len(),
         lulu_app::views::rail::WINDOW,
@@ -242,7 +245,11 @@ pub(crate) fn long_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         "both ends open"
     );
     assert_eq!(layout.fade(layout.shown.start), Some(0));
-    assert_eq!(current(&mut cx, &ws), LONG / 2, "the turn gone to");
+    assert_eq!(
+        current(&mut cx, &session_view),
+        LONG / 2,
+        "the turn gone to"
+    );
     assert!(
         !has(&mut cx, handle, ("rail-tick", 0usize)),
         "out of the window"

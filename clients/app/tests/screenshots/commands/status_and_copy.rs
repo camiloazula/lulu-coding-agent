@@ -6,12 +6,12 @@ use super::*;
 /// rows (`changed files` among the capabilities', the `Limits` group), and
 /// opens on the first warning.
 pub(super) fn status(mut cx: HeadlessAppContext) {
-    let (handle, ws) = window(&mut cx, PathBuf::from("/Users/you/lulu-coding-agent"));
+    let (handle, session_view) = window(&mut cx, PathBuf::from("/Users/you/lulu-coding-agent"));
     for route in ROUTES {
-        ask(&mut cx, handle, &ws, Builtin::Status, route);
+        ask(&mut cx, handle, &session_view, Builtin::Status, route);
         cx.update(|cx| {
             assert_eq!(
-                ws.read(cx).open_popover_kind(),
+                session_view.read(cx).open_popover_kind(),
                 Some(TrayFact::Status),
                 "{route:?}"
             );
@@ -28,7 +28,11 @@ pub(super) fn status(mut cx: HeadlessAppContext) {
             checks: vec![StatusRow::new("grounding", "off")],
             warnings: vec!["No API key is set for openai.".to_string()],
         };
-        cx.update(|cx| ws.update(cx, |ws, cx| ws.show_status_report(&report, cx)));
+        cx.update(|cx| {
+            session_view.update(cx, |session_view, cx| {
+                session_view.show_status_report(&report, cx);
+            });
+        });
         frame(&mut cx, handle);
         for row in [
             "Project/cwd",
@@ -51,7 +55,7 @@ pub(super) fn status(mut cx: HeadlessAppContext) {
         press(&mut cx, handle, "m");
         cx.update(|cx| {
             assert_eq!(
-                ws.read(cx).open_popover_focus().as_deref(),
+                session_view.read(cx).open_popover_focus().as_deref(),
                 Some("Model/max tokens"),
                 "{route:?}"
             );
@@ -59,7 +63,7 @@ pub(super) fn status(mut cx: HeadlessAppContext) {
         press(&mut cx, handle, "c");
         cx.update(|cx| {
             assert_eq!(
-                ws.read(cx).open_popover_focus().as_deref(),
+                session_view.read(cx).open_popover_focus().as_deref(),
                 Some("Limits/context window"),
                 "{route:?}"
             );
@@ -67,7 +71,7 @@ pub(super) fn status(mut cx: HeadlessAppContext) {
         press(&mut cx, handle, "space");
         cx.update(|cx| {
             assert_eq!(
-                ws.read(cx).open_popover_focus().as_deref(),
+                session_view.read(cx).open_popover_focus().as_deref(),
                 Some("Limits/context window"),
                 "{route:?}"
             );
@@ -75,14 +79,19 @@ pub(super) fn status(mut cx: HeadlessAppContext) {
         assert!(has(&mut cx, handle, "popover-row-Project/cwd"), "{route:?}");
         // Read only: `enter` on a fact does nothing, `esc` closes.
         press(&mut cx, handle, "enter");
-        cx.update(|cx| assert_eq!(ws.read(cx).open_popover_kind(), Some(TrayFact::Status)));
+        cx.update(|cx| {
+            assert_eq!(
+                session_view.read(cx).open_popover_kind(),
+                Some(TrayFact::Status)
+            );
+        });
         press(&mut cx, handle, "escape");
-        cx.update(|cx| assert_eq!(ws.read(cx).open_popover_kind(), None));
+        cx.update(|cx| assert_eq!(session_view.read(cx).open_popover_kind(), None));
     }
 
     // With no agent to ask, the sheet stays on its reading line until a
     // report is handed in.
-    ask(&mut cx, handle, &ws, Builtin::Status, Route::Menu);
+    ask(&mut cx, handle, &session_view, Builtin::Status, Route::Menu);
     assert!(has(&mut cx, handle, "popover"));
     assert!(!has(&mut cx, handle, "popover-row-Project/cwd"));
 }
@@ -90,12 +99,12 @@ pub(super) fn status(mut cx: HeadlessAppContext) {
 /// `/copy` puts the reducer's last answer on the clipboard, scrubbed of what
 /// a terminal would obey, and says so in the terminal's words.
 pub(super) fn copy(mut cx: HeadlessAppContext) {
-    let (handle, ws) = window(&mut cx, PathBuf::from("/Users/you/lulu-coding-agent"));
+    let (handle, session_view) = window(&mut cx, PathBuf::from("/Users/you/lulu-coding-agent"));
     for route in ROUTES {
         // Before any answer there is nothing to copy.
-        ask(&mut cx, handle, &ws, Builtin::Copy, route);
+        ask(&mut cx, handle, &session_view, Builtin::Copy, route);
         assert_eq!(
-            saying(&mut cx, &ws).as_deref(),
+            saying(&mut cx, &session_view).as_deref(),
             Some(agent::present::NOTHING_TO_COPY),
             "{route:?}"
         );
@@ -105,7 +114,7 @@ pub(super) fn copy(mut cx: HeadlessAppContext) {
     // sequence in the model's text does not reach the clipboard.
     answered(
         &mut cx,
-        &ws,
+        &session_view,
         &[
             text("The bridge hands calls over. "),
             AgentEvent::ThinkingDelta {
@@ -117,18 +126,22 @@ pub(super) fn copy(mut cx: HeadlessAppContext) {
     let expected = "The bridge hands calls over. A `oneshot` returns[2J the reply.";
     for route in ROUTES {
         cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(String::new())));
-        ask(&mut cx, handle, &ws, Builtin::Copy, route);
+        ask(&mut cx, handle, &session_view, Builtin::Copy, route);
         let copied = cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
         assert_eq!(copied.as_deref(), Some(expected), "{route:?}");
         assert_eq!(
-            saying(&mut cx, &ws),
+            saying(&mut cx, &session_view),
             Some(agent::present::copied_last_response(
                 expected.chars().count()
             )),
             "{route:?}"
         );
     }
-    assert_eq!(turns(&mut cx, &ws), 1, "no turn was started for it");
+    assert_eq!(
+        turns(&mut cx, &session_view),
+        1,
+        "no turn was started for it"
+    );
 }
 
 /// Every part of a turn copies on its own (`app.md` §15): your message, the
@@ -136,7 +149,7 @@ pub(super) fn copy(mut cx: HeadlessAppContext) {
 /// says it copied; `/copy 2` reaches the answer before the last from the
 /// keyboard.
 pub(super) fn copy_each_part(mut cx: HeadlessAppContext) {
-    let (handle, ws) = window(&mut cx, PathBuf::from("/Users/you/lulu-coding-agent"));
+    let (handle, session_view) = window(&mut cx, PathBuf::from("/Users/you/lulu-coding-agent"));
     let clipboard = |cx: &mut HeadlessAppContext| {
         cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()))
     };
@@ -159,10 +172,10 @@ pub(super) fn copy_each_part(mut cx: HeadlessAppContext) {
         })
         .unwrap();
     };
-    answered(&mut cx, &ws, &[text("The first answer.")]);
+    answered(&mut cx, &session_view, &[text("The first answer.")]);
     answered(
         &mut cx,
-        &ws,
+        &session_view,
         &[text(
             "Run it:\n\n```sh\ncargo test\n```\n\nThen \u{1b}[2Jread.",
         )],
@@ -171,13 +184,15 @@ pub(super) fn copy_each_part(mut cx: HeadlessAppContext) {
 
     // The keyboard's way to an earlier answer.
     cx.update_window(handle.into(), |_, window, cx| {
-        ws.update(cx, |ws, cx| ws.set_composer_text("/copy 2", window, cx));
+        session_view.update(cx, |session_view, cx| {
+            session_view.set_composer_text("/copy 2", window, cx);
+        });
     })
     .unwrap();
     press(&mut cx, handle, "enter");
     assert_eq!(clipboard(&mut cx).as_deref(), Some("The first answer."));
     assert_eq!(
-        saying(&mut cx, &ws),
+        saying(&mut cx, &session_view),
         Some(agent::present::copied_response_back(2, 17))
     );
 

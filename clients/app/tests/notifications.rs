@@ -114,9 +114,10 @@ fn a_notification_button_answers_the_question_it_names_and_no_other(cx: &mut Tes
     let window = cx.add_window(|window, cx| {
         let mut shell = Shell::new(None, WindowState::default(), window, cx);
         for link in [None, Some(link)] {
-            let ws = cx.new(|cx| SessionView::new(link, None, facts(), folder.clone(), window, cx));
-            shell.adopt(ws.clone(), folder.clone(), window, cx);
-            sessions.push(ws);
+            let session_view =
+                cx.new(|cx| SessionView::new(link, None, facts(), folder.clone(), window, cx));
+            shell.adopt(session_view.clone(), folder.clone(), window, cx);
+            sessions.push(session_view);
         }
         shell.switch_to(0, window, cx);
         shell
@@ -126,9 +127,9 @@ fn a_notification_button_answers_the_question_it_names_and_no_other(cx: &mut Tes
     cx.update(|cx| shell.update(cx, |shell, cx| shell.set_active(false, cx)));
 
     cx.update(|cx| {
-        sessions[1].update(cx, |ws, cx| {
-            ws.begin_turn("run it", cx);
-            ws.apply_events(question(5), cx);
+        sessions[1].update(cx, |session_view, cx| {
+            session_view.begin_turn("run it", cx);
+            session_view.apply_events(question(5), cx);
         });
     });
     settle(cx);

@@ -49,7 +49,9 @@ fn closing_the_front_session_goes_to_the_one_the_history_stands_on(cx: &mut Test
 fn a_close_with_a_turn_running_asks_and_a_quiet_one_does_not(cx: &mut TestAppContext) {
     let opened = window_of(cx, &[&[]], &[(0, None), (0, None)]);
     cx.update(|cx| {
-        opened.sessions[0].update(cx, |ws, cx| ws.begin_turn("Fix the flaky test", cx));
+        opened.sessions[0].update(cx, |session_view, cx| {
+            session_view.begin_turn("Fix the flaky test", cx);
+        });
     });
     opened.update(cx, |shell, window, cx| shell.close_session(0, window, cx));
     assert_eq!(

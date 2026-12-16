@@ -16,9 +16,9 @@ pub(crate) fn done_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     // A board as tall as the session: the saved turn's quiet row, its
     // frame and the turn after it (whose first request has its Prompt node)
     // all show.
-    let mut ws = None;
-    let handle = open_sized(&mut cx, 1440., 1180., repo(), &mut ws);
-    let ws = ws.unwrap();
+    let mut session_view = None;
+    let handle = open_sized(&mut cx, 1440., 1180., repo(), &mut session_view);
+    let session_view = session_view.unwrap();
     let saved = [
         agent::model::Message::user("what does the bridge do?"),
         agent::model::Message::assistant_text(
@@ -26,8 +26,8 @@ pub(crate) fn done_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         ),
     ];
     cx.update(|cx| {
-        ws.update(cx, |ws, cx| {
-            ws.resume_saved(
+        session_view.update(cx, |session_view, cx| {
+            session_view.resume_saved(
                 "s-0".to_string(),
                 &saved,
                 &agent::turn::trace::Recorded::default(),
@@ -35,9 +35,17 @@ pub(crate) fn done_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
             );
         });
     });
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("explain the turn reducer", cx)));
-    play(&mut cx, handle, &ws, short_turn());
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.set_view(CentreColumn::Trace, cx)));
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| {
+            session_view.begin_turn("explain the turn reducer", cx);
+        });
+    });
+    play(&mut cx, handle, &session_view, short_turn());
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| {
+            session_view.set_view(CentreColumn::Trace, cx);
+        });
+    });
     render(&mut cx, handle);
 
     assert!(has(&mut cx, handle, "trace-plane"));
@@ -78,7 +86,7 @@ pub(crate) fn done_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         label_of(&mut cx, handle, ("trace-frame", 1usize)),
         "Turn 2 · 2.7s · 9.8k → 142"
     );
-    let model = node_of(&mut cx, &ws, |node| {
+    let model = node_of(&mut cx, &session_view, |node| {
         matches!(node.kind, NodeKind::Request(_))
     });
     assert_eq!(
@@ -105,11 +113,11 @@ pub(crate) fn fan_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
-    let (handle, ws) = fan_session(&mut cx, 1100.);
+    let (handle, session_view) = fan_session(&mut cx, 1100.);
     let (a, b, c) = (
-        node_of(&mut cx, &ws, call("a")),
-        node_of(&mut cx, &ws, call("b")),
-        node_of(&mut cx, &ws, call("c")),
+        node_of(&mut cx, &session_view, call("a")),
+        node_of(&mut cx, &session_view, call("b")),
+        node_of(&mut cx, &session_view, call("c")),
     );
     let (left, middle, right) = (
         bounds_of(&mut cx, handle, card(a)),
@@ -128,7 +136,7 @@ pub(crate) fn fan_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         (middle.center().x.as_f32() - spine).abs() < 1.,
         "the middle call on the spine"
     );
-    let wait_id = node_of(&mut cx, &ws, |node| {
+    let wait_id = node_of(&mut cx, &session_view, |node| {
         matches!(node.kind, NodeKind::Waiting { .. })
     });
     let wait_key = ("trace-wait", usize::try_from(wait_id.0).unwrap());
@@ -145,7 +153,7 @@ pub(crate) fn fan_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     assert_eq!(label_of(&mut cx, handle, card(b)), "Search: \"leave out\"");
     let first = node_of(
         &mut cx,
-        &ws,
+        &session_view,
         |node| matches!(&node.kind, NodeKind::Request(facts) if facts.n == 1),
     );
     assert_eq!(
@@ -157,9 +165,12 @@ pub(crate) fn fan_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         .unwrap();
     render(&mut cx, handle);
     cx.update(|cx| {
-        let ws = ws.read(cx);
-        assert_eq!(ws.trace_state().chosen(), Some(c));
-        assert!(ws.pane_open(), "the click opens the pane beside the plane");
+        let session_view = session_view.read(cx);
+        assert_eq!(session_view.trace_state().chosen(), Some(c));
+        assert!(
+            session_view.pane_open(),
+            "the click opens the pane beside the plane"
+        );
     });
     assert_eq!(selected(&mut cx, handle, card(c)), Some(true));
     capture(
@@ -176,20 +187,20 @@ pub(crate) fn crowded_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
-    let (handle, ws) = trace_of(
+    let (handle, session_view) = trace_of(
         &mut cx,
         1440.,
         "tidy the shell card's words everywhere they are said",
         crowded_turn(),
     );
-    let fold = node_of(&mut cx, &ws, |node| {
+    let fold = node_of(&mut cx, &session_view, |node| {
         matches!(node.kind, NodeKind::Fold { .. })
     });
     assert_eq!(label_of(&mut cx, handle, card(fold)), "Read: 6 files");
     for at in 0..6 {
         let read = node_of(
             &mut cx,
-            &ws,
+            &session_view,
             |node| matches!(&node.kind, NodeKind::Tool(facts) if facts.call.id == format!("r{at}")),
         );
         assert!(
@@ -197,9 +208,11 @@ pub(crate) fn crowded_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
             "a folded read is in its fold"
         );
     }
-    let failed = node_of(&mut cx, &ws, call("e3"));
+    let failed = node_of(&mut cx, &session_view, call("e3"));
     assert_eq!(value_of(&mut cx, handle, card(failed)), "failed");
-    let hook = node_of(&mut cx, &ws, |node| matches!(node.kind, NodeKind::Hook));
+    let hook = node_of(&mut cx, &session_view, |node| {
+        matches!(node.kind, NodeKind::Hook)
+    });
     assert!(has(
         &mut cx,
         handle,
@@ -208,7 +221,7 @@ pub(crate) fn crowded_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
     // The long title is cut inside its card.
     let first = node_of(
         &mut cx,
-        &ws,
+        &session_view,
         |node| matches!(&node.kind, NodeKind::Request(facts) if facts.n == 1),
     );
     let model = bounds_of(&mut cx, handle, card(first));
@@ -228,12 +241,13 @@ pub(crate) fn running_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
-    let (handle, ws) = trace_of(&mut cx, 1440., "run the shell card tests", running_turn());
+    let (handle, session_view) =
+        trace_of(&mut cx, 1440., "run the shell card tests", running_turn());
     assert!(has(&mut cx, handle, "liveline"), "the live line stays");
     assert!(!has(&mut cx, handle, "stop"), "with no Stop of its own");
     let (done, running) = (
-        node_of(&mut cx, &ws, call("a")),
-        node_of(&mut cx, &ws, call("b")),
+        node_of(&mut cx, &session_view, call("a")),
+        node_of(&mut cx, &session_view, call("b")),
     );
     assert_eq!(value_of(&mut cx, handle, card(running)), "running");
     assert_eq!(value_of(&mut cx, handle, card(done)), "20ms");
@@ -241,7 +255,7 @@ pub(crate) fn running_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
         label_of(&mut cx, handle, ("trace-frame", 0usize)),
         "Turn 1 · running · 8.2k → 120"
     );
-    let model = node_of(&mut cx, &ws, |node| {
+    let model = node_of(&mut cx, &session_view, |node| {
         matches!(node.kind, NodeKind::Request(_))
     });
     assert_eq!(
@@ -249,7 +263,7 @@ pub(crate) fn running_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
         "Model: The tests first, and the card while they run."
     );
     cx.update(|cx| {
-        let state = ws.read(cx).trace_state();
+        let state = session_view.read(cx).trace_state();
         assert!(state.is_following());
         assert_eq!(state.chosen(), None);
         let plane = state.plane().unwrap();
@@ -277,11 +291,15 @@ pub(crate) fn switch_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
-    let mut ws = None;
-    let handle = open(&mut cx, 1440., repo(), &mut ws);
-    let ws = ws.unwrap();
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.begin_turn("explain the turn reducer", cx)));
-    play(&mut cx, handle, &ws, short_turn());
+    let mut session_view = None;
+    let handle = open(&mut cx, 1440., repo(), &mut session_view);
+    let session_view = session_view.unwrap();
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| {
+            session_view.begin_turn("explain the turn reducer", cx);
+        });
+    });
+    play(&mut cx, handle, &session_view, short_turn());
     render(&mut cx, handle);
     assert_eq!(selected(&mut cx, handle, "view-chat"), Some(true));
     assert_eq!(label_of(&mut cx, handle, "view-chat"), "Chat");
@@ -316,7 +334,7 @@ pub(crate) fn mid_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
-    let (handle, ws) = shapes_session(&mut cx, 1440.);
+    let (handle, session_view) = shapes_session(&mut cx, 1440.);
     assert_eq!(step_of(&mut cx, handle), "Near");
     click(&mut cx, handle, "trace-zoom-out");
     assert_eq!(step_of(&mut cx, handle), "Mid");
@@ -328,15 +346,15 @@ pub(crate) fn mid_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     );
     // The pointer off the control, on the ground.
     press_ground(&mut cx, handle);
-    let run = node_of(&mut cx, &ws, call("c"));
+    let run = node_of(&mut cx, &session_view, call("c"));
     let chip = bounds_of(&mut cx, handle, card(run));
     assert!((chip.size.height.as_f32() - 28.).abs() < 0.5, "{chip:?}");
     assert_eq!(value_of(&mut cx, handle, card(run)), "failed");
-    let fold = node_of(&mut cx, &ws, |node| {
+    let fold = node_of(&mut cx, &session_view, |node| {
         matches!(node.kind, NodeKind::Fold { .. })
     });
     assert!(has(&mut cx, handle, card(fold)));
-    let wait_id = node_of(&mut cx, &ws, |node| {
+    let wait_id = node_of(&mut cx, &session_view, |node| {
         matches!(node.kind, NodeKind::Waiting { .. })
     });
     let wait_key = ("trace-wait", usize::try_from(wait_id.0).unwrap());
@@ -367,7 +385,7 @@ pub(crate) fn far_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
-    let (handle, ws) = sessions_sized(
+    let (handle, session_view) = sessions_sized(
         &mut cx,
         FAR_HEIGHT,
         vec![
@@ -385,16 +403,16 @@ pub(crate) fn far_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     // The click opened the turn's facts in the pane; `esc` closes it and
     // the turn stays chosen.
     cx.update(|cx| {
-        assert_eq!(ws.read(cx).pane_step(), Some(StepKey::Turn(2)));
+        assert_eq!(session_view.read(cx).pane_step(), Some(StepKey::Turn(2)));
     });
     press_key(&mut cx, handle, "escape");
-    cx.update(|cx| assert!(!ws.read(cx).pane_open()));
+    cx.update(|cx| assert!(!session_view.read(cx).pane_open()));
     assert_eq!(
         selected(&mut cx, handle, ("trace-frame", 2usize)),
         Some(true)
     );
-    cx.update(|cx| assert_eq!(ws.read(cx).trace_state().marked_turn(), Some(2)));
-    let plane = cx.update(|cx| ws.read(cx).trace_state().plane().unwrap());
+    cx.update(|cx| assert_eq!(session_view.read(cx).trace_state().marked_turn(), Some(2)));
+    let plane = cx.update(|cx| session_view.read(cx).trace_state().plane().unwrap());
     assert!(plane.nodes.is_empty(), "no node at Far");
     let (first, last, view) = (
         bounds_of(&mut cx, handle, ("trace-frame", 0usize)),
@@ -419,7 +437,7 @@ pub(crate) fn follow_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
-    let (handle, ws) = sessions_of(
+    let (handle, session_view) = sessions_of(
         &mut cx,
         vec![
             ("explain the turn reducer", short_turn()),
@@ -428,7 +446,11 @@ pub(crate) fn follow_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         ],
     );
     assert!(!has(&mut cx, handle, "trace-follow"), "it follows");
-    cx.update(|cx| ws.update(cx, |ws, cx| ws.pan_trace(0., 1_400., cx)));
+    cx.update(|cx| {
+        session_view.update(cx, |session_view, cx| {
+            session_view.pan_trace(0., 1_400., cx);
+        });
+    });
     render(&mut cx, handle);
     assert!(has(&mut cx, handle, "trace-follow"));
     capture(
@@ -482,12 +504,12 @@ pub(crate) fn mid_board_large(mut cx: HeadlessAppContext, out: &Path, dark: bool
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
     }
-    let (handle, ws) = shapes_session(&mut cx, 1440.);
+    let (handle, session_view) = shapes_session(&mut cx, 1440.);
     click(&mut cx, handle, "trace-zoom-out");
     click(&mut cx, handle, "trace-fit");
     press_ground(&mut cx, handle);
     assert_eq!(step_of(&mut cx, handle), "Mid");
-    let run = node_of(&mut cx, &ws, call("c"));
+    let run = node_of(&mut cx, &session_view, call("c"));
     let chip = bounds_of(&mut cx, handle, card(run));
     assert!((chip.size.height.as_f32() - 34.).abs() < 0.5, "{chip:?}");
     capture(
