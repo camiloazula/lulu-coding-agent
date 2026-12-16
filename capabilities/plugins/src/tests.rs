@@ -23,8 +23,10 @@ mod config_and_trust;
 mod discovery;
 mod failure_ladder;
 mod hooks;
+mod hooks_refusals;
 mod manifest;
 mod mcp;
+mod mcp_refusals;
 mod skill_roots;
 mod watch;
 
