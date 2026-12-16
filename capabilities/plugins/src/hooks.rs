@@ -529,7 +529,7 @@ fn parse_tools(value: &Value, hooks: &mut PluginHooks) {
                     .map_or("tools", capabilities_core::CanonicalTool::as_str)
                     .to_owned(),
                 // A parser's words can quote the file (an unknown field).
-                reason: capabilities_core::sanitize_text(&reason).into_owned(),
+                reason: capabilities_core::sanitize_text(&reason.to_string()).into_owned(),
             }),
         }
     }

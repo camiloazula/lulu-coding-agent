@@ -49,8 +49,13 @@ pub fn claims_of(
         // Trusted whatever the switch says: the same rule with nothing off.
         let trusted = state_of(entry, &HashSet::new(), pins) == PluginState::On;
         for tool in CanonicalTool::ALL {
-            let Some(checked) = entry_of(plugin, *tool) else {
-                continue;
+            let refused = if aliases(plugin, *tool) {
+                None
+            } else {
+                let Some(why) = refusal_of(plugin, *tool) else {
+                    continue;
+                };
+                Some(why)
             };
             keys.push(entry.switch_key());
             claimants.push(Claimant {
@@ -59,7 +64,7 @@ pub fn claims_of(
                 description: plugin.manifest.description.clone().unwrap_or_default(),
                 on: state == PluginState::On,
                 trusted,
-                entry: checked,
+                refused,
                 keys: plugin
                     .hooks
                     .tools
@@ -78,23 +83,24 @@ pub fn claims_of(
     keys.into_iter().zip(claims).collect()
 }
 
-/// Whether `plugin` declares `tool`: its alias checked, or why its entry was
-/// refused. `None` when it declares no such entry.
-fn entry_of(plugin: &Plugin, tool: CanonicalTool) -> Option<Result<(), String>> {
-    if plugin
+/// Whether `plugin` declares an alias of `tool` that passed its check.
+fn aliases(plugin: &Plugin, tool: CanonicalTool) -> bool {
+    plugin
         .hooks
         .tools
         .iter()
         .any(|alias| alias.canonical == tool)
-    {
-        return Some(Ok(()));
-    }
+}
+
+/// Why `plugin`'s entry for `tool` was refused, in its row's words; `None`
+/// when it has no refused entry for it.
+fn refusal_of(plugin: &Plugin, tool: CanonicalTool) -> Option<String> {
     plugin
         .hooks
         .refused_tools
         .iter()
         .find(|refused| refused.name == tool.as_str())
-        .map(|refused| Err(refused.reason.clone()))
+        .map(|refused| refused.reason.clone())
 }
 
 /// The claims under `cfg` for the plugins under `roots`, scanned now; none

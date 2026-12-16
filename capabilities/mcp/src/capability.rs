@@ -874,7 +874,7 @@ impl McpCapability {
                     Err(error) => {
                         return Ok(ToolResponse::<McpCallResult>::error(
                             format!("{name} failed"),
-                            error,
+                            error.to_string(),
                         )
                         .to_json());
                     }

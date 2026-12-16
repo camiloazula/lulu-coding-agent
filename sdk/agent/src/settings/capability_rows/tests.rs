@@ -465,7 +465,7 @@ impl ToolClaims for Claims {
                 description: format!("{plugin} search"),
                 on: on.iter().any(|name| name == plugin),
                 trusted: true,
-                entry: Ok(()),
+                refused: None,
                 keys: capabilities_core::ServerSecrets::of_plugin(
                     plugin,
                     "search",

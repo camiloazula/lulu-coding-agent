@@ -7,6 +7,7 @@
 use tool_types::{sanitize_text, server_name_problem, ToolArgs, ToolIdentity};
 
 mod canonical_tool;
+mod error;
 mod mcp_server_status;
 mod mcp_user_server;
 mod plugin_mcp_servers;
@@ -21,6 +22,7 @@ pub use canonical_tool::{
     ToolAliasDeclaration, ToolClaim, ToolClaims, ToolContract, WebSearchArgs, MAX_ALIAS_NAME,
     MAX_RESULTS_ARG, WEB_SEARCH, WEB_SEARCH_RESULTS,
 };
+pub use error::{ReadCallError, ResultsLimitError, ToolAliasError};
 pub use mcp_server_status::McpServerStatus;
 pub use mcp_user_server::{
     mcp_user_server_usable, read_mcp_user_server, KeysOnly, McpUserServer,
