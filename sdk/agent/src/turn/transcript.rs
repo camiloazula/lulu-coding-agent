@@ -33,6 +33,9 @@ use super::{
 };
 use crate::{present, AgentErrorSource, AgentEvent, Held};
 
+#[cfg(test)]
+mod state_text;
+
 /// A tool call as its `ToolStart` named it (design spec §9.6).
 #[derive(Debug, Clone)]
 pub struct Started {
