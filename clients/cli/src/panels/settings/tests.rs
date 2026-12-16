@@ -262,7 +262,7 @@ fn the_thinking_group_is_a_locked_row_where_the_engine_has_no_switch() {
     assert!(none.sheet().rows().is_empty());
 }
 
-/// #356: for an engine that ignores an effort hint the tab shows a locked
+/// For an engine that ignores an effort hint the tab shows a locked
 /// effort row in place of the levels, and the thinking rows still show (a model
 /// is known); nothing in it can be chosen as a level.
 #[test]

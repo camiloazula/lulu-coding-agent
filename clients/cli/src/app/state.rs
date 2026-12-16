@@ -140,7 +140,7 @@ impl App {
 
     /// The profile of the engine behind the selected model, the one the agent
     /// plans from (`ModelFacts::profile_of`): the gauge and the agent never
-    /// read different ones (#328).
+    /// read different ones.
     #[cfg(test)]
     pub(crate) fn engine_profile(&self) -> agent::model::EngineProfile {
         self.settings

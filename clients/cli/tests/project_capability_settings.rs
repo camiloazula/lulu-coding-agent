@@ -1,5 +1,5 @@
 //! A cloned repository cannot choose a program, an address, a credential or a
-//! permission for a capability (#278).
+//! permission for a capability.
 //!
 //! The real `lulu` runs one-shot against a loopback fake model, in a workspace
 //! whose `.lulu/config.yaml` sets the settings the loader keeps for the user's
@@ -187,7 +187,7 @@ fn raw_captures(home: &Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// A project cannot pick a paid search backend or set the logger (#287): one
+/// A project cannot pick a paid search backend or set the logger: one
 /// notice names the settings and never a value, and no raw model stream is
 /// captured under the user's logs because the repository asked for it.
 #[tokio::test]
@@ -249,8 +249,8 @@ async fn the_users_own_logger_captures_and_a_harmless_project_says_nothing() {
     );
 }
 
-/// A project may forbid web search for itself, by name, and lulu says so once
-/// (#310, #770): the file and the tool are named, never a value. A file that
+/// A project may forbid web search for itself, by name, and lulu says so once:
+/// the file and the tool are named, never a value. A file that
 /// still forbids it the old way, by switching off a search backend lulu once
 /// shipped, keeps forbidding it: the deny is not lost with the backends.
 #[tokio::test]

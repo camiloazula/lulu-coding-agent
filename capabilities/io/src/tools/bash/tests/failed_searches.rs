@@ -59,7 +59,7 @@ async fn a_search_that_failed_after_printing_matches_is_no_error() {
     }
 }
 
-/// #889: `grep -E 'eval(' … 2>/dev/null | head` threw grep's words away
+/// `grep -E 'eval(' … 2>/dev/null | head` threw grep's words away
 /// and the result then said "stderr says which". The failing stage is run
 /// again alone, and the error quotes what grep said and how to write the
 /// pattern; the words are grep's (GNU and BSD say it differently), so the

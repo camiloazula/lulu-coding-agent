@@ -422,7 +422,7 @@ async fn the_users_shell_runs_find_exec_cat_as_written() {
 }
 
 /// The refusal names the tools that still work and never a command the
-/// model could type as a shell line (#761), and the reason survives the
+/// model could type as a shell line, and the reason survives the
 /// detail's trim.
 #[test]
 fn a_sandbox_refusal_names_what_still_works_and_no_command() {

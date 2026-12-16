@@ -369,7 +369,7 @@ fn a_key_is_not_carried_into_a_view_that_withholds_it() {
     );
 }
 
-/// #275: this process (A) holds `K1` for `Y`, entered at `:2`; another
+/// This process (A) holds `K1` for `Y`, entered at `:2`; another
 /// process (B) deleted `Y` and made it again at `:3`. A reloads the file:
 /// the key is carried to neither document, whether B marked the new `Y`
 /// (the keyring's entry is bound to `:2`, so hydration refuses it) or left

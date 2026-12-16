@@ -15,7 +15,7 @@
 //! files git tracks here, never in this repository, and with
 //! `--permission-mode manual`: one-shot denies every approval, so the model
 //! can read and search but not write or run `bash`, whatever mode is
-//! configured (#71). A small model is not deterministic, so `DOGFOOD_RUNS` repeats
+//! configured. A small model is not deterministic, so `DOGFOOD_RUNS` repeats
 //! the question (once by default) and the test passes only when every run
 //! did. `MODEL=provider:id` overrides the model in `~/.lulu/config.yaml`, for
 //! example a local server behind the `openai` provider's `base_url`. Each run

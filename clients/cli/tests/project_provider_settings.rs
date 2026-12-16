@@ -1,5 +1,4 @@
-//! A cloned repository cannot change what a provider request says or costs
-//! (#284).
+//! A cloned repository cannot change what a provider request says or costs.
 //!
 //! The real `lulu` runs one-shot against a loopback fake model, in a workspace
 //! whose `.lulu/config.yaml` restates the user's provider with `extra_body`

@@ -431,7 +431,7 @@ pub(crate) fn timed_out(
 /// run (fail-safe, `docs/design/sandbox.md`). The model reads this, not the
 /// user, so it names what the model can still do and nothing it cannot: a
 /// weak model told about `/sandbox off` typed it as a shell line until the
-/// loop guard ended the turn (#761). Turning the sandbox off, or running an
+/// loop guard ended the turn. Turning the sandbox off, or running an
 /// installed lulu, is the user's: `refusal.fix` names those for the person
 /// (`/status`, the Security page, the session's opening notice), and
 /// `summary` and `error` are both model-visible, so neither carries it. The

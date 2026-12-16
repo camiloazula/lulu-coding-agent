@@ -1,4 +1,4 @@
-//! Why a search stage of a `bash` line failed (#889).
+//! Why a search stage of a `bash` line failed.
 //!
 //! `grep -E 'eval(' -rn . 2>/dev/null | head` exits 2 with nothing printed:
 //! grep could not read its pattern, and the `2>/dev/null` threw its words

@@ -232,8 +232,8 @@ fn background_tag(paint: &RowPaint, row_index: usize) -> AnyElement {
 
 /// What a row shows under the pointer, after its target: open in editor for
 /// a path that `opens` (not one of a failed call), and a copy of the target
-/// (the path, or a command, §15). Keys for them arrive with the keymap
-/// (#461); until then they are the pointer's.
+/// (the path, or a command, §15). Keys for them arrive with the keymap;
+/// until then they are the pointer's.
 #[expect(clippy::too_many_arguments, reason = "over the 6-parameter limit")]
 fn hover_actions(
     paint: &RowPaint,

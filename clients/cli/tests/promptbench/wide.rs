@@ -3,7 +3,7 @@
 //! context budget (the window, the shed and compaction thresholds,
 //! `WindowPlan`) is measured on a turn whose prompt actually grows: the four
 //! default tasks finish within a few thousand tokens, where no threshold is
-//! ever reached (#688).
+//! ever reached.
 //!
 //! The fixture gains `src/regions/` (fourteen files of a little under 250
 //! lines, so a `read` returns each one whole) and `src/regions.rs`. Each
@@ -15,7 +15,7 @@
 //!
 //! The `cite` task asks, on the same fixture, for the exact line a region's
 //! depot constant is on, as `path:line`: what a change to how `read` numbers
-//! its lines must not break, since the model cites what it read (#689).
+//! its lines must not break, since the model cites what it read.
 //!
 //! Both run only when `PROMPTBENCH_TASKS` names them, so the default table
 //! is unchanged.

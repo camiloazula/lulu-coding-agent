@@ -459,7 +459,7 @@ async fn loading_or_clearing_a_threads_session_announces_the_default() {
 
 /// `/session load` moves the thread to another conversation: the agent resets
 /// the one it opens, and the thread ends the one it leaves, so that
-/// conversation's state does not outlive it (#510).
+/// conversation's state does not outlive it.
 #[tokio::test]
 async fn loading_a_session_ends_the_conversation_the_thread_left() {
     let ((), harness) = run(

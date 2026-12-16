@@ -178,7 +178,7 @@ fn only_the_marker_with_this_bodys_nonce_closes_the_fence() {
     assert_eq!(other, framed_with("Another body."));
 }
 
-/// What a project config adds as `instructions` (#285) reaches each request as
+/// What a project config adds as `instructions` reaches each request as
 /// a block framed like `AGENTS.md`: untrusted workspace content, named by the
 /// config file, behind a fence its own body cannot close. It sits ahead of the
 /// guide so a long guide cannot cut it, and a body of only whitespace adds

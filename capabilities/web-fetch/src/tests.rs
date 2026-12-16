@@ -196,7 +196,7 @@ fn accepts_public_ip() {
 
 #[test]
 fn cap_truncates_long_text_and_flags_typed_truncated() {
-    // Zero-trust (M1): an over-cap body is capped to the head AND the
+    // Zero-trust: an over-cap body is capped to the head AND the
     // truncation is reported as the TYPED flag (no prose suffix), so the
     // model can't read the cut-off tail as absent from the source.
     let long = "a".repeat(DEFAULT_MAX_CHARS + 100);

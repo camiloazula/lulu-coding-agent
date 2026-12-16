@@ -1,5 +1,5 @@
-//! `lulu engine check` announces an `api_key:` line like every other start
-//! (#265): on stderr, once per file, and it saves nothing.
+//! `lulu engine check` announces an `api_key:` line like every other start:
+//! on stderr, once per file, and it saves nothing.
 
 use std::time::Duration;
 

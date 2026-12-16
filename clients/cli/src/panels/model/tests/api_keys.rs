@@ -198,7 +198,7 @@ fn withheld_openai() -> Config {
 }
 
 /// The Model tab used to say `No API key: ctrl+e to add one.` for a key lulu
-/// would not use (#310): it names why.
+/// would not use: it names why.
 #[test]
 fn a_key_a_project_took_away_is_named_not_called_missing() {
     let cfg = withheld_openai();

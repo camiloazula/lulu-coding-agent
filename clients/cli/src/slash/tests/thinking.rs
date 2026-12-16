@@ -4,7 +4,7 @@ use super::*;
 
 /// An app on the `openai` provider, whose config names an engine (a
 /// thinking switch is recorded for it, or not) and declares the effort levels
-/// lulu can then back (#356: it offers and sends none it cannot back).
+/// lulu can then back (it offers and sends none it cannot back).
 fn thinking_app(engine: Option<agent::model::Engine>) -> App {
     thinking_app_declaring(engine, Some(["none", "low", "medium", "high", "xhigh"]))
 }
@@ -161,7 +161,7 @@ async fn thinking_reports_that_an_engine_has_no_switch() {
     );
 }
 
-/// #356: an engine that ignores the effort hint (oMLX, measured) has no effort
+/// An engine that ignores the effort hint (oMLX, measured) has no effort
 /// to show or set: its words are only the thinking switch, `/effort <level>`
 /// says why and sends nothing, and the settings tab's levels are a locked row.
 #[tokio::test]
@@ -234,7 +234,7 @@ fn listed_app(endpoint: &str, id: &str, levels: Vec<&'static str>) -> App {
     app
 }
 
-/// #356, line 2: the levels offered are the model's published ones, `/effort`
+/// The levels offered are the model's published ones, `/effort`
 /// refuses the others naming the ones it has, and a level kept from another
 /// model of the provider shows as the nearest the model takes (the level the
 /// request sends), not as itself.
@@ -296,7 +296,7 @@ async fn a_model_whose_list_says_it_takes_no_effort_has_none_to_set() {
     );
 }
 
-/// #356, line 4: an engine that reads the hint but whose levels lulu cannot
+/// An engine that reads the hint but whose levels lulu cannot
 /// tell (nothing published, nothing declared) offers no effort and says how to
 /// get one; declaring levels under the provider turns it on.
 #[tokio::test]

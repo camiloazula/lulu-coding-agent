@@ -25,14 +25,14 @@ const DEFAULT_TIMEOUT_SECS: u64 = 30;
 const CONNECT_TIMEOUT_SECS: u64 = 10;
 
 /// Hard ceiling on bytes we will download from a single fetch. Caps the
-/// memory a hostile or runaway endpoint can make us buffer (H8). Generous
+/// memory a hostile or runaway endpoint can make us buffer. Generous
 /// enough for real articles/docs; binary blobs are rejected by dispatch
 /// anyway.
 const MAX_BYTES: u64 = 8 * 1024 * 1024;
 
 /// Max redirect hops we follow manually. We disable the client's automatic
-/// redirect handling so every hop is re-validated against the SSRF rules
-/// (C3); this bounds the chain.
+/// redirect handling so every hop is re-validated against the SSRF rules;
+/// this bounds the chain.
 const MAX_REDIRECTS: usize = 5;
 
 #[derive(Debug, thiserror::Error)]

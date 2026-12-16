@@ -1,4 +1,4 @@
-//! `--home` and `LULU_HOME` end to end (#185): the real `lulu` binary run with
+//! `--home` and `LULU_HOME` end to end: the real `lulu` binary run with
 //! a throwaway `HOME` and a Lulu home elsewhere keeps its config, sessions and
 //! logs there, and never creates `~/.lulu` in the real home.
 //!
@@ -436,7 +436,7 @@ fn service_of(path: &Path) -> String {
     format!("lulu-coding-agent:{}", canonical.display())
 }
 
-/// Every way of choosing a home gives it a keyring service of its own (#251):
+/// Every way of choosing a home gives it a keyring service of its own:
 /// a sandbox made by pointing only `HOME` elsewhere, `LULU_HOME` and `--home`
 /// each name their own folder, and none shares the default home's.
 #[tokio::test]

@@ -1,4 +1,4 @@
-//! What a project's own scripts run (lulu#608): `npm run clean` runs the
+//! What a project's own scripts run: `npm run clean` runs the
 //! `clean` script of the nearest `package.json`, and `just clean` runs the
 //! `clean` recipe of the nearest justfile.
 //!

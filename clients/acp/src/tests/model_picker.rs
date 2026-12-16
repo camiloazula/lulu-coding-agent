@@ -108,7 +108,7 @@ async fn the_model_picker_merges_the_live_list_with_the_config() {
 }
 
 /// A provider with a custom `base_url` and no key still lists its models in
-/// the picker: local servers need no key (#194), so the refresh must ask
+/// the picker: local servers need no key, so the refresh must ask
 /// them rather than skip the provider.
 #[tokio::test]
 async fn the_model_picker_lists_a_keyless_custom_endpoint() {

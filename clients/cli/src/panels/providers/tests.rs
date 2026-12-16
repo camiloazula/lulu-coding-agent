@@ -316,7 +316,7 @@ impl Setup {
     }
 }
 
-// --- A key is bound to the address it was entered for (#281) -----------------
+// --- A key is bound to the address it was entered for -----------------
 
 /// A keyring that answers reads and deletes and refuses every write.
 struct NoWrites(Arc<dyn CredentialStore>);

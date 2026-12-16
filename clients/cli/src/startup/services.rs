@@ -34,7 +34,7 @@ pub(crate) async fn load(
     // OTLP export to MLflow. No stderr layer — the TUI owns the terminal.
     // The guard must outlive every span we want flushed; binding it to `_`
     // would drop it immediately. An exporter that cannot be built is not
-    // fatal: the run goes on without export and says so (#776). The services
+    // fatal: the run goes on without export and says so. The services
     // then seed the model-call prompt/completion capture flag and the opt-in
     // raw capture of every model response (off by default) from config.
     let telemetry = lulu_sdk::boot::services(storage, &cfg)

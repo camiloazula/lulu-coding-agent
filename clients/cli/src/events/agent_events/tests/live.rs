@@ -417,7 +417,7 @@ fn quiet(quiet_ms: Option<u64>) -> AgentEvent {
 /// A stream that goes quiet after it began to answer shows a row of its
 /// own under what was written: `Call`, what may be going on, and how long
 /// it has been quiet. Output coming again takes it away; it is never
-/// printed; and the read before the first output shows none (#889).
+/// printed; and the read before the first output shows none.
 #[tokio::test]
 async fn a_quiet_stream_shows_its_row_until_output_comes_again() {
     let mut app = test_app();

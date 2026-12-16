@@ -177,7 +177,7 @@ fn engine_check_refuses_one_shot_and_session() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("cannot be used with the `engine`"));
 }
 
-// --- The key of a named provider and `--base-url` (#260) ---------------------
+// --- The key of a named provider and `--base-url` ---------------------
 
 /// A made-up key: it only has to be recognisable on the wire.
 const FAKE_KEY: &str = "sk-test-not-a-real-key-260";
@@ -360,7 +360,7 @@ async fn engine_check_says_when_a_project_took_the_key_and_the_flag_can_give_it_
     );
 }
 
-// --- The effort sweep (#356) ---------------------------------------------------
+// --- The effort sweep ---------------------------------------------------
 
 /// A loopback oMLX over the Messages protocol that also answers the effort
 /// sweep: the oversized request (`max_tokens: 1`) is refused as in the
