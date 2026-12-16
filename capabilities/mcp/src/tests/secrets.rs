@@ -9,8 +9,8 @@ use config::credentials::{CredentialStore, MemoryStore, SecretString};
 use serde_json::{json, Value};
 
 use super::{fixture_config, scratch_folder, wait_for_refresh, FIXTURE_TOOL};
+use crate::refresh::configure_mcp_state;
 use crate::server_config::parse_server_configs;
-use crate::servers::configure_mcp_state;
 use crate::McpCapability;
 
 pub(super) const ACCOUNT: &str = "mcp:fixture:FIXTURE_TOKEN";

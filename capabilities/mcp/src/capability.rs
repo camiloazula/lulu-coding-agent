@@ -23,8 +23,9 @@ use crate::inventory::{DiscoveredTool, PublishedAlias};
 use crate::invoke;
 use crate::lifecycle;
 use crate::names::ServerNames;
+use crate::refresh::configure_mcp_state_applying;
 use crate::server_config::{ServerConfig, CONFIG_SERVERS};
-use crate::servers::{configure_mcp_state_applying, McpServers, McpState, McpTestReport};
+use crate::servers::{McpServers, McpState, McpTestReport};
 use crate::tool_listing::pasted_names;
 use crate::tools::{
     call_tool, get_prompt, list_prompts, list_resources, list_servers, list_tools, read_resource,
