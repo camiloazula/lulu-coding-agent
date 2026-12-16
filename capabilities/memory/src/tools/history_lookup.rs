@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use capabilities_core::history::{self, LookupKind, LookupQuery, MissingValue};
 use capabilities_core::{model_schema, CapabilityContext, SessionMemory, ToolResponse};
-use model::{Tool, ToolDef, ToolDisplay, ToolTarget};
+use model::{Tool, ToolDef, ToolDisplay, ToolFault, ToolTarget};
 use serde::{Deserialize, Serialize};
 use tool_macro::{ToolArgs, ToolResult};
 
@@ -157,15 +157,16 @@ pub(crate) fn history_lookup_tool(inner: Arc<MemoryInner>) -> Tool<CapabilityCon
                     history::read_events_nofollow(&workspace, &layout)
                         .map(|events| history::lookup_result(&events, &asked))
                 })
-                .await
-                .map_err(|error| format!("history lookup worker failed: {error}"));
+                .await;
                 match result {
                     Ok(Ok(found)) => Ok(lookup_envelope(&query, found)),
                     Ok(Err(error)) => Ok(ToolResponse::error(
                         "history unavailable",
                         error.to_string(),
                     )),
-                    Err(error) => Err(error),
+                    Err(error) => Err(ToolFault::from(format!(
+                        "history lookup worker failed: {error}"
+                    ))),
                 }
             }
         },

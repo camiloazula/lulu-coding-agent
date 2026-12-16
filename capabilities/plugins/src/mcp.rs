@@ -42,10 +42,12 @@ pub(crate) fn check(bytes: &[u8]) -> Result<(), McpFileError> {
     Ok(())
 }
 
-/// Why an `mcp.json` is not one of this spec version: MCP is off for the
-/// plugin.
+/// Why an `mcp.json` cannot be read, or is not one of this spec version: MCP
+/// is off for the plugin.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum McpFileError {
+    #[error("mcp.json cannot be read: {error}")]
+    Unreadable { error: std::io::Error },
     #[error("mcp.json is not valid JSON: {error}")]
     NotJson { error: serde_json::Error },
     #[error("mcp.json is not a JSON object")]
