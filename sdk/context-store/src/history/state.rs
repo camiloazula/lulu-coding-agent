@@ -154,10 +154,17 @@ fn ends_a_command(event: &HistoryEvent) -> bool {
     }
 }
 
+/// The command `event` ran, when it names one that is not blank.
+fn command_of(event: &HistoryEvent) -> Option<&String> {
+    event
+        .command
+        .as_ref()
+        .filter(|text| !text.trim().is_empty())
+}
+
 /// [`task_state_from_events`] for a session whose workspace folders are
 /// `roots`: a command is shown without a `cd` into one of them.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn task_state_in(
     events: &[HistoryEvent],
     layout: &SessionLayout,
@@ -216,7 +223,7 @@ pub fn task_state_in(
                 // A command still running as a job has not passed or failed;
                 // the `wait` that sees it end is its end.
                 if ends_a_command(event) {
-                    if let Some(command) = event.command.as_ref().filter(|c| !c.trim().is_empty()) {
+                    if let Some(command) = command_of(event) {
                         let did_fail = event.status.as_deref() == Some("error")
                             || event.exit_code.is_some_and(|code| code != 0);
                         if changes_directory(command) {
