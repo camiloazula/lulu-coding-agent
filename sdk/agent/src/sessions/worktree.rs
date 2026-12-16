@@ -249,14 +249,13 @@ pub fn belongs_to(cwd: &Path, workspace: &Path) -> bool {
     of_cwd(cwd).is_some_and(|(owner, _)| same_folder(&owner, workspace))
 }
 
-/// Whether `a` and `b` are one folder: compared as the file system names them
+/// Whether `first` and `second` are one folder: compared as the file system names them
 /// where both can be resolved (`/var/...` and `/private/var/...` on macOS are
 /// one), as written where either cannot (a folder that is gone).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(crate) fn same_folder(a: &Path, b: &Path) -> bool {
-    match (a.canonicalize(), b.canonicalize()) {
-        (Ok(a), Ok(b)) => a == b,
-        _ => a == b,
+pub(crate) fn same_folder(first: &Path, second: &Path) -> bool {
+    match (first.canonicalize(), second.canonicalize()) {
+        (Ok(first), Ok(second)) => first == second,
+        _ => first == second,
     }
 }
 

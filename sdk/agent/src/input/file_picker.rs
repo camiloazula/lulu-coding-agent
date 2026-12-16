@@ -75,27 +75,25 @@ pub struct Scan {
 
 /// Directories sort before files; ties fall through to `tiebreak`. The
 /// dir-first rule is shared by every file-picker sort site.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn dir_then(
-    a: &FileEntry,
-    b: &FileEntry,
+    first: &FileEntry,
+    second: &FileEntry,
     tiebreak: impl Fn(&FileEntry, &FileEntry) -> Ordering,
 ) -> Ordering {
-    if a.is_dir != b.is_dir {
-        return if a.is_dir {
+    if first.is_dir != second.is_dir {
+        return if first.is_dir {
             Ordering::Less
         } else {
             Ordering::Greater
         };
     }
-    tiebreak(a, b)
+    tiebreak(first, second)
 }
 
 /// Walk the working directory and collect a flat list of entries. Skips
 /// hidden files, common build/cache dirs, and bails out once `MAX_FILES`
 /// entries have been collected so a giant monorepo can't stall a frontend.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn scan_files(root: &Path) -> Vec<FileEntry> {
     let options = WalkOptions {
         // Entries down to seven components below the root: the picker lists
@@ -131,7 +129,11 @@ pub fn scan_files(root: &Path) -> Vec<FileEntry> {
             }
         })
         .collect::<Vec<_>>();
-    out.sort_by(|a, b| dir_then(a, b, |a, b| a.rel_path.cmp(&b.rel_path)));
+    out.sort_by(|first, second| {
+        dir_then(first, second, |first, second| {
+            first.rel_path.cmp(&second.rel_path)
+        })
+    });
     out
 }
 
@@ -158,26 +160,26 @@ pub fn scan_project(primary: &Path, folders: &[PathBuf]) -> Scan {
 ///   - "subdir/…"   → list entries inside `subdir`, optionally filtered by tail
 ///   - "partial"    → fuzzy-match the whole tree by substring on `rel_path`
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn query_files(all: &[FileEntry], query: &str, limit: usize) -> Vec<FileEntry> {
     if let Some(slash_at) = query.rfind('/') {
         let dir_part = &query[..slash_at];
         let filter = query[slash_at + 1..].to_lowercase();
         let mut out: Vec<FileEntry> = all
             .iter()
-            .filter(|e| {
-                let parent = match e.rel_path.rfind('/') {
-                    Some(i) => &e.rel_path[..i],
+            .filter(|error| {
+                let parent = match error.rel_path.rfind('/') {
+                    Some(i) => &error.rel_path[..i],
                     None => "",
                 };
-                parent == dir_part && (filter.is_empty() || e.name.to_lowercase().contains(&filter))
+                parent == dir_part
+                    && (filter.is_empty() || error.name.to_lowercase().contains(&filter))
             })
             .cloned()
             .collect();
-        out.sort_by(|a, b| {
+        out.sort_by(|first, second| {
             if !filter.is_empty() {
-                let a_starts = a.name.to_lowercase().starts_with(&filter);
-                let b_starts = b.name.to_lowercase().starts_with(&filter);
+                let a_starts = first.name.to_lowercase().starts_with(&filter);
+                let b_starts = second.name.to_lowercase().starts_with(&filter);
                 if a_starts != b_starts {
                     return if a_starts {
                         Ordering::Less
@@ -186,7 +188,7 @@ pub fn query_files(all: &[FileEntry], query: &str, limit: usize) -> Vec<FileEntr
                     };
                 }
             }
-            dir_then(a, b, |a, b| a.name.cmp(&b.name))
+            dir_then(first, second, |first, second| first.name.cmp(&second.name))
         });
         out.truncate(limit);
         return out;
@@ -195,23 +197,25 @@ pub fn query_files(all: &[FileEntry], query: &str, limit: usize) -> Vec<FileEntr
     if query.is_empty() {
         let mut out: Vec<FileEntry> = all
             .iter()
-            .filter(|e| !e.rel_path.contains('/'))
+            .filter(|error| !error.rel_path.contains('/'))
             .cloned()
             .collect();
-        out.sort_by(|a, b| dir_then(a, b, |a, b| a.name.cmp(&b.name)));
+        out.sort_by(|first, second| {
+            dir_then(first, second, |first, second| first.name.cmp(&second.name))
+        });
         out.truncate(limit);
         return out;
     }
 
-    let q = query.to_lowercase();
+    let lowered = query.to_lowercase();
     let mut out: Vec<FileEntry> = all
         .iter()
-        .filter(|e| e.rel_path.to_lowercase().contains(&q))
+        .filter(|error| error.rel_path.to_lowercase().contains(&lowered))
         .cloned()
         .collect();
-    out.sort_by(|a, b| {
-        let a_name_start = a.name.to_lowercase().starts_with(&q);
-        let b_name_start = b.name.to_lowercase().starts_with(&q);
+    out.sort_by(|first, second| {
+        let a_name_start = first.name.to_lowercase().starts_with(&lowered);
+        let b_name_start = second.name.to_lowercase().starts_with(&lowered);
         if a_name_start != b_name_start {
             return if a_name_start {
                 Ordering::Less
@@ -219,8 +223,8 @@ pub fn query_files(all: &[FileEntry], query: &str, limit: usize) -> Vec<FileEntr
                 Ordering::Greater
             };
         }
-        let a_name_hit = a.name.to_lowercase().contains(&q);
-        let b_name_hit = b.name.to_lowercase().contains(&q);
+        let a_name_hit = first.name.to_lowercase().contains(&lowered);
+        let b_name_hit = second.name.to_lowercase().contains(&lowered);
         if a_name_hit != b_name_hit {
             return if a_name_hit {
                 Ordering::Less
@@ -228,8 +232,8 @@ pub fn query_files(all: &[FileEntry], query: &str, limit: usize) -> Vec<FileEntr
                 Ordering::Greater
             };
         }
-        let depth_a = a.rel_path.matches('/').count();
-        let depth_b = b.rel_path.matches('/').count();
+        let depth_a = first.rel_path.matches('/').count();
+        let depth_b = second.rel_path.matches('/').count();
         depth_a.cmp(&depth_b)
     });
     out.truncate(limit);
@@ -241,7 +245,6 @@ pub fn query_files(all: &[FileEntry], query: &str, limit: usize) -> Vec<FileEntr
 /// `@` (in chars), and query is the text between `@` and the cursor, with
 /// its escapes undone.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn detect_at_mention(input: &str, cursor_pos: usize) -> Option<(usize, String)> {
     // Fast path: the overwhelmingly common keystroke has no active mention.
     // A byte scan for `@` short-circuits before collecting the whole input into
@@ -259,7 +262,7 @@ pub fn detect_at_mention(input: &str, cursor_pos: usize) -> Option<(usize, Strin
     // Scan backwards from cursor for the most recent '@' that isn't followed
     // by whitespace before the cursor. Work in char-space throughout so
     // multibyte characters before the `@` don't desync the index.
-    let at_pos = chars[..cursor].iter().rposition(|&c| c == '@')?;
+    let at_pos = chars[..cursor].iter().rposition(|&letter| letter == '@')?;
     // An `@` starts a mention only at the start of a word: `me@home` is an
     // address.
     if at_pos > 0 && !chars[at_pos - 1].is_whitespace() {
@@ -700,9 +703,10 @@ impl Picker {
 
     /// The focused row's path.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn focused(&self) -> Option<&str> {
-        self.entries.get(self.focus).map(|e| e.rel_path.as_str())
+        self.entries
+            .get(self.focus)
+            .map(|error| error.rel_path.as_str())
     }
 
     /// `↑` (negative) or `↓` (positive), stopping at the ends.

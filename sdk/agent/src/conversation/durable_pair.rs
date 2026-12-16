@@ -61,15 +61,14 @@ pub(super) fn last_assistant_text(messages: &[Message]) -> String {
 /// leaked reasoning/tool meta-tags before the answer is recorded. Removing
 /// text is logged, never silent: markup stripped here leaves only its
 /// surrounding blank lines in the saved answer (#38).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(super) fn filter_text(s: &str) -> String {
+pub(super) fn filter_text(text: &str) -> String {
     let mut filter = StreamFilter::new();
-    let mut out = filter.push(s);
+    let mut out = filter.push(text);
     out.push_str(&filter.flush());
-    if out.len() != s.len() {
+    if out.len() != text.len() {
         warn!(
-            answer_bytes = s.len(),
-            removed_bytes = s.len().saturating_sub(out.len()),
+            answer_bytes = text.len(),
+            removed_bytes = text.len().saturating_sub(out.len()),
             leak_markers = filter.had_leaked,
             "stripped reasoning or tool-call markup from the recorded answer"
         );

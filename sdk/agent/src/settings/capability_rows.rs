@@ -411,7 +411,6 @@ pub fn capability_page_fields(
 /// Turn capability `id` on or off. A capability that holds a slot, or is
 /// turned on, takes the slot. Whether anything changed: none does for an
 /// unknown or locked capability.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn toggle_capability(
     nodes: &[CapabilityRow],
     id: &str,
@@ -423,14 +422,15 @@ pub fn toggle_capability(
     else {
         return false;
     };
-    apply_config_change(cfg, global_cfg, writer, |c| {
+    apply_config_change(cfg, global_cfg, writer, |edited_cfg| {
         let enabled = !capability.enabled;
         if enabled || capability.selected {
             if let Some(slot) = capability.slot {
-                c.set_capability_slot(slot.to_string(), capability.id.clone());
+                edited_cfg.set_capability_slot(slot.to_string(), capability.id.clone());
             }
         }
-        c.capabilities
+        edited_cfg
+            .capabilities
             .entry(capability.id.clone())
             .or_default()
             .enabled = enabled;
@@ -441,7 +441,6 @@ pub fn toggle_capability(
 /// Turn `slot` on or off: while one of its members holds it, turn every
 /// member off; otherwise turn every member on, and the one chosen takes it
 /// again. Whether anything changed: none does for an unknown or locked slot.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn toggle_slot(
     nodes: &[CapabilityRow],
     slot: &str,
@@ -464,9 +463,10 @@ pub fn toggle_slot(
         return false;
     }
     let enable = !slot_on(children);
-    apply_config_change(cfg, global_cfg, writer, |c| {
+    apply_config_change(cfg, global_cfg, writer, |edited_cfg| {
         for capability in children.iter().filter(|capability| !capability.locked) {
-            c.capabilities
+            edited_cfg
+                .capabilities
                 .entry(capability.id.clone())
                 .or_default()
                 .enabled = enable;
@@ -502,7 +502,6 @@ impl SettingChange {
 /// ([`setting_id`]). Empty text for a number or a boolean is a clear, back to
 /// the declared default; text the setting refuses leaves the stored value as
 /// it is and says why.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn set_setting(
     nodes: &[CapabilityRow],
     row_id: &str,
@@ -541,9 +540,9 @@ pub fn set_setting(
     } else {
         SettingChange::Reset
     };
-    apply_config_change(cfg, global_cfg, writer, |c| match &value {
-        Some(value) => c.set_capability_config_value(id, setting.key(), value.clone()),
-        None => c.remove_capability_config(id, setting.key()),
+    apply_config_change(cfg, global_cfg, writer, |edited_cfg| match &value {
+        Some(value) => edited_cfg.set_capability_config_value(id, setting.key(), value.clone()),
+        None => edited_cfg.remove_capability_config(id, setting.key()),
     });
     change
 }
@@ -660,11 +659,10 @@ pub fn web_search_member_named<'a>(members: &'a [Member], text: &str) -> Option<
 }
 
 /// Make member `id` of [`web_search_members`] the one web search uses, in
-/// `c`: the plugin is turned on and every other plugin that claims
+/// `cfg`: the plugin is turned on and every other plugin that claims
 /// `web_search` off. Whether `id` could be chosen.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn apply_web_search_choice(
-    c: &mut Config,
+    cfg: &mut Config,
     registry: &Registry,
     workspace_dirs: &[PathBuf],
     id: &str,
@@ -672,8 +670,8 @@ pub fn apply_web_search_choice(
     let Some(plugin) = id.strip_prefix(PLUGIN_MEMBER) else {
         return false;
     };
-    tool_claims(c, registry).is_some_and(|claims| {
-        claims.choose(c, workspace_dirs, CanonicalTool::WebSearch, Some(plugin))
+    tool_claims(cfg, registry).is_some_and(|claims| {
+        claims.choose(cfg, workspace_dirs, CanonicalTool::WebSearch, Some(plugin))
     })
 }
 
@@ -727,7 +725,6 @@ pub fn web_search_ask(
 /// [`apply_web_search_choice`], saved: `enter` on a web search row. Whether
 /// `id` is a member that could be chosen; the frontend reloads the agent
 /// when it is.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn choose_web_search(
     id: &str,
     registry: &Registry,
@@ -741,8 +738,8 @@ pub fn choose_web_search(
     if !apply_web_search_choice(&mut probe, registry, workspace_dirs, id) {
         return false;
     }
-    apply_config_change(cfg, global_cfg, writer, |c| {
-        apply_web_search_choice(c, registry, workspace_dirs, id);
+    apply_config_change(cfg, global_cfg, writer, |edited_cfg| {
+        apply_web_search_choice(edited_cfg, registry, workspace_dirs, id);
     });
     true
 }

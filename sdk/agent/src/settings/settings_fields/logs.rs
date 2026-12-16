@@ -70,27 +70,24 @@ pub fn level_options(cfg: &Config) -> Vec<LevelOption> {
 }
 
 /// Flip the logging switch, applying it at once.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn toggle_logging(cfg: &mut Arc<Config>, global_cfg: &mut Arc<Config>, writer: &ConfigWriter) {
-    change_logger(cfg, global_cfg, writer, |c| {
-        c.logger.enabled = Some(!c.logger.enabled());
+    change_logger(cfg, global_cfg, writer, |edited_cfg| {
+        edited_cfg.logger.enabled = Some(!edited_cfg.logger.enabled());
     });
 }
 
 /// Choose `level`, applying it at once.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn set_level(
     level: &str,
     cfg: &mut Arc<Config>,
     global_cfg: &mut Arc<Config>,
     writer: &ConfigWriter,
 ) {
-    change_logger(cfg, global_cfg, writer, |c| {
-        c.logger.level = Some(level.to_string());
+    change_logger(cfg, global_cfg, writer, |edited_cfg| {
+        edited_cfg.logger.level = Some(level.to_string());
     });
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn change_logger(
     cfg: &mut Arc<Config>,
     global_cfg: &mut Arc<Config>,
@@ -103,7 +100,7 @@ fn change_logger(
         writer,
         change,
         // Swap the file layer so the change takes effect at once.
-        |c| telemetry::apply_logger(&c.logger),
+        |edited_cfg| telemetry::apply_logger(&edited_cfg.logger),
     );
 }
 
@@ -149,20 +146,18 @@ pub struct TelemetryFields {
 
 /// The telemetry rows of `cfg`.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn telemetry_fields(cfg: &Config) -> TelemetryFields {
     let text = |value: &str| Some(value.to_string()).filter(|value| !value.is_empty());
-    let t = &cfg.telemetry;
+    let telemetry = &cfg.telemetry;
     TelemetryFields {
-        enabled: t.enabled(),
-        capture_payloads: t.capture_payloads(),
-        endpoint: text(t.endpoint()),
-        experiment_id: text(t.experiment_id()),
+        enabled: telemetry.enabled(),
+        capture_payloads: telemetry.capture_payloads(),
+        endpoint: text(telemetry.endpoint()),
+        experiment_id: text(telemetry.experiment_id()),
     }
 }
 
 /// Flip span export, applying it at once.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn toggle_telemetry_enabled(
     cfg: &mut Arc<Config>,
     global_cfg: &mut Arc<Config>,
@@ -172,13 +167,12 @@ pub fn toggle_telemetry_enabled(
         cfg,
         global_cfg,
         writer,
-        |c| c.telemetry.enabled = Some(!c.telemetry.enabled()),
-        |c| telemetry::apply_telemetry(&c.telemetry),
+        |edited_cfg| edited_cfg.telemetry.enabled = Some(!edited_cfg.telemetry.enabled()),
+        |edited_cfg| telemetry::apply_telemetry(&edited_cfg.telemetry),
     );
 }
 
 /// Flip capturing payloads in the spans, applying it at once.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn toggle_capture_payloads(
     cfg: &mut Arc<Config>,
     global_cfg: &mut Arc<Config>,
@@ -188,13 +182,14 @@ pub fn toggle_capture_payloads(
         cfg,
         global_cfg,
         writer,
-        |c| c.telemetry.capture_payloads = Some(!c.telemetry.capture_payloads()),
-        |c| providers::set_trace_payloads(c.telemetry.capture_payloads()),
+        |edited_cfg| {
+            edited_cfg.telemetry.capture_payloads = Some(!edited_cfg.telemetry.capture_payloads());
+        },
+        |edited_cfg| providers::set_trace_payloads(edited_cfg.telemetry.capture_payloads()),
     );
 }
 
 /// Save the OTLP endpoint, applying it at once.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn set_endpoint(
     text: &str,
     cfg: &mut Arc<Config>,
@@ -206,13 +201,12 @@ pub fn set_endpoint(
         cfg,
         global_cfg,
         writer,
-        |c| c.telemetry.endpoint = Some(value.clone()),
-        |c| telemetry::apply_telemetry(&c.telemetry),
+        |edited_cfg| edited_cfg.telemetry.endpoint = Some(value.clone()),
+        |edited_cfg| telemetry::apply_telemetry(&edited_cfg.telemetry),
     );
 }
 
 /// Save the experiment id, applying it at once.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn set_experiment_id(
     text: &str,
     cfg: &mut Arc<Config>,
@@ -224,8 +218,8 @@ pub fn set_experiment_id(
         cfg,
         global_cfg,
         writer,
-        |c| c.telemetry.experiment_id = Some(value.clone()),
-        |c| telemetry::apply_telemetry(&c.telemetry),
+        |edited_cfg| edited_cfg.telemetry.experiment_id = Some(value.clone()),
+        |edited_cfg| telemetry::apply_telemetry(&edited_cfg.telemetry),
     );
 }
 

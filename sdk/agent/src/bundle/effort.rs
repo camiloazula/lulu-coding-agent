@@ -201,16 +201,15 @@ impl Ceiling {
     /// The lower of two ceilings, levels ranked by their position in `scale`
     /// (the effort setting's values, weakest first). A level `scale` has no
     /// place for loses to one it has.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) fn lower_of(self, other: Self, scale: &[&str]) -> Self {
         let rank = |level: &str| scale.iter().position(|known| *known == level);
         match (self, other) {
             (Self::Off, _) | (_, Self::Off) => Self::Off,
             (Self::Unlowered, ceiling) | (ceiling, Self::Unlowered) => ceiling,
-            (Self::Level(a), Self::Level(b)) => match (rank(a), rank(b)) {
-                (Some(a_at), Some(b_at)) if b_at < a_at => Self::Level(b),
-                (None, Some(_)) => Self::Level(b),
-                _ => Self::Level(a),
+            (Self::Level(first), Self::Level(second)) => match (rank(first), rank(second)) {
+                (Some(a_at), Some(b_at)) if b_at < a_at => Self::Level(second),
+                (None, Some(_)) => Self::Level(second),
+                _ => Self::Level(first),
             },
         }
     }

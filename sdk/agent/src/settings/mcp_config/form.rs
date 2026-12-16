@@ -96,7 +96,6 @@ pub fn test_passed(tools: usize, implementation: Option<&str>) -> String {
 /// `status` has it (`None`: not loaded yet). A server that failed says
 /// `error`, the error on its detail line.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn server_state(
     id: &str,
     status: Option<&McpServerStatus>,
@@ -104,7 +103,7 @@ pub fn server_state(
 ) -> ServerState {
     let transport = status.map_or_else(
         || server_transport(global_cfg, id).to_string(),
-        |s| s.transport.to_string(),
+        |server_status| server_status.transport.to_string(),
     );
     let trusted = status.map_or_else(|| server_trusted(global_cfg, id), |server| server.trusted);
     let trust = if trusted { "trusted" } else { "untrusted" };

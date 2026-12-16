@@ -152,7 +152,6 @@ async fn offload_if_large_to_for_run(
     .await
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn offload_if_large_to_for_run_with_basis(
     request: ToolOffloadRequest<'_>,
     workspace: &Path,
@@ -185,8 +184,8 @@ async fn offload_if_large_to_for_run_with_basis(
     .await
     {
         Ok(dir) => dir,
-        Err(e) => {
-            warn!(error = %e, path = %layout.tool_cache.display(), "unsafe tool-cache path; offloading skipped");
+        Err(error) => {
+            warn!(error = %error, path = %layout.tool_cache.display(), "unsafe tool-cache path; offloading skipped");
             return result;
         }
     };
@@ -198,12 +197,12 @@ async fn offload_if_large_to_for_run_with_basis(
     // entries can never be silently retargeted by a later spill.
     let spill_path: PathBuf = cache_dir.join(spill_filename(request.run_id, request.call_id));
 
-    if let Err(e) =
+    if let Err(error) =
         workspace_fs::write_file_nofollow_async(&spill_path, body.as_bytes().to_vec(), "spill")
             .await
     {
         warn!(
-            error = %e,
+            error = %error,
             path = %spill_path.display(),
             "tool-cache write failed; offloading skipped"
         );
@@ -215,7 +214,7 @@ async fn offload_if_large_to_for_run_with_basis(
     // leaking absolute system paths into the context.
     let display_path = spill_path.strip_prefix(workspace).map_or_else(
         |_| spill_path.display().to_string(),
-        |p| p.display().to_string(),
+        |relative| relative.display().to_string(),
     );
 
     // Record the spill in the manifest so it stays indexed on disk even after
@@ -292,7 +291,6 @@ pub(crate) async fn spill_deliverable_to(
     .await
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 async fn spill_deliverable_to_for_run(
     request: DeliverableOffloadRequest<'_>,
     workspace: &Path,
@@ -304,25 +302,26 @@ async fn spill_deliverable_to_for_run(
     let artifacts = &request.layout.artifacts;
     let dir = match workspace_fs::ensure_dir_nofollow_async(workspace, artifacts, "spill").await {
         Ok(dir) => dir,
-        Err(e) => {
-            warn!(error = %e, path = %artifacts.display(), "unsafe artifacts path; spill skipped");
+        Err(error) => {
+            warn!(error = %error, path = %artifacts.display(), "unsafe artifacts path; spill skipped");
             return None;
         }
     };
 
     let stem = format!("answer-{}", spill::content_sha256(request.text));
     let path = dir.join(format!("{stem}.md"));
-    if let Err(e) =
+    if let Err(error) =
         workspace_fs::write_file_nofollow_async(&path, request.text.as_bytes().to_vec(), "spill")
             .await
     {
-        warn!(error = %e, path = %path.display(), "artifact write failed; spill skipped");
+        warn!(error = %error, path = %path.display(), "artifact write failed; spill skipped");
         return None;
     }
 
-    let display_path = path
-        .strip_prefix(workspace)
-        .map_or_else(|_| path.display().to_string(), |p| p.display().to_string());
+    let display_path = path.strip_prefix(workspace).map_or_else(
+        |_| path.display().to_string(),
+        |relative| relative.display().to_string(),
+    );
     let provenance = spill::finish_provenance_with_lineage(
         request.basis.clone(),
         request.basis,
@@ -458,13 +457,12 @@ fn mark_partial_json(excerpt: &str, json_chars: usize, has_next: bool) -> String
 /// providers are usually short alphanumeric / hyphenated strings, but
 /// we defensively strip anything unusual. Filename never includes
 /// path separators, leading dots, or whitespace.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn sanitize_call_id(id: &str) -> String {
     let mut out: String = id
         .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
+                ch
             } else {
                 '_'
             }

@@ -70,7 +70,6 @@ fn list_dir(full_path: &Path) -> String {
 /// caller leaves the mention untouched, matching the old `read_to_string`
 /// behavior; a UTF-8 file cut mid-character at the cap is trimmed back to
 /// the last valid boundary rather than dropped.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn read_capped(path: &Path) -> Option<(String, bool)> {
     use std::io::Read;
 
@@ -85,14 +84,14 @@ fn read_capped(path: &Path) -> Option<(String, bool)> {
         buf.truncate(MAX_FILE_BYTES);
     }
     match String::from_utf8(buf) {
-        Ok(s) => Some((s, truncated)),
-        Err(e) => {
-            let valid = e.utf8_error().valid_up_to();
+        Ok(text) => Some((text, truncated)),
+        Err(error) => {
+            let valid = error.utf8_error().valid_up_to();
             // Genuinely binary content (nothing valid from the start) — skip.
             if valid == 0 {
                 return None;
             }
-            let mut bytes = e.into_bytes();
+            let mut bytes = error.into_bytes();
             bytes.truncate(valid);
             // `bytes` is now exactly the valid-UTF-8 prefix.
             Some((String::from_utf8(bytes).unwrap_or_default(), true))
@@ -166,7 +165,6 @@ pub async fn expand_input(text: &str, cwd: &Path) -> (String, Vec<Part>) {
         .unwrap_or((fallback, Vec::new()))
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn expand_at_refs(text: &str, cwd: &Path) -> (String, Vec<Part>) {
     // Interior mutability so the replace_all closures (run sequentially) can
     // collect into one image list without threading a &mut through `Replacer`.
@@ -178,13 +176,13 @@ pub fn expand_at_refs(text: &str, cwd: &Path) -> (String, Vec<Part>) {
     // the whitespace-bounded `bare_img_re`).
     result = quoted_img_re()
         .replace_all(&result, |captures: &regex::Captures| {
-            let raw = captures.get(1).map_or("", |m| m.as_str());
-            if let Some(p) = resolve_image_path(raw, cwd) {
-                if let Some(part) = load_image_part(&p) {
+            let raw = captures.get(1).map_or("", |found| found.as_str());
+            if let Some(image_path) = resolve_image_path(raw, cwd) {
+                if let Some(part) = load_image_part(&image_path) {
                     images.borrow_mut().push(part);
-                    return image_marker(&p);
+                    return image_marker(&image_path);
                 }
-                return format!("[image too large to attach: {}]", p.display());
+                return format!("[image too large to attach: {}]", image_path.display());
             }
             captures[0].to_string()
         })
@@ -193,17 +191,17 @@ pub fn expand_at_refs(text: &str, cwd: &Path) -> (String, Vec<Part>) {
     // Replace bare absolute image paths
     result = bare_img_re()
         .replace_all(&result, |captures: &regex::Captures| {
-            let raw = captures.get(3).map_or("", |m| m.as_str());
-            let lead = captures.get(1).map_or("", |m| m.as_str());
-            let trail = captures.get(4).map_or("", |m| m.as_str());
-            if let Some(p) = resolve_image_path(raw, cwd) {
-                if let Some(part) = load_image_part(&p) {
+            let raw = captures.get(3).map_or("", |found| found.as_str());
+            let lead = captures.get(1).map_or("", |found| found.as_str());
+            let trail = captures.get(4).map_or("", |found| found.as_str());
+            if let Some(image_path) = resolve_image_path(raw, cwd) {
+                if let Some(part) = load_image_part(&image_path) {
                     images.borrow_mut().push(part);
-                    return format!("{lead}{}{trail}", image_marker(&p));
+                    return format!("{lead}{}{trail}", image_marker(&image_path));
                 }
                 return format!(
                     "{lead} [image too large to attach: {}] {trail}",
-                    p.display()
+                    image_path.display()
                 );
             }
             captures[0].to_string()
@@ -236,7 +234,7 @@ pub fn expand_at_refs(text: &str, cwd: &Path) -> (String, Vec<Part>) {
             if metadata.is_file() {
                 let ext = full
                     .extension()
-                    .and_then(|e| e.to_str())
+                    .and_then(|error| error.to_str())
                     .unwrap_or("")
                     .to_lowercase();
                 if IMAGE_EXTS.contains(&ext.as_str()) {
