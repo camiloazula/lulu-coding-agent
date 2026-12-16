@@ -79,26 +79,26 @@ impl Source {
     /// # Errors
     ///
     /// The argument is empty or its fragment is not a folder inside the
-    /// repository; in words to show.
-    pub fn parse(arg: &str) -> Result<Self, String> {
+    /// repository.
+    pub fn parse(arg: &str) -> Result<Self, SourceError> {
         let arg = arg.trim();
         if arg.is_empty() {
-            return Err("name a plugin: a registry name, a folder or a git address".to_owned());
+            return Err(SourceError::Unnamed);
         }
         let (head, fragment) = match arg.split_once('#') {
             Some((head, fragment)) => (head, Some(fragment)),
             None => (arg, None),
         };
         if head.is_empty() {
-            return Err("the address before `#` is empty".to_owned());
+            return Err(SourceError::NoAddress);
         }
         let git_like = head.contains("://") || scp_like(head);
         if !git_like {
             if let Some((name, tag)) = bare_name(head) {
                 if fragment.is_some() {
-                    return Err(format!(
-                        "`{name}` is a registry name and takes no `#`; write ./{name}#... for a repository in the current folder"
-                    ));
+                    return Err(SourceError::NameWithFragment {
+                        name: name.to_owned(),
+                    });
                 }
                 return Ok(Self::Name {
                     name: name.to_owned(),
@@ -110,7 +110,7 @@ impl Source {
             return Ok(Self::Path(PathBuf::from(head)));
         }
         if head.starts_with('-') {
-            return Err("an address may not start with `-`".to_owned());
+            return Err(SourceError::AddressDash);
         }
         let (subdir, tag) = split_fragment(fragment.unwrap_or_default())?;
         let git_ref = tag.map(|tag| {
@@ -147,10 +147,12 @@ fn bare_name(text: &str) -> Option<(&str, Option<&str>)> {
 
 /// The fragment `<plugin>[@<tag>]`: the plugin's folder (a relative path of
 /// plain names) and the tag, as written.
-fn split_fragment(fragment: &str) -> Result<(Option<String>, Option<&str>), String> {
+fn split_fragment(fragment: &str) -> Result<(Option<String>, Option<&str>), SourceError> {
     let (dir, tag) = match fragment.split_once('@') {
         Some((dir, "")) => {
-            return Err(format!("`#{dir}@` names no tag after the `@`"));
+            return Err(SourceError::NoTag {
+                dir: dir.to_owned(),
+            });
         }
         Some((dir, tag)) => (dir, Some(tag)),
         None => (fragment, None),
@@ -159,9 +161,9 @@ fn split_fragment(fragment: &str) -> Result<(Option<String>, Option<&str>), Stri
         return Ok((None, tag));
     }
     if !plain_subdir(dir) {
-        return Err(format!(
-            "`#{dir}` must be a folder inside the repository, written without `..` or a leading `/`"
-        ));
+        return Err(SourceError::NotInside {
+            dir: dir.to_owned(),
+        });
     }
     Ok((Some(dir.trim_end_matches('/').to_owned()), tag))
 }
@@ -214,11 +216,11 @@ pub fn repository_name(url: &str) -> Option<String> {
 /// # Errors
 ///
 /// Git is missing, refused, or too slow; its last words are part of the
-/// message.
-pub fn clone_shallow(url: &str, git_ref: Option<&str>, dest: &Path) -> Result<(), String> {
+/// error.
+pub fn clone_shallow(url: &str, git_ref: Option<&str>, dest: &Path) -> Result<(), SourceError> {
     let limit = CLONE_TIMEOUT;
     if url.starts_with('-') || git_ref.is_some_and(|name| name.starts_with('-')) {
-        return Err("an address or a tag may not start with `-`".to_owned());
+        return Err(SourceError::CloneDash);
     }
     let mut command = Command::new("git");
     command.args([
@@ -248,19 +250,19 @@ pub fn clone_shallow(url: &str, git_ref: Option<&str>, dest: &Path) -> Result<()
     for name in GIT_PLACE_VARS {
         command.env_remove(name);
     }
-    let at = git_ref.map_or_else(String::new, |name| format!(" at {name}"));
     let (status, said) = match output_within(command, limit) {
         Ok(Some(done)) => done,
         Ok(None) => {
-            return Err(format!(
-                "git did not finish cloning {url}{at} within {} s, so it was stopped",
-                limit.as_secs()
-            ));
+            return Err(SourceError::CloneTimedOut {
+                url: url.to_owned(),
+                git_ref: git_ref.map(str::to_owned),
+                seconds: limit.as_secs(),
+            });
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Err("git is not installed or not on PATH".to_owned());
+            return Err(SourceError::GitMissing);
         }
-        Err(error) => return Err(format!("git could not start: {error}")),
+        Err(error) => return Err(SourceError::GitStart { error }),
     };
     if status.success() {
         return Ok(());
@@ -271,10 +273,11 @@ pub fn clone_shallow(url: &str, git_ref: Option<&str>, dest: &Path) -> Result<()
         .rev()
         .find(|line| !line.trim().is_empty())
         .unwrap_or("no reason given");
-    Err(format!(
-        "git could not clone {url}{at}: {}",
-        last.trim().chars().take(300).collect::<String>()
-    ))
+    Err(SourceError::Clone {
+        url: url.to_owned(),
+        git_ref: git_ref.map(str::to_owned),
+        said: last.trim().chars().take(300).collect(),
+    })
 }
 
 /// Run `command` with stdin and stdout closed and stderr kept (at most
@@ -324,8 +327,8 @@ fn output_within(
 /// # Errors
 ///
 /// A link or another kind of entry is inside, the folder is too large, or a
-/// copy failed; in words to show.
-pub fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
+/// copy failed.
+pub fn copy_tree(from: &Path, to: &Path) -> Result<(), SourceError> {
     let mut budget = CopyLimits {
         entries: MAX_HASHED_ENTRIES,
         bytes: MAX_HASHED_BYTES,
@@ -343,10 +346,16 @@ fn copy_dir(
     to: &Path,
     relative: &Path,
     budget: &mut CopyLimits,
-) -> Result<(), String> {
-    std::fs::create_dir(to).map_err(|error| format!("cannot create {}: {error}", to.display()))?;
+) -> Result<(), SourceError> {
+    std::fs::create_dir(to).map_err(|error| SourceError::Create {
+        path: to.to_path_buf(),
+        error,
+    })?;
     let mut names: Vec<_> = std::fs::read_dir(from)
-        .map_err(|error| format!("cannot read {}: {error}", from.display()))?
+        .map_err(|error| SourceError::ReadFolder {
+            path: from.to_path_buf(),
+            error,
+        })?
         .filter_map(Result::ok)
         .map(|entry| entry.file_name())
         .collect();
@@ -359,33 +368,120 @@ fn copy_dir(
         budget.entries = budget
             .entries
             .checked_sub(1)
-            .ok_or_else(|| format!("the plugin holds more than {MAX_HASHED_ENTRIES} entries"))?;
+            .ok_or(SourceError::TooManyEntries)?;
         let source = from.join(&name);
         let target = to.join(&name);
-        let metadata = std::fs::symlink_metadata(&source)
-            .map_err(|error| format!("cannot read {}: {error}", shown.display()))?;
+        let metadata =
+            std::fs::symlink_metadata(&source).map_err(|error| SourceError::ReadEntry {
+                path: shown.clone(),
+                error,
+            })?;
         let kind = metadata.file_type();
         if kind.is_symlink() {
-            return Err(format!(
-                "{} is a link: a plugin holds no links, so nothing was installed",
-                shown.display()
-            ));
+            return Err(SourceError::Link { path: shown });
         } else if kind.is_dir() {
             copy_dir(&source, &target, &shown, budget)?;
         } else if kind.is_file() {
-            budget.bytes = budget.bytes.checked_sub(metadata.len()).ok_or_else(|| {
-                format!("the plugin holds more than {} MiB", MAX_HASHED_BYTES >> 20)
+            budget.bytes = budget
+                .bytes
+                .checked_sub(metadata.len())
+                .ok_or(SourceError::TooLarge)?;
+            std::fs::copy(&source, &target).map_err(|error| SourceError::Copy {
+                path: shown.clone(),
+                error,
             })?;
-            std::fs::copy(&source, &target)
-                .map_err(|error| format!("cannot copy {}: {error}", shown.display()))?;
         } else {
-            return Err(format!(
-                "{} is neither a file nor a folder, so nothing was installed",
-                shown.display()
-            ));
+            return Err(SourceError::NotFileOrFolder { path: shown });
         }
     }
     Ok(())
+}
+
+/// Why a plugin's source cannot be read, or its folder cannot be got: the
+/// argument of `lulu plugin add`, a `git clone`, a copy of a folder. What a
+/// person reads is its `Display`.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum SourceError {
+    #[error("name a plugin: a registry name, a folder or a git address")]
+    Unnamed,
+    #[error("the address before `#` is empty")]
+    NoAddress,
+    #[error(
+        "`{name}` is a registry name and takes no `#`; write ./{name}#... for a repository in the current folder"
+    )]
+    NameWithFragment { name: String },
+    #[error("an address may not start with `-`")]
+    AddressDash,
+    #[error("`#{dir}@` names no tag after the `@`")]
+    NoTag { dir: String },
+    #[error(
+        "`#{dir}` must be a folder inside the repository, written without `..` or a leading `/`"
+    )]
+    NotInside { dir: String },
+    #[error("an address or a tag may not start with `-`")]
+    CloneDash,
+    #[error(
+        "git did not finish cloning {url}{} within {seconds} s, so it was stopped",
+        at(.git_ref.as_deref())
+    )]
+    CloneTimedOut {
+        url: String,
+        git_ref: Option<String>,
+        seconds: u64,
+    },
+    #[error("git is not installed or not on PATH")]
+    GitMissing,
+    #[error("git could not start: {error}")]
+    GitStart { error: std::io::Error },
+    /// `said` is the last line git wrote to stderr, cut to 300 characters.
+    #[error("git could not clone {url}{}: {said}", at(.git_ref.as_deref()))]
+    Clone {
+        url: String,
+        git_ref: Option<String>,
+        said: String,
+    },
+    #[error("cannot create {}: {error}", .path.display())]
+    Create {
+        path: PathBuf,
+        error: std::io::Error,
+    },
+    /// The folder copied from cannot be listed.
+    #[error("cannot read {}: {error}", .path.display())]
+    ReadFolder {
+        path: PathBuf,
+        error: std::io::Error,
+    },
+    /// An entry inside it, at `path` from the top, cannot be looked at.
+    #[error("cannot read {}: {error}", .path.display())]
+    ReadEntry {
+        path: PathBuf,
+        error: std::io::Error,
+    },
+    #[error("the plugin holds more than {} entries", MAX_HASHED_ENTRIES)]
+    TooManyEntries,
+    #[error(
+        "{} is a link: a plugin holds no links, so nothing was installed",
+        .path.display()
+    )]
+    Link { path: PathBuf },
+    #[error("the plugin holds more than {} MiB", MAX_HASHED_BYTES >> 20)]
+    TooLarge,
+    #[error("cannot copy {}: {error}", .path.display())]
+    Copy {
+        path: PathBuf,
+        error: std::io::Error,
+    },
+    #[error(
+        "{} is neither a file nor a folder, so nothing was installed",
+        .path.display()
+    )]
+    NotFileOrFolder { path: PathBuf },
+}
+
+/// ` at <tag>` after a clone's address when a tag was asked for.
+fn at(git_ref: Option<&str>) -> String {
+    git_ref.map_or_else(String::new, |name| format!(" at {name}"))
 }
 
 #[cfg(test)]

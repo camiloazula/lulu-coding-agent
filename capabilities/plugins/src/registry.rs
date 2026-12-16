@@ -41,7 +41,7 @@ use serde::Deserialize;
 
 use crate::manifest::valid_name;
 use crate::semver::Version;
-use crate::source::{clone_shallow, plain_subdir, Source};
+use crate::source::{clone_shallow, plain_subdir, Source, SourceError};
 
 /// The most an `index.json` may hold.
 const MAX_INDEX_BYTES: u64 = 4 * 1024 * 1024;
@@ -102,35 +102,33 @@ impl Index {
     /// # Errors
     ///
     /// It is not JSON of this shape, has another `version`, or lists a plugin
-    /// by a name that is not a plugin name; in words to show.
-    pub fn parse(text: &str) -> Result<Self, String> {
-        let raw: RawIndex = serde_json::from_str(text)
-            .map_err(|error| format!("index.json is not a plugin index: {error}"))?;
+    /// by a name that is not a plugin name.
+    pub fn parse(text: &str) -> Result<Self, RegistryError> {
+        let raw: RawIndex =
+            serde_json::from_str(text).map_err(|error| RegistryError::NotIndex { error })?;
         if raw.version != INDEX_VERSION {
-            return Err(format!(
-                "index.json is version {}, and this lulu reads version {INDEX_VERSION}",
-                raw.version
-            ));
+            return Err(RegistryError::Version {
+                version: raw.version,
+            });
         }
         if let Some(name) = raw.plugins.keys().find(|name| !valid_name(name)) {
-            return Err(format!(
-                "index.json lists {name:?}, which is not a plugin name"
-            ));
+            return Err(RegistryError::NotName { name: name.clone() });
         }
         for (name, entry) in &raw.plugins {
             if let Some(url) = &entry.repository {
                 if url.trim().is_empty() || url.starts_with('-') {
-                    return Err(format!(
-                        "index.json gives {name} the repository {url:?}, which is no git address"
-                    ));
+                    return Err(RegistryError::Repository {
+                        name: name.clone(),
+                        url: url.clone(),
+                    });
                 }
             }
             if let Some(dir) = &entry.subdir {
                 if !plain_subdir(dir) {
-                    return Err(format!(
-                        "index.json gives {name} the subdir {dir:?}: it must be a folder inside \
-                         the repository, written without `..` or a leading `/`"
-                    ));
+                    return Err(RegistryError::Subdir {
+                        name: name.clone(),
+                        dir: dir.clone(),
+                    });
                 }
             }
         }
@@ -151,10 +149,13 @@ impl Index {
         name: &str,
         tag: Option<&str>,
         registry: &str,
-    ) -> Result<Source, String> {
-        let entry = self.plugins.get(name).ok_or_else(|| {
-            format!("the registry lists no plugin named {name}; `lulu plugin search` finds one")
-        })?;
+    ) -> Result<Source, RegistryError> {
+        let entry = self
+            .plugins
+            .get(name)
+            .ok_or_else(|| RegistryError::Unlisted {
+                name: name.to_owned(),
+            })?;
         let (url, subdir) = match (&entry.repository, &entry.subdir) {
             (Some(url), subdir) => (url.clone(), subdir.clone()),
             (None, subdir) => (
@@ -232,26 +233,60 @@ pub fn label(url: &str) -> String {
 /// # Errors
 ///
 /// The clone failed, there is no `index.json` (or it is a link or too large),
-/// or it is not an index; in words to show.
-pub fn fetch(url: &str, scratch: &Path) -> Result<Index, String> {
+/// or it is not an index.
+pub fn fetch(url: &str, scratch: &Path) -> Result<Index, RegistryError> {
     clone_shallow(url, None, scratch)?;
     let file = capabilities_core::workspace_fs::open_file_nofollow(
         scratch,
         Path::new("index.json"),
         "registry",
     )
-    .map_err(|error| format!("the registry at {url} has no readable index.json: {error}"))?;
+    .map_err(|error| RegistryError::NoIndex {
+        url: url.to_owned(),
+        error,
+    })?;
     let mut text = String::new();
     file.take(MAX_INDEX_BYTES + 1)
         .read_to_string(&mut text)
-        .map_err(|error| format!("index.json cannot be read: {error}"))?;
+        .map_err(|error| RegistryError::Unreadable { error })?;
     if text.len() as u64 > MAX_INDEX_BYTES {
-        return Err(format!(
-            "index.json is larger than {} MiB",
-            MAX_INDEX_BYTES >> 20
-        ));
+        return Err(RegistryError::TooLarge);
     }
     Index::parse(&text)
+}
+
+/// Why a registry's index cannot be fetched or read, or names no such
+/// plugin. What a person reads is its `Display`.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum RegistryError {
+    #[error("index.json is not a plugin index: {error}")]
+    NotIndex { error: serde_json::Error },
+    #[error(
+        "index.json is version {version}, and this lulu reads version {}",
+        INDEX_VERSION
+    )]
+    Version { version: u32 },
+    #[error("index.json lists {name:?}, which is not a plugin name")]
+    NotName { name: String },
+    #[error("index.json gives {name} the repository {url:?}, which is no git address")]
+    Repository { name: String, url: String },
+    #[error(
+        "index.json gives {name} the subdir {dir:?}: it must be a folder inside \
+         the repository, written without `..` or a leading `/`"
+    )]
+    Subdir { name: String, dir: String },
+    #[error("the registry lists no plugin named {name}; `lulu plugin search` finds one")]
+    Unlisted { name: String },
+    /// The registry's repository could not be cloned.
+    #[error(transparent)]
+    Clone(#[from] SourceError),
+    #[error("the registry at {url} has no readable index.json: {error}")]
+    NoIndex { url: String, error: std::io::Error },
+    #[error("index.json cannot be read: {error}")]
+    Unreadable { error: std::io::Error },
+    #[error("index.json is larger than {} MiB", MAX_INDEX_BYTES >> 20)]
+    TooLarge,
 }
 
 #[cfg(test)]

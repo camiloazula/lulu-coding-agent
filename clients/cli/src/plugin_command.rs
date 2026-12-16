@@ -214,7 +214,7 @@ async fn add(
     let source = match Source::parse(source) {
         Ok(source) => source,
         Err(message) => {
-            say(err, &format!("lulu: {}", shown(&message)));
+            say(err, &format!("lulu: {}", shown(&message.to_string())));
             return 2;
         }
     };

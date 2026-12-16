@@ -253,7 +253,7 @@ pub async fn add(
     let staged = stage_base.join("plugins").join(&folder);
     std::fs::create_dir_all(stage_base.join("plugins"))
         .map_err(|error| format!("cannot make a staging folder: {error}"))?;
-    source::copy_tree(&from, &staged)?;
+    source::copy_tree(&from, &staged).map_err(|error| error.to_string())?;
     let stage_roots = Roots {
         roots: vec![RootSpec {
             base: stage_base,
@@ -401,6 +401,7 @@ pub fn fetch_index(registry: &str, roots: &Roots) -> Result<crate::registry::Ind
     let root = make_root(roots, Scope::Global)?;
     let staging = Staging::new(&root)?;
     crate::registry::fetch(registry, &staging.dir.join("registry"))
+        .map_err(|error| error.to_string())
 }
 
 /// [`fetch_index`] off the async thread: what a window awaits so it never
@@ -508,22 +509,27 @@ fn fetch(source: &Source, registry: &str, staging: &Path) -> Result<(String, Pat
             git_ref,
         } => {
             let clone = staging.join("clone");
-            source::clone_shallow(url, git_ref.as_deref(), &clone)?;
+            source::clone_shallow(url, git_ref.as_deref(), &clone)
+                .map_err(|error| error.to_string())?;
             let (folder, dir) = inside_clone(&clone, subdir.as_deref(), url)?;
             Ok((folder, dir))
         }
         Source::Name { name, tag } => {
-            let index = crate::registry::fetch(registry, &staging.join("registry"))?;
+            let index = crate::registry::fetch(registry, &staging.join("registry"))
+                .map_err(|error| error.to_string())?;
             let Source::Git {
                 url,
                 subdir,
                 git_ref,
-            } = index.source_of(name, tag.as_deref(), registry)?
+            } = index
+                .source_of(name, tag.as_deref(), registry)
+                .map_err(|error| error.to_string())?
             else {
                 return Err("the registry's index gave no repository".to_owned());
             };
             let clone = staging.join("clone");
-            source::clone_shallow(&url, git_ref.as_deref(), &clone)?;
+            source::clone_shallow(&url, git_ref.as_deref(), &clone)
+                .map_err(|error| error.to_string())?;
             let (_, dir) = inside_clone(&clone, subdir.as_deref(), &url)?;
             // A registry name is the plugin's name, whatever its folder is.
             Ok((name.clone(), dir))

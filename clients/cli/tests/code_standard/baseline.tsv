@@ -345,9 +345,7 @@ string-error	capabilities/plugins/src/hooks.rs	6
 string-error	capabilities/plugins/src/install.rs	19
 string-error	capabilities/plugins/src/mcp.rs	10
 string-error	capabilities/plugins/src/ops.rs	5
-string-error	capabilities/plugins/src/registry.rs	3
 string-error	capabilities/plugins/src/runner.rs	1
-string-error	capabilities/plugins/src/source.rs	5
 string-error	capabilities/plugins/src/trust.rs	1
 string-error	clients/acp/src/commands/catalog.rs	3
 string-error	clients/acp/src/settings.rs	8
