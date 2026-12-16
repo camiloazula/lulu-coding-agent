@@ -5,6 +5,7 @@ use agent::AgentOp;
 use capability_permission::Mode;
 use tokio::sync::mpsc;
 
+use crate::app::state::SaveWaits;
 use crate::app::App;
 use crate::panels::SettingsTab;
 
@@ -163,7 +164,7 @@ pub(crate) async fn set_permission_mode(app: &mut App, op_tx: &mpsc::Sender<Agen
     }
     let message = match app.save_permission_mode(op_tx, mode).await {
         Ok(()) => present::saved_as_default(SessionSetting::Mode, mode.as_str(), None),
-        Err(waiting) => {
+        Err(SaveWaits { waiting }) => {
             present::for_this_session_only(SessionSetting::Mode, mode.as_str(), waiting)
         }
     };

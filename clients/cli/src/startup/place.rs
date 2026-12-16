@@ -23,7 +23,7 @@ pub(crate) async fn enter_worktree(
                 made_worktree = Some(made);
             }
             Ok(Err(refusal)) => {
-                eprintln!("lulu: {}", sanitize::sanitize_text(&refusal));
+                eprintln!("lulu: {}", sanitize::sanitize_text(&refusal.to_string()));
                 return Ok(Err(std::process::ExitCode::from(2)));
             }
             Err(error) => return Err(anyhow!("making the worktree failed unexpectedly: {error}")),

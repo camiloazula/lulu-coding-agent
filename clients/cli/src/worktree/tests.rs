@@ -31,7 +31,7 @@ fn a_worktree_is_made_in_the_folder_and_announced_with_its_branch_and_place() {
 fn outside_a_repository_it_says_so_in_the_sdks_words() {
     let plain = tempfile::tempdir().expect("a folder");
     assert_eq!(
-        make(plain.path()).expect_err("no repository"),
+        make(plain.path()).expect_err("no repository").to_string(),
         agent::present::WORKTREE_NOT_A_REPOSITORY
     );
 }

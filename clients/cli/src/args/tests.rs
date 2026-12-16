@@ -13,7 +13,7 @@ fn the_model_flag_accepts_a_provider_name_with_spaces() {
     assert_eq!(model.id, "gpt-5.5");
     let ollama = parse_model_id("Local Ollama:qwen2.5-coder:14b").unwrap();
     assert_eq!(ollama.id, "qwen2.5-coder:14b");
-    let error = parse_model_id("bad/name:m").unwrap_err();
+    let error = parse_model_id("bad/name:m").unwrap_err().to_string();
     assert!(error.contains("bad/name"), "{error}");
 }
 

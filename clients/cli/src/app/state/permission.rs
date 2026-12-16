@@ -12,6 +12,13 @@ use tokio::sync::mpsc;
 
 use crate::app::App;
 
+/// Why the mode was not saved as the default: a rebuild is in flight, and
+/// the save waits for it. `waiting` names it, as the status line does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SaveWaits {
+    pub(crate) waiting: &'static str,
+}
+
 impl App {
     /// The mode the current session runs in: its own choice, else the
     /// configured default.
@@ -57,9 +64,9 @@ impl App {
         &mut self,
         op_tx: &mpsc::Sender<AgentOp>,
         mode: Mode,
-    ) -> Result<(), &'static str> {
+    ) -> Result<(), SaveWaits> {
         if let Some(waiting) = self.config_change_blocker() {
-            return Err(waiting);
+            return Err(SaveWaits { waiting });
         }
         self.persist_config("permission mode", |cfg| {
             cfg.set_permission_mode(mode.as_str());
@@ -81,7 +88,7 @@ impl App {
         if !self.request_permission_mode(op_tx, next).await {
             return None;
         }
-        let waiting = self.save_permission_mode(op_tx, next).await.err()?;
+        let SaveWaits { waiting } = self.save_permission_mode(op_tx, next).await.err()?;
         Some(agent::present::for_this_session_only(
             agent::present::SessionSetting::Mode,
             next.as_str(),

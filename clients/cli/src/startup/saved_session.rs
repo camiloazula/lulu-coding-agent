@@ -5,6 +5,20 @@ use crate::shutdown::{hard_exit, run_headless_until_termination};
 use crate::{runtime, sanitize};
 use anyhow::{anyhow, Result};
 
+/// Why the saved session `--session` names cannot run in its folder.
+#[derive(Debug, thiserror::Error)]
+enum SavedFolderError {
+    /// The folder it was saved in is gone, or cannot be read.
+    #[error(transparent)]
+    Start(agent::sessions::SessionOpError),
+    /// The folder is there and the process cannot move into it.
+    #[error("cannot enter {}: {error}", .folder.display())]
+    Enter {
+        folder: std::path::PathBuf,
+        error: std::io::Error,
+    },
+}
+
 /// Open the session `--session` names and move into its folder: the session's
 /// id and the notice to show at start (both `None` without the flag), or the
 /// exit code of a refusal.
@@ -45,7 +59,7 @@ pub(crate) async fn open(
                 match enter_saved_folder(session_id, meta.as_ref()) {
                     Ok(notice) => resumed_notice = notice,
                     Err(refusal) => {
-                        eprintln!("lulu: {}", sanitize::sanitize_text(&refusal));
+                        eprintln!("lulu: {}", sanitize::sanitize_text(&refusal.to_string()));
                         return Ok(Err(std::process::ExitCode::from(2)));
                     }
                 }
@@ -69,13 +83,15 @@ pub(crate) async fn open(
 fn enter_saved_folder(
     id: &str,
     meta: Option<&agent::capabilities_core::SessionMeta>,
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, SavedFolderError> {
     let here = std::env::current_dir().unwrap_or_default();
     let cwd = meta.map_or("", |meta| meta.cwd.as_str());
-    let start = agent::session_folder::start(id, cwd, &here).map_err(|error| error.to_string())?;
+    let start = agent::session_folder::start(id, cwd, &here).map_err(SavedFolderError::Start)?;
     if start.folder != here {
-        std::env::set_current_dir(&start.folder)
-            .map_err(|error| format!("cannot enter {}: {error}", start.folder.display()))?;
+        std::env::set_current_dir(&start.folder).map_err(|error| SavedFolderError::Enter {
+            folder: start.folder.clone(),
+            error,
+        })?;
     }
     Ok(start.notice)
 }
