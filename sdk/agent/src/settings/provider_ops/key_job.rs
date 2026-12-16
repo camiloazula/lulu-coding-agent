@@ -8,7 +8,8 @@
 //! [`KeyJob::finish`], runs back on the loop: it is the one that changes the
 //! config, so it sees the config as it stands then, and it runs whether or not
 //! the form is still open. A creation whose file cannot be written hands out a
-//! second job that takes the key out of the keyring again.
+//! second job that takes the key out of the keyring again; one whose save did
+//! not finish in time keeps the key, since the write may still land.
 //!
 //! A key is written WITH the address it was entered for (a `BoundKey`): the
 //! entry itself says where its key may go, so no other process's write of the

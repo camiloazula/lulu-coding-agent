@@ -226,6 +226,45 @@ fn a_keyring_that_refuses_creates_nothing() {
     assert!(!setup.on_disk().providers.contains_key(&name("Groq")));
 }
 
+/// A creation whose save does not finish in time may still land: the key
+/// stays in the keyring, and the person is told the provider may or may not
+/// have been created.
+#[test]
+fn a_creation_whose_save_times_out_keeps_its_key() {
+    let mut setup = empty_setup();
+    let store = Arc::clone(setup.writer.credentials());
+    setup.writer = ConfigWriter::stalled();
+    setup.writer.set_credentials(Arc::clone(&store));
+    let PanelAction::Message(text) =
+        setup.create("Groq", "https://api.groq.com/openai/v1", Some("sk-x"))
+    else {
+        panic!("a message");
+    };
+    assert_eq!(
+        setup.stored_key("Groq").as_deref(),
+        Some("sk-x"),
+        "the key is there for the provider the save may still write"
+    );
+    assert!(text.contains("did not finish"), "{text}");
+    assert!(text.contains("may or may not have been created"), "{text}");
+    assert!(setup.cfg.providers.is_empty(), "the documents did not move");
+}
+
+/// A creation with no key whose save does not finish in time says the same:
+/// the provider may or may not have been created.
+#[test]
+fn a_creation_with_no_key_whose_save_times_out_says_it_may_have_been_made() {
+    let mut setup = empty_setup();
+    setup.writer = ConfigWriter::stalled();
+    let PanelAction::Message(text) = setup.create("Groq", "https://api.groq.com/openai/v1", None)
+    else {
+        panic!("a message");
+    };
+    assert!(text.contains("did not finish"), "{text}");
+    assert!(text.contains("may or may not have been created"), "{text}");
+    assert!(setup.cfg.providers.is_empty(), "the documents did not move");
+}
+
 /// The Anthropic protocol has no strict tool calls and its own engine list;
 /// switching an existing provider's protocol resets an engine that does not
 /// serve the new one, and the form follows.
