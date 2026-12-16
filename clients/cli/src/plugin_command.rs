@@ -236,7 +236,7 @@ async fn add(
             }
             u8::from(report.failed())
         }
-        Err(message) => refuse(err, &message),
+        Err(message) => refuse(err, &message.to_string()),
     }
 }
 
@@ -317,7 +317,7 @@ fn search(words: &[String], env: &Env, out: &mut dyn Write, err: &mut dyn Write)
             }
             0
         }
-        Err(message) => refuse(err, &message),
+        Err(message) => refuse(err, &message.to_string()),
     }
 }
 
@@ -344,7 +344,7 @@ fn new(name: &str, project: bool, env: &Env, out: &mut dyn Write, err: &mut dyn 
             }
             0
         }
-        Err(message) => refuse(err, &message),
+        Err(message) => refuse(err, &message.to_string()),
     }
 }
 
@@ -366,7 +366,7 @@ fn remove(
     };
     let pending = match Pending::of(name, &place) {
         Ok(pending) => pending,
-        Err(message) => return refuse(err, &message),
+        Err(message) => return refuse(err, &message.to_string()),
     };
     let question = pending.question(data);
     if !yes && !env.interactive {
@@ -396,7 +396,7 @@ fn remove(
     }
     let removed = match pending.confirm(&place, &env.roots, data) {
         Ok(removed) => removed,
-        Err(message) => return refuse(err, &message),
+        Err(message) => return refuse(err, &message.to_string()),
     };
     // The switch and the pin go from the user-global config; a plugin never
     // switched off or pinned leaves the file alone. The folder is gone, so
