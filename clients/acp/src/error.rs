@@ -15,3 +15,18 @@ pub(crate) enum AskError<E = std::convert::Infallible> {
     #[error(transparent)]
     Op(E),
 }
+
+/// Why the user's own config could not be saved after a command changed it.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum SettingsError {
+    /// The config this frontend holds could not be read: its lock was
+    /// poisoned.
+    #[error("the settings are not available")]
+    Unavailable,
+    /// The write failed, in the config writer's words.
+    #[error(transparent)]
+    Save(agent::config::ConfigError),
+    /// The thread that wrote it ended before it said how it went.
+    #[error("the save did not finish")]
+    Unfinished,
+}
