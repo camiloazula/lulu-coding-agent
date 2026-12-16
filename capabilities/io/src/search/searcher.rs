@@ -112,7 +112,6 @@ pub(crate) fn search(query: &Query, root: &Path, options: &SearchOptions) -> Sea
 /// Run several queries — potentially for different languages — against every file
 /// under `root`, walking the tree exactly ONCE. Grouping files by language
 /// and running queries of that language prevents re-walking and re-parsing.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(crate) fn search_all(
     queries: &[&Query],
     root: &Path,
@@ -124,11 +123,11 @@ pub(crate) fn search_all(
 
     // Group queries by language: language -> Vec<(original_query_index, &Query)>
     let mut queries_by_lang: HashMap<Language, Vec<(usize, &Query)>> = HashMap::new();
-    for (query_index, q) in queries.iter().enumerate() {
+    for (query_index, query) in queries.iter().enumerate() {
         queries_by_lang
-            .entry(q.language)
+            .entry(query.language)
             .or_default()
-            .push((query_index, q));
+            .push((query_index, query));
     }
 
     let limit = options.limit.unwrap_or(usize::MAX);
@@ -146,7 +145,7 @@ pub(crate) fn search_all(
     };
 
     for entry in walker {
-        if hits.iter().all(|h| h.len() >= limit) {
+        if hits.iter().all(|query_hits| query_hits.len() >= limit) {
             break;
         }
         let Ok(entry) = entry else { continue };
@@ -192,8 +191,8 @@ pub(crate) fn search_all(
 
     hits.into_iter()
         .zip(files_scanned)
-        .map(|(h, count)| SearchOutcome {
-            hits: h,
+        .map(|(query_hits, count)| SearchOutcome {
+            hits: query_hits,
             files_scanned: count,
         })
         .collect()
@@ -274,15 +273,14 @@ fn search_file(
     }
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn truncate_text(text: &str, budget: usize) -> String {
     if text.len() <= budget {
         return text.to_string();
     }
-    let mut s = String::with_capacity(budget + 3);
-    s.push_str(&text.chars().take(budget).collect::<String>());
-    s.push_str("...");
-    s
+    let mut truncated = String::with_capacity(budget + 3);
+    truncated.push_str(&text.chars().take(budget).collect::<String>());
+    truncated.push_str("...");
+    truncated
 }
 
 #[cfg(test)]

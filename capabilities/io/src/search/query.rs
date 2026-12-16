@@ -28,10 +28,9 @@ pub(crate) struct Query {
 }
 
 impl Query {
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) fn new(language: Language, pattern: &str) -> Result<Self, QueryError> {
         let inner = GrepPattern::try_new(pattern, language)
-            .map_err(|e| QueryError::Compile(format!("{e:?}")))?;
+            .map_err(|error| QueryError::Compile(format!("{error:?}")))?;
         Ok(Self { language, inner })
     }
 }

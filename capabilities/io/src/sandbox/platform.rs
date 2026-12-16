@@ -153,21 +153,20 @@ fn apply(capabilities: &CapabilitySet) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
-/// Run `f` with stderr pointed at `/dev/null`, then put it back. macOS's
+/// Run `work` with stderr pointed at `/dev/null`, then put it back. macOS's
 /// `sandbox_init` prints its own refusal there (`sandbox initialization
 /// failed: …`), which would reach the command's output; the launcher says why
-/// in its own words instead. Where stderr cannot be moved, `f` runs as is.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn quietly<T>(f: impl FnOnce() -> T) -> T {
+/// in its own words instead. Where stderr cannot be moved, `work` runs as is.
+fn quietly<T>(work: impl FnOnce() -> T) -> T {
     let saved = nix::unistd::dup(std::io::stderr());
     let null = std::fs::OpenOptions::new().write(true).open("/dev/null");
     let (Ok(saved), Ok(null)) = (saved, null) else {
-        return f();
+        return work();
     };
     if nix::unistd::dup2_stderr(&null).is_err() {
-        return f();
+        return work();
     }
-    let result = f();
+    let result = work();
     let _ = nix::unistd::dup2_stderr(&saved);
     result
 }

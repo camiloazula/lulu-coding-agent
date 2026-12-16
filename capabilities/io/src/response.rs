@@ -252,9 +252,8 @@ pub(crate) struct EditData {
     clippy::trivially_copy_pass_by_ref,
     reason = "serde's skip_serializing_if requires a `fn(&T) -> bool` signature"
 )]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn is_false(b: &bool) -> bool {
-    !*b
+fn is_false(flag: &bool) -> bool {
+    !*flag
 }
 
 /// Max chars per file we capture into the diff-friendly response fields.
@@ -262,16 +261,15 @@ fn is_false(b: &bool) -> bool {
 /// a metadata-only header rather than rendering a half-broken diff.
 pub(crate) const MAX_CAPTURE_CHARS: usize = 200_000;
 
-/// Capture `s` for the diff fields. Returns the captured slice and a
+/// Capture `text` for the diff fields. Returns the captured slice and a
 /// flag indicating whether truncation kicked in. We cap on chars (not
 /// bytes) so the field length stays predictable across UTF-8.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(crate) fn capture_for_diff(s: &str) -> (String, bool) {
-    if s.chars().count() <= MAX_CAPTURE_CHARS {
-        (s.to_string(), false)
+pub(crate) fn capture_for_diff(text: &str) -> (String, bool) {
+    if text.chars().count() <= MAX_CAPTURE_CHARS {
+        (text.to_string(), false)
     } else {
         // Truncate to the cap, snapping to a char boundary.
-        let captured: String = s.chars().take(MAX_CAPTURE_CHARS).collect();
+        let captured: String = text.chars().take(MAX_CAPTURE_CHARS).collect();
         (captured, true)
     }
 }

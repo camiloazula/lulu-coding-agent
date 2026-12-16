@@ -391,17 +391,16 @@ fn shown_words(text: &str) -> String {
 
 /// Whether the words of `command` are a search that goes through folders:
 /// `find`, `fd`, `rg`, or `grep` with a recursive flag.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn searches_folders(command: &str) -> bool {
     let words: Vec<&str> = command
-        .split(|c: char| c.is_whitespace() || matches!(c, '|' | ';' | '&' | '(' | ')'))
+        .split(|ch: char| ch.is_whitespace() || matches!(ch, '|' | ';' | '&' | '(' | ')'))
         .filter(|word| !word.is_empty())
         .collect();
     let recursive = |flags: &str| {
         flags == "--recursive"
             || (flags.starts_with('-')
                 && !flags.starts_with("--")
-                && flags[1..].chars().any(|c| c == 'r' || c == 'R'))
+                && flags[1..].chars().any(|ch| ch == 'r' || ch == 'R'))
     };
     words
         .iter()

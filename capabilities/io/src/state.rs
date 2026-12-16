@@ -280,18 +280,19 @@ impl Inner {
     /// [`ReadOutput::TooLarge`] without being read) or list a directory. The
     /// path may be outside the workspace: the permission gate decided the call
     /// before it ran, as it decides a `bash` line that reads the same file.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) async fn read(&self, path: &Path, max_bytes: u64) -> SandboxResult<ReadOutput> {
-        let p = self.resolve(path);
-        let resolved =
-            capabilities_core::workspace_fs::resolve_existing_anywhere(&self.workspace, Some(&p))
-                .map_err(|error| {
-                if error.kind() == std::io::ErrorKind::NotFound {
-                    SandboxError::NotFound
-                } else {
-                    SandboxError::Io(error)
-                }
-            })?;
+        let full_path = self.resolve(path);
+        let resolved = capabilities_core::workspace_fs::resolve_existing_anywhere(
+            &self.workspace,
+            Some(&full_path),
+        )
+        .map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                SandboxError::NotFound
+            } else {
+                SandboxError::Io(error)
+            }
+        })?;
         let metadata = capabilities_core::workspace_fs::metadata_nofollow(&resolved.path, "io")?;
         let path = resolved.path;
         tokio::task::spawn_blocking(move || {
@@ -368,11 +369,12 @@ impl Inner {
 
     /// Write `content` to `path`, creating the folders that are missing. The
     /// path may be outside the workspace, as for [`Self::read`].
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) async fn write(&self, path: &Path, content: &[u8]) -> SandboxResult<()> {
-        let p = self.resolve(path);
-        let resolved =
-            capabilities_core::workspace_fs::resolve_candidate_anywhere(&self.workspace, &p)?;
+        let full_path = self.resolve(path);
+        let resolved = capabilities_core::workspace_fs::resolve_candidate_anywhere(
+            &self.workspace,
+            &full_path,
+        )?;
         let relative = resolved.path.strip_prefix(&resolved.root).map_err(|_| {
             SandboxError::Io(std::io::Error::new(
                 std::io::ErrorKind::PermissionDenied,
@@ -394,18 +396,19 @@ impl Inner {
 
     /// Remove the file at `path`. No tool offers this: the working set's
     /// revert of a file the session created is its one caller.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(crate) async fn remove(&self, path: &Path) -> SandboxResult<()> {
-        let p = self.resolve(path);
-        let resolved =
-            capabilities_core::workspace_fs::resolve_existing_anywhere(&self.workspace, Some(&p))
-                .map_err(|error| {
-                if error.kind() == std::io::ErrorKind::NotFound {
-                    SandboxError::NotFound
-                } else {
-                    SandboxError::Io(error)
-                }
-            })?;
+        let full_path = self.resolve(path);
+        let resolved = capabilities_core::workspace_fs::resolve_existing_anywhere(
+            &self.workspace,
+            Some(&full_path),
+        )
+        .map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                SandboxError::NotFound
+            } else {
+                SandboxError::Io(error)
+            }
+        })?;
         let relative = resolved.path.strip_prefix(&resolved.root).map_err(|_| {
             SandboxError::Io(std::io::Error::new(
                 std::io::ErrorKind::PermissionDenied,
@@ -922,9 +925,8 @@ pub(crate) fn normalize_path(path: &Path) -> PathBuf {
 
 /// Summarize a [`SandboxError`] into a short, stable code for the tool
 /// response. Shared by every filesystem/shell adapter.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(crate) fn err_summary(e: &SandboxError) -> &'static str {
-    match e {
+pub(crate) fn err_summary(error: &SandboxError) -> &'static str {
+    match error {
         SandboxError::NotFound => "file not found",
         SandboxError::Ambiguous(_) => "ambiguous match",
         SandboxError::PatternNotFound => "pattern not found",
