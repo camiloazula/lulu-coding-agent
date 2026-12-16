@@ -33,16 +33,15 @@ const TITLE_LINES: usize = 2;
 /// The look of a caption's card, the plane's and the turn rail's: on
 /// `surface` in a `hint` border, 8 px round, its shadow under it, 12 px of
 /// room inside and 8 px between its rows.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(in crate::views) fn card_look<E: Styled>(card: E, t: &Tokens) -> E {
+pub(in crate::views) fn card_look<E: Styled>(card: E, tokens: &Tokens) -> E {
     card.p(px(space::M))
         .gap(px(space::S))
-        .bg(t.surface)
+        .bg(tokens.surface)
         .border_1()
-        .border_color(t.hint)
+        .border_color(tokens.hint)
         .rounded(px(RADIUS))
         .shadow(vec![BoxShadow {
-            color: t.shadow(),
+            color: tokens.shadow(),
             offset: point(px(0.), px(4.)),
             blur_radius: px(12.),
             spread_radius: px(0.),
@@ -52,10 +51,9 @@ pub(in crate::views) fn card_look<E: Styled>(card: E, t: &Tokens) -> E {
 
 /// How tall a caption of `caption` is likely to be before it is drawn and
 /// measured: its head, its title wrapped and its facts.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn estimate(caption: &Caption, m: &TraceMetrics, t: &Tokens) -> f32 {
-    let size = t.size;
-    let across = (m.caption_w - 2. * space::M).max(1.);
+fn estimate(caption: &Caption, metrics: &TraceMetrics, tokens: &Tokens) -> f32 {
+    let size = tokens.size;
+    let across = (metrics.caption_w - 2. * space::M).max(1.);
     let letters = (across / (0.55 * TextRole::Ui.size_at(size))).max(1.);
     let title = caption.title.chars().count().max(1) as f32;
     let lines = (title / letters).ceil().min(TITLE_LINES as f32);
@@ -69,14 +67,13 @@ fn estimate(caption: &Caption, m: &TraceMetrics, t: &Tokens) -> f32 {
 /// The caption shown on the plane, if one is: placed by the node it is
 /// about, at the height it was last drawn at (one frame more when that
 /// height changed, as the plane does with its own size).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn caption(
     session_view: &SessionView,
     drawn: &LaidOutTrace,
     pan: Pan,
     view: geometry::Viewport,
-    m: &TraceMetrics,
-    t: &Tokens,
+    metrics: &TraceMetrics,
+    tokens: &Tokens,
 ) -> Option<AnyElement> {
     let target = session_view.trace.caption()?;
     let plane = &drawn.plane;
@@ -121,15 +118,15 @@ pub(super) fn caption(
         return None;
     }
     let measured = session_view.trace.hover.measured();
-    let h = match measured {
-        Some((seen, h)) if seen == target => h,
-        _ => estimate(&said, m, t),
+    let height = match measured {
+        Some((seen, height)) if seen == target => height,
+        _ => estimate(&said, metrics, tokens),
     };
     // Clear of the controls at the top.
-    let safe = geometry::Safe::of(m, false);
-    let at = geometry::caption_at(on_screen, m.caption_w, h, view, safe);
+    let safe = geometry::Safe::of(metrics, false);
+    let at = geometry::caption_at(on_screen, metrics.caption_w, height, view, safe);
     let measure = session_view.trace.hover.measure();
-    let card = card_look(v_flex(), t)
+    let card = card_look(v_flex(), tokens)
         .id("trace-caption")
         .test_support()
         .aria_label(SharedString::from(format!("{}: {}", said.word, said.title)))
@@ -141,24 +138,25 @@ pub(super) fn caption(
                 .join(agent::present::FACT_SEPARATOR),
         ))
         .relative()
-        .w(px(m.caption_w))
-        .child(kind_word(kind, &said.word, t))
+        .w(px(metrics.caption_w))
+        .child(kind_word(kind, &said.word, tokens))
         .child(
             div()
-                .slot(TextRole::Ui, t)
-                .text_color(t.text)
+                .slot(TextRole::Ui, tokens)
+                .text_color(tokens.text)
                 .line_clamp(TITLE_LINES)
                 .child(SharedString::from(said.title.clone())),
         )
-        .child(fact_rows(&said.facts, t))
+        .child(fact_rows(&said.facts, tokens))
         // Its height, once drawn: a caption that grew is placed again.
         .child(
             canvas(
                 move |bounds, window, _| {
-                    let h = bounds.size.height.as_f32();
+                    let height = bounds.size.height.as_f32();
                     let seen = measure.get();
-                    if seen.is_none_or(|(was, was_h)| was != target || (was_h - h).abs() > 0.5) {
-                        measure.set(Some((target, h)));
+                    if seen.is_none_or(|(was, was_h)| was != target || (was_h - height).abs() > 0.5)
+                    {
+                        measure.set(Some((target, height)));
                         window.request_animation_frame();
                     }
                 },
@@ -182,12 +180,11 @@ pub(super) fn caption(
 /// control at its right: what is typed finds nodes by their
 /// title and type, `enter` goes to the next and `N of M` says where. A
 /// press on it is never a press on the plane.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn find_field(
     session_view: &SessionView,
     place: Option<String>,
-    m: &TraceMetrics,
-    t: &Tokens,
+    metrics: &TraceMetrics,
+    tokens: &Tokens,
     cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
     let find = session_view.trace.find.as_ref()?;
@@ -200,7 +197,7 @@ pub(super) fn find_field(
         &find.input,
         find.search.query.to_string(),
         place,
-        t,
+        tokens,
         cx.listener(
             |session_view, _: &gpui_kit::component::input::Escape, window, cx| {
                 session_view.close_trace_find(window, cx);
@@ -215,9 +212,9 @@ pub(super) fn find_field(
             // As wide as a caption, less when the plane is too narrow for it
             // and the controls in one row (it gives up width first), never
             // under its least.
-            .right(px(space::M + m.controls_w + space::S))
-            .max_w(px(m.caption_w))
-            .min_w(px(m.find_least_w))
+            .right(px(space::M + metrics.controls_w + space::S))
+            .max_w(px(metrics.caption_w))
+            .min_w(px(metrics.find_least_w))
             // The cards under it neither hover nor take a press.
             .block_mouse_except_scroll()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())

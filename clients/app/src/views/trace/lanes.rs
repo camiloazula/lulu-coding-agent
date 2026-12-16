@@ -24,11 +24,10 @@ pub const BAR_FLOOR: f32 = 2.;
 /// turn's clock: its left and its width, never thinner than [`BAR_FLOOR`]
 /// and never out of the track.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn bar_span(track_w: f32, (from, to): (f32, f32)) -> (f32, f32) {
-    let w = ((to - from) * track_w).max(BAR_FLOOR).min(track_w);
-    let x = (from * track_w).clamp(0., (track_w - w).max(0.));
-    (x.round(), w.round().max(BAR_FLOOR.min(track_w)))
+    let width = ((to - from) * track_w).max(BAR_FLOOR).min(track_w);
+    let x = (from * track_w).clamp(0., (track_w - width).max(0.));
+    (x.round(), width.round().max(BAR_FLOOR.min(track_w)))
 }
 
 /// A bar's colour: your message `muted`; a request `ahead`, lighter while
@@ -38,20 +37,19 @@ pub fn bar_span(track_w: f32, (from, to): (f32, f32)) -> (f32, f32) {
 /// own message to the model (a nudge) a mark in `accent`, a change to the
 /// session or a shed a mark in `chip_paste`, the machinery's colour.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn tone(tone: BarTone, t: &Tokens) -> Colour {
+pub fn tone(tone: BarTone, tokens: &Tokens) -> Colour {
     match tone {
-        BarTone::Nudge => t.accent,
-        BarTone::Machinery => t.chip_paste,
-        BarTone::Mark => t.muted,
-        BarTone::Thinking => t.trace_thinking(),
-        BarTone::Writing => t.ahead,
-        BarTone::Call => t.tag_path,
-        BarTone::Running => t.accent,
-        BarTone::Failed => t.err,
-        BarTone::Stopped => t.hint,
-        BarTone::Held => t.muted,
-        BarTone::Wait => t.warn,
+        BarTone::Nudge => tokens.accent,
+        BarTone::Machinery => tokens.chip_paste,
+        BarTone::Mark => tokens.muted,
+        BarTone::Thinking => tokens.trace_thinking(),
+        BarTone::Writing => tokens.ahead,
+        BarTone::Call => tokens.tag_path,
+        BarTone::Running => tokens.accent,
+        BarTone::Failed => tokens.err,
+        BarTone::Stopped => tokens.hint,
+        BarTone::Held => tokens.muted,
+        BarTone::Wait => tokens.warn,
     }
 }
 
@@ -59,40 +57,43 @@ pub fn tone(tone: BarTone, t: &Tokens) -> Colour {
 /// shorter one that overlaps it (the calls of one reply start together) is
 /// over it and shows; of two as long, a failed or running one last.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn painting_order(bars: &[Bar], track: Track) -> Vec<&Bar> {
     let loud = |bar: &Bar| matches!(bar.tone, BarTone::Failed | BarTone::Running);
     let mut order: Vec<&Bar> = bars.iter().filter(|bar| bar.track == track).collect();
-    order.sort_by(|a, b| b.took_ms.cmp(&a.took_ms).then(loud(a).cmp(&loud(b))));
+    order.sort_by(|first, second| {
+        second
+            .took_ms
+            .cmp(&first.took_ms)
+            .then(loud(first).cmp(&loud(second)))
+    });
     order
 }
 
 /// One lane: its name, then its track with its bars.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn lane(track: Track, lanes: &Lanes, look: &PlaneLook) -> AnyElement {
-    let (t, m) = (&look.tokens, &look.metrics);
-    let track_w = m.track_w();
+    let (tokens, metrics) = (&look.tokens, &look.metrics);
+    let track_w = metrics.track_w();
     let bars = painting_order(&lanes.bars, track).into_iter().map(|bar| {
-        let (x, w) = bar_span(track_w, lanes.share(bar));
+        let (x, width) = bar_span(track_w, lanes.share(bar));
         div()
             .absolute()
             .top_0()
             .left(px(x))
-            .w(px(w))
+            .w(px(width))
             .h_full()
             .rounded(px(BAR_FLOOR))
-            .bg(tone(bar.tone, t))
+            .bg(tone(bar.tone, tokens))
     });
     h_flex()
-        .h(px(m.lane_h))
+        .h(px(metrics.lane_h))
         .gap(px(space::S))
         .items_center()
         .child(
             div()
                 .flex_none()
-                .w(px(m.lane_label_w))
-                .slot(TextRole::Meta, t)
-                .text_color(t.hint)
+                .w(px(metrics.lane_label_w))
+                .slot(TextRole::Meta, tokens)
+                .text_color(tokens.hint)
                 .truncate()
                 .child(track.words()),
         )
@@ -101,9 +102,9 @@ fn lane(track: Track, lanes: &Lanes, look: &PlaneLook) -> AnyElement {
                 .relative()
                 .flex_none()
                 .w(px(track_w))
-                .h(px(m.track_h))
+                .h(px(metrics.track_h))
                 .rounded(px(BAR_FLOOR))
-                .bg(t.raised)
+                .bg(tokens.raised)
                 .children(bars),
         )
         .into_any_element()
@@ -112,17 +113,16 @@ fn lane(track: Track, lanes: &Lanes, look: &PlaneLook) -> AnyElement {
 /// A turn's block at Far: on `surface` in a solid `line` border, `accent`
 /// when its turn is the one marked, its title at its top left and its four
 /// lanes under it. A click chooses the turn; a double click fits it.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn frame(
     look: &PlaneLook,
     turn: &TraceTurn,
     placed: &FramePlace,
     marked: bool,
 ) -> AnyElement {
-    let (t, m) = (&look.tokens, &look.metrics);
+    let (tokens, metrics) = (&look.tokens, &look.metrics);
     let title = turn.title();
     let lanes = turn.lanes();
-    let hint = t.hint;
+    let hint = tokens.hint;
     let at = placed.turn;
     let view = look.view.clone();
     look.placed(div(), placed.rect)
@@ -130,9 +130,9 @@ pub(super) fn frame(
         .test_support()
         .aria_label(SharedString::from(title.clone()))
         .aria_selected(marked)
-        .bg(t.surface)
+        .bg(tokens.surface)
         .border_1()
-        .border_color(if marked { t.accent } else { t.line })
+        .border_color(if marked { tokens.accent } else { tokens.line })
         .rounded(px(FRAME_RADIUS))
         .when(!marked, |frame| {
             frame.hover(move |frame| frame.border_color(hint))
@@ -152,17 +152,17 @@ pub(super) fn frame(
                 .top(px(space::S))
                 .left(px(space::M))
                 .max_w(px((placed.rect.width - 2. * space::M).max(0.)))
-                .slot(TextRole::Meta, t)
-                .text_color(t.muted)
+                .slot(TextRole::Meta, tokens)
+                .text_color(tokens.muted)
                 .truncate()
                 .child(SharedString::from(title)),
         )
         .child(
             v_flex()
                 .absolute()
-                .top(px(m.frame_top))
+                .top(px(metrics.frame_top))
                 .left(px(space::M))
-                .gap(px(m.lane_gap))
+                .gap(px(metrics.lane_gap))
                 .children(Track::ALL.map(|track| lane(track, &lanes, look))),
         )
         .into_any_element()
