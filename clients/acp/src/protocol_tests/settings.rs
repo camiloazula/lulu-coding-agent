@@ -35,8 +35,8 @@ async fn effort_on_one_session_is_where_a_new_session_starts() {
                 .block_task()
                 .await?
                 .session_id;
-            for sid in [&b, &a] {
-                prompt(&cx, sid, "/effort").await?;
+            for session_id in [&b, &a] {
+                prompt(&cx, session_id, "/effort").await?;
             }
             prompt(&cx, &b, "/effort xhigh").await?;
             let b_options = cx
@@ -176,9 +176,11 @@ async fn config_options_change_the_agent_and_answer_with_the_refreshed_set() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
             let response = cx
-                .send_request(SetSessionConfigOptionRequest::new(sid, "mode", "bypass"))
+                .send_request(SetSessionConfigOptionRequest::new(
+                    session_id, "mode", "bypass",
+                ))
                 .block_task()
                 .await?;
             Ok(response.config_options)
@@ -215,9 +217,9 @@ async fn bypass_on_one_session_is_where_a_new_session_starts() {
                 .block_task()
                 .await?
                 .session_id;
-            for sid in [&b, &a] {
+            for session_id in [&b, &a] {
                 cx.send_request(PromptRequest::new(
-                    sid.clone(),
+                    session_id.clone(),
                     vec![ContentBlock::Text(TextContent::new(
                         "/permissions".to_string(),
                     ))],
@@ -286,9 +288,9 @@ async fn the_permissions_command_announces_the_new_mode() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
             cx.send_request(PromptRequest::new(
-                sid,
+                session_id,
                 vec![ContentBlock::Text(TextContent::new(
                     "/permissions auto".to_string(),
                 ))],
@@ -360,8 +362,8 @@ async fn opening_or_loading_another_thread_keeps_a_threads_stricter_mode() {
             cx.send_request(LoadSessionRequest::new("lulu-9", cwd))
                 .block_task()
                 .await?;
-            for sid in [&a, &b] {
-                prompt(&cx, sid, "run it").await?;
+            for session_id in [&a, &b] {
+                prompt(&cx, session_id, "run it").await?;
             }
             prompt(&cx, &a, "/permissions").await?;
             Ok(saved)

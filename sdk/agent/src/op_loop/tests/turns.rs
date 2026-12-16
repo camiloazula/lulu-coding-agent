@@ -216,7 +216,7 @@ async fn agent_holds_the_reserved_ids_writer_lock_through_its_first_persistence(
 #[tokio::test]
 async fn new_session_resets_capability_session_state() {
     let resets = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let cap = Arc::new(ResetCountingCap {
+    let capability = Arc::new(ResetCountingCap {
         resets: resets.clone(),
     });
     let runner = Arc::new(
@@ -226,7 +226,7 @@ async fn new_session_resets_capability_session_state() {
                 context_window: 128_000,
             }))
             .system_prompt("sys")
-            .capabilities(vec![cap.clone()])
+            .capabilities(vec![capability.clone()])
             .build()
             .expect("test agent has a model"),
     );
@@ -308,7 +308,7 @@ async fn load_session_resets_capability_session_state() {
         .expect("save session");
 
     let resets = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let cap = Arc::new(ResetCountingCap {
+    let capability = Arc::new(ResetCountingCap {
         resets: resets.clone(),
     });
     let runner = Arc::new(
@@ -318,7 +318,7 @@ async fn load_session_resets_capability_session_state() {
                 context_window: 128_000,
             }))
             .system_prompt("sys")
-            .capabilities(vec![cap, memory])
+            .capabilities(vec![capability, memory])
             .build()
             .expect("test agent has a model"),
     );

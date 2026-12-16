@@ -49,14 +49,14 @@ mod chunk_usage_tests {
         let (base_url, _) = crate::http::serve_status_counting(400, body).await;
         let model = OpenAIProvider::with_base_url(base_url, "k").model("learns");
         assert_eq!(model.limits().window, None, "nothing advertised");
-        let req = CompletionRequest {
+        let request = CompletionRequest {
             messages: vec![Message::user("hi")],
             tools: Vec::new(),
             reasoning: None,
             max_tokens: None,
             tool_choice: model::ToolChoice::Auto,
         };
-        let first = model.stream(req).next().await.expect("one event");
+        let first = model.stream(request).next().await.expect("one event");
         assert!(
             matches!(
                 first,
@@ -81,7 +81,7 @@ mod chunk_usage_tests {
         );
         let base_url = crate::http::serve_sse_once(body).await;
         let model = OpenAIProvider::with_base_url(base_url, "k").model("m");
-        let req = CompletionRequest {
+        let request = CompletionRequest {
             messages: vec![Message::user("hi")],
             tools: Vec::new(),
             reasoning: None,
@@ -90,7 +90,7 @@ mod chunk_usage_tests {
         };
 
         let events: Vec<StreamEvent> = model
-            .stream(req)
+            .stream(request)
             .map(|event| event.expect("stream event"))
             .collect()
             .await;
@@ -126,7 +126,7 @@ mod chunk_usage_tests {
 
         let base_url = crate::http::serve_sse_once(&body).await;
         let model = OpenAIProvider::with_base_url(base_url, "k").model("m");
-        let req = CompletionRequest {
+        let request = CompletionRequest {
             messages: vec![Message::user("hi")],
             tools: Vec::new(),
             reasoning: None,
@@ -135,7 +135,7 @@ mod chunk_usage_tests {
         };
 
         let events: Vec<StreamEvent> = model
-            .stream(req)
+            .stream(request)
             .map(|event| event.expect("stream event"))
             .collect()
             .await;
@@ -169,7 +169,7 @@ mod chunk_usage_tests {
         );
         let base_url = crate::http::serve_sse_once(body).await;
         let model = OpenAIProvider::with_base_url(base_url, "k").model("m");
-        let req = CompletionRequest {
+        let request = CompletionRequest {
             messages: vec![Message::user("hi")],
             tools: Vec::new(),
             reasoning: None,
@@ -178,7 +178,7 @@ mod chunk_usage_tests {
         };
 
         let events: Vec<StreamEvent> = model
-            .stream(req)
+            .stream(request)
             .map(|event| event.expect("stream event"))
             .collect()
             .await;
@@ -201,7 +201,7 @@ mod chunk_usage_tests {
         );
         let base_url = crate::http::serve_sse_once(body).await;
         let model = OpenAIProvider::with_base_url(base_url, "k").model("m");
-        let req = CompletionRequest {
+        let request = CompletionRequest {
             messages: vec![Message::user("hi")],
             tools: Vec::new(),
             reasoning: Some(model::Reasoning::Effort("low".into())),
@@ -210,7 +210,7 @@ mod chunk_usage_tests {
         };
 
         let events: Vec<StreamEvent> = model
-            .stream(req)
+            .stream(request)
             .map(|event| event.expect("stream event"))
             .collect()
             .await;
@@ -234,7 +234,7 @@ mod chunk_usage_tests {
             call_id: id.into(),
             content: "ok".into(),
         };
-        let msgs = vec![
+        let messages = vec![
             Message::user("fix a.rs"),
             Message::new(Role::Assistant, vec![thinking("first"), call("1")]),
             Message::new(Role::User, vec![result("1")]),
@@ -251,7 +251,7 @@ mod chunk_usage_tests {
             Message::new(Role::User, vec![result("2")]),
         ];
 
-        let out = model.build_messages(&msgs);
+        let out = model.build_messages(&messages);
         let sent = serde_json::to_string(&out).expect("json");
         for stale in ["first", "newest", "<thinking>"] {
             assert!(!sent.contains(stale), "{stale}: {sent}");
@@ -276,13 +276,16 @@ mod chunk_usage_tests {
     #[test]
     fn a_step_that_was_only_thinking_still_takes_its_turn() {
         let model = OpenAIProvider::with_base_url("http://127.0.0.1:9/v1", "k").model("m");
-        let msgs = vec![
+        let messages = vec![
             Message::user("fix a.rs"),
             Message::new(Role::Assistant, vec![thinking("cut off mid-thought")]),
             Message::user("answer now"),
         ];
 
-        for out in [model.build_messages(&msgs), request::encode_messages(&msgs)] {
+        for out in [
+            model.build_messages(&messages),
+            request::encode_messages(&messages),
+        ] {
             let sent = serde_json::to_string(&out).expect("json");
             let roles: Vec<&str> = out.iter().filter_map(|m| m["role"].as_str()).collect();
             assert_eq!(roles, ["user", "assistant", "user"], "{sent}");
@@ -330,7 +333,7 @@ mod chunk_usage_tests {
     #[test]
     fn adjacent_text_parts_collapse_to_a_single_string() {
         let model = OpenAIProvider::with_base_url("http://127.0.0.1:9/v1", "k").model("m");
-        let msgs = vec![Message::new(
+        let messages = vec![Message::new(
             Role::User,
             vec![
                 Part::Text {
@@ -342,7 +345,7 @@ mod chunk_usage_tests {
             ],
         )];
 
-        let out = model.build_messages(&msgs);
+        let out = model.build_messages(&messages);
         assert_eq!(out.len(), 1);
         assert_eq!(
             out[0]["content"],
@@ -361,7 +364,7 @@ mod chunk_usage_tests {
     #[test]
     fn image_parts_keep_the_array_form_and_split_surrounding_text() {
         let model = OpenAIProvider::with_base_url("http://127.0.0.1:9/v1", "k").model("m");
-        let msgs = vec![Message::new(
+        let messages = vec![Message::new(
             Role::User,
             vec![
                 Part::Text {
@@ -380,7 +383,7 @@ mod chunk_usage_tests {
             ],
         )];
 
-        let out = model.build_messages(&msgs);
+        let out = model.build_messages(&messages);
         let content = out[0]["content"].as_array().expect("array with an image");
         assert_eq!(content.len(), 3, "{content:?}");
         assert_eq!(content[0]["text"], "before");
@@ -422,7 +425,7 @@ mod official_cloud_tests {
     #[tokio::test]
     async fn invalid_thinking_effort_fails_before_http() {
         let model = OpenAIProvider::with_base_url("http://127.0.0.1:9/v1", "k").model("m");
-        let req = CompletionRequest {
+        let request = CompletionRequest {
             messages: vec![Message::user("hi")],
             tools: Vec::new(),
             reasoning: Some(model::Reasoning::Effort("turbo".into())),
@@ -430,7 +433,7 @@ mod official_cloud_tests {
             tool_choice: model::ToolChoice::Auto,
         };
 
-        let mut stream = model.stream(req);
+        let mut stream = model.stream(request);
         let err = stream
             .next()
             .await

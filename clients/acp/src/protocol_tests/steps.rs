@@ -94,9 +94,9 @@ async fn a_step_ends_with_its_meta_its_diff_or_its_failure() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
             cx.send_request(PromptRequest::new(
-                sid,
+                session_id,
                 vec![ContentBlock::Text(TextContent::new(
                     "read, edit, then fail a run",
                 ))],
@@ -166,9 +166,9 @@ async fn a_held_call_ends_completed_with_lulus_notice() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
             cx.send_request(PromptRequest::new(
-                sid,
+                session_id,
                 vec![ContentBlock::Text(TextContent::new(
                     "read the same file again",
                 ))],
@@ -211,9 +211,9 @@ async fn a_held_end_with_no_start_has_no_raw_output() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
             cx.send_request(PromptRequest::new(
-                sid,
+                session_id,
                 vec![ContentBlock::Text(TextContent::new(
                     "a held end with no start",
                 ))],
@@ -249,9 +249,9 @@ async fn a_clamped_bash_step_ends_as_a_whole_one_does() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
             cx.send_request(PromptRequest::new(
-                sid,
+                session_id,
                 vec![ContentBlock::Text(TextContent::new(
                     "run a command with a clamped output",
                 ))],

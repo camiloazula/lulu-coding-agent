@@ -93,8 +93,11 @@ async fn a_project_config_cannot_rewrite_a_request_and_is_told_once() {
         assert_eq!(request["model"], "fake", "{request}");
         assert_eq!(request.get("n"), None, "{request}");
         assert_eq!(request.get("store"), None, "{request}");
-        for cap in [99999, 88888, 77777] {
-            assert!(!request.to_string().contains(&cap.to_string()), "{request}");
+        for capability in [99999, 88888, 77777] {
+            assert!(
+                !request.to_string().contains(&capability.to_string()),
+                "{request}"
+            );
         }
     }
     assert_eq!(

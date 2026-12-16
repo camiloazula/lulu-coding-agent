@@ -22,8 +22,8 @@ mod pins;
 mod use_skill;
 
 /// The Skills index a session that chose no profile gets.
-fn index(cap: &SkillsCapability) -> Option<String> {
-    crate::presentation::index(cap, &CapabilityContext::detached())
+fn index(capability: &SkillsCapability) -> Option<String> {
+    crate::presentation::index(capability, &CapabilityContext::detached())
 }
 
 fn skill(root: SkillRoot, workspace: &Path, name: &str, description: &str, hash: &str) -> Skill {

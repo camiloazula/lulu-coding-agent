@@ -405,11 +405,11 @@ async fn a_read_timeout_is_attempted_once_and_not_retried() {
 async fn an_unterminated_sse_line_over_the_cap_fails_the_stream() {
     use futures::StreamExt as _;
     assert_eq!(crate::http::SSE_MAX_LINE_BYTES, 16 * 1024 * 1024);
-    let cap = 64;
-    let body = format!("data: ok\n\ndata: {}", "x".repeat(cap * 4));
+    let capability = 64;
+    let body = format!("data: ok\n\ndata: {}", "x".repeat(capability * 4));
     let base_url = crate::http::serve_sse_once(body).await;
     let response = reqwest::get(&base_url).await.expect("fixture answers");
-    let mut data = std::pin::pin!(crate::http::sse_data_capped(response, cap, "test"));
+    let mut data = std::pin::pin!(crate::http::sse_data_capped(response, capability, "test"));
     assert_eq!(data.next().await.expect("first event").unwrap(), "ok");
     match data.next().await.expect("the runaway line errors") {
         Err(ModelError::Stream {
@@ -429,7 +429,7 @@ async fn an_unterminated_sse_line_over_the_cap_fails_the_stream() {
     let body = "data: a\n\ndata: b\n\n";
     let base_url = crate::http::serve_sse_once(body).await;
     let response = reqwest::get(&base_url).await.expect("fixture answers");
-    let data = crate::http::sse_data_capped(response, cap, "test");
+    let data = crate::http::sse_data_capped(response, capability, "test");
     let payloads: Vec<String> = data.map(|item| item.unwrap()).collect().await;
     assert_eq!(payloads, ["a", "b"]);
 }

@@ -50,12 +50,12 @@ async fn system_text(protocol: BackendProtocol, global: &str, project: &str) -> 
     std::fs::write(&project_file, project).expect("project file");
     let cfg = config::load_config_files(&global_file, Some(&project_file)).expect("the config");
 
-    let cap = capability_workspace_context::register();
-    cap.bind_resources(
+    let capability = capability_workspace_context::register();
+    capability.bind_resources(
         &capabilities_core::CapabilityResources::new(None)
             .with_workspace_dirs(vec![dir.path().to_path_buf()]),
     );
-    cap.configure(&cfg);
+    capability.configure(&cfg);
 
     let (root, reply) = match protocol {
         BackendProtocol::OpenAi => (serve(vec![ANSWER]).await, "openai"),
@@ -75,7 +75,7 @@ async fn system_text(protocol: BackendProtocol, global: &str, project: &str) -> 
         Runner::<CapabilityContext, String>::builder()
             .model_arc(model)
             .system_prompt(crate::bundle::system_prompt::effective_system_prompt(&cfg))
-            .capabilities(vec![cap])
+            .capabilities(vec![capability])
             .build()
             .expect("test agent has a model"),
     );

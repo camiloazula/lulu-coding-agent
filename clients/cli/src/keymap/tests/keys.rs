@@ -420,38 +420,41 @@ fn clear_the_screen_is_ctrl_l_alone() {
 /// already the character the terminal means, and a chord stays a chord.
 #[test]
 fn caps_lock_types_uppercase_letters() {
-    let caps = |code, modifiers| {
+    let caps_lock = |code, modifiers| {
         let mut event = KeyEvent::new(code, modifiers);
         event.state = KeyEventState::CAPS_LOCK;
         with_caps_lock(event).code
     };
     assert_eq!(
-        caps(KeyCode::Char('a'), KeyModifiers::NONE),
+        caps_lock(KeyCode::Char('a'), KeyModifiers::NONE),
         KeyCode::Char('A')
     );
     assert_eq!(
-        caps(KeyCode::Char('é'), KeyModifiers::NONE),
+        caps_lock(KeyCode::Char('é'), KeyModifiers::NONE),
         KeyCode::Char('É')
     );
     assert_eq!(
-        caps(KeyCode::Char('A'), KeyModifiers::SHIFT),
+        caps_lock(KeyCode::Char('A'), KeyModifiers::SHIFT),
         KeyCode::Char('A')
     );
     assert_eq!(
-        caps(KeyCode::Char('1'), KeyModifiers::NONE),
+        caps_lock(KeyCode::Char('1'), KeyModifiers::NONE),
         KeyCode::Char('1')
     );
     assert_eq!(
-        caps(KeyCode::Char('c'), KeyModifiers::CONTROL),
+        caps_lock(KeyCode::Char('c'), KeyModifiers::CONTROL),
         KeyCode::Char('c')
     );
-    assert_eq!(caps(KeyCode::Enter, KeyModifiers::NONE), KeyCode::Enter);
+    assert_eq!(
+        caps_lock(KeyCode::Enter, KeyModifiers::NONE),
+        KeyCode::Enter
+    );
     // Without caps lock nothing changes.
     let plain = KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE);
     assert_eq!(with_caps_lock(plain), plain);
     // `ß` has no one-character uppercase: it is typed as it is.
     assert_eq!(
-        caps(KeyCode::Char('ß'), KeyModifiers::NONE),
+        caps_lock(KeyCode::Char('ß'), KeyModifiers::NONE),
         KeyCode::Char('ß')
     );
 }

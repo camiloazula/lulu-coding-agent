@@ -45,9 +45,9 @@ impl Model for Scripted {
 
     async fn complete(
         &self,
-        req: model::CompletionRequest,
+        request: model::CompletionRequest,
     ) -> Result<model::CompletionResponse, model::ModelError> {
-        self.record(req);
+        self.record(request);
         Ok(model::CompletionResponse {
             message: Message::assistant_text(self.reply),
             usage: model::Usage::default(),
@@ -55,8 +55,8 @@ impl Model for Scripted {
         })
     }
 
-    fn stream(&self, req: model::CompletionRequest) -> model::BoxStream {
-        self.record(req);
+    fn stream(&self, request: model::CompletionRequest) -> model::BoxStream {
+        self.record(request);
         Box::pin(futures::stream::iter(vec![
             Ok(model::StreamEvent::TextDelta(self.reply.to_string())),
             Ok(model::StreamEvent::Done {
@@ -68,8 +68,8 @@ impl Model for Scripted {
 }
 
 impl Scripted {
-    fn record(&self, req: model::CompletionRequest) {
-        self.requests.lock().recover_poisoned().push(req);
+    fn record(&self, request: model::CompletionRequest) {
+        self.requests.lock().recover_poisoned().push(request);
     }
 }
 

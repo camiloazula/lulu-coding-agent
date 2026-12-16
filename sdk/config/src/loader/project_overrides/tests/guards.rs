@@ -154,7 +154,7 @@ fn the_global_file_still_sets_every_global_only_setting() {
         .map(|capability| {
             let keys: Vec<String> = GLOBAL_ONLY
                 .iter()
-                .filter(|(cap, _)| cap == capability)
+                .filter(|(owner, _)| owner == capability)
                 .map(|(_, key)| format!("{key}: from-the-global-file"))
                 .collect();
             format!(

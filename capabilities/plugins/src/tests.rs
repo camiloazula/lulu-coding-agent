@@ -89,12 +89,12 @@ impl Fx {
     }
 
     fn capability(&self) -> PluginsCapability {
-        let cap = PluginsCapability::with_storage(self.dirs()).without_sandbox();
-        cap.bind_resources(
+        let capability = PluginsCapability::with_storage(self.dirs()).without_sandbox();
+        capability.bind_resources(
             &CapabilityResources::new(None)
                 .with_workspace_dirs(vec![self.workspace.path().to_path_buf()]),
         );
-        cap
+        capability
     }
 }
 

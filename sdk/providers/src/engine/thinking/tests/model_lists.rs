@@ -2,12 +2,12 @@
 
 use super::*;
 
-fn listed(off: bool, cap: bool) -> EngineProfile {
+fn listed(off: bool, capability: bool) -> EngineProfile {
     use model::Fact::Documented as D;
     let mut profile = EngineProfile::UNKNOWN;
     profile.thinking = model::ThinkingControl {
         off: D(off),
-        token_limit: D(cap),
+        token_limit: D(capability),
         effort: D(true),
         toggle: D(off),
     };

@@ -39,11 +39,11 @@ fn type_text(app: &mut App, text: &str) {
     }
 }
 
-/// The step block a `!cmd` run of `cmd` ends with.
-fn shell_run(cmd: &str) -> crate::turn::TurnBlock {
+/// The step block a `!cmd` run of `command` ends with.
+fn shell_run(command: &str) -> crate::turn::TurnBlock {
     crate::turn::local_tool_block(
         crate::turn::step::LOCAL_RUN,
-        serde_json::json!({ "value": cmd }),
+        serde_json::json!({ "value": command }),
         crate::turn::ToolStatus::Done,
         "out",
         Some(5),

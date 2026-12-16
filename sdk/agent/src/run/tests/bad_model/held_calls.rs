@@ -240,14 +240,14 @@ async fn an_edit_that_waits_for_the_guide_and_for_a_read_is_one_refusal() {
         ("a.txt", "alpha\n"),
     ]);
     set_session_mode(&ctx, Mode::Bypass);
-    let cap = capability_workspace_context::register();
-    cap.bind_resources(
+    let capability = capability_workspace_context::register();
+    capability.bind_resources(
         &capabilities_core::CapabilityResources::new(None)
             .with_workspace_dirs(vec![dir.path().to_path_buf()]),
     );
     let mut cfg = config::Config::default();
     cfg.set_profile(config::Profile::Claude);
-    cap.configure(&cfg);
+    capability.configure(&cfg);
     let edit =
         serde_json::json!({ "path": "a.txt", "old_str": "alpha", "new_str": "omega" }).to_string();
     let turns = vec![
@@ -259,7 +259,7 @@ async fn an_edit_that_waits_for_the_guide_and_for_a_read_is_one_refusal() {
         text_turn("done"),
     ];
 
-    let (ends, _) = ends_with(turns, &dir, ctx, vec![cap]).await;
+    let (ends, _) = ends_with(turns, &dir, ctx, vec![capability]).await;
 
     let first = end(&ends, "e1");
     assert_eq!(

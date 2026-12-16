@@ -45,9 +45,9 @@ fn a_fixture_home_and_a_shadowing_workspace_show_three_rows_in_status() {
     fixture.plugin(Scope::Global, "notes");
     // The project's `redact` is shadowed by the global one.
     fixture.plugin(Scope::Project, "redact");
-    let cap = fixture.capability();
-    cap.configure(&config::Config::default());
-    let rows = cap.status_rows(&CapabilityContext::detached());
+    let capability = fixture.capability();
+    capability.configure(&config::Config::default());
+    let rows = capability.status_rows(&CapabilityContext::detached());
     let rows: Vec<(&str, &str)> = rows
         .iter()
         .map(|row| (row.field.as_str(), row.value.as_str()))
@@ -74,7 +74,7 @@ fn every_state_has_its_row() {
     let trusted = fixture.plugin(Scope::Project, "trusted");
     fixture.plugin(Scope::Project, "asks");
     fixture.plugin(Scope::Project, "running");
-    let cap = fixture.capability();
+    let capability = fixture.capability();
     let mut cfg = config::Config::default();
     cfg.set_plugin_on(
         &crate::trust::switch_key(&fixture.dir(Scope::Global, "switched-off")),
@@ -84,11 +84,11 @@ fn every_state_has_its_row() {
         crate::trust::trust_key(Scope::Project, &trusted, "trusted").unwrap(),
         content_hash(&trusted).unwrap(),
     );
-    cap.configure(&cfg);
-    let states: Vec<(String, &str)> = cap
+    capability.configure(&cfg);
+    let states: Vec<(String, &str)> = capability
         .found()
         .iter()
-        .map(|found| (found.name.clone(), cap.state_of(found).as_str()))
+        .map(|found| (found.name.clone(), capability.state_of(found).as_str()))
         .collect();
     assert_eq!(
         states,
@@ -101,7 +101,7 @@ fn every_state_has_its_row() {
             ("trusted".to_owned(), "on"),
         ]
     );
-    let rows = cap.status_rows(&CapabilityContext::detached());
+    let rows = capability.status_rows(&CapabilityContext::detached());
     let value = |field: &str| {
         rows.iter()
             .find(|row| row.field == field)
@@ -124,17 +124,17 @@ fn changing_a_project_plugins_file_drops_its_pin() {
     let key = crate::trust::trust_key(Scope::Project, &dir, "proj").unwrap();
     let mut cfg = config::Config::default();
     cfg.set_plugin_trust_pin(key, content_hash(&dir).unwrap());
-    let cap = fixture.capability();
-    cap.configure(&cfg);
+    let capability = fixture.capability();
+    capability.configure(&cfg);
     assert_eq!(
-        cap.state_of(get(&cap.found(), Scope::Project, "proj")),
+        capability.state_of(get(&capability.found(), Scope::Project, "proj")),
         PluginState::On
     );
     // A hook program changes: the pin no longer holds.
     write(&dir, "dev.lulu/gate", "changed");
-    cap.configure(&cfg);
+    capability.configure(&cfg);
     assert_eq!(
-        cap.state_of(get(&cap.found(), Scope::Project, "proj")),
+        capability.state_of(get(&capability.found(), Scope::Project, "proj")),
         PluginState::Untrusted
     );
 }

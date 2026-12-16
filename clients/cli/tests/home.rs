@@ -448,12 +448,17 @@ async fn a_home_only_sandbox_has_a_keyring_service_of_its_own() {
     let sandbox = tempfile::TempDir::new().expect("a sandbox home");
     let by_variable = tempfile::TempDir::new().expect("a LULU_HOME folder");
     let by_flag = tempfile::TempDir::new().expect("a --home folder");
-    let (ws, real_path) = (workspace.path(), real.path());
+    let (workspace_path, real_path) = (workspace.path(), real.path());
 
-    let of_real = keyring_service(real_path, ws, Home::Default).await;
-    let of_sandbox = keyring_service(sandbox.path(), ws, Home::Default).await;
-    let of_variable = keyring_service(real_path, ws, Home::Variable(by_variable.path())).await;
-    let of_flag = keyring_service(real_path, ws, Home::Flag(by_flag.path())).await;
+    let of_real = keyring_service(real_path, workspace_path, Home::Default).await;
+    let of_sandbox = keyring_service(sandbox.path(), workspace_path, Home::Default).await;
+    let of_variable = keyring_service(
+        real_path,
+        workspace_path,
+        Home::Variable(by_variable.path()),
+    )
+    .await;
+    let of_flag = keyring_service(real_path, workspace_path, Home::Flag(by_flag.path())).await;
 
     // HOME only: each names its own `~/.lulu`.
     assert_eq!(of_real, service_of(&real_path.join(".lulu")));

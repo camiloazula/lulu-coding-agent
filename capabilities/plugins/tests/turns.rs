@@ -83,8 +83,8 @@ impl Model for ScriptedModel {
         ))
     }
 
-    fn stream(&self, req: CompletionRequest) -> model::BoxStream {
-        self.requests.lock().unwrap().push(req);
+    fn stream(&self, request: CompletionRequest) -> model::BoxStream {
+        self.requests.lock().unwrap().push(request);
         let frames = self.turns.lock().unwrap().pop_front().unwrap_or_else(|| {
             vec![StreamEvent::Done {
                 usage: Usage::default(),
@@ -260,13 +260,13 @@ impl Fx {
 
     /// The plugins capability, scanned, under `cfg`.
     fn capability_under(&self, cfg: &config::Config) -> Arc<PluginsCapability> {
-        let cap = PluginsCapability::with_storage(self.dirs()).without_sandbox();
-        cap.bind_resources(
+        let capability = PluginsCapability::with_storage(self.dirs()).without_sandbox();
+        capability.bind_resources(
             &CapabilityResources::new(None)
                 .with_workspace_dirs(vec![self.workspace.path().to_path_buf()]),
         );
-        cap.configure(cfg);
-        Arc::new(cap)
+        capability.configure(cfg);
+        Arc::new(capability)
     }
 
     /// A context rooted in the workspace, in the permission mode that lets

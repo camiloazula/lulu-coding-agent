@@ -50,7 +50,7 @@ fn web_tool_names_match_canonical_identities() {
 #[tokio::test]
 async fn deferred_tail_is_hidden_core_is_advertised_and_named() {
     // The tool-bearing capabilities, exactly as the start-up registers them.
-    let caps: Vec<Arc<dyn Capability>> = vec![
+    let capabilities: Vec<Arc<dyn Capability>> = vec![
         Arc::new(capability_io::LocalIo::new()),
         capability_code::register(),
         capability_web_fetch::register(),
@@ -60,7 +60,11 @@ async fn deferred_tail_is_hidden_core_is_advertised_and_named() {
 
     // Aggregate every capability's tool defs — what `Agent::all_tool_defs` builds
     // and the run loop clones into each request before `before_request` runs.
-    let mut defs: Vec<_> = caps.iter().flat_map(|c| c.tools()).map(|t| t.def).collect();
+    let mut defs: Vec<_> = capabilities
+        .iter()
+        .flat_map(|c| c.tools())
+        .map(|t| t.def)
+        .collect();
     // A search plugin's alias is the contract's tool (deferred), served by MCP.
     defs.push(CanonicalTool::WebSearch.tool_def());
 
@@ -76,7 +80,7 @@ async fn deferred_tail_is_hidden_core_is_advertised_and_named() {
 
     // Run the REAL filter (tool-search's `before_request`) over the full set,
     // with no tools activated yet.
-    let cap = capability_tool_search::register();
+    let capability = capability_tool_search::register();
     let ctx = CapabilityContext::detached();
     let mut messages = Vec::new();
     let mut suffix = String::new();
@@ -86,7 +90,8 @@ async fn deferred_tail_is_hidden_core_is_advertised_and_named() {
             system_suffix: &mut suffix,
             tool_defs: &mut defs,
         };
-        cap.hooks()
+        capability
+            .hooks()
             .request
             .expect("tool-search names its request hook")
             .before_request(&ctx, &mut edit)

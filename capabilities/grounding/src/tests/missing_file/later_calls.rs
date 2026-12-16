@@ -18,11 +18,11 @@ fn shell(exit: i32) -> String {
 /// Whether the answer `It renders the pages.` after `step` on a turn that
 /// missed `src/views.rs` (error `LISTING`: the folder `src`) is accepted.
 async fn accepted_after(step: impl AsyncFnOnce(&GroundingCapability, &CapabilityContext)) -> bool {
-    let (_dir, ctx, cap) = turn(&[]).await;
-    missed(&cap, &ctx, "src/views.rs", LISTING).await;
-    step(&cap, &ctx).await;
+    let (_dir, ctx, capability) = turn(&[]).await;
+    missed(&capability, &ctx, "src/views.rs", LISTING).await;
+    step(&capability, &ctx).await;
     matches!(
-        answer(&cap, &ctx, "It renders the pages.").await,
+        answer(&capability, &ctx, "It renders the pages.").await,
         OutputVerdict::Accept
     )
 }
@@ -31,8 +31,15 @@ async fn accepted_after(step: impl AsyncFnOnce(&GroundingCapability, &Capability
 async fn a_read_under_the_folder_looks_into_the_miss() {
     for path in ["src/other.rs", "src/views/deep/mod.rs", "./src/../src/a.rs"] {
         assert!(
-            accepted_after(async |cap, ctx| {
-                call(cap, ctx, "read", json!({"path": path}), read_ok(path)).await;
+            accepted_after(async |capability, ctx| {
+                call(
+                    capability,
+                    ctx,
+                    "read",
+                    json!({"path": path}),
+                    read_ok(path),
+                )
+                .await;
             })
             .await,
             "{path}"
@@ -41,8 +48,15 @@ async fn a_read_under_the_folder_looks_into_the_miss() {
     // A file in another folder is no look at this one, nor is a folder above.
     for path in ["crates/x/src/lib.rs", "Cargo.toml", "srcs/a.rs"] {
         assert!(
-            !accepted_after(async |cap, ctx| {
-                call(cap, ctx, "read", json!({"path": path}), read_ok(path)).await;
+            !accepted_after(async |capability, ctx| {
+                call(
+                    capability,
+                    ctx,
+                    "read",
+                    json!({"path": path}),
+                    read_ok(path),
+                )
+                .await;
             })
             .await,
             "{path}"
@@ -50,8 +64,15 @@ async fn a_read_under_the_folder_looks_into_the_miss() {
     }
     // A write of another file is no look either.
     assert!(
-        !accepted_after(async |cap, ctx| {
-            call(cap, ctx, "write", json!({"path": "src/new.rs"}), OK.into()).await;
+        !accepted_after(async |capability, ctx| {
+            call(
+                capability,
+                ctx,
+                "write",
+                json!({"path": "src/new.rs"}),
+                OK.into(),
+            )
+            .await;
         })
         .await
     );
@@ -82,8 +103,8 @@ async fn a_search_of_the_folder_or_one_that_hit_in_it_looks_into_the_miss() {
         ),
     ] {
         assert!(
-            accepted_after(async |cap, ctx| {
-                call(cap, ctx, tool, args.clone(), result.clone()).await;
+            accepted_after(async |capability, ctx| {
+                call(capability, ctx, tool, args.clone(), result.clone()).await;
             })
             .await,
             "{tool} {args}"
@@ -103,8 +124,8 @@ async fn a_search_of_the_folder_or_one_that_hit_in_it_looks_into_the_miss() {
         ),
     ] {
         assert!(
-            !accepted_after(async |cap, ctx| {
-                call(cap, ctx, "text_search", args.clone(), result.clone()).await;
+            !accepted_after(async |capability, ctx| {
+                call(capability, ctx, "text_search", args.clone(), result.clone()).await;
             })
             .await,
             "{args}"
@@ -127,8 +148,15 @@ async fn a_shell_listing_of_the_folder_looks_into_the_miss() {
         "ls src | head -20",
     ] {
         assert!(
-            accepted_after(async |cap, ctx| {
-                call(cap, ctx, "bash", json!({"command": command}), shell(0)).await;
+            accepted_after(async |capability, ctx| {
+                call(
+                    capability,
+                    ctx,
+                    "bash",
+                    json!({"command": command}),
+                    shell(0),
+                )
+                .await;
             })
             .await,
             "{command}"
@@ -145,8 +173,15 @@ async fn a_shell_listing_of_the_folder_looks_into_the_miss() {
         ("ls $(pwd)/src", 0),
     ] {
         assert!(
-            !accepted_after(async |cap, ctx| {
-                call(cap, ctx, "bash", json!({"command": command}), shell(exit)).await;
+            !accepted_after(async |capability, ctx| {
+                call(
+                    capability,
+                    ctx,
+                    "bash",
+                    json!({"command": command}),
+                    shell(exit),
+                )
+                .await;
             })
             .await,
             "{command} exit {exit}"
@@ -182,9 +217,9 @@ fn the_folders_a_shell_line_lists_are_read_from_its_words() {
 
 #[tokio::test]
 async fn a_miss_outside_the_workspace_never_sends_the_model_to_read_there() {
-    let (_dir, ctx, cap) = turn(&[]).await;
-    missed(&cap, &ctx, "/elsewhere/notes/views.rs", SIMILAR).await;
-    let feedback = retry(answer(&cap, &ctx, "It renders the pages.").await);
+    let (_dir, ctx, capability) = turn(&[]).await;
+    missed(&capability, &ctx, "/elsewhere/notes/views.rs", SIMILAR).await;
+    let feedback = retry(answer(&capability, &ctx, "It renders the pages.").await);
     assert!(
         feedback.contains("`/elsewhere/notes/views.rs`"),
         "{feedback}"
@@ -194,41 +229,42 @@ async fn a_miss_outside_the_workspace_never_sends_the_model_to_read_there() {
     assert!(!feedback.contains("looked at"), "{feedback}");
     // Once, as for any miss.
     assert!(matches!(
-        answer(&cap, &ctx, "It renders the pages.").await,
+        answer(&capability, &ctx, "It renders the pages.").await,
         OutputVerdict::Accept
     ));
 
     // Part (b) still applies, once; a miss in the workspace still reads.
-    let (_dir, ctx, cap) = turn(&[]).await;
-    missed(&cap, &ctx, "/elsewhere/notes/views.rs", SIMILAR).await;
-    missed(&cap, &ctx, "src/views.rs", SIMILAR).await;
-    let feedback = retry(answer(&cap, &ctx, "It renders the pages.").await);
+    let (_dir, ctx, capability) = turn(&[]).await;
+    missed(&capability, &ctx, "/elsewhere/notes/views.rs", SIMILAR).await;
+    missed(&capability, &ctx, "src/views.rs", SIMILAR).await;
+    let feedback = retry(answer(&capability, &ctx, "It renders the pages.").await);
     assert!(
         feedback.contains("`/elsewhere/notes/views.rs`"),
         "{feedback}"
     );
-    let feedback = retry(answer(&cap, &ctx, "It renders the pages.").await);
+    let feedback = retry(answer(&capability, &ctx, "It renders the pages.").await);
     assert!(
         feedback.contains("`src/views.rs`") && feedback.contains("looked at"),
         "{feedback}"
     );
-    let feedback = retry(answer(&cap, &ctx, "/elsewhere/notes/views.rs:3 defines it.").await);
+    let feedback =
+        retry(answer(&capability, &ctx, "/elsewhere/notes/views.rs:3 defines it.").await);
     assert!(feedback.contains("describes"), "{feedback}");
     assert!(matches!(
-        answer(&cap, &ctx, "/elsewhere/notes/views.rs:3 defines it.").await,
+        answer(&capability, &ctx, "/elsewhere/notes/views.rs:3 defines it.").await,
         OutputVerdict::Accept
     ));
 }
 
 #[tokio::test]
 async fn a_turn_without_a_miss_is_unaffected() {
-    let (_dir, ctx, cap) = turn(&[]).await;
+    let (_dir, ctx, capability) = turn(&[]).await;
     assert!(matches!(
-        answer(&cap, &ctx, "src/views.rs defines the pages.").await,
+        answer(&capability, &ctx, "src/views.rs defines the pages.").await,
         OutputVerdict::Accept
     ));
     call(
-        &cap,
+        &capability,
         &ctx,
         "read",
         json!({"path": "src/views.rs"}),
@@ -237,7 +273,7 @@ async fn a_turn_without_a_miss_is_unaffected() {
     .await;
     // Another kind of failed read is no miss.
     call(
-        &cap,
+        &capability,
         &ctx,
         "read",
         json!({"path": "src/gone.rs"}),
@@ -245,55 +281,66 @@ async fn a_turn_without_a_miss_is_unaffected() {
     )
     .await;
     assert!(matches!(
-        answer(&cap, &ctx, "src/views.rs and src/gone.rs define the pages.").await,
+        answer(
+            &capability,
+            &ctx,
+            "src/views.rs and src/gone.rs define the pages."
+        )
+        .await,
         OutputVerdict::Accept
     ));
 }
 
 #[tokio::test]
 async fn a_read_that_found_the_twin_records_the_twin_as_the_file_read() {
-    let (dir, ctx, cap) = turn(&["src/views/mod.rs"]).await;
+    let (dir, ctx, capability) = turn(&["src/views/mod.rs"]).await;
     // The asked path was `src/views.rs`; the result is the twin's.
     call(
-        &cap,
+        &capability,
         &ctx,
         "read",
         json!({"path": "src/views.rs"}),
         read_ok("src/views/mod.rs"),
     )
     .await;
-    assert_eq!(cap.lock().reads.unchanged_reads(), vec!["src/views/mod.rs"]);
+    assert_eq!(
+        capability.lock().reads.unchanged_reads(),
+        vec!["src/views/mod.rs"]
+    );
     let twin = format!("{}/src/views/mod.rs", dir.path().display());
-    assert!(cap.lock().reads.is_read(&twin));
-    assert!(!cap
+    assert!(capability.lock().reads.is_read(&twin));
+    assert!(!capability
         .lock()
         .reads
         .is_read(&format!("{}/src/views.rs", dir.path().display())));
     // The twin is what the model may edit, and the asked path is no miss.
     let mut edit = json!({"path": "src/views/mod.rs", "old_str": "a", "new_str": "b"});
     assert!(matches!(
-        cap.before_tool(&ctx, "edit", false, &mut edit).await,
+        capability.before_tool(&ctx, "edit", false, &mut edit).await,
         ToolGate::Proceed
     ));
     assert!(matches!(
-        answer(&cap, &ctx, "`src/views.rs` defines the pages.").await,
+        answer(&capability, &ctx, "`src/views.rs` defines the pages.").await,
         OutputVerdict::Accept
     ));
 }
 
 #[tokio::test]
 async fn a_read_keeps_the_path_as_the_model_spelled_it_when_the_result_names_the_same_file() {
-    let (dir, ctx, cap) = turn(&[]).await;
+    let (dir, ctx, capability) = turn(&[]).await;
     let absolute = format!("{}/src/lib.rs", dir.path().display());
     call(
-        &cap,
+        &capability,
         &ctx,
         "read",
         json!({"path": "src/lib.rs"}),
         read_ok(&absolute),
     )
     .await;
-    assert_eq!(cap.lock().reads.unchanged_reads(), vec!["src/lib.rs"]);
+    assert_eq!(
+        capability.lock().reads.unchanged_reads(),
+        vec!["src/lib.rs"]
+    );
 }
 
 #[test]

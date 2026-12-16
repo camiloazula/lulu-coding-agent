@@ -124,14 +124,14 @@ async fn a_cancel_before_a_run_waits_still_stops_it() {
     std::fs::create_dir_all(&folder).unwrap();
     let thread = SessionId::new("thread-a");
     let (state, running, mut op_rx) = state_running(&thread);
-    let cmd = "touch started; sleep 30";
+    let command = "touch started; sleep 30";
     let run = running
-        .start_shell(cmd, folder.clone(), agent::shell::TIMEOUT)
+        .start_shell(command, folder.clone(), agent::shell::TIMEOUT)
         .expect("not cancelled yet");
     state.cancel_prompt(&thread).await;
     let (fields, stop) = tokio::time::timeout(
         Duration::from_secs(5),
-        terminal::settle_local_shell(&running, cmd, &folder, run),
+        terminal::settle_local_shell(&running, command, &folder, run),
     )
     .await
     .expect("the cancel stops the run");

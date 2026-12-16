@@ -50,7 +50,7 @@ impl Model for Echo {
     }
 }
 
-fn req() -> CompletionRequest {
+fn request() -> CompletionRequest {
     CompletionRequest {
         messages: vec![Message::user("hi")],
         tools: vec![],
@@ -63,9 +63,9 @@ fn req() -> CompletionRequest {
 #[tokio::test]
 async fn complete_returns_inner_response() {
     let im = InstrumentedModel::new(Echo { events: vec![] });
-    let resp = im.complete(req()).await.unwrap();
-    assert_eq!(resp.message.text_content(), "ok");
-    assert_eq!(resp.usage.input_tokens, 3);
+    let response = im.complete(request()).await.unwrap();
+    assert_eq!(response.message.text_content(), "ok");
+    assert_eq!(response.usage.input_tokens, 3);
 }
 
 #[tokio::test]
@@ -82,7 +82,7 @@ async fn stream_forwards_events_unchanged() {
         }),
     ];
     let im = InstrumentedModel::new(Echo { events });
-    let collected: Vec<_> = im.stream(req()).collect().await;
+    let collected: Vec<_> = im.stream(request()).collect().await;
     assert_eq!(collected.len(), 2);
     assert!(matches!(collected[0], Ok(StreamEvent::TextDelta(_))));
     assert!(matches!(collected[1], Ok(StreamEvent::Done { .. })));
@@ -110,7 +110,7 @@ async fn a_finished_stream_writes_one_request_line() {
         }),
     ];
     let im = InstrumentedModel::new(Echo { events });
-    let _: Vec<_> = im.stream(req()).collect().await;
+    let _: Vec<_> = im.stream(request()).collect().await;
 
     let lines = captured.infos();
     assert_eq!(lines.len(), 1, "{lines:?}");
@@ -132,7 +132,7 @@ async fn a_finished_stream_writes_one_request_line() {
 async fn a_whole_response_writes_a_line_without_a_first_token() {
     let (captured, _guard) = crate::test_log::Captured::install();
     let im = InstrumentedModel::new(Echo { events: vec![] });
-    im.complete(req()).await.unwrap();
+    im.complete(request()).await.unwrap();
 
     let lines = captured.infos();
     assert_eq!(lines.len(), 1, "{lines:?}");

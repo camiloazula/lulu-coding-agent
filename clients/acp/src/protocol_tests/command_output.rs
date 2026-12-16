@@ -11,9 +11,9 @@ async fn effort_and_profile_save_the_default() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-            prompt(&cx, &sid, "/effort high").await?;
-            prompt(&cx, &sid, "/profile claude").await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &session_id, "/effort high").await?;
+            prompt(&cx, &session_id, "/profile claude").await?;
             Ok(harness.dir.0.join("config.yaml"))
         },
     )
@@ -55,12 +55,12 @@ async fn skills_forms_save_the_switch_and_refuse_another_agents_skill() {
                 "---\nname: theirs\ndescription: Theirs\n---\nBody\n",
             )
             .map_err(|e| util::internal_error(e.to_string()))?;
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-            prompt(&cx, &sid, "/skills off theirs").await?;
-            prompt(&cx, &sid, "/skills remove theirs").await?;
-            prompt(&cx, &sid, "/skills new").await?;
-            prompt(&cx, &sid, "/skills new mine --project").await?;
-            prompt(&cx, &sid, "/skills remove mine").await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &session_id, "/skills off theirs").await?;
+            prompt(&cx, &session_id, "/skills remove theirs").await?;
+            prompt(&cx, &session_id, "/skills new").await?;
+            prompt(&cx, &session_id, "/skills new mine --project").await?;
+            prompt(&cx, &session_id, "/skills remove mine").await?;
             Ok(harness.dir.0.join("config.yaml"))
         },
     )
@@ -113,12 +113,12 @@ async fn skills_folder_forms_save_the_folder_and_refuse_in_words() {
                 "---\nname: one\ndescription: One\n---\nBody\n",
             )
             .map_err(|e| util::internal_error(e.to_string()))?;
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-            prompt(&cx, &sid, "/skills folder add ./tools/").await?;
-            prompt(&cx, &sid, "/skills folder add ../outside").await?;
-            prompt(&cx, &sid, "/skills folder remove .agents/skills").await?;
-            prompt(&cx, &sid, "/skills folder add").await?;
-            prompt(&cx, &sid, "/skills folder off tools").await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &session_id, "/skills folder add ./tools/").await?;
+            prompt(&cx, &session_id, "/skills folder add ../outside").await?;
+            prompt(&cx, &session_id, "/skills folder remove .agents/skills").await?;
+            prompt(&cx, &session_id, "/skills folder add").await?;
+            prompt(&cx, &session_id, "/skills folder off tools").await?;
             Ok(harness.dir.0.join("config.yaml"))
         },
     )
@@ -163,9 +163,9 @@ async fn skills_remove_deletes_a_lulu_skill_once_the_editor_answers_remove() {
         "delete",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-            prompt(&cx, &sid, "/skills new mine --project").await?;
-            prompt(&cx, &sid, "/skills remove mine").await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &session_id, "/skills new mine --project").await?;
+            prompt(&cx, &session_id, "/skills remove mine").await?;
             Ok(())
         },
     )
@@ -192,13 +192,13 @@ async fn plugins_forms_save_the_change_and_keep_a_plugin_the_editor_keeps() {
         async |cx, harness| {
             let dir = write_project_plugin(&harness.dir.0, "acp-proj");
             assert!(dir.exists());
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-            prompt(&cx, &sid, "/plugins trust acp-proj").await?;
-            prompt(&cx, &sid, "/plugins off acp-proj").await?;
-            prompt(&cx, &sid, "/plugins reload").await?;
-            prompt(&cx, &sid, "/plugins remove acp-proj").await?;
-            prompt(&cx, &sid, "/plugins remove missing").await?;
-            prompt(&cx, &sid, "/plugins on").await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &session_id, "/plugins trust acp-proj").await?;
+            prompt(&cx, &session_id, "/plugins off acp-proj").await?;
+            prompt(&cx, &session_id, "/plugins reload").await?;
+            prompt(&cx, &session_id, "/plugins remove acp-proj").await?;
+            prompt(&cx, &session_id, "/plugins remove missing").await?;
+            prompt(&cx, &session_id, "/plugins on").await?;
             Ok(harness.dir.0.join("config.yaml"))
         },
     )
@@ -239,8 +239,8 @@ async fn plugins_remove_deletes_the_folder_once_the_editor_answers_remove() {
         Some("openai:alpha"),
         async |cx, harness| {
             write_project_plugin(&harness.dir.0, "acp-gone");
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-            prompt(&cx, &sid, "/plugins remove acp-gone").await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &session_id, "/plugins remove acp-gone").await?;
             Ok(())
         },
     )
@@ -263,8 +263,8 @@ async fn title_names_the_threads_saved_conversation() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-            prompt(&cx, &sid, "/title too early").await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &session_id, "/title too early").await?;
             harness
                 .store
                 .save_transcript(
@@ -275,8 +275,8 @@ async fn title_names_the_threads_saved_conversation() {
                 )
                 .await
                 .map_err(|e| util::internal_error(e.to_string()))?;
-            prompt(&cx, &sid, "/title  Bridge   rewrite").await?;
-            prompt(&cx, &sid, "/title").await?;
+            prompt(&cx, &session_id, "/title  Bridge   rewrite").await?;
+            prompt(&cx, &session_id, "/title").await?;
             Ok(())
         },
     )
@@ -307,8 +307,8 @@ async fn archive_puts_the_threads_conversation_away_and_moves_the_thread_on() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-            prompt(&cx, &sid, "/archive").await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &session_id, "/archive").await?;
             harness
                 .store
                 .save_transcript(
@@ -319,8 +319,8 @@ async fn archive_puts_the_threads_conversation_away_and_moves_the_thread_on() {
                 )
                 .await
                 .map_err(|e| util::internal_error(e.to_string()))?;
-            prompt(&cx, &sid, "/archive").await?;
-            prompt(&cx, &sid, "hello").await?;
+            prompt(&cx, &session_id, "/archive").await?;
+            prompt(&cx, &session_id, "hello").await?;
             Ok(())
         },
     )
@@ -449,7 +449,7 @@ async fn resume_delete_asks_and_deletes_only_on_delete() {
             answer,
             Some("openai:alpha"),
             async |cx, harness| {
-                let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+                let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
                 harness
                     .store
                     .save_transcript(
@@ -460,7 +460,7 @@ async fn resume_delete_asks_and_deletes_only_on_delete() {
                     )
                     .await
                     .map_err(|e| util::internal_error(e.to_string()))?;
-                prompt(&cx, &sid, "/resume delete 20250101-000000-old").await?;
+                prompt(&cx, &session_id, "/resume delete 20250101-000000-old").await?;
                 Ok(())
             },
         )

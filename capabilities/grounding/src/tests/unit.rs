@@ -46,8 +46,8 @@ fn read_excerpt_evidence_keeps_display_and_exact_source_lines() {
 
 #[tokio::test]
 async fn manifest_entry_keys_reads_parsed_entries() {
-    let (ws, _rel) = spill_workspace(&"x".repeat(500), 100, 50);
-    let keys = manifest_entry_keys(ws.path(), &spill_layout()).await;
+    let (workspace, _rel) = spill_workspace(&"x".repeat(500), 100, 50);
+    let keys = manifest_entry_keys(workspace.path(), &spill_layout()).await;
     assert!(keys.contains("record-r11"));
     let bare = tempfile::TempDir::new().unwrap();
     assert!(manifest_entry_keys(bare.path(), &spill_layout())

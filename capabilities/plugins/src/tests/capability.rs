@@ -10,9 +10,9 @@ use super::*;
 fn a_reload_with_a_changed_manifest_leaves_plugin_data_untouched() {
     let fixture = Fx::new();
     let dir = fixture.plugin(Scope::Global, "keeper");
-    let cap = fixture.capability();
+    let capability = fixture.capability();
     let cfg = config::Config::default();
-    cap.configure(&cfg);
+    capability.configure(&cfg);
     let data = fixture.dirs().plugins_data_dir("keeper");
     assert!(data.is_dir(), "PLUGIN_DATA exists once the plugin is on");
     write(&data, "state/notes.txt", "kept");
@@ -21,8 +21,8 @@ fn a_reload_with_a_changed_manifest_leaves_plugin_data_untouched() {
         &dir,
         &json!({"$schema": SCHEMA_ID, "name": "keeper", "version": "2.0.0"}),
     );
-    cap.configure(&cfg);
-    let found = cap.found();
+    capability.configure(&cfg);
+    let found = capability.found();
     assert_eq!(
         loaded(&found, Scope::Global, "keeper")
             .manifest
@@ -38,11 +38,11 @@ fn a_reload_with_a_changed_manifest_leaves_plugin_data_untouched() {
     // Turning it off, and a manifest that now rejects it, empty nothing either.
     let mut off = config::Config::default();
     off.set_plugin_on(&crate::trust::switch_key(&dir), false);
-    cap.configure(&off);
+    capability.configure(&off);
     write(&dir, "plugin.json", "{");
-    cap.configure(&off);
+    capability.configure(&off);
     assert!(matches!(
-        get(&cap.found(), Scope::Global, "keeper").discovered,
+        get(&capability.found(), Scope::Global, "keeper").discovered,
         Discovered::Rejected(_)
     ));
     assert_eq!(
@@ -58,13 +58,13 @@ fn plugin_data_is_made_for_a_plugin_that_runs_and_for_no_other() {
     fixture.plugin(Scope::Global, "off");
     fixture.plugin(Scope::Project, "untrusted");
     write(&fixture.dir(Scope::Global, "bad"), "plugin.json", "{");
-    let cap = fixture.capability();
+    let capability = fixture.capability();
     let mut cfg = config::Config::default();
     cfg.set_plugin_on(
         &crate::trust::switch_key(&fixture.dir(Scope::Global, "off")),
         false,
     );
-    cap.configure(&cfg);
+    capability.configure(&cfg);
     let data = fixture.home.path().join("plugins/data");
     let made: BTreeSet<String> = std::fs::read_dir(&data)
         .unwrap()
@@ -96,9 +96,9 @@ fn configure_only_reads_the_file_system() {
         &json!({"$schema": MCP_SCHEMA_ID, "mcpServers": {"s": {"type": "stdio", "command": "definitely-not-a-program"}}})
             .to_string(),
     );
-    let cap = fixture.capability();
-    cap.configure(&config::Config::default());
-    let found = cap.found();
+    let capability = fixture.capability();
+    capability.configure(&config::Config::default());
+    let found = capability.found();
     assert!(loaded(&found, Scope::Global, "inert").mcp_file.is_some());
     assert_eq!(
         status_rows(&found, &HashSet::new(), &HashMap::new(), &BTreeSet::new()).len(),
@@ -108,32 +108,35 @@ fn configure_only_reads_the_file_system() {
 
 #[test]
 fn the_capability_registers_under_its_name_and_is_open() {
-    let cap = crate::register();
-    assert_eq!(cap.name(), "plugins");
+    let capability = crate::register();
+    assert_eq!(capability.name(), "plugins");
     assert!(matches!(
-        cap.kind(),
+        capability.kind(),
         capabilities_core::CapabilityKind::Open
     ));
-    assert!(cap.tools().is_empty());
-    assert!(cap.default_config().is_empty());
+    assert!(capability.tools().is_empty());
+    assert!(capability.default_config().is_empty());
 }
 
 #[test]
 fn an_unconfigured_capability_has_no_rows() {
-    let cap = PluginsCapability::default();
-    assert!(cap.found().is_empty());
-    assert!(cap.status_rows(&CapabilityContext::detached()).is_empty());
+    let capability = PluginsCapability::default();
+    assert!(capability.found().is_empty());
+    assert!(capability
+        .status_rows(&CapabilityContext::detached())
+        .is_empty());
 }
 
 #[tokio::test]
 async fn shutdown_without_hooks_changes_nothing() {
     let fixture = Fx::new();
     fixture.plugin(Scope::Global, "p");
-    let cap = fixture.capability();
-    cap.configure(&config::Config::default());
-    cap.shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+    let capability = fixture.capability();
+    capability.configure(&config::Config::default());
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
         .await;
-    assert_eq!(cap.found().len(), 1);
+    assert_eq!(capability.found().len(), 1);
 }
 
 // ---------------------------------------------------------------------------
@@ -149,9 +152,9 @@ fn a_gate_in_mode_server_denies_its_phase_and_its_row_says_so() {
         r#"{"command":["./dev.lulu/gate"],"mode":"server"}"#,
         LOG,
     );
-    let cap = fixture.capability();
-    cap.configure(&config::Config::default());
-    let found = cap.found();
+    let capability = fixture.capability();
+    capability.configure(&config::Config::default());
+    let found = capability.found();
     let plugin = loaded(&found, Scope::Global, "subject");
     let reason = plugin
         .gate_refusal(HookPoint::BeforeTool)
@@ -162,7 +165,7 @@ fn a_gate_in_mode_server_denies_its_phase_and_its_row_says_so() {
     );
     assert_eq!(plugin.gate_refusal(HookPoint::BeforeToolEgress), None);
     assert!(!plugin.hooks.entries[&HookPoint::BeforeTool].runs());
-    let rows = cap.status_rows(&CapabilityContext::detached());
+    let rows = capability.status_rows(&CapabilityContext::detached());
     assert_eq!(
         rows[0].value,
         "on · 2 hooks · 1 not supported yet · its gate denies every call"
@@ -227,9 +230,9 @@ fn only_a_pinned_project_plugin_is_hashed() {
         crate::trust::trust_key(Scope::Project, &pinned, "pinned").unwrap(),
         "not-the-hash",
     );
-    let cap = fixture.capability();
-    cap.configure(&cfg);
-    let found = cap.found();
+    let capability = fixture.capability();
+    capability.configure(&cfg);
+    let found = capability.found();
     assert!(loaded(&found, Scope::Global, "global")
         .content_hash
         .is_none());
@@ -244,7 +247,7 @@ fn only_a_pinned_project_plugin_is_hashed() {
     );
     // A pin that does not match is no trust.
     assert_eq!(
-        cap.state_of(get(&found, Scope::Project, "pinned")),
+        capability.state_of(get(&found, Scope::Project, "pinned")),
         PluginState::Untrusted
     );
 }
@@ -277,10 +280,10 @@ fn the_keys_are_the_ones_skills_use() {
     // The bare name is not a switch key.
     let mut cfg = config::Config::default();
     cfg.set_plugin_on("same", false);
-    let cap = fixture.capability();
-    cap.configure(&cfg);
+    let capability = fixture.capability();
+    capability.configure(&cfg);
     assert_eq!(
-        cap.state_of(get(&cap.found(), Scope::Global, "same")),
+        capability.state_of(get(&capability.found(), Scope::Global, "same")),
         PluginState::On
     );
 }

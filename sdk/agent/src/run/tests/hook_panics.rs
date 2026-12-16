@@ -151,10 +151,13 @@ async fn panicking_before_turn_aborts_turn_before_model() {
             .build()
             .expect("test agent has a model"),
     );
-    let res = agent
+    let result = agent
         .run_request(CapabilityContext::detached(), RunRequest::prompt("go"))
         .await;
-    assert!(res.is_err(), "a panicking before_turn must abort the turn");
+    assert!(
+        result.is_err(),
+        "a panicking before_turn must abort the turn"
+    );
     assert_eq!(
         calls.load(HookOrdering::SeqCst),
         0,

@@ -292,9 +292,9 @@ impl model::Model for Recording {
 
     async fn complete(
         &self,
-        req: model::CompletionRequest,
+        request: model::CompletionRequest,
     ) -> Result<model::CompletionResponse, model::ModelError> {
-        self.requests.lock().unwrap().push(req);
+        self.requests.lock().unwrap().push(request);
         Ok(model::CompletionResponse {
             message: Message::assistant_text("ok"),
             usage: model::Usage::default(),
@@ -302,8 +302,8 @@ impl model::Model for Recording {
         })
     }
 
-    fn stream(&self, req: model::CompletionRequest) -> model::BoxStream {
-        self.requests.lock().unwrap().push(req);
+    fn stream(&self, request: model::CompletionRequest) -> model::BoxStream {
+        self.requests.lock().unwrap().push(request);
         if self
             .fail_next
             .swap(false, std::sync::atomic::Ordering::SeqCst)

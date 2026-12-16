@@ -21,9 +21,9 @@ impl Model for CapturingModel {
     }
     async fn complete(
         &self,
-        req: CompletionRequest,
+        request: CompletionRequest,
     ) -> Result<CompletionResponse, model::ModelError> {
-        self.seen.lock().unwrap().push(req);
+        self.seen.lock().unwrap().push(request);
         Ok(CompletionResponse {
             message: Message::assistant_text(""),
             usage: Usage::default(),

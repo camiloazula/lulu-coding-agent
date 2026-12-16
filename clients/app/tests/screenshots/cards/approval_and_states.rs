@@ -61,7 +61,7 @@ pub(crate) fn approval_board(mut cx: HeadlessAppContext, out: &Path, dark: bool)
     let steps = rows_of(&mut cx, handle, "step", count);
     let waiting: Vec<_> = steps
         .iter()
-        .filter(|ix| value_of(&mut cx, handle, ("step", **ix)) == "waiting on you")
+        .filter(|index| value_of(&mut cx, handle, ("step", **index)) == "waiting on you")
         .collect();
     assert_eq!(waiting.len(), 1, "one step waits on you: {steps:?}");
     cx.update(|cx| {
@@ -395,7 +395,7 @@ pub(crate) fn states_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     let with_buttons =
         crate::boards::found_anywhere(&mut cx, handle, &session_view, row_count, |cx| {
             (0..row_count)
-                .filter(|ix| has(cx, handle, ("way", ix * 8)))
+                .filter(|index| has(cx, handle, ("way", index * 8)))
                 .collect()
         });
     assert_eq!(
@@ -447,7 +447,7 @@ pub(crate) fn states_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 fn way_base_of(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) -> Option<usize> {
     cx.update_window(handle.into(), |_, window, _| {
         (0..400_usize)
-            .map(|ix| ix * 8)
+            .map(|index| index * 8)
             .find(|base| window.try_find(("way", *base)).is_some())
     })
     .unwrap()

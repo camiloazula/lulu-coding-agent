@@ -115,15 +115,15 @@ fn a_nested_linked_worktree_is_searched_only_when_named() {
     std::fs::write(worktree.join(".git"), "gitdir: ../../.git/worktrees/one\n").unwrap();
     std::fs::write(worktree.join("copy.txt"), "needle\n").unwrap();
     std::fs::write(tmp.path().join("main.txt"), "needle\n").unwrap();
-    let ws = [tmp.path().to_path_buf()];
+    let workspace = [tmp.path().to_path_buf()];
 
-    let out = run_text_search_in(&ws, ts_args("needle", false, None));
+    let out = run_text_search_in(&workspace, ts_args("needle", false, None));
     let data = out.data.expect("hits");
     assert_eq!(data.count, 1, "{}", data.hits);
     assert!(data.hits.contains("main.txt"), "{}", data.hits);
     assert!(!data.hits.contains("copy.txt"), "{}", data.hits);
 
-    let out = run_text_search_in(&ws, ts_args("needle", false, Some("copies/one")));
+    let out = run_text_search_in(&workspace, ts_args("needle", false, Some("copies/one")));
     let data = out.data.expect("hits");
     assert_eq!(data.count, 1, "{}", data.hits);
     assert!(data.hits.contains("copy.txt"), "{}", data.hits);
@@ -270,13 +270,13 @@ fn a_capped_search_of_one_file_says_to_read_it() {
     assert!(!next.contains("`path` set to"), "{next}");
 
     // A search root that is a file is real: the engine strips it to its folder.
-    let (ws, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let inside = ws.path().join("crates/x/src/big.rs");
+    let (workspace, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let inside = workspace.path().join("crates/x/src/big.rs");
     std::fs::create_dir_all(inside.parent().unwrap()).unwrap();
     std::fs::write(&inside, "x\n").unwrap();
     std::fs::write(other.path().join("big.rs"), "x\n").unwrap();
     let big = files(&[("big.rs", 900)]);
-    let primary = ws.path().to_str().unwrap();
+    let primary = workspace.path().to_str().unwrap();
     let next = narrow_next(200, 900, &big, &paths(primary, inside.to_str().unwrap()));
     assert!(next.contains("all in `crates/x/src/big.rs`"), "{next}");
     let beyond = other.path().join("big.rs");
@@ -368,10 +368,13 @@ fn grep_syntax_in_a_literal_pattern_gets_a_hint() {
 /// the same pattern, or a literal search that did match, carries none.
 #[test]
 fn literal_pattern_hint_only_on_a_zero_hit_literal_search() {
-    let ws = workspace_dirs();
+    let workspace = workspace_dirs();
     let scope = Some("capabilities/io/src/tools");
     // `\|` searched literally: nothing in this tree contains it.
-    let zero = run_text_search_in(&ws, ts_args("zero_hit_scope\\|context_lines", false, scope));
+    let zero = run_text_search_in(
+        &workspace,
+        ts_args("zero_hit_scope\\|context_lines", false, scope),
+    );
     let data = zero.data.expect("payload");
     assert_eq!(data.count, 0);
     assert!(
@@ -383,19 +386,22 @@ fn literal_pattern_hint_only_on_a_zero_hit_literal_search() {
         "the scope still travels beside the hint"
     );
     // As a regex with a bare `|` it finds both names and carries no hint.
-    let found = run_text_search_in(&ws, ts_args("zero_hit_scope|context_lines", true, scope));
+    let found = run_text_search_in(
+        &workspace,
+        ts_args("zero_hit_scope|context_lines", true, scope),
+    );
     let data = found.data.expect("payload");
     assert!(data.count > 0, "regex alternation must match");
     assert!(data.literal_pattern_hint.is_none());
     // A literal `|` that does match (Rust's `||`) is what the caller meant.
-    let legit = run_text_search_in(&ws, ts_args("||", false, scope));
+    let legit = run_text_search_in(&workspace, ts_args("||", false, scope));
     let data = legit.data.expect("payload");
     assert!(data.count > 0);
     assert!(data.literal_pattern_hint.is_none());
     // A plain term that misses gets the scope but no syntax hint. The
     // needle is assembled at run time so this test file never contains it.
     let needle = format!("no_such_{}", "symbol_qzx");
-    let plain = run_text_search_in(&ws, ts_args(&needle, false, scope));
+    let plain = run_text_search_in(&workspace, ts_args(&needle, false, scope));
     let data = plain.data.expect("payload");
     assert_eq!(data.count, 0);
     assert!(data.literal_pattern_hint.is_none());
@@ -430,8 +436,9 @@ fn zero_hit_scope_unnarrowed_has_gitignore_caveat_only() {
         files_scanned: 42,
         ..TextSearchOutcome::default()
     };
-    let opts = TextSearchOptions::default();
-    let out = format_text_search_hits(&outcome, &paths("/ws", "/ws"), &opts, false, None).to_json();
+    let options = TextSearchOptions::default();
+    let out =
+        format_text_search_hits(&outcome, &paths("/ws", "/ws"), &options, false, None).to_json();
     let env: ToolResponse<TextSearchData> = serde_json::from_str(&out).unwrap();
     let data = env.data.expect("ok envelope carries data");
     assert_eq!(data.count, 0);
@@ -594,12 +601,12 @@ fn zero_hit_scope_narrowed_flags_narrowing() {
         files_scanned: 3,
         ..TextSearchOutcome::default()
     };
-    let opts = TextSearchOptions {
+    let options = TextSearchOptions {
         include_globs: vec!["*.rs".to_string()],
         ..TextSearchOptions::default()
     };
     let out =
-        format_text_search_hits(&outcome, &paths("/ws", "/ws/sub"), &opts, true, None).to_json();
+        format_text_search_hits(&outcome, &paths("/ws", "/ws/sub"), &options, true, None).to_json();
     let env: ToolResponse<TextSearchData> = serde_json::from_str(&out).unwrap();
     let scope = env
         .data

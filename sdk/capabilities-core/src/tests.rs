@@ -82,10 +82,14 @@ fn materialize_fills_missing_keys_without_overwriting() {
         "nothing left to add -> not dirty"
     );
 
-    let conf = &cfg.capabilities["cfgcap-test"].configurations;
-    assert_eq!(conf["k"], serde_json::json!("user"), "user value preserved");
+    let configurations = &cfg.capabilities["cfgcap-test"].configurations;
     assert_eq!(
-        conf["k2"],
+        configurations["k"],
+        serde_json::json!("user"),
+        "user value preserved"
+    );
+    assert_eq!(
+        configurations["k2"],
         serde_json::json!("d2"),
         "missing default filled"
     );
@@ -108,7 +112,7 @@ fn mandatory_capability_survives_master_and_per_capability_disable() {
     assert!(
         discovered
             .iter()
-            .any(|cap| cap.name() == "mandatory-cap-test"),
+            .any(|capability| capability.name() == "mandatory-cap-test"),
         "mandatory capabilities must not be disabled by /capabilities or the master switch"
     );
 }
@@ -207,7 +211,9 @@ fn unknown_configured_slot_pick_leaves_slot_unfilled() {
 
     let discovered = discover_external(&cfg, &registry);
     assert!(
-        discovered.iter().all(|cap| cap.name() != "local-io"),
+        discovered
+            .iter()
+            .all(|capability| capability.name() != "local-io"),
         "a configured-but-unknown io slot pick must not fall back to local io"
     );
     assert!(discovered.is_empty(), "the io slot should be left unfilled");

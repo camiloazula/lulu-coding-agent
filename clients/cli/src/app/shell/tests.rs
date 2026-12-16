@@ -20,8 +20,14 @@ fn app() -> App {
 }
 
 /// The step block a `!cmd` run ends with.
-fn run(cmd: &str, status: ToolStatus, output: &str) -> TurnBlock {
-    local_tool_block(LOCAL_RUN, json!({ "value": cmd }), status, output, Some(5))
+fn run(command: &str, status: ToolStatus, output: &str) -> TurnBlock {
+    local_tool_block(
+        LOCAL_RUN,
+        json!({ "value": command }),
+        status,
+        output,
+        Some(5),
+    )
 }
 
 /// The commands of the `!cmd` rows printed so far.

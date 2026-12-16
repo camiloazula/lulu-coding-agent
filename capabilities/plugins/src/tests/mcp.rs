@@ -37,8 +37,9 @@ fn a_plugins_servers_start_in_the_sandbox_unless_declared_out() {
         ]})
         .to_string(),
     );
-    let sandboxed = |cap: &PluginsCapability, cfg: &config::Config| -> Vec<(String, bool)> {
-        cap.mcp_servers(cfg)
+    let sandboxed = |capability: &PluginsCapability, cfg: &config::Config| -> Vec<(String, bool)> {
+        capability
+            .mcp_servers(cfg)
             .into_iter()
             .map(|server| {
                 let PluginMcpTransport::Stdio { sandbox, .. } = server.transport else {
@@ -48,15 +49,15 @@ fn a_plugins_servers_start_in_the_sandbox_unless_declared_out() {
             })
             .collect()
     };
-    let cap = PluginsCapability::with_storage(fixture.dirs());
-    cap.bind_resources(
+    let capability = PluginsCapability::with_storage(fixture.dirs());
+    capability.bind_resources(
         &CapabilityResources::new(None)
             .with_workspace_dirs(vec![fixture.workspace.path().to_path_buf()]),
     );
     let on = capabilities_core::sandbox::PLATFORM_HAS_SANDBOX;
     let cfg = config::Config::default();
     assert_eq!(
-        sandboxed(&cap, &cfg),
+        sandboxed(&capability, &cfg),
         [("chrome".to_owned(), false), ("notes".to_owned(), on)]
     );
     let none = [("chrome".to_owned(), false), ("notes".to_owned(), false)];
@@ -71,7 +72,11 @@ fn a_plugins_servers_start_in_the_sandbox_unless_declared_out() {
         capabilities_core::sandbox::SANDBOX,
         json!(false),
     );
-    assert_eq!(sandboxed(&cap, &off), none, "the sandbox switched off");
+    assert_eq!(
+        sandboxed(&capability, &off),
+        none,
+        "the sandbox switched off"
+    );
 
     let found = fixture.discover();
     let plugin = loaded(&found, Scope::Global, "browsers");

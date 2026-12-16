@@ -112,7 +112,7 @@ async fn a_row_not_written_stays_untrusted() {
     let lines = |at: &str| {
         [
             head("one", at),
-            messages(at, 0, &[msg("user", "the same tail")]),
+            messages(at, 0, &[message("user", "the same tail")]),
         ]
     };
     write_log(dir, "one", &lines("2026-12-01T00:00:00Z"));
@@ -454,7 +454,7 @@ async fn the_prune_follows_the_last_save_and_keeps_pinned_and_held() {
         for n in 0..total {
             let id = format!("s{n:03}");
             let at = (base + chrono::Duration::seconds(n)).to_rfc3339();
-            let mut lines = vec![head(&id, &at), messages(&at, 0, &[msg("user", &id)])];
+            let mut lines = vec![head(&id, &at), messages(&at, 0, &[message("user", &id)])];
             if n == 0 {
                 lines.push(mark("pinned", "1"));
             }

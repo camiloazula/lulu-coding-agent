@@ -57,11 +57,11 @@ impl Model for ScriptedModel {
         ))
     }
 
-    fn stream(&self, req: CompletionRequest) -> BoxStream {
+    fn stream(&self, request: CompletionRequest) -> BoxStream {
         self.offered
             .lock()
             .recover_poisoned()
-            .push(req.tools.iter().map(|tool| tool.name.clone()).collect());
+            .push(request.tools.iter().map(|tool| tool.name.clone()).collect());
         let frames = self
             .turns
             .lock()
@@ -194,15 +194,15 @@ fn the_configs_step_limit_reaches_the_runner() {
 #[test]
 fn storage_reaches_every_capability_and_the_bundle() {
     let root = tempfile::tempdir().expect("a storage root");
-    let cap = ToolCap::new("tools", "look");
+    let capability = ToolCap::new("tools", "look");
     let bundle = Agent::builder()
-        .capability_arc(cap.clone())
+        .capability_arc(capability.clone())
         .storage_dir(root.path())
         .build()
         .expect("the agent builds");
     let storage = StorageDirs::at(root.path());
     assert_eq!(bundle.storage(), Some(&storage));
-    assert_eq!(cap.bound_storage(), [Some(storage)]);
+    assert_eq!(capability.bound_storage(), [Some(storage)]);
 
     let unplaced = ToolCap::new("tools", "look");
     Agent::builder()

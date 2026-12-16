@@ -5,7 +5,7 @@ use super::{can_dispatch_queued_turn, session_user_prompts};
 use crate::app::{App, PendingAgentReplyKind};
 use agent::model::{Message, Part, Role};
 
-fn msg(role: Role, parts: Vec<Part>) -> Message {
+fn message(role: Role, parts: Vec<Part>) -> Message {
     Message::new(role, parts)
 }
 
@@ -16,21 +16,21 @@ fn text(s: &str) -> Part {
 #[test]
 fn extracts_user_prompts_in_order_skipping_non_user_and_tool_results() {
     let messages = vec![
-        msg(
+        message(
             Role::System,
             vec![text("you are LULU - Local Coding Agent")],
         ),
-        msg(Role::User, vec![text("first prompt")]),
-        msg(Role::Assistant, vec![text("a reply")]),
+        message(Role::User, vec![text("first prompt")]),
+        message(Role::Assistant, vec![text("a reply")]),
         // Tool-result turn: User role but a ToolResult part, no Text → skip.
-        msg(
+        message(
             Role::User,
             vec![Part::ToolResult {
                 call_id: "c1".into(),
                 content: "tool output".into(),
             }],
         ),
-        msg(Role::User, vec![text("  second prompt  ")]),
+        message(Role::User, vec![text("  second prompt  ")]),
     ];
     assert_eq!(
         session_user_prompts(&messages),
@@ -41,7 +41,7 @@ fn extracts_user_prompts_in_order_skipping_non_user_and_tool_results() {
 #[test]
 fn keeps_only_text_from_a_mixed_user_message() {
     // A prompt with an attached image: keep the typed text, drop the image.
-    let messages = vec![msg(
+    let messages = vec![message(
         Role::User,
         vec![
             text("look at this"),
@@ -79,10 +79,10 @@ fn recalls_the_typed_words_not_a_saved_shell_run() {
         data: "base64".into(),
     };
     let messages = vec![
-        msg(Role::User, vec![text("fix it"), run("make")]),
-        msg(Role::Assistant, vec![text("Fixed.")]),
+        message(Role::User, vec![text("fix it"), run("make")]),
+        message(Role::Assistant, vec![text("Fixed.")]),
         Message::user_with_images("", vec![image, run("make test")]),
-        msg(Role::Assistant, vec![text("A picture.")]),
+        message(Role::Assistant, vec![text("A picture.")]),
     ];
     assert_eq!(session_user_prompts(&messages), vec!["fix it"]);
 }

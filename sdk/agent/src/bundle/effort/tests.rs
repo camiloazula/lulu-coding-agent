@@ -503,7 +503,7 @@ fn thinking_on_is_capped_where_the_engine_takes_a_cap() {
     let provider = ProviderName::openai();
     let (effort, thinking) = (setting(&cfg, &provider), thinking(&cfg, &provider));
     let state = SessionState::new();
-    let cap = Cap {
+    let capability = Cap {
         tokens: 512,
         with_level: false,
     };
@@ -512,7 +512,7 @@ fn thinking_on_is_capped_where_the_engine_takes_a_cap() {
             effort,
             Some(&thinking),
             off_switch,
-            Some(cap),
+            Some(capability),
             &state,
             if retry {
                 Ceiling::Off
@@ -545,7 +545,7 @@ fn the_level_goes_beside_the_cap_where_the_engine_honours_both() {
     let provider = ProviderName::openai();
     let (effort, thinking) = (setting(&cfg, &provider), thinking(&cfg, &provider));
     let state = SessionState::new();
-    let cap = Cap {
+    let capability = Cap {
         tokens: 2_048,
         with_level: true,
     };
@@ -554,7 +554,7 @@ fn the_level_goes_beside_the_cap_where_the_engine_honours_both() {
             Some(&effort),
             Some(&thinking),
             true,
-            Some(cap),
+            Some(capability),
             &state,
             Ceiling::Unlowered,
         )
@@ -586,8 +586,15 @@ fn a_ceiling_holds_the_request_at_or_under_it() {
     let provider = ProviderName::openai();
     let (effort, thinking) = (setting(&cfg, &provider), thinking(&cfg, &provider));
     let state = SessionState::new();
-    let under = |ceiling, cap| {
-        request_reasoning(Some(&effort), Some(&thinking), true, cap, &state, ceiling)
+    let under = |ceiling, capability| {
+        request_reasoning(
+            Some(&effort),
+            Some(&thinking),
+            true,
+            capability,
+            &state,
+            ceiling,
+        )
     };
     effort.set(&state, "xhigh");
     assert_eq!(
@@ -615,18 +622,18 @@ fn a_ceiling_holds_the_request_at_or_under_it() {
     assert_eq!(under(Ceiling::Level("medium"), None), Some(Reasoning::Off));
     thinking.set(&state, "on");
     // Beside a cap the level is lowered and the cap stays.
-    let cap = Cap {
+    let capability = Cap {
         tokens: 1_000,
         with_level: true,
     };
     assert_eq!(
-        under(Ceiling::Level("high"), Some(cap)),
+        under(Ceiling::Level("high"), Some(capability)),
         Some(Reasoning::Capped {
             tokens: 1_000,
             effort: Some("high".into()),
         })
     );
-    assert_eq!(under(Ceiling::Off, Some(cap)), Some(Reasoning::Off));
+    assert_eq!(under(Ceiling::Off, Some(capability)), Some(Reasoning::Off));
 }
 
 #[test]

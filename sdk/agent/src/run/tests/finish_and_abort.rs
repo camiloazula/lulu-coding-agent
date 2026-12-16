@@ -5,7 +5,7 @@ use capabilities_core::{Hooks, TurnAbort, TurnHooks};
 #[tokio::test]
 async fn before_finish_retry_reinvokes_then_accepts() {
     let log = Arc::new(HookMutex::new(Vec::new()));
-    let cap = Arc::new(RecordingCap {
+    let capability = Arc::new(RecordingCap {
         retries: Arc::new(HookU32::new(1)),
         ..RecordingCap::new(log.clone())
     });
@@ -15,7 +15,7 @@ async fn before_finish_retry_reinvokes_then_accepts() {
         Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
-            .capabilities(vec![cap])
+            .capabilities(vec![capability])
             .build()
             .expect("test agent has a model"),
     );
@@ -55,7 +55,7 @@ async fn before_finish_retry_is_bounded() {
     // A validator that always retries is capped at FINISH_RETRY_LIMIT, after
     // which the loop accepts the output regardless (anti-runaway).
     let log = Arc::new(HookMutex::new(Vec::new()));
-    let cap = Arc::new(RecordingCap {
+    let capability = Arc::new(RecordingCap {
         retries: Arc::new(HookU32::new(u32::MAX)),
         ..RecordingCap::new(log.clone())
     });
@@ -70,7 +70,7 @@ async fn before_finish_retry_is_bounded() {
         Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
-            .capabilities(vec![cap])
+            .capabilities(vec![capability])
             .build()
             .expect("test agent has a model"),
     );
@@ -93,7 +93,7 @@ async fn before_finish_retry_is_bounded() {
 #[tokio::test]
 async fn a_rewrite_after_a_veto_drops_the_cut_off_prefix() {
     let log = Arc::new(HookMutex::new(Vec::new()));
-    let cap = Arc::new(RecordingCap {
+    let capability = Arc::new(RecordingCap {
         retries: Arc::new(HookU32::new(1)),
         ..RecordingCap::new(log)
     });
@@ -115,7 +115,7 @@ async fn a_rewrite_after_a_veto_drops_the_cut_off_prefix() {
         Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
-            .capabilities(vec![cap])
+            .capabilities(vec![capability])
             .build()
             .expect("test agent has a model"),
     );
@@ -153,7 +153,7 @@ async fn each_before_finish_rejection_streams_one_notice_after_its_draft() {
     // A frontend learns a streamed answer was a draft from FinishRejected:
     // one per veto, each after that draft's text and before the next pass.
     let log = Arc::new(HookMutex::new(Vec::new()));
-    let cap = Arc::new(RecordingCap {
+    let capability = Arc::new(RecordingCap {
         retries: Arc::new(HookU32::new(u32::MAX)),
         ..RecordingCap::new(log)
     });
@@ -166,7 +166,7 @@ async fn each_before_finish_rejection_streams_one_notice_after_its_draft() {
                 text_turn("a4"),
             ])))
             .system_prompt("sys")
-            .capabilities(vec![cap])
+            .capabilities(vec![capability])
             .build()
             .expect("test agent has a model"),
     );
@@ -211,7 +211,7 @@ async fn before_finish_rejection_is_journalled() {
     let workspace = AgentWorkspaceGuard::new("finish-rejected").await;
     let session_id = "20260926-finish-rejected";
     let log = Arc::new(HookMutex::new(Vec::new()));
-    let cap = Arc::new(RecordingCap {
+    let capability = Arc::new(RecordingCap {
         retries: Arc::new(HookU32::new(1)),
         ..RecordingCap::new(log)
     });
@@ -222,7 +222,7 @@ async fn before_finish_rejection_is_journalled() {
                 text_turn("second"),
             ])))
             .system_prompt("sys")
-            .capabilities(vec![cap])
+            .capabilities(vec![capability])
             .build()
             .expect("test agent has a model"),
     );
@@ -263,7 +263,7 @@ async fn before_finish_retry_never_resends_empty_assistant_message() {
         }]
     }
     let log = Arc::new(HookMutex::new(Vec::new()));
-    let cap = Arc::new(RecordingCap {
+    let capability = Arc::new(RecordingCap {
         retries: Arc::new(HookU32::new(u32::MAX)), // always Retry until the loop cap
         ..RecordingCap::new(log)
     });
@@ -276,7 +276,7 @@ async fn before_finish_retry_never_resends_empty_assistant_message() {
         Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
-            .capabilities(vec![cap])
+            .capabilities(vec![capability])
             .build()
             .expect("test agent has a model"),
     );
@@ -288,8 +288,8 @@ async fn before_finish_retry_never_resends_empty_assistant_message() {
     // No request may carry an empty-parts assistant message immediately
     // followed by a user message.
     let reqs = requests.lock().expect("requests lock");
-    for req in reqs.iter() {
-        for w in req.messages.windows(2) {
+    for request in reqs.iter() {
+        for w in request.messages.windows(2) {
             let bad =
                 w[0].role == Role::Assistant && w[0].parts.is_empty() && w[1].role == Role::User;
             assert!(
@@ -333,12 +333,12 @@ async fn after_turn_runs_on_abort() {
     }
 
     let log = Arc::new(HookMutex::new(Vec::new()));
-    let cap = Arc::new(RecordingCap::new(log.clone()));
+    let capability = Arc::new(RecordingCap::new(log.clone()));
     let agent = Arc::new(
         Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(HangingModel))
             .system_prompt("sys")
-            .capabilities(vec![cap])
+            .capabilities(vec![capability])
             .build()
             .expect("test agent has a model"),
     );
@@ -499,12 +499,12 @@ async fn dropping_run_future_cancels_model_work_and_runs_cleanup() {
     }
 
     let log = Arc::new(HookMutex::new(Vec::new()));
-    let cap = Arc::new(RecordingCap::new(log.clone()));
+    let capability = Arc::new(RecordingCap::new(log.clone()));
     let agent = Arc::new(
         Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(HangingModel))
             .system_prompt("sys")
-            .capabilities(vec![cap])
+            .capabilities(vec![capability])
             .build()
             .expect("test agent has a model"),
     );
@@ -560,7 +560,7 @@ async fn dropping_run_future_cancels_model_work_and_runs_cleanup() {
 #[tokio::test]
 async fn a_veto_after_a_continuation_rejects_the_whole_text() {
     let log = Arc::new(HookMutex::new(Vec::new()));
-    let cap = Arc::new(RecordingCap {
+    let capability = Arc::new(RecordingCap {
         retries: Arc::new(HookU32::new(1)),
         ..RecordingCap::new(log)
     });
@@ -579,7 +579,7 @@ async fn a_veto_after_a_continuation_rejects_the_whole_text() {
                 text_turn("rewritten answer"),
             ])))
             .system_prompt("sys")
-            .capabilities(vec![cap])
+            .capabilities(vec![capability])
             .build()
             .expect("test agent has a model"),
     );

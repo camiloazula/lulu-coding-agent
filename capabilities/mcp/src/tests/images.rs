@@ -326,8 +326,8 @@ impl Model for Seeing {
     fn name(&self) -> &'static str {
         "scripted-vision"
     }
-    async fn complete(&self, req: CompletionRequest) -> Result<CompletionResponse, ModelError> {
-        self.seen.lock().unwrap().push(req);
+    async fn complete(&self, request: CompletionRequest) -> Result<CompletionResponse, ModelError> {
+        self.seen.lock().unwrap().push(request);
         Ok(CompletionResponse {
             message: Message::assistant_text("a single transparent pixel"),
             usage: Usage::default(),

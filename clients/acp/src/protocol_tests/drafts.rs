@@ -15,10 +15,10 @@ async fn text_held_back_before_a_run_error_still_reaches_the_editor() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
             let response = cx
                 .send_request(PromptRequest::new(
-                    sid,
+                    session_id,
                     vec![ContentBlock::Text(TextContent::new(
                         "fail the run".to_string(),
                     ))],
@@ -84,10 +84,10 @@ async fn an_incomplete_turn_shows_the_notice_not_its_narration() {
             "allow",
             Some("openai:alpha"),
             async |cx, harness| {
-                let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+                let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
                 let response = cx
                     .send_request(PromptRequest::new(
-                        sid,
+                        session_id,
                         vec![ContentBlock::Text(TextContent::new(text.to_string()))],
                     ))
                     .block_task()
@@ -202,8 +202,8 @@ async fn a_live_turns_chunks_name_their_messages() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-            prompt(&cx, &sid, "think, read, think and answer").await
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &session_id, "think, read, think and answer").await
         },
     )
     .await;
@@ -250,9 +250,9 @@ async fn a_mentioned_file_reaches_the_agent_as_an_at_reference() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
             cx.send_request(PromptRequest::new(
-                sid,
+                session_id,
                 vec![
                     ContentBlock::Resource(EmbeddedResource::new(
                         EmbeddedResourceResource::TextResourceContents(TextResourceContents::new(

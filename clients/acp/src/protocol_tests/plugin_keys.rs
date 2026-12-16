@@ -13,10 +13,10 @@ async fn plugins_lists_the_sheets_rows_and_a_filter_narrows_them() {
         async |cx, harness| {
             write_project_plugin(&harness.dir.0, "acp-alpha");
             write_project_plugin(&harness.dir.0, "acp-beta");
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-            prompt(&cx, &sid, "/plugins").await?;
-            prompt(&cx, &sid, "/plugins beta").await?;
-            prompt(&cx, &sid, "/plugins nothing-like-it").await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &session_id, "/plugins").await?;
+            prompt(&cx, &session_id, "/plugins beta").await?;
+            prompt(&cx, &session_id, "/plugins nothing-like-it").await?;
             Ok(())
         },
     )
@@ -94,11 +94,11 @@ async fn a_servers_key_is_a_config_option_that_takes_no_key_and_forgets() {
                 .send_request(NewSessionRequest::new(harness.dir.0.clone()))
                 .block_task()
                 .await?;
-            let sid = session.session_id;
+            let session_id = session.session_id;
             let opened = session.config_options.unwrap_or_default();
             let refusal = cx
                 .send_request(SetSessionConfigOptionRequest::new(
-                    sid.clone(),
+                    session_id.clone(),
                     OPTION,
                     VALUE,
                 ))
@@ -113,7 +113,7 @@ async fn a_servers_key_is_a_config_option_that_takes_no_key_and_forgets() {
                 .unwrap();
             let checked = cx
                 .send_request(SetSessionConfigOptionRequest::new(
-                    sid.clone(),
+                    session_id.clone(),
                     OPTION,
                     "check",
                 ))
@@ -121,7 +121,9 @@ async fn a_servers_key_is_a_config_option_that_takes_no_key_and_forgets() {
                 .await?
                 .config_options;
             let forgot = cx
-                .send_request(SetSessionConfigOptionRequest::new(sid, OPTION, "forget"))
+                .send_request(SetSessionConfigOptionRequest::new(
+                    session_id, OPTION, "forget",
+                ))
                 .block_task()
                 .await?
                 .config_options;
@@ -249,11 +251,11 @@ async fn a_servers_key_under_env_is_one_read_only_choice_that_names_its_variable
                 .send_request(NewSessionRequest::new(harness.dir.0.clone()))
                 .block_task()
                 .await?;
-            let sid = session.session_id;
+            let session_id = session.session_id;
             let opened = session.config_options.unwrap_or_default();
             let ask = async |value: &'static str| {
                 cx.send_request(SetSessionConfigOptionRequest::new(
-                    sid.clone(),
+                    session_id.clone(),
                     OPTION,
                     value,
                 ))
@@ -347,11 +349,11 @@ async fn a_plugins_key_under_env_waits_for_use_and_stop_takes_it_back() {
                 .send_request(NewSessionRequest::new(harness.dir.0.clone()))
                 .block_task()
                 .await?;
-            let sid = session.session_id;
+            let session_id = session.session_id;
             let opened = session.config_options.unwrap_or_default();
             let ask = async |value: &'static str| {
                 cx.send_request(SetSessionConfigOptionRequest::new(
-                    sid.clone(),
+                    session_id.clone(),
                     OPTION,
                     value,
                 ))
@@ -434,8 +436,8 @@ async fn plugins_says_a_plugins_missing_key_under_it() {
                 "label":"Search API key","url":"https://example.com/keys"}]}"#,
             )
             .unwrap();
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-            prompt(&cx, &sid, "/plugins acp-keyed").await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &session_id, "/plugins acp-keyed").await?;
             Ok(())
         },
     )

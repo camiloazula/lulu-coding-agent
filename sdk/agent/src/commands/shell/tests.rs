@@ -3,8 +3,14 @@ use serde_json::json;
 use super::*;
 
 /// The step block a `!cmd` run ends with.
-fn block(cmd: &str, status: ToolStatus, output: &str) -> Block {
-    local_tool_block(LOCAL_RUN, json!({ "value": cmd }), status, output, Some(5))
+fn block(command: &str, status: ToolStatus, output: &str) -> Block {
+    local_tool_block(
+        LOCAL_RUN,
+        json!({ "value": command }),
+        status,
+        output,
+        Some(5),
+    )
 }
 
 /// The texts of the parts a sent message carries.

@@ -591,8 +591,9 @@ async fn bash_cd_outside_the_workspace_is_not_remembered() {
 }
 
 /// The variables a command's environment removes (`env_remove`), by name.
-fn removed_variables(cmd: &tokio::process::Command) -> Vec<String> {
-    cmd.as_std()
+fn removed_variables(command: &tokio::process::Command) -> Vec<String> {
+    command
+        .as_std()
         .get_envs()
         .filter(|(_, value)| value.is_none())
         .map(|(name, _)| name.to_string_lossy().into_owned())
@@ -607,9 +608,9 @@ fn removed_variables(cmd: &tokio::process::Command) -> Vec<String> {
 fn bash_also_scrubs_the_variables_providers_name() {
     let (root, _g) = temp_workspace();
     let inner = inner_at(root);
-    let mut cmd = tokio::process::Command::new("true");
-    inner.scrub_secrets(&mut cmd);
-    assert!(!removed_variables(&cmd).contains(&"GROQ_KEY".to_string()));
+    let mut command = tokio::process::Command::new("true");
+    inner.scrub_secrets(&mut command);
+    assert!(!removed_variables(&command).contains(&"GROQ_KEY".to_string()));
 
     let mut cfg = config::Config::default();
     cfg.providers.insert(
@@ -621,9 +622,9 @@ fn bash_also_scrubs_the_variables_providers_name() {
         },
     );
     inner.set_secret_env(cfg.secret_env_vars());
-    let mut cmd = tokio::process::Command::new("true");
-    inner.scrub_secrets(&mut cmd);
-    let removed = removed_variables(&cmd);
+    let mut command = tokio::process::Command::new("true");
+    inner.scrub_secrets(&mut command);
+    let removed = removed_variables(&command);
     assert!(removed.contains(&"GROQ_KEY".to_string()), "{removed:?}");
     for variable in config::SECRET_ENV_VARS {
         assert!(removed.contains(&(*variable).to_string()), "{variable}");
@@ -649,14 +650,14 @@ fn configure_takes_the_names_from_the_config() {
         },
     );
     io.configure(&cfg);
-    let mut cmd = tokio::process::Command::new("true");
-    io.inner.scrub_secrets(&mut cmd);
-    assert!(removed_variables(&cmd).contains(&"GROQ_KEY".to_string()));
+    let mut command = tokio::process::Command::new("true");
+    io.inner.scrub_secrets(&mut command);
+    assert!(removed_variables(&command).contains(&"GROQ_KEY".to_string()));
     // A later config that no longer names it stops scrubbing it.
     io.configure(&config::Config::default());
-    let mut cmd = tokio::process::Command::new("true");
-    io.inner.scrub_secrets(&mut cmd);
-    assert!(!removed_variables(&cmd).contains(&"GROQ_KEY".to_string()));
+    let mut command = tokio::process::Command::new("true");
+    io.inner.scrub_secrets(&mut command);
+    assert!(!removed_variables(&command).contains(&"GROQ_KEY".to_string()));
 }
 
 // A repository's `api_key_env: PATH` (or a user typing one) must never strip a
@@ -683,9 +684,9 @@ fn a_project_naming_path_leaves_it_in_the_childs_environment() {
         },
     );
     inner.set_secret_env(cfg.secret_env_vars());
-    let mut cmd = tokio::process::Command::new("true");
-    inner.scrub_secrets(&mut cmd);
-    let removed = removed_variables(&cmd);
+    let mut command = tokio::process::Command::new("true");
+    inner.scrub_secrets(&mut command);
+    let removed = removed_variables(&command);
     for kept in ["PATH", "HOME"] {
         assert!(!removed.contains(&kept.to_string()), "{kept}: {removed:?}");
     }

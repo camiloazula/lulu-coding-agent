@@ -41,9 +41,9 @@ impl Session {
         Self::capped(model, id, mode, 60)
     }
 
-    /// [`Self::in_mode`] with the turn's iteration limit set to `cap`.
-    fn capped(model: ScriptedModel, id: &str, mode: Option<&str>, cap: u32) -> Self {
-        Self::built(model, id, mode, cap, None)
+    /// [`Self::in_mode`] with the turn's iteration limit set to `capability`.
+    fn capped(model: ScriptedModel, id: &str, mode: Option<&str>, capability: u32) -> Self {
+        Self::built(model, id, mode, capability, None)
     }
 
     /// [`Self::in_mode`] with the shell's foreground budget, and so a
@@ -56,7 +56,7 @@ impl Session {
         model: ScriptedModel,
         id: &str,
         mode: Option<&str>,
-        cap: u32,
+        capability: u32,
         foreground_secs: Option<u64>,
     ) -> Self {
         let dir = tempfile::tempdir().expect("temp workspace");
@@ -74,7 +74,7 @@ impl Session {
         let mut builder = Runner::<CapabilityContext, String>::builder()
             .model_arc(Arc::new(model))
             .system_prompt("sys")
-            .max_iterations(cap);
+            .max_iterations(capability);
         for tool in io.tools() {
             builder = builder.tool(tool);
         }

@@ -6,7 +6,7 @@ use super::*;
 fn pane_lines(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) -> Vec<String> {
     cx.update_window(handle.into(), |_, window, _| {
         (0..200usize)
-            .map_while(|ix| window.try_find(("pane-row", ix)))
+            .map_while(|index| window.try_find(("pane-row", index)))
             .map(|row| row.label().unwrap_or_default().to_string())
             .collect()
     })

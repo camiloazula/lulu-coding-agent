@@ -197,8 +197,8 @@ async fn too_small_window_fails_fast_without_calling_model() {
 
     let (mut rx, handle) = agent.run_stream((), "go", vec![]);
     let mut saw_window_error = false;
-    while let Some(ev) = rx.recv().await {
-        if let RunEvent::Error(e) = ev {
+    while let Some(event) = rx.recv().await {
+        if let RunEvent::Error(e) = event {
             if matches!(e, RunError::Budget(_)) && e.to_string().contains("context full") {
                 saw_window_error = true;
             }

@@ -94,8 +94,8 @@ impl Model for ScriptedModel {
         ))
     }
 
-    fn stream(&self, req: CompletionRequest) -> model::BoxStream {
-        self.requests.lock().unwrap().push(req);
+    fn stream(&self, request: CompletionRequest) -> model::BoxStream {
+        self.requests.lock().unwrap().push(request);
         let frames = self.turns.lock().unwrap().pop_front().unwrap_or_else(|| {
             vec![StreamEvent::Done {
                 usage: Usage::default(),

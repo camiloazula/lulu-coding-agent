@@ -578,9 +578,9 @@ pub(crate) fn then_queue_a_revert_during_a_turn(live: &mut LiveWindow<'_>) {
 fn pane_rows_with(cx: &mut HeadlessAppContext, handle: AnyWindowHandle, text: &str) -> usize {
     cx.update_window(handle, |_, window, _| {
         (0..40_usize)
-            .filter(|ix| {
+            .filter(|index| {
                 window
-                    .try_find(("pane-row", *ix))
+                    .try_find(("pane-row", *index))
                     .and_then(|found| found.label().map(|label| label == text))
                     .unwrap_or(false)
             })

@@ -147,13 +147,13 @@ impl PhaseCap {
         egress: ToolGate,
     ) -> (Arc<dyn Capability>, Arc<AtomicUsize>) {
         let calls = Arc::new(AtomicUsize::new(0));
-        let cap = Arc::new(Self {
+        let capability = Arc::new(Self {
             pure,
             interactive,
             egress,
             calls: calls.clone(),
         });
-        (cap, calls)
+        (capability, calls)
     }
     fn answer(&self, gate: &ToolGate) -> ToolGate {
         self.calls.fetch_add(1, HookOrdering::SeqCst);

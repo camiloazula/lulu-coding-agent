@@ -69,12 +69,12 @@ impl model::Model for ScriptedTurns {
         ))
     }
 
-    fn stream(&self, req: model::CompletionRequest) -> model::BoxStream {
+    fn stream(&self, request: model::CompletionRequest) -> model::BoxStream {
         self.efforts
             .lock()
             .recover_poisoned()
-            .push(req.reasoning.clone());
-        self.requests.lock().recover_poisoned().push(req);
+            .push(request.reasoning.clone());
+        self.requests.lock().recover_poisoned().push(request);
         let frames = self
             .turns
             .lock()

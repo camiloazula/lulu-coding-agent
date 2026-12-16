@@ -157,8 +157,8 @@ fn a_plugin_with_only_another_clients_folder_loads_with_nothing_and_says_so() {
     let fixture = Fx::new();
     let dir = fixture.plugin(Scope::Global, "foreign");
     write(&dir, "com.example.other/run.sh", "x");
-    let cap = fixture.capability();
-    cap.configure(&config::Config::default());
+    let capability = fixture.capability();
+    capability.configure(&config::Config::default());
     let found = fixture.discover();
     let plugin = loaded(&found, Scope::Global, "foreign");
     assert_eq!(plugin.hook_count(), 0);
@@ -166,7 +166,7 @@ fn a_plugin_with_only_another_clients_folder_loads_with_nothing_and_says_so() {
     assert_eq!(plugin.other_namespaces, ["com.example.other"]);
     assert_eq!(plugin.findings.len(), 1);
     assert_eq!(plugin.findings[0].rung, Rung::Reported);
-    let rows = cap.status_rows(&CapabilityContext::detached());
+    let rows = capability.status_rows(&CapabilityContext::detached());
     assert_eq!(rows.len(), 1);
     assert!(
         rows[0].value.contains("0 hooks") && rows[0].value.contains("1 other client"),

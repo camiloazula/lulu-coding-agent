@@ -51,11 +51,11 @@ async fn openai_body_of(messages: Vec<Message>, reasoning: Option<Reasoning>) ->
     let model = OpenAIProvider::with_base_url(base_url, "k")
         .model("m")
         .with_declared_effort_levels(declared());
-    let req = CompletionRequest {
+    let request = CompletionRequest {
         messages,
         ..request(reasoning)
     };
-    let _ = model.stream(req).next().await;
+    let _ = model.stream(request).next().await;
     serde_json::from_str(&body.await.expect("the request body")).expect("a JSON body")
 }
 

@@ -61,8 +61,10 @@ impl PackageRegistry for Registry {
 }
 
 async fn install_gate(registry: &Arc<Registry>, command: &str) -> ToolGate {
-    let cap = GroundingCapability::with_registry(registry.clone());
+    let capability = GroundingCapability::with_registry(registry.clone());
     let ctx = CapabilityContext::detached();
     let mut args = json!({ "command": command });
-    cap.before_tool_egress(&ctx, "bash", false, &mut args).await
+    capability
+        .before_tool_egress(&ctx, "bash", false, &mut args)
+        .await
 }

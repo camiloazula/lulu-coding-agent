@@ -374,9 +374,9 @@ impl FinishHooks for DefaultHooks {}
 impl SlashCommands for DefaultHooks {}
 impl Lifecycle for DefaultHooks {}
 
-/// What a set of `cap` alone answers from each of its dispatches, as text.
-async fn answers(cap: Arc<dyn Capability>) -> Vec<String> {
-    let set = CapabilitySet::from(vec![cap.clone()]);
+/// What a set of `capability` alone answers from each of its dispatches, as text.
+async fn answers(capability: Arc<dyn Capability>) -> Vec<String> {
+    let set = CapabilitySet::from(vec![capability.clone()]);
     let ctx = CapabilityContext::detached();
     let mut answers = vec![
         format!("{:?}", set.before_turn(&ctx).await),
@@ -404,7 +404,7 @@ async fn answers(cap: Arc<dyn Capability>) -> Vec<String> {
     let agent = Runner::<CapabilityContext, String>::builder()
         .model_arc(Arc::new(ScriptedModel::new(vec![text_turn("done")])))
         .system_prompt("sys")
-        .capabilities(vec![cap])
+        .capabilities(vec![capability])
         .build()
         .expect("test agent has a model");
     let preview = agent.preview_request(&ctx, &[Message::user("hello")]).await;

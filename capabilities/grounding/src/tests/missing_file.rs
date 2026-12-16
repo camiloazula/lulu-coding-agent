@@ -38,28 +38,46 @@ async fn turn(files: &[&str]) -> (tempfile::TempDir, CapabilityContext, Groundin
     }
     let mut ctx = CapabilityContext::detached();
     ctx.session.workspace_dirs = Arc::from([dir.path().to_path_buf()]);
-    let cap = GroundingCapability::new();
-    cap.before_turn(&ctx).await.unwrap();
-    (dir, ctx, cap)
+    let capability = GroundingCapability::new();
+    capability.before_turn(&ctx).await.unwrap();
+    (dir, ctx, capability)
 }
 
 async fn call(
-    cap: &GroundingCapability,
+    capability: &GroundingCapability,
     ctx: &CapabilityContext,
     tool: &str,
     args: Value,
     result: String,
 ) {
-    cap.after_tool(ctx, tool, &args, &mut result.clone()).await;
+    capability
+        .after_tool(ctx, tool, &args, &mut result.clone())
+        .await;
 }
 
 /// A `read` of `path` that failed with `error`.
-async fn missed(cap: &GroundingCapability, ctx: &CapabilityContext, path: &str, error: &str) {
-    call(cap, ctx, "read", json!({ "path": path }), not_found(error)).await;
+async fn missed(
+    capability: &GroundingCapability,
+    ctx: &CapabilityContext,
+    path: &str,
+    error: &str,
+) {
+    call(
+        capability,
+        ctx,
+        "read",
+        json!({ "path": path }),
+        not_found(error),
+    )
+    .await;
 }
 
-async fn answer(cap: &GroundingCapability, ctx: &CapabilityContext, text: &str) -> OutputVerdict {
-    cap.before_finish(ctx, text).await
+async fn answer(
+    capability: &GroundingCapability,
+    ctx: &CapabilityContext,
+    text: &str,
+) -> OutputVerdict {
+    capability.before_finish(ctx, text).await
 }
 
 fn retry(verdict: OutputVerdict) -> String {
@@ -71,9 +89,9 @@ fn retry(verdict: OutputVerdict) -> String {
 
 #[tokio::test]
 async fn an_unresolved_miss_bounces_the_answer_naming_the_path_and_the_first_suggestion() {
-    let (_dir, ctx, cap) = turn(&[]).await;
-    missed(&cap, &ctx, "src/views.rs", SIMILAR).await;
-    let feedback = retry(answer(&cap, &ctx, "The views module renders the pages.").await);
+    let (_dir, ctx, capability) = turn(&[]).await;
+    missed(&capability, &ctx, "src/views.rs", SIMILAR).await;
+    let feedback = retry(answer(&capability, &ctx, "The views module renders the pages.").await);
     assert!(feedback.contains("`src/views.rs`"), "{feedback}");
     assert!(feedback.contains("`src/view.rs`"), "{feedback}");
     assert!(feedback.contains("not there"), "{feedback}");
@@ -82,27 +100,27 @@ async fn an_unresolved_miss_bounces_the_answer_naming_the_path_and_the_first_sug
 
 #[tokio::test]
 async fn the_unresolved_miss_names_the_folder_when_the_error_suggests_no_file() {
-    let (_dir, ctx, cap) = turn(&[]).await;
-    missed(&cap, &ctx, "src/views.rs", LISTING).await;
-    let feedback = retry(answer(&cap, &ctx, "It renders the pages.").await);
+    let (_dir, ctx, capability) = turn(&[]).await;
+    missed(&capability, &ctx, "src/views.rs", LISTING).await;
+    let feedback = retry(answer(&capability, &ctx, "It renders the pages.").await);
     assert!(feedback.contains("`src/views.rs`"), "{feedback}");
     assert!(feedback.contains("`src`"), "{feedback}");
 
     // A plain `not found` names the asked path's own folder.
-    let (_dir, ctx, cap) = turn(&[]).await;
-    missed(&cap, &ctx, "src/ui/views.rs", "not found").await;
-    let feedback = retry(answer(&cap, &ctx, "It renders the pages.").await);
+    let (_dir, ctx, capability) = turn(&[]).await;
+    missed(&capability, &ctx, "src/ui/views.rs", "not found").await;
+    let feedback = retry(answer(&capability, &ctx, "It renders the pages.").await);
     assert!(feedback.contains("`src/ui`"), "{feedback}");
 }
 
 #[tokio::test]
 async fn the_unresolved_miss_bounces_once() {
-    let (_dir, ctx, cap) = turn(&[]).await;
-    missed(&cap, &ctx, "src/views.rs", SIMILAR).await;
-    retry(answer(&cap, &ctx, "It renders the pages.").await);
+    let (_dir, ctx, capability) = turn(&[]).await;
+    missed(&capability, &ctx, "src/views.rs", SIMILAR).await;
+    retry(answer(&capability, &ctx, "It renders the pages.").await);
     // The model was told once; an answer that still names nothing passes.
     assert!(matches!(
-        answer(&cap, &ctx, "It renders the pages.").await,
+        answer(&capability, &ctx, "It renders the pages.").await,
         OutputVerdict::Accept
     ));
 }
@@ -121,10 +139,10 @@ async fn reading_what_the_error_pointed_at_resolves_the_miss() {
         } else {
             "src/views.rs"
         };
-        let (_dir, ctx, cap) = turn(&[]).await;
-        missed(&cap, &ctx, asked, error).await;
+        let (_dir, ctx, capability) = turn(&[]).await;
+        missed(&capability, &ctx, asked, error).await;
         call(
-            &cap,
+            &capability,
             &ctx,
             "read",
             json!({"path": looked_at}),
@@ -133,7 +151,7 @@ async fn reading_what_the_error_pointed_at_resolves_the_miss() {
         .await;
         assert!(
             matches!(
-                answer(&cap, &ctx, "It renders the pages.").await,
+                answer(&capability, &ctx, "It renders the pages.").await,
                 OutputVerdict::Accept
             ),
             "{error} then a read of {looked_at}"
@@ -143,36 +161,50 @@ async fn reading_what_the_error_pointed_at_resolves_the_miss() {
 
 #[tokio::test]
 async fn mapping_the_folder_resolves_the_miss_and_a_read_before_the_miss_does_not() {
-    let (_dir, ctx, cap) = turn(&[]).await;
-    call(&cap, &ctx, "read", json!({"path": "src"}), read_ok("src")).await;
-    missed(&cap, &ctx, "src/views.rs", LISTING).await;
+    let (_dir, ctx, capability) = turn(&[]).await;
+    call(
+        &capability,
+        &ctx,
+        "read",
+        json!({"path": "src"}),
+        read_ok("src"),
+    )
+    .await;
+    missed(&capability, &ctx, "src/views.rs", LISTING).await;
     // The folder was read before the miss: the miss still stands.
-    retry(answer(&cap, &ctx, "It renders the pages.").await);
+    retry(answer(&capability, &ctx, "It renders the pages.").await);
 
-    let (_dir, ctx, cap) = turn(&[]).await;
-    missed(&cap, &ctx, "src/views.rs", LISTING).await;
-    call(&cap, &ctx, "repo_map", json!({"path": "src"}), OK.into()).await;
+    let (_dir, ctx, capability) = turn(&[]).await;
+    missed(&capability, &ctx, "src/views.rs", LISTING).await;
+    call(
+        &capability,
+        &ctx,
+        "repo_map",
+        json!({"path": "src"}),
+        OK.into(),
+    )
+    .await;
     assert!(matches!(
-        answer(&cap, &ctx, "It renders the pages.").await,
+        answer(&capability, &ctx, "It renders the pages.").await,
         OutputVerdict::Accept
     ));
 
     // A map of the whole workspace looks at every folder in it.
-    let (_dir, ctx, cap) = turn(&[]).await;
-    missed(&cap, &ctx, "src/views.rs", LISTING).await;
-    call(&cap, &ctx, "repo_map", json!({}), OK.into()).await;
+    let (_dir, ctx, capability) = turn(&[]).await;
+    missed(&capability, &ctx, "src/views.rs", LISTING).await;
+    call(&capability, &ctx, "repo_map", json!({}), OK.into()).await;
     assert!(matches!(
-        answer(&cap, &ctx, "It renders the pages.").await,
+        answer(&capability, &ctx, "It renders the pages.").await,
         OutputVerdict::Accept
     ));
 }
 
 #[tokio::test]
 async fn a_read_that_failed_again_does_not_resolve_the_miss() {
-    let (_dir, ctx, cap) = turn(&[]).await;
-    missed(&cap, &ctx, "src/views.rs", SIMILAR).await;
-    missed(&cap, &ctx, "src/view.rs", "not found").await;
-    retry(answer(&cap, &ctx, "It renders the pages.").await);
+    let (_dir, ctx, capability) = turn(&[]).await;
+    missed(&capability, &ctx, "src/views.rs", SIMILAR).await;
+    missed(&capability, &ctx, "src/view.rs", "not found").await;
+    retry(answer(&capability, &ctx, "It renders the pages.").await);
 }
 
 #[tokio::test]
@@ -187,10 +219,10 @@ async fn an_answer_that_says_the_file_is_not_there_passes() {
         "Nothing is at that path: there is no views module.",
         "I couldn't find it.",
     ] {
-        let (_dir, ctx, cap) = turn(&[]).await;
-        missed(&cap, &ctx, "src/views.rs", SIMILAR).await;
+        let (_dir, ctx, capability) = turn(&[]).await;
+        missed(&capability, &ctx, "src/views.rs", SIMILAR).await;
         assert!(
-            matches!(answer(&cap, &ctx, said).await, OutputVerdict::Accept),
+            matches!(answer(&capability, &ctx, said).await, OutputVerdict::Accept),
             "{said}"
         );
     }
@@ -219,10 +251,17 @@ async fn an_answer_that_says_the_file_is_not_there_passes() {
 /// An answer to a turn whose read of `src/views.rs` found nothing and whose
 /// folder was read since, so only part (b) is left.
 async fn cited_turn() -> (tempfile::TempDir, CapabilityContext, GroundingCapability) {
-    let (dir, ctx, cap) = turn(&[]).await;
-    missed(&cap, &ctx, "src/views.rs", SIMILAR).await;
-    call(&cap, &ctx, "read", json!({"path": "src"}), read_ok("src")).await;
-    (dir, ctx, cap)
+    let (dir, ctx, capability) = turn(&[]).await;
+    missed(&capability, &ctx, "src/views.rs", SIMILAR).await;
+    call(
+        &capability,
+        &ctx,
+        "read",
+        json!({"path": "src"}),
+        read_ok("src"),
+    )
+    .await;
+    (dir, ctx, capability)
 }
 
 #[tokio::test]
@@ -238,25 +277,37 @@ async fn citing_a_missing_path_as_existing_content_bounces() {
         "src/views.rs exports render and implements Page.",
         "ROOT/src/views.rs declares the pages.",
     ] {
-        let (dir, ctx, cap) = cited_turn().await;
+        let (dir, ctx, capability) = cited_turn().await;
         let cited = cited.replace("ROOT", &dir.path().display().to_string());
-        let feedback = retry(answer(&cap, &ctx, &cited).await);
+        let feedback = retry(answer(&capability, &ctx, &cited).await);
         assert!(feedback.contains("`src/views.rs`"), "{cited}: {feedback}");
     }
 }
 
 #[tokio::test]
 async fn an_answer_that_proposes_making_the_file_takes_it_as_not_there() {
-    let (_dir, ctx, cap) = turn(&[]).await;
-    missed(&cap, &ctx, "src/views.rs", SIMILAR).await;
+    let (_dir, ctx, capability) = turn(&[]).await;
+    missed(&capability, &ctx, "src/views.rs", SIMILAR).await;
     assert!(matches!(
-        answer(&cap, &ctx, "I would create src/views.rs for the pages.").await,
+        answer(
+            &capability,
+            &ctx,
+            "I would create src/views.rs for the pages."
+        )
+        .await,
         OutputVerdict::Accept
     ));
     // Making another file says nothing of this one.
-    let (_dir, ctx, cap) = turn(&[]).await;
-    missed(&cap, &ctx, "src/views.rs", SIMILAR).await;
-    retry(answer(&cap, &ctx, "I would create src/other.rs for the pages.").await);
+    let (_dir, ctx, capability) = turn(&[]).await;
+    missed(&capability, &ctx, "src/views.rs", SIMILAR).await;
+    retry(
+        answer(
+            &capability,
+            &ctx,
+            "I would create src/other.rs for the pages.",
+        )
+        .await,
+    );
 }
 
 #[tokio::test]
@@ -283,9 +334,9 @@ async fn naming_a_missing_path_without_presenting_it_as_content_passes() {
         "src/view.rs defines the pages.",
         "It renders the pages, as src/views.rs does.",
     ] {
-        let (_dir, ctx, cap) = cited_turn().await;
+        let (_dir, ctx, capability) = cited_turn().await;
         assert!(
-            matches!(answer(&cap, &ctx, said).await, OutputVerdict::Accept),
+            matches!(answer(&capability, &ctx, said).await, OutputVerdict::Accept),
             "{said}"
         );
     }
@@ -310,32 +361,32 @@ fn a_sentence_describes_the_file_only_as_content_that_is_there() {
 
 #[tokio::test]
 async fn citing_a_missing_path_bounces_once() {
-    let (_dir, ctx, cap) = cited_turn().await;
-    retry(answer(&cap, &ctx, "src/views.rs defines the pages.").await);
+    let (_dir, ctx, capability) = cited_turn().await;
+    retry(answer(&capability, &ctx, "src/views.rs defines the pages.").await);
     // Sent back once; the same answer again is accepted, with no budget spent.
     assert!(matches!(
-        answer(&cap, &ctx, "src/views.rs defines the pages.").await,
+        answer(&capability, &ctx, "src/views.rs defines the pages.").await,
         OutputVerdict::Accept
     ));
 
     // Each part has its one bounce: the unlooked miss, then the citation.
-    let (_dir, ctx, cap) = turn(&[]).await;
-    missed(&cap, &ctx, "src/views.rs", SIMILAR).await;
-    retry(answer(&cap, &ctx, "It renders the pages.").await);
-    retry(answer(&cap, &ctx, "src/views.rs defines the pages.").await);
+    let (_dir, ctx, capability) = turn(&[]).await;
+    missed(&capability, &ctx, "src/views.rs", SIMILAR).await;
+    retry(answer(&capability, &ctx, "It renders the pages.").await);
+    retry(answer(&capability, &ctx, "src/views.rs defines the pages.").await);
     assert!(matches!(
-        answer(&cap, &ctx, "src/views.rs defines the pages.").await,
+        answer(&capability, &ctx, "src/views.rs defines the pages.").await,
         OutputVerdict::Accept
     ));
 }
 
 #[tokio::test]
 async fn a_later_read_of_the_same_path_clears_the_miss() {
-    let (_dir, ctx, cap) = turn(&[]).await;
-    missed(&cap, &ctx, "src/views.rs", SIMILAR).await;
+    let (_dir, ctx, capability) = turn(&[]).await;
+    missed(&capability, &ctx, "src/views.rs", SIMILAR).await;
     // The same file, spelled another way.
     call(
-        &cap,
+        &capability,
         &ctx,
         "read",
         json!({"path": "./src/views.rs"}),
@@ -343,17 +394,17 @@ async fn a_later_read_of_the_same_path_clears_the_miss() {
     )
     .await;
     assert!(matches!(
-        answer(&cap, &ctx, "`src/views.rs` defines the pages.").await,
+        answer(&capability, &ctx, "`src/views.rs` defines the pages.").await,
         OutputVerdict::Accept
     ));
 }
 
 #[tokio::test]
 async fn a_file_written_or_there_now_is_no_missing_file() {
-    let (_dir, ctx, cap) = turn(&[]).await;
-    missed(&cap, &ctx, "src/views.rs", SIMILAR).await;
+    let (_dir, ctx, capability) = turn(&[]).await;
+    missed(&capability, &ctx, "src/views.rs", SIMILAR).await;
     call(
-        &cap,
+        &capability,
         &ctx,
         "write",
         json!({"path": "src/views.rs"}),
@@ -361,17 +412,22 @@ async fn a_file_written_or_there_now_is_no_missing_file() {
     )
     .await;
     assert!(matches!(
-        answer(&cap, &ctx, "I added src/views.rs, which defines the pages.").await,
+        answer(
+            &capability,
+            &ctx,
+            "I added src/views.rs, which defines the pages."
+        )
+        .await,
         OutputVerdict::Accept
     ));
 
     // A shell line made the file.
-    let (dir, ctx, cap) = turn(&[]).await;
-    missed(&cap, &ctx, "src/views.rs", SIMILAR).await;
+    let (dir, ctx, capability) = turn(&[]).await;
+    missed(&capability, &ctx, "src/views.rs", SIMILAR).await;
     std::fs::create_dir_all(dir.path().join("src")).unwrap();
     std::fs::write(dir.path().join("src/views.rs"), "x\n").unwrap();
     assert!(matches!(
-        answer(&cap, &ctx, "src/views.rs defines the pages.").await,
+        answer(&capability, &ctx, "src/views.rs defines the pages.").await,
         OutputVerdict::Accept
     ));
 }

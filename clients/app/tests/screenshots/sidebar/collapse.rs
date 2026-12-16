@@ -481,10 +481,10 @@ pub(crate) fn the_collapse_survives_a_relaunch(mut cx: HeadlessAppContext) {
     // folded: the person left it so. A session that comes later opens it.
     let (window, again) = launch(&mut cx, &coco);
     assert_eq!(folder_of(&mut cx, window, 1), "collapsed");
-    cx.update_window(window.into(), |_, win, cx| {
-        let later = session(win, cx, &coco, Some("p-9"), None);
+    cx.update_window(window.into(), |_, window, cx| {
+        let later = session(window, cx, &coco, Some("p-9"), None);
         again.update(cx, |shell, cx| {
-            shell.adopt(later, coco.clone(), win, cx);
+            shell.adopt(later, coco.clone(), window, cx);
         });
     })
     .unwrap();

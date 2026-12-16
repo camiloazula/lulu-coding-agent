@@ -308,7 +308,7 @@ fn the_acceptance_queries_on_a_real_catalog() {
 /// of them says so.
 #[tokio::test]
 async fn a_query_of_short_words_says_a_word_needs_three_letters() {
-    let cap = ToolSearchCapability;
+    let capability = ToolSearchCapability;
     let ctx = CapabilityContext::detached();
     let mut defs = vec![def("read", false)];
     defs.extend(
@@ -316,8 +316,8 @@ async fn a_query_of_short_words_says_a_word_needs_three_letters() {
             .into_iter()
             .map(|e| ToolDef::new(e.name, e.description, serde_json::json!({})).deferred()),
     );
-    let _ = request(&cap, &ctx, &defs).await;
-    let resp = cap
+    let _ = request(&capability, &ctx, &defs).await;
+    let response = capability
         .search_tools(
             ctx.clone(),
             SearchToolsArgs {
@@ -327,12 +327,12 @@ async fn a_query_of_short_words_says_a_word_needs_three_letters() {
         .await
         .unwrap();
     assert_eq!(
-        resp.summary,
+        response.summary,
         "Nothing loaded: a word needs 3 or more letters. Call one of the tools in `not_loaded` \
          by its name, or search with longer words."
     );
-    assert!(resp.summary.len() <= capabilities_core::MAX_SUMMARY_BYTES);
-    let data = resp.data.unwrap();
+    assert!(response.summary.len() <= capabilities_core::MAX_SUMMARY_BYTES);
+    let data = response.data.unwrap();
     assert!(data.loaded.is_empty());
     assert_eq!(data.not_loaded.len(), builtin_catalog().len());
 }
@@ -447,7 +447,7 @@ fn big_server(count: usize) -> Vec<ToolDef> {
 /// summary keeps, whatever the names.
 #[tokio::test]
 async fn the_summary_of_a_load_lists_no_names_and_fits_its_cut() {
-    let cap = ToolSearchCapability;
+    let capability = ToolSearchCapability;
     let ctx = CapabilityContext::detached();
     let long = |i: usize| format!("mcp__srv__{}_{i}", "n".repeat(50));
     let mut defs = vec![def("read", false)];
@@ -466,8 +466,8 @@ async fn the_summary_of_a_load_lists_no_names_and_fits_its_cut() {
             .into_iter()
             .map(|e| ToolDef::new(e.name, e.description, serde_json::json!({})).deferred()),
     );
-    let _ = request(&cap, &ctx, &defs).await;
-    let resp = cap
+    let _ = request(&capability, &ctx, &defs).await;
+    let response = capability
         .search_tools(
             ctx.clone(),
             SearchToolsArgs {
@@ -476,16 +476,16 @@ async fn the_summary_of_a_load_lists_no_names_and_fits_its_cut() {
         )
         .await
         .unwrap();
-    assert_eq!(resp.summary, "Loaded 8 tool(s), callable now.");
-    let data = resp.data.unwrap();
+    assert_eq!(response.summary, "Loaded 8 tool(s), callable now.");
+    let data = response.data.unwrap();
     assert_eq!(data.loaded.len(), 8);
     assert!(data.loaded.iter().all(|t| t.name.len() >= 60));
-    assert!(!resp.summary.ends_with('…'));
+    assert!(!response.summary.ends_with('…'));
 
     // More matched than loaded: the count, in a summary that fits.
     let ctx = CapabilityContext::detached();
-    let _ = request(&cap, &ctx, &big_server(13)).await;
-    let resp = cap
+    let _ = request(&capability, &ctx, &big_server(13)).await;
+    let response = capability
         .search_tools(
             ctx.clone(),
             SearchToolsArgs {
@@ -495,23 +495,23 @@ async fn the_summary_of_a_load_lists_no_names_and_fits_its_cut() {
         .await
         .unwrap();
     assert_eq!(
-        resp.summary,
+        response.summary,
         "Loaded 8 tool(s), callable now. 5 more matched and are named under `not_loaded`."
     );
-    assert_eq!(resp.data.unwrap().not_loaded.len(), 5);
+    assert_eq!(response.data.unwrap().not_loaded.len(), 5);
 }
 
 /// `not_loaded` holds at most 40 names in every answer, and the summary counts
 /// the rest, so that the result of a search over a hundred tools is not spilled.
 #[tokio::test]
 async fn not_loaded_is_capped_and_the_result_stays_under_the_offload_threshold() {
-    let cap = ToolSearchCapability;
+    let capability = ToolSearchCapability;
     let ctx = CapabilityContext::detached();
     let defs = big_server(130);
-    let _ = request(&cap, &ctx, &defs).await;
+    let _ = request(&capability, &ctx, &defs).await;
 
     // 8 load, 122 matched too: 40 are named, 82 left out.
-    let resp = cap
+    let response = capability
         .search_tools(
             ctx.clone(),
             SearchToolsArgs {
@@ -521,12 +521,12 @@ async fn not_loaded_is_capped_and_the_result_stays_under_the_offload_threshold()
         .await
         .unwrap();
     assert_eq!(
-        resp.summary,
+        response.summary,
         "Loaded 8 tool(s), callable now. 122 more matched; `not_loaded` names the first 40 \
          (and 82 more)."
     );
-    let json = resp.to_json();
-    let data = resp.data.unwrap();
+    let json = response.to_json();
+    let data = response.data.unwrap();
     assert_eq!(data.loaded.len(), 8);
     assert_eq!(data.not_loaded.len(), MAX_NAMED);
     assert!(
@@ -537,7 +537,7 @@ async fn not_loaded_is_capped_and_the_result_stays_under_the_offload_threshold()
 
     // Nothing matched: the listing of the names is capped too.
     let ctx = CapabilityContext::detached();
-    let _ = request(&cap, &ctx, &defs).await;
+    let _ = request(&capability, &ctx, &defs).await;
     for (query, says) in [
         (
             Some("kubernetes"),
@@ -555,7 +555,7 @@ async fn not_loaded_is_capped_and_the_result_stays_under_the_offload_threshold()
              `not_loaded` (and 90 more) by its name, or search with longer words.",
         ),
     ] {
-        let resp = cap
+        let response = capability
             .search_tools(
                 ctx.clone(),
                 SearchToolsArgs {
@@ -564,10 +564,10 @@ async fn not_loaded_is_capped_and_the_result_stays_under_the_offload_threshold()
             )
             .await
             .unwrap();
-        assert_eq!(resp.summary, says, "{query:?}");
-        assert!(resp.summary.len() <= capabilities_core::MAX_SUMMARY_BYTES);
-        let json = resp.to_json();
-        assert_eq!(resp.data.unwrap().not_loaded.len(), MAX_NAMED);
+        assert_eq!(response.summary, says, "{query:?}");
+        assert!(response.summary.len() <= capabilities_core::MAX_SUMMARY_BYTES);
+        let json = response.to_json();
+        assert_eq!(response.data.unwrap().not_loaded.len(), MAX_NAMED);
         assert!(json.len() < capabilities_core::spill::OFFLOAD_THRESHOLD);
     }
 }
@@ -576,7 +576,7 @@ async fn not_loaded_is_capped_and_the_result_stays_under_the_offload_threshold()
 /// other tools that scored are named.
 #[tokio::test]
 async fn a_search_loads_one_tool_and_names_the_others_that_scored() {
-    let cap = ToolSearchCapability;
+    let capability = ToolSearchCapability;
     let ctx = CapabilityContext::detached();
     let mut defs = vec![def("read", false)];
     defs.extend(
@@ -584,9 +584,9 @@ async fn a_search_loads_one_tool_and_names_the_others_that_scored() {
             .into_iter()
             .map(|e| ToolDef::new(e.name, e.description, serde_json::json!({})).deferred()),
     );
-    let _ = request(&cap, &ctx, &defs).await;
+    let _ = request(&capability, &ctx, &defs).await;
 
-    let resp = cap
+    let response = capability
         .search_tools(
             ctx.clone(),
             SearchToolsArgs {
@@ -596,17 +596,17 @@ async fn a_search_loads_one_tool_and_names_the_others_that_scored() {
         .await
         .unwrap();
     assert_eq!(
-        resp.summary,
+        response.summary,
         "No tool matched \"the THE\", and nothing loaded. Call one of the tools in \
          `not_loaded` (and 2 more) by its name, or search with other words."
     );
-    let data = resp.data.unwrap();
+    let data = response.data.unwrap();
     assert!(data.loaded.is_empty());
     assert_eq!(data.not_loaded.len(), MAX_NAMED);
-    let (advertised, _) = request(&cap, &ctx, &defs).await;
+    let (advertised, _) = request(&capability, &ctx, &defs).await;
     assert_eq!(advertised, ["read"]);
 
-    let resp = cap
+    let response = capability
         .search_tools(
             ctx.clone(),
             SearchToolsArgs {
@@ -615,12 +615,16 @@ async fn a_search_loads_one_tool_and_names_the_others_that_scored() {
         )
         .await
         .unwrap();
-    assert!(resp.summary.contains("more matched"), "{}", resp.summary);
-    let data = resp.data.unwrap();
+    assert!(
+        response.summary.contains("more matched"),
+        "{}",
+        response.summary
+    );
+    let data = response.data.unwrap();
     let loaded: Vec<&str> = data.loaded.iter().map(|t| t.name.as_str()).collect();
     assert_eq!(loaded, ["web_fetch"]);
     assert!(data.not_loaded.contains(&"web_search".to_string()));
-    let (advertised, _) = request(&cap, &ctx, &defs).await;
+    let (advertised, _) = request(&capability, &ctx, &defs).await;
     assert_eq!(advertised, ["read", "web_fetch"]);
 }
 

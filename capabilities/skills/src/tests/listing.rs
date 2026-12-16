@@ -35,8 +35,8 @@ fn skill_config_access_owns_trust_pin_round_trips() {
 #[test]
 fn index_renders_only_visible_skills() {
     let workspace = tempfile::tempdir().unwrap();
-    let cap = SkillsCapability::default();
-    cap.set_test_skills(vec![
+    let capability = SkillsCapability::default();
+    capability.set_test_skills(vec![
         skill(
             SkillRoot::Global,
             workspace.path(),
@@ -53,9 +53,10 @@ fn index_renders_only_visible_skills() {
         ),
     ]);
     let key = trust_key(workspace.path(), "project");
-    *cap.state.trusted_pins.write().recover_poisoned() = HashMap::from([(key, "p".to_string())]);
+    *capability.state.trusted_pins.write().recover_poisoned() =
+        HashMap::from([(key, "p".to_string())]);
 
-    let instructions = index(&cap).unwrap();
+    let instructions = index(&capability).unwrap();
     assert!(instructions.contains("- global: Global desc"));
     assert!(instructions.contains("- project: Project desc"));
 }
@@ -63,8 +64,8 @@ fn index_renders_only_visible_skills() {
 #[test]
 fn untrusted_project_skill_is_absent_from_index() {
     let workspace = tempfile::tempdir().unwrap();
-    let cap = SkillsCapability::default();
-    cap.set_test_skills(vec![skill(
+    let capability = SkillsCapability::default();
+    capability.set_test_skills(vec![skill(
         SkillRoot::Project,
         workspace.path(),
         "project",
@@ -72,7 +73,7 @@ fn untrusted_project_skill_is_absent_from_index() {
         "p",
     )]);
 
-    assert!(index(&cap).is_none());
+    assert!(index(&capability).is_none());
 }
 
 #[test]
@@ -81,8 +82,8 @@ fn untrusted_description_never_reaches_a_rendered_index() {
     // global skill the index IS rendered, and the untrusted project
     // skill's attacker-controlled description must still not appear.
     let workspace = tempfile::tempdir().unwrap();
-    let cap = SkillsCapability::default();
-    cap.set_test_skills(vec![
+    let capability = SkillsCapability::default();
+    capability.set_test_skills(vec![
         skill(
             SkillRoot::Global,
             workspace.path(),
@@ -99,7 +100,7 @@ fn untrusted_description_never_reaches_a_rendered_index() {
         ),
     ]);
 
-    let instructions = index(&cap).expect("global skill makes the index non-empty");
+    let instructions = index(&capability).expect("global skill makes the index non-empty");
     assert!(instructions.contains("- global: Global desc"));
     assert!(
         !instructions.contains("INJECT_ME"),
@@ -113,8 +114,8 @@ fn edited_trusted_skill_drops_from_index_on_hash_mismatch() {
     // A project skill pinned at an OLD hash whose SKILL.md changed (new
     // content_hash) must no longer count as durably trusted.
     let workspace = tempfile::tempdir().unwrap();
-    let cap = SkillsCapability::default();
-    cap.set_test_skills(vec![skill(
+    let capability = SkillsCapability::default();
+    capability.set_test_skills(vec![skill(
         SkillRoot::Project,
         workspace.path(),
         "project",
@@ -122,11 +123,11 @@ fn edited_trusted_skill_drops_from_index_on_hash_mismatch() {
         "new-hash",
     )]);
     let key = trust_key(workspace.path(), "project");
-    *cap.state.trusted_pins.write().recover_poisoned() =
+    *capability.state.trusted_pins.write().recover_poisoned() =
         HashMap::from([(key, "old-hash".to_string())]);
 
     // Pin no longer matches current content → not visible.
-    assert!(index(&cap).is_none());
+    assert!(index(&capability).is_none());
 }
 
 #[test]
@@ -137,8 +138,8 @@ fn empty_index_is_none() {
 #[test]
 fn slash_list_renders_trust_states() {
     let workspace = tempfile::tempdir().unwrap();
-    let cap = SkillsCapability::default();
-    cap.set_test_skills(vec![
+    let capability = SkillsCapability::default();
+    capability.set_test_skills(vec![
         skill(
             SkillRoot::Global,
             workspace.path(),
@@ -155,9 +156,9 @@ fn slash_list_renders_trust_states() {
         ),
     ]);
 
-    let msg = cap.list_message(&CapabilityContext::detached());
-    assert!(msg.contains("global | global | trusted"));
-    assert!(msg.contains("project | project | untrusted"));
+    let message = capability.list_message(&CapabilityContext::detached());
+    assert!(message.contains("global | global | trusted"));
+    assert!(message.contains("project | project | untrusted"));
 }
 
 #[test]
@@ -195,8 +196,8 @@ async fn unknown_slash_subcommand_shows_the_advertised_usage() {
 #[tokio::test]
 async fn discovered_skill_is_a_dynamic_chat_command() {
     let workspace = tempfile::tempdir().unwrap();
-    let cap = SkillsCapability::default();
-    cap.set_test_skills(vec![skill(
+    let capability = SkillsCapability::default();
+    capability.set_test_skills(vec![skill(
         SkillRoot::Global,
         workspace.path(),
         "review",
@@ -204,7 +205,7 @@ async fn discovered_skill_is_a_dynamic_chat_command() {
         "g",
     )]);
 
-    let commands = cap.dynamic_slash_commands(&CapabilityContext::detached());
+    let commands = capability.dynamic_slash_commands(&CapabilityContext::detached());
     assert_eq!(commands.len(), 1);
     assert_eq!(commands[0].name, "review");
     assert_eq!(commands[0].description, "Review the current changes");
@@ -214,7 +215,7 @@ async fn discovered_skill_is_a_dynamic_chat_command() {
     );
     assert!(commands[0].starts_model_turn);
 
-    let outcome = cap
+    let outcome = capability
         .run_slash("review", "focus on safety", &CapabilityContext::detached())
         .await;
     assert!(matches!(

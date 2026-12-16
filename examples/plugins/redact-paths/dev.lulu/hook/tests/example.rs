@@ -116,12 +116,13 @@ impl Fx {
     }
 
     fn capability(&self) -> Arc<PluginsCapability> {
-        let cap = PluginsCapability::with_storage(StorageDirs::at(&self.home)).without_sandbox();
-        cap.bind_resources(
+        let capability =
+            PluginsCapability::with_storage(StorageDirs::at(&self.home)).without_sandbox();
+        capability.bind_resources(
             &CapabilityResources::new(None).with_workspace_dirs(vec![self.workspace.clone()]),
         );
-        cap.configure(&agent::Config::default());
-        Arc::new(cap)
+        capability.configure(&agent::Config::default());
+        Arc::new(capability)
     }
 
     fn context(&self) -> CapabilityContext {
@@ -207,8 +208,8 @@ impl Model for ScriptedModel {
         ))
     }
 
-    fn stream(&self, req: CompletionRequest) -> agent::model::BoxStream {
-        self.requests.lock().unwrap().push(req);
+    fn stream(&self, request: CompletionRequest) -> agent::model::BoxStream {
+        self.requests.lock().unwrap().push(request);
         let frames = self.turns.lock().unwrap().pop_front().unwrap_or_else(|| {
             vec![StreamEvent::Done {
                 usage: Usage::default(),

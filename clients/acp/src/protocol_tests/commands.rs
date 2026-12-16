@@ -58,8 +58,8 @@ async fn settings_show_the_engine_and_limits_in_the_shared_words() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-            prompt(&cx, &sid, "/settings").await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &session_id, "/settings").await?;
             Ok(())
         },
     )
@@ -102,10 +102,10 @@ async fn mode_saves_the_default_under_its_old_name_too() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-            prompt(&cx, &sid, "/mode auto").await?;
-            prompt(&cx, &sid, "/permissions bypass").await?;
-            prompt(&cx, &sid, "/mode auto --save").await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &session_id, "/mode auto").await?;
+            prompt(&cx, &session_id, "/permissions bypass").await?;
+            prompt(&cx, &session_id, "/mode auto --save").await?;
             Ok(harness.dir.0.join("config.yaml"))
         },
     )
@@ -146,10 +146,10 @@ async fn sandbox_says_its_state_and_saves_a_switch() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-            prompt(&cx, &sid, "/sandbox").await?;
-            prompt(&cx, &sid, "/sandbox network off").await?;
-            prompt(&cx, &sid, "/sandbox sideways").await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &session_id, "/sandbox").await?;
+            prompt(&cx, &session_id, "/sandbox network off").await?;
+            prompt(&cx, &session_id, "/sandbox sideways").await?;
             Ok(harness.dir.0.join("config.yaml"))
         },
     )
@@ -218,12 +218,12 @@ async fn sandbox_off_says_the_other_switches_apply_when_it_is_on() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-            prompt(&cx, &sid, "/sandbox off").await?;
-            prompt(&cx, &sid, "/sandbox network off").await?;
-            prompt(&cx, &sid, "/security").await?;
-            prompt(&cx, &sid, "/sandbox on").await?;
-            prompt(&cx, &sid, "/security").await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &session_id, "/sandbox off").await?;
+            prompt(&cx, &session_id, "/sandbox network off").await?;
+            prompt(&cx, &session_id, "/security").await?;
+            prompt(&cx, &session_id, "/sandbox on").await?;
+            prompt(&cx, &session_id, "/security").await?;
             Ok(harness.dir.0.join("config.yaml"))
         },
     )
@@ -281,9 +281,9 @@ async fn security_prints_the_page_and_takes_only_the_keys_argument() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-            prompt(&cx, &sid, "/security").await?;
-            prompt(&cx, &sid, "/security now").await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &session_id, "/security").await?;
+            prompt(&cx, &session_id, "/security now").await?;
             Ok(())
         },
     )
@@ -384,10 +384,10 @@ async fn security_keys_saves_the_key_store() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-            prompt(&cx, &sid, "/security keys env").await?;
-            prompt(&cx, &sid, "/security").await?;
-            prompt(&cx, &sid, "/security keys memory").await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &session_id, "/security keys env").await?;
+            prompt(&cx, &session_id, "/security").await?;
+            prompt(&cx, &session_id, "/security keys memory").await?;
             Ok(harness.dir.0.join("config.yaml"))
         },
     )
@@ -411,9 +411,9 @@ async fn security_keys_saves_the_key_store() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
-            prompt(&cx, &sid, "/security keys env").await?;
-            prompt(&cx, &sid, "/security keys keyring").await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
+            prompt(&cx, &session_id, "/security keys env").await?;
+            prompt(&cx, &session_id, "/security keys keyring").await?;
             Ok(harness.dir.0.join("config.yaml"))
         },
     )
@@ -435,12 +435,12 @@ async fn security_keys_says_when_the_save_fails() {
         "allow",
         Some("openai:alpha"),
         async |cx, harness| {
-            let sid = initialize_and_open(&cx, &harness.dir.0).await?;
+            let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
             let file = harness.dir.0.join("config.yaml");
             // A file that does not parse is never written over.
             std::fs::write(&file, "model: [unclosed\n").expect("break the file");
-            prompt(&cx, &sid, "/security keys env").await?;
-            prompt(&cx, &sid, "/security").await?;
+            prompt(&cx, &session_id, "/security keys env").await?;
+            prompt(&cx, &session_id, "/security").await?;
             Ok(file)
         },
     )
