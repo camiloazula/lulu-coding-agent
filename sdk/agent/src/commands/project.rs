@@ -310,19 +310,19 @@ impl ProjectError {
 }
 
 impl std::fmt::Display for ProjectError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             // Nothing to save: the sentence is whole.
-            Self::NotFound(_) => f.write_str(&self.why()),
+            Self::NotFound(_) => formatter.write_str(&self.why()),
             // A folder not there today (a disk not mounted) is refused here
             // but kept in the file: say where it can be written.
             Self::NotAFolder(_) => write!(
-                f,
+                formatter,
                 "{} {}",
                 present::project_not_saved(&self.why()),
                 present::PROJECT_EDIT_IN_FILE
             ),
-            other => f.write_str(&present::project_not_saved(&other.why())),
+            other => formatter.write_str(&present::project_not_saved(&other.why())),
         }
     }
 }

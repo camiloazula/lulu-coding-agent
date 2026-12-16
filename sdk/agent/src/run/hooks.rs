@@ -49,8 +49,9 @@ impl From<Vec<Arc<dyn Capability>>> for CapabilitySet {
 }
 
 impl fmt::Debug for CapabilitySet {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_list()
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_list()
             .entries(self.capabilities.iter().map(|capability| capability.name()))
             .finish()
     }
@@ -118,8 +119,9 @@ pub(crate) struct SlashTarget {
 }
 
 impl fmt::Debug for SlashTarget {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("SlashTarget")
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("SlashTarget")
             .field("capability", &self.capability.name())
             .field("name", &self.name)
             .finish()

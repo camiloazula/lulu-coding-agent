@@ -656,11 +656,8 @@ param-name	examples/plugins/redact-paths/dev.lulu/hook/tests/example.rs	2
 param-name	sdk/agent/src/bundle/agent_builder/tests.rs	2
 param-name	sdk/agent/src/bundle/effort/tests.rs	2
 param-name	sdk/agent/src/bundle/model_facts/tests.rs	1
-param-name	sdk/agent/src/bundle/server_keys.rs	2
 param-name	sdk/agent/src/commands/aside/tests.rs	3
-param-name	sdk/agent/src/commands/project.rs	1
 param-name	sdk/agent/src/commands/project/command/tests.rs	1
-param-name	sdk/agent/src/conversation/sent.rs	1
 param-name	sdk/agent/src/conversation/tests.rs	3
 param-name	sdk/agent/src/op_loop/tests.rs	4
 param-name	sdk/agent/src/op_loop/tests/compaction.rs	1
@@ -674,7 +671,6 @@ param-name	sdk/agent/src/op_loop/tests/working_set.rs	2
 param-name	sdk/agent/src/op_loop/turn_task/tests.rs	6
 param-name	sdk/agent/src/op_loop/turn_task/tests/questions.rs	2
 param-name	sdk/agent/src/present/start_notices/tests.rs	2
-param-name	sdk/agent/src/run/hooks.rs	2
 param-name	sdk/agent/src/run/stream/tests.rs	2
 param-name	sdk/agent/src/run/tests.rs	3
 param-name	sdk/agent/src/run/tests/auxiliary_model.rs	2
@@ -686,10 +682,7 @@ param-name	sdk/agent/src/run/tests/finish_and_abort.rs	4
 param-name	sdk/agent/src/run/tests/run_limits.rs	1
 param-name	sdk/agent/src/run/tests/run_limits/limits.rs	8
 param-name	sdk/agent/src/run/tests/run_limits/polls.rs	1
-param-name	sdk/agent/src/sessions/worktree.rs	1
-param-name	sdk/agent/src/settings/config_writer.rs	1
 param-name	sdk/agent/src/settings/mcp_config/tests.rs	1
-param-name	sdk/agent/src/settings/provider_ops/key_job.rs	1
 param-name	sdk/agent/src/turn/tests/summary.rs	1
 param-name	sdk/config/src/loader/key_route/tests.rs	3
 param-name	sdk/config/src/loader/writer_tests.rs	1
