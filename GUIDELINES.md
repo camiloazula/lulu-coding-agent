@@ -291,8 +291,10 @@ Eight rules, one line each; the limits a machine holds are spelled out under
 - **A function that draws takes no view by `&mut`**: in the app, a function
   or method returning an element takes `&` a type with `impl Render` (`&self`
   for its own methods), so a draw reads what an update wrote; only the
-  `render` of `impl Render` and `impl RenderOnce` is exempt *(ratchet:
-  `mutable-draw`, production code)*.
+  `render` of `impl Render` and `impl RenderOnce` is exempt; and a function
+  that draws the terminal (`clients/cli`, a parameter whose type ends in
+  `Frame`) takes the frame and nothing else by `&mut`, `&mut self` neither
+  *(ratchet: `mutable-draw`, production code)*.
 - **One helper per decision**: a poisoned lock taken back by hand and an
   `is_char_boundary` call are counted, to be routed through one helper each
   *(ratchet: `poison-recovery`, `char-boundary`)*.

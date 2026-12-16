@@ -51,6 +51,10 @@ pub(crate) struct ItemFacts {
     /// by `&mut`, `&mut self` as its `impl`'s type; the package's views among
     /// them make it a `mutable-draw`.
     pub(crate) mutable_draws: Vec<Vec<String>>,
+    /// The production functions and methods that take a parameter whose
+    /// type ends in `Frame` and another by `&mut` (`&mut self` too): a
+    /// terminal's `mutable-draw`.
+    pub(crate) frame_draws: usize,
     /// `(alias, aliased)` for each production `type` alias of a path, by
     /// their last names: a view taken by an alias is still a view.
     pub(crate) aliases: Vec<(String, String)>,
@@ -314,6 +318,32 @@ fn draw(facts: &mut ItemFacts, signature: &Signature, self_name: Option<&str>) {
             .mutable_draws
             .push(mutable_types(signature, self_name));
     }
+    if draws_a_frame_mutably(signature) {
+        facts.frame_draws += 1;
+    }
+}
+
+/// Whether a signature takes a parameter whose type ends in `Frame` (through
+/// `&` and `&mut`) and another parameter, or its receiver, by `&mut`.
+fn draws_a_frame_mutably(signature: &Signature) -> bool {
+    let mut frame = false;
+    let mut other_mutable = false;
+    for input in &signature.inputs {
+        let written = match input {
+            FnArg::Typed(typed) => &*typed.ty,
+            FnArg::Receiver(receiver) => &*receiver.ty,
+        };
+        let (taken, mutable) = match written {
+            Type::Reference(reference) => (&*reference.elem, reference.mutability.is_some()),
+            other => (other, false),
+        };
+        if last_ident(taken).is_some_and(|name| name.ends_with("Frame")) {
+            frame = true;
+        } else if mutable {
+            other_mutable = true;
+        }
+    }
+    frame && other_mutable
 }
 
 fn declare(facts: &mut ItemFacts, in_test: bool, name: &syn::Ident) {
