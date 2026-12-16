@@ -355,7 +355,7 @@ capabilities:
     assert!(!publish_refresh_result(
         &state,
         &stale_job,
-        Err("stale failure".to_string())
+        Err(crate::error::McpError::Superseded)
     ));
     {
         let current = state.read().recover_poisoned();

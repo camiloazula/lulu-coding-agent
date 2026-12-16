@@ -48,7 +48,6 @@ char-boundary	sdk/model/src/history.rs	1
 char-boundary	sdk/providers/src/openai/thinking_split.rs	1
 char-boundary	sdk/tool-types/src/tool_response.rs	2
 expect-too_many_arguments	capabilities/grounding/src/claims_pass.rs	1
-expect-too_many_arguments	capabilities/mcp/src/secrets.rs	1
 expect-too_many_arguments	capabilities/permission/src/policy/reach.rs	1
 expect-too_many_arguments	capabilities/plugins/src/capability.rs	1
 expect-too_many_arguments	capabilities/plugins/src/install.rs	1
@@ -340,8 +339,8 @@ raw-key	clients/app/src/views/sidebar.rs	9
 raw-key	clients/app/src/views/trace/mod.rs	1
 raw-key	clients/app/src/views/transcript/cards/question.rs	3
 string-error	capabilities/mcp/src/capability.rs	20
-string-error	capabilities/mcp/src/servers.rs	15
-string-error	capabilities/mcp/src/transport.rs	2
+string-error	capabilities/mcp/src/servers.rs	2
+string-error	capabilities/mcp/src/transport.rs	1
 string-error	capabilities/plugins/src/bin/test_browser_server.rs	1
 string-error	capabilities/plugins/src/discovery.rs	2
 string-error	capabilities/plugins/src/egress.rs	1

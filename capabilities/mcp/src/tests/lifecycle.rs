@@ -323,7 +323,8 @@ async fn disconnect_does_not_close_a_client_adopted_by_the_new_generation() {
         move |manager, generation| async move {
             let peer = manager
                 .peer_for_generation("fixture", &server_cfg, generation)
-                .await?;
+                .await
+                .map_err(|error| error.to_string())?;
             let _ = client_ready_tx.send(());
             inspect_client_rx
                 .await
@@ -439,6 +440,33 @@ async fn a_lifecycle_failure_says_what_happened() {
     );
     assert_eq!(said, answered().to_string());
     assert!(said.contains("the server's own words"), "{said}");
+}
+
+/// A connection asked for under a generation a newer configuration replaced
+/// is refused before anything connects, in the words a tool's own check of
+/// the generation gives.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_connection_for_a_replaced_generation_is_superseded() {
+    let capability = McpCapability::default();
+    enable_empty(&capability);
+    let server_cfg = parse_server_configs(&fixture_config())
+        .remove("fixture")
+        .expect("fixture server config");
+    let stale = capability.state.read().recover_poisoned().generation + 1;
+
+    let refused = words(
+        capability
+            .manager
+            .peer_for_generation("fixture", &server_cfg, stale)
+            .await
+            .unwrap_err(),
+    );
+
+    assert_eq!(refused, "MCP operation superseded by lifecycle change");
+    assert!(capability.manager.connection_snapshot().is_empty());
+    capability
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
 }
 
 /// What a reader of `error` reads.

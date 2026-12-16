@@ -8,6 +8,7 @@ use std::sync::Arc;
 use capabilities_core::SpawnError;
 use config::schema::is_variable_name;
 
+use crate::secrets::SecretRefusal;
 use crate::server_config::NameRefusal;
 
 #[derive(Debug, Clone, thiserror::Error)]
@@ -109,6 +110,20 @@ pub(crate) enum McpError {
         "the working folder of MCP stdio server `{command}` resolves outside its plugin; it was not started"
     )]
     FolderOutside { command: String },
+    /// The runtime mcp's work runs on could not be built.
+    #[error("failed to initialize MCP runtime: {error}")]
+    Runtime { error: Arc<std::io::Error> },
+    /// The capability shut down: it takes no more work.
+    #[error("MCP capability is shut down")]
+    ShutDown,
+    /// A shutdown or a new configuration ended the generation the request
+    /// was made in.
+    #[error("MCP operation superseded by lifecycle change")]
+    Superseded,
+    /// A required secret the connection's spawn did not find: the request
+    /// never reached the server.
+    #[error(transparent)]
+    SecretMissing(Box<SecretRefusal>),
 }
 
 impl From<rmcp::ServiceError> for McpError {

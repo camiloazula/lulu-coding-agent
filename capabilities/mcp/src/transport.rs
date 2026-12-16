@@ -469,9 +469,10 @@ pub(super) async fn refresh_inventory(
                             inventory.alias_notes.insert(server, found.notes);
                         }
                     }
-                    Some(Ok((server, Err(mut error)))) => {
+                    Some(Ok((server, Err(error)))) => {
                         // What a server answered can quote its key; the
                         // status row and `mcp_list_servers` show this text.
+                        let mut error = error.to_string();
                         redaction::scrub_text(&mut error);
                         inventory.errors.insert(server, error);
                     }
@@ -522,10 +523,10 @@ async fn discover_server_tools(
     server: &str,
     cfg: &ServerConfig,
     generation: u64,
-) -> Result<ServerInventory, String> {
+) -> Result<ServerInventory, McpError> {
     // A server that is not used has no tools: its status says why.
     if let Some(reason) = cfg.refusal() {
-        return Err(reason.to_string());
+        return Err(McpError::Refused(reason.clone()));
     }
     let trusted = cfg.trusted();
     let timeout = cfg.startup_timeout();
@@ -534,18 +535,11 @@ async fn discover_server_tools(
     let remote_tools = timeout_call(
         timeout,
         Box::pin(async {
-            let listed = async {
-                let peer = manager.discovery_peer(server, cfg, generation).await?;
-                peer.list_all_tools()
-                    .await
-                    .map_err(|error| error.to_string())
-            }
-            .await;
-            Ok::<_, McpError>(listed)
+            let peer = manager.discovery_peer(server, cfg, generation).await?;
+            peer.list_all_tools().await.map_err(McpError::from)
         }),
     )
-    .await
-    .map_err(|error| error.to_string())??;
+    .await?;
     let Split {
         wrappers,
         aliases,

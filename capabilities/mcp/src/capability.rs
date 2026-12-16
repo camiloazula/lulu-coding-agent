@@ -411,11 +411,10 @@ impl McpCapability {
                     let timeout = cfg.startup_timeout();
                     let answered = async {
                         let peer = manager.peer_for_generation(&id, &cfg, generation).await?;
-                        timeout_call(timeout, peer.list_all_tools())
-                            .await
-                            .map_err(|error| error.to_string())
+                        timeout_call(timeout, peer.list_all_tools()).await
                     }
-                    .await;
+                    .await
+                    .map_err(|error| error.to_string());
                     match answered {
                         Ok(mut tools) => {
                             // A reserved tool is listed as its canonical name,
@@ -657,7 +656,10 @@ impl McpCapability {
                 let mut out = BTreeMap::new();
                 for (id, cfg) in servers {
                     let timeout = cfg.startup_timeout();
-                    let peer = manager.peer_for_generation(&id, &cfg, generation).await?;
+                    let peer = manager
+                        .peer_for_generation(&id, &cfg, generation)
+                        .await
+                        .map_err(|error| error.to_string())?;
                     let resources = timeout_call(timeout, peer.list_all_resources())
                         .await
                         .map_err(|error| error.to_string())?;
@@ -708,7 +710,8 @@ impl McpCapability {
                 // A read may reach the vendor as a call does: gated alike.
                 let peer = manager
                     .keyed_peer(&target, &name, &cfg, generation, "read_resource")
-                    .await?;
+                    .await
+                    .map_err(|error| error.to_string())?;
                 let result = timeout_call(
                     timeout,
                     peer.read_resource(ReadResourceRequestParams::new(uri)),
@@ -748,7 +751,10 @@ impl McpCapability {
                 let mut out = BTreeMap::new();
                 for (id, cfg) in servers {
                     let timeout = cfg.startup_timeout();
-                    let peer = manager.peer_for_generation(&id, &cfg, generation).await?;
+                    let peer = manager
+                        .peer_for_generation(&id, &cfg, generation)
+                        .await
+                        .map_err(|error| error.to_string())?;
                     let prompts = timeout_call(timeout, peer.list_all_prompts())
                         .await
                         .map_err(|error| error.to_string())?;
@@ -793,7 +799,8 @@ impl McpCapability {
                 // A prompt may reach the vendor as a call does: gated alike.
                 let peer = manager
                     .keyed_peer(&target, &name, &cfg, generation, "get_prompt")
-                    .await?;
+                    .await
+                    .map_err(|error| error.to_string())?;
                 let request = GetPromptRequestParams::new(prompt).with_arguments(arguments);
                 let result = timeout_call(timeout, peer.get_prompt(request))
                     .await
@@ -982,7 +989,8 @@ impl McpCapability {
                 // reads where to set the key, not a vendor's 401.
                 let peer = manager
                     .keyed_peer(&server, &name, &cfg, generation, &tool)
-                    .await?;
+                    .await
+                    .map_err(|error| error.to_string())?;
                 let request =
                     CallToolRequestParams::new(Cow::Owned(tool.clone())).with_arguments(arguments);
                 let called = tokio::time::timeout(timeout, peer.call_tool(request))
@@ -1171,7 +1179,8 @@ impl McpCapability {
                 let cfg = capability.server_config(&server, generation)?;
                 let peer = manager
                     .peer_for_generation(&server, &cfg, generation)
-                    .await?;
+                    .await
+                    .map_err(|error| error.to_string())?;
                 let listed = timeout_call(cfg.startup_timeout(), peer.list_all_tools())
                     .await
                     .map_err(|error| error.to_string())?;

@@ -15,8 +15,9 @@ use rmcp::ClientHandler;
 
 use capabilities_core::PluginMcpServers;
 
+use super::error::McpError;
 use super::inventory::{DiscoveredTool, Inventory, PublishedAlias};
-use super::secrets::{Held, Keyed, Recheck, ServerKeys};
+use super::secrets::{Held, Keyed, Recheck, SecretRefusal, ServerKeys};
 use super::server_config::{file_uri, parse_server_configs, ServerConfig};
 use super::transport::{connect_client, refresh_inventory, timeout_call};
 
@@ -143,7 +144,7 @@ pub(super) struct RefreshJob {
 }
 
 pub(super) struct McpServers {
-    runtime: OnceLock<Result<tokio::runtime::Runtime, String>>,
+    runtime: OnceLock<Result<tokio::runtime::Runtime, McpError>>,
     clients: Mutex<BTreeMap<String, ClientEntry>>,
     workspace_dirs: Arc<RwLock<Arc<[PathBuf]>>>,
     /// The servers plugins add, when the plugins capability is loaded.
@@ -239,25 +240,29 @@ impl McpServers {
     where
         Fut: Future<Output = Result<T, String>>,
     {
-        self.runtime()?.block_on(future)
+        self.runtime()
+            .map_err(|error| error.to_string())?
+            .block_on(future)
     }
 
     fn spawn_background(
         &self,
         future: impl Future<Output = ()> + Send + 'static,
-    ) -> Result<(), String> {
+    ) -> Result<(), McpError> {
         let task = self.runtime()?.spawn(future);
         drop(task);
         Ok(())
     }
 
-    fn runtime(&self) -> Result<&tokio::runtime::Runtime, String> {
+    fn runtime(&self) -> Result<&tokio::runtime::Runtime, McpError> {
         match self.runtime.get_or_init(|| {
             tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
                 .thread_name("lulu-mcp")
                 .build()
-                .map_err(|error| format!("failed to initialize MCP runtime: {error}"))
+                .map_err(|error| McpError::Runtime {
+                    error: Arc::new(error),
+                })
         }) {
             Ok(runtime) => Ok(runtime),
             Err(error) => Err(error.clone()),
@@ -384,10 +389,10 @@ impl McpServers {
         }
     }
 
-    fn reserve_operation(&self) -> Result<(u64, u64), String> {
+    fn reserve_operation(&self) -> Result<(u64, u64), McpError> {
         let mut refresh = self.refresh.lock().recover_poisoned();
         if !refresh.accepting_work {
-            return Err("MCP capability is shut down".to_string());
+            return Err(McpError::ShutDown);
         }
         refresh.next_operation_id = refresh.next_operation_id.wrapping_add(1).max(1);
         Ok((refresh.generation, refresh.next_operation_id))
@@ -426,7 +431,9 @@ impl McpServers {
         Fut: Future<Output = Result<T, String>> + Send + 'static,
         T: Send + 'static,
     {
-        let (generation, operation_id) = self.reserve_operation()?;
+        let (generation, operation_id) = self
+            .reserve_operation()
+            .map_err(|error| error.to_string())?;
         let (start_tx, start_rx) = tokio::sync::oneshot::channel();
         let (done_tx, done_rx) = tokio::sync::oneshot::channel();
         let completion = OperationCompletion {
@@ -435,7 +442,8 @@ impl McpServers {
             done: Some(done_tx),
         };
         let worker_manager = self.clone();
-        let task = self.runtime()?.spawn(async move {
+        let runtime = self.runtime().map_err(|error| error.to_string())?;
+        let task = runtime.spawn(async move {
             // Constructed before spawn, this guard is dropped even if lifecycle
             // cancellation aborts the task before its first poll.
             let _completion = completion;
@@ -543,7 +551,7 @@ impl McpServers {
         server: &str,
         cfg: &ServerConfig,
         generation: u64,
-    ) -> Result<Peer<RoleClient>, String> {
+    ) -> Result<Peer<RoleClient>, McpError> {
         self.peer_for_generation(server, cfg, generation).await
     }
 
@@ -552,7 +560,7 @@ impl McpServers {
         server: &str,
         cfg: &ServerConfig,
         generation: u64,
-    ) -> Result<Peer<RoleClient>, String> {
+    ) -> Result<Peer<RoleClient>, McpError> {
         self.connection(server, cfg, generation)
             .await
             .map(|connection| connection.peer)
@@ -567,7 +575,7 @@ impl McpServers {
         server: &str,
         cfg: &ServerConfig,
         generation: u64,
-    ) -> Result<Connection, String> {
+    ) -> Result<Connection, McpError> {
         if let Some(cached) = self.cached_connection(server, cfg, generation)? {
             return Ok(cached);
         }
@@ -622,7 +630,7 @@ impl McpServers {
         server: &str,
         cfg: &ServerConfig,
         generation: u64,
-    ) -> Result<Connection, String> {
+    ) -> Result<Connection, McpError> {
         // Bound the connect + MCP initialize handshake by the server's startup
         // timeout. Without this a server that spawns but never completes
         // initialize (a hung stdio child, a stalled HTTP endpoint) blocks
@@ -633,8 +641,7 @@ impl McpServers {
             cfg.startup_timeout(),
             connect_client(server, cfg, handler, &self.keys, true),
         )
-        .await
-        .map_err(|error| error.to_string())?;
+        .await?;
         let mut pending_client = Some(client);
         let mut selected = None;
         let mut displaced_client = None;
@@ -675,7 +682,7 @@ impl McpServers {
                 .close_with_timeout(Duration::from_secs(2))
                 .await;
         }
-        selected.ok_or_else(|| "MCP operation superseded by lifecycle change".to_string())
+        selected.ok_or(McpError::Superseded)
     }
 
     /// The peer of `server` for a request `what` (a tool call, a resource
@@ -696,7 +703,7 @@ impl McpServers {
         cfg: &ServerConfig,
         generation: u64,
         what: &str,
-    ) -> Result<Peer<RoleClient>, String> {
+    ) -> Result<Peer<RoleClient>, McpError> {
         let mut connection = self.connection(server, cfg, generation).await?;
         if let Recheck::Changed(now) = self.keys.recheck(server, &connection.keyed.held).await {
             connection = self
@@ -707,15 +714,15 @@ impl McpServers {
         if missing.is_empty() {
             Ok(connection.peer)
         } else {
-            Err(crate::secrets::refusal(
-                server,
-                name,
-                cfg.plugin(),
-                what,
-                &missing,
-                self.keys.off_because().as_deref(),
-                &cfg.secret_env(server),
-            ))
+            Err(McpError::SecretMissing(Box::new(SecretRefusal {
+                id: server.to_owned(),
+                name: name.to_owned(),
+                plugin: cfg.plugin().map(str::to_owned),
+                tool: what.to_owned(),
+                missing,
+                off: self.keys.off_because(),
+                mapped: cfg.secret_env(server),
+            })))
         }
     }
 
@@ -733,7 +740,7 @@ impl McpServers {
         generation: u64,
         stale: u64,
         now: &Held,
-    ) -> Result<Connection, String> {
+    ) -> Result<Connection, McpError> {
         let lock = self.connect_lock(server);
         let _connecting = lock.lock().await;
         if let Some(running) = self.cached_connection(server, cfg, generation)? {
@@ -807,10 +814,10 @@ impl McpServers {
         server: &str,
         cfg: &ServerConfig,
         generation: u64,
-    ) -> Result<Option<Connection>, String> {
+    ) -> Result<Option<Connection>, McpError> {
         let refresh = self.refresh.lock().recover_poisoned();
         if !refresh.accepting_work || refresh.generation != generation {
-            return Err("MCP operation superseded by lifecycle change".to_string());
+            return Err(McpError::Superseded);
         }
         let clients = self.clients.lock().recover_poisoned();
         let Some(entry) = clients.get(server) else {
@@ -957,7 +964,7 @@ fn spawn_refresh_job(
     manager: Arc<McpServers>,
     state_store: Arc<RwLock<McpState>>,
     job: RefreshJob,
-) -> Result<tokio::sync::oneshot::Receiver<bool>, String> {
+) -> Result<tokio::sync::oneshot::Receiver<bool>, McpError> {
     let generation = job.generation;
     let worker_manager = manager.clone();
     let worker_state = state_store.clone();
@@ -1028,7 +1035,7 @@ pub(super) async fn refresh_mcp_state(
 pub(super) fn publish_refresh_result(
     state_store: &RwLock<McpState>,
     job: &RefreshJob,
-    result: Result<Inventory, String>,
+    result: Result<Inventory, McpError>,
 ) -> bool {
     let mut state = state_store.write().recover_poisoned();
     if state.generation != job.generation || state.servers != job.servers {
@@ -1063,7 +1070,7 @@ pub(super) fn publish_refresh_result(
             state.tools.clear();
             state.aliases.clear();
             state.alias_notes.clear();
-            state.errors = BTreeMap::from([("*".to_string(), error)]);
+            state.errors = BTreeMap::from([("*".to_string(), error.to_string())]);
         }
     }
     state.refreshing = false;
