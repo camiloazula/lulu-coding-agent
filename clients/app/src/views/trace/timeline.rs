@@ -82,7 +82,6 @@ impl Block {
 /// turns ran, never narrower than [`LEAST_W`], with [`GAP`] between. A
 /// session too long for those sizes gets less of each, so it always fits.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn blocks(turns: &[(u64, bool)], width: f32) -> Vec<Block> {
     let n = turns.len();
     if n == 0 {
@@ -103,7 +102,7 @@ pub fn blocks(turns: &[(u64, bool)], width: f32) -> Vec<Block> {
     // Every turn its share; one that would be narrower than `least` is
     // `least`, and the others share what is left, until none is.
     let mut floored = vec![false; n];
-    let mut k = 0.;
+    let mut scale = 0.;
     loop {
         let open = (0..n).filter(|at| !turns[*at].1 && !floored[*at]);
         let weight: f64 = open.clone().map(|at| turns[at].0.max(1) as f64).sum();
@@ -111,9 +110,9 @@ pub fn blocks(turns: &[(u64, bool)], width: f32) -> Vec<Block> {
             break;
         }
         let fixed = floored.iter().filter(|floored| **floored).count() as f32;
-        k = f64::from((free - least * fixed).max(0.)) / weight;
+        scale = f64::from((free - least * fixed).max(0.)) / weight;
         let narrow: Vec<usize> = open
-            .filter(|at| (turns[*at].0.max(1) as f64 * k) < f64::from(least))
+            .filter(|at| (turns[*at].0.max(1) as f64 * scale) < f64::from(least))
             .collect();
         if narrow.is_empty() {
             break;
@@ -127,15 +126,18 @@ pub fn blocks(turns: &[(u64, bool)], width: f32) -> Vec<Block> {
         .iter()
         .enumerate()
         .map(|(at, (span, saved))| {
-            let w = if *saved {
+            let block_width = if *saved {
                 saved_w
             } else if floored[at] {
                 least
             } else {
-                ((*span).max(1) as f64 * k) as f32
+                ((*span).max(1) as f64 * scale) as f32
             };
-            let block = Block { x, width: w };
-            x += w + gap;
+            let block = Block {
+                x,
+                width: block_width,
+            };
+            x += block_width + gap;
             block
         })
         .collect()
@@ -155,7 +157,6 @@ impl Map {
     /// wait's chip) at the time of its nodes, from the first to begin to the
     /// last to end. At Far, where no card is drawn, the frames alone.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn of(plane: &Plane, lanes: &[Rc<Lanes>], blocks: &[Block]) -> Self {
         let mut points = Vec::new();
         for frame in &plane.frames {
@@ -177,7 +178,7 @@ impl Map {
                         .iter()
                         .filter_map(|id| spans.get(id))
                         .copied()
-                        .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+                        .reduce(|first, second| (first.0.min(second.0), first.1.max(second.1)))
                     else {
                         continue;
                     };
@@ -197,7 +198,7 @@ impl Map {
             }
             points.push((frame.rect.bottom(), block.x + block.width));
         }
-        points.sort_by(|a, b| a.0.total_cmp(&b.0));
+        points.sort_by(|first, second| first.0.total_cmp(&second.0));
         // Time only goes on, down the plane.
         let mut most = f32::MIN;
         for point in &mut points {
@@ -209,44 +210,41 @@ impl Map {
 
     /// Where `y` down the plane is along the strip.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn x_at(&self, y: f32) -> f32 {
-        along(&self.points, y, |p| p.0, |p| p.1)
+        along(&self.points, y, |point| point.0, |point| point.1)
     }
 
     /// Where `x` along the strip is down the plane.
     #[must_use]
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub fn y_at(&self, x: f32) -> f32 {
-        along(&self.points, x, |p| p.1, |p| p.0)
+        along(&self.points, x, |point| point.1, |point| point.0)
     }
 }
 
-/// `v`, read along `points` (ordered by `from`) as `to`: on the line between
+/// `coordinate`, read along `points` (ordered by `from`) as `to`: on the line between
 /// the two points either side of it, held at the ends.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn along(
     points: &[(f32, f32)],
-    v: f32,
+    coordinate: f32,
     from: impl Fn(&(f32, f32)) -> f32,
     to: impl Fn(&(f32, f32)) -> f32,
 ) -> f32 {
     let (Some(first), Some(last)) = (points.first(), points.last()) else {
         return 0.;
     };
-    if v <= from(first) {
+    if coordinate <= from(first) {
         return to(first);
     }
-    if v >= from(last) {
+    if coordinate >= from(last) {
         return to(last);
     }
-    let at = points.partition_point(|point| from(point) < v);
-    let (a, b) = (&points[at - 1], &points[at]);
-    let run = from(b) - from(a);
+    let at = points.partition_point(|point| from(point) < coordinate);
+    let (before, after) = (&points[at - 1], &points[at]);
+    let run = from(after) - from(before);
     if run <= f32::EPSILON {
-        return to(b);
+        return to(after);
     }
-    to(a) + (to(b) - to(a)) * (v - from(a)) / run
+    to(before) + (to(after) - to(before)) * (coordinate - from(before)) / run
 }
 
 /// Each node's time in `lanes`, from the first of its bars to the last of
@@ -266,30 +264,28 @@ fn spans(lanes: &Lanes) -> HashMap<NodeId, (f32, f32)> {
 /// Where the window lies along the strip: from the plane's top in view (under
 /// its controls) to its foot in view, never narrower than [`WINDOW_LEAST`].
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn window(
     map: &Map,
     pan: Pan,
     view: geometry::Viewport,
-    m: &TraceMetrics,
+    metrics: &TraceMetrics,
     track_w: f32,
 ) -> Block {
     let shown = geometry::visible(pan, view);
-    let top = shown.y + geometry::Safe::of(m, false).top;
+    let top = shown.y + geometry::Safe::of(metrics, false).top;
     let (from, to) = (map.x_at(top), map.x_at(shown.bottom()));
-    let w = (to - from).max(WINDOW_LEAST).min(track_w.max(WINDOW_LEAST));
-    let x = (f32::midpoint(from, to) - w / 2.).clamp(0., (track_w - w).max(0.));
-    Block { x, width: w }
+    let width = (to - from).max(WINDOW_LEAST).min(track_w.max(WINDOW_LEAST));
+    let x = (f32::midpoint(from, to) - width / 2.).clamp(0., (track_w - width).max(0.));
+    Block { x, width }
 }
 
 /// The pan that puts the window's left at `x`: the plane at `y_at(x)` just
 /// under its controls.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub fn pan_for(map: &Map, x: f32, pan: Pan, m: &TraceMetrics) -> Pan {
+pub fn pan_for(map: &Map, x: f32, pan: Pan, metrics: &TraceMetrics) -> Pan {
     Pan {
         x: pan.x,
-        y: geometry::Safe::of(m, false).top - map.y_at(x),
+        y: geometry::Safe::of(metrics, false).top - map.y_at(x),
     }
 }
 
@@ -384,7 +380,6 @@ pub struct Totals {
 /// The totals of the span from `from` to `to` over the turns' `lanes`. A
 /// saved turn has no clock and adds nothing.
 #[must_use]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn totals(lanes: &[Rc<Lanes>], from: Point, to: Point) -> Totals {
     let mut totals = Totals::default();
     for turn in from.turn..=to.turn {
@@ -400,14 +395,14 @@ pub fn totals(lanes: &[Rc<Lanes>], from: Point, to: Point) -> Totals {
             continue;
         }
         let ms = |share: f32| (f64::from(share) * read.span_ms as f64).round() as u64;
-        let (a, b) = (ms(begin), ms(end));
-        totals.ms += b - a;
+        let (begin_ms, end_ms) = (ms(begin), ms(end));
+        totals.ms += end_ms - begin_ms;
         for (lane, track) in TRACKS.iter().enumerate() {
             let mut spans: Vec<(u64, u64)> = read
                 .bars
                 .iter()
                 .filter(|bar| bar.track == *track)
-                .map(|bar| (bar.began_ms.max(a), bar.ended_ms().min(b)))
+                .map(|bar| (bar.began_ms.max(begin_ms), bar.ended_ms().min(end_ms)))
                 .filter(|(began, ended)| ended > began)
                 .collect();
             spans.sort_unstable();
@@ -514,18 +509,20 @@ struct Laid {
     window: Block,
 }
 
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn lay(session_view: &mut SessionView, track_w: f32) -> Option<Laid> {
     let drawn = session_view.trace.placing.drawn()?;
     let (pan, view) = (session_view.trace.pan?, session_view.trace.placing.seen()?);
     let turns = drawn.turns.clone();
     let plane = drawn.plane.clone();
-    let m = drawn.metrics;
+    let metrics = drawn.metrics;
     let lanes = session_view.trace.strip.lanes(&turns);
-    let clocks: Vec<(u64, bool)> = lanes.iter().map(|l| (l.span_ms, l.saved)).collect();
+    let clocks: Vec<(u64, bool)> = lanes
+        .iter()
+        .map(|lane| (lane.span_ms, lane.saved))
+        .collect();
     let blocks = blocks(&clocks, track_w);
     let map = Map::of(&plane, &lanes, &blocks);
-    let window = window(&map, pan, view, &m, track_w);
+    let window = window(&map, pan, view, &metrics, track_w);
     Some(Laid {
         lanes,
         blocks,
@@ -563,7 +560,6 @@ impl SessionView {
     /// The pointer moved to `x` (window pixels) with a press on the strip
     /// held: past [`MARK_SLOP`], the window goes with it, or the span from
     /// where it was pressed to here is marked.
-    #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
     pub(super) fn drag_strip(&mut self, x: f32, cx: &mut Context<Self>) {
         let (Some(hold), Some((left, track_w))) =
             (self.trace.strip.hold, self.trace.strip.track.get())
@@ -585,8 +581,9 @@ impl SessionView {
             self.strip_to(&laid.map, x - offset, cx);
             return;
         }
-        let (a, b) = (hold.from.min(x).max(0.), hold.from.max(x).min(track_w));
-        let (Some(start), Some(end)) = (point_at(&laid.blocks, a), point_at(&laid.blocks, b))
+        let (from_x, to_x) = (hold.from.min(x).max(0.), hold.from.max(x).min(track_w));
+        let (Some(start), Some(end)) =
+            (point_at(&laid.blocks, from_x), point_at(&laid.blocks, to_x))
         else {
             return;
         };
@@ -658,9 +655,8 @@ impl SessionView {
 
 /// The turn's name on the strip: `Turn 3 · 48s`, `Turn 4 · running`, its
 /// number alone where its block is narrow.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn name(turn: &TraceTurn, w: f32) -> String {
-    if w < NAME_LEAST {
+fn name(turn: &TraceTurn, width: f32) -> String {
+    if width < NAME_LEAST {
         return turn.n.to_string();
     }
     match (turn.saved, turn.outcome) {
@@ -679,17 +675,16 @@ fn name(turn: &TraceTurn, w: f32) -> String {
 /// ([`crate::theme::ghost`]) with no window (the session is in view), whole again under
 /// the pointer, so the reader learns it is there before it is needed.
 #[expect(clippy::too_many_lines, reason = "over the 120-line function limit")]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn render(
     session_view: &mut SessionView,
     cx: &mut Context<SessionView>,
 ) -> Option<AnyElement> {
-    let t = *crate::theme::tokens(cx);
+    let tokens = *crate::theme::tokens(cx);
     let drawn: &LaidOutTrace = session_view.trace.placing.drawn()?;
     let ghost = drawn.turns.len() < LEAST_TURNS;
     let turns = drawn.turns.clone();
     let plane = drawn.plane.clone();
-    let far = TraceMetrics::at(Zoom::Far, t.size);
+    let far = TraceMetrics::at(Zoom::Far, tokens.size);
     let label_w = far.lane_label_w;
     // The track's width as last drawn; before that, the plane's less the
     // labels and the strip's sides.
@@ -701,7 +696,7 @@ pub(super) fn render(
                 .seen()
                 .map_or(0., |view| view.width - label_w - 3. * space::M)
         },
-        |(_, w)| w,
+        |(_, width)| width,
     );
     let laid = lay(session_view, track_w)?;
     let current = session_view
@@ -742,11 +737,11 @@ pub(super) fn render(
         .enumerate()
         .map(|(at, (turn, block))| {
             let colour = if turn.outcome == TurnStatus::Running {
-                t.accent
+                tokens.accent
             } else if current == Some(at) {
-                t.text
+                tokens.text
             } else {
-                t.muted
+                tokens.muted
             };
             div()
                 .id(("timeline-turn", at))
@@ -760,7 +755,7 @@ pub(super) fn render(
                 .truncate()
                 .cursor_pointer()
                 .text_color(colour)
-                .hover(|name| name.text_color(t.text))
+                .hover(|name| name.text_color(tokens.text))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |session_view, _: &MouseDownEvent, _, cx| {
@@ -774,7 +769,7 @@ pub(super) fn render(
         });
 
     // Each lane a row as tall as its label's line, its bar in the middle.
-    let row_h = TextRole::Meta.line_at(t.size).max(LANE_H);
+    let row_h = TextRole::Meta.line_at(tokens.size).max(LANE_H);
     let lane_top = |track: Track| {
         TRACKS.iter().position(|each| *each == track).unwrap_or(0) as f32 * row_h
             + (row_h - LANE_H) / 2.
@@ -797,7 +792,7 @@ pub(super) fn render(
                     .w_full()
                     .h(px(LANE_H))
                     .rounded(px(BAR_FLOOR))
-                    .bg(t.raised)
+                    .bg(tokens.raised)
                     .into_any_element(),
             );
         }
@@ -813,7 +808,7 @@ pub(super) fn render(
                     .h(px(track_h))
                     .border_1()
                     .border_dashed()
-                    .border_color(t.hint)
+                    .border_color(tokens.hint)
                     .rounded(px(BAR_FLOOR))
                     .into_any_element(),
             );
@@ -828,7 +823,7 @@ pub(super) fn render(
                     .w(px(block.width))
                     .h(px(LANE_H))
                     .rounded(px(BAR_FLOOR))
-                    .bg(t.raised)
+                    .bg(tokens.raised)
                     .into_any_element(),
             );
         }
@@ -841,9 +836,14 @@ pub(super) fn render(
             for bar in super::lanes::painting_order(&lanes.bars, track) {
                 let (from, to) = lanes.share(bar);
                 let x = block.at(from);
-                let w = (block.at(to) - x).max(BAR_FLOOR);
+                let width = (block.at(to) - x).max(BAR_FLOOR);
                 let picked = chosen == Some(bar.node) || stop == Some(bar.node);
-                let key = (track, x.round() as i32, w.round() as i32, bar.tone as u8);
+                let key = (
+                    track,
+                    x.round() as i32,
+                    width.round() as i32,
+                    bar.tone as u8,
+                );
                 if !picked && !seen.insert(key) {
                     continue;
                 }
@@ -851,7 +851,7 @@ pub(super) fn render(
                 let caption_turn = turn.clone();
                 let mark = matches!(bar.tone, BarTone::Nudge | BarTone::Machinery);
                 if picked {
-                    let drawn_w = if mark { BAR_FLOOR } else { w };
+                    let drawn_w = if mark { BAR_FLOOR } else { width };
                     match picked_at.iter_mut().find(|(on, ..)| *on == track) {
                         Some(extent) => {
                             extent.1 = extent.1.min(x);
@@ -870,10 +870,10 @@ pub(super) fn render(
                         .absolute()
                         .top(px(lane_top(track)))
                         .left(px(x))
-                        .w(px(if mark { BAR_FLOOR } else { w }))
+                        .w(px(if mark { BAR_FLOOR } else { width }))
                         .h(px(LANE_H))
                         .rounded(px(BAR_FLOOR))
-                        .bg(tone(bar.tone, &t))
+                        .bg(tone(bar.tone, &tokens))
                         .cursor_pointer()
                         .tooltip(move |window, cx| {
                             let words = caption_turn
@@ -915,7 +915,7 @@ pub(super) fn render(
                             .left(px(x))
                             .w(px(BAR_FLOOR))
                             .h(px(LANE_GAP - 1.))
-                            .bg(t.warn)
+                            .bg(tokens.warn)
                             .into_any_element(),
                     );
                 }
@@ -938,7 +938,7 @@ pub(super) fn render(
             .w(px(to - from + 2. * RING_OUT))
             .h(px(LANE_H + 2. * RING_OUT))
             .border_2()
-            .border_color(t.text)
+            .border_color(tokens.text)
             .rounded(px(BAR_FLOOR + RING_OUT))
     });
     // The span marked: a band in `accent` over the lanes, edged at its two
@@ -947,7 +947,7 @@ pub(super) fn render(
         let (from, to) = (x_of(&laid.blocks, range.from), x_of(&laid.blocks, range.to));
         (range, from, (to - from).max(2.))
     });
-    let band = marked.map(|(_, from, w)| {
+    let band = marked.map(|(_, from, width)| {
         div()
             .id("timeline-range")
             .test_support()
@@ -956,11 +956,11 @@ pub(super) fn render(
             .top(px(-3.))
             .h(px(track_h + 6.))
             .left(px(from))
-            .w(px(w))
-            .bg(t.accent_soft)
+            .w(px(width))
+            .bg(tokens.accent_soft)
             .border_l_2()
             .border_r_2()
-            .border_color(t.accent)
+            .border_color(tokens.accent)
     });
     let line = hover.filter(|_| !ghost).map(|x| {
         div()
@@ -971,7 +971,7 @@ pub(super) fn render(
             .h(px(track_h + 6.))
             .left(px(x.round()))
             .w(px(1.))
-            .bg(t.muted)
+            .bg(tokens.muted)
     });
     let window = laid.window;
     let measured = session_view.trace.strip.track.clone();
@@ -1039,9 +1039,9 @@ pub(super) fn render(
                     .left(px(window.x))
                     .w(px(window.width))
                     .border_1()
-                    .border_color(t.text)
+                    .border_color(tokens.text)
                     .rounded(px(4.))
-                    .bg(t.raised)
+                    .bg(tokens.raised)
                     .cursor_grab(),
             )
         })
@@ -1057,9 +1057,9 @@ pub(super) fn render(
     // The span's totals over it, in the row of names: from its left, or to
     // its right when it lies in the right half, so they stay on the strip;
     // `×` clears it.
-    let totals_label = marked.map(|(range, from, w)| {
+    let totals_label = marked.map(|(range, from, width)| {
         let words = summary(totals(&laid.lanes, range.from, range.to));
-        let right_half = from + w / 2. > track_w / 2.;
+        let right_half = from + width / 2. > track_w / 2.;
         h_flex()
             .id("timeline-range-totals")
             .test_support()
@@ -1067,13 +1067,13 @@ pub(super) fn render(
             .absolute()
             .top_0()
             .when(right_half, |label| {
-                label.right(px((track_w - from - w).max(0.)))
+                label.right(px((track_w - from - width).max(0.)))
             })
             .when(!right_half, |label| label.left(px(from)))
             .gap(px(space::XS))
             .px(px(space::XS))
-            .bg(t.bg)
-            .text_color(t.text)
+            .bg(tokens.bg)
+            .text_color(tokens.text)
             .whitespace_nowrap()
             .child(SharedString::from(words))
             .child(
@@ -1082,8 +1082,8 @@ pub(super) fn render(
                     .test_support()
                     .aria_label("Clear span")
                     .cursor_pointer()
-                    .text_color(t.muted)
-                    .hover(|clear| clear.text_color(t.text))
+                    .text_color(tokens.muted)
+                    .hover(|clear| clear.text_color(tokens.text))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|session_view, _: &MouseDownEvent, _, cx| {
@@ -1105,11 +1105,11 @@ pub(super) fn render(
                 .flex()
                 .items_center()
                 .justify_end()
-                .text_color(t.muted)
+                .text_color(tokens.muted)
                 .child(track.words())
         }));
 
-    let names_h = TextRole::Meta.line_at(t.size);
+    let names_h = TextRole::Meta.line_at(tokens.size);
     Some(
         v_flex()
             .id("timeline")
@@ -1124,10 +1124,10 @@ pub(super) fn render(
             .pt(px(space::S))
             .pb(px(space::M))
             .gap(px(space::XS))
-            .bg(t.bg)
+            .bg(tokens.bg)
             .border_b_1()
-            .border_color(t.line)
-            .slot(TextRole::Meta, &t)
+            .border_color(tokens.line)
+            .slot(TextRole::Meta, &tokens)
             .child(
                 h_flex()
                     .gap(px(space::M))

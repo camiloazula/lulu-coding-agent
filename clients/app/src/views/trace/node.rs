@@ -104,13 +104,12 @@ fn key(id: NodeId) -> usize {
 /// The colour of the edge down a card's left side: none for done, `accent`
 /// while it runs, `warn` while it waits on you, `err` once it failed, was
 /// denied or was stopped.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn status_edge(status: NodeStatus, t: &Tokens) -> Option<Colour> {
+fn status_edge(status: NodeStatus, tokens: &Tokens) -> Option<Colour> {
     match status {
         NodeStatus::Done => None,
-        NodeStatus::Running => Some(t.accent),
-        NodeStatus::Waiting => Some(t.warn),
-        NodeStatus::Failed | NodeStatus::Denied | NodeStatus::Stopped => Some(t.err),
+        NodeStatus::Running => Some(tokens.accent),
+        NodeStatus::Waiting => Some(tokens.warn),
+        NodeStatus::Failed | NodeStatus::Denied | NodeStatus::Stopped => Some(tokens.err),
         // Held by lulu is a notice, not a failure: no edge.
         NodeStatus::Held => None,
     }
@@ -119,9 +118,8 @@ fn status_edge(status: NodeStatus, t: &Tokens) -> Option<Colour> {
 /// A turn's frame: rounded, a dashed border in the frames' colour, its title
 /// inside it at its top left, clear of the border (a div paints its border
 /// over its children, so nothing of the frame crosses the words).
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn frame(look: &PlaneLook, turn: &TraceTurn, placed: &FramePlace) -> AnyElement {
-    let t = &look.tokens;
+    let tokens = &look.tokens;
     let title = turn.title();
     look.placed(div(), placed.rect)
         .id(("trace-frame", placed.turn))
@@ -129,7 +127,7 @@ pub(super) fn frame(look: &PlaneLook, turn: &TraceTurn, placed: &FramePlace) -> 
         .aria_label(SharedString::from(title.clone()))
         .border_1()
         .border_dashed()
-        .border_color(t.trace_frame())
+        .border_color(tokens.trace_frame())
         .rounded(px(FRAME_RADIUS))
         .child(
             div()
@@ -137,8 +135,8 @@ pub(super) fn frame(look: &PlaneLook, turn: &TraceTurn, placed: &FramePlace) -> 
                 .top(px(space::S))
                 .left(px(space::M))
                 .max_w(px((placed.rect.width - 2. * space::M).max(0.)))
-                .slot(TextRole::Meta, t)
-                .text_color(t.muted)
+                .slot(TextRole::Meta, tokens)
+                .text_color(tokens.muted)
                 .truncate()
                 .child(SharedString::from(title)),
         )
@@ -158,9 +156,8 @@ fn path_words(path: &str, workspace: &std::path::Path) -> String {
 /// What stands at a card's right end: the status glyph when there is one to
 /// show (the turning ring, the question, the cross, the pause), else its
 /// time. The end has neither: its tile says how the turn ended.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn right_end(look: &PlaneLook, node: &TraceNode, took: Option<String>) -> Option<AnyElement> {
-    let t = &look.tokens;
+    let tokens = &look.tokens;
     if matches!(node.kind, NodeKind::End(_)) {
         return None;
     }
@@ -176,16 +173,16 @@ fn right_end(look: &PlaneLook, node: &TraceNode, took: Option<String>) -> Option
         )
     };
     match node.status {
-        NodeStatus::Running => glyph(icons::ring(t, look.tick)),
-        NodeStatus::Waiting => glyph(Glyph::Waiting.element(t)),
-        NodeStatus::Failed | NodeStatus::Denied => glyph(Glyph::Failed.element(t)),
-        NodeStatus::Held => glyph(Glyph::Notice.element(t)),
-        NodeStatus::Stopped => glyph(Glyph::StoppedByYou.element(t)),
+        NodeStatus::Running => glyph(icons::ring(tokens, look.tick)),
+        NodeStatus::Waiting => glyph(Glyph::Waiting.element(tokens)),
+        NodeStatus::Failed | NodeStatus::Denied => glyph(Glyph::Failed.element(tokens)),
+        NodeStatus::Held => glyph(Glyph::Notice.element(tokens)),
+        NodeStatus::Stopped => glyph(Glyph::StoppedByYou.element(tokens)),
         NodeStatus::Done => took.map(|took| {
             div()
                 .flex_none()
-                .slot(TextRole::Meta, t)
-                .text_color(t.hint)
+                .slot(TextRole::Meta, tokens)
+                .text_color(tokens.hint)
                 .child(SharedString::from(took))
                 .into_any_element()
         }),
@@ -196,19 +193,18 @@ fn right_end(look: &PlaneLook, node: &TraceNode, took: Option<String>) -> Option
 /// in `ahead`, and how long it thought in `hint` when `time` is given (a
 /// card; a chip has the glyph alone). Its words are read on the request's
 /// Thinking tab.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-fn thought_mark(t: &Tokens, time: Option<&str>) -> AnyElement {
+fn thought_mark(tokens: &Tokens, time: Option<&str>) -> AnyElement {
     h_flex()
         .id("trace-thought")
         .test_support()
         .flex_none()
         .gap(px(space::XS))
         .items_center()
-        .child(TraceNodeKind::Thinking.icon(t))
+        .child(TraceNodeKind::Thinking.icon(tokens))
         .children(time.map(|time| {
             div()
-                .slot(TextRole::Meta, t)
-                .text_color(t.hint)
+                .slot(TextRole::Meta, tokens)
+                .text_color(tokens.hint)
                 .child(SharedString::from(time.to_string()))
         }))
         .into_any_element()
@@ -224,8 +220,7 @@ fn heard(value: String, thought: Option<&str>) -> SharedString {
 }
 
 /// The tile that names a kind: its colour at a tile's tint, its icon in it.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
-pub(in crate::views) fn tile(kind: TraceNodeKind, size: f32, t: &Tokens) -> AnyElement {
+pub(in crate::views) fn tile(kind: TraceNodeKind, size: f32, tokens: &Tokens) -> AnyElement {
     div()
         .flex()
         .flex_none()
@@ -233,27 +228,26 @@ pub(in crate::views) fn tile(kind: TraceNodeKind, size: f32, t: &Tokens) -> AnyE
         .justify_center()
         .size(px(size))
         .rounded(px(6.))
-        .bg(kind.tile(t))
-        .child(kind.icon(t))
+        .bg(kind.tile(tokens))
+        .child(kind.icon(tokens))
         .into_any_element()
 }
 
 /// A node at Mid: a chip of its kind's tile and its type's word, with its
 /// ports and its status edge, and no title or time; its reader still hears
 /// its title and status. Chosen, its border is its kind's colour.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn chip(look: &PlaneLook, turn: &TraceTurn, node: &TraceNode, placed: &NodePlace) -> AnyElement {
-    let (t, m) = (&look.tokens, &look.metrics);
+    let (tokens, metrics) = (&look.tokens, &look.metrics);
     let kind = TraceNodeKind::of(&node.kind);
-    let paint = kind.paint(t);
+    let paint = kind.paint(tokens);
     let words = turn.words(node);
     let chosen = look.chosen == Some(node.id);
-    let hint = t.hint;
+    let hint = tokens.hint;
     let value = match node.status {
         NodeStatus::Done => words.took.clone().unwrap_or_default(),
         status => status.words().to_string(),
     };
-    let edge = status_edge(node.status, t).map(|colour| {
+    let edge = status_edge(node.status, tokens).map(|colour| {
         div()
             .absolute()
             .left(px(-1.))
@@ -274,12 +268,12 @@ fn chip(look: &PlaneLook, turn: &TraceTurn, node: &TraceNode, placed: &NodePlace
         .aria_selected(chosen)
         .items_center()
         .gap(px(space::XS + 2.))
-        .pl(px(m.pad_x))
+        .pl(px(metrics.pad_x))
         .pr(px(space::S))
-        .bg(t.surface)
+        .bg(tokens.surface)
         .rounded(px(CHIP_RADIUS))
         .border_1()
-        .border_color(if chosen { paint } else { t.line })
+        .border_color(if chosen { paint } else { tokens.line })
         .when(!chosen, |chip| {
             chip.hover(move |chip| chip.border_color(hint))
         })
@@ -288,17 +282,17 @@ fn chip(look: &PlaneLook, turn: &TraceTurn, node: &TraceNode, placed: &NodePlace
         .on_click(look.press(node))
         .on_hover(look.hover(CaptionTarget::Node(node.id)))
         .children(edge)
-        .child(tile(kind, m.tile, t))
+        .child(tile(kind, metrics.tile, tokens))
         .child(
             div()
                 .min_w_0()
-                .slot(TextRole::Meta, t)
+                .slot(TextRole::Meta, tokens)
                 .strong()
                 .text_color(paint)
                 .truncate()
                 .child(SharedString::from(words.word)),
         )
-        .children(words.thought.is_some().then(|| thought_mark(t, None)))
+        .children(words.thought.is_some().then(|| thought_mark(tokens, None)))
         .into_any_element()
 }
 
@@ -307,7 +301,6 @@ fn chip(look: &PlaneLook, turn: &TraceTurn, node: &TraceNode, placed: &NodePlace
 /// right end, the title on the second row with what qualifies it after it in
 /// `muted`, and the status edge down its left side. The pointer raises its
 /// border; chosen, its border is its kind's colour.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn card(
     look: &PlaneLook,
     turn: &TraceTurn,
@@ -317,12 +310,12 @@ pub(super) fn card(
     if look.metrics.zoom == Zoom::Mid {
         return chip(look, turn, node, placed);
     }
-    let (t, m) = (&look.tokens, &look.metrics);
+    let (tokens, metrics) = (&look.tokens, &look.metrics);
     let kind = TraceNodeKind::of(&node.kind);
-    let paint = kind.paint(t);
+    let paint = kind.paint(tokens);
     let words = turn.words(node);
     let chosen = look.chosen == Some(node.id);
-    let hint = t.hint;
+    let hint = tokens.hint;
     let value = match node.status {
         NodeStatus::Done => words.took.clone().unwrap_or_default(),
         status => status.words().to_string(),
@@ -335,7 +328,7 @@ pub(super) fn card(
         },
         _ => None,
     };
-    let edge = status_edge(node.status, t).map(|colour| {
+    let edge = status_edge(node.status, tokens).map(|colour| {
         div()
             .absolute()
             .left(px(-1.))
@@ -349,11 +342,11 @@ pub(super) fn card(
         .gap(px(space::S))
         .items_center()
         .min_w_0()
-        .child(tile(kind, m.tile, t))
+        .child(tile(kind, metrics.tile, tokens))
         .child(
             div()
                 .flex_none()
-                .slot(TextRole::Meta, t)
+                .slot(TextRole::Meta, tokens)
                 .strong()
                 .text_color(paint)
                 .child(SharedString::from(words.word.clone())),
@@ -363,12 +356,12 @@ pub(super) fn card(
             words
                 .thought
                 .as_deref()
-                .map(|thought| thought_mark(t, Some(thought))),
+                .map(|thought| thought_mark(tokens, Some(thought))),
         )
         .children(right_end(look, node, words.took.clone()));
     let line = h_flex()
         .min_w_0()
-        .slot(TextRole::Ui, t)
+        .slot(TextRole::Ui, tokens)
         .child(match path {
             Some(path) => div()
                 .min_w_0()
@@ -376,13 +369,13 @@ pub(super) fn card(
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .text_ellipsis_start()
-                .text_color(t.text)
+                .text_color(tokens.text)
                 .child(SharedString::from(path)),
             None => div()
                 .min_w_0()
                 .flex_shrink(1.)
                 .truncate()
-                .text_color(t.text)
+                .text_color(tokens.text)
                 .child(SharedString::from(words.title.clone())),
         })
         // What qualifies it takes the width it needs: the title the rest.
@@ -390,7 +383,7 @@ pub(super) fn card(
             div()
                 .flex_none()
                 .whitespace_nowrap()
-                .text_color(t.muted)
+                .text_color(tokens.muted)
                 .child(SharedString::from(format!(
                     "{}{meta}",
                     agent::present::FACT_SEPARATOR
@@ -408,13 +401,13 @@ pub(super) fn card(
         .flex()
         .flex_col()
         .justify_center()
-        .gap(px(m.line_gap))
-        .px(px(m.pad_x))
-        .py(px(m.pad_y))
-        .bg(t.surface)
+        .gap(px(metrics.line_gap))
+        .px(px(metrics.pad_x))
+        .py(px(metrics.pad_y))
+        .bg(tokens.surface)
         .rounded(px(RADIUS))
         .border_1()
-        .border_color(if chosen { paint } else { t.line })
+        .border_color(if chosen { paint } else { tokens.line })
         .when(!chosen, |card| {
             card.hover(move |card| card.border_color(hint))
         })
@@ -433,9 +426,8 @@ pub(super) fn card(
 /// they held (into its fold when it is folded), the question's glyph and how
 /// long the turn stood waiting on you; several are one chip that counts them
 /// (`6 waits · 12.4s`). A click chooses the first and opens the call it held.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn wait(look: &PlaneLook, turn: &TraceTurn, placed: &ChipPlace) -> AnyElement {
-    let t = &look.tokens;
+    let tokens = &look.tokens;
     let first = &turn.nodes[placed.nodes[0]];
     let words = turn.words(first);
     let total: u64 = placed
@@ -445,7 +437,7 @@ pub(super) fn wait(look: &PlaneLook, turn: &TraceTurn, placed: &ChipPlace) -> An
         .sum();
     let said = agent::present::waited(placed.nodes.len(), total);
     let chosen = look.chosen.is_some_and(|id| placed.ids.contains(&id));
-    let warn = t.warn;
+    let warn = tokens.warn;
     // At Mid the glyph alone: a wait is a stop on the way, not words.
     let words_shown = look.metrics.zoom != Zoom::Mid;
     let chip = h_flex()
@@ -465,9 +457,9 @@ pub(super) fn wait(look: &PlaneLook, turn: &TraceTurn, placed: &ChipPlace) -> An
         .gap(px(space::XS))
         .items_center()
         .rounded_full()
-        .bg(t.tile_fill(warn))
+        .bg(tokens.tile_fill(warn))
         .border_1()
-        .border_color(if chosen { warn } else { t.rim(warn) })
+        .border_color(if chosen { warn } else { tokens.rim(warn) })
         .when(!chosen, |chip| {
             chip.hover(move |chip| chip.border_color(warn))
         })
@@ -475,11 +467,11 @@ pub(super) fn wait(look: &PlaneLook, turn: &TraceTurn, placed: &ChipPlace) -> An
         .on_mouse_down(MouseButton::Left, look.hold())
         .on_click(look.press(first))
         .on_hover(look.hover(CaptionTarget::Node(first.id)))
-        .child(Glyph::Waiting.element(t))
+        .child(Glyph::Waiting.element(tokens))
         .when(words_shown, |chip| {
             chip.child(
                 div()
-                    .slot(TextRole::Meta, t)
+                    .slot(TextRole::Meta, tokens)
                     .text_color(warn)
                     .whitespace_nowrap()
                     .child(SharedString::from(said)),
@@ -491,24 +483,23 @@ pub(super) fn wait(look: &PlaneLook, turn: &TraceTurn, placed: &ChipPlace) -> An
         .flex()
         .items_center()
         .justify_center()
-        .child(div().rounded_full().bg(t.bg).child(chip))
+        .child(div().rounded_full().bg(tokens.bg).child(chip))
         .into_any_element()
 }
 
 /// A hook that ran long, or what was cut or compacted: a small quiet chip
 /// aside the row it happened in, its kind's icon and its words in `muted`.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn aside(
     look: &PlaneLook,
     turn: &TraceTurn,
     node: &TraceNode,
     placed: &ChipPlace,
 ) -> AnyElement {
-    let t = &look.tokens;
+    let tokens = &look.tokens;
     let words = turn.words(node);
     // At Mid the icon alone.
     let chosen = look.chosen == Some(node.id);
-    let hint = t.hint;
+    let hint = tokens.hint;
     let words_shown = look.metrics.zoom != Zoom::Mid;
     look.placed(h_flex(), placed.rect)
         .id(("trace-aside", key(node.id)))
@@ -530,22 +521,22 @@ pub(super) fn aside(
         .justify_center()
         .items_center()
         .rounded(px(6.))
-        .bg(t.bg)
+        .bg(tokens.bg)
         .border_1()
         .border_color(if chosen {
-            TraceNodeKind::of(&node.kind).paint(t)
+            TraceNodeKind::of(&node.kind).paint(tokens)
         } else {
-            t.line
+            tokens.line
         })
-        .child(TraceNodeKind::of(&node.kind).icon(t))
+        .child(TraceNodeKind::of(&node.kind).icon(tokens))
         .when(words_shown, |chip| {
             chip.child(
                 div()
                     .min_w_0()
                     .flex_1()
                     .truncate()
-                    .slot(TextRole::Meta, t)
-                    .text_color(t.muted)
+                    .slot(TextRole::Meta, tokens)
+                    .text_color(tokens.muted)
                     .child(SharedString::from(words.title)),
             )
         })
@@ -554,18 +545,17 @@ pub(super) fn aside(
 
 /// The quiet row over the first saved turn: a saved session keeps your
 /// messages and the answers, and says so as the transcript does.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) fn saved_notice(look: &PlaneLook, rect: Rect) -> AnyElement {
-    let t = &look.tokens;
+    let tokens = &look.tokens;
     look.placed(h_flex(), rect)
         .id("trace-saved")
         .test_support()
         .gap(px(space::S))
         .items_center()
         .justify_center()
-        .slot(TextRole::Ui, t)
-        .text_color(t.muted)
-        .child(Glyph::Notice.element(t))
+        .slot(TextRole::Ui, tokens)
+        .text_color(tokens.muted)
+        .child(Glyph::Notice.element(tokens))
         .child(
             div()
                 .truncate()
