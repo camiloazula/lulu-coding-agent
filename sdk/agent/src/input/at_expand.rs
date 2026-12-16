@@ -73,8 +73,7 @@ fn list_dir(full_path: &Path) -> String {
 fn read_capped(path: &Path) -> Option<(String, bool)> {
     use std::io::Read;
 
-    let file =
-        capabilities_core::workspace_fs::open_nofollow(path, true, false, false, false).ok()?;
+    let file = capabilities_core::workspace_fs::open_read_nofollow(path).ok()?;
     let mut buf = Vec::new();
     file.take(MAX_FILE_BYTES as u64 + 1)
         .read_to_end(&mut buf)

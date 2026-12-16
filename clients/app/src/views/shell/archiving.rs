@@ -290,7 +290,7 @@ impl Shell {
         let restored = env.bridge.run(async move {
             let mut outcomes = Vec::new();
             for id in &wanted {
-                outcomes.push(agent::sessions::archive(memory.as_ref(), id, false, false).await);
+                outcomes.push(agent::sessions::restore(memory.as_ref(), id, false).await);
             }
             outcomes
         });
@@ -510,7 +510,7 @@ impl Shell {
             }
             let mut outcomes = Vec::new();
             for id in &wanted {
-                outcomes.push(agent::sessions::archive(memory.as_ref(), id, true, false).await);
+                outcomes.push(agent::sessions::archive(memory.as_ref(), id, false).await);
             }
             // Only once every session is put away.
             let all = outcomes

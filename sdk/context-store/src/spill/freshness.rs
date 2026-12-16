@@ -451,7 +451,7 @@ fn hash_tree(
 }
 
 fn hash_file(path: &Path, max_bytes: u64) -> std::io::Result<(String, u64)> {
-    let mut file = workspace_fs::open_nofollow(path, true, false, false, false)?;
+    let mut file = workspace_fs::open_read_nofollow(path)?;
     let mut hasher = Sha256::new();
     let mut bytes = 0u64;
     let mut buffer = vec![0u8; 64 * 1024].into_boxed_slice();

@@ -113,7 +113,7 @@ impl Content {
         if !metadata.is_file() || metadata.len() > MAX_BASE_BYTES as u64 {
             return Self::Unavailable;
         }
-        let file = match workspace_fs::open_nofollow(&resolved, true, false, false, false) {
+        let file = match workspace_fs::open_read_nofollow(&resolved) {
             Ok(file) => file,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Self::Absent,
             Err(_) => return Self::Unavailable,

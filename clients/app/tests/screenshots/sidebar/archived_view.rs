@@ -15,7 +15,7 @@ fn archive_through_the_sdk(
         .env
         .bridge
         .block_on_for(Duration::from_secs(10), async move {
-            agent::sessions::archive(store.as_ref(), id, true, false).await
+            agent::sessions::archive(store.as_ref(), id, false).await
         })
         .unwrap();
     assert!(

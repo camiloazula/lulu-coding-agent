@@ -12,7 +12,7 @@ async fn the_editors_session_list_leaves_archived_sessions_out() {
         async |cx, harness| {
             let kept = saved_session(harness).await?;
             let away = saved_session(harness).await?;
-            agent::sessions::archive(harness.store.as_ref(), &away, true, false).await;
+            agent::sessions::archive(harness.store.as_ref(), &away, false).await;
             cx.send_request(InitializeRequest::new(ProtocolVersion::LATEST))
                 .block_task()
                 .await?;

@@ -117,7 +117,7 @@ async fn the_lock_moves_with_the_thread_a_turn_runs_in() {
     // `/archive` in the left thread: the archive mark, then the thread's
     // next id. Taking it lets go of the archived session.
     assert!(matches!(
-        crate::sessions::archive(store.as_ref(), &left, true, false).await,
+        crate::sessions::archive(store.as_ref(), &left, false).await,
         crate::sessions::SessionChange::Archived(_)
     ));
     assert!(busy(&other.hold_session(&left).await));

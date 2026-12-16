@@ -182,9 +182,7 @@ pub(crate) fn text_search(
             matched: 0,
         };
         // Skip a file the searcher can't read rather than aborting the scan.
-        let Ok(file) =
-            capabilities_core::workspace_fs::open_nofollow(path, true, false, false, false)
-        else {
+        let Ok(file) = capabilities_core::workspace_fs::open_read_nofollow(path) else {
             continue;
         };
         if searcher

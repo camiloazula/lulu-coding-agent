@@ -319,7 +319,7 @@ async fn reopening_an_archived_session_says_it_was_restored() {
         Some("openai:alpha"),
         async |cx, harness| {
             let id = saved_session(harness).await?;
-            agent::sessions::archive(harness.store.as_ref(), &id, true, false).await;
+            agent::sessions::archive(harness.store.as_ref(), &id, false).await;
             harness
                 .seen
                 .lock()

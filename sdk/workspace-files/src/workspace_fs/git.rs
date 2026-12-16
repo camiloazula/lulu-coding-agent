@@ -8,7 +8,7 @@
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use super::{metadata_nofollow, open_nofollow};
+use super::{metadata_nofollow, open_read_nofollow};
 
 /// The most of a `.git` pointer or a `commondir` file that is read.
 const POINTER_BYTES: u64 = 4096;
@@ -24,7 +24,7 @@ fn read_regular_nofollow(path: &Path, limit: u64) -> Option<String> {
     if !metadata_nofollow(path, "git").ok()?.is_file() {
         return None;
     }
-    let file = open_nofollow(path, true, false, false, false).ok()?;
+    let file = open_read_nofollow(path).ok()?;
     let mut bytes = Vec::new();
     file.take(limit).read_to_end(&mut bytes).ok()?;
     Some(String::from_utf8_lossy(&bytes).into_owned())
