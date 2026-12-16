@@ -262,10 +262,10 @@ fn a_form_whose_provider_went_is_gone_and_a_key_variable_is_checked() {
 fn a_settled_write_of_another_provider_changes_nothing_here() {
     let mut form = Form::edit(name("Groq"));
     form.saving = true;
-    let other = KeyJobEnd::new(name("Other"), true, false);
+    let other = KeyJobEnd::key_saved(name("Other"));
     assert_eq!(form.settle(&other), FormEnd::Stay);
     assert!(form.saving, "still waiting for its own write");
-    let mine = KeyJobEnd::new(name("Groq"), true, false);
+    let mine = KeyJobEnd::key_saved(name("Groq"));
     assert_eq!(form.settle(&mine), FormEnd::Stay);
     assert!(!form.saving);
 }
