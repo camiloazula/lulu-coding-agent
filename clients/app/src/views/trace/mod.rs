@@ -412,7 +412,7 @@ impl TraceState {
         };
         let anchor = match (self.placing.drawn(), self.pan, self.placing.seen()) {
             (Some(drawn), Some(pan), Some(view)) => {
-                geometry::anchor_at(&drawn.plane, pan, at_y.unwrap_or(view.h / 2.))
+                geometry::anchor_at(&drawn.plane, pan, at_y.unwrap_or(view.height / 2.))
             }
             _ => None,
         };
@@ -432,7 +432,7 @@ impl TraceState {
         };
         let middle = self
             .pan
-            .and_then(|pan| drawn.plane.frame_at(view.h / 2. - pan.y));
+            .and_then(|pan| drawn.plane.frame_at(view.height / 2. - pan.y));
         let Some(turn) = turn.or_else(|| self.marked_turn()).or(middle) else {
             return;
         };
@@ -493,7 +493,7 @@ impl TraceState {
             let metrics = TraceMetrics::at(zoom, size);
             let plane = self.plane_at(metrics);
             let (top, foot) = span(&plane);
-            let room = geometry::fit_room(view, &metrics).h;
+            let room = geometry::fit_room(view, &metrics).height;
             chosen = Some((zoom, top, foot));
             if foot - top <= room {
                 break;
@@ -657,7 +657,7 @@ impl TraceState {
                     // it comes just inside.
                     (Some(before), Some(rect)) => geometry::keep_rect_in_view(
                         Pan {
-                            x: pan.x + (before.w - view.w) / 2.,
+                            x: pan.x + (before.width - view.width) / 2.,
                             y: pan.y,
                         },
                         rect,
@@ -1037,7 +1037,7 @@ impl SessionView {
         let shown = geometry::visible(pan, view);
         let middle = geometry::Pt {
             x: shown.centre_x(),
-            y: shown.y + shown.h / 2.,
+            y: shown.y + shown.height / 2.,
         };
         if self.trace.zoom == Zoom::Far {
             if matches!(dir, Dir::Left | Dir::Right) {
@@ -1424,8 +1424,8 @@ impl SessionView {
             0.
         };
         geometry::Viewport {
-            w: (width - self.sidebar_width() - pane).max(1.),
-            h: (size.height.as_f32() - 200.).max(1.),
+            width: (width - self.sidebar_width() - pane).max(1.),
+            height: (size.height.as_f32() - 200.).max(1.),
         }
     }
 }

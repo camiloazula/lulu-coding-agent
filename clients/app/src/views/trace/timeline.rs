@@ -63,17 +63,16 @@ pub const LEAST_TURNS: usize = 2;
 
 /// A turn's block along the track: its left and its width.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub struct Block {
     pub x: f32,
-    pub w: f32,
+    pub width: f32,
 }
 
 impl Block {
     /// Where `share` of the turn's clock (0 to 1) is along the track.
     #[must_use]
     pub fn at(&self, share: f32) -> f32 {
-        self.x + share.clamp(0., 1.) * self.w
+        self.x + share.clamp(0., 1.) * self.width
     }
 }
 
@@ -135,7 +134,7 @@ pub fn blocks(turns: &[(u64, bool)], width: f32) -> Vec<Block> {
             } else {
                 ((*span).max(1) as f64 * k) as f32
             };
-            let block = Block { x, w };
+            let block = Block { x, width: w };
             x += w + gap;
             block
         })
@@ -196,7 +195,7 @@ impl Map {
                     points.push((foot, block.at(to)));
                 }
             }
-            points.push((frame.rect.bottom(), block.x + block.w));
+            points.push((frame.rect.bottom(), block.x + block.width));
         }
         points.sort_by(|a, b| a.0.total_cmp(&b.0));
         // Time only goes on, down the plane.
@@ -280,7 +279,7 @@ pub fn window(
     let (from, to) = (map.x_at(top), map.x_at(shown.bottom()));
     let w = (to - from).max(WINDOW_LEAST).min(track_w.max(WINDOW_LEAST));
     let x = (f32::midpoint(from, to) - w / 2.).clamp(0., (track_w - w).max(0.));
-    Block { x, w }
+    Block { x, width: w }
 }
 
 /// The pan that puts the window's left at `x`: the plane at `y_at(x)` just
@@ -313,7 +312,7 @@ pub struct Point {
 #[must_use]
 pub fn point_at(blocks: &[Block], x: f32) -> Option<Point> {
     let last = blocks.len().checked_sub(1)?;
-    let at = blocks.partition_point(|block| block.x + block.w < x);
+    let at = blocks.partition_point(|block| block.x + block.width < x);
     let Some(block) = blocks.get(at) else {
         return Some(Point {
             turn: last,
@@ -329,8 +328,8 @@ pub fn point_at(blocks: &[Block], x: f32) -> Option<Point> {
             None => Point { turn: 0, share: 0. },
         });
     }
-    let share = if block.w > 0. {
-        ((x - block.x) / block.w).clamp(0., 1.)
+    let share = if block.width > 0. {
+        ((x - block.x) / block.width).clamp(0., 1.)
     } else {
         0.
     };
@@ -551,8 +550,8 @@ impl SessionView {
         };
         let x = x - left;
         let window = laid.window;
-        let pans = window.w < track_w - 0.5;
-        let in_window = (window.x..=window.x + window.w).contains(&x);
+        let pans = window.width < track_w - 0.5;
+        let in_window = (window.x..=window.x + window.width).contains(&x);
         self.trace.strip.hold = Some(StripPress {
             from: x,
             on,
@@ -614,7 +613,7 @@ impl SessionView {
                 self.trace.strip.range = None;
                 if let Some((_, track_w)) = self.trace.strip.track.get() {
                     if let Some(laid) = lay(self, track_w) {
-                        self.strip_to(&laid.map, hold.from - laid.window.w / 2., cx);
+                        self.strip_to(&laid.map, hold.from - laid.window.width / 2., cx);
                     }
                 }
                 cx.notify();
@@ -700,7 +699,7 @@ pub(super) fn render(
                 .trace
                 .placing
                 .seen()
-                .map_or(0., |view| view.w - label_w - 3. * space::M)
+                .map_or(0., |view| view.width - label_w - 3. * space::M)
         },
         |(_, w)| w,
     );
@@ -711,7 +710,7 @@ pub(super) fn render(
         .zip(session_view.trace.placing.seen())
         .and_then(|(pan, view)| {
             let shown = geometry::visible(pan, view);
-            plane.frame_at(shown.y + shown.h / 2.)
+            plane.frame_at(shown.y + shown.height / 2.)
         })
         .map(|at| plane.frames[at].turn);
     let chosen = session_view.trace.chosen();
@@ -757,7 +756,7 @@ pub(super) fn render(
                 .absolute()
                 .top_0()
                 .left(px(block.x))
-                .max_w(px(block.w.max(1.)))
+                .max_w(px(block.width.max(1.)))
                 .truncate()
                 .cursor_pointer()
                 .text_color(colour)
@@ -771,7 +770,7 @@ pub(super) fn render(
                         cx.notify();
                     }),
                 )
-                .child(SharedString::from(name(turn, block.w)))
+                .child(SharedString::from(name(turn, block.width)))
         });
 
     // Each lane a row as tall as its label's line, its bar in the middle.
@@ -810,7 +809,7 @@ pub(super) fn render(
                     .absolute()
                     .top_0()
                     .left(px(block.x))
-                    .w(px(block.w))
+                    .w(px(block.width))
                     .h(px(track_h))
                     .border_1()
                     .border_dashed()
@@ -826,7 +825,7 @@ pub(super) fn render(
                     .absolute()
                     .top(px(lane_top(track)))
                     .left(px(block.x))
-                    .w(px(block.w))
+                    .w(px(block.width))
                     .h(px(LANE_H))
                     .rounded(px(BAR_FLOOR))
                     .bg(t.raised)
@@ -1038,7 +1037,7 @@ pub(super) fn render(
                     .top(px(-3.))
                     .h(px(track_h + 6.))
                     .left(px(window.x))
-                    .w(px(window.w))
+                    .w(px(window.width))
                     .border_1()
                     .border_color(t.text)
                     .rounded(px(4.))

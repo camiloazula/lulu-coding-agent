@@ -69,10 +69,7 @@ fn a_press_on_a_node_pans_when_it_moves() {
 }
 
 fn view(width: f32, height: f32) -> geometry::Viewport {
-    geometry::Viewport {
-        w: width,
-        h: height,
-    }
+    geometry::Viewport { width, height }
 }
 
 /// A plane of one frame from the top of the plane to `foot`.
@@ -80,8 +77,8 @@ fn plane_to(foot: f32) -> Plane {
     let rect = geometry::Rect {
         x: -150.,
         y: 0.,
-        w: 300.,
-        h: foot,
+        width: 300.,
+        height: foot,
     };
     let mut plane = Plane {
         frames: vec![geometry::FramePlace {
@@ -95,8 +92,8 @@ fn plane_to(foot: f32) -> Plane {
             rect: geometry::Rect {
                 x: -100.,
                 y: 40.,
-                w: 200.,
-                h: 60.,
+                width: 200.,
+                height: 60.,
             },
             has_in: false,
             has_out: false,
@@ -138,7 +135,7 @@ fn the_plane_moves_by_itself_only_for_a_node_out_of_view() {
     // It grows out of view: the plane comes up just so far.
     show(&mut state, plane_to(900.));
     let followed = state.settle(size);
-    assert_eq!(900. + followed.y, size.h - metrics.frame_pad);
+    assert_eq!(900. + followed.y, size.height - metrics.frame_pad);
     // The reader moves it; the turn grows again: it stays where it was put.
     state.pan_by(0., 100.);
     let moved = state.pan().unwrap();
@@ -148,7 +145,7 @@ fn the_plane_moves_by_itself_only_for_a_node_out_of_view() {
     state.follow_again();
     show(&mut state, plane_to(1_500.));
     let again = state.settle(size);
-    assert_eq!(1_500. + again.y, size.h - metrics.frame_pad);
+    assert_eq!(1_500. + again.y, size.height - metrics.frame_pad);
 }
 
 /// At a new size a plane that only opened opens again; one with a node
@@ -201,11 +198,11 @@ fn a_turn_asked_for_comes_into_view() {
         geometry::Rect {
             x: -150.,
             y: 2_000.,
-            w: 300.,
-            h: 300.,
+            width: 300.,
+            height: 300.,
         },
     ));
-    plane.bounds.h = 2_300.;
+    plane.bounds.height = 2_300.;
     show(&mut state, plane);
     state.settle(view(800., 600.));
     state.reveal(0);
@@ -370,12 +367,12 @@ fn a_step_of_zoom_keeps_the_readers_place() {
     let fourth = state.plane().unwrap().frames[3].rect;
     state.pan_by(
         0.,
-        -(fourth.y + fourth.h / 2. - size.h / 2.) - state.pan().unwrap().y,
+        -(fourth.y + fourth.height / 2. - size.height / 2.) - state.pan().unwrap().y,
     );
     frame(&mut state, &conversation, size);
     let at_middle = |state: &TraceState| {
         let plane = state.plane().unwrap();
-        plane.frame_at(size.h / 2. - state.pan().unwrap().y)
+        plane.frame_at(size.height / 2. - state.pan().unwrap().y)
     };
     assert_eq!(at_middle(&state), Some(3));
     assert!(
@@ -402,7 +399,7 @@ fn a_step_of_zoom_keeps_the_readers_place() {
     frame(&mut state, &conversation, size);
     let rect = state.plane().unwrap().rect_of(first).unwrap();
     let pan = state.pan().unwrap();
-    assert!(rect.y + pan.y >= 0. && rect.bottom() + pan.y <= size.h);
+    assert!(rect.y + pan.y >= 0. && rect.bottom() + pan.y <= size.height);
 }
 
 /// Fit takes the turn of the node chosen (else the one at the middle) to
@@ -423,7 +420,7 @@ fn fit_takes_the_turn_to_the_nearest_step_it_fits() {
     assert_eq!(state.zoom(), Zoom::Near, "a short turn fits at Near");
     let frame_rect = state.plane().unwrap().frames[1].rect;
     let top = frame_rect.y + state.pan().unwrap().y;
-    assert!((top - (size.h - frame_rect.h - top)).abs() <= 1.);
+    assert!((top - (size.height - frame_rect.height - top)).abs() <= 1.);
     // A long turn in a short view: Mid.
     let long = session(1, 30, false);
     let mut state = drawn(&long, view(1_200., 500.));
@@ -547,13 +544,13 @@ fn the_timeline_window_is_the_part_of_the_plane_in_view() {
     let fourth = plane.frames[3].rect;
     let pan = Pan {
         x: 0.,
-        y: (size.h / 2. - (fourth.y + fourth.h / 2.)).round(),
+        y: (size.height / 2. - (fourth.y + fourth.height / 2.)).round(),
     };
     let window = timeline::window(&map, pan, size, &metrics, 600.);
-    let middle = window.x + window.w / 2.;
+    let middle = window.x + window.width / 2.;
     let block = blocks[3];
     assert!(
-        (block.x..=block.x + block.w).contains(&middle),
+        (block.x..=block.x + block.width).contains(&middle),
         "{window:?} in {block:?}"
     );
     let lower = Pan {

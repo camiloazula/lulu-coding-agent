@@ -255,28 +255,27 @@ pub struct Pt {
 
 /// A rectangle on the plane.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub struct Rect {
     pub x: f32,
     pub y: f32,
-    pub w: f32,
-    pub h: f32,
+    pub width: f32,
+    pub height: f32,
 }
 
 impl Rect {
     #[must_use]
     pub fn right(&self) -> f32 {
-        self.x + self.w
+        self.x + self.width
     }
 
     #[must_use]
     pub fn bottom(&self) -> f32 {
-        self.y + self.h
+        self.y + self.height
     }
 
     #[must_use]
     pub fn centre_x(&self) -> f32 {
-        self.x + self.w / 2.
+        self.x + self.width / 2.
     }
 
     /// Where an edge comes in: the middle of the top edge.
@@ -312,8 +311,8 @@ impl Rect {
         Self {
             x: self.x - by,
             y: self.y - by,
-            w: self.w + 2. * by,
-            h: self.h + 2. * by,
+            width: self.width + 2. * by,
+            height: self.height + 2. * by,
         }
     }
 
@@ -325,8 +324,8 @@ impl Rect {
         Self {
             x,
             y,
-            w: (a.x - b.x).abs(),
-            h: (a.y - b.y).abs(),
+            width: (a.x - b.x).abs(),
+            height: (a.y - b.y).abs(),
         }
     }
 
@@ -337,8 +336,8 @@ impl Rect {
         Self {
             x,
             y,
-            w: self.right().max(other.right()) - x,
-            h: self.bottom().max(other.bottom()) - y,
+            width: self.right().max(other.right()) - x,
+            height: self.bottom().max(other.bottom()) - y,
         }
     }
 }
@@ -663,8 +662,8 @@ impl Plane {
             let rect = Rect {
                 x: -width / 2.,
                 y,
-                w: width,
-                h: m.notice_h,
+                width,
+                height: m.notice_h,
             };
             self.notices.push(rect);
             grow(rect, &mut self.bounds);
@@ -753,8 +752,8 @@ pub fn lay_out_turn(turn_at: usize, turn: &TraceTurn, m: &TraceMetrics) -> TurnL
         layout.frame = Rect {
             x: -m.far_w / 2.,
             y: 0.,
-            w: m.far_w,
-            h: m.far_h,
+            width: m.far_w,
+            height: m.far_h,
         };
         return layout;
     }
@@ -776,8 +775,8 @@ pub fn lay_out_turn(turn_at: usize, turn: &TraceTurn, m: &TraceMetrics) -> TurnL
         let rect = Rect {
             x: (centre - m.node_w / 2.).round(),
             y: row_y(node.cell.row).round(),
-            w: m.node_w,
-            h: m.node_h,
+            width: m.node_w,
+            height: m.node_h,
         };
         reach[node.cell.row] = reach[node.cell.row].max(rect.right());
         layout.nodes.push(NodePlace {
@@ -837,8 +836,8 @@ pub fn lay_out_turn(turn_at: usize, turn: &TraceTurn, m: &TraceMetrics) -> TurnL
         let rect = Rect {
             x: centre.x - m.wait_w / 2.,
             y: centre.y - m.chip_h / 2.,
-            w: m.wait_w,
-            h: m.chip_h,
+            width: m.wait_w,
+            height: m.chip_h,
         };
         sides = sides.max(rect.right()).max(-rect.x);
         layout.waits.push(ChipPlace {
@@ -860,8 +859,8 @@ pub fn lay_out_turn(turn_at: usize, turn: &TraceTurn, m: &TraceMetrics) -> TurnL
         let rect = Rect {
             x: x.round(),
             y,
-            w: m.aside_w,
-            h: m.chip_h,
+            width: m.aside_w,
+            height: m.chip_h,
         };
         reach[row] = reach[row].max(rect.right());
         layout.asides.push(ChipPlace {
@@ -885,8 +884,8 @@ pub fn lay_out_turn(turn_at: usize, turn: &TraceTurn, m: &TraceMetrics) -> TurnL
     layout.frame = Rect {
         x: -half.round(),
         y: 0.,
-        w: 2. * half.round(),
-        h: height,
+        width: 2. * half.round(),
+        height,
     };
     layout
 }
@@ -1017,10 +1016,9 @@ pub struct Pan {
 
 /// The size of the part of the window the plane is drawn in.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub struct Viewport {
-    pub w: f32,
-    pub h: f32,
+    pub width: f32,
+    pub height: f32,
 }
 
 /// The least of the plane that stays in view at any pan, each way.
@@ -1030,12 +1028,12 @@ const KEEP: f32 = 80.;
 /// session is never lost off screen.
 #[must_use]
 pub fn clamp(pan: Pan, bounds: Rect, view: Viewport) -> Pan {
-    let keep_x = KEEP.min(view.w / 4.);
-    let keep_y = KEEP.min(view.h / 4.);
+    let keep_x = KEEP.min(view.width / 4.);
+    let keep_y = KEEP.min(view.height / 4.);
     // Across, the spine is at the view's middle with no pan.
-    let half = view.w / 2.;
+    let half = view.width / 2.;
     let (least_x, most_x) = (-half + keep_x - bounds.right(), half - keep_x - bounds.x);
-    let (least_y, most_y) = (keep_y - bounds.bottom(), view.h - keep_y - bounds.y);
+    let (least_y, most_y) = (keep_y - bounds.bottom(), view.height - keep_y - bounds.y);
     Pan {
         x: pan
             .x
@@ -1096,7 +1094,7 @@ fn last_top(plane: &Plane, m: &TraceMetrics) -> Pan {
 #[must_use]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn opening(plane: &Plane, m: &TraceMetrics, view: Viewport) -> Pan {
-    if plane.bounds.h + top_room(m) + m.frame_pad <= view.h {
+    if plane.bounds.height + top_room(m) + m.frame_pad <= view.height {
         return Pan {
             x: 0.,
             y: (top_room(m) - plane.bounds.y).round(),
@@ -1110,7 +1108,7 @@ pub fn opening(plane: &Plane, m: &TraceMetrics, view: Viewport) -> Pan {
 #[must_use]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn fits_tall(plane: &Plane, m: &TraceMetrics, view: Viewport) -> bool {
-    plane.bounds.h + top_room(m) + m.frame_pad <= view.h
+    plane.bounds.height + top_room(m) + m.frame_pad <= view.height
 }
 
 /// Whether the whole session is in a view of `view` when it is placed from
@@ -1118,17 +1116,17 @@ pub fn fits_tall(plane: &Plane, m: &TraceMetrics, view: Viewport) -> bool {
 #[must_use]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn fits(plane: &Plane, m: &TraceMetrics, view: Viewport) -> bool {
-    fits_tall(plane, m, view) && plane.bounds.w <= view.w
+    fits_tall(plane, m, view) && plane.bounds.width <= view.width
 }
 
 /// `pan`, moved across just so far that `rect` is inside the view's `safe`
 /// part with [`KEEP`] to spare at each side, when it is wide enough for that.
 #[must_use]
 pub fn keep_in_view(pan: Pan, rect: Rect, view: Viewport, safe: Safe) -> Pan {
-    let width = (view.w - safe.right).max(0.);
-    let spare = KEEP.min(((width - rect.w) / 2.).max(0.));
-    let left = view.w / 2. + rect.x + pan.x;
-    let right = left + rect.w;
+    let width = (view.width - safe.right).max(0.);
+    let spare = KEEP.min(((width - rect.width) / 2.).max(0.));
+    let left = view.width / 2. + rect.x + pan.x;
+    let right = left + rect.width;
     let x = if right > width - spare {
         pan.x - (right - (width - spare))
     } else if left < spare {
@@ -1168,7 +1166,7 @@ pub fn follow(pan: Pan, plane: &Plane, m: &TraceMetrics, view: Viewport) -> Pan 
         return pan;
     };
     let foot = frame.bottom();
-    let room = view.h - m.frame_pad;
+    let room = view.height - m.frame_pad;
     if foot + pan.y <= room {
         return pan;
     }
@@ -1177,7 +1175,7 @@ pub fn follow(pan: Pan, plane: &Plane, m: &TraceMetrics, view: Viewport) -> Pan 
     // room at its foot) still whole in view.
     let to_top = top_room(m) - frame.y;
     let newest = foot - m.frame_pad;
-    let y = if to_top > to_foot && to_top <= pan.y && newest + to_top <= view.h {
+    let y = if to_top > to_foot && to_top <= pan.y && newest + to_top <= view.height {
         to_top
     } else {
         to_foot
@@ -1194,7 +1192,7 @@ pub fn follow(pan: Pan, plane: &Plane, m: &TraceMetrics, view: Viewport) -> Pan 
 pub fn newest_in_view(pan: Pan, plane: &Plane, view: Viewport) -> bool {
     plane.foot().is_none_or(|foot| {
         let at = foot + pan.y;
-        at >= 0. && at <= view.h
+        at >= 0. && at <= view.height
     })
 }
 
@@ -1210,7 +1208,7 @@ pub fn follow_now(pan: Pan, plane: &Plane, m: &TraceMetrics, view: Viewport) -> 
     let Some(foot) = plane.foot() else {
         return pan;
     };
-    let room = view.h - m.frame_pad;
+    let room = view.height - m.frame_pad;
     Pan {
         x: 0.,
         y: (room - foot).round().min(top_room(m)),
@@ -1222,10 +1220,10 @@ pub fn follow_now(pan: Pan, plane: &Plane, m: &TraceMetrics, view: Viewport) -> 
 #[must_use]
 pub fn visible(pan: Pan, view: Viewport) -> Rect {
     Rect {
-        x: -view.w / 2. - pan.x,
+        x: -view.width / 2. - pan.x,
         y: -pan.y,
-        w: view.w,
-        h: view.h,
+        width: view.width,
+        height: view.height,
     }
 }
 
@@ -1246,8 +1244,8 @@ pub fn anchor_at(plane: &Plane, pan: Pan, at_y: f32) -> Option<Anchor> {
     let y = at_y - pan.y;
     let turn = plane.frame_at(y)?;
     let frame = plane.frames[turn].rect;
-    let share = if frame.h > 0. {
-        ((y - frame.y) / frame.h).clamp(0., 1.)
+    let share = if frame.height > 0. {
+        ((y - frame.y) / frame.height).clamp(0., 1.)
     } else {
         0.
     };
@@ -1261,7 +1259,7 @@ pub fn anchored(plane: &Plane, anchor: Anchor) -> Option<Pan> {
     let frame = plane.frames.get(anchor.turn)?.rect;
     Some(Pan {
         x: 0.,
-        y: (anchor.at_y - (frame.y + anchor.share * frame.h)).round(),
+        y: (anchor.at_y - (frame.y + anchor.share * frame.height)).round(),
     })
 }
 
@@ -1271,10 +1269,10 @@ pub fn anchored(plane: &Plane, anchor: Anchor) -> Option<Pan> {
 #[must_use]
 pub fn keep_rect_in_view(pan: Pan, rect: Rect, view: Viewport, safe: Safe) -> Pan {
     let pan = keep_in_view(pan, rect, view, safe);
-    let spare = space::XL.min(((view.h - safe.top - rect.h) / 2.).max(0.));
+    let spare = space::XL.min(((view.height - safe.top - rect.height) / 2.).max(0.));
     let top = rect.y + pan.y;
-    let y = if top + rect.h > view.h - spare {
-        pan.y - (top + rect.h - (view.h - spare))
+    let y = if top + rect.height > view.height - spare {
+        pan.y - (top + rect.height - (view.height - spare))
     } else if top < safe.top.max(spare) {
         pan.y + (safe.top.max(spare) - top)
     } else {
@@ -1293,8 +1291,8 @@ pub fn keep_rect_in_view(pan: Pan, rect: Rect, view: Viewport, safe: Safe) -> Pa
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn fit_room(view: Viewport, m: &TraceMetrics) -> Viewport {
     Viewport {
-        w: (view.w - 2. * m.rail_w).max(0.),
-        h: (view.h - 2. * top_room(m)).max(0.),
+        width: (view.width - 2. * m.rail_w).max(0.),
+        height: (view.height - 2. * top_room(m)).max(0.),
     }
 }
 
@@ -1303,7 +1301,7 @@ pub fn fit_room(view: Viewport, m: &TraceMetrics) -> Viewport {
 /// it draws no node.
 #[must_use]
 pub fn fit_step(near: Rect, room: Viewport) -> Zoom {
-    if near.w <= room.w && near.h <= room.h {
+    if near.width <= room.width && near.height <= room.height {
         Zoom::Near
     } else {
         Zoom::Mid
@@ -1317,8 +1315,8 @@ pub fn fit_step(near: Rect, room: Viewport) -> Zoom {
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn spanning(m: &TraceMetrics, top: f32, foot: f32, view: Viewport) -> Pan {
     let h = (foot - top).max(0.);
-    let y = if h + 2. * top_room(m) <= view.h {
-        (view.h - h) / 2. - top
+    let y = if h + 2. * top_room(m) <= view.height {
+        (view.height - h) / 2. - top
     } else {
         top_room(m) - top
     };
@@ -1334,8 +1332,8 @@ pub fn spanning(m: &TraceMetrics, top: f32, foot: f32, view: Viewport) -> Pan {
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn centring(plane: &Plane, m: &TraceMetrics, turn: usize, view: Viewport) -> Option<Pan> {
     let frame = plane.frames.get(turn)?.rect;
-    let y = if frame.h + 2. * top_room(m) <= view.h {
-        (view.h - frame.h) / 2. - frame.y
+    let y = if frame.height + 2. * top_room(m) <= view.height {
+        (view.height - frame.height) / 2. - frame.y
     } else {
         top_room(m) - frame.y
     };
@@ -1536,7 +1534,7 @@ pub fn nearest_card(plane: &Plane, at: Pt) -> Option<NodeId> {
         .iter()
         .min_by(|a, b| {
             let gap = |rect: Rect| {
-                let (dx, dy) = (rect.centre_x() - at.x, rect.y + rect.h / 2. - at.y);
+                let (dx, dy) = (rect.centre_x() - at.x, rect.y + rect.height / 2. - at.y);
                 dx * dx + dy * dy
             };
             gap(a.rect).total_cmp(&gap(b.rect))
@@ -1557,8 +1555,8 @@ pub const CAPTION_GAP: f32 = space::M;
 #[must_use]
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub fn caption_at(node: Rect, w: f32, h: f32, view: Viewport, safe: Safe) -> Pt {
-    let right_edge = view.w - safe.right.max(0.) - CAPTION_GAP;
-    let (top_edge, foot) = (safe.top.max(CAPTION_GAP), view.h - CAPTION_GAP);
+    let right_edge = view.width - safe.right.max(0.) - CAPTION_GAP;
+    let (top_edge, foot) = (safe.top.max(CAPTION_GAP), view.height - CAPTION_GAP);
     let right = node.right() + CAPTION_GAP;
     let left = node.x - CAPTION_GAP - w;
     let (x, y) = if right + w <= right_edge {

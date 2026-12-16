@@ -22,7 +22,10 @@ fn m() -> RailMetrics {
     RailMetrics::at(TextSize::DEFAULT)
 }
 
-const AREA: Viewport = Viewport { w: 900., h: 600. };
+const AREA: Viewport = Viewport {
+    width: 900.,
+    height: 600.,
+};
 
 /// At the default size: every dot is 6 px, 12 px apart with an 8 px
 /// floor; every size grows with the text, and the floor always clears
@@ -98,7 +101,7 @@ fn the_rail_at_rest_lies_inside_the_gutter() {
     for size in [TextSize::MIN, TextSize::DEFAULT, TextSize::MAX] {
         let m = RailMetrics::at(size);
         let layout = Layout::of(5, 2, None, AREA, &m).unwrap();
-        let rows_reach = AREA.w - m.gutter() + ROW_REACH;
+        let rows_reach = AREA.width - m.gutter() + ROW_REACH;
         assert!(
             layout.zone.x >= rows_reach,
             "{size:?}: the zone at {}",
@@ -112,8 +115,8 @@ fn the_rail_at_rest_lies_inside_the_gutter() {
             layout.column + m.dot / 2. < layout.zone.right(),
             "{size:?}: the dot in its zone's right"
         );
-        assert!(layout.zone.right() <= AREA.w - Scrollbar::width().as_f32());
-        assert!(layout.ground.right() <= AREA.w - Scrollbar::width().as_f32());
+        assert!(layout.zone.right() <= AREA.width - Scrollbar::width().as_f32());
+        assert!(layout.ground.right() <= AREA.width - Scrollbar::width().as_f32());
         assert!(
             layout.ground.x < layout.zone.x,
             "{size:?}: under the pointer the hit area is wider"
@@ -131,12 +134,15 @@ fn a_few_turns_are_evenly_spaced_and_centred() {
     assert_eq!(layout.shown, 0..5);
     assert_eq!(layout.pitch, 12.);
     let span = 4. * 12. + 2.;
-    assert_eq!(layout.top, ((AREA.h - span) / 2.).round());
+    assert_eq!(layout.top, ((AREA.height - span) / 2.).round());
     assert_eq!(layout.y_of(1), Some(layout.top + 12.));
-    assert!(layout.zone.right() <= AREA.w - Scrollbar::width().as_f32());
-    assert_eq!(layout.column, layout.ground.x + layout.ground.w / 2.);
+    assert!(layout.zone.right() <= AREA.width - Scrollbar::width().as_f32());
+    assert_eq!(layout.column, layout.ground.x + layout.ground.width / 2.);
     assert!(layout.zone.y >= m.reserve, "under the controls");
-    assert!(layout.zone.bottom() <= AREA.h - m.reserve, "over the foot");
+    assert!(
+        layout.zone.bottom() <= AREA.height - m.reserve,
+        "over the foot"
+    );
     assert_eq!(layout.fade(0), None, "nothing fades in a whole rail");
 }
 
@@ -149,7 +155,17 @@ fn the_current_dot_never_fades() {
     assert_eq!(held.shown.start, 10, "held where it starts");
     assert_eq!(held.fade(10), None, "current, at the open end");
     assert_eq!(held.fade(11), Some(1));
-    let short = Layout::of(400, 50, None, Viewport { w: 900., h: 140. }, &m).unwrap();
+    let short = Layout::of(
+        400,
+        50,
+        None,
+        Viewport {
+            width: 900.,
+            height: 140.,
+        },
+        &m,
+    )
+    .unwrap();
     assert!(short.shown.len() < 2 * FADE, "{:?}", short.shown);
     assert_eq!(short.fade(50), None);
 }
@@ -177,7 +193,10 @@ fn a_long_session_tightens_then_shows_a_window() {
     // Never taller than the window, however long the session or tall
     // the area.
     for count in [2, 30, 41, 42, 400] {
-        let tall = Viewport { w: 900., h: 2_000. };
+        let tall = Viewport {
+            width: 900.,
+            height: 2_000.,
+        };
         let layout = Layout::of(count, count / 2, None, tall, &m).unwrap();
         let span = (layout.shown.len() - 1) as f32 * layout.pitch + m.thick;
         assert!(
@@ -219,7 +238,7 @@ fn a_pointer_finds_the_nearest_dot() {
     assert_eq!(layout.turn_at(5_000.), 4, "under it");
     let long = Layout::of(400, 200, None, AREA, &m).unwrap();
     assert_eq!(long.turn_at(0.), long.shown.start);
-    assert_eq!(long.turn_at(AREA.h), long.shown.end - 1);
+    assert_eq!(long.turn_at(AREA.height), long.shown.end - 1);
     let mid = long.y_of(200).unwrap() + 1.;
     assert_eq!(long.turn_at(mid), 200);
 }
@@ -290,10 +309,16 @@ fn the_caption_sits_left_of_the_rail_and_inside() {
     assert!((at.y + h / 2. - (y + 1.)).abs() <= 1., "level with the dot");
     // At the top and the foot of a short area: held between the rows
     // kept free.
-    let short = Viewport { w: 900., h: 200. };
+    let short = Viewport {
+        width: 900.,
+        height: 200.,
+    };
     let (top, _) = caption_at(-50., layout.ground, h, short, &m).unwrap();
     assert_eq!(top.y, m.reserve);
-    let tall = Viewport { w: 900., h: 400. };
+    let tall = Viewport {
+        width: 900.,
+        height: 400.,
+    };
     let (foot, _) = caption_at(500., layout.ground, h, tall, &m).unwrap();
     assert_eq!(foot.y + h, 400. - m.reserve);
 }
@@ -304,7 +329,10 @@ fn the_caption_sits_left_of_the_rail_and_inside() {
 #[test]
 fn a_narrow_column_narrows_the_caption_or_drops_it() {
     let m = RailMetrics::at(TextSize::MAX);
-    let least = Viewport { w: 360., h: 600. };
+    let least = Viewport {
+        width: 360.,
+        height: 600.,
+    };
     let layout = Layout::of(5, 0, None, least, &m).unwrap();
     let h = caption_h(true, TextSize::MAX);
     let y = layout.y_of(1).unwrap();
@@ -315,7 +343,10 @@ fn a_narrow_column_narrows_the_caption_or_drops_it() {
         at.x + w + CAPTION_GAP <= layout.ground.x,
         "clear of the rail"
     );
-    let narrower = Viewport { w: 220., h: 600. };
+    let narrower = Viewport {
+        width: 220.,
+        height: 600.,
+    };
     let layout = Layout::of(5, 0, None, narrower, &m).unwrap();
     let y = layout.y_of(1).unwrap();
     assert_eq!(caption_at(y, layout.ground, h, narrower, &m), None);
@@ -359,7 +390,10 @@ fn a_short_card_holds_to_the_edge_its_box_was_held_at() {
     let line = TextRole::Ui.line_at(TextSize::DEFAULT);
     assert!(top.y + line / 2. > near, "a centred card starts too low");
     assert!(top.y <= near, "held to the top it does not");
-    let tall = Viewport { w: 900., h: 400. };
+    let tall = Viewport {
+        width: 900.,
+        height: 400.,
+    };
     assert_eq!(hold(500., tall), CaptionEdge::Foot);
     assert_eq!(hold(200., tall), CaptionEdge::Middle);
 }

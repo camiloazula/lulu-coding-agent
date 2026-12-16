@@ -282,8 +282,8 @@ impl Layout {
         if count < LEAST {
             return None;
         }
-        let room = area.h - 2. * (m.reserve + m.pad) - m.thick;
-        let ground_x = area.w - m.right - m.ground_w();
+        let room = area.height - 2. * (m.reserve + m.pad) - m.thick;
+        let ground_x = area.width - m.right - m.ground_w();
         if room < m.floor || ground_x < 0. {
             return None;
         }
@@ -306,7 +306,7 @@ impl Layout {
             .unwrap_or_else(|| current.saturating_sub(dots / 2))
             .min(most);
         let span = (dots - 1) as f32 * pitch + m.thick;
-        let top = ((area.h - span) / 2.).round();
+        let top = ((area.height - span) / 2.).round();
         let column = ground_x + m.ground_w() / 2.;
         let (y, h) = (top - m.pad, span + 2. * m.pad);
         Some(Self {
@@ -318,16 +318,16 @@ impl Layout {
             column,
             current,
             zone: Rect {
-                x: area.w - m.right - m.rest_zone_w(),
+                x: area.width - m.right - m.rest_zone_w(),
                 y,
-                w: m.rest_zone_w(),
-                h,
+                width: m.rest_zone_w(),
+                height: h,
             },
             ground: Rect {
                 x: ground_x,
                 y,
-                w: m.ground_w(),
-                h,
+                width: m.ground_w(),
+                height: h,
             },
         })
     }
@@ -467,7 +467,7 @@ pub enum CaptionEdge {
 /// and which edge that held it to.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn caption_top(y: f32, high: f32, area: Viewport, m: &RailMetrics) -> (f32, CaptionEdge) {
-    let foot = (area.h - m.reserve - high).max(m.reserve);
+    let foot = (area.height - m.reserve - high).max(m.reserve);
     let top = y + m.thick / 2. - high / 2.;
     if top < m.reserve {
         (m.reserve, CaptionEdge::Top)
@@ -884,8 +884,8 @@ pub(super) fn render(
             seen.current,
             keep,
             Viewport {
-                w: area.w,
-                h: area.h,
+                width: area.width,
+                height: area.height,
             },
             &m,
         )
@@ -957,8 +957,8 @@ fn measure(
             let now = Rect {
                 x: bounds.origin.x.as_f32(),
                 y: bounds.origin.y.as_f32(),
-                w: bounds.size.width.as_f32(),
-                h: bounds.size.height.as_f32(),
+                width: bounds.size.width.as_f32(),
+                height: bounds.size.height.as_f32(),
             };
             let mut again = area.get() != Some(now);
             area.set(Some(now));
@@ -1036,8 +1036,8 @@ fn dots(
         .absolute()
         .left(px(zone.x))
         .top(px(zone.y))
-        .w(px(zone.w))
-        .h(px(zone.h))
+        .w(px(zone.width))
+        .h(px(zone.height))
         .cursor_pointer()
         // What is under it neither hovers nor takes a press; the wheel still
         // reaches the plane or the list.
@@ -1103,8 +1103,8 @@ fn caption(
         layout.ground,
         h,
         Viewport {
-            w: area.w,
-            h: area.h,
+            width: area.width,
+            height: area.height,
         },
         m,
     )?;
@@ -1164,8 +1164,8 @@ fn caption(
         y,
         h,
         Viewport {
-            w: area.w,
-            h: area.h,
+            width: area.width,
+            height: area.height,
         },
         m,
     ) {

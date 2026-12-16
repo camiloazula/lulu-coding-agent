@@ -29,13 +29,12 @@ const DASH_STEP: f32 = 2.;
 const SAMPLES: usize = 24;
 
 /// What the ground is painted from, taken once per frame.
-#[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 pub(super) struct Ground {
     pub plane: Rc<Plane>,
     /// What of it meets the view: only those edges are painted.
     pub shown: Rc<VisibleNodes>,
-    pub t: Tokens,
-    pub m: TraceMetrics,
+    pub tokens: Tokens,
+    pub metrics: TraceMetrics,
     pub pan: Pan,
     pub tick: u32,
     pub chosen: Option<NodeId>,
@@ -85,8 +84,8 @@ pub(super) fn paint(
         move |bounds, window, _| {
             origin.set((bounds.origin.x.as_f32(), bounds.origin.y.as_f32()));
             let size = geometry::Viewport {
-                w: bounds.size.width.as_f32(),
-                h: bounds.size.height.as_f32(),
+                width: bounds.size.width.as_f32(),
+                height: bounds.size.height.as_f32(),
             };
             // One frame asked for a size that changed, and only then: the
             // next frame measures the same size and asks for none, so this
@@ -113,7 +112,7 @@ pub(super) fn paint(
 /// The dot grid in `line`, every [`TraceMetrics::dot_pitch`], moved with the
 /// plane.
 fn dots(ground: &Ground, bounds: Bounds<Pixels>, window: &mut Window) {
-    let pitch = ground.m.dot_pitch;
+    let pitch = ground.metrics.dot_pitch;
     let (width, height) = (bounds.size.width.as_f32(), bounds.size.height.as_f32());
     let first_x = (width / 2. + ground.pan.x).rem_euclid(pitch);
     let first_y = ground.pan.y.rem_euclid(pitch);
@@ -128,7 +127,7 @@ fn dots(ground: &Ground, bounds: Bounds<Pixels>, window: &mut Window) {
                 ),
                 size: size(px(DOT), px(DOT)),
             };
-            window.paint_quad(gpui_kit::fill(at, ground.t.line).corner_radii(px(DOT / 2.)));
+            window.paint_quad(gpui_kit::fill(at, ground.tokens.line).corner_radii(px(DOT / 2.)));
             x += pitch;
         }
         y += pitch;
@@ -141,7 +140,7 @@ fn dots(ground: &Ground, bounds: Bounds<Pixels>, window: &mut Window) {
 /// on with each tick.
 #[expect(clippy::min_ident_chars, reason = "one-letter names predate the rule")]
 fn edges(ground: &Ground, bounds: Bounds<Pixels>, window: &mut Window) {
-    let t = &ground.t;
+    let t = &ground.tokens;
     // The quiet ones first, so a bright or a live one is never under them.
     let mut order: Vec<&geometry::EdgePlace> = ground
         .shown
