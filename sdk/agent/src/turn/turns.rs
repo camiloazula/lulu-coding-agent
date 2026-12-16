@@ -9,12 +9,38 @@
 //! It is for a consumer that keeps what it takes ([`Transcript::mark_taken`]);
 //! one that takes blocks away for good (ACP, one-shot) reads the stream.
 
-use std::time::Instant;
+use std::collections::HashMap;
+use std::time::{Instant, SystemTime};
 
 use capabilities_core::ToolIdentity;
 
+use super::trace::TraceLog;
 use super::{Block, ToolStatus, Transcript};
 use crate::present::{self, TurnProblem};
+
+/// Where a turn sits in the stream, and when it began and ended.
+#[derive(Debug, Clone)]
+pub(super) struct TurnMark {
+    /// The stream index of the turn's first block.
+    pub(super) start: usize,
+    pub(super) message: Option<String>,
+    pub(super) began: Instant,
+    pub(super) ended: Option<Instant>,
+    /// The stream index of the first block that came after the turn ended
+    /// (what [`Transcript::finish`] found when it closed it): a block kept
+    /// with the turn from there on, your `!cmd` printed once it was over, is
+    /// not the turn's own. `None` while the turn runs.
+    pub(super) closed_at: Option<usize>,
+    /// The turn was replayed from a saved session ([`Transcript::replay_saved`]).
+    pub(super) saved: bool,
+    /// When it began by the wall clock ([`Transcript::set_clock_origin`]).
+    pub(super) wall: SystemTime,
+    /// When each of its parts began and ended, for its trace.
+    pub(super) log: TraceLog,
+    /// What a turn read back from its saved record did not keep, by the
+    /// step a page opens ([`Transcript::not_kept`]); empty for any other.
+    pub(super) not_kept: HashMap<super::trace::StepRef, super::trace::NotKept>,
+}
 
 /// One turn, as the app lists it.
 #[derive(Debug)]
@@ -326,7 +352,7 @@ fn view<'a>(
     let work_blocks = &blocks[work_start(&blocks).min(work_end)..work_end];
     // How many calls of the turn had each id so far: an id given again is
     // another call ([`super::trace::CallRef`]).
-    let mut seen: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    let mut seen: HashMap<&str, usize> = HashMap::new();
     let mut count = |step: &'a Block| {
         if let Block::ToolCall {
             call_id,

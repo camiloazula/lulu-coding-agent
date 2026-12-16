@@ -28,6 +28,7 @@ use model::ToolLabel;
 use serde_json::Value;
 
 use super::trace::{NodeStatus, TraceBook, TraceLog};
+use super::turns::TurnMark;
 use super::{
     Block, Failure, Phase, Progress, Redo, TakenBlock, Tally, ToolStatus, TurnStop, UnfinishedStep,
 };
@@ -79,30 +80,6 @@ pub struct UserMessage {
     /// The chars of the known `/command` it starts with, decided where the
     /// command set is.
     pub verb_len: Option<usize>,
-}
-
-/// Where a turn sits in the stream, and when it began and ended.
-#[derive(Debug, Clone)]
-pub(super) struct TurnMark {
-    /// The stream index of the turn's first block.
-    pub(super) start: usize,
-    pub(super) message: Option<String>,
-    pub(super) began: Instant,
-    pub(super) ended: Option<Instant>,
-    /// The stream index of the first block that came after the turn ended
-    /// (what [`Transcript::finish`] found when it closed it): a block kept
-    /// with the turn from there on, your `!cmd` printed once it was over, is
-    /// not the turn's own. `None` while the turn runs.
-    pub(super) closed_at: Option<usize>,
-    /// The turn was replayed from a saved session ([`Transcript::replay_saved`]).
-    pub(super) saved: bool,
-    /// When it began by the wall clock ([`Transcript::set_clock_origin`]).
-    pub(super) wall: SystemTime,
-    /// When each of its parts began and ended, for its trace.
-    pub(super) log: TraceLog,
-    /// What a turn read back from its saved record did not keep, by the
-    /// step a page opens ([`Transcript::not_kept`]); empty for any other.
-    pub(super) not_kept: HashMap<super::trace::StepRef, super::trace::NotKept>,
 }
 
 /// What the turn does and has done, apart from its blocks.
