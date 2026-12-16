@@ -33,6 +33,7 @@ pub(crate) mod result_paths;
 pub(crate) mod search_failure;
 pub(crate) mod shell_hint;
 pub(crate) mod text_search;
+pub(crate) mod tool_errors;
 pub(crate) mod worktrees;
 pub(crate) mod write;
 

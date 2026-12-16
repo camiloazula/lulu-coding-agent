@@ -19,6 +19,7 @@ tool-macro        = { path = "../../sdk/tool-macro" }
 serde             = { workspace = true }
 serde_json        = { workspace = true }
 schemars          = { workspace = true }
+thiserror         = { workspace = true }
 tracing           = { workspace = true }
 
 [dev-dependencies]

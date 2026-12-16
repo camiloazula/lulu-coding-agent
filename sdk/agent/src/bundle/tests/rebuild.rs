@@ -120,22 +120,25 @@ fn build_agent_binds_typed_resources_before_configuration() {
 
     #[async_trait::async_trait]
     impl CodeIntelligence for TestCodeIntelligence {
-        async fn repo_map(&self, _request: RepoMapRequest) -> Result<serde_json::Value, String> {
-            Err("unused in resource binding test".to_string())
+        async fn repo_map(
+            &self,
+            _request: RepoMapRequest,
+        ) -> Result<serde_json::Value, model::ToolFault> {
+            Err("unused in resource binding test".into())
         }
 
         async fn detect_languages(
             &self,
             _request: DetectLanguagesRequest,
-        ) -> Result<serde_json::Value, String> {
-            Err("unused in resource binding test".to_string())
+        ) -> Result<serde_json::Value, model::ToolFault> {
+            Err("unused in resource binding test".into())
         }
 
         async fn ast_search(
             &self,
             _request: AstSearchRequest,
-        ) -> Result<serde_json::Value, String> {
-            Err("unused in resource binding test".to_string())
+        ) -> Result<serde_json::Value, model::ToolFault> {
+            Err("unused in resource binding test".into())
         }
     }
 

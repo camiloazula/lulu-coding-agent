@@ -79,7 +79,10 @@ struct RecordingBackend {
 
 #[async_trait::async_trait]
 impl CodeIntelligence for RecordingBackend {
-    async fn repo_map(&self, request: RepoMapRequest) -> Result<serde_json::Value, String> {
+    async fn repo_map(
+        &self,
+        request: RepoMapRequest,
+    ) -> Result<serde_json::Value, model::ToolFault> {
         *self.repo_map_request.lock().recover_poisoned() = Some(request);
         Ok(serde_json::json!({"backend": "recording"}))
     }
@@ -87,12 +90,15 @@ impl CodeIntelligence for RecordingBackend {
     async fn detect_languages(
         &self,
         _request: DetectLanguagesRequest,
-    ) -> Result<serde_json::Value, String> {
-        Err("unused in code adapter test".to_string())
+    ) -> Result<serde_json::Value, model::ToolFault> {
+        Err("unused in code adapter test".into())
     }
 
-    async fn ast_search(&self, _request: AstSearchRequest) -> Result<serde_json::Value, String> {
-        Err("unused in code adapter test".to_string())
+    async fn ast_search(
+        &self,
+        _request: AstSearchRequest,
+    ) -> Result<serde_json::Value, model::ToolFault> {
+        Err("unused in code adapter test".into())
     }
 }
 

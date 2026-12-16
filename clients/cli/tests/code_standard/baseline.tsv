@@ -339,8 +339,7 @@ raw-key	clients/app/src/views/shell/rows.rs	1
 raw-key	clients/app/src/views/sidebar.rs	9
 raw-key	clients/app/src/views/trace/mod.rs	1
 raw-key	clients/app/src/views/transcript/cards/question.rs	3
-string-error	capabilities/code/src/capability.rs	4
-string-error	capabilities/io/src/capability.rs	10
+string-error	capabilities/io/src/capability.rs	7
 string-error	capabilities/io/src/sandbox.rs	4
 string-error	capabilities/io/src/sandbox/platform.rs	8
 string-error	capabilities/io/src/tools/mod.rs	2
@@ -418,7 +417,6 @@ string-error	sdk/agent/src/settings/mcp_config.rs	2
 string-error	sdk/agent/src/settings/provider_ops.rs	3
 string-error	sdk/agent/src/settings/provider_ops/connection_test.rs	2
 string-error	sdk/agent/src/settings/provider_ops/key_job/write.rs	1
-string-error	sdk/capabilities-core/src/code_intelligence.rs	3
 string-error	sdk/capabilities-core/src/plugin_wire/replies.rs	2
 string-error	sdk/integrations/src/canonical_tool.rs	5
 string-error	sdk/integrations/src/mcp_user_server.rs	1

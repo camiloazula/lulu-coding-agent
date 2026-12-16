@@ -8,19 +8,25 @@ struct RecordingCodeIntelligence {
 
 #[async_trait::async_trait]
 impl CodeIntelligence for RecordingCodeIntelligence {
-    async fn repo_map(&self, _request: RepoMapRequest) -> Result<serde_json::Value, String> {
-        Err("unused in status test".to_string())
+    async fn repo_map(
+        &self,
+        _request: RepoMapRequest,
+    ) -> Result<serde_json::Value, model::ToolFault> {
+        Err("unused in status test".into())
     }
 
     async fn detect_languages(
         &self,
         _request: DetectLanguagesRequest,
-    ) -> Result<serde_json::Value, String> {
-        Err("unused in status test".to_string())
+    ) -> Result<serde_json::Value, model::ToolFault> {
+        Err("unused in status test".into())
     }
 
-    async fn ast_search(&self, _request: AstSearchRequest) -> Result<serde_json::Value, String> {
-        Err("unused in status test".to_string())
+    async fn ast_search(
+        &self,
+        _request: AstSearchRequest,
+    ) -> Result<serde_json::Value, model::ToolFault> {
+        Err("unused in status test".into())
     }
 
     fn primary_language(&self) -> Option<String> {

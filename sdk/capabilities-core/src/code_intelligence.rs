@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use model::ToolFault;
 
 /// The canonical names of the languages `ast_search` and `repo_map` take, the
 /// closed set the tools' schemas advertise as an `enum`. A backend accepts
@@ -65,20 +66,21 @@ pub struct AstSearchRequest {
 
 /// Code-intelligence service supplied by the active I/O backend.
 ///
-/// Results are the canonical serialized tool-envelope value. Keeping the
+/// Results are the canonical serialized tool-envelope value; a failure is
+/// the [`ToolFault`] the tool that asked answers with. Keeping the
 /// backend-specific payload types behind this interface lets a local, remote,
 /// or container I/O capability implement the same model-facing tools without
 /// making `capability-code` depend on any concrete backend crate.
 #[async_trait]
 pub trait CodeIntelligence: Send + Sync + 'static {
-    async fn repo_map(&self, request: RepoMapRequest) -> Result<serde_json::Value, String>;
+    async fn repo_map(&self, request: RepoMapRequest) -> Result<serde_json::Value, ToolFault>;
 
     async fn detect_languages(
         &self,
         request: DetectLanguagesRequest,
-    ) -> Result<serde_json::Value, String>;
+    ) -> Result<serde_json::Value, ToolFault>;
 
-    async fn ast_search(&self, request: AstSearchRequest) -> Result<serde_json::Value, String>;
+    async fn ast_search(&self, request: AstSearchRequest) -> Result<serde_json::Value, ToolFault>;
 
     /// The one-line languages and ecosystems summary of the workspace root
     /// (the `summary` of a `detect_languages` result), or `None` when the

@@ -8,11 +8,25 @@ use capabilities_core::{
     AstSearchRequest, Capability, CapabilityContext, CapabilityResources, CodeIntelligence,
     DetectLanguagesRequest, Instruction, RawEnvelope, RepoMapRequest, WorkflowStep,
 };
-use model::Tool;
+use model::{Tool, ToolFault};
 use tool_macro::tool;
 
 use crate::tools::{AstSearchArgs, DetectLanguagesArgs, RepoMapArgs};
 use crate::ID;
+
+/// Why a code tool could not ask anyone.
+#[derive(Debug, thiserror::Error)]
+pub enum CodeError {
+    /// No I/O backend that is loaded answers for code intelligence.
+    #[error("code intelligence is unavailable: no active I/O backend provides it")]
+    Unavailable,
+}
+
+impl From<CodeError> for ToolFault {
+    fn from(error: CodeError) -> Self {
+        Self::failed(error)
+    }
+}
 
 #[derive(Clone, Default)]
 pub struct CodeCapability {
@@ -55,14 +69,12 @@ impl Capability for CodeCapability {
 }
 
 impl CodeCapability {
-    fn backend(&self) -> Result<Arc<dyn CodeIntelligence>, String> {
+    fn backend(&self) -> Result<Arc<dyn CodeIntelligence>, CodeError> {
         self.backend
             .read()
             .recover_poisoned()
             .clone()
-            .ok_or_else(|| {
-                "code intelligence is unavailable: no active I/O backend provides it".into()
-            })
+            .ok_or(CodeError::Unavailable)
     }
 
     #[tool(
@@ -72,7 +84,10 @@ impl CodeCapability {
         read_only
     )]
     #[tracing::instrument(name = "tool.repo_map", skip_all)]
-    async fn repo_map(&self, args: RepoMapArgs) -> Result<RawEnvelope<serde_json::Value>, String> {
+    async fn repo_map(
+        &self,
+        args: RepoMapArgs,
+    ) -> Result<RawEnvelope<serde_json::Value>, ToolFault> {
         self.backend()?
             .repo_map(RepoMapRequest {
                 path: args.path,
@@ -94,7 +109,7 @@ impl CodeCapability {
     async fn detect_languages(
         &self,
         args: DetectLanguagesArgs,
-    ) -> Result<RawEnvelope<serde_json::Value>, String> {
+    ) -> Result<RawEnvelope<serde_json::Value>, ToolFault> {
         self.backend()?
             .detect_languages(DetectLanguagesRequest { path: args.path })
             .await
@@ -112,7 +127,7 @@ impl CodeCapability {
     async fn ast_search(
         &self,
         args: AstSearchArgs,
-    ) -> Result<RawEnvelope<serde_json::Value>, String> {
+    ) -> Result<RawEnvelope<serde_json::Value>, ToolFault> {
         self.backend()?
             .ast_search(AstSearchRequest {
                 pattern: args.pattern,
